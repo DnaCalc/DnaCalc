@@ -51,6 +51,9 @@ pub(crate) fn color(c: &mut Cursor<'_>) -> Read<Vec<(&'static str, String)>> {
 /// A tint as Excel writes it: 17 significant digits, positional from 0.1 up
 /// (`0.79998168889431442`) and with an exponent below (`-9.9978637043366805E-2`).
 fn tint_text(value: f64) -> String {
+    if !value.is_finite() || value == 0.0 {
+        return "0".to_owned();
+    }
     let scientific = format!("{value:.16e}");
     let (mantissa, exponent) = scientific.split_once('e').expect("an exponent");
     let exponent: i32 = exponent.parse().expect("an exponent");

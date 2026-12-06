@@ -1438,6 +1438,74 @@ fn text_distinguishes_date_names_and_numeric_placeholders() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_rejects_numeric_digits_with_active_calendar_and_time_tokens() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for code in ["0 ?/2x??z4y", "dd 0", "yyyy1", "0 h", "0;0 bb", "0;0;0;yyyy", "[$-407]0 m"] {
+        error(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), Value);
+    }
+    error(call_in(&plain, None, None, "TEXT", vec![n(1.25), t("0 ?/2x??z4y")]), Value);
+    for (code, expected) in [(r#"0 ?/2x??z4"y""#, "1 1/2x  z4y"), ("hh:mm.0", "06:00.0")] {
+        text(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), expected);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_gregorian_switches_and_buddhist_year_widths() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "B1yyyy-mm-dd", "2023-03-15"),
+        (60.0, "b1B1yyyy-mm-dd", "1900-02-29"),
+        (-1.25, r#"B1"word""#, "-word"),
+        (45000.5, "[$-9999]b.00", "23.00"),
+        (45000.5, "bbbbb", "2566"),
+        (45000.5, "[$-41E]B1bbbb", "2023"),
+        (45000.5, r#"B1yyyy "B2""#, "2023 B2"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("b1yyyy-mm-dd")]), "2023-03-15");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_the_hijri_calendar_switch() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (0.0, "B2yyyy-mm-dd dddd", "1317-08-29 السبت"),
+        (0.0, "B2 dddd", " الإثنين"),
+        (251167.0, "b2yyyy-mm-dd", "2026-06-07"),
+        (45000.5, "B2dddd, d mmmm yyyy", "الأربعاء, 23 الأربعاء 1444"),
+        (45000.5, "B2dd ddd mmmm", "23 الأربعاء شعبان"),
+        (45000.5, "B2mmm ddd", "شعبان السبت"),
+        (45000.5, "[$-411]B2yyyy-mm-dd", "2023-03-15"),
+        (45000.5, "B2[$-411]e", "1444"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for code in ["B2yyyy-mm-dd", "B2bb.0", "B2hh:mm", "B2G"] {
+        error(call_in(&env, None, None, "TEXT", vec![n(60.0), t(code)]), Value);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]), "1444-08-23");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn char_code_unichar_unicode() {
     assert_excel_capture(
         call("CHAR", vec![n(65.0)]),

@@ -621,57 +621,35 @@ fn hypergeom_mass(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
     excel_x87_mul(excel_x87_div(a, c), b)
 }
 
-/// Excel's cumulative hypergeometric distribution (`HYPGEOM.DIST(..., TRUE)`), measured on
-/// Excel 16.0.20625.20108 (dc-j9k.626, cb30):
-/// - At or below the mean (`s * N <= n * k`), steps downward from `s` with
-///   `w *= (i * (N - k - n + i)) / ((k - i + 1) * (n - i + 1))`, accumulating the tail `st += w`
-///   apart from `1.0` until convergence, and returns `hypergeom_mass(s, n, k, N) * (1 + st)`.
-/// - Above the mean (`s * N > n * k`), steps upward from `s + 1` with
-///   `w *= ((k - i) * (n - i)) / ((i + 1) * (N - k - n + i + 1))`, accumulating `st += w` until
-///   convergence, and returns `1 - hypergeom_mass(s + 1, n, k, N) * (1 + st)`.
-/// Because `ratio < 1` strictly on both sides of `n * k / N`, the loop converges in `O(sqrt(N))`
-/// steps (`<= ~2,000` even near `N = 2^31`).
+/// Excel evaluates the lower tail of the success count at or below the mean.
+/// Above the mean it complements the lower tail of the failure count. The
+/// failure mass uses its own ordering of the binomial factors (dc-rmfh3).
 fn hypergeom_cumulative(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
+    if (s as i128) * (big_n as i128) <= (n as i128) * (k as i128) {
+        return hypergeom_lower_tail(s, n, k, big_n);
+    }
+    let tail = hypergeom_lower_tail(n - s - 1.0, n, big_n - k, big_n);
+    excel_x87_sub(1.0, tail)
+}
+
+/// Step down from the anchor mass and accumulate relative weights apart from
+/// the unit weight of that mass, then scale the sum (dc-j9k.626).
+fn hypergeom_lower_tail(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
     let lo = (n + k - big_n).max(0.0);
-    let hi = n.min(k);
     if s < lo {
         return 0.0;
     }
-    if (s as i128) * (big_n as i128) <= (n as i128) * (k as i128) {
-        let ps = hypergeom_mass(s, n, k, big_n);
-        if ps == 0.0 {
-            return 0.0;
-        }
-        let mut w = 1.0;
-        let mut st = 0.0;
-        let mut i = s;
-        while i > lo {
-            let ratio = excel_x87_div(
-                excel_x87_mul(i, big_n - k - n + i),
-                excel_x87_mul(k - i + 1.0, n - i + 1.0),
-            );
-            w = excel_x87_mul(w, ratio);
-            let prev = st;
-            st = excel_x87_add(st, w);
-            if st == prev {
-                break;
-            }
-            i -= 1.0;
-        }
-        return excel_x87_mul(ps, excel_x87_add(1.0, st)).min(1.0);
-    }
-    let s1 = s + 1.0;
-    let psp1 = hypergeom_mass(s1, n, k, big_n);
-    if psp1 == 0.0 {
-        return 1.0;
+    let mass = hypergeom_mass(s, n, k, big_n);
+    if mass == 0.0 {
+        return 0.0;
     }
     let mut w = 1.0;
     let mut st = 0.0;
-    let mut i = s1;
-    while i < hi {
+    let mut i = s;
+    while i > lo {
         let ratio = excel_x87_div(
-            excel_x87_mul(k - i, n - i),
-            excel_x87_mul(i + 1.0, big_n - k - n + i + 1.0),
+            excel_x87_mul(i, big_n - k - n + i),
+            excel_x87_mul(k - i + 1.0, n - i + 1.0),
         );
         w = excel_x87_mul(w, ratio);
         let prev = st;
@@ -679,9 +657,9 @@ fn hypergeom_cumulative(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
         if st == prev {
             break;
         }
-        i += 1.0;
+        i -= 1.0;
     }
-    excel_x87_sub(1.0, excel_x87_mul(psp1, excel_x87_add(1.0, st))).max(0.0)
+    excel_x87_mul(mass, excel_x87_add(1.0, st)).min(1.0)
 }
 
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop, cumulative)`.

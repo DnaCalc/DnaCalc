@@ -8,6 +8,16 @@ use calc_value::ExcelText;
 mod messages;
 pub use messages::*;
 
+pub(crate) fn text_to_wire(text: &ExcelText) -> WireValue {
+    let units = text.utf16_code_units();
+    match String::from_utf16(units) {
+        Ok(v) => WireValue::Text { v },
+        Err(_) => WireValue::Text16 {
+            units: units.to_vec(),
+        },
+    }
+}
+
 pub fn to_wire(
     value: &AutoValue,
     handle_of: &mut dyn FnMut(&calc_object_model::ObjectRef) -> u64,
@@ -22,15 +32,7 @@ pub fn to_wire(
         AutoValue::R4(v) => WireValue::r8(f64::from(*v)),
         AutoValue::R8(v) | AutoValue::Date(v) => WireValue::r8(*v),
         AutoValue::Currency(v) => WireValue::r8(*v as f64 / 10_000.0),
-        AutoValue::Text(text) => {
-            let units = text.utf16_code_units();
-            match String::from_utf16(units) {
-                Ok(v) => WireValue::Text { v },
-                Err(_) => WireValue::Text16 {
-                    units: units.to_vec(),
-                },
-            }
-        }
+        AutoValue::Text(text) => text_to_wire(text),
         AutoValue::Error(v) => WireValue::Error { v: *v },
         AutoValue::Object(object) => WireValue::Object {
             h: handle_of(object),

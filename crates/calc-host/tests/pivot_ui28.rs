@@ -5072,3 +5072,379 @@ fn dc_8wp_24__descending_month_order_matches_ww10_headers() {
     }
     assert_eq!(count, 8);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8wp_24_crossed_order_and_overflow_across_measures_and_axes() {
+    use calc_doc_model::pivot::{PivotPageField, PivotState, PivotTable};
+    use calc_host::CellEdit;
+
+    fn find_mut<'a>(pivots: &'a mut PivotState, name: &str) -> &'a mut PivotTable {
+        pivots
+            .sheets
+            .values_mut()
+            .flat_map(|s| s.tables.iter_mut())
+            .find(|t| t.name == name)
+            .unwrap()
+    }
+
+    // 1. Moment measures (var, varp, stdDevp) alongside product and stdDev on reverse-10
+    //    must use the same displayed-intersection + row-merged moments as stdDev, not source order.
+    let mut book = HostSession::open(
+        Arc::new(MemorySource::new(
+            include_bytes!("fixtures/pivot/product-order/reverse-10.xlsx").to_vec(),
+        )),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let mut pivots = (**book.host().model().definitions().pivots()).clone();
+    let (sheet, part) = {
+        let table = find_mut(&mut pivots, "BeforeStDev");
+        let base_field = table.data_fields[1].clone();
+        for (subtotal, caption) in [
+            ("stdDevp", "StDevP Val"),
+            ("var", "Var Val"),
+            ("varp", "VarP Val"),
+        ] {
+            let mut df = base_field.clone();
+            df.subtotal = subtotal.into();
+            df.name = Some(caption.into());
+            table.data_fields.push(df);
+        }
+        (table.area.first().sheet(), table.part.clone())
+    };
+    assert!(
+        book.dispatch(SkinIntent::Edit {
+            edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+        })
+        .accepted()
+    );
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
+            part,
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let cells = held(&book, sheet, 20, 10);
+    // Grand row 8, columns L..P hold Total Product, StDev, StDevP, Var, VarP.
+    for (addr, want_bits) in [
+        ("L8", 0x414e301fb4902290u64),
+        ("M8", 0x4014d54cce96a6d5),
+        ("N8", 0x40137cd8698fdd93),
+        ("O8", 0x403b205b92e5c132),
+        ("P8", 0x4037bc502089090c),
+    ] {
+        assert!(
+            same_cell_bits(&Cell::Number(f64::from_bits(want_bits)), cells.get(addr)),
+            "reverse-10 {addr}: want {want_bits:016x}, got {:?}",
+            cells.get(addr).map(|c| match c {
+                Cell::Number(n) => format!("{:016x}", n.to_bits()),
+                other => format!("{other:?}"),
+            })
+        );
+    }
+
+    // 2. Values on non-compact rows ([0, -2] and [-2, 0]), an (All) report filter (page_fields),
+    //    and Show Values As (percentOfRow) on reverse-01 must keep displayed-intersection and
+    //    row-merged order instead of falling back to source record order.
+    for row_fields in [vec![0, -2], vec![-2, 0]] {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/pivot/product-order/reverse-01.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let mut pivots = (**book.host().model().definitions().pivots()).clone();
+        let (sheet, part) = {
+            let table = find_mut(&mut pivots, "BeforeStDev");
+            table.row_fields = row_fields.clone();
+            table.column_fields = vec![1];
+            table.fields[0]
+                .attributes
+                .insert("compact".into(), "0".into());
+            table.fields[0]
+                .attributes
+                .insert("outline".into(), "0".into());
+            (table.area.first().sheet(), table.part.clone())
+        };
+        let edit_receipt = book.dispatch(SkinIntent::Edit {
+            edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+        });
+        assert!(edit_receipt.accepted(), "{row_fields:?}: {edit_receipt:?}");
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        assert!(receipt.accepted(), "{row_fields:?}: {receipt:?}");
+        let actual = held(&book, sheet, 6, 12);
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x4095b158c6ab69ba)),
+                actual.get("E5")
+            ),
+            "{row_fields:?} Row A Product: got {:?}",
+            actual.get("E5")
+        );
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x40ba5ac414664cba)),
+                actual.get("C9")
+            ),
+            "{row_fields:?} Col A Product: got {:?}",
+            actual.get("C9")
+        );
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x414e301fb490228f)),
+                actual.get("E9")
+            ),
+            "{row_fields:?} Grand Product: got {:?}",
+            actual.get("E9")
+        );
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x4014d54cce96a6d4)),
+                actual.get("E10")
+            ),
+            "{row_fields:?} Grand StDev: got {:?}",
+            actual.get("E10")
+        );
+    }
+
+    // An (All) report filter (page_fields) on reverse-01 BeforeStDev also preserves ordered totals.
+    {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/pivot/product-order/reverse-01.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let (sheet, part) = {
+            let table = book
+                .host()
+                .model()
+                .definitions()
+                .pivots()
+                .tables()
+                .find(|t| t.name == "BeforeStDev")
+                .unwrap();
+            (table.area.first().sheet(), table.part.clone())
+        };
+        assert!(
+            book.dispatch(SkinIntent::Command(
+                calc_host::WorkbookCommand::PivotRefresh {
+                    sheet,
+                    revision: book.host().revision().get(),
+                    part,
+                },
+            ))
+            .accepted()
+        );
+        let pivots = book.host().model().definitions().pivots();
+        let mut table = pivots
+            .tables()
+            .find(|t| t.name == "BeforeStDev")
+            .unwrap()
+            .clone();
+        table.page_fields = vec![PivotPageField {
+            field: 3,
+            selected_item: None,
+        }];
+        let cache = pivots.caches.caches.get(&table.cache_id).unwrap();
+        let layout = calc_engine::pivot::layout(&table, cache).unwrap();
+        let grand_prod = layout.cells.get(&at(sheet, "F8")).unwrap();
+        assert_eq!(
+            grand_prod.core_ref(),
+            calc_value::CoreRef::Number(f64::from_bits(0x414e301fb490228f))
+        );
+    }
+
+    // Show Values As (percentOfRow) on reverse-01 ProductOnly divides by the ordered row Product.
+    {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/pivot/product-order/reverse-01.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let mut pivots = (**book.host().model().definitions().pivots()).clone();
+        let (sheet, part) = {
+            let table = find_mut(&mut pivots, "ProductOnly");
+            table.data_fields[0]
+                .attributes
+                .insert("showDataAs".into(), "percentOfRow".into());
+            (table.area.first().sheet(), table.part.clone())
+        };
+        assert!(
+            book.dispatch(SkinIntent::Edit {
+                edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+            })
+            .accepted()
+        );
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        assert!(receipt.accepted(), "{receipt:?}");
+        let actual = held(&book, sheet, 5, 8);
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x3fb789aa6bd18fa7)),
+                actual.get("B5")
+            ),
+            "percentOfRow B5: got {:?}",
+            actual.get("B5")
+        );
+        assert!(
+            same_cell_bits(
+                &Cell::Number(f64::from_bits(0x3f800b3d4585e329)),
+                actual.get("C5")
+            ),
+            "percentOfRow C5: got {:?}",
+            actual.get("C5")
+        );
+    }
+
+    // 3. Crossed variance overflow with stdDev/stdDevp present keeps BlankOnly empty on full
+    //    overflow and still refuses partial-column overflow without writing.
+    {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/pivot/product-order/ww10-precision.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let mut pivots = (**book.host().model().definitions().pivots()).clone();
+        let (sheet, part) = {
+            let table = find_mut(&mut pivots, "G6Forward");
+            let mut std_dev = table.data_fields[2].clone();
+            std_dev.subtotal = "stdDev".into();
+            std_dev.name = Some("StDev".into());
+            table.data_fields.push(std_dev);
+            (table.area.first().sheet(), table.part.clone())
+        };
+        assert!(
+            book.dispatch(SkinIntent::Edit {
+                edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+            })
+            .accepted()
+        );
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part: part.clone(),
+            },
+        ));
+        assert!(receipt.accepted(), "full overflow with stdDev: {receipt:?}");
+        let actual = held(&book, sheet, 22, 23);
+        assert_eq!(actual.get("H6"), None, "BlankOnly StDev must stay empty");
+        assert_eq!(
+            actual.get("H19"),
+            Some(&Cell::Error("#DIV/0!".into())),
+            "NoNumber StDev must be #DIV/0!"
+        );
+        assert_eq!(
+            actual.get("V23"),
+            Some(&Cell::Error("#NUM!".into())),
+            "Grand Total StDev must propagate #NUM!"
+        );
+
+        // Partial column overflow (Jan overflows, Feb finite) refuses cleanly even with stdDev present.
+        let source = book
+            .host()
+            .sheets()
+            .iter()
+            .find(|s| String::from_utf16_lossy(s.name().text().utf16_code_units()) == "SrcG6F")
+            .unwrap()
+            .id();
+        for (cell, value) in [("C42", "1"), ("C43", "3")] {
+            assert!(
+                book.dispatch(SkinIntent::EnterCell {
+                    at: at(source, cell),
+                    text: value.into(),
+                })
+                .accepted()
+            );
+        }
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        assert!(
+            !receipt.accepted()
+                && format!("{:?}", receipt.error).contains("Variance overflow"),
+            "expected partial variance overflow refusal, got {:?}",
+            receipt.error
+        );
+    }
+
+    // 4. Multi-source-field fractional Product (unmeasured grand/parent order) refuses with a
+    //    typed reason rather than silently computing source-order products.
+    {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let source_sheet = book
+            .host()
+            .sheets()
+            .iter()
+            .find(|s| String::from_utf16_lossy(s.name().text().utf16_code_units()) == "Source")
+            .unwrap()
+            .id();
+        restore_m1_product_labels(&mut book, source_sheet, &m1_original_source_cells());
+        let mut pivots = (**book.host().model().definitions().pivots()).clone();
+        let (sheet, part) = {
+            let table = find_mut(&mut pivots, "pvt_subtotals_multiple_tabular");
+            table.fields[0].items.clear();
+            table.fields[0]
+                .attributes
+                .retain(|name, _| !name.ends_with("Subtotal"));
+            table.data_fields[0].subtotal = "product".into();
+            table.data_fields[0].name = Some("Product Amount".into());
+            (table.area.first().sheet(), table.part.clone())
+        };
+        assert!(
+            book.dispatch(SkinIntent::Edit {
+                edits: vec![CellEdit::Pivots(Arc::new(pivots))],
+            })
+            .accepted()
+        );
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        assert!(
+            !receipt.accepted(),
+            "two-row-field fractional Product must refuse until measured, got accepted"
+        );
+    }
+}

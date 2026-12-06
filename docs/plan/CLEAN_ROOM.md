@@ -78,6 +78,50 @@ undocumented exports. Three things fall under the rules above and are being undo
 - `CalcVBA/conformance/excel-measurements/variant-layout.vba` declares an undocumented VBE7 export;
   it is replaced (dc-y9xxo).
 
+## Processors: the x87 atlas (owner, 2026-12-06)
+
+The same discipline holds when the subject is a processor. The x87 atlas
+(`docs/x87-atlas/README.md`) characterises Intel's and AMD's x87 instructions through their public
+interface, the instruction set: what an instruction returns for its inputs. We infer an algorithm's
+shape and fit its constants from those results, as we do for Excel's functions.
+
+Allowed:
+
+1. **Running instructions normally** from our own user-mode programs (inline assembly, our probe
+   harness) with inputs we generate, and recording what we see from our side: results, status and
+   control words, exceptions. Recorded results are facts; we may publish them.
+2. **Identifying the processor** through CPUID and what the operating system reports to user mode
+   (family, model, stepping, the microcode revision), to key the evidence.
+3. **The vendors' public documentation:** the Intel 64 and IA-32 Software Developer's Manuals, the
+   AMD64 Architecture Programmer's Manual, optimisation guides, published errata and
+   specification updates, and published measurements of x87 accuracy made from outside the chip.
+   Patents are public but describe designs, not a given product: a patent is a hypothesis to test,
+   never a statement of what a processor does.
+
+Not allowed, whoever asks:
+
+1. **Reading inside the processor:** extracting, dumping, decrypting or disassembling microcode or
+   microcode updates; debug and unlock modes (JTAG, DCI and the like); undocumented model-specific
+   registers or internal buses used to read arrays, tables or constants; fault injection or
+   glitching.
+2. **Other people's insides:** dumps, decrypted microcode, or reverse-engineered internal tables and
+   algorithms of a vendor's floating-point unit, even when they are published.
+3. **Side channels** (timing, power, cache or electromagnetic) used to learn internal tables or
+   constants.
+4. **Other people's work goes through the source tiers, after a provenance check.** Emulators and
+   projects that model vendor transcendentals (Bochs and its SoftFloat layer, 86Box, Blink, z86,
+   github.com/xsleonard/x87-transcendental and the like) are sources under
+   [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md): permissive code is tier 2, LGPL or GPL code is tier 3
+   (an analyst reads it and only facts leave; implementers never open it). Before anything is used,
+   the analyst establishes how the source learned what it encodes. Derived from public manuals or
+   from running the processor (black-box fitting): its facts may cross. Derived from microcode
+   dumps, die photos, unlock modes or other insides: nothing crosses, as item 2 says.
+5. **Remembered internals:** as for Excel, an agent's recollection of how a vendor's x87 works inside
+   is not a source; every fact cites a public document or a recorded result.
+6. **Changing the processor:** loading our own microcode, writing model-specific registers, changing
+   firmware settings. Hosts keep the microcode their vendor and operating system supply, and each
+   run records its revision.
+
 ## When in doubt
 
 Leave it out and ask the coordinator. A fact we cannot learn through the public interface is a fact

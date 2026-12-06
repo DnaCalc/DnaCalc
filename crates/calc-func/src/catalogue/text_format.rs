@@ -287,6 +287,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
                     environment.date_system,
                     number,
                     &code.to_string_lossy(),
+                    site.number_separators(),
                 ),
             );
         }

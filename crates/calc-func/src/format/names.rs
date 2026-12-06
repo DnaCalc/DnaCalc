@@ -19,6 +19,69 @@ enum Field {
     WeekdaysShort = 3,
 }
 
+pub(super) struct HijriNames {
+    pub(super) months: [&'static str; 12],
+    pub(super) weekdays: [&'static str; 7],
+    pub(super) short_weekdays: [&'static str; 7],
+}
+
+// Excel 16.0.20625.20142. B2 uses Arabic abbreviations for months even
+// when a following locale tag supplies a different list of long names.
+pub(super) const HIJRI_ARABIC: HijriNames = HijriNames {
+    months: [
+        "محرم", "صفر", "ربيع\u{a0}الأول", "ربيع\u{a0}الثاني", "جمادى\u{a0}الأولى", "جمادى\u{a0}الثانية",
+        "رجب", "شعبان", "رمضان", "شوال", "ذو\u{a0}القعدة", "ذو\u{a0}الحجة",
+    ],
+    weekdays: ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
+    short_weekdays: ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
+};
+
+const HIJRI_LATIN: HijriNames = HijriNames {
+    months: [
+        "Muharram", "Safar", "Rabi' Awwal", "Rabi' Thani", "Jamada El Oula", "Jamada El Thaniah",
+        "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Thoul Ki'dah", "Thoul Hijjah",
+    ],
+    weekdays: ["AlAhad", "AlEthnien", "AthThulatha", "AlArbia'a", "AlKhamis", "AlJumaa", "AsSabt"],
+    short_weekdays: ["AlAhad", "AlEthnien", "AthThulatha", "AlArbia'a", "AlKhamis", "AlJumaa", "AsSabt"],
+};
+
+const HIJRI_EGYPTIAN: HijriNames = HijriNames {
+    months: [
+        "محرم", "صفر", "ربيع الأول", "ربيع الآخرة", "جمادى الأولى", "جمادى الآخرة",
+        "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
+    ],
+    ..HIJRI_ARABIC
+};
+
+const HIJRI_PERSIAN: HijriNames = HijriNames {
+    months: [
+        "محرم", "صفر", "ربیع الاول", "ربیع الثانی", "جمادی الاول", "جمادی الثانی",
+        "رجب", "شعبان", "رمضان", "شوال", "ذی القعده", "ذی الحجه",
+    ],
+    weekdays: ["يكشنبه", "دوشنبه", "سه\u{a0}شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"],
+    short_weekdays: ["يكشنبه", "دوشنبه", "سه\u{a0}شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"],
+};
+
+const HIJRI_TURKISH: HijriNames = HijriNames {
+    months: [
+        "Muharrem", "Safer", "Rebiyülevvel", "Rebiyülahir", "Cemaziyelevvel", "Cemaziyelahir",
+        "Recep", "Şaban", "Ramazan", "Şevval", "Zilkade", "Zilhicce",
+    ],
+    weekdays: ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"],
+    short_weekdays: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
+};
+
+pub(super) fn hijri_tagged_names(lcid: Option<u16>) -> Option<&'static HijriNames> {
+    match lcid? {
+        0x0401 => Some(&HIJRI_ARABIC),
+        0x0c01 => Some(&HIJRI_EGYPTIAN),
+        0x0429 => Some(&HIJRI_PERSIAN),
+        0x041f => Some(&HIJRI_TURKISH),
+        0x0407 | 0x0409 | 0x040d | 0x0411 | 0x041e => Some(&HIJRI_LATIN),
+        _ => None,
+    }
+}
+
 /// The names Excel writes under a locale tag with this LCID (format/tagged_names.rs), or `None` when it
 /// writes the host's (an LCID Excel does not name).
 fn tagged_names(lcid: Option<u16>, field: Field) -> Option<&'static [&'static str]> {

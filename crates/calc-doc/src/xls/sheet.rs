@@ -145,7 +145,7 @@ pub(crate) struct SheetPart {
 /// The A1 name of a column (0-based).
 pub(crate) fn column_name(column: u32) -> String {
     let mut name = Vec::new();
-    let mut n = column + 1;
+    let mut n = u64::from(column) + 1;
     while n > 0 {
         n -= 1;
         name.push(b'A' + (n % 26) as u8);
@@ -589,7 +589,13 @@ pub(crate) fn read(
                 } else {
                     let mut bytes = [0u8; 8];
                     bytes.copy_from_slice(&value);
-                    Cached::Number(f64::from_le_bytes(bytes))
+                    let number = f64::from_le_bytes(bytes);
+                    if !number.is_finite() {
+                        return Err(format!(
+                            "a formula cell on sheet {sheet_name:?} with a non-finite cached number"
+                        ));
+                    }
+                    Cached::Number(number)
                 };
                 let at = (u32::from(row), u32::from(column));
                 let here = format!("{}{}", column_name(at.1), at.0 + 1);

@@ -119,6 +119,92 @@ fn request_through_wire<M: ObjectModel>(host: &Executor<M>, id: u64, request: Re
     reply
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbook_notification_has_an_independent_server_envelope() {
+    let event = serde_json::json!({
+        "Event": {
+            "AutomationEvent": {
+                "workbook": 17,
+                "worksheet": [4, 2],
+                "kind": { "Changed": { "address": { "t": "text", "v": "$A$1" } } }
+            }
+        }
+    });
+    let decoded: FromServer = serde_json::from_value(event.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), event);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn worksheet_notifications_stay_with_their_workbook_incarnation() {
+    use calc_office_js::OfficeEventBuffer;
+    use calc_office_js::wire::{Event, WorksheetEvent};
+
+    let enter = |session: &mut HostSession, column, text: &str| {
+        let sheet = session.host().sheets()[0].id();
+        let at = calc_value::CellKey::new(sheet, 1, column).unwrap();
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted()
+        );
+    };
+    let mut workbook = blank_session();
+    enter(&mut workbook, 1, "1");
+    enter(&mut workbook, 2, "=A1+1");
+    let sheet = workbook.host().sheets()[0].id();
+    let host = Rc::new(Headless(RefCell::new(workbook)));
+    let model = Rc::new(WorkbookAutomation::new(host.clone()));
+    model.context_changed(&host.0.borrow());
+    let workbook = model.workbook_identity().unwrap();
+    let event_model = Rc::downgrade(&model);
+    let events = Rc::new(OfficeEventBuffer::new(event_model, workbook));
+    let observation = host
+        .0
+        .borrow_mut()
+        .add_workbook_event_observer(model.observer(events.clone()));
+
+    enter(&mut host.0.borrow_mut(), 1, "2");
+    let packet = |kind| {
+        FromServer::Event(Event::AutomationEvent {
+            workbook,
+            worksheet: [sheet.slot(), sheet.generation()],
+            kind,
+        })
+    };
+    assert_eq!(
+        events.drain(),
+        vec![
+            packet(WorksheetEvent::Changed {
+                address: WireValue::text("$A$1")
+            }),
+            packet(WorksheetEvent::Calculated),
+        ],
+    );
+    assert!(events.drain().is_empty());
+
+    {
+        let mut session = host.0.borrow_mut();
+        assert!(session.remove_workbook_event_observer(observation));
+        *session = blank_session();
+        model.context_changed(&session);
+    }
+    assert_ne!(model.workbook_identity().unwrap(), workbook);
+    // A connection retained past close can still hold its event buffer. It sees no events
+    // from the new workbook even when the new sheet uses the same slot.
+    let observation = host
+        .0
+        .borrow_mut()
+        .add_workbook_event_observer(model.observer(events.clone()));
+    enter(&mut host.0.borrow_mut(), 1, "3");
+    assert!(host.0.borrow_mut().remove_workbook_event_observer(observation));
+    assert!(events.drain().is_empty());
+}
+
 fn range() -> Vec<Op> {
     range_on("Sheet1", "A1")
 }
