@@ -1108,6 +1108,25 @@ impl Session {
         )
     }
 
+    /// [`Session::calculate_trial`] with each node recorded as the evaluator ran it, as
+    /// [`Session::calculate_text_traced`] records the ordinary calculation: the answer and its
+    /// steps come from this one trial-mode pass (fxi1 pick 7).
+    pub(crate) fn calculate_trial_traced(
+        &mut self,
+        formula: &str,
+        preview: bool,
+    ) -> (Calculation, Option<calc_fml::RecordedNodes>) {
+        self.tracing = true;
+        self.traced = None;
+        let calculation = if preview {
+            self.preview_trial(formula)
+        } else {
+            self.calculate_trial(formula)
+        };
+        self.tracing = false;
+        (calculation, self.traced.take())
+    }
+
     pub(crate) fn preview_trial(&mut self, formula: &str) -> Calculation {
         let functions = std::mem::take(&mut self.functions);
         let result = self.calculate_trial(formula);
