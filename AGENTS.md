@@ -39,6 +39,9 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   hook or memory read on an Excel or Office process; never disassembly or decompilation; never an
   undocumented export or interface, even if discoverable; never anything from inside the install;
   an agent's recollection of Excel internals is not a source. Strike any plan step that needs one.
+  The same holds for processors (x87 atlas, 2026-12-06): run instructions from our own programs and
+  read the vendors' public manuals; never extract, dump or decrypt microcode or internal tables, never
+  use debug or unlock modes, side channels or anyone else's dumps.
 - **Language (owner, 2026-11-13):** product code is Rust. C or C++ appears only in test fixtures that stand
   in for third-party add-ins, and in calc-xll-shim's variadic `Excel12` export (stable Rust cannot define a
   C-variadic function). The COM projection is Rust (`crates/calc-com-host`, on the one object model,

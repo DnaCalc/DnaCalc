@@ -62,8 +62,10 @@ evidence. Here the evidence is a probe recipe, the host fingerprint and digests 
 results and status words, with the differing inputs kept as rows. Inputs and outputs are 80-bit
 values written as hex, so any language can replay them.
 
-Probing a processor's own instructions is outside the clean-room rules, which cover Excel and
-Office only.
+The clean-room rules apply here as they do to Excel ([CLEAN_ROOM.md](../plan/CLEAN_ROOM.md),
+"Processors"): we read the vendors' public manuals and run instructions from our own programs;
+we never read inside the processor (microcode, internal tables, debug modes, side channels) or
+use anyone else's dumps.
 
 ## Related work
 
