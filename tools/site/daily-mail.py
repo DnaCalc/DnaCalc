@@ -65,10 +65,23 @@ def order(p):
     return items
 
 
+def cycle_order(puzzles, cycle):
+    """The days' order for one cycle of len(puzzles) days: daily.js's cycleOrder exactly (owner
+    2026-12-07: mix the levels). Sorted by FNV-1a of "<id>/<cycle>", ties by position; a cycle never
+    starts with the puzzle that ended the one before."""
+    def raw(c):
+        return sorted(range(len(puzzles)), key=lambda i: (seed(f"{puzzles[i]['id']}/{c}"), i))
+    order = raw(cycle)
+    if len(order) > 2 and order[0] == raw(cycle - 1)[-1]:
+        order[0], order[1] = order[1], order[0]
+    return order
+
+
 def puzzle_for(date):
     puzzles = json.loads(DATA.read_text(encoding="utf-8"))["puzzles"]
     day = (date - datetime.date(1970, 1, 1)).days
-    return puzzles[day % len(puzzles)]
+    n = len(puzzles)
+    return puzzles[cycle_order(puzzles, day // n)[day % n]]
 
 
 def explorer_link(p):
