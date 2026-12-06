@@ -83,18 +83,25 @@ ported_shared_family! {
         if rows * cols > RANDARRAY_LIMIT {
             return Err(s.not_modelled(None));
         }
+        let span = max - min;
+        // Excel returns bounded numeric draws in either mode even when the span
+        // exceeds binary64 (dc-081b5). Interpolate at half scale in that case.
+        // The bounds and every representable draw at this scale are integers.
+        let half_span = max * 0.5 - min * 0.5;
         let mut cells = Vec::with_capacity(rows as usize);
         for _ in 0..rows as usize {
             let mut row = Vec::with_capacity(cols as usize);
             for _ in 0..cols as usize {
                 let unit = draw(s, sv)?;
-                row.push(if whole {
-                    let count = max - min + 1.0;
+                row.push(if span.is_infinite() {
+                    (2.0 * (min * 0.5 + unit * half_span)).clamp(min, max)
+                } else if whole {
+                    let count = span + 1.0;
                     min + (unit * count).floor().min(count - 1.0)
                 } else if max == min {
                     min
                 } else {
-                    min + unit * (max - min)
+                    min + unit * span
                 });
             }
             cells.push(row);

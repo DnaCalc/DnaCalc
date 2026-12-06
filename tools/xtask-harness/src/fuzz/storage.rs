@@ -34,6 +34,10 @@ pub struct RecordedEnvironment {
     pub cpu: String,
     pub bitness: String,
     pub platform: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimal_separator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thousands_separator: Option<String>,
 }
 
 /// Counts summary stored in [`SweepRecipe`].
@@ -102,6 +106,8 @@ pub struct SweepRecipe {
     pub counts: SweepCounts,
     pub case_list_sha256: String,
     pub predictions_sha256: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prediction_invocation: Option<Value>,
     pub storage_policy: StoragePolicyAttestation,
 }
 
@@ -214,6 +220,8 @@ fn extract_environment(env: &Value) -> RecordedEnvironment {
         cpu,
         bitness,
         platform,
+        decimal_separator: env.get("decimal_separator").and_then(Value::as_str).map(str::to_owned),
+        thousands_separator: env.get("thousands_separator").and_then(Value::as_str).map(str::to_owned),
     }
 }
 
@@ -322,6 +330,7 @@ pub fn build_sweep_recipe(
         },
         case_list_sha256: summary.case_list_sha256.clone(),
         predictions_sha256: summary.predictions_sha256.clone(),
+        prediction_invocation: cfg.live_invocation.as_ref().map(|invocation| invocation.to_json()),
         storage_policy: {
             let (discrepancy_rows_exported, bank_rows_path, bank_rows_files) =
                 if let Some(path) = &cfg.bank_rows_out {

@@ -634,26 +634,49 @@ impl WorkbookAutomation {
                 } => Some(self.resolve(&mut Access::Session(session, false), held)?),
                 _ => None,
             };
-            let (reference, done) = match pre(session, reference.as_ref())? {
-                PreWrite::Same => (reference, false),
-                PreWrite::Replace(replacement) => (Some(replacement), false),
-                PreWrite::Done => (reference, true),
-            };
-            let mut progress = None;
-            if !done {
-                let intent = intent(session, reference)?;
-                let receipt = session.execute(intent);
-                if let Some(error) = receipt.error {
-                    return Err(AutoError::not_modelled(
-                        format!("{}: {error}", call.label()),
-                        owner,
-                    ));
+            let base = session.host().revision();
+            let prepared = pre(session, reference.as_ref());
+            let after_pre = session.host().revision();
+            let mut committed_revision = (after_pre != base).then_some(after_pre);
+            let result = (|| {
+                let (reference, done) = match prepared? {
+                    PreWrite::Same => (reference, false),
+                    PreWrite::Replace(replacement) => (Some(replacement), false),
+                    PreWrite::Done => (reference, true),
+                };
+                let mut progress = None;
+                if !done {
+                    let intent = intent(session, reference)?;
+                    let receipt = session.execute(intent);
+                    if let Some(commit) = receipt.committed.as_ref()
+                        && commit.base() != commit.revision()
+                    {
+                        committed_revision = Some(commit.revision());
+                    }
+                    if let Some(error) = receipt.error {
+                        return Err(AutoError::not_modelled(
+                            format!("{}: {error}", call.label()),
+                            owner,
+                        ));
+                    }
+                    progress = receipt.recalc;
                 }
-                progress = receipt.recalc;
+                Self::settle(session, progress, call)
+            })();
+            match (result, committed_revision) {
+                (Ok(()), _) => {
+                    self.context_changed(session);
+                    Ok(AutoValue::Empty)
+                }
+                (Err(cause), Some(revision)) => {
+                    self.context_changed(session);
+                    Err(AutoError::AfterCommit {
+                        revision: revision.get(),
+                        cause: Box::new(cause),
+                    })
+                }
+                (Err(cause), None) => Err(cause),
             }
-            Self::settle(session, progress, call)?;
-            self.context_changed(session);
-            Ok(AutoValue::Empty)
         })
     }
 }

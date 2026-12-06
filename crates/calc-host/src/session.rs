@@ -33,7 +33,7 @@ use crate::command::{CellEdit, CommandError, CommandReceipt, dispatch_slice};
 use crate::entry::{EntryRefusal, interpret_entry_in};
 use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Step, inverse};
 use crate::project::{ProjectedCell, ProjectedValue, ProjectionRequest, project};
-use crate::recalc::{HostProgress, calculate, step};
+use crate::recalc::{HostProgress, calculate, calculate_full, step};
 use crate::save::SaveFailed;
 use crate::state::{HostOptions, HostState, OpenFailure};
 use calc_doc::{CalcMode, OpenPolicy, PackageRead, PackageWrite, SavePolicy, SaveReceipt};
@@ -1722,7 +1722,16 @@ impl HostSession {
                 Ok(())
             }
             SkinIntent::SetFullPrecision => {
-                self.host.options.precision_as_displayed = Some(false);
+                if self.host.precision_as_displayed() {
+                    self.host.revoke_calculation_handles();
+                    self.host.options.precision_as_displayed = Some(false);
+                    // Excel recalculates an automatic workbook from the stored rounded inputs
+                    // when PrecisionAsDisplayed is turned off (ww36, pad-matrix.tsv).
+                    if self.host.calc_mode() == CalcMode::Automatic {
+                        calculate_full(&mut self.host);
+                        self.recalculate(&mut receipt);
+                    }
+                }
                 Ok(())
             }
             SkinIntent::Select(selection) => self.select(selection, &mut receipt),

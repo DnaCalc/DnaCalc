@@ -455,6 +455,7 @@ fn error(code: &str, message: &str, owner: Option<&str>, ordinal: usize) -> Batc
         owner: owner.map(Into::into),
         ordinal,
         committed: false,
+        committed_revision: None,
     }
 }
 
@@ -474,5 +475,10 @@ pub fn map_error(failure: &AutoError) -> BatchError {
             error("GeneralException", &failure.description(), None, 0)
         }
         AutoError::Disconnected => error("InvalidObjectPath", &failure.description(), None, 0),
+        AutoError::AfterCommit { revision, cause } => BatchError {
+            committed: true,
+            committed_revision: Some(*revision),
+            ..map_error(cause)
+        },
     }
 }

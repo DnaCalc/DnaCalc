@@ -517,7 +517,11 @@ pub fn encode_witness_set_json_from(
             reading.insert("env_id".into(), json!(row.env_id));
             reading.insert("lane".into(), json!(lane));
             reading.insert("timestamp".into(), json!(timestamp_utc));
-            reading.insert("invocation".into(), invocation.to_json());
+            let mut observed = invocation.clone();
+            let separators = env.and_then(super::steer::touchstone_separators);
+            observed.decimal_separator = separators.map(|(decimal, _)| decimal.to_owned());
+            observed.thousands_separator = separators.map(|(_, thousands)| thousands.to_owned());
+            reading.insert("invocation".into(), observed.to_json());
             readings.push(Value::Object(reading));
             env_to_rid.insert(row.env_id.clone(), rid);
         }
@@ -564,7 +568,9 @@ mod tests {
             json!({
                 "file_version": "16.0.20625.20108",
                 "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
-                "machine": "x86-64"
+                "machine": "x86-64",
+                "decimal_separator": ".",
+                "thousands_separator": ","
             }),
         );
         let row = DiscrepancyRow {
@@ -606,6 +612,9 @@ mod tests {
             Some("AMD Ryzen 7 4800H with Radeon Graphics")
         );
         assert_eq!(parsed.readings[0].bitness.as_deref(), Some("64-bit"));
+        let invocation = parsed.readings[0].invocation.as_ref().unwrap();
+        assert_eq!(invocation.decimal_separator.as_deref(), Some("."));
+        assert_eq!(invocation.thousands_separator.as_deref(), Some(","));
 
         // Verify fallback to `build`/`cpu_id` and 32-bit `machine`.
         let mut envs_32 = BTreeMap::new();

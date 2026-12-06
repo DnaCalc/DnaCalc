@@ -826,6 +826,7 @@ unsafe fn free_variant(v: &mut Variant, projection: &Rc<SysvProjection>) {
 fn fail(error: &AutoError, exception: *mut ExcepInfo) -> i32 {
     let number = error.number();
     let code = match error {
+        AutoError::AfterCommit { cause, .. } => return fail(cause, exception),
         AutoError::Status(code) => return *code,
         AutoError::Disconnected => return CO_E_OBJNOTCONNECTED,
         AutoError::Excel { number, .. } if *number < 0 => *number,

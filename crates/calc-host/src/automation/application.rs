@@ -417,8 +417,8 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Workbook.PrecisionAsDisplayed = False` returns to full precision, which the engine always
-    /// keeps. True would round the stored values to their displayed formats: refused.
+    /// `Workbook.PrecisionAsDisplayed = False` restores full-precision calculation using the
+    /// workbook's stored values. Enabling display rounding is owned by dc-oxh8w.64.
     fn put_precision_as_displayed(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate(target, call, |_, _| {
             if call.args.len() != 1 {

@@ -12,6 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "../../calc-engine/tests/fixtures/seven_cell_async.rs"]
+mod async_provider;
+
 type Outcome = Result<AutoValue, AutoError>;
 
 struct Headless(RefCell<HostSession>);
@@ -51,12 +54,7 @@ fn host() -> Executor<WorkbookAutomation> {
 }
 
 fn host_with_extra_sheet(name: Option<&str>) -> Executor<WorkbookAutomation> {
-    let mut session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
-        &OpenPolicy::default(),
-        HostOptions::default(),
-    )
-    .unwrap();
+    let mut session = blank_session();
     if let Some(name) = name {
         assert!(
             session
@@ -67,10 +65,23 @@ fn host_with_extra_sheet(name: Option<&str>) -> Executor<WorkbookAutomation> {
                 .accepted()
         );
     }
+    executor_for_session(session).0
+}
+
+fn blank_session() -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap()
+}
+
+fn executor_for_session(session: HostSession) -> (Executor<WorkbookAutomation>, Rc<Headless>) {
     let host = Rc::new(Headless(RefCell::new(session)));
     let model = WorkbookAutomation::new(host.clone());
     model.context_changed(&host.0.borrow());
-    Executor::new(model)
+    (Executor::new(model), host)
 }
 
 fn batch<M: ObjectModel>(host: &Executor<M>, id: u64, ops: Vec<Op>) -> BatchReply {
@@ -155,6 +166,51 @@ fn put(value: f64) -> Op {
             v: vec![WireValue::r8(value)],
         },
     }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_failed_batch_edit_reports_its_committed_revision() {
+    let mut session = blank_session();
+    let before = session.host().revision().get();
+    let mut functions = calc_fml::CallableTable::new();
+    functions
+        .register("AsyncEcho", Rc::new(async_provider::Echo(Rc::default())))
+        .unwrap();
+    session.set_user_functions(functions);
+    let (executor, host) = executor_for_session(session);
+
+    let mut ops = range();
+    let failed = ops.len();
+    ops.push(Op::Set {
+        target: 4,
+        name: "formulas".into(),
+        value: WireValue::Array {
+            rows: 1,
+            cols: 1,
+            v: vec![WireValue::text("=AsyncEcho(1)")],
+        },
+    });
+    ops.push(put(42.0));
+    let reply = batch(&executor, 1, ops);
+    let error = reply.error.unwrap();
+
+    let session = host.0.borrow();
+    let revision = session.host().revision().get();
+    let cell = calc_value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+    assert!(revision > before);
+    assert!(matches!(
+        session.host().model().cell(cell),
+        Some(calc_host::CellInput::Formula(_))
+    ));
+    assert_eq!(reply.results.len(), failed);
+    assert_eq!(error.ordinal, failed);
+    assert!(
+        error.message.contains("synchronous calculation is unfinished"),
+        "{error:?}"
+    );
+    assert!(error.committed, "{error:?}");
+    assert_eq!(error.committed_revision, Some(revision));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

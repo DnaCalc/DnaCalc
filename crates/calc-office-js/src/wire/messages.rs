@@ -152,8 +152,11 @@ pub struct BatchError {
     pub owner: Option<String>,
     /// Ordinal of the failing op; later ops did not run and earlier ones stay committed.
     pub ordinal: usize,
-    /// Whether the failing op itself committed an authored edit (never for these errors).
+    /// Whether the failing op itself committed an authored edit.
     pub committed: bool,
+    /// The authored revision published by the failing op, if it committed an edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub committed_revision: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
