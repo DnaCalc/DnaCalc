@@ -1488,11 +1488,11 @@ const CELL_ERRORS: [&str; 7] = ["null", "div0", "value", "ref", "name", "num", "
 fn hole_reason(item: &str) -> &'static str {
     let words: Vec<&str> = item.split(' ').collect();
     if words.contains(&"missing") {
-        "the reading path cannot omit an argument (touchstone/1 has no token for it)"
+        "the reading path cannot omit an argument: touchstone/1 has no token for it (dc-p0pvr)"
     } else if words[0] == "stratum" && (words[2] == "-0" || words[2].ends_with("subnormal")) {
-        "arguments are written through Value2, which carries no -0 and no subnormal"
+        "arguments are written through Value2, which carries no -0 and no subnormal (dc-p0pvr)"
     } else if words[0] == "error" && !CELL_ERRORS.contains(&words[2]) {
-        "touchstone/1 writes only the seven classic errors into argument cells"
+        "touchstone/1 writes only the seven classic errors into argument cells (dc-p0pvr)"
     } else if words.iter().any(|w| w.starts_with("array-")) {
         "array arguments: which worksheet form a version 1 array token stood for is not recorded (dc-7r507)"
     } else {
