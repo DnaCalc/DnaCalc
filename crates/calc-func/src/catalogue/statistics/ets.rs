@@ -1487,11 +1487,13 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 // A bin window can find a period whose first cycle is supported by a different bin.
                 // At a half-integer midpoint that cycle can peak at either neighboring lag.
+                let upper_period = peak.div_ceil(2);
                 let period_bin = (n as f64 / period as f64 + 0.5).floor() as usize;
                 let harmonic = top == 2 * period_bin
                     && power[period_bin] > mean_power
+                    && (period..=upper_period).contains(&(2 * p_top))
                     && (left + 1..right).contains(&period)
-                    && (is_peak(period) || (peak % 2 == 1 && is_peak(period + 1)));
+                    && (is_peak(period) || is_peak(upper_period));
                 if (period >= b && is_peak(period)) || harmonic {
                     push_unique(&mut candidates, period);
                     break;

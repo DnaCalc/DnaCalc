@@ -8011,7 +8011,6 @@ fn forecast_ets_tied_interval_step_dc_j9k_96() {
     );
 }
 
-/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// Excel 16.0.20625.20142 resolves these competing bins on the noisy histories (dc-fjnew).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -8056,6 +8055,26 @@ fn forecast_ets_seasonality_resolves_competing_bins() {
             0xbfc98c5ac7d94e24, 0x3ff149162181613d, 0x3fe84d0f70582b28, 0xbff1b12904f908b9,
             0xbfeeefa400fcff24, 0x3ffd5a7d8b043e58, 0xbfbd58fb5e6ee56c,
         ]),
+        (0.0, &[
+            0x3fe6_15e6_0d42_f239, 0xbfd6_603d_c1b5_d598, 0xbfc2_3bf0_4b63_ef06, 0x3ff6_8579_cd19_caca,
+            0x3ffb_09ac_aaa7_6fc9, 0x3fd3_a290_d0fa_a32e, 0xbfe6_7ea1_fbbb_bc31, 0x3fe9_f1fd_735f_4979,
+            0xbffc_8f9c_8cd6_3c14, 0xbfd9_cddb_a97d_8d32, 0x3fef_6d5e_aeda_6369, 0xbfba_0513_cad5_f120,
+            0xbffd_8c04_dd9c_bcd7, 0x3faa_3bdd_4bc9_2104, 0xbfe0_c575_97b9_c6e2, 0xbffa_9e68_841b_d283,
+            0xbff7_80dc_62fe_69c8, 0x3ff6_427b_3aa5_c52e, 0x3fe9_900e_714f_6c1e, 0xbff1_c1c4_0bdd_60c5,
+            0xbfe1_8c13_bcdf_4fd7,
+        ]),
+        (5.0, &[
+            0xbfdc_1236_4036_2def, 0x3fdc_75f9_a63b_33da, 0x3ff3_6909_3a5a_07db, 0x3fb7_2fe7_430b_8766,
+            0xbff6_cc93_0650_33dd, 0xbfd6_96db_fb68_a98d, 0x3fd9_e1ae_e529_504b, 0x3ff2_9bd0_1d6b_e372,
+            0xbfa2_4750_6e99_cda6, 0xbfee_b5a7_9063_54d5, 0x3fd4_8034_03ea_d65a, 0x3ff1_157c_4eea_5942,
+            0x3fd3_4fa1_810f_13b9, 0xbff1_6844_8878_8b8c, 0xbfe6_d3d4_ba82_9963, 0x3fdd_2641_08ec_b24a,
+            0x3fe4_19cf_ccfd_0b61, 0xbf14_928f_a953_8000, 0xbfdb_28d1_ab05_bcc7, 0x3fe9_23fb_a7d8_f2ca,
+            0x3ff5_38e0_8832_ee15, 0x3fae_4fcc_339b_fe6c, 0xbfe1_1a60_d031_d823, 0xbfe9_517f_9035_4b3e,
+            0x3ff2_5784_8230_b288, 0x3ff6_a659_e7bc_f864, 0x3fc8_f1a5_aada_935d, 0xbfea_acc9_652b_56fe,
+            0x3fea_dcc7_50bc_cdd7, 0x3ff4_47bd_c2b2_baca, 0x3fe1_c04b_b0e1_d162, 0xbfeb_1306_0199_dabc,
+            0xbfe1_8470_7ea0_18d2, 0x3fe5_77fb_824f_baf5, 0x3fed_6829_17b7_39c8, 0x3fd6_819a_be33_4f82,
+            0xbfd9_7b83_d1bc_93de,
+        ]),
     ];
     for &(expected, bits) in rows {
         let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
@@ -8064,6 +8083,7 @@ fn forecast_ets_seasonality_resolves_competing_bins() {
     }
 }
 
+/// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
