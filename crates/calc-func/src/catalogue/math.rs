@@ -8,7 +8,7 @@
 
 use super::kit::{
     Grid, fail, given, grid, num, num_with_subnormal, out, out_matrix, out_text,
-    out_with_subnormal, reject_logical, text, validate_paired_singletons, values,
+    out_flushing_subnormal, out_with_subnormal, reject_logical, text, validate_paired_singletons, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -102,14 +102,18 @@ ported_shared_family! {
     18 sin |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }
+    // A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
     19 sinh |s, a, sv| {
-        raw(s, a, ExcelRealPolicy::FINITE, k::sinh::sinh_kernel)
+        let x = num(s, a, 0)?;
+        out_flushing_subnormal(s, ExcelRealPolicy::FINITE.publish(x, k::sinh::sinh_kernel(x)))
     }
     20 tan |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::tan::tan_kernel)
     }
+    // A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
     21 tanh |s, a, sv| {
-        raw(s, a, ExcelRealPolicy::SATURATE_SIGN, k::tanh::tanh_kernel)
+        let x = num(s, a, 0)?;
+        out_flushing_subnormal(s, ExcelRealPolicy::SATURATE_SIGN.publish(x, k::tanh::tanh_kernel(x)))
     }
     22 degrees |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;

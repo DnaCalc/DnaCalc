@@ -352,11 +352,12 @@ operator (`NUM.SUBNORMAL.PRODUCT-ORDER`).
 |---|---|---|---|
 | master before (21:00, 2026-12-06) | 250 | 2,168 | 26 |
 | subnormal operands accepted, measured differences refused, `-0` text | 2,230 | 208 | 6 |
+| rounding family aligned, subnormal results of SINH, TANH, ACCRINTM, DOLLARDE, DOLLARFR, RECEIVED and TBILLEQ published as +0 | 2,250 | 188 | 6 |
 
 No call that matched before differs after. The six differences are two RANDBETWEEN draws and four
-DOLLAR currency symbols (the replay's locale, not the subnormal). The 208 refusals are subnormal
-results the engine does not publish yet (SINH, TANH, ERF, ACCRINTM, DOLLARDE, PRICEDISC and
-others) and the 64 refused argument places; dc-vs2xl.5 owns both.
+DOLLAR currency symbols (the replay's locale, not the subnormal). The 188 remaining refusals are PRICEDISC's two subnormal results (a kept
+subnormal whose intermediate product our kernel does not flush) and the refused argument places
+(`call.rs`), owned by dc-hlpbw and dc-0nrwp.
 
 ## Open questions and their beads
 

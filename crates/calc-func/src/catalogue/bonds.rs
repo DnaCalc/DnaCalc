@@ -109,6 +109,13 @@ fn bond_out(site: &Site<'_>, result: Result<f64, bond::BondCoreEvalError>) -> St
     }
 }
 
+/// A result whose last step is a product or quotient: a subnormal one is +0, as Excel's
+/// multiplication and division give it (na5 sweep1: ACCRINTM's rate and par, RECEIVED's
+/// investment and TBILLEQ's discount at the least or largest subnormal).
+fn flushed(result: f64) -> f64 {
+    if result.is_subnormal() { 0.0 } else { result }
+}
+
 fn bill_out(
     site: &Site<'_>,
     result: Result<f64, bill::DiscountBillYearfracEvalError>,
@@ -283,7 +290,7 @@ ported_shared_family! {
         let rate = num_without_logical(s, a, 2)?;
         let par = if given(a, 3) { num_without_logical(s, a, 3)? } else { 1000.0 };
         let basis = if given(a, 4) { num_without_logical(s, a, 4)? } else { 0.0 };
-        bond_out(s, bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis)))
+        bond_out(s, bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis)).map(flushed))
     }
     10 coupdaybs_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
@@ -319,7 +326,7 @@ ported_shared_family! {
     }
     18 received_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
-        bill_out(s, bill::received_kernel(settlement, maturity, x, y, basis))
+        bill_out(s, bill::received_kernel(settlement, maturity, x, y, basis).map(flushed))
     }
     19 pricedisc_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
@@ -327,7 +334,7 @@ ported_shared_family! {
     }
     20 tbilleq_fn |s, a, sv| {
         let [settlement, maturity, rate] = bill_arguments(s, a, sv)?;
-        bill_out(s, bill::tbilleq_kernel(settlement, maturity, rate))
+        bill_out(s, bill::tbilleq_kernel(settlement, maturity, rate).map(flushed))
     }
     21 tbillprice_fn |s, a, sv| {
         let [settlement, maturity, rate] = bill_arguments(s, a, sv)?;
