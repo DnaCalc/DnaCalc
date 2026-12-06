@@ -9,7 +9,7 @@
 //!   discrepancy, edge class, route, regime, and boundary neighbour, record archive candidates and
 //!   why alongside recreation recipes, and remove ZERO bank rows until `dc-jkf7s` is agreed.
 
-use super::cluster::DiscrepancyRow;
+use super::cluster::{DiscrepancyRow, bank_input_key, bank_reading_separators};
 use super::domain::DomainSpec;
 use super::fractal::iteration_regime_bucket;
 use super::rng::{GENERATOR_VERSION, Rng, parse_hex_bits};
@@ -38,6 +38,8 @@ pub struct RecordedEnvironment {
     pub decimal_separator: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thousands_separator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_system_separators: Option<bool>,
 }
 
 /// Counts summary stored in [`SweepRecipe`].
@@ -222,6 +224,7 @@ fn extract_environment(env: &Value) -> RecordedEnvironment {
         platform,
         decimal_separator: env.get("decimal_separator").and_then(Value::as_str).map(str::to_owned),
         thousands_separator: env.get("thousands_separator").and_then(Value::as_str).map(str::to_owned),
+        use_system_separators: env.get("use_system_separators").and_then(Value::as_bool),
     }
 }
 
@@ -542,7 +545,7 @@ pub fn verify_sweep_storage_policy(
                 .to_owned(),
         );
     }
-    let mut seen_bank_keys: HashSet<String> = HashSet::new();
+    let mut seen_bank_keys = HashSet::new();
     let mut seen_bank_ids: HashSet<String> = HashSet::new();
     for bpath in &bank_files {
         if !bpath.is_file() {
@@ -560,7 +563,7 @@ pub fn verify_sweep_storage_policy(
                     w.id
                 ));
             }
-            let key = super::rng::canonical_case_key(&ws.function, &w.args);
+            let key = bank_input_key(&ws.function, &w.args, bank_reading_separators(&ws, &w.reading));
             if !seen_bank_keys.insert(key) {
                 violations.push(format!(
                     "bank-rows {} contains duplicate witness case {}",
