@@ -4216,6 +4216,39 @@ fn mirr_compounds_positive_cashflows_before_publishing_overflow() {
     error(call("MIRR", vec![col(&flows), n((-1.0_f64).next_down()), n((-1.0_f64).next_up())]), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 39 probes and the lane intake's 5 sweep rows): when
+/// the reinvestment power is still finite at the last flow and only the final compounding (power n)
+/// overflows, MIRR is #NUM! before the finance divisor is looked at; when the power had already
+/// overflowed inside the positive stream, a zero or overflowed finance divisor answers #DIV/0!
+/// (the fuzz row of dc-j9k.727).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_final_growth_overflow_precedes_the_finance_divisor() {
+    let mirr = |flows: &[f64], finance: f64, reinvest: f64| call("MIRR", vec![col(flows), n(finance), n(reinvest)]);
+    // Four flows: (1e100)^3 is finite, (1e100)^4 overflows.
+    for finance in [-1.0, -1e200, 1e200, 1e160] {
+        for reinvest in [1e100, 1e80, -1e100] {
+            error(mirr(&[-100.0, 50.0, -30.0, 200.0], finance, reinvest), Num);
+            error(mirr(&[100.0, -50.0, 30.0, -200.0], finance, reinvest), Num);
+        }
+    }
+    // Five flows: (1e70)^4 is finite and (1e70)^5 overflows; (1e100)^4 already overflows.
+    let five = [-457.6, 0.0226, 113.35, 7.86e7, -0.00302];
+    for finance in [-1.0, 1e100, 1e200] {
+        error(mirr(&five, finance, 1e70), Num);
+        error(mirr(&five, finance, 1e100), Div0);
+    }
+    let four = [-457.6, 0.02, 7.84e7, -0.003];
+    error(mirr(&four, f64::from_bits(0x6174_8f29_3bc6_7af5), f64::from_bits(0x51d7_e2a8_47b7_31ac)), Num);
+    let sweep = [
+        f64::from_bits(0xc17d_6b16_db95_fd9c),
+        f64::from_bits(0x3e39_8f50_3a0d_9121),
+        f64::from_bits(0xc0ea_5889_bb04_33d8),
+        f64::from_bits(0x416b_b510_cf26_2d1c),
+    ];
+    error(mirr(&sweep, f64::from_bits(0xf121_6ecf_5a66_f03a), f64::from_bits(0x5139_172e_c7cf_1225)), Num);
+}
+
 /// Native Excel20527 distinguishes held nonnumeric cells from literal values.
 /// An empty collected stream still validates the discount base and cell errors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

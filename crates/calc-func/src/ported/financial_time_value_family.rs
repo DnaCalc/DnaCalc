@@ -701,6 +701,8 @@ fn rate_secant(
 struct DiscountedCashflows {
     total: f64,
     terminal_power: f64,
+    /// The power at the last flow, before the final compounding to `terminal_power`.
+    last_power: f64,
     overflow_at: Option<usize>,
 }
 
@@ -712,10 +714,12 @@ fn discounted_cashflows(
     cashflows: impl Iterator<Item = Option<f64>>,
 ) -> Result<DiscountedCashflows, FinancialError> {
     let mut power = 1.0;
+    let mut last_power = 1.0;
     let mut total = 0.0;
     let mut overflow_at = None;
     let mut sum_overflowed = false;
     for (position, cashflow) in cashflows.enumerate() {
+        last_power = power;
         if let Some(cashflow) = cashflow {
             let divisor = financial_daz(power);
             if !divisor.is_finite() || divisor == 0.0 {
@@ -739,6 +743,7 @@ fn discounted_cashflows(
     Ok(DiscountedCashflows {
         total,
         terminal_power: power,
+        last_power,
         overflow_at,
     })
 }
@@ -750,18 +755,19 @@ fn discounted_npv(
     zero_finance_divisor_at: Option<usize>,
 ) -> Result<f64, FinancialError> {
     discounted_npv_of(base, cashflows.map(Some), defer_final_overflow, zero_finance_divisor_at)
-        .map(|(value, _, _)| value)
+        .map(|(value, _, _, _)| value)
 }
 
 /// [`discounted_npv`] over flows of which only the `Some` ones are divided (MIRR's positive stream
 /// skips the flows that are not positive, so an unusable divisor at one of them is not read).
-/// Also returns the stored time-zero sum before dividing by `base`, and `terminal_power`.
+/// Also returns the stored time-zero sum before dividing by `base`, `terminal_power`, and the power
+/// at the last flow.
 fn discounted_npv_of(
     base: f64,
     cashflows: impl Iterator<Item = Option<f64>>,
     defer_final_overflow: bool,
     zero_finance_divisor_at: Option<usize>,
-) -> Result<(f64, f64, f64), FinancialError> {
+) -> Result<(f64, f64, f64, f64), FinancialError> {
     if base == 0.0 {
         return Err(FinancialError::Div0);
     }
@@ -777,7 +783,7 @@ fn discounted_npv_of(
     }
     let result = financial_daz(excel_x87_div(discounted.total, base));
     if result.is_finite() || defer_final_overflow {
-        Ok((result, discounted.total, discounted.terminal_power))
+        Ok((result, discounted.total, discounted.terminal_power, discounted.last_power))
     } else {
         Err(FinancialError::Num)
     }
@@ -1213,7 +1219,7 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
-    let (positive_npv, positive_time_zero, growth) = discounted_npv_of(
+    let (positive_npv, positive_time_zero, growth, last_power) = discounted_npv_of(
         reinvest_base,
         cashflows
             .iter()
@@ -1230,9 +1236,14 @@ pub fn mirr(
             .iter()
             .map(|value| if *value < 0.0 { Some(*value) } else { None }),
     );
-    // An unusable finance divisor (zero or overflowed power) still reports #DIV/0! over the
-    // growth overflow (Excel fuzz row fuzz-MIRR-r01-000132, dc-j9k.727).
+    // An unusable finance divisor (zero or overflowed power) still reports #DIV/0! over a growth
+    // that already overflowed inside the positive stream (Excel fuzz row fuzz-MIRR-r01-000132,
+    // dc-j9k.727). When only the final compounding overflows, #NUM! comes first (Excel 16.0.20625,
+    // lt2 dc-6hlvj: 39 Touchstone probes and 5 sweep rows).
     if !growth.is_finite() {
+        if last_power.is_finite() {
+            return Err(FinancialError::Num);
+        }
         return Err(match finance_discount {
             Err(FinancialError::Div0) => FinancialError::Div0,
             _ => FinancialError::Num,
