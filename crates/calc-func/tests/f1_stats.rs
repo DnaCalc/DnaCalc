@@ -9497,6 +9497,31 @@ fn chi_square_upper_tail_underflow_follows_the_degrees_of_freedom() {
     }
 }
 
+/// Excel 16.0.20625.20142 stores the per-pair division through x87 (dc-j9k.823).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_test_stores_the_squared_deviation_quotient_through_x87() {
+    let observed = [
+        0xc07a_162f_56f8_d510, 0x407a_803e_8c99_1c1c, 0xc05b_a935_fdc5_5808, 0x4068_8864_b1db_a6a4,
+    ].map(f64::from_bits);
+    let expected = [
+        0x407a_a535_c8ce_8b9a, 0xc07e_5e7e_8d6a_dadf, 0x4069_d6b0_31c0_d8e0, 0x4071_e6f4_8e5f_2310,
+    ].map(f64::from_bits);
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        exact(
+            call(function, vec![col(&observed), col(&expected)]),
+            f64::from_bits(0x2a7d_6852_d65d_393a),
+        );
+        exact(
+            call(function, vec![
+                col(&[observed[0] * 0.125, 1.0, 1.0, 1.0]),
+                col(&[expected[0] * 0.125, 1.0, 1.0, 1.0]),
+            ]),
+            f64::from_bits(0x36bf_7bd8_bb31_e295),
+        );
+    }
+}
+
 /// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
 /// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
