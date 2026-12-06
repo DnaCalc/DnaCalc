@@ -1216,6 +1216,72 @@ fn yearless_date_text_uses_today_clock_across_functions_and_arithmetic() {
     }
 }
 
+/// dc-rw9wi: the en-ZA host with Application separators "." and "," (use_system_separators
+/// off; Touchstone, Excel 16.0.20625.20142, 2026-12-06) reads text as it does with "." and a
+/// space: NUMBERVALUE falls back to the VALUE grammar for date and time text, a thin or other
+/// measured space between digits is #VALUE!, a euro amount reads and a rand percentage does
+/// not. With "." and U+00A0 (as Application.ThousandsSeparator reports the system space) the
+/// sweep lane's rows (Excel 16.0.20625) agree on the forms checked below.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_host_reads_date_text_under_its_other_group_separators() {
+    let host_with = |group: &str| CalcEnvironment {
+        now: Some(46362.5),
+        profile: Some(
+            FormatProfile::for_culture("en-ZA")
+                .unwrap()
+                .with_separators(".", group)
+                .unwrap(),
+        ),
+        ..host()
+    };
+    let numbervalue = |env: &CalcEnvironment, args: &[&str]| {
+        c(env, "NUMBERVALUE", args.iter().map(|a| t(a)).collect())
+    };
+    let comma = host_with(",");
+    for (args, bits) in [
+        (&["1/3"][..], 0x40e6_7920_0000_0000),
+        (&["12:30"], 0x3fe0_aaaa_aaaa_aaab),
+        (&["12:30", "e"], 0x3fe0_aaaa_aaaa_aaab),
+        (&["1 1/2"], 0x40e6_9f00_0000_0000),
+        (&["1 Jan"], 0x40e6_78e0_0000_0000),
+        (&["R12%"], 0x3fbe_b851_eb85_1eb8),
+        (&["1,234", ".", " "], 0x4093_4800_0000_0000),
+        (&["1\u{a0}234", ".", "\u{a0}"], 0x4093_4800_0000_0000),
+    ] {
+        exact(numbervalue(&comma, args), f64::from_bits(bits));
+    }
+    for args in [&["12\u{2009}34"][..], &["12\u{2009}34", "123"], &["1\u{a0}234"]] {
+        error(numbervalue(&comma, args), Value);
+    }
+    // Text the separators cannot read goes to the host with the group separator removed before
+    // the first decimal separator and the decimal separator as the host's, for "." "," " " and
+    // U+00A0 as for a letter.
+    for (args, bits) in [
+        (&["1,5/3", ".", ","][..], 0x40e6_8200_0000_0000),
+        (&["1.5/3", ",", "."], 0x40e6_8200_0000_0000),
+        (&["R1,5", ",", "."], 0x3ff8_0000_0000_0000),
+        (&["R1.5", ",", "."], 0x402e_0000_0000_0000),
+        (&["(1,5)", ",", " "], 0xbff8_0000_0000_0000),
+        (&["1,5 jan", ".", ","], 0x40e6_7aa0_0000_0000),
+        (&["12:30:1,5", ",", "."], 0x3fe0_aacf_1357_9be0),
+    ] {
+        exact(numbervalue(&comma, args), f64::from_bits(bits));
+    }
+    error(numbervalue(&comma, &["1,234.5", ",", "."]), Value);
+    exact(c(&comma, "VALUE", vec![t("\u{20ac}12")]), 12.0);
+    error(c(&comma, "VALUE", vec![t("R12%")]), Value);
+    error(c(&comma, "VALUE", vec![t("12\u{2009}")]), Value);
+    exact(c(&comma, "IMREAL", vec![t("2/4 ")]), 46057.0);
+    error(c(&comma, "IMREAL", vec![t("12\u{2009}34")]), Num);
+
+    let nbsp = host_with("\u{a0}");
+    exact(numbervalue(&nbsp, &["1/3"]), 46025.0);
+    exact(numbervalue(&nbsp, &["12:30", "e"]), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    error(numbervalue(&nbsp, &["12\u{2009}34", "123"]), Value);
+    error(numbervalue(&nbsp, &["12\u{2009}34", "abc"]), Value);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn text_fixed_dollar() {
