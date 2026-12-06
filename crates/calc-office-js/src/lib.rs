@@ -6,10 +6,12 @@
 //! [`calc_object_model::ObjectModel`] and answers a [`BatchReply`]. [`manifest`] loads the
 //! add-in's XML or unified JSON manifest.
 
+mod events;
 pub mod exec;
 pub mod manifest;
 pub mod map;
 pub mod wire;
 
+pub use events::OfficeEventBuffer;
 pub use exec::Executor;
 pub use wire::{BatchReply, BatchRequest, Op, WireValue};
