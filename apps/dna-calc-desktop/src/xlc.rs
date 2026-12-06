@@ -17,7 +17,12 @@ pub(crate) fn measured_xlc(
     let command = command_for_callback((function & !flags) as u32).ok_or_else(unsupported)?;
     // ww17 C2 and ww36 xlc9 observed these worksheet forms from registered macros.
     match (command.xlm, flags, operands) {
-        ("CALCULATE.DOCUMENT" | "ECHO" | "FORMULA" | "SELECT", 0, _) => {}
+        (
+            "CALCULATE.DOCUMENT" | "CLEAR" | "ECHO" | "EDIT.DELETE" | "FORMULA" | "INSERT"
+            | "SELECT" | "WORKBOOK.INSERT",
+            0,
+            _,
+        ) => {}
         ("FORMULA", _, [formula, target])
             if formula.as_text().is_some() && target.as_text().is_some() => {}
         ("SELECT", XL_INTL, [target]) if target.as_text().is_some() => {}
@@ -200,5 +205,35 @@ mod tests {
         assert!(matches!(read("B1"), AutoValue::R8(22.0)));
         assert!(matches!(read("B2"), AutoValue::R8(22.0)));
         assert!(matches!(read("F1"), AutoValue::R8(6.0)));
+
+        // Replay the ww17 cell shifts and omitted CLEAR, and
+        // the two ww36 worksheet-insertion forms against the same active workbook.
+        let run = |command, args: &[CalcValue]| measured_xlc(&model, XL_COMMAND | command, args);
+        let select_b2 = || {
+            assert_eq!(
+                run(109, &[text("R2C2")]),
+                Ok(Some(CalcValue::logical(true)))
+            );
+        };
+        let shift = [CalcValue::number(1.0)];
+        let inserted = run(55, &shift);
+        let after_insert = read("C2");
+        select_b2();
+        let deleted = run(54, &shift);
+        let after_delete = read("B2");
+        select_b2();
+        let cleared = run(52, &[]);
+        let after_clear = read("B2");
+
+        let sheet_count = || host.session.borrow().host().sheets().len();
+        let initial_sheets = sheet_count();
+        let typed_sheet = run(354, &[CalcValue::number(1.0)]);
+        let default_sheet = run(354, &[]);
+        let replies = [inserted, deleted, cleared, typed_sheet, default_sheet];
+        assert_eq!(replies, [(); 5].map(|_| Ok(Some(CalcValue::logical(true)))));
+        assert!(matches!(after_insert, AutoValue::R8(22.0)));
+        assert!(matches!(after_delete, AutoValue::R8(22.0)));
+        assert!(matches!(after_clear, AutoValue::Empty));
+        assert_eq!(sheet_count(), initial_sheets + 2);
     }
 }

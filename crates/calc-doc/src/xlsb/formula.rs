@@ -118,9 +118,11 @@ pub(crate) fn error_text(code: u8) -> Option<&'static str> {
     })
 }
 
-fn column_letters(mut column: u32) -> String {
+const MAX_FORMULA_TEXT_BYTES: usize = 262_144;
+
+fn column_letters(column: u32) -> String {
     let mut out = Vec::new();
-    column += 1;
+    let mut column = u64::from(column) + 1;
     while column > 0 {
         out.push(b'A' + ((column - 1) % 26) as u8);
         column = (column - 1) / 26;
@@ -196,7 +198,7 @@ pub(crate) fn number_text(value: f64) -> String {
 /// `0.00000000001`, `2.4778044E-10` `0.00000000024778044`, `1.2345678901234E-10` and `1E+21` as
 /// they are, and `1.23456789012345E+20` `123456789012345000000`).
 pub(crate) fn formula_number(value: f64) -> String {
-    if value == 0.0 {
+    if !value.is_finite() || value == 0.0 {
         return "0".to_owned();
     }
     let scientific = format!("{value:.14e}");
@@ -303,7 +305,12 @@ pub(crate) fn print(
                         u32::from(cursor.u16("PtgExp")?),
                     )
                 } else {
-                    (cursor.u32("PtgExp")?, extra.u32("PtgExtraCol")?)
+                    let row = cursor.u32("PtgExp")?;
+                    let column = extra.u32("PtgExtraCol")?;
+                    if row >= 1_048_576 || column >= 16_384 {
+                        return Err(bad("a PtgExp outside the worksheet grid"));
+                    }
+                    (row, column)
                 };
                 if stack.is_empty() && cursor.remaining() == 0 {
                     return Ok(Err(Expanded { row, column }));
@@ -412,6 +419,13 @@ pub(crate) fn print(
                     0x40 | 0x41 => {
                         let kind = (data & 0xFF) as u8;
                         let count = (data >> 8) as usize;
+                        let pending_total = pending.before.len()
+                            + pending.open.len()
+                            + pending.close.len()
+                            + pending.lead.len();
+                        if pending_total.saturating_add(count) > MAX_FORMULA_TEXT_BYTES {
+                            return Err(bad("a formula whose text exceeds the size limit"));
+                        }
                         let (character, slot) = match kind {
                             0x00 => (" ", &mut pending.before),
                             0x01 => ("\n", &mut pending.before),
@@ -556,7 +570,7 @@ pub(crate) fn print(
             }
             0x24 | 0x2C => {
                 let (row, column) = read_cell(&mut cursor, layout)?;
-                let cell = cell_text(row, column, base == 0x2C, origin, layout);
+                let cell = cell_text(row, column, base == 0x2C, origin, layout)?;
                 let space = pending.take();
                 stack.push(Item {
                     text: format!("{space}{raw_name_prefix}{cell}"),
@@ -564,7 +578,7 @@ pub(crate) fn print(
             }
             0x25 | 0x2D => {
                 let (rows, columns) = read_area(&mut cursor, layout)?;
-                let area = area_text(rows, columns, base == 0x2D, origin, layout);
+                let area = area_text(rows, columns, base == 0x2D, origin, layout)?;
                 let space = pending.take();
                 stack.push(Item {
                     text: format!("{space}{raw_name_prefix}{area}"),
@@ -582,7 +596,10 @@ pub(crate) fn print(
                     extra.skip(count * 8, "PtgExtraMem")?;
                 } else {
                     let count = extra.u32("PtgExtraMem")? as usize;
-                    extra.skip(count * 16, "PtgExtraMem")?;
+                    let bytes = count
+                        .checked_mul(16)
+                        .ok_or_else(|| bad("a PtgExtraMem count that overflows"))?;
+                    extra.skip(bytes, "PtgExtraMem")?;
                 }
             }
             0x27 | 0x28 => cursor.skip(6, "PtgMemErr")?,
@@ -609,6 +626,8 @@ pub(crate) fn print(
                     cursor.skip(12, "PtgNameX")?;
                     if ixti < 0 {
                         defined_name(index, context)?
+                    } else if ixti == 0 {
+                        return Err(bad("a PtgNameX with sheet index 0"));
                     } else {
                         external_name((ixti - 1) as u16, index, context)?
                     }
@@ -639,7 +658,7 @@ pub(crate) fn print(
                 let cell = if base == 0x3C {
                     "#REF!".to_owned()
                 } else {
-                    cell_text(row, column, false, origin, layout)
+                    cell_text(row, column, false, origin, layout)?
                 };
                 let space = pending.take();
                 stack.push(Item {
@@ -669,7 +688,7 @@ pub(crate) fn print(
                 let area = if base == 0x3D {
                     "#REF!".to_owned()
                 } else {
-                    area_text(rows, columns, false, origin, layout)
+                    area_text(rows, columns, false, origin, layout)?
                 };
                 let space = pending.take();
                 stack.push(Item {
@@ -680,6 +699,12 @@ pub(crate) fn print(
                 });
             }
             other => return Err(bad(format!("the token 0x{other:02X}"))),
+        }
+        if stack
+            .last()
+            .is_some_and(|item| item.text.len() > MAX_FORMULA_TEXT_BYTES)
+        {
+            return Err(bad("a formula whose text exceeds the size limit"));
         }
     }
     let item = pop(&mut stack)?;
@@ -742,7 +767,10 @@ fn byte_units(page: u16, bytes: &[u8]) -> Read<Vec<u16>> {
 /// index names an external workbook's sheet and 12 bytes follow that are not used.
 fn biff5_prefix(cursor: &mut Cursor<'_>, context: &Context<'_>) -> Read<Option<String>> {
     let index = cursor.u16("a 3-D reference")? as i16;
-    if index >= 0 {
+    if index == 0 {
+        return Err(bad("a 3-D reference with sheet index 0"));
+    }
+    if index > 0 {
         cursor.skip(12, "a 3-D reference")?;
         return sheets_prefix((index - 1) as u16, context);
     }
@@ -774,7 +802,7 @@ fn coordinate_text(
     offsets: bool,
     origin: Origin,
     layout: Layout,
-) -> (String, String) {
+) -> Read<(String, String)> {
     let biff8 = layout != Layout::Xlsb;
     let column = u32::from(raw_column & if biff8 { 0x00FF } else { 0x3FFF });
     let column_relative = raw_column & 0x4000 != 0;
@@ -793,6 +821,9 @@ fn coordinate_text(
         };
         (i64::from(origin.row) + offset).rem_euclid(rows) as u32
     } else {
+        if i64::from(row) >= rows {
+            return Err(bad("a reference row outside the worksheet grid"));
+        }
         row
     };
     let column = if offsets && column_relative {
@@ -805,21 +836,28 @@ fn coordinate_text(
         };
         (i64::from(origin.column) + offset).rem_euclid(columns) as u32
     } else {
+        if i64::from(column) >= columns {
+            return Err(bad("a reference column outside the worksheet grid"));
+        }
         column
     };
-    (
+    Ok((
         format!(
             "{}{}",
             if column_relative { "" } else { "$" },
             column_letters(column)
         ),
-        format!("{}{}", if row_relative { "" } else { "$" }, row + 1),
-    )
+        format!(
+            "{}{}",
+            if row_relative { "" } else { "$" },
+            u64::from(row) + 1
+        ),
+    ))
 }
 
-fn cell_text(row: u32, column: u16, offsets: bool, origin: Origin, layout: Layout) -> String {
-    let (c, r) = coordinate_text(row, column, offsets, origin, layout);
-    format!("{c}{r}")
+fn cell_text(row: u32, column: u16, offsets: bool, origin: Origin, layout: Layout) -> Read<String> {
+    let (c, r) = coordinate_text(row, column, offsets, origin, layout)?;
+    Ok(format!("{c}{r}"))
 }
 
 /// An area as A1 text: whole columns (`A:B`) when it spans every row, whole rows (`1:3`) when it
@@ -830,9 +868,9 @@ fn area_text(
     offsets: bool,
     origin: Origin,
     layout: Layout,
-) -> String {
-    let (c1, r1) = coordinate_text(rows.0, columns.0, offsets, origin, layout);
-    let (c2, r2) = coordinate_text(rows.1, columns.1, offsets, origin, layout);
+) -> Read<String> {
+    let (c1, r1) = coordinate_text(rows.0, columns.0, offsets, origin, layout)?;
+    let (c2, r2) = coordinate_text(rows.1, columns.1, offsets, origin, layout)?;
     let (last_row, last_column, mask) = match layout {
         Layout::Xlsb => (1_048_575, 16_383, 0x3FFF),
         Layout::Biff8 => (65_535, 255, 0x00FF),
@@ -840,13 +878,13 @@ fn area_text(
     };
     let all_rows = !offsets && rows.0 == 0 && rows.1 == last_row;
     let all_columns = !offsets && columns.0 & mask == 0 && columns.1 & mask == last_column;
-    if all_rows && !all_columns {
+    Ok(if all_rows && !all_columns {
         format!("{c1}:{c2}")
     } else if all_columns && !all_rows {
         format!("{r1}:{r2}")
     } else {
         format!("{c1}{r1}:{c2}{r2}")
-    }
+    })
 }
 
 /// The qualifier of a 3-D reference, `Data!`, `'Q2 Data'!`, `Sheet1:Sheet3!`, `[1]Rates!`;
@@ -976,6 +1014,13 @@ fn external_name(ixti: u16, index: u32, context: &Context<'_>) -> Read<String> {
 fn array_constant(extra: &mut Cursor<'_>) -> Read<String> {
     let rows = extra.u32("an array's rows")?;
     let columns = extra.u32("an array's columns")?;
+    if rows == 0 || columns == 0 {
+        return Err(bad("an empty array constant"));
+    }
+    let _cells = usize::try_from(u64::from(rows) * u64::from(columns))
+        .ok()
+        .filter(|n| *n <= extra.remaining() / 2)
+        .ok_or_else(|| bad("an array constant larger than its record"))?;
     let mut out = String::from("{");
     for row in 0..rows {
         if row > 0 {
@@ -1006,6 +1051,9 @@ fn array_constant(extra: &mut Cursor<'_>) -> Read<String> {
                 }
                 other => return Err(bad(format!("the array value type {other}"))),
             }
+            if out.len() > MAX_FORMULA_TEXT_BYTES {
+                return Err(bad("an array constant whose text exceeds the size limit"));
+            }
         }
     }
     out.push('}');
@@ -1018,6 +1066,9 @@ fn array_constant(extra: &mut Cursor<'_>) -> Read<String> {
 fn biff8_array_constant(extra: &mut Cursor<'_>) -> Read<String> {
     let columns = usize::from(extra.u8("an array's columns")?) + 1;
     let rows = usize::from(extra.u16("an array's rows")?) + 1;
+    if rows.saturating_mul(columns) > extra.remaining() / 4 {
+        return Err(bad("an array constant larger than its record"));
+    }
     let mut out = String::from("{");
     for row in 0..rows {
         if row > 0 {
@@ -1061,6 +1112,9 @@ fn biff8_array_constant(extra: &mut Cursor<'_>) -> Read<String> {
                 }
                 other => return Err(bad(format!("the array value type {other}"))),
             }
+            if out.len() > MAX_FORMULA_TEXT_BYTES {
+                return Err(bad("an array constant whose text exceeds the size limit"));
+            }
         }
     }
     out.push('}');
@@ -1076,6 +1130,12 @@ fn biff5_array_constant(extra: &mut Cursor<'_>, code_page: u16) -> Read<String> 
         n => usize::from(n),
     };
     let rows = usize::from(extra.u16("an array's rows")?);
+    if rows == 0 {
+        return Err(bad("an empty array constant"));
+    }
+    if rows.saturating_mul(columns) > extra.remaining() / 2 {
+        return Err(bad("an array constant larger than its record"));
+    }
     let mut out = String::from("{");
     for row in 0..rows {
         if row > 0 {
@@ -1109,6 +1169,9 @@ fn biff5_array_constant(extra: &mut Cursor<'_>, code_page: u16) -> Read<String> 
                     );
                 }
                 other => return Err(bad(format!("the array value type {other}"))),
+            }
+            if out.len() > MAX_FORMULA_TEXT_BYTES {
+                return Err(bad("an array constant whose text exceeds the size limit"));
             }
         }
     }

@@ -236,15 +236,17 @@ fn xor_array(password: &[u8]) -> [u8; 16] {
         index -= 1;
         array[index] = xor_ror(password[index], low);
     }
+    let stop = password.len() + (password.len() % 2);
     let mut index = 15usize;
     let mut pad_index = 15 - password.len();
-    while pad_index > 0 {
+    while index >= stop {
         array[index] = xor_ror(PAD_ARRAY[pad_index], high);
-        index -= 1;
-        pad_index -= 1;
-        array[index] = xor_ror(PAD_ARRAY[pad_index], low);
-        index = index.wrapping_sub(1);
-        pad_index = pad_index.wrapping_sub(1);
+        array[index - 1] = xor_ror(PAD_ARRAY[pad_index - 1], low);
+        if index < 2 {
+            break;
+        }
+        index -= 2;
+        pad_index = pad_index.saturating_sub(2);
     }
     array
 }
@@ -277,13 +279,15 @@ enum Scheme {
 }
 
 fn read_u16(body: &[u8], at: usize) -> Result<u16, CryptoError> {
-    body.get(at..at + 2)
+    at.checked_add(2)
+        .and_then(|end| body.get(at..end))
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .ok_or_else(|| CryptoError::Unsupported("a FILEPASS record that is cut off".into()))
 }
 
 fn read_u32(body: &[u8], at: usize) -> Result<u32, CryptoError> {
-    body.get(at..at + 4)
+    at.checked_add(4)
+        .and_then(|end| body.get(at..end))
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .ok_or_else(|| CryptoError::Unsupported("a FILEPASS record that is cut off".into()))
 }
@@ -291,7 +295,8 @@ fn read_u32(body: &[u8], at: usize) -> Result<u32, CryptoError> {
 fn take<const N: usize>(body: &[u8], at: usize) -> Result<[u8; N], CryptoError> {
     let mut out = [0u8; N];
     out.copy_from_slice(
-        body.get(at..at + N)
+        at.checked_add(N)
+            .and_then(|end| body.get(at..end))
             .ok_or_else(|| CryptoError::Unsupported("a FILEPASS record that is cut off".into()))?,
     );
     Ok(out)
@@ -334,15 +339,17 @@ fn scheme(body: &[u8]) -> Result<Scheme, CryptoError> {
                 if !(40..=128).contains(&key_bits) || key_bits % 8 != 0 {
                     return unsupported(format!("an RC4 key of {key_bits} bits"));
                 }
-                let at = header + header_size;
+                let at = header
+                    .checked_add(header_size)
+                    .ok_or_else(|| CryptoError::Unsupported("a FILEPASS record that is cut off".into()))?;
                 if read_u32(body, at)? != 16 {
                     return unsupported("an RC4 CryptoAPI salt that is not 16 bytes");
                 }
                 return Ok(Scheme::CryptoApi {
                     key_bits,
-                    salt: take(body, at + 4)?,
-                    verifier: take(body, at + 20)?,
-                    hash: take(body, at + 40)?,
+                    salt: take(body, at.saturating_add(4))?,
+                    verifier: take(body, at.saturating_add(20))?,
+                    hash: take(body, at.saturating_add(40))?,
                 });
             }
             unsupported(format!("RC4 encryption of version {major}.{minor}"))
@@ -553,5 +560,11 @@ mod tests {
     fn xor_verifier_of_the_empty_password_and_a_known_one() {
         // The verifier of no characters is the constant 0xCE4B.
         assert_eq!(password_verifier(b""), 0xCE4B);
+        // Every password length 1..=15 (both odd and even) builds its 16-byte XOR array cleanly.
+        for len in 1..=15 {
+            let pw = &b"abcdefghijklmno"[..len];
+            let arr = xor_array(pw);
+            assert_eq!(arr.len(), 16);
+        }
     }
 }

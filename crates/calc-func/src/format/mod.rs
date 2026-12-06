@@ -2464,8 +2464,16 @@ pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatC
 /// A declared date-name locale supplies all profile fields used by these date-only
 /// sections. Host separators and designators remain unavailable; admit only fields
 /// that never read them, then use the same formatter with the locale the code names.
-pub(crate) fn text_declared_date_locale(system: DateSystem, value: f64, code: &str) -> Rendered {
+pub(crate) fn text_declared_date_locale(
+    system: DateSystem,
+    value: f64,
+    code: &str,
+    separators: Option<(&str, &str)>,
+) -> Rendered {
     let sections = sections(code);
+    if invalid_datetime_sections(&sections, '.') && invalid_datetime_sections(&sections, ',') {
+        return Err(Failure::Value);
+    }
     if sections
         .iter()
         .any(|section| condition_of(section).is_some())
@@ -2473,7 +2481,32 @@ pub(crate) fn text_declared_date_locale(system: DateSystem, value: f64, code: &s
         return Err(Failure::NotModelled);
     }
     let (section, _) = choose(&sections, value).map_err(|_| Failure::NotModelled)?;
-    let (stripped, name_locale, _, _) = strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
+    let (stripped, name_locale, name_lcid, locale_declared) =
+        strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
+    let (calendar, body) = calendar_and_body(&section, &stripped);
+    let hijri = calendar == Some(datetime::Calendar::Hijri);
+    let lone_elapsed = lone_elapsed_code(if hijri { body.trim() } else { body });
+    if value < 0.0 && !lone_elapsed && ['.', ','].into_iter().all(|decimal| {
+        datetime::classify_datetime_format(&stripped, decimal) != datetime::DateTimeFormat::Other
+    }) {
+        return Err(Failure::Value);
+    }
+    let body_lower = body.to_ascii_lowercase();
+    let names_available = hijri
+        || names::tagged_designator(name_lcid, true).is_some()
+        || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
+    let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
+    let numeric_calendar = body_lower.bytes().all(|byte| {
+        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b'/' | b':' | b',' | b' ')
+            || (known_dot && matches!(byte, b'.' | b'0'))
+    });
+    if (calendar.is_some() || locale_declared) && names_available && (numeric_calendar || lone_elapsed) {
+        let mut profile = crate::locale::format_profile(crate::locale::LocaleId::EnZa);
+        if let Some((decimal, group)) = separators {
+            profile = profile.with_separators(decimal, group).ok_or(Failure::NotModelled)?;
+        }
+        return text(&profile, system, value, code);
+    }
     let locale = name_locale.ok_or(Failure::NotModelled)?;
     if stripped.trim().is_empty()
         || !stripped.chars().all(|c| {
@@ -2529,7 +2562,7 @@ fn has_general_keyword(section: &str) -> bool {
 }
 
 fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime};
+    use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
     if !value.is_nan() {
         return Err(Failure::Value);
     }
@@ -2562,7 +2595,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
         .next()
         .unwrap_or('.');
     let date_format = datetime::classify_datetime_format(&stripped, code_decimal);
-    if matches!(date_format, DateTime | NamedDateTime | MixedNameAndNumber) {
+    if matches!(date_format, DateTime | NamedDateTime | InvalidDateTime) {
         return Err(Failure::Value);
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
@@ -2643,16 +2676,35 @@ fn localized_code_profile(profile: &FormatProfile) -> FormatProfile {
     }
 }
 
-fn has_calendar_prefix(section: &str) -> bool {
-    // A b run followed by a digit may be a calendar prefix (B1, B2).
-    section
-        .chars()
-        .zip(section.chars().skip(1))
-        .any(|(b, next)| matches!(b, 'b' | 'B') && next.is_ascii_digit())
+fn invalid_datetime_sections(sections: &[String], decimal: char) -> bool {
+    use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
+    sections.iter().enumerate().any(|(index, section)| {
+        strip_tokens(section).is_ok_and(|(section, _, _, _)| {
+            let kind = datetime::classify_datetime_format(&section, decimal);
+            kind == InvalidDateTime || (index == 3 && matches!(kind, DateTime | NamedDateTime))
+        })
+    })
+}
+
+fn lone_elapsed_code(section: &str) -> bool {
+    bracket(section).is_some_and(|(token, rest)| rest.is_empty() && is_elapsed(token))
+}
+
+fn calendar_and_body<'a>(mut section: &str, stripped: &'a str) -> (Option<datetime::Calendar>, &'a str) {
+    let (calendar, body) = datetime::calendar_prefix(stripped);
+    if calendar == Some(datetime::Calendar::Hijri) {
+        while let Some((token, rest)) = bracket(section) {
+            if token.strip_prefix('$').and_then(|tag| tag.split_once('-')).is_some_and(|(_, locale)| !locale.is_empty()) {
+                return (Some(datetime::Calendar::Gregorian), body);
+            }
+            section = rest;
+        }
+    }
+    (calendar, body)
 }
 
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime, Other};
+    use datetime::DateTimeFormat::{DateTime, NamedDateTime, Other};
     if !value.is_finite() {
         return Err(Failure::Value);
     }
@@ -2674,47 +2726,33 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     {
         date_format = Other;
     }
-    // Excel 20527 en-ZA validates date names even in sections the current value does not use.
-    if measured_host(profile) {
-        if date_format == MixedNameAndNumber && !has_calendar_prefix(&stripped) {
-            return Err(Failure::Value);
-        }
-        for (index, other) in sections.iter().enumerate() {
-            if index < 3 && *other == section {
-                continue;
-            }
-            if let Ok((other, _, _, _)) = strip_tokens(other) {
-                let kind = datetime::classify_datetime_format(&other, code_decimal);
-                if (kind == MixedNameAndNumber || (index == 3 && kind == NamedDateTime))
-                    && !has_calendar_prefix(&other)
-                {
-                    return Err(Failure::Value);
-                }
-            }
-        }
+    // Excel validates all sections even when the value uses only one of them.
+    if measured_host(profile) && invalid_datetime_sections(&sections, code_decimal) {
+        return Err(Failure::Value);
     }
+    let (calendar, body) = calendar_and_body(&section, &stripped);
+    if calendar.is_some() && body.is_empty() {
+        return Ok(if value < 0.0 && !signed_section { "-" } else { "" }.to_owned());
+    }
+    let stripped = body;
     if stripped.trim().eq_ignore_ascii_case("general") {
         let shown = general(profile, if signed_section { value.abs() } else { value });
         return Ok(shown);
     }
     let magnitude_only = signed_section;
-    if !locale_declared && measured_host(profile) && datetime::has_invalid_exponent(&stripped) {
+    if measured_host(profile)
+        && (calendar == Some(datetime::Calendar::Hijri)
+            || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
+        && datetime::has_invalid_exponent(&stripped)
+    {
         return Err(Failure::Value);
     }
     if matches!(date_format, DateTime | NamedDateTime) {
         // Excel 20527 en-ZA: a code that is one elapsed token alone (`[h]`, `[mm]`, `[ss]`)
         // writes negative and large values (`TEXT(-0.25,"[ss]")` is `-21600`); with any other
         // token (`[h]:mm:ss`, `[s].00`) they are #VALUE!.
-        let lone_elapsed = stripped
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-            .is_some_and(|run| {
-                let mut chars = run.chars();
-                chars.next().is_some_and(|first| {
-                    matches!(first.to_ascii_lowercase(), 'h' | 'm' | 's')
-                        && run.chars().all(|c| c.eq_ignore_ascii_case(&first))
-                })
-            });
+        let hijri_elapsed = calendar == Some(datetime::Calendar::Hijri) && lone_elapsed_code(stripped.trim());
+        let lone_elapsed = hijri_elapsed || lone_elapsed_code(stripped);
         if !lone_elapsed && value < 0.0 {
             return Err(Failure::Value);
         }
@@ -2731,28 +2769,18 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         {
             return Err(Failure::Value);
         }
-        let untagged_host = !locale_declared && measured_host(profile);
-        if has_calendar_prefix(&stripped)
-            || stripped.chars().any(|c| {
-                c == 'B'
-                    || (c == 'b' && !untagged_host)
-                    || (matches!(c, 'e' | 'g' | 'G')
-                        && name_locale != Some(crate::locale::LocaleId::JaJp)
-                        && !untagged_host)
-            })
-        {
-            return Err(Failure::NotModelled);
-        }
-        return datetime::render_with_datetime_tokens(
+        let negative_hijri_elapsed = hijri_elapsed && value < 0.0;
+        let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
-            value,
+            if negative_hijri_elapsed { value.abs() } else { value },
             &stripped,
             name_locale,
             name_lcid,
             !locale_declared,
-        )
-        .ok_or(Failure::NotModelled);
+            calendar,
+        )?;
+        return Ok(if negative_hijri_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
         return Err(Failure::Value);
@@ -3174,8 +3202,9 @@ mod tests {
         assert_eq!(t(0x3f21e6629d179000, "abc def").unwrap(), "a43c 01900f");
         assert_eq!(t(0x40c1458000000000, "abc def").unwrap(), "a67c 171924f");
         assert_eq!(t(0x40c1458000000000, "bbbb").unwrap(), "2467");
-        assert!(matches!(t(0x40c1458000000000, "B2yyyy"), Err(Failure::NotModelled)));
-        assert!(matches!(t(0x40c1458000000000, "bbb"), Err(Failure::NotModelled)));
+        assert_eq!(t(0x40c1458000000000, "B2yyyy").unwrap(), "1342");
+        // Excel 16.0.20625.20142 writes the full year with three b letters.
+        assert_eq!(t(0x40c1458000000000, "bbb").unwrap(), "2467");
         let v = |value: f64, code: &str| text(&za, DateSystem::System1900, value, code);
         assert_eq!(v(2958465.99999, "b").unwrap(), "54");
         assert_eq!(v(2958465.99999, "bbbb").unwrap(), "10542");

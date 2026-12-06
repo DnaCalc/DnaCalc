@@ -164,11 +164,15 @@ better program to protect a count.
     probability `P = max(s, n - s) / N`, `q = 1 - P`, flushing subnormal leaves and falling back to
     `P = n / N` when `BINOM.DIST(n, N, P, FALSE) == 0.0` (`20/20` orbit discriminators for `(a / c) * b`).
     In `HYPGEOM.DIST(..., TRUE)`, scanning `s = 0..70` showed `±100`-ULP jumps tracking `PMF(s)`'s noise
-    up to the mean `s * N <= n * k` and `1 - PMF(s + 1) * ...` above it; keeping `st` separate from `1.0`
+    up to the mean `s * N <= n * k` and the complementary mass above it. Keeping `st` separate from `1.0`
     (`pmf * (1 + st)`) and evaluating the C compound assignment `w *= (num) / (den)` (RHS quotient rounded
     before multiplying `w`) took `54/61 -> 61/61` on the scan, `22/22` on interior CDF rows, and both full
     witness banks to `100%` exact (`HYPGEOM.DIST` `3,572 -> 4,033 / 4,033`, `HYPGEOMDIST` `2,950 -> 2,954 /
-    2,954`, `0` regressions; `dc-j9k.626`, `cb30`).
+    2,954`, zero regressions, `dc-j9k.626`, `cb30`). Further upper-tail readbacks on Excel
+    16.0.20625.20142 established the seed's orientation. Evaluate the lower tail at
+    `n - s - 1` with `N - k` failures in the population, then subtract that result from one.
+    The success and failure masses have different rounding. The failure mass took
+    487/537 upper CDF matches to 537/537 with zero losses (`dc-rmfh3`).
 31. **Unify an overflow-boundary intermediate with the finite path instead of guarding around a rewrite.**
     `dc-j9k.500` had shown that `MIRR` overflows `#NUM!` when `positive_time_zero * growth` overflows even
     when `(-positive_npv) * growth` stays finite, and added a guard while keeping `(-positive_npv) *

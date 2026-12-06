@@ -1,0 +1,372 @@
+//! The x87 atlas probe runner, first version (dc-gj1cr.2; design in docs/x87-atlas/HARNESS.md).
+//!
+//!   x87-atlas cpu [--microcode <hex>]         the host fingerprint
+//!   x87-atlas settle                          the light probes behind docs/x87-atlas/PLAN.md
+//!   x87-atlas canary [--rows <dir>] [--only <INST>] [--microcode <hex>]
+//!                                             the longitudinal set: one digest line per
+//!                                             (instruction, set, control word), with the rows
+//!                                             on which the software x87 equals the hardware
+//!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts (or models) differ
+//!   x87-atlas selftest                        the runner against facts IEEE 754 fixes
+//!
+//! A value is 20 lowercase hex digits: 4 of sign and exponent, 16 of significand (the `fstp tbyte`
+//! image read from its high byte down). A control word and a status word are 4 hex digits.
+//! Canonical rows (LF line ends, TAB separated):
+//!   argument row  INST cw a b        (`-` for an operand the instruction does not take)
+//!   answer row    r1 r2 sw           (`-` for a result the instruction does not leave)
+
+#[allow(dead_code, clippy::all)]
+#[path = "../../../crates/calc-func/src/ported/excel_numeric/soft87.rs"]
+mod soft87;
+
+#[allow(dead_code, clippy::all)]
+#[path = "../../calc-verdict/src/sha256.rs"]
+mod sha256;
+
+#[allow(dead_code)]
+#[path = "../../calc-verdict/src/generator/counter.rs"]
+mod counter;
+
+mod hw;
+mod sets;
+mod settle;
+
+use hw::{INSTRUCTIONS, Inst, Out};
+use sha256::sha256_hex;
+use soft87::Ext80;
+use std::io::Write;
+
+pub const CW_RN: u16 = 0x133F;
+pub const CW_RD: u16 = 0x173F;
+pub const CW_RU: u16 = 0x1B3F;
+pub const CW_RZ: u16 = 0x1F3F;
+pub const CW_PC53: u16 = 0x123F;
+pub const CW_PC24: u16 = 0x103F;
+
+pub fn ext(neg: bool, exp: i32, sig: u64) -> Ext80 {
+    raw(((exp + 16383) as u16) | if neg { 0x8000 } else { 0 }, sig)
+}
+pub fn raw(se: u16, sig: u64) -> Ext80 {
+    let mut b = [0u8; 10];
+    b[..8].copy_from_slice(&sig.to_le_bytes());
+    b[8..].copy_from_slice(&se.to_le_bytes());
+    Ext80(b)
+}
+pub fn parts(x: &Ext80) -> (u16, u64) {
+    (
+        u16::from_le_bytes([x.0[8], x.0[9]]),
+        u64::from_le_bytes(x.0[..8].try_into().unwrap()),
+    )
+}
+pub fn hex(x: &Ext80) -> String {
+    let (se, sig) = parts(x);
+    format!("{se:04x}{sig:016x}")
+}
+pub fn unhex(s: &str) -> Ext80 {
+    assert!(s.len() == 20, "bad value {s}");
+    raw(
+        u16::from_str_radix(&s[..4], 16).unwrap(),
+        u64::from_str_radix(&s[4..], 16).unwrap(),
+    )
+}
+
+/// Whether the software x87 defines the instruction at this operand: its series for F2XM1, FPTAN
+/// and FYL2XP1 are written for the documented (or, for FPTAN, the reduced) range only and do not
+/// end outside it.
+fn soft_defined(name: &str, b: &Ext80) -> bool {
+    let (se, sig) = parts(b);
+    let e = (se & 0x7fff) as i32 - 16383;
+    let special = se & 0x7fff == 0x7fff || sig == 0;
+    match name {
+        "F2XM1" => special || e < 0 || (e == 0 && sig == 1 << 63),
+        "FPTAN" => special || e < 0,
+        "FYL2XP1" => special || e < -1,
+        _ => true,
+    }
+}
+
+/// The software x87's answer for an instruction it models, or `None`.
+pub fn soft(name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
+    use soft87::*;
+    if !soft_defined(name, b) {
+        return None;
+    }
+    Some(match name {
+        "FADD" => ext_add(a, b, cw),
+        "FSUB" => ext_sub(a, b, cw),
+        "FSUBR" => ext_sub(b, a, cw),
+        "FMUL" => ext_mul(a, b, cw),
+        "FDIV" => ext_div(a, b, cw),
+        "FDIVR" => ext_div(b, a, cw),
+        "FSQRT" => ext_sqrt(b, cw),
+        "FRNDINT" => ext_rndint(b, cw),
+        "FSCALE" => ext_scale(b, a, cw),
+        "FABS" => ext_abs(b, cw),
+        "FCHS" => ext_chs(b, cw),
+        "F2XM1" => ext_f2xm1(b, cw),
+        "FYL2X" => ext_fyl2x(a, b, cw),
+        "FYL2XP1" => ext_fyl2xp1(a, b, cw),
+        "FPATAN" => ext_fpatan(a, b, cw),
+        "FPTAN" => ext_tan(b, cw),
+        _ => return None,
+    })
+}
+
+pub fn arg_row(i: &Inst, cw: u16, a: &Ext80, b: &Ext80) -> String {
+    let (ha, hb) = match i.arity() {
+        0 => ("-".to_string(), "-".to_string()),
+        1 => ("-".to_string(), hex(b)),
+        _ => (hex(a), hex(b)),
+    };
+    format!("{}\t{cw:04x}\t{ha}\t{hb}", i.name)
+}
+pub fn answer_row(o: &Out) -> String {
+    let r = |k: u8| {
+        if o.n > k {
+            hex(&o.r[k as usize])
+        } else {
+            "-".to_string()
+        }
+    };
+    format!("{}\t{}\t{:04x}", r(0), r(1), o.sw)
+}
+
+fn canary(args: &[String]) {
+    let mut rows_dir: Option<String> = None;
+    let mut only: Option<String> = None;
+    let mut microcode: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--rows" => rows_dir = it.next().cloned(),
+            "--only" => only = it.next().cloned(),
+            "--microcode" => microcode = it.next().cloned(),
+            other => panic!("unknown option {other}"),
+        }
+    }
+    let out = std::io::stdout();
+    let mut out = out.lock();
+    for (k, v) in hw::fingerprint(microcode.as_deref()) {
+        writeln!(out, "# {k}\t{v}").unwrap();
+    }
+    writeln!(out, "# set_version\t{}", sets::VERSION).unwrap();
+    writeln!(
+        out,
+        "inst\tset\tcw\trows\targ_digest\thw_digest\tsoft_rows\tsoft_equal"
+    )
+    .unwrap();
+    for i in INSTRUCTIONS {
+        if only.as_deref().is_some_and(|o| o != i.name) {
+            continue;
+        }
+        for set in sets::sets_for(i) {
+            for &cw in set.cws {
+                let mut args_text = String::from("dnacalc-x87-args/1\n");
+                let mut hw_text = String::new();
+                let mut equal = 0u64;
+                let mut modelled = 0u64;
+                let n = set.len();
+                for idx in 0..n {
+                    let (a, b) = set.at(idx);
+                    let o = i.exec(&a, &b, cw);
+                    args_text.push_str(&arg_row(i, cw, &a, &b));
+                    args_text.push('\n');
+                    hw_text.push_str(&answer_row(&o));
+                    hw_text.push('\n');
+                    // The software x87 models values, not flags, so it is scored by rows equal.
+                    if let Some(s) = soft(i.name, &a, &b, cw) {
+                        modelled += 1;
+                        equal += (o.n >= 1 && s == o.r[0]) as u64;
+                    }
+                }
+                let arg_digest = sha256_hex(args_text.as_bytes());
+                let frame = |answers: &str| {
+                    sha256_hex(format!("dnacalc-x87-answers/1\n{arg_digest}\n{answers}").as_bytes())
+                };
+                let hw_digest = frame(&hw_text);
+                let (soft_rows, soft_equal) = if modelled > 0 {
+                    (modelled.to_string(), equal.to_string())
+                } else {
+                    ("-".into(), "-".into())
+                };
+                writeln!(
+                    out,
+                    "{}\t{}\t{cw:04x}\t{n}\t{arg_digest}\t{hw_digest}\t{soft_rows}\t{soft_equal}",
+                    i.name, set.name
+                )
+                .unwrap();
+                if let Some(dir) = &rows_dir {
+                    std::fs::create_dir_all(dir).unwrap();
+                    let path = format!("{dir}/{}.{}.{cw:04x}.tsv", i.name, set.name);
+                    let mut text = String::new();
+                    for (arg, ans) in args_text.lines().skip(1).zip(hw_text.lines()) {
+                        text.push_str(arg);
+                        text.push('\t');
+                        text.push_str(ans);
+                        text.push('\n');
+                    }
+                    std::fs::write(path, text).unwrap();
+                }
+            }
+        }
+    }
+}
+
+/// Rows present in both files (same argument columns) whose answers differ.
+fn diff(a: &str, b: &str) {
+    let read = |p: &str| -> std::collections::BTreeMap<String, String> {
+        std::fs::read_to_string(p)
+            .unwrap_or_else(|e| panic!("{p}: {e}"))
+            .lines()
+            .map(|l| {
+                let cols: Vec<&str> = l.split('\t').collect();
+                (cols[..4].join("\t"), cols[4..].join("\t"))
+            })
+            .collect()
+    };
+    let (ra, rb) = (read(a), read(b));
+    let mut differing = 0u64;
+    let mut common = 0u64;
+    for (k, va) in &ra {
+        if let Some(vb) = rb.get(k) {
+            common += 1;
+            if va != vb {
+                differing += 1;
+                println!("{k}\t{va}\t{vb}");
+            }
+        }
+    }
+    eprintln!(
+        "{differing} differing of {common} common rows ({} and {} rows)",
+        ra.len(),
+        rb.len()
+    );
+}
+
+/// Facts IEEE 754 and the manuals fix, to show the runner reads operands, results and flags right.
+fn selftest() {
+    let one = ext(false, 0, 1 << 63);
+    let two = ext(false, 1, 1 << 63);
+    let three = ext(false, 1, 3 << 62);
+    let run = |n: &str, a: &Ext80, b: &Ext80, cw: u16| hw::inst(n).exec(a, b, cw);
+    let mut checks = 0;
+    let mut check = |what: &str, ok: bool| {
+        assert!(ok, "selftest failed: {what}");
+        checks += 1;
+    };
+    check("1 + 2 = 3, exact, no flags", {
+        let o = run("FADD", &one, &two, CW_RN);
+        o.r[0] == three && o.sw & 0x3f == 0
+    });
+    check(
+        "3 - 1 = 2 (a - b)",
+        run("FSUB", &three, &one, CW_RN).r[0] == two,
+    );
+    check(
+        "1 - 3 = -2 (FSUBR is b - a)",
+        run("FSUBR", &three, &one, CW_RN).r[0] == ext(true, 1, 1 << 63),
+    );
+    let third = run("FDIV", &one, &three, CW_RN);
+    check(
+        "1 / 3 = 3ffd aaaa...ab: rounded up under RN, PE and C1 set",
+        hex(&third.r[0]) == "3ffdaaaaaaaaaaaaaaab" && third.sw & 0x220 == 0x220,
+    );
+    let third_up = run("FDIV", &one, &three, CW_RU);
+    check(
+        "1 / 3 under RU is one unit above RZ",
+        parts(&third_up.r[0]).1 == parts(&run("FDIV", &one, &three, CW_RZ).r[0]).1 + 1,
+    );
+    let seventh = run("FDIV", &one, &ext(false, 2, 7 << 61), CW_RN);
+    check(
+        "1 / 7 = 3ffc 9249...49: rounded down under RN, PE set, C1 clear",
+        hex(&seventh.r[0]) == "3ffc9249249249249249" && seventh.sw & 0x220 == 0x020,
+    );
+    check("FLD1", run("FLD1", &one, &one, CW_RN).r[0] == one);
+    check(
+        "FLDPI equals the software constant",
+        run("FLDPI", &one, &one, CW_RN).r[0] == soft87::ext_pi(),
+    );
+    check(
+        "sqrt(1/0) flags: FDIV by zero sets ZE",
+        run("FDIV", &one, &ext(false, -16383, 0), CW_RN).sw & 0x04 != 0,
+    );
+    check(
+        "FSCALE: 3 * 2^2 = 12 (b scaled by a)",
+        run("FSCALE", &two, &three, CW_RN).r[0] == ext(false, 3, 3 << 62),
+    );
+    let x = run("FXTRACT", &one, &three, CW_RN);
+    check(
+        "FXTRACT 3: exponent 1 (first), significand 1.5 (second)",
+        x.r[0] == one && x.r[1] == ext(false, 0, 3 << 62),
+    );
+    let t = run("FPTAN", &one, &ext(false, -16383, 0), CW_RN);
+    check(
+        "FPTAN 0: tangent 0 (first), pushed 1.0 (second)",
+        parts(&t.r[0]) == (0, 0) && t.r[1] == one,
+    );
+    check(
+        "FXAM of +1: C3 C2 C0 = 0 1 0 (normal)",
+        run("FXAM", &one, &one, CW_RN).sw & 0x4500 == 0x0400,
+    );
+    let st = run("FSTP.M64", &one, &third.r[0], CW_RN);
+    check(
+        "FSTP m64 of 1/3",
+        parts(&st.r[0]).1 == (1.0f64 / 3.0).to_bits(),
+    );
+    check(
+        "FISTP m32 of 3",
+        parts(&run("FISTP.M32", &one, &three, CW_RN).r[0]).1 == 3,
+    );
+    // Every modelled exact operation equals the hardware on a small sample, under six control words.
+    let mut rows = 0u64;
+    for name in ["FADD", "FSUB", "FMUL", "FDIV", "FSQRT", "FRNDINT"] {
+        let i = hw::inst(name);
+        let kind = sets::Kind::Random {
+            a: (-40, 40, true),
+            b: (-40, 40, name != "FSQRT"),
+        };
+        let set = sets::Set {
+            inst: name,
+            name: "selftest",
+            kind,
+            n: 2000,
+            cws: &[],
+        };
+        for cw in [CW_RN, CW_RD, CW_RU, CW_RZ, CW_PC53, CW_PC24] {
+            for idx in 0..set.len() {
+                let (a, b) = set.at(idx);
+                let o = i.exec(&a, &b, cw);
+                assert!(
+                    soft(name, &a, &b, cw) == Some(o.r[0]),
+                    "{name} {cw:04x} {} {}",
+                    hex(&a),
+                    hex(&b)
+                );
+                rows += 1;
+            }
+        }
+    }
+    println!("selftest: {checks} fixed facts and {rows} exact-operation rows equal");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("cpu") => {
+            let microcode = args
+                .iter()
+                .position(|a| a == "--microcode")
+                .and_then(|p| args.get(p + 1));
+            for (k, v) in hw::fingerprint(microcode.map(String::as_str)) {
+                println!("{k}\t{v}");
+            }
+        }
+        Some("settle") => settle::run(),
+        Some("canary") => canary(&args[1..]),
+        Some("diff") => diff(&args[1], &args[2]),
+        Some("selftest") => selftest(),
+        _ => eprintln!(
+            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--only <INST>] | diff <a> <b> | selftest"
+        ),
+    }
+}

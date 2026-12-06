@@ -1139,27 +1139,35 @@ pub(super) fn render_axes(
     let mut row_ids = BTreeMap::<Vec<usize>, usize>::new();
     let mut row_totals: Vec<BTreeMap<Vec<usize>, Total>> =
         (0..row_fields.len()).map(|_| BTreeMap::new()).collect();
+    let source_row_levels: Vec<usize> = row_fields
+        .iter()
+        .enumerate()
+        .filter(|&(_, &field)| field != usize::MAX && field != ROOT)
+        .map(|(level, _)| level)
+        .collect();
+    let source_col_levels: Vec<usize> = levels
+        .iter()
+        .enumerate()
+        .filter(|&(_, level)| level.field.is_some())
+        .map(|(depth, _)| depth)
+        .collect();
     // With one source field on each axis, these aggregations visit the intersections
     // in display order. The grand total combines the rounded row accumulators.
-    let ordered_column = levels
-        .iter()
-        .position(|level| level.field.is_some())
-        .filter(|_| {
-            !root_only
-                && !multiple_rows
-                && levels.len() == value_level + 1
-                && show == "normal"
-                && table.filters.is_empty()
-                && table.page_fields.is_empty()
-        });
+    let ordered_axes = if source_row_levels.len() == 1 && source_col_levels.len() == 1 {
+        Some((source_row_levels[0], source_col_levels[0]))
+    } else {
+        None
+    };
+    let ordered_column = ordered_axes.map(|(_, col_depth)| col_depth);
     let ordered_measure = |measure: usize| {
-        ordered_column.is_some()
+        ordered_axes.is_some()
             && matches!(
                 table.data_fields[measure].subtotal.as_str(),
-                "product" | "stdDev"
+                "product" | "stdDev" | "stdDevp" | "var" | "varp"
             )
     };
-    let mut ordered_records = BTreeMap::<(usize, usize, usize), Vec<&PivotItem>>::new();
+    let mut ordered_records =
+        BTreeMap::<(usize, usize, usize), (Vec<usize>, Vec<&PivotItem>)>::new();
     let mut subtotal_records = BTreeMap::<Vec<usize>, Vec<&PivotItem>>::new();
     for record in &snapshot.records {
         if !page_allows(table, cache, record)? {
@@ -1242,10 +1250,11 @@ pub(super) fn render_axes(
             } else {
                 row_keys.push(row_path[0]);
             }
-            if let Some(column) = ordered_column.filter(|_| ordered_measure(m)) {
+            if let Some((row_level, col_depth)) = ordered_axes.filter(|_| ordered_measure(m)) {
                 ordered_records
-                    .entry((m, row_keys[0], indexes[column]))
-                    .or_default()
+                    .entry((m, row_path[row_level], indexes[col_depth]))
+                    .or_insert_with(|| (row_keys.clone(), Vec::new()))
+                    .1
                     .push(value);
             }
             for depth in 0..=indexes.len() {
@@ -1277,15 +1286,17 @@ pub(super) fn render_axes(
             return Err(bad("The pivot has too many row and column combinations"));
         }
     }
-    if let Some(depth) = ordered_column {
+    if let Some((_, depth)) = ordered_axes {
         // Replay individual factors in source order inside each intersection.
         let mut ordered = BTreeMap::<_, Total>::new();
-        let mut row_accumulators = BTreeMap::<(usize, usize), Total>::new();
-        for ((measure, row, column), records) in ordered_records {
+        let mut row_accumulators = BTreeMap::<(usize, usize), (Vec<usize>, Total)>::new();
+        for ((measure, source_row, column), (keys, records)) in ordered_records {
             let mut column_path = vec![measure; levels.len()];
             column_path[depth] = column;
-            let column_total = (usize::MAX, column_path, measure);
-            let row_total = row_accumulators.entry((measure, row)).or_default();
+            let column_total = (usize::MAX, column_path.clone(), measure);
+            let (_, row_total) = row_accumulators
+                .entry((measure, source_row))
+                .or_insert_with(|| (keys.clone(), Total::default()));
             for value in records {
                 row_total.push(value)?;
                 ordered
@@ -1293,13 +1304,34 @@ pub(super) fn render_axes(
                     .or_default()
                     .push(value)?;
             }
+            if row_values == Some(0)
+                && let Some(&measure_key) = keys.first()
+                && let Some(col_acc) = ordered.get(&column_total).cloned()
+            {
+                ordered.insert((measure_key, column_path, measure), col_acc);
+            }
         }
-        for ((measure, row), total) in row_accumulators {
+        for ((measure, _), (keys, total)) in row_accumulators {
             ordered
                 .entry((usize::MAX, Vec::new(), measure))
                 .or_default()
                 .merge_ordered_row(&total);
-            ordered.insert((row, Vec::new(), measure), total);
+            let leaf_key = *keys.last().expect("row key");
+            ordered.insert((leaf_key, Vec::new(), measure), total.clone());
+            if row_values == Some(1)
+                && let Some(&parent_key) = keys.first()
+            {
+                ordered.insert((parent_key, Vec::new(), measure), total);
+            }
+        }
+        if row_values == Some(0) {
+            for measure in 0..table.data_fields.len() {
+                if let Some(&measure_key) = row_ids.get(&vec![measure])
+                    && let Some(grand) = ordered.get(&(usize::MAX, Vec::new(), measure)).cloned()
+                {
+                    ordered.insert((measure_key, Vec::new(), measure), grand);
+                }
+            }
         }
         totals.extend(ordered);
     }
@@ -1411,20 +1443,18 @@ pub(super) fn render_axes(
     }
     // The ww10 precision reports have one populated intersection per row. Their overflow
     // results cover source fields with an overflowing intersection in every used column.
+    let has_any_variance_overflow = totals.iter().any(|((_, _, measure), total)| {
+        total.source_error().is_none()
+            && total.variance_overflows(&table.data_fields[*measure].subtotal)
+    });
+    let one_d_variance_allowed = !multiple_rows && (values_only || rows_only);
     let mut variance_overflow_rows = BTreeSet::new();
     let mut variance_overflow_columns = BTreeSet::new();
-    let mut variance_column = ordered_column.filter(|_| {
-        table
-            .data_fields
-            .iter()
-            .any(|data| matches!(data.subtotal.as_str(), "var" | "varp"))
-            && table.data_fields.iter().all(|data| {
-                matches!(
-                    data.subtotal.as_str(),
-                    "sum" | "average" | "var" | "varp" | "count" | "countNums"
-                )
-            })
-    });
+    let mut variance_column = if has_any_variance_overflow && !one_d_variance_allowed {
+        ordered_column.filter(|_| !multiple_rows && show == "normal")
+    } else {
+        None
+    };
     if let Some(depth) = variance_column {
         let mut row_columns = BTreeMap::new();
         for ((row, column, measure), total) in &totals {
@@ -1449,14 +1479,38 @@ pub(super) fn render_axes(
             }
         }
     }
-    if variance_column.is_none() {
-        variance_overflow_rows.clear();
-        variance_overflow_columns.clear();
-    }
     let variance_overflow_fields: BTreeSet<_> = variance_overflow_columns
         .iter()
         .map(|&(_, field)| field)
         .collect();
+    if variance_column.is_some()
+        && (variance_overflow_fields.is_empty()
+            || table.data_fields.iter().any(|data| {
+                variance_overflow_fields.contains(&data.field)
+                    && !matches!(
+                        data.subtotal.as_str(),
+                        "sum"
+                            | "average"
+                            | "var"
+                            | "varp"
+                            | "stdDev"
+                            | "stdDevp"
+                            | "count"
+                            | "countNums"
+                    )
+            }))
+    {
+        variance_column = None;
+    }
+    if variance_column.is_none() {
+        variance_overflow_rows.clear();
+        variance_overflow_columns.clear();
+        if has_any_variance_overflow && !one_d_variance_allowed {
+            return Err(bad(
+                "Variance overflow in this layout needs Excel measurements",
+            ));
+        }
+    }
     if let Some(depth) = variance_column
         && totals.keys().any(|(row, column, measure)| {
             let field = table.data_fields[*measure].field;
@@ -1471,6 +1525,9 @@ pub(super) fn render_axes(
         ));
     }
     let variance_overflow = |row, column: &[usize], field| {
+        if variance_column.is_none() {
+            return false;
+        }
         if row == usize::MAX {
             if column.is_empty() {
                 variance_overflow_fields.contains(&field)
@@ -1483,18 +1540,21 @@ pub(super) fn render_axes(
             column.is_empty() && variance_overflow_rows.contains(&(row, field))
         }
     };
+    let unmeasured_grouped_product_axes =
+        source_row_levels.len() > 1 || !source_col_levels.is_empty();
     if totals.iter().any(|((row, column, measure), total)| {
         let data = &table.data_fields[*measure];
         let kind = data.subtotal.as_str();
-        if variance_column.is_some() && matches!(kind, "var" | "varp") {
+        if variance_column.is_some()
+            && matches!(kind, "var" | "varp" | "stdDev" | "stdDevp")
+        {
             !variance_overflow(*row, column, data.field)
                 && !total.supports_variance(kind, variance_overflow_fields.contains(&data.field))
         } else if ordered_measure(*measure) {
             !total.supports_ordered(kind)
         } else {
             !total.supports(kind)
-                || ((multiple_rows || levels.iter().any(|level| level.field.is_some()))
-                    && !total.supports_grouped_product(kind))
+                || (unmeasured_grouped_product_axes && !total.supports_grouped_product(kind))
         }
     }) {
         return Err(bad(

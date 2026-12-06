@@ -1,0 +1,18 @@
+# The x87 atlas probe runner (epic dc-gj1cr, docs/x87-atlas/HARNESS.md). It is its own workspace,
+# never a member of the DnaCalc workspace, and has no dependencies, so one folder builds offline on
+# every probe host (Linux and Windows, x86-64 only). It reads the one software x87
+# (crates/calc-func/src/ported/excel_numeric/soft87.rs) and the one SHA-256
+# (tools/calc-verdict/src/sha256.rs) by path; it copies neither.
+[package]
+name = "x87-atlas"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Runs x87 instructions from recipes of 80-bit operands and control words, records results and status words, and writes per-host digests and differing rows."
+
+[workspace]
+
+[profile.release]
+opt-level = 2
+debug = false

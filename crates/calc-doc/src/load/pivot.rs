@@ -1308,9 +1308,9 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                 if path.iter().map(String::as_str).collect::<Vec<_>>()
                     == ["dataFields", "dataField", "extLst"]
                 {
-                    match data_extension.take() {
-                        Some((2, false, Some(show))) => {
-                            data_fields.last_mut().unwrap().extended_show = Some(show)
+                    match (data_extension.take(), data_fields.last_mut()) {
+                        (Some((2, false, Some(show))), Some(field)) => {
+                            field.extended_show = Some(show)
                         }
                         _ => unsupported.push("data field extension".into()),
                     }
@@ -1318,9 +1318,9 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                 if path.iter().map(String::as_str).collect::<Vec<_>>()
                     == ["pivotFields", "pivotField", "autoSortScope"]
                 {
-                    match sort_scope.take() {
-                        Some((4, false, Some(measure))) => {
-                            fields.last_mut().unwrap().sort_measure = Some(measure)
+                    match (sort_scope.take(), fields.last_mut()) {
+                        (Some((4, false, Some(measure))), Some(field)) => {
+                            field.sort_measure = Some(measure)
                         }
                         _ => unsupported.push("unsupported value sort".into()),
                     }

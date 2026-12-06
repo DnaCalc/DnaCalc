@@ -18,6 +18,27 @@ pub enum Request {
 pub enum FromServer {
     Reply { id: u64, reply: Reply },
     Failed { id: Option<u64>, message: String },
+    Event(Event),
+}
+
+/// A notification sent outside the reply to a batch.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum Event {
+    AutomationEvent {
+        workbook: u64,
+        /// The worksheet's slot and generation in the named workbook.
+        worksheet: [u32; 2],
+        kind: WorksheetEvent,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum WorksheetEvent {
+    /// The changed range's A1 address, as returned by the object model.
+    Changed {
+        address: WireValue,
+    },
+    Calculated,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

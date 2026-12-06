@@ -20,10 +20,10 @@ not built.
 | Python, .NET and JavaScript libraries | Planned (dc-dfl.2.2, dc-dfl.2.3, dc-dfl.2.4) | [Design sketches](#planned) |
 | Embedding the Formula Explorer | Internal | [Embedding](#embedding) |
 
-<h2 id="links">A link to a formula</h2>
+## A link to a formula {#links}
 
 This link opens a formula with its answer:
-[https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29](https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29).
+`https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29`.
 Everything after the `#` stays in the browser; it is never sent to a server.
 
 Write the formula as UTF-8, percent-encoded: letters, digits and `- _ . ~` stay as they are and
@@ -47,7 +47,7 @@ every other byte becomes `%XX`. Further keys follow, joined with `&`:
 Settings at their default are left out. Unknown keys are ignored. The Explorer's Share button
 writes the same form.
 
-<h2 id="runner">The runner</h2>
+## The runner {#runner}
 
 The `dnacalc` runner recalculates whole workbooks on Linux x86-64. Download the
 [site sample](/sample.xlsx) as `book.xlsx`, change one input, then read it back by the same
@@ -62,7 +62,7 @@ An unqualified address names the first sheet. `--json` writes one JSON document.
 status is 0 when done, 1 when cells differ or were refused, and 2 for a usage error or a
 refusal. More in [Engine and runner](/developers/engine/).
 
-<h2 id="rust">Rust</h2>
+## Rust {#rust}
 
 Resolve a function in the catalogue and call it with `calc_func::invoke`. This is the crate's
 own documentation example, compiled and run as a doctest at the commit this page was built from
@@ -75,7 +75,7 @@ own documentation example, compiled and run as a doctest at the commit this page
 The crates are unpublished. Depend on the repository at a pinned commit. The crate contract is
 [`crates/calc-func/CONTRACT.md`](https://github.com/DnaCalc/DnaCalc/blob/master/crates/calc-func/CONTRACT.md).
 
-<h2 id="planned">Python, .NET and JavaScript: design sketches</h2>
+## Python, .NET and JavaScript: design sketches {#planned}
 
 These libraries are **Planned** and do not exist yet. The sketches below show the shape the
 [formula evaluator design](https://github.com/DnaCalc/DnaCalc/blob/master/docs/design/calcfunc-formula-evaluator.md)
@@ -100,7 +100,7 @@ const book = snapshot({ Sheet1: { A1: 0.065, A2: 360, A3: 250000 } });
 const value = evaluate("=PMT(A1/12, A2, -A3)", { at: "Sheet1!B1", workbook: book });
 ```
 
-<h2 id="embedding">Embedding the Formula Explorer</h2>
+## Embedding the Formula Explorer {#embedding}
 
 **Internal.** The site mounts the Explorer from the `dna-onecalc` browser bundle
 (`skin0::mount`, which mounts `dna_shell::formula` and the Explorer view). There is no component

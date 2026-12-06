@@ -15,6 +15,12 @@ coefficient tables or what Excel observably does.
 | 3. Facts only | Numerical Recipes, R nmath, glibc libm, ACM TOMS code other than what calc-func already keeps | Never copied, ported or kept in our repositories. Only an analyst (below) reads them, and only facts leave. |
 | 4. Not used | Microsoft source code (including leaked NT/CRT source); disassembly or decompilation of Excel, Office, VBA or Microsoft runtime DLLs; debuggers, breakpoints, tracing, hooking or memory inspection of an Excel or Office process; undocumented exports, ordinals or interfaces; an agent's remembered knowledge of Excel internals | Nobody reads, runs or uses them (owner, 2026-12-01; `docs/plan/CLEAN_ROOM.md`). Excel and Microsoft libraries are called only through their documented public interfaces (COM object model, XLL SDK C API, documented Windows and C runtime functions); what those calls return is tier 1. |
 
+Processors (the x87 atlas, owner 2026-12-06): the Intel SDM and AMD APM are tier 1, and so are
+results from running the processor ourselves. Berkeley SoftFloat-3e (BSD-3-Clause) and ISC or MIT
+emulators (for example Blink) are tier 2. Bochs and other LGPL or GPL emulators, including Bochs's
+2026 work that fits Intel results, are tier 3: an analyst writes facts only, after the provenance
+check in CLEAN_ROOM.md ("Processors"). Anything derived from microcode internals is tier 4.
+
 The ACM TOMS 654/708 (incomplete gamma and beta) and AS 241 code already in calc-func stays, with
 its source comment, and may be changed like our own.
 
