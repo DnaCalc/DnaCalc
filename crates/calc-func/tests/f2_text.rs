@@ -432,6 +432,19 @@ fn text_literal_digit_formats_use_the_active_group_token() {
         (42.5, "?,???", ",", "   43"),
         (42.5, "0,##0", ",", "0,43"),
         (1234.5, "0,0 ?/2", ",", "1,234 1/2"),
+        (-499.99, "2,", ",", "2"),
+        (-500.0, "2,", ",", "-2"),
+        (-499_999.99, "2,,", ",", "2"),
+        (-500_000.0, "2,,", ",", "-2"),
+        (-499.5, "2,,%", ",", "2%"),
+        (-500.0, "2,%", ",", "-2%"),
+        (-42.5, r#"2,"2""#, ",", "22"),
+        (42.51, ".0", ",", "42.5"),
+        (0.0, ".00", ",", ".00"),
+        (42.51, ".2", ",", "43.2"),
+        (-42.5, "-.0", ",", "--42.5"),
+        (-42.5, ".", ",", "-43."),
+        (0.1, "0.", ",", "0."),
     ] {
         let mut services = EvalServices::new(&mode)
             .with_environment(&env)
@@ -439,6 +452,15 @@ fn text_literal_digit_formats_use_the_active_group_token() {
         text(
             invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
             expected,
+        );
+    }
+    let mut services = EvalServices::new(&mode)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for code in ["1e2", "1e-7", "1E2", "1e+2", "0e0"] {
+        error(
+            invoke(target, &mut Given(vec![n(0.5), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            Value,
         );
     }
 }

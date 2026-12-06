@@ -127,10 +127,7 @@ pub(crate) fn plain_decimal_code(code: &str) -> bool {
     let Some((whole, fraction)) = code.split_once('.') else {
         return false;
     };
-    !whole.is_empty()
-        && whole.bytes().all(|c| c.is_ascii_digit())
-        && !fraction.is_empty()
-        && fraction.bytes().all(|c| c.is_ascii_digit())
+    whole.bytes().all(|c| c.is_ascii_digit()) && fraction.bytes().all(|c| c.is_ascii_digit())
 }
 
 /// ASCII letter literals whose meaning does not read the recorded separators or
@@ -944,6 +941,16 @@ fn resolve_commas(items: &mut Vec<Item>) -> CommaLayout {
     layout
 }
 
+fn scaled_magnitude(value: f64, items: &[Item], scale_groups: i32) -> f64 {
+    let percents = items.iter().filter(|item| **item == Item::Percent).count() as i32;
+    let magnitude = value.abs() * 100f64.powi(percents);
+    if scale_groups > 0 {
+        magnitude / 1000f64.powi(scale_groups)
+    } else {
+        magnitude
+    }
+}
+
 /// Renders a number with a numeric section's items.
 fn numeric(
     profile: &FormatProfile,
@@ -981,7 +988,6 @@ fn numeric(
         cursor += 1;
     }
     let scale_end = cursor;
-    let percents = items.iter().filter(|i| **i == Item::Percent).count() as i32;
     let mantissa_last = items[..mantissa_end]
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
@@ -1053,10 +1059,7 @@ fn numeric(
         .map(|i| literal_text(i, profile))
         .collect::<Result<String, Failure>>()?;
 
-    let mut scaled = value.abs() * 100f64.powi(percents);
-    if scale_groups > 0 {
-        scaled /= 1000f64.powi(scale_groups);
-    }
+    let scaled = scaled_magnitude(value, items, scale_groups);
     let places = fraction.len() as i32;
 
     let (body, nonzero) = match exponent_at {
@@ -2477,17 +2480,19 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             .collect::<Result<String, Failure>>()?;
         // Keep the ordinary automatic sign when section selection has not
         // suppressed it, even for quoted text (fn4 qt008). Empty stays empty.
-        // An integer code without a zero placeholder rounds before deciding
+        // An integer code without a zero placeholder scales and rounds before deciding
         // whether to show its automatic sign. Quoted literals do not (Excel
         // 16.0.20527: TEXT(-0.1,"365") is "365", but TEXT(-0.1,"\"abc\"") is "-abc").
-        let rounded_digit_zero = (integer_code(&stripped)
+        let magnitude = comma.as_ref().map_or(value.abs(), |layout| scaled_magnitude(value, &items, layout.scale));
+        let rounded_digit_zero = magnitude.is_finite()
+            && (integer_code(&stripped)
             || (comma.is_some() && items.iter().any(|item| matches!(item, Item::LiteralDigit(_))))
             || literal_integer_code(
                 &stripped,
                 profile.decimal_separator,
                 profile.thousands_separator,
             ))
-            && digits(value, 0).0.is_empty();
+            && digits(magnitude, 0).0.is_empty();
         return Ok(
             if value < 0.0 && !signed_section && !literal.is_empty() && !rounded_digit_zero {
                 format!("-{literal}")

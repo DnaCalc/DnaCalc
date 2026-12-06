@@ -186,9 +186,8 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             ),
         );
     }
-    // Excel 20527 under en-ZA ("." decimal; Application.ThousandsSeparator U+00A0,
-    // International U+0020) refuses a code that reads as plain exponent number text,
-    // such as 1e2 or 1e+100, with or without the full locale profile.
+    // Excel 20527 with space grouping and Excel 20625 with comma grouping reject
+    // plain exponent number text such as 1e2, even with no other locale facts.
     if matches!(
         a[0].core_ref(),
         CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing
@@ -197,7 +196,10 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         if let CoreRef::Text(code) = a[1].core_ref() {
             if site
                 .number_separators()
-                .is_some_and(|(decimal, group)| value_text::measured_dot_space_separators(decimal, group))
+                .is_some_and(|(decimal, group)| {
+                    (decimal == "." && group == ",")
+                        || value_text::measured_dot_space_separators(decimal, group)
+                })
                 && format::invalid_plain_exponent_code(&code.to_string_lossy())
             {
                 site.number_argument(0, &a[0])?;
