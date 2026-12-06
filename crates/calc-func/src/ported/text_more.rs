@@ -1062,13 +1062,8 @@ pub(crate) fn delimited(
         };
         return Delimited::Text(whole);
     }
-    // The first search of empty text is still a valid search, with no delimiter to find.
-    // Excel 16.0.20430: TEXTBEFORE("","-") and TEXTAFTER("","-") are #N/A (the
-    // recorded typed Value2 cases w111typed-00274 and w111typed-00266, dc-zsn.7).
-    if requested > text.len_utf16_code_units().max(1) {
-        return Delimited::BadInstance;
-    }
-    let units = text.utf16_code_units();
+    // An empty delimiter among several, or a one-cell {""}, matches at once at either end, at any
+    // instance: no bound applies (Excel 16.0.20625, lt2 dc-6hlvj, instances up to 12 in 10 units).
     if delimiters.iter().any(|d| d.utf16_code_units().is_empty()) {
         let whole = match (side, instance < 0) {
             (Side::After, false) | (Side::Before, true) => text.clone(),
@@ -1076,6 +1071,13 @@ pub(crate) fn delimited(
         };
         return Delimited::Text(whole);
     }
+    // The first search of empty text is still a valid search, with no delimiter to find.
+    // Excel 16.0.20430: TEXTBEFORE("","-") and TEXTAFTER("","-") are #N/A (the
+    // recorded typed Value2 cases w111typed-00274 and w111typed-00266, dc-zsn.7).
+    if requested > text.len_utf16_code_units().max(1) {
+        return Delimited::BadInstance;
+    }
+    let units = text.utf16_code_units();
     // The boundaries: (start, length) of each delimiter found, left to right, not overlapping.
     // A negative instance searches from the end: the scan runs right to left, so overlapping
     // delimiters pair up from the right (Excel 16.0.20625, dc-n59z1).
