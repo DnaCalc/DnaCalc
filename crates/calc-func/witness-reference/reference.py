@@ -1,7 +1,8 @@
 """High-precision reference values for the mismatching full-bank rows (dc-dnbcq).
 
-Usage: python3 reference.py <judge-trace.jsonl> <out-dir> [FUNC ...]
-Needs mpmath (pip3 install --target <dir> mpmath; PYTHONPATH=<dir>).  Reads a
+Usage: python3 reference.py <judge-trace.jsonl> <out-dir> [FUNC ...] [--pylib <dir>]
+Needs mpmath (pip3 install --target <dir> mpmath; then --pylib <dir>, which also
+works under python3 -I, or PYTHONPATH=<dir>).  Reads a
 `cargo xtask witness judge --bank full --trace` file, takes every row where
 expected != actual, computes the true value with mpmath (60 digits) for the
 functions in R, and writes one TSV per function (columns in README.md).
@@ -14,11 +15,28 @@ import os
 import re
 import signal
 import struct
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from decimal import Decimal
 from functools import lru_cache
 
-import mpmath as mp
+
+def pylib_dirs(argv):
+    """The directories named by `--pylib <dir>` or `--pylib=<dir>` in argv, in order."""
+    dirs = []
+    for i, arg in enumerate(argv):
+        if arg == '--pylib' and i + 1 < len(argv):
+            dirs.append(argv[i + 1])
+        elif arg.startswith('--pylib='):
+            dirs.append(arg[len('--pylib='):])
+    return dirs
+
+
+# `cargo xtask witness reference` runs this script under python3 -I, which ignores PYTHONPATH,
+# so a directory holding mpmath goes first on the path before the import (dc-32w1c).
+sys.path[:0] = [d for d in pylib_dirs(sys.argv[1:]) if d not in sys.path]
+
+import mpmath as mp  # noqa: E402
 from mpmath.libmp import NoConvergence
 mp.mp.dps = 60
 mpf = mp.mpf
@@ -803,6 +821,8 @@ def main():
     parser.add_argument('outdir')
     parser.add_argument('functions', nargs='*')
     parser.add_argument('--jobs', type=int, default=1)
+    parser.add_argument('--pylib', action='append', default=[],
+                        help='directory holding mpmath, put first on sys.path before the import')
     options = parser.parse_args()
     if options.jobs < 1:
         parser.error('--jobs must be positive')
