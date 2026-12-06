@@ -250,7 +250,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             .number_separators()
             .filter(|&(decimal, group)| decimal == "." && group == ",")
             .and_then(|(decimal, group)| crate::locale::format_profile(LocaleId::EnZa).with_separators(decimal, group))
-            .filter(|profile| format::active_comma_code(&code, profile));
+            .filter(|profile| format::active_comma_code(&code, profile) || format::active_fraction_code(&code, profile));
         if code.is_empty()
             || format::integer_code(&code)
             || known_decimal
@@ -258,6 +258,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             || known_scientific_decimal
             || known_alpha_literal
             || comma_profile.is_some()
+            || format::quoted_literal_code(&code)
             || format::literal_scientific_code(&code)
         {
             let number = site.number_argument(0, &a[0])?;

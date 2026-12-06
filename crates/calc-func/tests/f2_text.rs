@@ -509,6 +509,48 @@ fn text_scientific_uses_the_grouped_mantissa_width() {
     }
 }
 
+/// Excel 16.0.20625.20142 fraction punctuation with dot decimal and comma grouping.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_fractions_keep_their_literal_punctuation() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for (number, code, expected) in [
+        (0.5, "0 ?/,2", "0 1/,2"),
+        (0.0, "0 ?/,2", "0     "),
+        (0.5, r#"0 ?/,"x"2"#, "0 1/,x2"),
+        (0.5, "0 ?, /2", "0 1 /2"),
+        (1234.5, "2,0 ?/2", "21,234 1/2"),
+        (1234.5, "0,2,0 ?/2", "1,2324 1/2"),
+        (0.0, "0,2 ?/2", "0     "),
+        (0.5, "?,2 ?/2", "   1/2"),
+        (1234.5, "2,2 0/2", "22 2,469/2"),
+        (-0.49, "1/,2", "-1/,2"),
+        (-0.001, "1/,2", "1/,2"),
+        (0.5, "#1/2", "11/2"),
+        (1.5, "?/?", "3/2"),
+        (-0.1, r#""1E-7""#, "-1E-7"),
+    ] {
+        text(
+            invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            expected,
+        );
+    }
+    for (number, code) in [(0.5, "2,1/2"), (0.5, "2,1/x"), (1e9, "1/,2"), (42.5, "0,0B"), (42.5, "b,0")] {
+        error(
+            invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            Value,
+        );
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
