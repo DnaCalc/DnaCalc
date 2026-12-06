@@ -1587,21 +1587,22 @@ fn round_big68(value: Big) -> Big {
 
 /// Coefficients of the correction z³ P(z²), in the 68-bit mantissa format.
 const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
-    (-1, 0xf6384ee1d01feb553),
-    (-1, 0x93bb62877ce090d4d),
-    (-2, 0xd30bb153d6250c65f),
-    (-2, 0xa42589ec2182c44e3),
-    (-2, 0x864d4242eb461c301),
-    (-3, 0xe347abb71b8e5616d),
-    (-3, 0xc4fa28c13c90d0b1b),
-    (-3, 0xadc131fe7a008a97f),
-    (-3, 0x9c06eacc88ef83553),
-    (-3, 0x92db5d4e0f5b4c5b8),
+    (-1, 0xf6384_ee1d0_1feb5_59),
+    (-1, 0x93bb6_2877c_e08f1_5a),
+    (-2, 0xd30bb_153d6_27f68_42),
+    (-2, 0xa4258_9ec22_64d00_21),
+    (-2, 0x864d4_240bc_78879_7a),
+    (-3, 0xe347a_e0b4f_07006_a6),
+    (-3, 0xc4f98_c78eb_873fa_5b),
+    (-3, 0xadd77_9a483_7f7df_af),
+    (-3, 0x9a5ef_482f4_c272e_53),
+    (-3, 0x9fbf9_3f348_11ea5_b8),
 ];
 
 /// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
 /// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
-/// Add the correction z³ P(z²) formed at 68 bits and round the sum once more at 68 bits.
+/// Evaluate P(w) at 68 bits with w = RN68(z²), then round P(w) w z at 68 bits.
+/// Add the correction to the leading term and round the sum at 68 bits.
 /// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
@@ -1618,7 +1619,7 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let correction_factor = FYL2X_AMD_CORRECTION.iter().rev().fold(BIG_ZERO, |sum, &(e, m)| {
         round_big68(round_big68(sum.mul(w)).add(Big { neg: false, e, m: m << 60 }))
     });
-    let correction = round_big68(round_big68(correction_factor.mul(w)).mul(z));
+    let correction = round_big68(correction_factor.mul(w).mul(z));
     let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
     let linear = round_big68(z.mul(l2e).scale2(1));
     let integer = Big::from_u64(k.unsigned_abs() as u64);
@@ -1835,22 +1836,22 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 19,
-        m: 0xebed9_07fcb_b85b9_d8,
+        m: 0xebed907fcbb85b9d8,
     },
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_47,
+        m: 0xe87d6bda437afe244,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_53a6b_59,
+        m: 0x9be60d47a553a75b4,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec1_d107f_1e,
+        m: 0xca971a0ec1c870188,
     },
 ];
 
@@ -1858,22 +1859,22 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 21,
-        m: 0xaa2fa_223ad_82d2d_2d,
+        m: 0xaa2fa223ad82d2d2d,
     },
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_af,
+        m: 0x96f2c97dddf7901af,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9b5a_5f,
+        m: 0xea5c0005e3c9b59cf,
     },
     Fp68 {
         neg: false,
         e: -1,
-        m: 0xfffff_fffff_ffcb4_e3,
+        m: 0xfffffffffffff7d24,
     },
 ];
 
@@ -2008,6 +2009,24 @@ const FPATAN_G: [Big; 4] = [
     },
 ];
 
+/// `(q - atan q)/q^3 = sum_k (-1)^k z^k / (2k + 3)` as a function of `z = q^2` (`0 <= z < 1/256`).
+fn big_atan_series(z: Big) -> Big {
+    let one = Big::from_u64(1);
+    let mut sum = BIG_ZERO;
+    let mut power = one;
+    let mut k = 0u64;
+    loop {
+        let term = power.div_small(2 * k + 3);
+        if k > 0 && negligible(&term, &sum) {
+            break;
+        }
+        sum = if k % 2 == 0 { sum.add(term) } else { sum.sub(term) };
+        power = power.mul(z);
+        k += 1;
+    }
+    sum
+}
+
 /// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
 fn fpatan_poly9(r: Big) -> Big {
     if r.is_zero() {
@@ -2055,8 +2074,9 @@ fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
 /// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
 /// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
 /// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
-/// arctangent of the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient
-/// itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// arctangent of the quotient q cut toward zero to 67 bits, formed as `q - D` (`D` from `q^2`
+/// rounded to 64 bits and a 64-bit series, products cut to 67 bits; exact), and below 2^-40 that
+/// cut quotient itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
@@ -2076,11 +2096,19 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
             m: q.m & !((1u128 << 61) - 1),
             ..q
         };
-        return if q.e < -40 {
-            (q, true)
-        } else {
-            (big_atan_unit(q), false)
+        if q.e < -40 {
+            return (q, true);
+        }
+        // q - D, D = cut67(q * cut67(z * RN64(g(z)))), z = q^2 rounded to nearest at 64 bits,
+        // g = (q - atan q)/q^3 as a series in z; the difference exact.
+        let cut67 = |b: Big| Big {
+            m: b.m & !((1u128 << 61) - 1),
+            ..b
         };
+        let z = big_round_nearest(q.mul(q), 64);
+        let g = big_round_nearest(big_atan_series(z), 64);
+        let d = cut67(q.mul(cut67(z.mul(g))));
+        return big_add_exact(q, d.neg());
     }
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2398,6 +2426,27 @@ mod tests {
                 0xc007_98a2_0d2f_a736_dc87,
                 0xc007_98a2_0d2f_a736_dc87,
                 0xc007_98a2_0d2f_a736_dc86,
+            ],
+            [
+                0x3ffe_b172_17f7_d1cf_79ac,
+                0x4001_c2b6_0b6f_17fd_5800,
+                0x3fff_e723_d59d_9c84_6fac,
+                0x3fff_e723_d59d_9c84_6fac,
+                0x3fff_e723_d59d_9c84_6fad,
+            ],
+            [
+                0x3ffd_9a20_9a84_fbcf_f799,
+                0x3db0_9f52_813c_e19e_7000,
+                0xc006_b1d0_4c14_5e09_aa1d,
+                0xc006_b1d0_4c14_5e09_aa1d,
+                0xc006_b1d0_4c14_5e09_aa1c,
+            ],
+            [
+                0xc001_b5be_500f_a92b_2800,
+                0x4003_cb6e_a7e8_b23b_4800,
+                0xc003_d41c_e9bc_644d_cc1b,
+                0xc003_d41c_e9bc_644d_cc1b,
+                0xc003_d41c_e9bc_644d_cc1a,
             ],
         ] {
             let (y, x) = (value(y), value(x));
@@ -2888,12 +2937,45 @@ mod tests {
                 0x3ffb_dfce_fc0d_634b_a29c,
             ],
         ];
+        // Ratios from 1/64 to 3/64 (the direct path): q - D with z = q^2 rounded to nearest at 64 bits,
+        // D = cut67(q * cut67(z * RN64((q - atan q)/q^3))), the difference exact (lane x87c).
+        let direct_series: [[u128; 5]; 4] = [
+            [
+                0xbffa_9b45_1fc3_16af_6000,
+                ONE,
+                0xbffa_9b32_19c7_b872_411e,
+                0xbffa_9b32_19c7_b872_411e,
+                0xbffa_9b32_19c7_b872_411e,
+            ],
+            [
+                0x3ffa_b64c_810d_2b0a_7000,
+                ONE,
+                0x3ffa_b62d_b9fc_0918_8030,
+                0x3ffa_b62d_b9fc_0918_8030,
+                0x3ffa_b62d_b9fc_0918_8031,
+            ],
+            [
+                0x3ffa_912b_53e6_f6da_d000,
+                ONE,
+                0x3ffa_911b_c76b_e57a_d95a,
+                0x3ffa_911b_c76b_e57a_d95a,
+                0x3ffa_911b_c76b_e57a_d95b,
+            ],
+            [
+                0x3ffa_8989_58e9_a694_0000,
+                ONE,
+                0x3ffa_897c_1f98_e478_5286,
+                0x3ffa_897c_1f98_e478_5285,
+                0x3ffa_897c_1f98_e478_5286,
+            ],
+        ];
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
             .chain(direct)
             .chain(negative)
             .chain(polynomial)
+            .chain(direct_series)
         {
             let (y, x) = (value(y), value(x));
             let exact = [
@@ -3156,7 +3238,7 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 11] = [
+        let edges: [[u128; 4]; 13] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -3222,6 +3304,18 @@ mod tests {
                 0xbffb_dff5_6ec8_2b11_a206,
                 0xbffb_dff5_6ec8_2b11_a206,
                 0xbffb_dff5_6ec8_2b11_a205,
+            ],
+            [
+                0x3ffd_95fd_b99c_c028_97a2,
+                0x3ffc_e68c_29b8_ad71_cf79,
+                0x3ffc_e68c_29b8_ad71_cf79,
+                0x3ffc_e68c_29b8_ad71_cf7a,
+            ],
+            [
+                0xbffd_ac83_02f9_9dd9_4dd7,
+                0xbffc_d547_3e3c_bb3f_5eb2,
+                0xbffc_d547_3e3c_bb3f_5eb2,
+                0xbffc_d547_3e3c_bb3f_5eb1,
             ],
         ];
         for [x, rn, rd, ru] in edges {

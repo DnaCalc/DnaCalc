@@ -379,12 +379,17 @@ fn pool(options: &Options) -> Result<Pool, String> {
         .collect();
 
     // Candidates, the identical invocation from two sources kept once (the bank's first).
-    let (bank, evidence) = full_bank(&root, function)?;
-    let bank_rows = bank.len();
+    // The banks of the function and of its aliases (names Excel answers identically).
     let mut candidates: Vec<Candidate> = Vec::new();
-    for readings in bank {
-        if let Some(c) = from_bank(readings)? {
-            candidates.push(c);
+    let (mut bank_rows, mut evidence) = (0, String::new());
+    for name in &names {
+        let (bank, revision) = full_bank(&root, name)?;
+        bank_rows += bank.len();
+        evidence = revision;
+        for readings in bank {
+            if let Some(c) = from_bank(readings)? {
+                candidates.push(c);
+            }
         }
     }
     let representatives = root.join(REPRESENTATIVES).join(format!("{function}.json"));
@@ -1261,7 +1266,44 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     }
     let inputs = asked.len() - typed - cells;
     // Leave out what a candidate already holds, and repeats.
-    let context = super::steer::touchstone_bulk_context();
+    // The context predictions are made in: the bulk layout, with the separators of the Excel the
+    // service runs when Excel is to be asked (a BINOMDIST bank reading under en-ZA's U+00A0 and
+    // today's "," read "1,234" differently).
+    let mut context = super::steer::touchstone_bulk_context();
+    let client = if options.ask {
+        let client = super::oracle::connect_client(options.endpoint.as_deref())?;
+        // The hello lists every environment the service has seen; one call shows which serves.
+        let probe = super::steer::FuzzCase {
+            id: "separator-probe".into(),
+            region: "canary-request".into(),
+            round: 0,
+            args: base.clone(),
+            prediction: String::new(),
+            trace: Default::default(),
+            outcome_class: String::new(),
+        };
+        let reply = super::oracle::ask_single_priority(
+            &client,
+            function,
+            std::slice::from_ref(&probe),
+            1,
+            1,
+            touchstone_client::Priority::Bulk,
+            None,
+        )?;
+        let env = reply
+            .rows
+            .first()
+            .and_then(|r| reply.envs.get(&r.env_id))
+            .ok_or("the separator probe was not answered")?;
+        let (decimal, thousands) = super::steer::touchstone_separators(env)
+            .ok_or("the serving Excel's environment names no separators")?;
+        context.decimal_separator = Some(decimal.to_owned());
+        context.thousands_separator = Some(thousands.to_owned());
+        Some(client)
+    } else {
+        None
+    };
     let known: BTreeSet<&str> = pool.candidates.iter().map(|c| c.id.as_str()).collect();
     let mut seen = BTreeSet::new();
     let mut fresh = Vec::new();
@@ -1314,10 +1356,9 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         cases.len(),
         frozen.display()
     );
-    if !options.ask {
+    let Some(client) = client else {
         return Ok(ExitCode::SUCCESS);
-    }
-    let client = super::oracle::connect_client(options.endpoint.as_deref())?;
+    };
     let reply = super::oracle::ask_single_priority(
         &client,
         function,
@@ -1366,6 +1407,18 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
             }
         };
         let env = reply.envs.get(&judged.env_id);
+        if env
+            .and_then(super::steer::touchstone_separators)
+            .is_some_and(|(d, t)| {
+                Some(d) != context.decimal_separator.as_deref()
+                    || Some(t) != context.thousands_separator.as_deref()
+            })
+        {
+            *unread
+                .entry("answered by an Excel with other separators than predicted".into())
+                .or_default() += 1;
+            continue;
+        }
         let field = |k: &str| {
             env.and_then(|e| e.get(k))
                 .and_then(Value::as_str)
