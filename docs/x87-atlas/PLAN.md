@@ -60,14 +60,14 @@ coordinator) and are cited by prefix, files and bytes.
 ## 3. Probe recipes per group
 
 A recipe is an index-addressed set of (instruction, control word, operands), as in the smart
-fuzzer; HARNESS.md gives the form. The sets of version `x87-canary/1` are built in the runner today.
+fuzzer; HARNESS.md gives the form. The sets of version `x87-canary/2` are built in the runner today.
 
 | Group | Sets | Operands | Control words |
 |---|---|---|---|
 | A arithmetic | `random` 4,096; `special` 47 x 47 | random 64-bit significands, exponents -40..40; every pair of the 47 special and edge encodings | RN, RD, RU, RZ at PC 64; RN at PC 53 and PC 24 |
-| A, forms (next version) | `forms` 1,024 per memory and integer form | binary32, binary64, int16, int32 operands, with denormal and SNaN narrow operands for the load flags | as above |
+| A, memory and integer forms | `random` 4,096; `special` | a random extended ST(0) against a binary32 or binary64 with exponent -30..30, or any int16 or int32; seven special ST(0) values against 17 special narrow operands (zeros, denormals, infinities, signalling and quiet NaNs) or 6 special integers | as above |
 | B x87-specific | `random` 4,096; `special` | per instruction: FPREM and FPREM1 with exponent differences 0..70 (the partial case above 63); FSCALE scales to 2^13; FRNDINT and the integer stores up to their overflow; FSTP m64 and m32 across their denormal and overflow ranges; FBSTP to 2^62 | as above |
-| B, loads (next version) | `load` | FLD m32/m64, FILD, FBLD including invalid BCD digits | RN |
+| B, loads | `random` 4,096; `special` | FLD m32 and m64 over every bit pattern; FILD m16, m32, m64; FBLD over valid packed BCD, with four invalid encodings in its special set (undefined in both manuals) | as above |
 | C constants | `const` 1 | none | all six: 42 rows, complete |
 | D the four | `random` 4,096; `walk` 4 x 1,024 consecutive significands; `chain-*` 4,096 per call shape of calc-func; `special` | section 5 | random and special under all six; walk and chain under RN (deep sets add RD and RU) |
 | E the rest | `random` 4,096; `walk`; `wide` 4,096 up to 2^62; `special` | reduced operands below 1; the wide set shows the argument reduction | as D |
@@ -81,12 +81,16 @@ byte-identical).
 
 ## 4. The light longitudinal set
 
-`x87-canary/1`, built today: 40 instructions and forms, 455 digest lines (instruction, set, control
-word), 1,067,500 rows, 7.8 s of one core on dna-koderbot.
+`x87-canary/2`, built today: 74 instructions and forms, 862 digest lines (instruction, set, control
+word), 1,942,114 rows, 14.4 s of one core on dna-koderbot. (Version 1 was the 40 register forms:
+454 lines, 1,067,500 rows, 7.8 s; its lines keep their digests in version 2.)
 
 | Per instruction | Rows |
 |---|---|
-| Arithmetic, FSCALE, FPREM, FPREM1 (two operands) | 4,096 x 6 control words + 2,209 x 6 = 37,830 |
+| Arithmetic, FSCALE, FPREM, FPREM1, FCOM, FUCOM, FCOMI, FUCOMI (two operands) | 4,096 x 6 control words + 2,209 x 6 = 37,830 |
+| Arithmetic with a binary32 or binary64 operand (12 forms) | 4,096 x 6 + 119 x 6 = 25,290 |
+| Arithmetic with an int16 or int32 operand (12 forms) | 4,096 x 6 + 42 x 6 = 24,828 |
+| FLD m32, m64; FILD m16, m32, m64; FBLD | 4,096 x 6 + 17 x 6 = 24,678; + 6 x 6 = 24,612; + 9 x 6 = 24,630 |
 | One-operand instructions and stores | 4,096 x 6 + 47 x 6 = 24,858 |
 | Constants | 6 |
 | F2XM1 | 24,858 + 4,096 walk = 28,954 |
@@ -101,17 +105,16 @@ digests.
 
 When it runs:
 
-1. Once on each of the five hosts (dc-gj1cr.3). The cross-host table is 455 lines by 5 hosts:
+1. Once on each of the five hosts (dc-gj1cr.3). The cross-host table is 862 lines by 5 hosts:
    equal or different. Every "different" line outside groups D and E is a finding and gets its
    rows listed.
 2. Again on a host when its fingerprint changes: the keeper compares CPUID leaf 1 and the
    microcode revision with the header of the committed `canary.tsv` at the start of its nightly
    run and reruns on a change. A changed digest files one P2 bead with the differing rows.
 3. Again on every host when the set version changes or a host is added.
-4. Otherwise monthly, with the keepers' full bank replay: 8 s per host.
+4. Otherwise monthly, with the keepers' full bank replay: 15 s per host.
 
-Before the set is frozen as version 2 it gains the memory and integer forms, FLD, FILD, FBLD,
-FCOMI, and RD and RU on the walk and chain sets (about 1.6 million rows).
+The next version adds RD and RU on the walk and chain sets.
 
 ## 5. The deep plan for the four
 
@@ -146,7 +149,7 @@ the 64-bit significand (dc-as2q1: 783,186 inputs, hosts dna-koderbot, xladn, dna
 | Instruction | Intel vs exact rounding | AMD vs exact rounding | Intel vs AMD | Shape known |
 |---|---|---|---|---|
 | F2XM1 | 10.05% | 2.6% | 9.9% | none |
-| FYL2X | 6.53% | 2.1% | 6.3% | Intel: log2(x) chopped to 67 significant bits, times y exactly, rounded once (leaves 23 of 20,000; lane fsp1, fitted from probes). AMD: that form does not fit |
+| FYL2X | 6.53% | 2.1% | 6.3% | Intel: log2(x) chopped to 67 significant bits, times y exactly, rounded once (lane fsp1, fitted from probes). Built into `Soft-Intel` and re-measured here: 8,192 of 8,192 rows as LN and LOG10 call it, 4,092 of 4,096 random operands to nearest and 4,096 of 4,096 under each directed mode (CLAIMS.md). AMD: that form does not fit |
 | FPATAN | 2.77% | 1.7% | 1.6% | none |
 | FPTAN | 4.71% | 2.2% | 4.5% | none |
 
@@ -199,9 +202,9 @@ Hosts: K = dna-koderbot (Intel), X = xladn (Intel), F = dna-firehorse (AMD), R =
 | Milestone | Bead | Hosts | Acceptance |
 |---|---|---|---|
 | M1 inventory and plan | dc-gj1cr.1 | K | this document set; settle and canary measured on K |
-| M2 runner on five hosts | dc-gj1cr.2 | K, X, F, R, **W** | `selftest` passes and `canary` gives the same 455 argument digests on all five (same inputs everywhere); the Windows build is native (`cargo build --release` in `tools/x87-atlas`), microcode passed by `--microcode` |
-| M3 recipes in the generator language | new bead (HARNESS.md, section 3) | K | the canary sets expand from recipe text in `tools/calc-verdict` with the same 455 argument digests as the built-in sets, natively and in the browsers; the smart fuzzer's golden vectors unchanged |
-| M4 longitudinal table | dc-gj1cr.3 | K, X, F, R, **W** | `hosts/<host>/canary.tsv` and `settle.txt` for five hosts; the 455 x 5 table; every differing line outside D and E explained or filed; the settle differences between vendors listed as `DIFF` claims; the keeper rule of section 4 in place |
+| M2 runner on five hosts | dc-gj1cr.2 | K, X, F, R, **W** | `selftest` passes and `canary` gives the same 862 argument digests on all five (same inputs everywhere); the Windows build is native (`cargo build --release` in `tools/x87-atlas`), microcode passed by `--microcode` |
+| M3 recipes in the generator language | new bead (HARNESS.md, section 3) | K | the canary sets expand from recipe text in `tools/calc-verdict` with the same 862 argument digests as the built-in sets, natively and in the browsers; the smart fuzzer's golden vectors unchanged |
+| M4 longitudinal table | dc-gj1cr.3 | K, X, F, R, **W** | `hosts/<host>/canary.tsv` and `settle.txt` for five hosts; the 862 x 5 table; every differing line outside D and E explained or filed; the settle differences between vendors listed as `DIFF` claims; the keeper rule of section 4 in place |
 | M5 FYL2X map | dc-gj1cr.5 | all, **W** | section 5.3 step 1 for `log_with` (two constants) and `pow_direct`: 3 x 2^22 chain rows, 256 walks, three control words, per host; classes named; Intel shape re-tested on intervals; AMD error map |
 | M6 FYL2X models | dc-gj1cr.5 | K, F, **W** | Soft-Intel and Soft-AMD FYL2X: zero differing rows on M5's sets and on the 2^20 holdout per call shape and class, or the stop rule with counts |
 | M7 F2XM1 map, M8 F2XM1 models | dc-gj1cr.4 | as M5, M6 | as M5 and M6 on [-0.5, 0.5]: 2 x 2^22 chain rows (EXP's half and the signed range) |

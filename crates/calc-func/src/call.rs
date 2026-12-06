@@ -215,6 +215,11 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
     /// locked.
     fn cell_format(&self, cell: CellKey) -> Option<CellFormatFacts>;
 
+    /// Rounds a stored numeric result to the cell format when the workbook requests it.
+    fn displayed_precision_number(&self, cell: CellKey, value: f64) -> Option<f64> {
+        crate::format::round_displayed_precision(value, &self.cell_format(cell)?.number_format)
+    }
+
     /// The width of `column` (1-based) of `sheet` as Excel shows it.
     fn column_width(&self, sheet: SheetId, column: u32) -> Option<ColumnWidth>;
 

@@ -485,6 +485,19 @@ pub(crate) fn preview_slice(
     }
 }
 
+pub(crate) fn displayed_number(
+    code: Option<&str>,
+    value: calc_doc_model::FiniteNumber,
+) -> Result<calc_doc_model::FiniteNumber, CommandError> {
+    code
+        .and_then(|code| calc_func::round_displayed_precision(value.get(), code))
+        .and_then(calc_doc_model::FiniteNumber::new)
+        .ok_or(CommandError::NotModelled {
+            what: "PrecisionAsDisplayed for this cell number format",
+            owner: "dc-oxh8w.64",
+        })
+}
+
 fn stage_slice<T>(
     host: &mut HostState,
     base: AuthoredRevision,
@@ -501,10 +514,21 @@ fn stage_slice<T>(
             current,
         });
     }
-    let batch = OpBatch {
+    let mut batch = OpBatch {
         base,
         operations: edits.iter().map(CellEdit::to_operation).collect(),
     };
+    if host.precision_as_displayed() {
+        for operation in &mut batch.operations {
+            if let WorkbookOp::SetCell {
+                at,
+                input: CellInput::Number(number),
+            } = operation
+            {
+                *number = displayed_number(host.number_format(*at), *number)?;
+            }
+        }
+    }
 
     // Presentation history shares the authored root, while an active calculation keeps its
     // model revision and continues to read the same worksheet data.

@@ -16383,6 +16383,58 @@ fn dc_oxh8w_53__calculate_before_save_and_precision_as_displayed_puts() {
     ));
 }
 
+/// Excel ww36, pad-matrix.tsv row 20. The rounded formula result feeds a formula on another sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_64_precision_as_displayed_rounds_stored_and_calculated_values() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (host, model) = setup_session(session);
+    let app = model.application();
+    let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
+    let first = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    let sheets = obj(invoke(&model, &book, "Worksheets", vec![]).unwrap());
+    let second = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let cell = |sheet: &ObjectRef, address| {
+        obj(invoke(&model, sheet, "Range", vec![AutoValue::text(address)]).unwrap())
+    };
+    let constant = cell(&first, "A20");
+    let quotient = cell(&first, "B20");
+    let dependent = cell(&second, "A20");
+    let put = |target, member, value| {
+        invoke_kind(&model, target, member, InvokeKind::Put, vec![value]).unwrap();
+    };
+    for target in [&constant, &quotient, &dependent] {
+        put(target, "NumberFormat", AutoValue::text("0.0"));
+    }
+    put(&constant, "Value2", AutoValue::R8(1.005));
+    put(&quotient, "Formula", AutoValue::text("=A20/3"));
+    put(&dependent, "Formula", AutoValue::text("=Sheet1!B20*3"));
+
+    let words = || {
+        [&constant, &quotient, &dependent].map(|target| {
+            let value = invoke(&model, target, "Value2", vec![]).unwrap();
+            let AutoValue::R8(number) = value else {
+                panic!("expected a numeric Value2, got {value:?}");
+            };
+            number.to_bits()
+        })
+    };
+    assert_eq!(words(), [0x3ff0147ae147ae14, 0x3fd570a3d70a3d70, 0x3ff0147ae147ae14]);
+    put(&book, "PrecisionAsDisplayed", AutoValue::Bool(true));
+    assert!(host.session.borrow().host().precision_as_displayed());
+    assert_eq!(words(), [0x3ff0000000000000, 0x3fd3333333333333, 0x3feccccccccccccd]);
+
+    put(&constant, "Value2", AutoValue::R8(1.005 * 1.37 + 0.00049999));
+    assert_eq!(words(), [0x3ff6666666666666, 0x3fe0000000000000, 0x3ff8000000000000]);
+    put(&book, "PrecisionAsDisplayed", AutoValue::Bool(false));
+    assert_eq!(words(), [0x3ff6666666666666, 0x3fdddddddddddddd, 0x3ff6666666666666]);
+}
+
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range
 /// (the database-function criteria: a row of conditions per alternative, text matches a prefix, operators), to the
 /// CopyToRange; Unique drops repeated records; bad Action or a missing CopyToRange is 1004; in-place is a typed refusal.

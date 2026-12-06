@@ -83,6 +83,8 @@ pub enum SessionCommand {
     SetCalculateBeforeSave(bool),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
+    /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
+    SetDisplayedPrecision,
 }
 
 impl From<SessionCommand> for SkinIntent {
@@ -111,6 +113,7 @@ impl From<SessionCommand> for SkinIntent {
             SessionCommand::SetCalcMode(mode) => SkinIntent::SetCalcMode(mode),
             SessionCommand::SetCalculateBeforeSave(on) => SkinIntent::SetCalculateBeforeSave(on),
             SessionCommand::SetFullPrecision => SkinIntent::SetFullPrecision,
+            SessionCommand::SetDisplayedPrecision => SkinIntent::SetDisplayedPrecision,
         }
     }
 }
@@ -143,6 +146,7 @@ impl SkinIntent {
             SkinIntent::SetCalcMode(mode) => SessionCommand::SetCalcMode(mode),
             SkinIntent::SetCalculateBeforeSave(on) => SessionCommand::SetCalculateBeforeSave(on),
             SkinIntent::SetFullPrecision => SessionCommand::SetFullPrecision,
+            SkinIntent::SetDisplayedPrecision => SessionCommand::SetDisplayedPrecision,
             SkinIntent::EnterSelection { .. }
             | SkinIntent::RestoreMacroCheckpoint(_)
             | SkinIntent::Select(_)
