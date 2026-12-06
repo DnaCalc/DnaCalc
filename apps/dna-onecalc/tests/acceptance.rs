@@ -11,7 +11,7 @@
 //! examples' A1 text; expected values are derived by hand from Excel's documented operators and
 //! functions and are not compared with Excel here (cfunc-m1.2's oracle capture is that evidence).
 //! Two expectations are the implementation's current answer, not Excel's value, and are labelled
-//! so: `=IF(A1>0,SIN(EXP(-745)),0)` is refused by calc-func as not modelled, and a cell with no input stops the
+//! so: `=IF(A1>0,LN(EXP(-745)),0)` is refused by calc-func as not modelled, and a cell with no input stops the
 //! calculation where Excel would read a blank.
 //!
 //! `onecalc_m1_1__dependency_gate` reads `cargo metadata` itself, for every triple the
@@ -3442,11 +3442,11 @@ const EXAMPLES: &[Example] = &[
     Example {
         name: "a call calc-func does not model (the implementation's answer)",
         inputs: ONE_CELL,
-        // SIN on a computed subnormal remains unmodelled (dc-vs2xl.3).
-        formula: "=IF(A1>0,SIN(EXP(-745)),0)",
+        // LN still refuses a computed subnormal at its argument boundary (dc-vs2xl.5).
+        formula: "=IF(A1>0,LN(EXP(-745)),0)",
         result: "not calculated",
         diagnostics: &[Line::Is(
-            "function fault in SIN: Excel's result is not modelled for argument 1",
+            "function fault in LN: Excel's result is not modelled for argument 1",
         )],
         reads: &[READ_A1],
     },
@@ -3677,15 +3677,15 @@ fn controller_part() -> usize {
                     },
                 })]
             ),
-            "=IF(A1>0,SIN(EXP(-745)),0)" => {
-                let sin = catalogue()
-                    .resolve_surface(Notation::Call, "SIN")
-                    .expect("the catalogue holds SIN");
+            "=IF(A1>0,LN(EXP(-745)),0)" => {
+                let ln = catalogue()
+                    .resolve_surface(Notation::Call, "LN")
+                    .expect("the catalogue holds LN");
                 assert_eq!(
                     calculation.diagnostics,
                     [Diagnostic::Eval(EvalFault::Function(
                         FunctionFault::NotImplemented {
-                            id: sin.id(),
+                            id: ln.id(),
                             argument: Some(0),
                         }
                     ))]
@@ -4133,7 +4133,7 @@ mod browser {
 fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,SIN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,LN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 
@@ -4143,7 +4143,7 @@ async fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     let shown = browser::surface_part().await;
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,SIN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,LN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 
