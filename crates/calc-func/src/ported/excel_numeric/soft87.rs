@@ -2490,19 +2490,68 @@ const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
     (false, -19, 0x8_0000_0000_0272_1a8d),
 ];
 
-fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
-    coefficients
+// The fitted corrections for reduced magnitudes from 1/2 are z^4 times a linear polynomial in z.
+const FPTAN_AMD_WIDE_P: [Big; 2] = [
+    Big {
+        neg: true,
+        e: -64,
+        m: 0xaee3_944b_df3f_0800_0000_0000_0000_0000,
+    },
+    Big {
+        neg: false,
+        e: -63,
+        m: 0xc719_41ce_e5d8_6000_0000_0000_0000_0000,
+    },
+];
+const FPTAN_AMD_WIDE_Q: [Big; 2] = [
+    Big {
+        neg: true,
+        e: -68,
+        m: 0xa7ce_e6de_bafa_0000_0000_0000_0000_0000,
+    },
+    Big {
+        neg: true,
+        e: -61,
+        m: 0x9c82_bd46_3693_6000_0000_0000_0000_0000,
+    },
+];
+
+fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4], wide: Option<[Big; 2]>) -> Fp68 {
+    let tail = coefficients
         .iter()
         .rev()
-        .fold(Fp68::ZERO, |v, &(neg, e, m)| v.mul_rn(z).add_rn(Fp68 { neg, e, m }))
-        .mul_rn(z)
-        .add_rn(FPTAN_AMD_CONSTANT)
+        .fold(Fp68::ZERO, |v, &(neg, e, m)| {
+            v.mul_rn(z).add_rn(Fp68 { neg, e, m })
+        })
+        .mul_rn(z);
+    let tail = if let Some([offset, slope]) = wide {
+        let w = Big {
+            neg: false,
+            e: z.e,
+            m: z.m << 60,
+        };
+        let w2 = w.mul(w);
+        let correction = w2.mul(w2).mul(offset.add(slope.mul(w)));
+        let t = Big {
+            neg: tail.neg,
+            e: tail.e,
+            m: tail.m << 60,
+        };
+        let corrected = round_big68(t.add(correction));
+        Fp68 {
+            neg: corrected.neg,
+            e: corrected.e,
+            m: corrected.m >> 60,
+        }
+    } else {
+        tail
+    };
+    tail.add_rn(FPTAN_AMD_CONSTANT)
 }
 
-/// AMD-23-1 FPTAN uses pi66/2 for large arguments. At reduced magnitudes below 2^-34,
-/// P and Q collapse to their common constant. Below 1/2 the fitted polynomials use
-/// nearest-even rounding at 68 bits. The larger reduced angles use the exact tangent
-/// to approximate the hardware calculation (dc-gj1cr.7).
+/// AMD-23-1 FPTAN reduces the argument by pi66/2. At reduced magnitudes below 2^-34,
+/// P and Q collapse to their common constant. From 1/2 the fitted correction is added to
+/// each polynomial's variable part and rounded at 68 bits before the constant (dc-gj1cr.7).
 fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     if u.class != Class::Finite {
@@ -2512,25 +2561,33 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
         return *x;
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    if r.e < -1 {
-        let arg = Fp68 { neg: r.neg ^ u.neg, e: r.e, m: r.m >> 60 };
-        let (p, denominator) = if r.e < -34 {
-            (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)
-        } else {
-            let z = arg.mul_rn(arg);
-            (fptan_amd_poly(z, &FPTAN_AMD_P), fptan_amd_poly(z, &FPTAN_AMD_Q))
-        };
-        let numerator = arg.mul_rn(p);
-        return if odd {
-            denominator.div_to_ext(Fp68 { neg: !numerator.neg, ..numerator }, cw)
-        } else {
-            numerator.div_to_ext(denominator, cw)
-        };
+    let arg = Fp68 {
+        neg: r.neg ^ u.neg,
+        e: r.e,
+        m: r.m >> 60,
+    };
+    let (p, denominator) = if r.e < -34 {
+        (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)
+    } else {
+        let z = arg.mul_rn(arg);
+        let wide = r.e >= -1;
+        (
+            fptan_amd_poly(z, &FPTAN_AMD_P, wide.then_some(FPTAN_AMD_WIDE_P)),
+            fptan_amd_poly(z, &FPTAN_AMD_Q, wide.then_some(FPTAN_AMD_WIDE_Q)),
+        )
+    };
+    let numerator = arg.mul_rn(p);
+    if odd {
+        denominator.div_to_ext(
+            Fp68 {
+                neg: !numerator.neg,
+                ..numerator
+            },
+            cw,
+        )
+    } else {
+        numerator.div_to_ext(denominator, cw)
     }
-    let (s, c) = (big_sin(r), big_cos(r));
-    let v = if odd { c.div(s).neg() } else { s.div(c) };
-    let v = if u.neg { v.neg() } else { v };
-    v.to_ext(cw)
 }
 
 /// Intel (`Soft-Intel`, `Hybrid-Intel`).

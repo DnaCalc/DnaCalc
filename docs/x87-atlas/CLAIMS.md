@@ -694,6 +694,26 @@ Live Excel agrees with native AMD on all 163 selected TAN inputs, and all
 answers were stable after the change. Soft-AMD matches 101 to 119, with no
 losses. Seven fresh discrepancies from seed `2208303652` include one gain.
 
+In 47 of 64 adjacent-input windows above reduced magnitude 1/2, local
+adjustments to the two polynomials reproduce all 192 RN/RD/RU answers.
+The combined mismatch count goes from 340 to 25 across all 64 windows.
+Across 96 more windows, a fit to the local constraints gives each correction
+as `z⁴ (a + b z)`, for `z = RN68(r²)`. Adding these corrections to the
+variable terms before their final 68-bit rounding extends the ratio through
+pi/4. The coefficients were frozen before the next seeds were drawn.
+
+Raw seed `4007237136` reduces mismatches from 11,137 to 4,448 of 4,325,376.
+Map seed `3337827782` improves 1,048,032 / 1,048,014 / 1,048,014 to
+1,048,345 / 1,048,324 / 1,048,324 matches of 1,048,576 per mode. The
+2,084 raw and 344 map losses moved the ratio or its reciprocal across an
+extended rounding boundary. See
+`hosts/dna-firehorse/fptan-wide-fit-lost.tsv`. Exact reduced-angle evaluation
+and these residuals belong to dc-gj1cr.7.
+
+On 166 TAN inputs, native AMD agrees with Excel 16.0.20625.20142 and its
+repeat readings. Soft-AMD matches 119 to 157 with no worksheet losses.
+It gains all three new discriminants from worksheet seed `3051933005`.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
