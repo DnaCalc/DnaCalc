@@ -424,6 +424,22 @@ canaries and holdout have no lost matches. The remaining normal differences
 are listed in `hosts/dna-firehorse/f2xm1-window-remaining.tsv` and belong to
 dc-gj1cr.4. Extended exceptions and encodings remain with dc-r8tc9.
 
+Searching nearby representable coefficients with the same 68-bit arithmetic
+matches all 1,048,576 deep RN observations. The full EXP map matches all
+4,194,304 operands per mode. The signed-power map matches 4,194,303 in each
+mode. On post-freeze seed `564977177`, all six map runs match all 1,048,576
+operands. Canary counts are unchanged.
+
+An additional stratified sample with 524,288 magnitudes at each exponent
+from −12 to −1 tests both signs under RN, RD and RU. On seed `564977189` the
+number of differences falls from 783 to 371 of 37,748,736 observations. The
+change repairs 760 differences and moves 348 rows by one extended ulp away
+from hardware. One full-map row also moves by one extended ulp. These
+rounding-boundary rows are listed in
+`hosts/dna-firehorse/f2xm1-lattice-random-lost.tsv` and
+`hosts/dna-firehorse/f2xm1-lattice-map-remaining.tsv`. The remaining normal
+differences, most at magnitudes from 0.5 to 1, stay with dc-gj1cr.4.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
