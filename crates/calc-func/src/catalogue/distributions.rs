@@ -146,7 +146,10 @@ ported_shared_family! {
     // F.
     30 f_dist |s, a, sv| {
         let [x, d1, d2] = nums::<3>(s, a)?;
-        out(s, cft::f_dist_kernel(x, d1, d2, flag(s, a, 3)?))
+        let cumulative = flag(s, a, 3)?;
+        let result = cft::f_dist_kernel(x, d1, d2, cumulative);
+        // The left tail's unit-shape power at d2 = 2 is published when subnormal (dc-7me49).
+        if cumulative && d2.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
     }
     31 f_dist_rt |s, a, sv| {
         let [x, d1, d2] = nums::<3>(s, a)?;
