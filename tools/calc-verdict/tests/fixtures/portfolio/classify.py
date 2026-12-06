@@ -11,7 +11,6 @@ measured on its own: rows, signatures, the typed range held of declared (kinds a
 argument position, pairs of kinds across two positions), the universal numeric strata of the
 arguments held of declared, and, with an axes file, the regime cells held of declared.
 """
-import ast
 import itertools
 import json
 import math
@@ -29,7 +28,7 @@ SIGNS = ("neg", "pos")
 BANDS = ("subnormal", "below-1", "one", "int-below-2^31", "non-integer", "int-2^31-2^53",
          "2^53-2^1000", "from-2^1000")
 STRATA = ("+0", "-0") + tuple("%s/%s" % (s, b) for s in SIGNS for b in BANDS)
-NUMERIC_TEXT = re.compile(r"^ *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *$")
+NUMERIC_TEXT = re.compile(r" *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *")
 
 
 # ---- values -------------------------------------------------------------------------------------
@@ -138,7 +137,7 @@ def load(path):
 def kind(value, form=None):
     k = value[0]
     if k == "text":
-        k = "text-empty" if value[1] == "" else "text-numeric" if NUMERIC_TEXT.match(value[1]) else "text-other"
+        k = "text-empty" if value[1] == "" else "text-numeric" if NUMERIC_TEXT.fullmatch(value[1]) else "text-other"
     elif k == "array":
         rows, cols = value[1], value[2]
         k = ("array-1x1" if rows * cols == 1 else "array-row" if rows == 1 else
@@ -179,39 +178,196 @@ def result_class(value):
 
 # ---- axes ---------------------------------------------------------------------------------------
 
-FUNCTIONS = {"floor": math.floor, "abs": abs, "sqrt": math.sqrt, "min": min, "max": max,
-             "pow2": lambda e: math.ldexp(1.0, int(e))}
+TOKEN = re.compile(r"[ \t\r\n]*(?:(?P<num>[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?|\.[0-9]+(?:[eE][+-]?[0-9]+)?)"
+                   r"|(?P<name>[A-Za-z_][A-Za-z0-9_]*)|(?P<op><=|>=|==|!=|[-+*/(),<>]))")
+COMPARE = ("<", "<=", ">", ">=", "==", "!=")
+CALLS = ("floor", "abs", "sqrt", "min", "max", "pow2")
+
+
+class AxesError(ValueError):
+    pass
+
+
+def tokens(text):
+    out, pos = [], 0
+    while pos < len(text):
+        if text[pos:].strip(" \t\r\n") == "":
+            break
+        m = TOKEN.match(text, pos)
+        if not m:
+            raise AxesError("cannot read %r at %d" % (text, pos))
+        out.append(("num", m.group("num")) if m.group("num") else
+                   ("name", m.group("name")) if m.group("name") else ("op", m.group("op")))
+        pos = m.end()
+    return out
+
+
+def parse(text):
+    """An expression of the axes language (function-test-kit.md, section 5) as a nested tuple."""
+    toks, i = tokens(text), [0]
+
+    def peek():
+        return toks[i[0]] if i[0] < len(toks) else (None, None)
+
+    def take(kind=None, value=None):
+        t = peek()
+        if t[0] is None or (kind and t[0] != kind) or (value and t[1] != value):
+            raise AxesError("%r: expected %s at token %d" % (text, value or kind, i[0]))
+        i[0] += 1
+        return t
+
+    def word(w):
+        return peek() == ("name", w)
+
+    def or_():
+        node = and_()
+        while word("or"):
+            take()
+            node = ("or", node, and_())
+        return node
+
+    def and_():
+        node = not_()
+        while word("and"):
+            take()
+            node = ("and", node, not_())
+        return node
+
+    def not_():
+        if word("not"):
+            take()
+            return ("not", not_())
+        return compare()
+
+    def compare():
+        node = sum_()
+        if peek()[0] == "op" and peek()[1] in COMPARE:
+            op = take()[1]
+            node = (op, node, sum_())
+            if peek()[0] == "op" and peek()[1] in COMPARE:
+                raise AxesError("%r: one comparison at a time" % text)
+        return node
+
+    def sum_():
+        node = product()
+        while peek()[0] == "op" and peek()[1] in "+-":
+            op = take()[1]
+            node = (op, node, product())
+        return node
+
+    def product():
+        node = unary()
+        while peek()[0] == "op" and peek()[1] in "*/":
+            op = take()[1]
+            node = (op, node, unary())
+        return node
+
+    def unary():
+        if peek() == ("op", "-"):
+            take()
+            return ("neg", unary())
+        return atom()
+
+    def atom():
+        t = peek()
+        if t[0] == "num":
+            take()
+            return ("num", float(t[1]))
+        if t == ("op", "("):
+            take()
+            node = or_()
+            take("op", ")")
+            return node
+        if t[0] == "name" and t[1] not in ("and", "or", "not"):
+            take()
+            if t[1] in CALLS and peek() == ("op", "("):
+                take()
+                args = [or_()]
+                while peek() == ("op", ","):
+                    take()
+                    args.append(or_())
+                take("op", ")")
+                return ("call", t[1], args)
+            return ("true",) if t[1] == "true" else ("name", t[1])
+        raise AxesError("%r: unexpected token %d" % (text, i[0]))
+
+    node = or_()
+    if i[0] != len(toks):
+        raise AxesError("%r: unexpected token %d" % (text, i[0]))
+    return node
+
+
+def number_of(v, text):
+    if isinstance(v, bool):
+        raise AxesError("a truth value where a number is needed")
+    return v
 
 
 def evaluate(node, env):
-    """The axes language: numbers, names, + - * /, one comparison, and/or/not, five functions."""
-    if isinstance(node, ast.Expression):
-        return evaluate(node.body, env)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        return float(node.value)
-    if isinstance(node, ast.Name):
-        if node.id == "true":
-            return True
-        return env[node.id]
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.Not)):
-        v = evaluate(node.operand, env)
-        return -v if isinstance(node.op, ast.USub) else not v
-    if isinstance(node, ast.BinOp) and type(node.op) in (ast.Add, ast.Sub, ast.Mult, ast.Div):
-        a, b = evaluate(node.left, env), evaluate(node.right, env)
-        op = type(node.op)
-        if op is ast.Div and b == 0:
-            raise ZeroDivisionError("division by zero in an axis condition")
-        return a + b if op is ast.Add else a - b if op is ast.Sub else a * b if op is ast.Mult else a / b
-    if isinstance(node, ast.BoolOp):
-        values = (evaluate(v, env) for v in node.values)
-        return all(values) if isinstance(node.op, ast.And) else any(values)
-    if isinstance(node, ast.Compare) and len(node.ops) == 1:
-        a, b = evaluate(node.left, env), evaluate(node.comparators[0], env)
-        return {ast.Lt: a < b, ast.LtE: a <= b, ast.Gt: a > b, ast.GtE: a >= b,
-                ast.Eq: a == b, ast.NotEq: a != b}[type(node.ops[0])]
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FUNCTIONS:
-        return float(FUNCTIONS[node.func.id](*(evaluate(a, env) for a in node.args)))
-    raise ValueError("not in the axes language: %s" % ast.dump(node))
+    """binary64 arithmetic, rounded to nearest; truth values and numbers never mix."""
+    op = node[0]
+    if op == "num":
+        return node[1]
+    if op == "true":
+        return True
+    if op == "name":
+        if node[1] not in env:
+            raise AxesError("unknown name %r" % node[1])
+        return env[node[1]]
+    if op in ("and", "or"):
+        a = evaluate(node[1], env)
+        if not isinstance(a, bool):
+            raise AxesError("%s takes truth values" % op)
+        if a == (op == "or"):
+            return a
+        b = evaluate(node[2], env)
+        if not isinstance(b, bool):
+            raise AxesError("%s takes truth values" % op)
+        return b
+    if op == "not":
+        a = evaluate(node[1], env)
+        if not isinstance(a, bool):
+            raise AxesError("not takes a truth value")
+        return not a
+    if op == "neg":
+        return -number_of(evaluate(node[1], env), op)
+    if op == "call":
+        args = [number_of(evaluate(a, env), op) for a in node[2]]
+        name = node[1]
+        if name in ("floor", "abs", "sqrt", "pow2") and len(args) != 1:
+            raise AxesError("%s takes one argument" % name)
+        if name in ("min", "max") and len(args) < 2:
+            raise AxesError("%s takes two or more arguments" % name)
+        x = args[0]
+        if name == "floor":
+            return float(math.floor(x))
+        if name == "abs":
+            return abs(x)
+        if name == "sqrt":
+            if x < 0:
+                raise AxesError("sqrt of a negative number")
+            return math.sqrt(x)
+        if name == "pow2":
+            if x != math.floor(x) or not -1074 <= x <= 1023:
+                raise AxesError("pow2 takes an integer from -1074 to 1023")
+            return math.ldexp(1.0, int(x))
+        best = x
+        for y in args[1:]:
+            if (y < best) if name == "min" else (y > best):
+                best = y
+        return best
+    a, b = number_of(evaluate(node[1], env), op), number_of(evaluate(node[2], env), op)
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if op == "/":
+        if b == 0:
+            raise AxesError("division by zero")
+        return a / b
+    return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b, "==": a == b, "!=": a != b}[op]
 
 
 class Axes:
@@ -224,9 +380,14 @@ class Axes:
         self.arity = d["arity"]
         self.inputs = d["inputs"]
         self.forms = d.get("forms", ["cell"])
-        self.let = [(name, ast.parse(expr, mode="eval")) for name, expr in d.get("let", [])]
-        self.axes = [(a["name"], [(s, ast.parse(c, mode="eval")) for s, c in a["strata"]]) for a in d["axes"]]
+        self.let = [(name, parse(expr)) for name, expr in d.get("let", [])]
+        self.axes = [(a["name"], [(s, parse(c)) for s, c in a["strata"]]) for a in d["axes"]]
         self.unreachable = d.get("unreachable", [])
+        labels = {name: {s for s, _ in strata} for name, strata in self.axes}
+        for entry in self.unreachable:
+            for k, v in entry["where"].items():
+                if k not in labels or v not in labels[k]:
+                    raise AxesError("unreachable entry names no stratum: %s = %s" % (k, v))
 
     def declared_cells(self):
         names = [n for n, _ in self.axes]
@@ -249,11 +410,14 @@ class Axes:
             else:
                 return None
         for name, expr in self.let:
-            env[name] = evaluate(expr, env)
+            env[name] = number_of(evaluate(expr, env), name)
         out = []
         for name, strata in self.axes:
             for label, cond in strata:
-                if evaluate(cond, env):
+                held = evaluate(cond, env)
+                if not isinstance(held, bool):
+                    raise AxesError("axis %s, stratum %s: the condition is not a truth value" % (name, label))
+                if held:
                     out.append(label)
                     break
             else:

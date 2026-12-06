@@ -42,7 +42,7 @@ Every argument has one of twelve kinds:
 | `number` | any number |
 | `logical` | TRUE or FALSE |
 | `text-empty` | text of length 0 |
-| `text-numeric` | text matching `^ *[+-]?([0-9]+(\.[0-9]*)?\|\.[0-9]+)([eE][+-]?[0-9]+)? *$` (ASCII digits and spaces only; no locale) |
+| `text-numeric` | text that as a whole matches ` *[+-]?([0-9]+(\.[0-9]*)?\|\.[0-9]+)([eE][+-]?[0-9]+)? *` (ASCII digits and spaces only, no locale; a trailing line feed does not match) |
 | `text-other` | any other text |
 | `blank` | an empty cell |
 | `missing` | an omitted argument |
@@ -137,11 +137,21 @@ atom    := number | name | "true" | call | "(" expr ")"
 call    := ("floor" | "abs" | "sqrt" | "min" | "max" | "pow2") "(" expr ("," expr)* ")"
 ```
 
-Numbers are decimal literals read to the nearest binary64. Arithmetic is binary64 with rounding
-to nearest, ties to even; `sqrt` is correctly rounded; `pow2(e)` is exactly `2^e` for an integer
-`e`; `floor`, `abs`, `min` and `max` are exact. A comparison yields a truth value; `and`, `or` and
-`not` take truth values. Division by zero is an error in the file. These rules give the same cell
-on every platform that has IEEE 754 binary64.
+A `number` is `[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?` or `\.[0-9]+([eE][+-]?[0-9]+)?`, read to
+the nearest binary64; a `name` is `[A-Za-z_][A-Za-z0-9_]*` other than `and`, `or`, `not` and
+`true`; spaces, tabs, carriage returns and line feeds between tokens are ignored. Every other character
+is an error.
+
+Values are numbers or truth values, and they never mix: arithmetic, comparisons and the functions
+take numbers; `and`, `or` and `not` take truth values; a `let` must give a number and a stratum's
+condition a truth value. Arithmetic is binary64 with rounding to nearest, ties to even. `floor`
+and `abs` are exact; `sqrt` is correctly rounded and an error for a negative number; `pow2(e)` is
+exactly `2^e` for an integer `e` from -1074 to 1023 and an error otherwise; `min` and `max` take
+two or more numbers and return the first least or greatest (so `min(-0, 0)` is -0). `and` and
+`or` evaluate left to right and stop as soon as the answer is known. A chained comparison
+(`a < b < c`), division by zero and an unknown name are errors. Any error is an error in the
+axes file, never a stratum. These rules give the same cell on every platform that has IEEE 754
+binary64.
 
 ## 6. Forms
 
