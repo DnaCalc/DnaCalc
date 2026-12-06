@@ -199,8 +199,10 @@ pub(crate) fn render_with_datetime_tokens(
     name_lcid: Option<u16>,
     untagged_locale: bool,
     calendar: Option<Calendar>,
+    decimal_digits: Option<&str>,
 ) -> super::Rendered {
     use super::Failure::{NotModelled, Value};
+    use super::append_decimal_digits;
     if !value.is_finite() {
         return Err(Value);
     }
@@ -424,20 +426,17 @@ pub(crate) fn render_with_datetime_tokens(
                         let date = date.ok_or(NotModelled)?;
                         if packed_japanese {
                             let (year, _, _, _) = era(date);
-                            rendered.push_str(&format!("{year:02}"));
+                            append_decimal_digits(&mut rendered, &format!("{year:02}"), decimal_digits);
                             continue;
                         }
                         let (year, _, _) = date;
                         if packed_taiwan {
-                            rendered.push_str(&if taiwan_b2 {
-                                taiwan_era_year(year - 1911)
-                            } else {
-                                year.to_string()
-                            });
+                            let year = if taiwan_b2 { taiwan_era_year(year - 1911) } else { year.to_string() };
+                            append_decimal_digits(&mut rendered, &year, decimal_digits);
                             continue;
                         }
                         if era_field_seen && japanese_names && solar_tag.is_some() {
-                            rendered.push_str(&(year + base_year_offset).to_string());
+                            append_decimal_digits(&mut rendered, &(year + base_year_offset).to_string(), decimal_digits);
                             continue;
                         }
                         // B2 applies one shift to the date. A y field then applies the
@@ -697,7 +696,7 @@ pub(crate) fn render_with_datetime_tokens(
                         let year = if taiwan_b2 {
                             let era_year = year - 1911 + if before_tag { 543 } else { 0 };
                             if width > 2 {
-                                rendered.push_str(&taiwan_era_year(era_year));
+                                append_decimal_digits(&mut rendered, &taiwan_era_year(era_year), decimal_digits);
                                 continue;
                             }
                             // Repeated Excel calls return differing short b fields for
@@ -711,8 +710,8 @@ pub(crate) fn render_with_datetime_tokens(
                             // fewer than four digits, the wide field shows its first digit.
                             let year_for_b = japanese_era(year, month, day).0 + if before_tag { 543 } else { 0 };
                             if width > 2 && year_for_b < 1000 {
-                                rendered.push('0');
-                                rendered.push(year_for_b.to_string().chars().next().ok_or(NotModelled)?);
+                                let first = year_for_b.to_string().chars().next().ok_or(NotModelled)?;
+                                append_decimal_digits(&mut rendered, &format!("0{first}"), decimal_digits);
                                 continue;
                             }
                             if year_for_b >= 1000 { year_for_b } else { year }
@@ -753,11 +752,12 @@ pub(crate) fn render_with_datetime_tokens(
                         {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
-                                    rendered.push_str(&if taiwan_b2 {
+                                    let year = if taiwan_b2 {
                                         taiwan_era_year(date.0 - 1911)
                                     } else {
                                         (date.0 + base_year_offset).to_string()
-                                    });
+                                    };
+                                    append_decimal_digits(&mut rendered, &year, decimal_digits);
                                     continue;
                                 }
                                 DateTimeTokenKind::Era => continue,
@@ -789,7 +789,14 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                     }
                 };
-                rendered.push_str(&fragment);
+                let named_date_field = matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3;
+                let named_field = named_date_field
+                    || matches!(kind, DateTimeTokenKind::Era | DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower);
+                if named_field {
+                    rendered.push_str(&fragment);
+                } else {
+                    append_decimal_digits(&mut rendered, &fragment, decimal_digits);
+                }
             }
         }
     }
