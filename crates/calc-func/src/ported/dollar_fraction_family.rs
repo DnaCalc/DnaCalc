@@ -1,4 +1,4 @@
-use crate::ported::excel_numeric::excel_x87_add_quotient;
+use crate::ported::excel_numeric::excel_x87_add;
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,7 +73,10 @@ pub fn dollarfr_kernel(number: f64, fraction: f64) -> Result<f64, WorksheetError
     let scale = decimal_scale(denominator);
     let whole = number.trunc();
     let fractional = number - whole;
-    Ok(excel_x87_add_quotient(whole, fractional * denominator, scale))
+    // The product and the quotient are stored as binary64; the whole part is added at precision
+    // 64 before the one store (Excel 16.0.20625: 244 of 244 rows, 144 of them chosen where another
+    // staging gives another double; the quotient held at precision 64 matched 184; dc-opklh).
+    Ok(excel_x87_add(whole, fractional * denominator / scale))
 }
 
 pub fn map_dollar_fraction_error_to_ws(e: &DollarFractionEvalError) -> WorksheetErrorCode {
@@ -184,6 +187,33 @@ mod tests {
             dollarfr_kernel(b(0x3ea326d507f8f1fe), b(0x7a99f53b0954a464)).unwrap().to_bits(),
             0x3e8ce08784df9fc1
         );
+    }
+
+    /// dc-opklh: Excel stores the product and the quotient as binary64 and adds the whole part
+    /// at precision 64 before the one store. The first row is the full bank's
+    /// w111extended-2026092903-DOLLARFR-00589 (Excel 20430), an exact tie Excel breaks to even;
+    /// the rest are Excel 16.0.20625.20142 answers through Touchstone (lane lt1), chosen where the
+    /// product or the quotient held at precision 64, a binary64 add, or a reciprocal scale gives
+    /// another double.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dollarfr_stores_the_quotient_and_adds_the_whole_part_at_precision_64() {
+        let b = f64::from_bits;
+        for (number, fraction, excel) in [
+            (0x3ffeebd78b6d9b26_u64, 0x403fc5b338dad694_u64, 0x3ff4a026a8a9a86a_u64),
+            (0x40131221af57685d, 0x41caf8a5330cef67, 0x4012c7741b1f379e),
+            (0x3ffac0843d1f0675, 0x4088d656a5f00135, 0x3ff8897f868bd582),
+            (0xbffef4c5d0568183, 0x41c0ea76fbfbe6ad, 0xbff87d38bde5d8c6),
+            (0xc01d575ffb785f4a, 0x41cbba8eb99854e9, 0xc01d3f7bcf7f8d94),
+            (0x3fe3d1f62a302ebc, 0x41c081ae13adada1, 0x3fd5f49cfc485f08),
+            (0xc0b948ada2053946, 0x44103ed31875c1b4, 0xc0b9488215634d34),
+            (0xc26b5dc401c9ab46, 0x4197ea8c6d0e4ddb, 0xc26b5dc401c9a122),
+            (0xc24f3ad0461ddb1c, 0x54f2261f891feb54, 0xc24f3ad0461d8e78),
+            (0xc110299eed202d11, 0x41c7109ce2ef0191, 0xc110299e43c5392e),
+        ] {
+            let got = dollarfr_kernel(b(number), b(fraction)).unwrap().to_bits();
+            assert_eq!(got, excel, "DOLLARFR({number:#018x}, {fraction:#018x}) = {got:#018x}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
