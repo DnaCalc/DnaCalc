@@ -606,6 +606,103 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
     text(render(1e-250, &format!("0 ?/2{}", ",".repeat(86))), "10000    ");
 }
 
+/// Excel 16.0.20625.20142 readbacks at adjacent fixed-fraction midpoints.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_fixed_fraction_rounds_at_the_improper_or_whole_field() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = calc_func::locale::CalcEnvironment::dates(calc_func::locale::DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for (number, code, expected) in [
+        (0x3fdf_ffff_ffff_fffd, "?/1", "0/1"),
+        (0x3fdf_ffff_ffff_fffe, "?/1", "1/1"),
+        (0x3fe7_ffff_ffff_fffd, "?/2", "1/2"),
+        (0x3fe7_ffff_ffff_fffe, "?/2", "2/2"),
+        (0x3ff3_ffff_ffff_fffe, "?/2", "2/2"),
+        (0x3ff3_ffff_ffff_ffff, "?/2", "3/2"),
+        (0x4003_ffff_ffff_fffe, "0 ?/1", "3    "),
+        (0x4003_ffff_ffff_fffe, "0 0/1", "3 0/1"),
+        (0x0b7d_5384_4ee4_7dce, "0 ?/1,", "3    "),
+        (0x0b7d_e9aa_cb59_b389, "0 ?/10,", "2 5/10"),
+    ] {
+        text(
+            invoke(
+                target,
+                &mut Given(vec![n(f64::from_bits(number)), t(code)]),
+                &mut services,
+                &mut FunctionCallScratch::new(),
+            ),
+            expected,
+        );
+    }
+}
+
+/// Excel 16.0.20625.20142 reads numeric denominator fields through a signed 16-bit value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_numeric_fraction_denominator_limits() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let render = |number, code| call_in(&env, None, None, "TEXT", vec![n(number), t(code)]);
+    for (number, code, expected) in [
+        (0.5, "?/32768", "16384/32768"),
+        (0.1, "?/32769", "1/32   "),
+        (0.1, "?/65535", "0/6    "),
+        (0.1, "?/65536", "1/65   "),
+        (1.5, "0 ?/65537", "2        "),
+        (0.1, "?/66000", "46/660  "),
+        (0.5, "?/98304", "16384/98304"),
+        (0.5, "0 ?/00002", "0 1/0    "),
+        (1e-8, "?/????????????????????", "0/1                   "),
+    ] {
+        text(render(number, code), expected);
+    }
+    error(render(0.5, "?/100000"), Value);
+    error(render(0.5, "?/000002"), Value);
+}
+
+/// Excel 16.0.20625.20142 uses separate rules for calculation and display across denominator fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_split_fraction_denominator_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (0.5, "0 ?/2x4", "0 2/2x4"),
+        (0.5, "0 ?/12x5", "0 3/1 x5"),
+        (0.0, "0 ?/12x05", "0       5"),
+        (0.0625, "0 ?/#x?", "0      "),
+        (0.0625, "0 ?/??x?", "0 1/16x "),
+        (0.5, "0 ?/??x?", "0 1/2 x0"),
+        (0.5, "0 ?/?x?z?", "0 1/2x z0"),
+        (0.0625, "0 ?/2x?", "0 1/2x6"),
+        (0.5, "0 ?/?x2", "0 1/2x2"),
+        (0.0625, "0 ?/%2", "6 1/%2"),
+        (0.5, "0 ?/2,x4", "0 2/2x4"),
+        (0.5, "0 0/65536", "0 1/6"),
+        (0.0625, "0 0/2x?", "0 1/26x "),
+        (0.0, "0 #/2x?", "0  "),
+        (0.5, "0 ?/###xx#", "0 1/2xx0"),
+        (0.5, "0 ?/?x?z#", "0 1/2x z0"),
+        (0.5, "0 ?/?x0z?", "0 1/2x0z0"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

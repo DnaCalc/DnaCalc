@@ -27,6 +27,8 @@ mod fetch;
 mod carrier;
 mod file_import;
 mod origin;
+#[cfg(any(windows, test))]
+mod xlc;
 
 #[cfg(windows)]
 #[unsafe(no_mangle)]
