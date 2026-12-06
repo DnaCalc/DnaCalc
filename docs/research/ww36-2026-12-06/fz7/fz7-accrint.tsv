@@ -1,0 +1,21 @@
+meta	16.0 20625
+accrint	issue=59	par=40b95630dc3d074b	freq=2	basis=0	excel=4165592cb9c077d8	test=4165592cb9c077d8
+accrint	issue=59	par=40b95630dc3d074b	freq=2	basis=1	excel=ERR:-2146826252	test=4165592cb9c077d8
+accrint	issue=59	par=40b95630dc3d074b	freq=2	basis=2	excel=4165592eb5948112	test=4165592cb9c077d8
+accrint	issue=59	par=40b95630dc3d074b	freq=2	basis=3	excel=4165592d59c0a4d6	test=4165592cb9c077d8
+accrint	issue=59	par=40b95630dc3d074b	freq=2	basis=4	excel=41655930b1688a4c	test=4165592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=2	basis=0	excel=41d5592cb9c077d8	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=2	basis=1	excel=ERR:-2146826252	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=2	basis=2	excel=41d5592eb5948112	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=2	basis=3	excel=41d5592d59c0a4d6	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=2	basis=4	excel=41d55930b1688a4c	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=1	basis=0	excel=41d5592cb9c077d8	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=1	basis=1	excel=ERR:-2146826252	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=1	basis=2	excel=41d5592eb5948112	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=1	basis=3	excel=41d5592d59c0a4d6	test=41d5592cb9c077d8
+accrint	issue=59	par=41295630dc3d074b	freq=1	basis=4	excel=41d55930b1688a4c	test=41d5592cb9c077d8
+accrint	issue=424	par=41295630dc3d074b	freq=2	basis=0	excel=41d556648dd2e9be	test=41d556648dd2e9be
+accrint	issue=424	par=41295630dc3d074b	freq=2	basis=1	excel=ERR:-2146826252	test=41d556648dd2e9be
+accrint	issue=424	par=41295630dc3d074b	freq=2	basis=2	excel=41d5566689a6f2f8	test=41d556648dd2e9be
+accrint	issue=424	par=41295630dc3d074b	freq=2	basis=3	excel=41d556652c72d3cf	test=41d556648dd2e9be
+accrint	issue=424	par=41295630dc3d074b	freq=2	basis=4	excel=41d556688b0f99d6	test=41d556648dd2e9be
