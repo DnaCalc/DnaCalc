@@ -588,3 +588,53 @@ pub fn exact_cmd() {
         }
     }
 }
+
+/// `scan <INST> <a|-> <from> <to> <walks> <steps>`: `walks` short walks of `steps` consecutive
+/// significands of `b`, their starts spread evenly from `from` to `to` (both 20 hex digits, same
+/// sign and exponent), `a` fixed (`-` for 1.0). One line per walk: the start, the error window of
+/// its rows (`|v| - |E|` in ulps: the intersection when one error explains the walk, else the
+/// narrowest window), the fewest rows to drop, and the rows on which the Intel model's RN result
+/// is the hardware's. Where a table-driven reduction changes interval, the window jumps.
+pub fn scan(args: &[String]) {
+    let i = hw::inst(&args[0]);
+    let a = if args[1] == "-" {
+        one()
+    } else {
+        crate::unhex(&args[1])
+    };
+    let (from, to) = (crate::unhex(&args[2]), crate::unhex(&args[3]));
+    let (walks, steps): (u64, u64) = (args[4].parse().unwrap(), args[5].parse().unwrap());
+    let ((se, s0), (se1, s1)) = (parts(&from), parts(&to));
+    assert!(se == se1 && s1 > s0 && walks > 1, "from and to share sign and exponent, from < to");
+    let gap = (s1 - s0) / (walks - 1);
+    println!("start\tsmooth\terr_lo\terr_hi\twindow\tdrop\tintel_equal\trows");
+    for w in 0..walks {
+        let start = raw(se, s0 + w * gap);
+        let walk = Walk {
+            start,
+            fixed: a,
+            vary_a: false,
+            stride: 1,
+        };
+        let mut s = Summary::default();
+        for k in 0..steps {
+            let (a, b) = walk.at(k);
+            if let Some(p) = probe(i, &a, &b) {
+                s.add(&p, model_rn(i.name, &a, &b), Form::Direct);
+            }
+        }
+        let c = s.columns();
+        let cols: Vec<&str> = c.split('\t').collect();
+        println!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            hex(&start),
+            cols[5],
+            cols[6],
+            cols[7],
+            cols[8],
+            cols[9],
+            cols[4],
+            cols[0]
+        );
+    }
+}
