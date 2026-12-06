@@ -6588,6 +6588,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
             Action::KeyChord("\u{e009}", "\u{e00f}"),
             Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
+            Action::Wait(Check::Js(
+                "the next tab is the preserved dialog sheet",
+                "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Dialog1'",
+            )),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Js(
+                "the worksheet after the dialog sheet is active",
+                "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'After'",
+            )),
             Action::Wait(Check::Text("[data-cell=B1]", "22")),
         ],
         checks: &[
