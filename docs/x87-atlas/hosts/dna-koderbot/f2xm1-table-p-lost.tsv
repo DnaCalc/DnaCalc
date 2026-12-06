@@ -1,0 +1,49 @@
+# F2XM1 rows the model before x87e's P step (P = 2^(s c) rounded to 64 bits) matched and the model with P = 1 + T rounded to 64 bits misses (dc-gj1cr.4, the table path's open error): map rows (map-exp, map-pow2; x87-map/2) as 'map INST cw a x hardware exact intel amd' under that control word, deep rows as 'deep INST - x rn rd ru'. Canary unchanged.
+map	F2XM1	133f	-	3ffdf14d1133d10ad458	3ffdc5cf9d05fad0ff69	3ffdc5cf9d05fad0ff68	3ffdc5cf9d05fad0ff68
+map	F2XM1	133f	-	3ffdf3be98844fdab3de	3ffdc829b4f0e8d93de3	3ffdc829b4f0e8d93de2	3ffdc829b4f0e8d93de2
+map	F2XM1	133f	-	3ffdf5f3c04801ba5d77	3ffdca4b67759df64e06	3ffdca4b67759df64e06	3ffdca4b67759df64e07
+map	F2XM1	133f	-	3ffdf70ecded9a5084ba	3ffdcb5d535e4991105f	3ffdcb5d535e4991105f	3ffdcb5d535e49911060
+map	F2XM1	133f	-	3ffdf7243b2d9c5e5e4f	3ffdcb7213edf8380de7	3ffdcb7213edf8380de7	3ffdcb7213edf8380de8
+map	F2XM1	133f	-	3ffdf7298a19fac44ea4	3ffdcb773829ed267e5b	3ffdcb773829ed267e5b	3ffdcb773829ed267e5c
+map	F2XM1	133f	-	3ffdf76081b88e5140d8	3ffdcbac77e93395e387	3ffdcbac77e93395e387	3ffdcbac77e93395e388
+map	F2XM1	133f	-	3ffdf793e28a25a352f5	3ffdcbde41297b3d65e5	3ffdcbde41297b3d65e5	3ffdcbde41297b3d65e6
+map	F2XM1	133f	-	3ffdf7c79f4c45ac3911	3ffdcc106700e9f52434	3ffdcc106700e9f52434	3ffdcc106700e9f52435
+map	F2XM1	173f	-	3ffdf06cc36d1c9b550f	3ffdc4f8329b91154d62	3ffdc4f8329b91154d61	3ffdc4f8329b91154d61
+map	F2XM1	173f	-	3ffdf092beb01b5b1c5b	3ffdc51ca7fb3ed08b0a	3ffdc51ca7fb3ed08b09	3ffdc51ca7fb3ed08b09
+map	F2XM1	173f	-	3ffdf1dd6fc3e0fc3df3	3ffdc65a65b46578ee4a	3ffdc65a65b46578ee49	3ffdc65a65b46578ee49
+map	F2XM1	173f	-	3ffdf465951f7c54f4cb	3ffdc8cac649acfb6ded	3ffdc8cac649acfb6ded	3ffdc8cac649acfb6dee
+map	F2XM1	173f	-	3ffdf78883a59f1b5895	3ffdcbd33c2bcaf410f9	3ffdcbd33c2bcaf410f9	3ffdcbd33c2bcaf410fa
+map	F2XM1	173f	-	3ffdf79655ff1e9ca2ab	3ffdcbe0a1432f302777	3ffdcbe0a1432f302777	3ffdcbe0a1432f302778
+map	F2XM1	173f	-	3ffdf7a64e58d5f110c2	3ffdcbf01baf069b27a2	3ffdcbf01baf069b27a2	3ffdcbf01baf069b27a3
+map	F2XM1	173f	-	3ffdf7d16039c87e0fb2	3ffdcc19db9cb4a39fe4	3ffdcc19db9cb4a39fe4	3ffdcc19db9cb4a39fe5
+map	F2XM1	173f	-	3ffdf7d1ccb5ee17756a	3ffdcc1a44c8b6e7a3ac	3ffdcc1a44c8b6e7a3ac	3ffdcc1a44c8b6e7a3ad
+map	F2XM1	1b3f	-	3ffdf06cc36d1c9b550f	3ffdc4f8329b91154d63	3ffdc4f8329b91154d62	3ffdc4f8329b91154d62
+map	F2XM1	1b3f	-	3ffdf092beb01b5b1c5b	3ffdc51ca7fb3ed08b0b	3ffdc51ca7fb3ed08b0a	3ffdc51ca7fb3ed08b0a
+map	F2XM1	1b3f	-	3ffdf1dd6fc3e0fc3df3	3ffdc65a65b46578ee4b	3ffdc65a65b46578ee4a	3ffdc65a65b46578ee4a
+map	F2XM1	1b3f	-	3ffdf465951f7c54f4cb	3ffdc8cac649acfb6dee	3ffdc8cac649acfb6dee	3ffdc8cac649acfb6def
+map	F2XM1	1b3f	-	3ffdf6ccf5840c0df390	3ffdcb1d9167263bf22f	3ffdcb1d9167263bf22f	3ffdcb1d9167263bf230
+map	F2XM1	1b3f	-	3ffdf78883a59f1b5895	3ffdcbd33c2bcaf410fa	3ffdcbd33c2bcaf410fa	3ffdcbd33c2bcaf410fb
+map	F2XM1	1b3f	-	3ffdf797cda7a778e108	3ffdcbe20d55f733aa42	3ffdcbe20d55f733aa42	3ffdcbe20d55f733aa43
+map	F2XM1	1b3f	-	3ffdf7a64e58d5f110c2	3ffdcbf01baf069b27a3	3ffdcbf01baf069b27a3	3ffdcbf01baf069b27a4
+map	F2XM1	1b3f	-	3ffdf7d16039c87e0fb2	3ffdcc19db9cb4a39fe5	3ffdcc19db9cb4a39fe5	3ffdcc19db9cb4a39fe6
+map	F2XM1	1b3f	-	3ffdf7d1ccb5ee17756a	3ffdcc1a44c8b6e7a3ad	3ffdcc1a44c8b6e7a3ad	3ffdcc1a44c8b6e7a3ae
+map	F2XM1	133f	-	3ffdf7a0564593a6cbee	3ffdcbea52a312feb54b	3ffdcbea52a312feb54b	3ffdcbea52a312feb54c
+map	F2XM1	173f	-	3ffdf0584bcd0ed80d93	3ffdc4e48ddc5647654f	3ffdc4e48ddc5647654e	3ffdc4e48ddc5647654e
+map	F2XM1	173f	-	3ffdf1143614a6a6cef9	3ffdc598fc76e520cff0	3ffdc598fc76e520cfef	3ffdc598fc76e520cfef
+map	F2XM1	173f	-	3ffdf1846e840ee27044	3ffdc604d2c842e6ca88	3ffdc604d2c842e6ca87	3ffdc604d2c842e6ca87
+map	F2XM1	173f	-	3ffdf4c405137eb250a1	3ffdc925ed6dbbbf2f63	3ffdc925ed6dbbbf2f63	3ffdc925ed6dbbbf2f64
+map	F2XM1	173f	-	3ffdf5a73fcf8237553a	3ffdca0170d44c7a1783	3ffdca0170d44c7a1783	3ffdca0170d44c7a1784
+map	F2XM1	173f	-	3ffdf72d822418ba20b4	3ffdcb7b104f4544352a	3ffdcb7b104f4544352a	3ffdcb7b104f4544352b
+map	F2XM1	173f	-	3ffdf7db6a0c25e0994a	3ffdcc2397045ac3e240	3ffdcc2397045ac3e240	3ffdcc2397045ac3e241
+map	F2XM1	1b3f	-	3ffdf0584bcd0ed80d93	3ffdc4e48ddc56476550	3ffdc4e48ddc5647654f	3ffdc4e48ddc5647654f
+map	F2XM1	1b3f	-	3ffdf1143614a6a6cef9	3ffdc598fc76e520cff1	3ffdc598fc76e520cff0	3ffdc598fc76e520cff0
+map	F2XM1	1b3f	-	3ffdf1846e840ee27044	3ffdc604d2c842e6ca89	3ffdc604d2c842e6ca88	3ffdc604d2c842e6ca88
+map	F2XM1	1b3f	-	3ffdf4c405137eb250a1	3ffdc925ed6dbbbf2f64	3ffdc925ed6dbbbf2f64	3ffdc925ed6dbbbf2f65
+map	F2XM1	1b3f	-	3ffdf5a73fcf8237553a	3ffdca0170d44c7a1784	3ffdca0170d44c7a1784	3ffdca0170d44c7a1785
+map	F2XM1	1b3f	-	3ffdf72d822418ba20b4	3ffdcb7b104f4544352b	3ffdcb7b104f4544352b	3ffdcb7b104f4544352c
+map	F2XM1	1b3f	-	3ffdf7db6a0c25e0994a	3ffdcc2397045ac3e241	3ffdcc2397045ac3e241	3ffdcc2397045ac3e242
+deep	F2XM1	-	3ffdf0be128f3abfd805	3ffdc54641600c18e53e	3ffdc54641600c18e53d	3ffdc54641600c18e53e
+deep	F2XM1	-	3ffdf0be128f3abfd81e	3ffdc54641600c18e556	3ffdc54641600c18e555	3ffdc54641600c18e556
+deep	F2XM1	-	3ffdf0be128f3abfd919	3ffdc54641600c18e647	3ffdc54641600c18e646	3ffdc54641600c18e647
+deep	F2XM1	-	3ffdf0be128f3abfe18b	3ffdc54641600c18ee63	3ffdc54641600c18ee62	3ffdc54641600c18ee63
+deep	F2XM1	-	3ffdf0be128f3abfe1a4	3ffdc54641600c18ee7b	3ffdc54641600c18ee7a	3ffdc54641600c18ee7b
