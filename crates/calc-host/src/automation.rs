@@ -392,6 +392,12 @@ impl WorkbookAutomation {
         handlers.on("Application", "Cells", InvokeKind::Get, Self::app_cells);
         handlers.on(
             "Application",
+            "ActiveChart",
+            InvokeKind::Get,
+            Self::app_active_chart,
+        );
+        handlers.on(
+            "Application",
             "Selection",
             InvokeKind::Get,
             Self::app_selection,
@@ -420,6 +426,12 @@ impl WorkbookAutomation {
             "ActiveSheet",
             InvokeKind::Get,
             Self::get_active_sheet,
+        );
+        handlers.on(
+            "Workbook",
+            "ActiveChart",
+            InvokeKind::Get,
+            Self::own_active_chart,
         );
         handlers.on("Workbook", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Workbook", "Parent", InvokeKind::Get, Self::delegate);
@@ -1204,6 +1216,34 @@ impl WorkbookAutomation {
             )
         })
     }
+    fn app_active_chart(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(routed) = self.active_book_call(target, call) {
+            return routed;
+        }
+        self.own_active_chart(target, call)
+    }
+    fn own_active_chart(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |access, meta| {
+            no_args(call)?;
+            let Access::Session(session, _) = access else {
+                return Ok(AutoValue::Empty);
+            };
+            if let Some(sheet) = Self::session_active_sheet(session) {
+                if meta.chart_sheets.contains(&sheet) {
+                    return Self::chart_of_sheet(&meta, sheet);
+                }
+                if let Some((_, part)) = session.selected_chart() {
+                    return Ok(report::report(
+                        meta.workbook,
+                        sheet,
+                        "Chart",
+                        calc_object_model::ReportItem::Chart(part),
+                    ));
+                }
+            }
+            Ok(AutoValue::Empty)
+        })
+    }
     fn app_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let Some(routed) = self.active_book_call(target, call) {
             return routed;
@@ -1219,6 +1259,16 @@ impl WorkbookAutomation {
                     .is_some_and(|sheet| meta.chart_sheets.contains(&sheet))
             {
                 return Ok(AutoValue::Empty);
+            }
+            if let Access::Session(session, _) = access
+                && let Some((active, part)) = session.selected_chart()
+            {
+                return Ok(report::report(
+                    meta.workbook,
+                    active,
+                    "ChartObject",
+                    calc_object_model::ReportItem::ChartObject(part),
+                ));
             }
             if let Access::Session(session, _) = access
                 && !session.selection().areas.is_empty()

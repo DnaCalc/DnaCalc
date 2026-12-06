@@ -162,9 +162,14 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             }
             let horizontal = p.kind == "barChart" && p.bar_direction.as_deref() == Some("bar");
             // The secondary pair of a combination is the one whose value axis sits on the right;
-            // Excel keeps its category axis, deleted, at the bottom (UI28 combos-created.xlsx).
+            // Excel keeps its category axis deleted at the bottom until HasAxis turns it on at the top.
             let secondary = combo && b.position.as_deref() == Some("r");
-            if a.position.as_deref() != Some(if horizontal { "l" } else { "b" })
+            let cat_ok = if secondary && !scatter {
+                matches!(a.position.as_deref(), Some("b" | "t"))
+            } else {
+                a.position.as_deref() == Some(if horizontal { "l" } else { "b" })
+            };
+            if !cat_ok
                 || b.position.as_deref()
                     != Some(if secondary {
                         "r"
@@ -357,19 +362,12 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(fresh_number("axId", &a.id.to_string()));
         bytes.extend(fresh_scaling(a));
         let secondary = is_secondary(a);
-        if a.deleted || (secondary && a.kind == "catAx") {
+        if a.deleted {
             bytes.extend(fresh_number("delete", "1"));
         } else if excel {
             bytes.extend(fresh_number("delete", "0"));
         }
-        bytes.extend(fresh_number(
-            "axPos",
-            if secondary && a.kind == "catAx" {
-                "b"
-            } else {
-                a.position.as_deref().unwrap()
-            },
-        ));
+        bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
         if a.kind == "valAx" && !secondary {
             bytes.extend(b"<c:majorGridlines/>");
         }
@@ -512,6 +510,9 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     let (width, height) = ext;
     let mut bytes=format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
+    if chart.hidden {
+        bytes.extend(b" hidden=\"1\"");
+    }
     // Excel gives a frame it creates a `creationId` (a GUID of its own choosing); the engine's is
     // fixed by the part name and identity, so a save is reproducible.
     let creation = if tag == "twoCellAnchor" {
@@ -589,7 +590,7 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden)
             .collect();
         let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
@@ -723,6 +724,7 @@ pub(crate) fn add_with(
                 super::stored::FrameEdit {
                     anchor: (old.anchor != now.anchor).then_some(now.anchor),
                     name: (old.name != now.name).then(|| now.name.clone()),
+                    hidden: (old.hidden != now.hidden).then_some(now.hidden),
                 },
             );
         }

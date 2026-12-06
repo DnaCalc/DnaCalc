@@ -34,7 +34,7 @@ fn anchor_of(node: &Node) -> Option<ChartAnchor> {
 }
 
 /// The chart frames of an anchor: its object, or the chosen alternative's.
-fn anchor_frame(anchor: &Node, out: &mut Vec<(String, ChartAnchor, String, Option<String>)>) {
+fn anchor_frame(anchor: &Node, out: &mut Vec<(String, ChartAnchor, String, Option<String>, bool)>) {
     let Some(place) = anchor_of(anchor) else { return };
     for object in &anchor.children {
         let object = match object.local.as_str() {
@@ -45,21 +45,23 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<(String, ChartAnchor, String, Optio
             _ => object,
         };
         if object.local == "graphicFrame" && is_chartex_frame(object) {
-            let name = object.child("nvGraphicFramePr").and_then(|n| n.child("cNvPr")).and_then(|c| c.attribute("name")).unwrap_or_default();
+            let cnv = object.child("nvGraphicFramePr").and_then(|n| n.child("cNvPr"));
+            let name = cnv.and_then(|c| c.attribute("name")).unwrap_or_default();
+            let hidden = cnv.and_then(|c| c.attribute("hidden")).is_some_and(|v| matches!(v, "1" | "true"));
             let id = object
                 .child("graphic")
                 .and_then(|g| g.child("graphicData"))
                 .and_then(|d| d.child("chart"))
                 .and_then(|c| c.attribute("r:id"));
             if let Some(id) = id {
-                out.push((name.to_owned(), place, id.to_owned(), anchor.attribute("editAs").map(str::to_owned)));
+                out.push((name.to_owned(), place, id.to_owned(), anchor.attribute("editAs").map(str::to_owned), hidden));
             }
         }
     }
 }
 
 /// The Excel 2016 chart frames of the drawing part `part`, in its order: each frame's name, anchor and relationship.
-pub(super) fn frames(package: &Package, part: &str) -> Vec<(String, ChartAnchor, String, Option<String>)> {
+pub(super) fn frames(package: &Package, part: &str) -> Vec<(String, ChartAnchor, String, Option<String>, bool)> {
     let Some(root) = part_tree(package, part) else { return Vec::new() };
     let mut out = Vec::new();
     for child in &root.children {
@@ -251,6 +253,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor) -> Opti
         edit_as: None,
         part: part.to_owned(),
         name,
+        hidden: false,
         anchor,
         drawing_id: None,
         lang: None,

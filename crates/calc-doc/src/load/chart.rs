@@ -60,11 +60,12 @@ pub(crate) fn read_charts(package: &Package, sheet_part: &str) -> SheetCharts {
             return read;
         }
     };
-    for (name, anchor, id, edit_as) in frames {
+    for (name, anchor, id, edit_as, hidden) in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
+                chart.hidden = hidden;
                 chart
             });
         match chart {
@@ -73,11 +74,12 @@ pub(crate) fn read_charts(package: &Package, sheet_part: &str) -> SheetCharts {
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for (name, anchor, id, edit_as) in super::chartex::frames(package, &drawing) {
+    for (name, anchor, id, edit_as, hidden) in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
+                chart.hidden = hidden;
                 chart
             })
         {
@@ -103,7 +105,7 @@ pub(super) fn unprinted_objects(package: &Package, part: &str) -> Result<usize, 
 fn read_drawing(
     package: &Package,
     part: &str,
-) -> Result<(Vec<(String, ChartAnchor, String, Option<String>)>, usize), LoadError> {
+) -> Result<(Vec<(String, ChartAnchor, String, Option<String>, bool)>, usize), LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
     events.root(
@@ -136,6 +138,7 @@ fn read_drawing(
         let (mut from, mut to) = (DrawingPoint::default(), DrawingPoint::default());
         let (mut x, mut y, mut width, mut height) = (0i64, 0i64, 0i64, 0i64);
         let mut name = String::new();
+        let mut hidden = false;
         let mut chart: Option<String> = None;
         let mut path: Vec<String> = Vec::new();
         let mut frame = false;
@@ -160,6 +163,7 @@ fn read_drawing(
                         "graphicFrame" => frame = true,
                         "cNvPr" if frame => {
                             name = child.attribute("name").unwrap_or_default().to_owned();
+                            hidden = matches!(child.attribute("hidden"), Some("1" | "true"));
                         }
                         "chart" if child.name.is(CHART_NAMESPACE, "chart") => {
                             chart = relationship_id(&child).map(str::to_owned);
@@ -218,7 +222,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push((name, anchor, chart, edit_as));
+        frames.push((name, anchor, chart, edit_as, hidden));
     }
     Ok((frames, other_objects))
 }
@@ -258,6 +262,7 @@ fn read_chart_xml(
         edit_as: None,
         part: part.to_owned(),
         name,
+        hidden: false,
         anchor,
         drawing_id: None,
         lang: None,
