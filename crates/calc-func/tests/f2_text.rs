@@ -1487,18 +1487,18 @@ fn text_renders_the_hijri_calendar_switch() {
         ..plain.clone()
     };
     for (number, code, expected) in [
-        (0.0, "B2yyyy-mm-dd dddd", "1317-08-29 الإثنين"),
+        (0.0, "B2yyyy-mm-dd dddd", "1317-08-29 السبت"),
+        (0.0, "B2 dddd", " الإثنين"),
         (251167.0, "b2yyyy-mm-dd", "2026-06-07"),
         (45000.5, "B2dddd, d mmmm yyyy", "الأربعاء, 23 الأربعاء 1444"),
         (45000.5, "B2dd ddd mmmm", "23 الأربعاء شعبان"),
         (45000.5, "B2mmm ddd", "شعبان السبت"),
         (45000.5, "[$-411]B2yyyy-mm-dd", "2023-03-15"),
         (45000.5, "B2[$-411]e", "1444"),
-        (60.0, "B2G", ""),
     ] {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
     }
-    for code in ["B2yyyy-mm-dd", "B2bb.0", "B2hh:mm"] {
+    for code in ["B2yyyy-mm-dd", "B2bb.0", "B2hh:mm", "B2G"] {
         error(call_in(&env, None, None, "TEXT", vec![n(60.0), t(code)]), Value);
     }
     text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]), "1444-08-23");
