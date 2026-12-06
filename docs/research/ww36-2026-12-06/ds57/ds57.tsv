@@ -1,0 +1,41 @@
+meta	16.0 20625
+initial sheets	1
+worksheets	2
+dialogsheet add name	Dialog1
+sheets count	4
+Sheets(1)	Sheet1 type=EXC 0x80131513 codename=EXC 0x80131513 visible=EXC 0x80131513 index=EXC 0x80131513
+Sheets(2)	Dialog1 type=EXC 0x80131513 codename=EXC 0x80131513 visible=EXC 0x80131513 index=EXC 0x80131513
+Sheets(3)	ChartS type=EXC 0x80131513 codename=EXC 0x80131513 visible=EXC 0x80131513 index=EXC 0x80131513
+Sheets(4)	Sheet2 type=EXC 0x80131513 codename=EXC 0x80131513 visible=EXC 0x80131513 index=EXC 0x80131513
+Sheets(name)	Dialog1
+DialogSheets.Count	1
+DialogSheets(1)	Dialog1
+DialogSheets(2)	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+DialogSheets(name)	Dialog1
+DialogSheets(0)	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+Worksheets(dialogname)	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+Charts(dialogname)	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+activate dialog	active name=Dialog1 type=EXC 0x80020006
+ActiveSheet.Type	Dialog1 type=EXC 0x80020006
+ActiveDialog	
+ActiveWorkbook.ActiveSheet	Dialog1
+rename	Dlg One
+rename duplicate	EXC 0x800A03EC That name is already taken. Try a different one.
+rename invalid [	EXC 0x800A03EC You typed an invalid name for a sheet or chart. Make sure that: • The name that you type does not exceed 31 characters. • The name does not contain any of the following characters: : \ / ? * [ or ] • You did not leave the name blank.
+rename empty	EXC 0x800A03EC 0x800A03EC
+rename long 32	EXC 0x800A03EC You typed an invalid name for a sheet or chart. Make sure that: • The name that you type does not exceed 31 characters. • The name does not contain any of the following characters: : \ / ? * [ or ] • You did not leave the name blank.
+rename long 31	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+rename history	EXC 0x800A03EC History is a reserved name.
+visible put 0	now=0
+visible put 2	now=2
+visible put -1	now=-1
+visible put 1 (invalid)	now=-1
+visible after true	-1
+hide active/activate hidden	ChartS vis=0
+very hidden activate	ChartS
+save	saved
+delete dialog	count=3 dialogs=0
+delete until one left (hide all worksheets then delete charts)	ok
+hide all visible	EXC 0x800A03EC Unable to set the Visible property of the Worksheet class
+reopen sheets	Sheet1:-4167,Dlg One:,ChartS:3,Sheet2:-4167
+reopen dialogsheets	1

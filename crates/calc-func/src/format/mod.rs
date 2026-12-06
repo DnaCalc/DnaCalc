@@ -124,6 +124,24 @@ pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
         })
 }
 
+pub(crate) fn active_fraction_code(code: &str, profile: &FormatProfile) -> bool {
+    dot_comma_code(profile)
+        && code.contains('/')
+        && sections(code).iter().all(|section| {
+            strip_tokens(section).is_ok_and(|(section, _, _, locale_declared)| {
+                !locale_declared && matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value))
+            })
+        })
+}
+
+/// A quoted atom reads no format punctuation. A lower-case currency symbol may
+/// be written using the host's currency spelling.
+pub(crate) fn quoted_literal_code(code: &str) -> bool {
+    code.strip_prefix('"')
+        .and_then(|code| code.strip_suffix('"'))
+        .is_some_and(|text| !text.contains('"') && text != "r")
+}
+
 /// A decimal code whose only tokens are digits, a literal sign and the known
 /// decimal point. It reads no other locale facts.
 pub(crate) fn plain_decimal_code(code: &str) -> bool {
@@ -823,6 +841,7 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     let mut out = Vec::new();
     let mut at = 0;
     let mut exponent_literals = false;
+    let mut calendar_with_commas = false;
     let literal = |out: &mut Vec<Item>, text: &str| {
         let text = currency_literal(profile, text);
         match out.last_mut() {
@@ -863,6 +882,10 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
             }
             '1'..='9' if active_comma || exponent_literals => {
                 out.push(Item::LiteralDigit(ch));
+                at += 1;
+            }
+            'b' | 'B' if active_comma => {
+                calendar_with_commas = true;
                 at += 1;
             }
             '%' => {
@@ -916,6 +939,13 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 at += 1;
             }
         }
+    }
+    if calendar_with_commas {
+        return Err(if out.iter().any(|item| matches!(item, Item::Digit(_))) {
+            Failure::Value
+        } else {
+            Failure::NotModelled
+        });
     }
     Ok(out)
 }
@@ -1508,14 +1538,17 @@ struct FractionLayout {
     /// Literal text before the integer part, or before the numerator when there is none.
     prefix: String,
     /// The integer part's placeholders (none: the fraction stands alone).
-    integer: Vec<char>,
+    integer: Vec<Item>,
     grouping: bool,
     /// Literal text between the integer part and the numerator.
     separator: String,
-    numerator: Vec<char>,
+    numerator: Vec<Item>,
+    numerator_suffix: String,
     denominator: Denominator,
+    denominator_prefix: String,
     suffix: String,
     percents: i32,
+    denominator_commas: i32,
 }
 
 enum Denominator {
@@ -1546,6 +1579,7 @@ fn fraction_layout(
 ) -> Result<Option<FractionLayout>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
+    let comma_format = dot_comma_code(profile);
     let chars: Vec<char> = section.chars().collect();
     let mut tokens: Vec<FractionToken> = Vec::new();
     let mut at = 0;
@@ -1634,14 +1668,15 @@ fn fraction_layout(
             }
         }
     }
-    let active_comma = decimal == "." && group == "," && tokens.contains(&FractionToken::Group);
+    let active_comma = comma_format && tokens.contains(&FractionToken::Group);
+    let digit = |token: &FractionToken| {
+        matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_))
+    };
+    let mut denominator_commas = 0;
     if active_comma {
         let mut out = Vec::with_capacity(tokens.len());
         let mut denominator = false;
         let mut at = 0;
-        let digit = |token: &FractionToken| {
-            matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_))
-        };
         while let Some(token) = tokens.get(at) {
             let start = at;
             at += 1;
@@ -1653,16 +1688,17 @@ fn fraction_layout(
                     let before = start.checked_sub(1).map(|p| &tokens[p]);
                     if before.is_some_and(digit) {
                         if denominator {
-                            return Err(Failure::Value);
-                        }
-                        if tokens.get(at).is_some_and(digit) {
+                            if tokens.get(at).is_some_and(digit) {
+                                return Err(Failure::Value);
+                            }
+                            denominator_commas += (at - start) as i32;
+                        } else if tokens.get(at).is_some_and(digit) {
                             out.push(FractionToken::Group);
                         }
                     } else {
                         push_literal(&mut out, ",");
                     }
                 }
-                FractionToken::Digit(digit) if !denominator => push_literal(&mut out, &digit.to_string()),
                 FractionToken::Slash => {
                     denominator = true;
                     out.push(FractionToken::Slash);
@@ -1686,19 +1722,34 @@ fn fraction_layout(
     if let Some(refusal) = refusal {
         return Err(refusal);
     }
-    let mut numerator_from = slash;
-    while numerator_from > 0 && matches!(tokens[numerator_from - 1], FractionToken::Placeholder(_))
+    let mut numerator_to = slash;
+    while comma_format && numerator_to > 0 && matches!(tokens[numerator_to - 1], FractionToken::Literal(_)) {
+        numerator_to -= 1;
+    }
+    let mut numerator_from = numerator_to;
+    while numerator_from > 0
+        && (matches!(tokens[numerator_from - 1], FractionToken::Placeholder(_))
+            || (comma_format && digit(&tokens[numerator_from - 1])))
     {
         numerator_from -= 1;
     }
-    let numerator: Vec<char> = tokens[numerator_from..slash]
+    if active_comma && numerator_from > 0 && tokens[numerator_from - 1] == FractionToken::Group {
+        return Err(Failure::Value);
+    }
+    let placeholder = |token: &FractionToken| match token {
+        FractionToken::Placeholder(c) => Some(Item::Digit(*c)),
+        FractionToken::Digit(c) if comma_format => Some(Item::LiteralDigit(*c)),
+        _ => None,
+    };
+    let numerator: Vec<Item> = tokens[numerator_from..numerator_to]
         .iter()
-        .filter_map(|t| match t {
-            FractionToken::Placeholder(c) => Some(*c),
-            _ => None,
-        })
+        .filter_map(placeholder)
         .collect();
-    let mut denominator_to = slash + 1;
+    let mut denominator_from = slash + 1;
+    while comma_format && matches!(tokens.get(denominator_from), Some(FractionToken::Literal(_))) {
+        denominator_from += 1;
+    }
+    let mut denominator_to = denominator_from;
     let mut denominator: Vec<char> = Vec::new();
     while let Some(token) = tokens.get(denominator_to) {
         match token {
@@ -1732,29 +1783,24 @@ fn fraction_layout(
     // precedes the numerator. Without that text the placeholders beside the numerator are its own.
     let head = &tokens[..numerator_from];
     let mut separator_from = head.len();
-    while separator_from > 0 && matches!(head[separator_from - 1], FractionToken::Literal(_)) {
+    while separator_from > 0
+        && (matches!(head[separator_from - 1], FractionToken::Literal(_))
+            || (comma_format && matches!(head[separator_from - 1], FractionToken::Digit(_))))
+    {
         separator_from -= 1;
     }
     let mut integer_from = separator_from;
     while integer_from > 0
-        && matches!(
-            head[integer_from - 1],
-            FractionToken::Placeholder(_) | FractionToken::Group
-        )
+        && (matches!(head[integer_from - 1], FractionToken::Placeholder(_) | FractionToken::Group)
+            || (comma_format && matches!(head[integer_from - 1], FractionToken::Digit(_))))
     {
         integer_from -= 1;
     }
     let integer_tokens = &head[integer_from..separator_from];
-    let has_integer = separator_from < head.len()
-        && integer_tokens
-            .iter()
-            .any(|t| matches!(t, FractionToken::Placeholder(_)));
-    let (prefix_to, integer_range, separator_range) = if has_integer {
-        (
-            integer_from,
-            integer_from..separator_from,
-            separator_from..head.len(),
-        )
+    let first_placeholder = integer_tokens.iter().position(|t| matches!(t, FractionToken::Placeholder(_)));
+    let (prefix_to, integer_range, separator_range) = if let Some(first) = first_placeholder.filter(|_| separator_from < head.len()) {
+        let start = if comma_format { integer_from + first } else { integer_from };
+        (start, start..separator_from, separator_from..head.len())
     } else {
         (head.len(), 0..0, 0..0)
     };
@@ -1764,6 +1810,8 @@ fn fraction_layout(
         for token in tokens {
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
+                FractionToken::Digit(digit) if comma_format => out.push(*digit),
+                FractionToken::Group if active_comma => {}
                 FractionToken::Percent => {
                     out.push('%');
                     percents += 1;
@@ -1775,43 +1823,28 @@ fn fraction_layout(
     };
     let (prefix, p1) = text(&head[..prefix_to])?;
     let (separator, p2) = text(&head[separator_range])?;
+    let (numerator_suffix, _) = text(&tokens[numerator_to..slash])?;
+    let (denominator_prefix, _) = text(&tokens[slash + 1..denominator_from])?;
     let (suffix, p3) = text(&tokens[denominator_to..])?;
-    let integer: Vec<char> = head[integer_range.clone()]
+    let integer: Vec<_> = head[integer_range.clone()]
         .iter()
-        .filter_map(|t| match t {
-            FractionToken::Placeholder(c) => Some(*c),
-            _ => None,
-        })
+        .filter_map(placeholder)
         .collect();
-    let grouping = head[integer_range]
-        .iter()
-        .any(|t| matches!(t, FractionToken::Group));
+    let grouping = if active_comma && integer.is_empty() { head } else { integer_tokens }
+        .contains(&FractionToken::Group);
     Ok(Some(FractionLayout {
         prefix,
         integer,
         grouping,
         separator,
         numerator,
+        numerator_suffix,
         denominator,
+        denominator_prefix,
         suffix,
         percents: p1 + p2 + p3,
+        denominator_commas,
     }))
-}
-
-/// Digits fill `placeholders` from the right; a placeholder left over pads (`0` with a zero, `?`
-/// with a space, `#` with nothing) and digits left over are written whole.
-fn fill_placeholders(placeholders: &[char], digits: &str) -> String {
-    let missing = placeholders.len().saturating_sub(digits.len());
-    let mut out = String::new();
-    for c in &placeholders[..missing] {
-        match c {
-            '0' => out.push('0'),
-            '?' => out.push(' '),
-            _ => {}
-        }
-    }
-    out.push_str(digits);
-    out
 }
 
 impl FractionLayout {
@@ -1836,7 +1869,17 @@ impl FractionLayout {
     }
 
     fn render(&self, profile: &FormatProfile, value: f64, show_minus: bool) -> Rendered {
-        let x = value.abs() * 100f64.powi(self.percents);
+        // Excel 20625 reduces the combined scale to a decimal exponent modulo 256
+        // when a comma follows the denominator. The unscaled fraction then uses the
+        // same display limit and continued fraction as other fractions.
+        let trailing_scale = self.denominator_commas != 0;
+        let x = if trailing_scale {
+            let shift = (2 * self.percents - 3 * self.denominator_commas).rem_euclid(256);
+            let scaled = value.abs() * 10f64.powi(shift);
+            if scaled.is_finite() { scaled } else { 0.0 }
+        } else {
+            value.abs() * 100f64.powi(self.percents)
+        };
         if !x.is_finite() {
             return Err(Failure::Value);
         }
@@ -1848,7 +1891,8 @@ impl FractionLayout {
         };
         let (mut numerator, denominator) = match &self.denominator {
             Denominator::Fixed(d) => {
-                let (n, _) = digits(rest * *d as f64, 0);
+                let product = rest * *d as f64;
+                let (n, _) = digits(if trailing_scale && !product.is_finite() { 0.0 } else { product }, 0);
                 let n: u64 = if n.is_empty() {
                     0
                 } else {
@@ -1877,31 +1921,42 @@ impl FractionLayout {
         } else {
             ""
         };
-        let numerator_text = |n: u64| fill_placeholders(&self.numerator, &n.to_string());
-        if !mixed {
-            return Ok(format!(
-                "{minus}{}{}/{}{}",
-                self.prefix,
-                numerator_text(numerator),
+        let numerator_pattern: Vec<_> = self.numerator.iter().collect();
+        let numerator_text = |n: u64| {
+            let digits = n.to_string();
+            if !mixed && self.grouping && self.numerator.iter().any(|item| matches!(item, Item::Digit(_))) {
+                comma_grouped_integer_part(profile, &digits, &numerator_pattern)
+            } else {
+                integer_part(profile, &digits, &numerator_pattern, false)
+            }
+        };
+        let fraction_text = |n| {
+            Ok(format!(
+                "{}{}/{}{}",
+                numerator_text(n)?,
+                self.numerator_suffix,
+                self.denominator_prefix,
                 self.denominator_text(denominator),
-                self.suffix
-            ));
+            ))
+        };
+        if !mixed {
+            return Ok(format!("{minus}{}{}{}", self.prefix, fraction_text(numerator)?, self.suffix));
         }
-        let blank = numerator == 0 && !self.numerator.contains(&'0');
-        let pads = self.integer.iter().any(|c| matches!(c, '0' | '?'));
-        let separator_shows = !whole_text.is_empty() || pads || self.numerator[0] == '?';
+        let blank = numerator == 0 && !self.numerator.contains(&Item::Digit('0'));
+        let pads = self.integer.iter().any(|item| matches!(item, Item::Digit('0' | '?')));
+        let separator_shows = !whole_text.is_empty() || pads || self.numerator[0] == Item::Digit('?');
         if whole_text.is_empty() && numerator == 0 && (blank || separator_shows) {
             whole_text = "0".to_owned();
         }
-        let integer_text = if self.grouping && profile.format_code_group_token == "," {
-            let items: Vec<_> = self.integer.iter().map(|&digit| Item::Digit(digit)).collect();
-            let pattern: Vec<_> = items.iter().collect();
+        let pattern: Vec<_> = self.integer.iter().collect();
+        let integer_text = if self.grouping && dot_comma_code(profile) {
             comma_grouped_integer_part(profile, &whole_text, &pattern)?
         } else {
-            let padded = fill_placeholders(&self.integer, &whole_text);
+            let padded = integer_part(profile, &whole_text, &pattern, false)?;
             if self.grouping { grouped_digits(&padded, profile.thousands_separator) } else { padded }
         };
-        let separator = if !integer_text.is_empty() {
+        let visible_integer = if dot_comma_code(profile) { !integer_text.trim().is_empty() } else { !integer_text.is_empty() };
+        let separator = if visible_integer {
             self.separator.clone()
         } else if separator_shows {
             " ".repeat(self.separator.chars().count())
@@ -1913,7 +1968,7 @@ impl FractionLayout {
                 .integer
                 .iter()
                 .chain(&self.numerator)
-                .any(|c| *c == '?')
+                .any(|item| *item == Item::Digit('?'))
                 || matches!(&self.denominator, Denominator::Places(p) if p.contains(&'?'));
             if anywhere {
                 let one = match &self.denominator {
@@ -1921,19 +1976,17 @@ impl FractionLayout {
                     _ => 1,
                 };
                 let width = self.separator.chars().count()
-                    + numerator_text(0).chars().count()
+                    + numerator_text(0)?.chars().count()
+                    + self.numerator_suffix.chars().count()
                     + 1
+                    + self.denominator_prefix.chars().count()
                     + self.denominator_text(one).chars().count();
                 " ".repeat(width)
             } else {
                 String::new()
             }
         } else {
-            format!(
-                "{separator}{}/{}",
-                numerator_text(numerator),
-                self.denominator_text(denominator)
-            )
+            format!("{separator}{}", fraction_text(numerator)?)
         };
         Ok(format!(
             "{minus}{}{integer_text}{body}{}",
