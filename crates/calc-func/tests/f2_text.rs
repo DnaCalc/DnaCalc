@@ -1504,6 +1504,38 @@ fn text_renders_the_hijri_calendar_switch() {
     text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]), "1444-08-23");
 }
 
+/// Excel 16.0.20625.20142 readbacks with the en-ZA host profile, alongside
+/// the same formats evaluated without the host's date and time settings.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_tagged_dates_require_the_host_separator_when_used() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let unknown = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..unknown.clone()
+    };
+    for (code, expected) in [
+        ("[$-407]m/d", "3/15"),
+        ("[$-407]hh:mm AM/PM", "12:00 PM"),
+        ("[$-407]   ", "   "),
+        ("B2yyyy/mm/dd", "1444/08/23"),
+        ("B2hh:mm", "12:00"),
+    ] {
+        refused(call_in(&unknown, None, None, "TEXT", vec![n(45000.5), t(code)]));
+        text(call_in(&known, None, None, "TEXT", vec![n(45000.5), t(code)]), expected);
+    }
+    text(
+        call_in(&unknown, None, None, "TEXT", vec![n(45000.5), t("[$-407]mmm dddd")]),
+        "Mrz Mittwoch",
+    );
+    text(
+        call_in(&unknown, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]),
+        "1444-08-23",
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn char_code_unichar_unicode() {

@@ -2497,10 +2497,14 @@ pub(crate) fn text_declared_date_locale(
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
     let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
     let numeric_calendar = body_lower.bytes().all(|byte| {
-        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b'/' | b':' | b',' | b' ')
+        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b',' | b' ')
             || (known_dot && matches!(byte, b'.' | b'0'))
     });
-    if (calendar.is_some() || locale_declared) && names_available && (numeric_calendar || lone_elapsed) {
+    // Number separators do not supply the host date and time separators.
+    // A locale tag alone also leaves literal-only formats to the host profile.
+    let tagged_date = locale_declared
+        && datetime::classify_datetime_format(&stripped, '.') != datetime::DateTimeFormat::Other;
+    if (calendar.is_some() || tagged_date) && names_available && (numeric_calendar || lone_elapsed) {
         let mut profile = crate::locale::format_profile(crate::locale::LocaleId::EnZa);
         if let Some((decimal, group)) = separators {
             profile = profile.with_separators(decimal, group).ok_or(Failure::NotModelled)?;
