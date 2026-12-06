@@ -171,6 +171,46 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
+fn measured_xlc(
+    model: &dyn calc_object_model::ObjectModel,
+    function: i32,
+    operands: &[calc_value::CalcValue],
+) -> Result<Option<calc_value::CalcValue>, (i32, String)> {
+    use calc_host::c_api_commands::{command_for_callback, execute};
+    use calc_object_model::AutoValue;
+    use calc_xll_abi::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XL_PROMPT};
+
+    let unsupported = || (INVALID_FUNCTION, "dc-17spk.17: C2 command is not modelled".into());
+    let command = command_for_callback((function & !XL_PROMPT) as u32).ok_or_else(unsupported)?;
+    if command.xlm != "ECHO" {
+        return Err(unsupported());
+    }
+    // ww17 C2 recorded omitted, 0 and 1; ww36 xlc9 recorded the true XL_PROMPT form.
+    if function & XL_PROMPT != 0
+        && !matches!(operands, [operand] if operand.as_logical() == Some(true))
+    {
+        return Err(unsupported());
+    }
+    let args = match operands {
+        [] => vec![],
+        [value] if value.is_missing() => vec![AutoValue::Missing],
+        [value] => {
+            let argument = value
+                .as_logical()
+                .map(AutoValue::Bool)
+                .or_else(|| value.as_number().map(AutoValue::R8))
+                .ok_or((INVALID_OPER, "ECHO takes a Boolean or numeric operand".into()))?;
+            vec![argument]
+        }
+        _ => return Err((INVALID_COUNT, "ECHO takes at most one operand".into())),
+    };
+    match execute(model, command.ordinal, &args) {
+        Ok(AutoValue::Bool(value)) => Ok(Some(calc_value::CalcValue::logical(value))),
+        Ok(_) => Err((FAILED, "ECHO did not return a Boolean".into())),
+        Err(error) => Err((FAILED, format!("ECHO: {error:?}"))),
+    }
+}
+
 /// Binds the workbook profile into the add-ins' projection, before any add-in is loaded. The
 /// caller attaches the returned observer to its session: the session's one event source then
 /// raises SheetChange (every committed input area, after the VBA handler) and AfterCalculate.
@@ -210,6 +250,13 @@ pub(crate) fn bind_automation(
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
         model.xl_set(destination, source).map_err(|error| error.description())
+    }))?;
+    let workbook = Rc::downgrade(&model);
+    addins.native().set_xlc_handler(Rc::new(move |function, operands| {
+        let model = workbook.upgrade().ok_or_else(|| {
+            (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
+        })?;
+        measured_xlc(model.as_ref(), function, operands)
     }))?;
     let observer = model.observer(projection);
     Ok((model, observer))
