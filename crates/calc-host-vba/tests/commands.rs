@@ -182,11 +182,35 @@ fn backends() -> Vec<calc_vba::Backend> {
 fn module_value_remembers_a_stale_cell_after_the_read_log_is_drained() {
     const SOURCE: &str = r#"
 Private held As Variant
+Private heldNumber As Double
+Private heldText As String
 Public Sub Capture()
     held = Range("B1").Value2
 End Sub
 Public Sub CaptureText()
     held = Range("B1").Text
+End Sub
+Public Sub CaptureTypedNumber()
+    Dim copied As Double
+    copied = Range("B1").Value2
+    heldNumber = copied
+End Sub
+Public Sub CaptureTypedText()
+    Dim copied As String
+    copied = Range("B1").Text
+    heldText = copied
+End Sub
+Public Function RecallTypedNumber() As Double
+    RecallTypedNumber = heldNumber
+End Function
+Public Function RecallTypedText() As String
+    RecallTypedText = heldText
+End Function
+Public Sub ReplaceTypedNumber()
+    heldNumber = 20
+End Sub
+Public Sub ReplaceTypedText()
+    heldText = "20"
 End Sub
 Public Function Recall() As Variant
     Recall = held
@@ -269,6 +293,25 @@ End Sub
             "{backend:?}"
         );
         assert_eq!(session.take_macro_observations(), [expected], "{backend:?}");
+
+        for (capture, recall, replace, value) in [
+            ("CaptureTypedNumber", "RecallTypedNumber", "ReplaceTypedNumber", ProcedureResult::Number(20.0)),
+            ("CaptureTypedText", "RecallTypedText", "ReplaceTypedText", ProcedureResult::Text("20".into())),
+        ] {
+            let captured = owner.run_procedure(&mut session, capture, &[]);
+            assert_eq!(captured.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {capture}");
+            assert_eq!(session.take_macro_observations(), [expected], "{backend:?} {capture}");
+
+            let recalled = owner.run_procedure(&mut session, recall, &[]);
+            assert_eq!(recalled.outcome, Outcome::Success(value.clone()), "{backend:?} {recall}");
+            assert_eq!(session.take_macro_observations(), [expected], "{backend:?} {recall}");
+
+            let replaced = owner.run_procedure(&mut session, replace, &[]);
+            assert_eq!(replaced.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {replace}");
+            let recalled = owner.run_procedure(&mut session, recall, &[]);
+            assert_eq!(recalled.outcome, Outcome::Success(value), "{backend:?} {replace}");
+            assert!(session.take_macro_observations().is_empty(), "{backend:?} {replace}");
+        }
     }
 }
 
@@ -1043,5 +1086,115 @@ fn two_projects_with_different_policies_on_one_thread_keep_their_own_policy() {
                 "round {round}: the full project is not denied by the other's policy: {allowed:?}"
             );
         }
+    }
+}
+
+fn open_observed_book(name: &str, source: &str) -> HostSession {
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source,
+    }])
+    .unwrap();
+    HostSession::open(
+        Arc::new(MemorySource::new(bytes).named(name)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn recalled_foreign_cell_observation_returns_to_its_source_workbook() {
+    let caller_code = r#"
+Private held As Variant
+Public Sub CaptureForeign()
+    held = Workbooks("origin.xlsm").Worksheets(1).Range("B1").Value2
+End Sub
+Public Function RecallForeign() As Variant
+    RecallForeign = held
+End Function
+"#;
+    for backend in backends() {
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let grant = calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap();
+        let mut origin = open_observed_book("origin.xlsm", "Public Sub NothingToRun()\nEnd Sub\n");
+        let sheet = origin.host().sheets()[0].id();
+        let a1 = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+        let b1 = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+        for (at, text) in [(a1, "10"), (b1, "=A1*2")] {
+            assert!(
+                origin
+                    .dispatch(calc_host::SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted()
+            );
+        }
+        while origin.has_pending_calculation() {
+            origin.advance_calculation();
+        }
+        assert!(
+            origin
+                .dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
+                .accepted()
+        );
+        assert!(
+            origin
+                .dispatch(calc_host::SkinIntent::EnterCell {
+                    at: a1,
+                    text: "99".into()
+                })
+                .accepted()
+        );
+        let source = calc_host_vba::prepare_file_project_with_events(
+            &placement,
+            &grant,
+            origin.host(),
+            "origin.xlsm",
+            100_000,
+            Some(backend),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        source.clone().install(&mut origin);
+        source.adopt(origin, false);
+        let origin = runtime
+            .session_of(1)
+            .expect("the first book's adopted session");
+
+        let mut caller = open_observed_book("caller.xlsm", caller_code);
+        let owner = calc_host_vba::prepare_file_project_with_events(
+            &placement,
+            &grant,
+            caller.host(),
+            "caller.xlsm",
+            100_000,
+            Some(backend),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        owner.clone().install(&mut caller);
+        let expected = calc_host::MacroObservation {
+            at: b1,
+            provenance: calc_host::ObservedProvenance::Stale,
+        };
+        let captured = owner.run_procedure(&mut caller, "CaptureForeign", &[]);
+        assert_eq!(captured.outcome, Outcome::Success(ProcedureResult::Empty));
+        assert_eq!(origin.borrow_mut().take_macro_observations(), [expected]);
+        assert!(caller.take_macro_observations().is_empty());
+
+        let recalled = owner.run_procedure(&mut caller, "RecallForeign", &[]);
+        assert_eq!(
+            recalled.outcome,
+            Outcome::Success(ProcedureResult::Number(20.0))
+        );
+        assert_eq!(origin.borrow_mut().take_macro_observations(), [expected]);
+        assert!(caller.take_macro_observations().is_empty());
     }
 }

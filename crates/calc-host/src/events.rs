@@ -466,11 +466,13 @@ impl HostSession {
         Some(tag)
     }
 
-    pub(crate) fn record_reused_observation(&self, tag: std::num::NonZeroU32) {
+    pub(crate) fn record_reused_observation(&self, tag: std::num::NonZeroU32) -> bool {
         let tags = self.workbook_events.observation_tags.borrow();
-        if let Some(observation) = tags.sources.get(&tag) {
-            self.record_macro_observation(*observation);
-        }
+        let Some(observation) = tags.sources.get(&tag) else {
+            return false;
+        };
+        self.record_macro_observation(*observation);
+        true
     }
 
     /// Inspect the bounded event report without editing or invalidating the workbook.

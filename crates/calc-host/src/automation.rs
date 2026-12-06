@@ -1664,12 +1664,43 @@ impl ObjectModel for WorkbookAutomation {
         Ok((value, tag.get()))
     }
     fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
-        let _ = self.with_access(|access| {
-            if let Access::Session(session, true) = access {
-                session.record_reused_observation(tag);
+        let check_other_books = self
+            .with_access(|access| {
+                Ok(matches!(access, Access::Session(session, true)
+                    if !session.record_reused_observation(tag)))
+            })
+            .unwrap_or(false);
+        if !check_other_books {
+            return;
+        }
+        // A foreign Range read stores its tag with the source workbook. CellKey identifies
+        // a cell within a workbook, so its observation stays in that workbook's report.
+        let Ok(books) = self.open_books() else {
+            return;
+        };
+        let runtime = self.runtime();
+        for book in books {
+            if let Some(handle) = book.automation.filter(|handle| handle.is_lent()) {
+                let mut recorded = false;
+                let _ = handle.with_loaned_session(&mut |session| {
+                    recorded = session.record_reused_observation(tag);
+                    Ok(())
+                });
+                if recorded {
+                    return;
+                }
+            } else if runtime
+                .domain
+                .try_borrow()
+                .ok()
+                .and_then(|domain| domain.shared(crate::DomainWorkbookId::of_book(book.id)))
+                .is_some_and(|session| {
+                    session.try_borrow().is_ok_and(|session| session.record_reused_observation(tag))
+                })
+            {
+                return;
             }
-            Ok(())
-        });
+        }
     }
     fn released(&self, target: &ObjectRef) {
         if self.foreign_release(target) {
