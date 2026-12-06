@@ -1518,7 +1518,8 @@ fn scientific(
 ///   as there are placeholders and takes the last convergent of the number's continued fraction,
 ///   computed in binary64 (`TEXT(0.7,"?/?")` is `2/3`, `TEXT(0.9,"?/?")` is `8/9` since
 ///   1/(1/0.9-1) is 8.999..., and `TEXT(0.1,"?/?")` is `0/1`). A fixed denominator `d` takes the
-///   numerator |x|*d rounded a half up from the 15 significant digits of the product.
+///   numerator from the rounded product. With dot decimal and comma grouping, a mixed fraction
+///   with a positive whole number and a denominator above one rounds its fractional product directly.
 /// - Without an integer part the fraction is improper (`1234.5678` under `??/??` is `100000/81`);
 ///   a value from 2147483647 up, or a numerator above 32767 over a fixed denominator, shows as a
 ///   row of `#`, which TEXT gives as #VALUE!. With an integer part (`# ?/?`) the integer part is
@@ -1597,7 +1598,11 @@ fn fraction_layout(
         match ch {
             '"' => {
                 let Some(close) = chars[at + 1..].iter().position(|c| *c == '"') else {
-                    refusal = Some(Failure::NotModelled);
+                    refusal = Some(if comma_format && tokens.contains(&FractionToken::Slash) {
+                        Failure::Value
+                    } else {
+                        Failure::NotModelled
+                    });
                     break;
                 };
                 let text: String = chars[at + 1..at + 1 + close].iter().collect();
@@ -1897,11 +1902,16 @@ impl FractionLayout {
         let (mut numerator, denominator) = match &self.denominator {
             Denominator::Fixed(d) => {
                 let product = rest * *d as f64;
-                let (n, _) = digits(if trailing_scale && !product.is_finite() { 0.0 } else { product }, 0);
-                let n: u64 = if n.is_empty() {
+                let n = if !product.is_finite() {
+                    if !trailing_scale {
+                        return Err(Failure::Value);
+                    }
                     0
+                } else if dot_comma_code(profile) && whole > 0.0 && *d > 1 {
+                    product.round() as u64
                 } else {
-                    n.parse().map_err(|_| Failure::Value)?
+                    let (digits, _) = digits(product, 0);
+                    if digits.is_empty() { 0 } else { digits.parse().map_err(|_| Failure::Value)? }
                 };
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);
