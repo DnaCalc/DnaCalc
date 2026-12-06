@@ -544,12 +544,19 @@ list (section 8). Our own answers per class are engine data: they stay in `class
 in the Intel input files. For Intel, the rows of each function go into one input file for `cargo
 xtask witness read --inputs`, which freezes our Intel answer as the prediction; an Intel Windows
 machine with Excel runs it under dc-ymjf.7. One bead per function family, not one per row.
+The files are `crates/calc-func/class-inputs/INTEL-6-60/<F>.json` (PF.3): BINOM.DIST's 12 rows of
+appendix B with an Intel difference and LN's 13 vendor-dependent inputs (`x87_cpu.rs`), each with
+the AMD reading it differs from. Run on dna-koderbot at `503b012b8`, `witness read --inputs` froze
+our Intel answers before stopping at the Excel step: 12 of 12 and 13 of 13 differ from the AMD
+reading, by exactly the units recorded (BINOM.DIST -830 to +1,792 ulp; LN one unit toward zero).
 
 **The first entries** are the 13 rows of plan appendix B. On `hard/AMD-23-1` all 13 equal Excel's
 reading (fsf2, comment on dc-ymjf.7 of 2026-12-05); they count as the reference's once our engine
 has run them on the Ryzen (dc-sa2p6, or dc-as2q1 part B) or GB.W has shown the two classes agree.
-On `hard/INTEL-6-60` 12 differ and await an Intel Excel reading; on `soft-amd` 6 differ
-(dc-d24r4).
+On `hard/INTEL-6-60` 12 differ and await an Intel Excel reading; on `soft-amd` 6 differed at
+`27a49f1e0` (dc-d24r4) and none do at `503b012b8` (PF.3, `fuzz batch diff --after-soft-x87` on
+dna-koderbot: soft-amd gives Excel's AMD reading on all 13 rows, and on LN's 13 vendor-dependent
+inputs).
 
 **What the tag buys the next implementation.** A Python or C# port that uses its platform's
 `log` will differ on exactly the kind of row the tag marks. The fixture tells it so before it

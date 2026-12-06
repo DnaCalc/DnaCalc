@@ -23,8 +23,38 @@ study readings; those now match.
 | structural, excluded | 22 | WEEKNUM 20, TEXTSPLIT 2 | excluded with evidence (dc-1943) |
 
 There are no large deviations. The DOLLARFR row is an exact tie: the true value lies halfway
-between two doubles and Excel has the even one. The thresholds and classifications below
-apply to this snapshot.
+between two doubles and Excel has the even one; 24ca1795f fixed it (DOLLARFR 3,641 of 3,641).
+The thresholds and classifications below apply to this snapshot.
+
+### Lane bank rows not yet in the bank (2026-12-06)
+
+Lanes keep differing Excel answers in `~/codex-runs/<lane>/bank-rows` until the evidence
+harvester retains them; it last ran on 2026-11-23 (CalcFunc-Evidence `76258cca`). On
+dna-firehorse, 84 lanes held 189,926 readable rows (514 files refused); `cargo xtask witness
+discrepancies --inputs` at `dbcee0c85` found 7,623 that differ, and this triage classified them:
+ours-wrong 1,058, excel-quirk 3,230, large-deviation 241, no-reference 1,459, structural the rest.
+The tables are not committed (dna-firehorse `~/codex-runs/lt1/work/ref-lanes2`); harvesting is
+dc-n4kx5, after which the judge trace carries these rows.
+
+| Group | Rows | Owner |
+|---|---:|---|
+| ERF.PRECISE (fbl4 boundary rows): ours-wrong 1,039, excel-quirk 2,958 | 3,997 | dc-j9k.6 |
+| FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 886 | dc-9ikqp |
+| FORECAST.ETS, .STAT, .CONFINT | 138 | dc-mw0yz |
+| BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 471 | dc-ua443 |
+| TIME | 493 | dc-wzxr3 |
+| NUMBERVALUE and IM* date or time text | 272 | dc-rw9wi |
+| TEXT | 227 | dc-ukqev, dc-j9k.824 |
+| IMPOWER tiny operands | 73 | dc-df5cy |
+| Array answers recorded as one cell, volatile functions | about 600 | dc-iww5g |
+| Arguments flattened from arrays, formula probes | 149 | dc-n4kx5 |
+| ACOT, ATAN2 | 21 | dc-j9k.826 |
+| IMCOT, IMTAN, COMPLEX | 15 | dc-j9k.78 |
+| ODDLPRICE, BESSELI, FTEST, TTEST, T.TEST | 39 | dc-9m78u, dc-j9k.825, dc-sz62k |
+| Small error-kind and no-reference groups | the rest | dc-6hlvj |
+
+The fuzz sweep files no bead for a cluster whose bead is closed (dc-32e1u), which is why
+TIME, NUMBERVALUE and several other groups had no owner.
 
 ## Reproduce
 
