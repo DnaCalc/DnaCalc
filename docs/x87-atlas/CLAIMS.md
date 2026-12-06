@@ -170,7 +170,8 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | Id | Set | Intel model equal (RN; RD; RU) | Exact rounding (RN; RD; RU) |
 |---|---|---|---|
 | `X87.FYL2X.INTEL-6-60.VALUE-holdout` | `map-ln`; `map-log10`; `map-pow` | 1,048,517; 1,048,530; 1,048,530 / 1,048,514; 1,048,529; 1,048,529 / 1,048,524; 1,048,512; 1,048,512 | 983,135; 982,972; 982,972 / 982,884; 982,967; 982,967 / 982,318; 983,282; 983,282 |
-| `X87.F2XM1.INTEL-6-60.VALUE-holdout` | `map-exp`; `map-pow2` | 1,046,901; 1,046,907; 1,046,982 / 1,046,883; 1,046,869; 1,046,915 | 942,491; 943,722; 941,665 / 942,436; 943,619; 943,607 |
+| `X87.F2XM1.INTEL-6-60.VALUE-holdout` | `map-exp`; `map-pow2` (the cut form of 69c59f66f) | 1,046,901; 1,046,907; 1,046,982 / 1,046,883; 1,046,869; 1,046,915 | 942,491; 943,722; 941,665 / 942,436; 943,619; 943,607 |
+| `X87.F2XM1.INTEL-6-60.VALUE-holdout-q64` | `map-exp`; `map-pow2` with seed 0x6e194bbd (the id of 6e194bbd8, which froze the t + Q64 form; `holdout-6e194bbd.tsv`) | 1,047,939; 1,047,854; 1,047,882 / 1,047,857; 1,047,930; 1,047,915 | 942,280; 943,880; 941,823 / 942,634; 942,922; 942,878 |
 
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 

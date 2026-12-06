@@ -622,6 +622,25 @@ fn f_right_tail_publishes_branch_specific_subnormals() {
     }
 }
 
+/// Excel 16.0.20625.20142 publishes the F left tail's unit-shape power at `d2 = 2` when it is
+/// subnormal and flushes the other shapes' (dc-7me49, lane fbl5: 1,593 subnormal answers in
+/// 3,000 rows; the engine answered 0).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn f_left_tail_publishes_the_unit_shape_subnormal() {
+    for (x, d1, expected) in [
+        (0x3f50_4733_a4d1_712a_u64, 2553.0, 0x0000_0000_0000_000a_u64),
+        (0x3f4b_7fa7_032a_0b8e, 1570.0, 0x0000_0000_11f3_08b2),
+        (0x3f52_3088_a77f_086b, 3066.0, 0x000d_ac7c_f854_1553),
+    ] {
+        exact(
+            call("F.DIST", vec![n(f64::from_bits(x)), n(d1), n(2.0), b(true)]),
+            f64::from_bits(expected),
+        );
+    }
+    exact(call("F.DIST", vec![n(1.0e-4), n(1000.0), n(4.0), b(true)]), 0.0);
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

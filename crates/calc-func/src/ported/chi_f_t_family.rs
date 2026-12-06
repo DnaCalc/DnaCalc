@@ -354,9 +354,11 @@ pub fn f_dist_kernel(
             return Err(WorksheetErrorCode::Num);
         }
         let left = f_tails(x, d1, d2).1;
-        // Excel stores the left tail's subnormal results as zero. At d1 = 2, probes
-        // at the smallest normal x also return zero or a normal value when the ratio fits.
-        Ok(crate::ported::beta_gamma_stats_family::flush_subnormal(left))
+        // Excel stores the left tail's subnormal results as zero, except the unit-shape arm's
+        // power at d2 = 2, which it publishes (1,593 subnormal answers in 3,000 rows, dc-7me49),
+        // as the right tail does at d1 = 2. At d1 = 2, probes at the smallest normal x also
+        // return zero or a normal value when the ratio fits.
+        Ok(if d2 == 2.0 { left } else { crate::ported::beta_gamma_stats_family::flush_subnormal(left) })
     } else {
         f_pdf_kernel(x, d1, d2).map(crate::ported::beta_gamma_stats_family::flush_subnormal)
     }
@@ -763,6 +765,32 @@ mod tests {
             let df = f64::from_bits(df);
             assert_eq!(chisq_inv_rt_kernel(p, df).unwrap().to_bits(), excel, "CHISQ.INV.RT({p}, {df})");
         }
+    }
+
+    /// F.DIST(x, d1, 2, TRUE) is the unit-shape arm of the incomplete beta, a stored power, and
+    /// Excel publishes it when it is subnormal, as F.DIST.RT does at `d1 = 2`; the other shapes'
+    /// subnormal left tails are zero. Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane
+    /// fbl5, 2026-12-06): 3,000 rows with the power between e^-760 and e^-690 (d1 2..4000): 1,593
+    /// subnormal answers, 1,406 -> 2,999 rows matched; 2,000 rows at d2 = 4: all zero below the
+    /// normal range, unchanged.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_dist_left_tail_publishes_the_subnormal_unit_shape_power() {
+        let rows: &[(u64, f64, u64)] = &[
+            (0x3f504733a4d1712a, 2553.0, 0x000000000000000a), // 4.9e-323
+            (0x3f4b7fa7032a0b8e, 1570.0, 0x0000000011f308b2), // 1.5e-315
+            (0x3f5215b654261bb4, 3346.0, 0x000000002c2da63a), // 3.7e-315
+            (0x3f509157025307cd, 2733.0, 0x0000000000000002), // 9.9e-324
+            (0x3f52677f3c6041a5, 3561.0, 0x0000000169061fe8), // 3.0e-314
+            (0x3f52482d56df15b9, 3736.0, 0x000000000003c0d7), // 1.2e-318
+            (0x3f523088a77f086b, 3066.0, 0x000dac7cf8541553), // 1.9e-308
+        ];
+        for &(x, d1, expected) in rows {
+            let got = f_dist_kernel(f64::from_bits(x), d1, 2.0, true).unwrap().to_bits();
+            assert_eq!(got, expected, "F.DIST({x:#018x}, {d1}, 2, TRUE): got {got:#018x}");
+        }
+        // A second shape other than 1 flushes: F.DIST(1e-4, 1000, 4, TRUE) is far below DBL_MIN.
+        assert_eq!(f_dist_kernel(1.0e-4, 1000.0, 4.0, true), Ok(0.0));
     }
 
     /// FDIST and F.DIST on either side of `d1 f = d2`, in the series and recurrence arms and with
