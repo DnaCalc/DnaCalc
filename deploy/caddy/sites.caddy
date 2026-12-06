@@ -21,13 +21,9 @@ www.dnacalc.com {
 	redir https://dnacalc.com{uri} permanent
 }
 
-# DNA OneCalc.
+# The old Formula Explorer host: one product, one place (fxi1 pick 15). The browser keeps a
+# link's `#f=...` across the redirect, so old formula links open their formula at /onecalc/.
+# The last release published there stays under /srv/dnacalc-site/onecalc/ for a rollback.
 onecalc.dnacalc.com {
-	root * /srv/dnacalc-site/onecalc/current
-	import dnacalc_headers
-
-	@bad_methods not method GET HEAD
-	respond @bad_methods 405
-
-	file_server
+	redir https://dnacalc.com/onecalc/ permanent
 }

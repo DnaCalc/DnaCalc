@@ -1636,12 +1636,11 @@ fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, Worksheet
     } else {
         bratio_brcomp(a, b, x, y)
     };
-    // TOMS 708 bfrac returns 0 before the fraction when the prefactor is 0 (Excel 16.0.20625,
-    // fc5, dc-j9k.662: huge shapes whose density underflows answer 1 where the fraction's first
-    // term would overflow to NaN).
-    if bf == 0.0 {
-        return Ok(0.0);
-    }
+    // Excel 16.0.20625 (Touchstone, dc-j9k.821): `bfrac` does not skip `excel_beta_fraction`
+    // when `bf == 0`: Modified Lentz checks `|del - 1| <= 10 * EPS` on `iter = 0`, so huge `|b0|`
+    // (including dc-j9k.662 near 2^1022 and the period-3 sawtooth at ~4.385e44) exits before
+    // `iter = 1` with `0 * f = 0`, whereas smaller `|b0|` enters `iter = 1` and an overflowing
+    // `nox` turns `0 * NaN` into `#NUM!`.
     Ok(crate::ported::excel_numeric::excel_beta_fraction(a, b, x, y, bf))
 }
 

@@ -169,9 +169,6 @@
     padding: 0;
 }
 
-@media (max-width: 720px) {
-    .dna-fe-workbench { grid-template-columns: minmax(0, 1fr); }
-}
 
 .dna-fe-input-row {
     display: flex;
@@ -254,4 +251,247 @@
 .dna-fe-gallery-plate { margin: 0 0 1.25rem; }
 .dna-fe-gallery-art { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; line-height: 1.1; white-space: pre; border: 0; overflow-x: auto; }
 .dna-fe-gallery-result { white-space: pre-wrap; }
-.dna-fe-hall-of-shame h3 { color: var(--strand-accent, inherit); }
+.dna-fe-hall-of-shame h3 { color: var(--dna-accent-ink); }
+
+/* The Formula Explorer bench (fxi1, option B with the coordinator's picks). Only --dna-* tokens;
+   no inline styles (the site's CSP is style-src 'self'). Below 760 px of bench width (a container
+   query, so DNA Calc's docked pane folds too) the rail becomes tabs under the answer. */
+.dna-fe-site { min-block-size: 0; display: block; background: transparent; }
+.dna-fe-site .dna-fe-stage { inline-size: 100%; padding: 0; }
+.dna-fe-cold { display: grid; gap: var(--dna-gap-2); padding: var(--dna-gap-4); }
+.dna-fe-cold-label { color: var(--dna-ink-2); font-size: 0.875rem; }
+.dna-fe-cold-field {
+    font: 15px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    color: var(--dna-ink);
+    background: var(--dna-paper);
+    border: 1px solid var(--dna-ink-3);
+    border-radius: 6px;
+    padding: 8px 10px;
+    inline-size: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+.dna-fe-cold-note, .dna-fe-caption, .fx-caption { color: var(--dna-ink-2); margin: 0; }
+.fx-wrap { container: fxbench / inline-size; }
+.fx-bench.dna-fe-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+    gap: var(--dna-gap-5);
+    align-items: start;
+}
+.fx-main { min-inline-size: 0; display: flex; flex-direction: column; gap: var(--dna-gap-3); }
+.fx-rail {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dna-gap-4);
+    border-inline-start: 1px solid var(--dna-line);
+    padding-inline-start: var(--dna-gap-5);
+}
+.fx-rail h2, .fx-steps h2, .fx-start h2, .fx-more h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dna-ink-2); margin: 0 0 var(--dna-gap-2); }
+.fx-panel { min-inline-size: 0; }
+.fx-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
+.fx-spacer { flex: 1 1 auto; }
+.fx-mode { display: inline-flex; align-items: center; gap: var(--dna-gap-2); color: var(--dna-ink-2); font-size: 0.875rem; }
+.dna-fe-workbench button.fx-primary { background: var(--dna-chrome); color: var(--dna-chrome-ink); font-weight: 650; }
+.fx-note:empty { display: none; }
+.fx-note, .fx-hint { color: var(--dna-ink-2); font-size: 0.8125rem; margin: 0; }
+.fx-card {
+    background: var(--dna-paper);
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-panel);
+    padding: var(--dna-gap-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--dna-gap-2);
+}
+.fx-card .dna-fe-editor { border: 0; padding: 0; }
+.fx-answer { border-block-start: 1px solid var(--dna-line); padding-block-start: var(--dna-gap-2); min-inline-size: 0; }
+.fx-answer-body { border-inline-start: 3px solid transparent; padding-inline-start: var(--dna-gap-2); }
+.fx-answer-body.fx-dim { border-inline-start-color: var(--dna-line); }
+.fx-answer-body.fx-dim .fx-value { color: var(--dna-ink-2); }
+.fx-value-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dna-gap-2) var(--dna-gap-3); }
+.fx-value { font: 600 1.75rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--dna-ink); overflow-wrap: anywhere; }
+.fx-value-array { font-size: 1.25rem; }
+.fx-error .fx-value { color: var(--dna-red-ink); }
+.fx-type {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--dna-ink);
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-chip);
+    padding: 0 0.45em;
+}
+.fx-meaning { color: var(--dna-ink-2); }
+.fx-match { background: var(--dna-accent-soft); outline: 2px solid var(--dna-accent-ink); outline-offset: 2px; border-radius: 4px; }
+.fx-rule-mark { font-size: 0.8125rem; color: var(--dna-ink); }
+.fx-raw { margin: var(--dna-gap-1) 0 0; color: var(--dna-ink-2); font: 0.8125rem ui-monospace, monospace; overflow-wrap: anywhere; }
+.fx-same, .fx-sr {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+    padding: 0;
+}
+.fx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-1); }
+.fx-state { color: var(--dna-ink-2); font-size: 0.8125rem; }
+.fx-marker {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dna-gap-1);
+    background: var(--dna-amber-soft);
+    color: var(--dna-ink);
+    border-radius: var(--dna-radius-chip);
+    padding: 0 0 0 0.5em;
+    font-size: 0.8125rem;
+}
+.dna-fe-workbench .fx-marker button.fx-reset { background: transparent; border: 0; color: var(--dna-ink); padding: 0 0.45em; }
+.fx-held { margin: 0; color: var(--dna-ink); font-weight: 600; }
+.fx-refusal p { margin: 0 0 var(--dna-gap-1); }
+.fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
+.dna-fe-workbench button.fx-offer { border-color: var(--dna-accent-ink); }
+.fx-dline { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
+.dna-fe-workbench button.fx-quiet { background: transparent; color: var(--dna-ink); border-style: dashed; font-size: 0.875rem; text-align: start; }
+.dna-fe-workbench button.fx-quiet[aria-expanded="true"] { border-style: solid; background: var(--dna-paper-2); }
+.fx-display {
+    background: var(--dna-paper);
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-panel);
+    padding: var(--dna-gap-4);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--dna-gap-4);
+}
+.fx-display:not([data-open="true"]) { display: none; }
+.fx-group h3 { font-size: 0.875rem; margin: 0 0 var(--dna-gap-2); }
+.fx-changes { background: var(--dna-paper-2); border-radius: var(--dna-radius-chip); padding: var(--dna-gap-3); }
+.fx-field { display: grid; gap: var(--dna-gap-1); color: var(--dna-ink-2); font-size: 0.875rem; margin-block-end: var(--dna-gap-2); }
+.fx-check { display: flex; gap: var(--dna-gap-2); align-items: flex-start; font-size: 0.875rem; margin-block-end: var(--dna-gap-2); }
+.fx-chips, .fx-starters, .fx-choices { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); list-style: none; padding: 0; margin: 0; }
+.dna-fe-workbench button.fx-chip { font: 0.8125rem ui-monospace, monospace; padding: 0.2em 0.55em; }
+.dna-fe-workbench button.fx-chip[aria-pressed="true"] { background: var(--dna-accent-soft); border-color: var(--dna-accent-ink); }
+.fx-look h3 { margin: 0 0 var(--dna-gap-2); }
+.fx-start h2 { margin-block-end: var(--dna-gap-2); }
+.dna-fe-workbench button.fx-starter { display: inline-flex; align-items: center; gap: var(--dna-gap-2); }
+.dna-fe-workbench button.fx-starter[aria-current="step"] { background: var(--dna-accent-soft); border-color: var(--dna-accent-ink); }
+.fx-num {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.4em;
+    block-size: 1.4em;
+    border-radius: 50%;
+    background: var(--dna-chrome);
+    color: var(--dna-chrome-ink);
+    font-size: 0.75rem;
+}
+.fx-story { margin-block-start: var(--dna-gap-2); border-inline-start: 3px solid var(--dna-accent-ink); padding-inline-start: var(--dna-gap-3); }
+.fx-story p { margin: 0 0 var(--dna-gap-1); }
+.fx-tabs { display: none; }
+.fx-steps h2 { margin: 0; }
+.dna-fe-workbench button.fx-steps-toggle { background: transparent; border: 0; padding: 0.2em 0; font: inherit; color: var(--dna-ink); text-transform: none; letter-spacing: normal; font-size: 1rem; font-weight: 650; }
+.dna-fe-workbench button.fx-steps-toggle::before { content: "▸ "; }
+.dna-fe-workbench button.fx-steps-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.fx-steps-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); }
+.fx-outline { list-style: none; margin: 0; padding: 0; font: 0.875rem ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.fx-outline li { margin: 0; }
+.dna-fe-workbench .fx-outline button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--dna-gap-3);
+    inline-size: 100%;
+    text-align: start;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    padding: 0.2em 0.4em;
+    font: inherit;
+}
+.fx-outline li[data-current="true"] button { background: var(--dna-amber-soft); color: var(--dna-ink); }
+.fx-outline li[data-skipped="true"] .fx-step-text { text-decoration: line-through; }
+.fx-outline li[data-skipped="true"] button { color: var(--dna-ink-2); }
+.fx-step-text { overflow-wrap: anywhere; }
+.fx-step-value { color: var(--dna-ink); }
+.fx-step-kind { color: var(--dna-ink-2); font-family: system-ui, sans-serif; font-size: 0.75rem; }
+.fx-depth-1 { padding-inline-start: 1ch; } .fx-depth-2 { padding-inline-start: 2ch; } .fx-depth-3 { padding-inline-start: 3ch; }
+.fx-depth-4 { padding-inline-start: 4ch; } .fx-depth-5 { padding-inline-start: 5ch; } .fx-depth-6 { padding-inline-start: 6ch; }
+.fx-depth-7 { padding-inline-start: 7ch; } .fx-depth-8 { padding-inline-start: 8ch; }
+.fx-used { list-style: none; padding: 0; margin: 0 0 var(--dna-gap-3); display: grid; gap: var(--dna-gap-2); }
+.fx-used li { display: grid; gap: var(--dna-gap-1); }
+.dna-fe-workbench button.fx-fn { justify-self: start; font: 600 0.875rem ui-monospace, monospace; }
+.fx-fncard { border: 1px solid var(--dna-line); border-radius: var(--dna-radius-panel); padding: var(--dna-gap-3); margin-block-end: var(--dna-gap-3); }
+.fx-fncard .oc-help { border: 0; padding: 0; margin: 0 0 var(--dna-gap-2); background: transparent; }
+.fx-handbook { font-weight: 600; }
+.fx-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dna-gap-2) var(--dna-gap-4);
+    border: 1px solid var(--dna-line);
+    border-inline-start: 3px solid var(--dna-accent-ink);
+    border-radius: var(--dna-radius-panel);
+    padding: var(--dna-gap-3);
+    background: var(--dna-paper);
+}
+.fx-daily { display: grid; }
+.fx-daily-head { margin: 0; }
+.fx-verdict p { margin: 0 0 var(--dna-gap-1); }
+.dna-fe-workbench button.fx-choice { font-family: ui-monospace, monospace; }
+.fx-more { display: grid; gap: var(--dna-gap-3); }
+.fx-compare summary { cursor: pointer; color: var(--dna-ink-2); font-size: 0.875rem; }
+.fx-keybar { display: none; }
+.fx-remove { align-self: end; }
+
+@container fxbench (max-width: 760px) {
+    .fx-bench.dna-fe-workbench { display: flex; flex-direction: column; align-items: stretch; gap: var(--dna-gap-3); }
+    .fx-card, .fx-keybar-keys { min-inline-size: 0; }
+    .fx-main, .fx-rail { display: contents; }
+    .fx-context { order: 1; } .fx-caption { order: 2; } .fx-toolbar { order: 3; } .fx-note { order: 3; }
+    .fx-card { order: 4; }
+    .fx-dline { display: none; }
+    .fx-tabs { order: 6; display: flex; gap: 0; border-block-end: 1px solid var(--dna-line); overflow-x: auto; }
+    .dna-fe-workbench .fx-tabs button { border: 0; border-block-end: 3px solid transparent; border-radius: 0; background: transparent; flex: 1 0 auto; }
+    .dna-fe-workbench .fx-tabs button[aria-selected="true"] { border-block-end-color: var(--dna-accent-ink); font-weight: 650; }
+    .fx-display, .fx-inputs, .fx-functions, .fx-steps { order: 7; display: none; }
+    .fx-bench[data-tab="display"] .fx-display { display: grid; }
+    .fx-bench[data-tab="inputs"] .fx-inputs { display: block; }
+    .fx-bench[data-tab="functions"] .fx-functions { display: block; }
+    .fx-bench[data-tab="steps"] .fx-steps { display: block; }
+    .fx-start { order: 8; }
+    .fx-more, .fx-compare { order: 9; }
+    .fx-keybar {
+        display: flex;
+        gap: var(--dna-gap-1);
+        align-items: center;
+        border-block-start: 1px solid var(--dna-line);
+        padding-block-start: var(--dna-gap-2);
+    }
+    .fx-keybar-keys { display: flex; gap: var(--dna-gap-1); overflow-x: auto; flex: 1 1 auto; min-inline-size: 0; }
+    .dna-fe-workbench .fx-keybar button { min-inline-size: 2.4rem; font-family: ui-monospace, monospace; }
+    .fx-keybar-fixed { flex: 0 0 auto; }
+    .dna-fe-workbench .fx-starters { flex-wrap: nowrap; overflow-x: auto; }
+    .dna-fe-workbench .fx-starters button { white-space: nowrap; }
+}
+
+@media (pointer: coarse) {
+    .fx-bench :is(button, select, input:not([type="checkbox"]), summary) { min-block-size: 44px; }
+    .fx-bench button { min-inline-size: 44px; }
+    .fx-bench input[type="checkbox"] { inline-size: 24px; block-size: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fx-bench *, .dna-fe-cold * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+.dna-fe-frame > .dna-fe-stage { padding: clamp(12px, 4vw, 48px); display: block; }
+.dna-fe-frame.dna-fe-site > .dna-fe-stage { padding: 0; }
+h1.dna-fe-mast-title { font-size: 1rem; margin: 0; font-weight: 450; }
+.fx-bench.fx-boxed.dna-fe-workbench { display: block; }
+.fx-more[hidden] { display: none; }
+/* A row that scrolls sideways must not widen the page (the phone's layout viewport). */
+.fx-start, .fx-starters, .fx-tabs, .fx-keybar, .fx-context, .fx-toolbar { min-inline-size: 0; max-inline-size: 100%; }
+/* On the amber of the current step every label is full ink (ink-2 measured 4.23:1 in the dark theme). */
+.fx-outline li[data-current="true"] :is(.fx-step-text, .fx-step-value, .fx-step-kind) { color: var(--dna-ink); }

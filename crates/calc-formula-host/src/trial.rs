@@ -96,6 +96,8 @@ impl FormulaRequests {
                 let trace = parts::trace(&mut TrialParts(session, &trial.formula), &trial.formula);
                 Ok(FormulaAnswer::Steps(trace))
             }),
+            FormulaQuery::Traced(trial) => self.traced(session, trial, false),
+            FormulaQuery::TracedPreview(trial) => self.traced(session, trial, true),
             // No native add-in loads in the formula host itself: an owner that loads them answers
             // this query before it gets here. The page says so instead of showing an empty stage.
             FormulaQuery::Stage(_) => Ok(FormulaAnswer::Stage(calc_skin::Stage::default())),
@@ -126,6 +128,42 @@ impl FormulaRequests {
         let answer = pinned.answer(calc, ArrayPosition::default())?;
         self.result = Some((calc, pinned));
         Ok(FormulaAnswer::Evaluated(answer))
+    }
+
+    /// The answer and its steps from one traced trial evaluation, pinned as
+    /// [`FormulaRequests::evaluate`] pins its result.
+    fn traced(
+        &mut self,
+        session: &mut Session,
+        trial: calc_skin::Trial,
+        preview: bool,
+    ) -> Result<FormulaAnswer, Refusal> {
+        self.result = None;
+        let (pinned, trace) = in_context(session, &trial, |session, profile, environment| {
+            let (calculated, nodes) = session.calculate_trial_traced(&trial.formula, preview);
+            let pass = nodes.filter(|_| calculated.result.is_some());
+            let value = value(session, calculated, &trial.formula)?;
+            let trace = parts::trace(
+                &mut TrialPass {
+                    parts: TrialParts(session, &trial.formula),
+                    pass: pass.map(Ok),
+                },
+                &trial.formula,
+            );
+            Ok((
+                PinnedResult {
+                    value,
+                    profile,
+                    format: trial.number_format.clone(),
+                    environment,
+                },
+                trace,
+            ))
+        })?;
+        let calc = self.next_generation();
+        let result = pinned.answer(calc, ArrayPosition::default())?;
+        self.result = Some((calc, pinned));
+        Ok(FormulaAnswer::Traced { result, trace })
     }
 
     fn next_generation(&mut self) -> CalcGeneration {
@@ -493,6 +531,32 @@ impl parts::PartEvaluator for TrialParts<'_> {
 
     fn profile(&self) -> Option<FormatProfile> {
         self.0.environment()?.profile
+    }
+}
+
+/// The trial's parts over the recorded pass that gave the shown answer: the steps are that
+/// pass's nodes, never a second evaluation (fxi1 pick 7). Without a pass (the formula did not
+/// compile) the trace says so through its fallback.
+struct TrialPass<'a> {
+    parts: TrialParts<'a>,
+    pass: Option<Result<calc_fml::RecordedNodes, String>>,
+}
+
+impl parts::PartEvaluator for TrialPass<'_> {
+    fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
+        self.parts.calculate(text)
+    }
+
+    fn profile(&self) -> Option<FormatProfile> {
+        self.parts.profile()
+    }
+
+    fn trace_pass(&mut self, _: &str) -> Option<Result<calc_fml::RecordedNodes, String>> {
+        self.pass.take()
+    }
+
+    fn pass_is_shown(&self) -> bool {
+        true
     }
 }
 

@@ -8,7 +8,8 @@
     <li><b>Typed refusals.</b> A formula the engine does not model returns a refusal that names what is missing. It is never a silent wrong number, and it is counted as a failure.</li>
     <li><b>Provenance on every value.</b> A cell read back says whether it was calculated by this engine or read from the file.</li>
     <li><b>Readable documentation.</b> <a href="/llms.txt"><code>/llms.txt</code></a> indexes this site, and guides and articles have Markdown editions. The Handbook has a <a href="https://handbook.dnacalc.com/api/index.json">JSON record</a> for each function, with its behaviour and evidence.</li>
-    <li><b>Links that carry a formula.</b> {{explore:=XLOOKUP(3,{1,2,3},{"a","b","c"})}} opens that formula in Formula Explorer. The formula travels after the <code>#</code> and is not sent to a server.</li>
+    <li><b>Links that carry a formula.</b> {{explore:=XLOOKUP(3,{1,2,3},{"a","b","c"})}} opens that formula in Formula Explorer. The formula travels after the <code>#</code> and is not sent to a server. Named inputs, the number format, the locale and the date system can travel with it: see the <a href="/developers/calcfunc/#links">link keys</a>.</li>
+    <li><b>Excel's functions in code.</b> <a href="/developers/calcfunc/">CalcFunc</a> lists what works today (links, the runner, the Rust crates) and what is planned, with a Markdown edition.</li>
     <li><b>An open repository.</b> The source is MIT-licensed, and <a href="https://github.com/DnaCalc/DnaCalc/blob/master/AGENTS.md"><code>AGENTS.md</code></a> states the working rules, the checks and the honesty rules that agents and people follow in it.</li>
   </ul>
   <h2>Designed, not yet built</h2>

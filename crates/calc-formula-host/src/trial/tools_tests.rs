@@ -221,3 +221,60 @@ fn provider_commands_publish_to_the_trial_and_keep_link_previews_builtin_only() 
         })
     ));
 }
+
+/// The answer and the steps of `formula` from one Traced request (fxi1 pick 7).
+fn traced(host: &mut FormulaHost, formula: &str) -> (Shown<TrialValue>, calc_skin::parts::Trace) {
+    match host.handle(FormulaQuery::Traced(trial(formula))).unwrap() {
+        FormulaAnswer::Traced { result, trace } => (result, trace),
+        other => panic!("not a traced answer: {other:?}"),
+    }
+}
+
+fn raw(shown: &Shown<TrialValue>) -> RawValue {
+    match &shown.value {
+        TrialValue::Scalar(cell) => cell.raw.clone(),
+        other => panic!("not a scalar: {other:?}"),
+    }
+}
+
+/// fxi1 pick 7: the steps come from the evaluation that gave the answer. RAND in the branch IF
+/// does not take is never run (RAND is refused in this host, so a second evaluation of each part
+/// would show a refusal for it), and the answer is 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn traced_steps_come_from_the_pass_that_gave_the_answer() {
+    let mut host = FormulaHost::default();
+    let (result, trace) = traced(&mut host, "=IF(TRUE,1,RAND())");
+    assert_eq!(raw(&result), RawValue::Number { bits: 1f64.to_bits() });
+    let rand = trace.steps.iter().find(|step| step.text == "RAND()").expect("a RAND step");
+    assert!(rand.skipped, "{rand:?}");
+    assert_eq!(rand.value, "not evaluated");
+    assert!(trace.note.contains("It is the evaluation that gave the result shown"), "{}", trace.note);
+    assert!(trace.note.contains("DNA Calc's evaluator"), "{}", trace.note);
+    // The traced result is pinned like Evaluate's, so paging and rules read it.
+    let Provenance::Calculated { .. } = result.provenance else {
+        panic!("not calculated: {:?}", result.provenance)
+    };
+}
+
+/// fxi1 pick 8: the IFERROR cases. The trace lists what ran with the value it gave; nothing in it
+/// says where an error came from, and the answers are Excel's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn traced_iferror_cases_list_what_ran() {
+    let mut host = FormulaHost::default();
+    let (result, trace) = traced(&mut host, "=IFERROR(1/0,0)+NA()");
+    assert_eq!(raw(&result), RawValue::Error("#N/A".into()));
+    let step = |text: &str| trace.steps.iter().find(|s| s.text == text).cloned();
+    assert_eq!(step("1/0").map(|s| s.value), Some("#DIV/0!".into()));
+    assert_eq!(step("IFERROR(1/0,0)").map(|s| s.value), Some("0".into()));
+    assert_eq!(step("NA()").map(|s| s.value), Some("#N/A".into()));
+    let (result, trace) = traced(&mut host, "=IFERROR(1/0,7)");
+    assert_eq!(raw(&result), RawValue::Number { bits: 7f64.to_bits() });
+    assert!(trace.steps.iter().all(|s| !s.skipped), "{:?}", trace.steps);
+    let (result, trace) = traced(&mut host, "=IFERROR(NA(),0)+NA()");
+    assert_eq!(raw(&result), RawValue::Error("#N/A".into()));
+    assert_eq!(trace.steps.iter().filter(|s| s.text == "NA()").count(), 2, "{:?}", trace.steps);
+    // A refused formula is refused, with no steps to claim.
+    assert!(host.handle(FormulaQuery::Traced(trial("=RAND()"))).is_err());
+}

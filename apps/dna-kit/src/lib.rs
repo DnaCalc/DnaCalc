@@ -39,6 +39,15 @@ pub struct FormulaContext {
     pub clock: fn() -> Option<f64>,
     pub status: RwSignal<&'static str>,
     pub apply: Option<Callback<String>>,
+    /// The link the page opened with (its context: where it came from, a view to open, a daily
+    /// puzzle's guess), when it had one. A site mount also follows later `hashchange`s.
+    pub link: Option<calc_skin::ExplorerLink>,
+    /// Mounted in a site page: the page draws the title and the status, so the mount draws no
+    /// mast, no `<main>` and no status strip of its own (fxi1 pick 22).
+    pub site: bool,
+    /// The small box for a page about something else: the formula and its answer only, with a
+    /// link into the full Explorer (fxi1 pick 18).
+    pub compact: bool,
 }
 
 pub trait FormulaView {
