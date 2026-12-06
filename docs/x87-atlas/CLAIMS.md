@@ -450,6 +450,21 @@ rounding-boundary rows are listed in
 `hosts/dna-firehorse/f2xm1-lattice-map-remaining.tsv`. The remaining normal
 differences, most at magnitudes from 0.5 to 1, stay with dc-gj1cr.4.
 
+Threshold probes of the 68-bit Horner sums constrain the linear coefficient
+of each polynomial to its existing value. Each intersection used 176
+thresholds. Holding those coefficients fixed and searching the four higher
+coefficients resolves all 248 disagreeing pairs in the fit and all four
+disagreeing pairs in a separate sample used to choose the fit.
+
+On seed `3819204520`, drawn after freezing the coefficients, 37,748,736
+stratified RN/RD/RU observations have 10 mismatches, down from 632. The ten
+lost results are one extended ulp from hardware at magnitudes above 0.5.
+They are listed in `hosts/dna-firehorse/f2xm1-first-terms-lost.tsv` and stay
+with dc-gj1cr.4. The deep walks retain all 1,048,576 RN matches and canary
+counts are unchanged. Held-out seed `3154864581` matches all 6,291,456
+EXP and signed-power map results, up from 6,291,454. Touchstone returned
+the same 12 EXP answers before and after the refit.
+
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
 On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at

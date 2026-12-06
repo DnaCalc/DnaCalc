@@ -7,8 +7,9 @@
 //! whose decimal separator `.` is en-US's (en-US itself was not measured); the text holds no
 //! thousands separator:
 //!
-//! - Zero of either sign is `0`. A subnormal number is `0` too: Excel holds none, and a cell
-//!   written as one reads back as +0.
+//! - Zero of either sign is `0`. A subnormal number is `0`, or `-0` when negative (Excel
+//!   16.0.20625: `x&""` and VALUETOTEXT of the least and largest negative subnormal, na5
+//!   negzero1 and sweep1; NUM.SUBNORMAL.TEXT). A cell written as a subnormal holds +0.
 //! - The magnitude is converted to 15 significant digits by Excel's two-branch `Q0.64` fixed-point
 //!   pre-addition program (dc-b1l.25), and trailing zeros are dropped:
 //!   - **Branch 1 (`1.0 <= |x| < 65536.0 = 2^16`, i.e. `0 <= exp2 < 16`):** exact `Q16.64` split
@@ -150,8 +151,11 @@ fn convert(x: f64, observe: impl FnOnce(FixedPointStep, &[u8], i32)) -> Option<S
     if !x.is_finite() {
         return None;
     }
-    if x == 0.0 || x.is_subnormal() {
+    if x == 0.0 {
         return Some("0".to_owned());
+    }
+    if x.is_subnormal() {
+        return Some(if x < 0.0 { "-0" } else { "0" }.to_owned());
     }
     let (digits, exponent, step) = first_precision(x.abs());
     observe(step, &digits, exponent);
