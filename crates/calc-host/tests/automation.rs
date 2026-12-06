@@ -443,6 +443,126 @@ fn dc_17spk_12_formula2_shows_intersection_in_legacy_readback() {
     );
 }
 
+// All legacy-entry rows in the ww36 COM readback, repeated through Touchstone FormulaLocal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_reads_the_ww36_legacy_entries() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    invoke_kind(
+        &model,
+        &names,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::text("SampleRange"),
+            AutoValue::text("=Sheet1!$A$1:$A$4"),
+        ],
+    )
+    .unwrap();
+    let cases = [
+        ("=A1:A1", "=A1:A1", "=@A1:A1"),
+        ("=Sheet1!A1:A4", "=Sheet1!A1:A4", "=@Sheet1!A1:A4"),
+        ("=SampleRange", "=SampleRange", "=@SampleRange"),
+        ("=SUM(A1:A3)+A1", "=SUM(A1:A3)+A1", "=SUM(A1:A3)+A1"),
+        (
+            "=SQRT(ABS(A1:A4))",
+            "=SQRT(ABS(A1:A4))",
+            "=SQRT(ABS(@A1:A4))",
+        ),
+        ("=INDEX(A1:A4,0)", "=INDEX(A1:A4,0)", "=@INDEX(A1:A4,0)"),
+        ("=A1:A4", "=A1:A4", "=@A1:A4"),
+        (
+            "=ABS(A1)+SUM(A1:A4)",
+            "=ABS(A1)+SUM(A1:A4)",
+            "=ABS(A1)+SUM(A1:A4)",
+        ),
+        ("=IF(A1:A4>1,1,0)", "=IF(A1:A4>1,1,0)", "=IF(@A1:A4>1,1,0)"),
+        (
+            "=SUM(INDEX(A1:A4,0))",
+            "=SUM(INDEX(A1:A4,0))",
+            "=SUM(INDEX(A1:A4,0))",
+        ),
+        ("=B1#", "=B1#", "=@B1#"),
+        ("=@A1:A4", "=A1:A4", "=@A1:A4"),
+        ("=Sheet1!A1", "=Sheet1!A1", "=Sheet1!A1"),
+        (
+            "=TRANSPOSE(A1:A4)",
+            "=TRANSPOSE(A1:A4)",
+            "=@TRANSPOSE(@A1:A4)",
+        ),
+        (
+            "=MAX(SQRT(A1:A4))",
+            "=MAX(SQRT(A1:A4))",
+            "=MAX(SQRT(@A1:A4))",
+        ),
+        ("=SampleRange*2", "=SampleRange*2", "=@SampleRange*2"),
+        ("=ROW(A1:A4)", "=ROW(A1:A4)", "=@ROW(A1:A4)"),
+    ];
+    let mut failures = Vec::new();
+    for (i, (source, legacy, modern)) in cases.iter().copied().enumerate() {
+        let target = range(&model, &format!("F{}", i + 1));
+        invoke_kind(
+            &model,
+            &target,
+            "Formula",
+            InvokeKind::Put,
+            vec![AutoValue::text(source)],
+        )
+        .unwrap();
+        for (getter, expected) in [("Formula", legacy), ("Formula2", modern)] {
+            let actual = invoke(&model, &target, getter, vec![]).map(|value| value.as_text());
+            if actual.as_ref().ok().and_then(|value| value.as_deref()) != Some(expected) {
+                failures.push(format!(
+                    "{getter} for {source}: {actual:?}, expected {expected}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Five saved Formula2 inputs and their direct COM readbacks from ww36, after reopening.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_reads_the_ww36_saved_operators() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let cases = [
+        ("F30", "=@A1:A4", "=A1:A4"),
+        ("F31", "=B1#", "=B1#"),
+        ("F32", "=@Sheet1!A1:A4", "=Sheet1!A1:A4"),
+        ("F33", "=SUM(@A1:A4)", "=SUM(@A1:A4)"),
+        ("F34", "=A1:A4", "=A1:A4"),
+    ];
+    for (address, entry) in std::iter::once(("B1", "=A1:A4"))
+        .chain(cases.iter().map(|&(address, entry, _)| (address, entry)))
+    {
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Formula2",
+            InvokeKind::Put,
+            vec![AutoValue::text(entry)],
+        )
+        .unwrap();
+    }
+    let reopened = reopen_formatting(&host);
+    let mut failures = Vec::new();
+    for (address, modern, legacy) in cases {
+        let target = range(&reopened, address);
+        for (getter, expected) in [("Formula2", modern), ("Formula", legacy)] {
+            let actual = invoke(&reopened, &target, getter, vec![]).map(|value| value.as_text());
+            if actual.as_ref().ok().and_then(|value| value.as_deref()) != Some(expected) {
+                failures.push(format!("{getter} at {address}: {actual:?}, expected {expected}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {

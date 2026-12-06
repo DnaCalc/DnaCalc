@@ -130,11 +130,11 @@ impl WorkbookAutomation {
                     };
                     let text = normalise_formula(&crate::search::entry_text(input));
                     let shown = if formula2 {
-                        formula2_source(&text, formula.form())?
+                        formula2_source(&text, formula.form(), root, at)?
                     } else if let (true, Some(root)) = (r1c1, root) {
                         convert_text(root, &text, at, false)?
                     } else {
-                        text
+                        calc_fml::eval::display_legacy_formula(&text)
                     };
                     Ok(AutoValue::text(&shown))
                 })
@@ -176,15 +176,24 @@ impl WorkbookAutomation {
             let page = crate::project(host, &ProjectionRequest { cells: vec![first] })
                 .map_err(|e| AutoError::not_modelled(e.to_string(), FORMULA_OWNER))?;
             let cell = &page.cells()[0];
-            let input = if let Some(crate::ProjectedSpill::Filled(spill)) = cell.spill() {
-                root.cell(spill.first())
-            } else {
+            let at = match cell.spill() {
+                Some(crate::ProjectedSpill::Filled(spill)) => spill.first(),
+                _ => first,
+            };
+            let input = if at == first {
                 cell.input()
+            } else {
+                root.cell(at)
             };
             match input {
                 Some(CellInput::Formula(formula)) => {
                     let text = formula_entry_text(input);
-                    Ok(AutoValue::text(&formula2_source(&text, formula.form())?))
+                    Ok(AutoValue::text(&formula2_source(
+                        &text,
+                        formula.form(),
+                        Some(root),
+                        at,
+                    )?))
                 }
                 Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
                 None if matches!(cell.value(), ProjectedValue::Empty) => Ok(AutoValue::text("")),
@@ -445,15 +454,18 @@ impl WorkbookAutomation {
     }
 }
 
-/// Display an authored A1 formula in the array-evaluation dialect. E7 and P09 show the
-/// explicit intersection on a direct range and on a range passed to a scalar argument.
-fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
-    use calc_catalogue::{LegacyContext, Lifting, LiftingMode, LiftingOrigin, parameter_lifting};
-    use calc_fml::reference::{ReferenceNotation, is_cell_callee};
-    use calc_fml::syntax::{SyntaxChild, SyntaxKind};
+/// Show the authored formula through Excel's array-evaluation readback.
+fn formula2_source(
+    text: &str,
+    form: FormulaForm,
+    root: Option<&calc_doc_model::ModelRoot>,
+    at: CellKey,
+) -> Result<String, AutoError> {
+    use calc_value::NameScope;
 
     let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", FORMULA_OWNER);
     let shown = calc_fml::assist::display_formula(text);
+    let shown = calc_fml::eval::display_saved_reference_operators(&shown);
     let tree = calc_fml::parse_formula(&shown);
     if tree.tokens().iter().any(|token| {
         token.text().eq_ignore_ascii_case("_xlfn.SINGLE")
@@ -464,61 +476,14 @@ fn formula2_source(text: &str, form: FormulaForm) -> Result<String, AutoError> {
     if form == FormulaForm::Dynamic {
         return Ok(shown);
     }
-    let source = shown.strip_prefix('=').ok_or_else(refuse)?.trim();
-    let is_cell = |text: &str| is_cell_callee(text, ReferenceNotation::A1);
-    let is_range = |text: &str| {
-        text.split_once(':')
-            .is_some_and(|(first, last)| is_cell(first) && is_cell(last))
-    };
-    let expression = tree.expression().ok_or_else(refuse)?;
-    match expression.kind() {
-        SyntaxKind::NumberLiteralExpr
-        | SyntaxKind::StringLiteralExpr
-        | SyntaxKind::ErrorLiteralExpr => {}
-        SyntaxKind::IdentifierExpr
-            if is_cell(source)
-                || source.eq_ignore_ascii_case("TRUE")
-                || source.eq_ignore_ascii_case("FALSE") => {}
-        SyntaxKind::RangeExpr if is_range(source) => return Ok(format!("=@{source}")),
-        SyntaxKind::CallExpr if tree.diagnostics().is_empty() => {
-            let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = expression.children() else {
-                return Err(refuse());
-            };
-            let mut args = args.child_nodes();
-            let argument = args.next().ok_or_else(refuse)?;
-            if args.next().is_some() || argument.kind() != SyntaxKind::RangeExpr {
-                return Err(refuse());
-            }
-            let entry =
-                calc_catalogue::named(&name.text().to_ascii_uppercase()).ok_or_else(refuse)?;
-            let file_form = entry.file_form().ok_or_else(refuse)?;
-            let unary_base = 1_usize
-                .checked_sub(file_form.first_count)
-                .ok_or_else(refuse)?;
-            if entry.result().may_be_reference_or_callable()
-                || file_form.bases.get(unary_base) != Some(&false)
-                || parameter_lifting(
-                    entry,
-                    0,
-                    LiftingMode::Legacy(LegacyContext::Value),
-                    LiftingOrigin::Range,
-                ) != Some(Lifting::Intersect)
-            {
-                return Err(refuse());
-            }
-            let span = argument.span();
-            let mut units: Vec<_> = shown.encode_utf16().collect();
-            let argument_text =
-                String::from_utf16(&units[span.start..span.end()]).map_err(|_| refuse())?;
-            if !is_range(&argument_text) {
-                return Err(refuse());
-            }
-            units.insert(span.start, u16::from(b'@'));
-            return String::from_utf16(&units).map_err(|_| refuse());
-        }
-        _ => return Err(refuse()),
-    }
-    Ok(shown)
+    calc_fml::eval::explicit_legacy_intersections(&shown, |name| {
+        let names = root?.definitions().name_table();
+        names
+            .lookup(NameScope::Sheet(at.sheet()), name)
+            .or_else(|| names.lookup(NameScope::Workbook, name))
+            .map(|node| node.definition().formula.as_str())
+    })
+    .ok_or_else(refuse)
 }
 
 /// The model of a session read, when the access is one.
