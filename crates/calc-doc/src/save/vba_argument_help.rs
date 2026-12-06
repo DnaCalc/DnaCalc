@@ -260,8 +260,10 @@ mod tests {
             text.into_bytes(),
             Default::default(),
         );
-        let replacements =
-            BTreeMap::from([("samplefn".into(), vec![ExcelText::from("input & units")])]);
+        let replacements = BTreeMap::from([(
+            "samplefn".into(),
+            vec![ExcelText::from_interop_assignment("input & units")],
+        )]);
         let updated = rewrite(&xml, &replacements).unwrap();
         let text = String::from_utf8(updated.clone()).unwrap();
         assert!(text.contains("input &amp; units"));
