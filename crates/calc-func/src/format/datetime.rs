@@ -1196,7 +1196,17 @@ impl TimeParts {
     /// The time of day of a serial rounded to `places` decimal places of a second.
     fn from_serial(value: f64, places: u32) -> Self {
         let unit = 10i64.pow(places);
-        let total_units = (value * 86_400.0 * unit as f64).round() as i64;
+        let units_per_day = 86_400 * unit;
+        let total_units = if value >= 0.0 {
+            // Excel adds half a display unit in serial days before splitting
+            // the date and converting the remaining fraction to time units.
+            let rounded = value + 0.5 / units_per_day as f64;
+            let days = rounded.floor();
+            let time_units = ((rounded - days) * units_per_day as f64) as i64;
+            (days as i64).saturating_mul(units_per_day).saturating_add(time_units)
+        } else {
+            (value * 86_400.0 * unit as f64).round() as i64
+        };
         let total_seconds = total_units.div_euclid(unit);
         let seconds_in_day = total_seconds.rem_euclid(86_400);
         Self {
