@@ -215,9 +215,11 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
   `sqrt`, floor, bit steps) and Rust's correctly rounded decimal parsing. There is no `exp`, `ln`
   or general `pow`: the playbook records that `powf` and `ln` differ by one ulp between glibc and
   ucrt. `loguniform` picks a random binade and a random mantissa, as `rng.rs` does today.
-- **Value2-exact values only.** Excel's `Range.Value2` does not carry subnormals or -0. The
-  generator refuses to emit one, with an error that names the index. These inputs stay with hand
-  probes (section 12).
+- **Value2-writable values only.** Writing to Excel's `Range.Value2` does not carry subnormals or
+  -0 (`Range.Value2` reads do carry computed subnormals; see `docs/semantics/numbers-at-the-edges.md`,
+  `NUM.SUBNORMAL.CELL-READ`). Because `gen 1` writes cell arguments through `Value2`, the generator
+  refuses to emit a subnormal or -0, with an error that names the index. In-formula argument forms
+  belong to dc-vs2xl.6 (with boundary rules under dc-rdyv3; section 12).
 - **Identity.** The batch id and the run id are the full 64 hex digits of SHA-256 over canonical
   recipe text, as section 3.5 defines them. They are names. What binds Excel's answers to a batch
   is the argument digest of each chunk (section 5.1), so a rewritten recipe that enumerates the
@@ -841,7 +843,7 @@ Seventeen of the top twenty functions by usage × complexity need more than scal
 | DATEVALUE | 7.6749 | Locale date order and an explicit clock context for partial dates. |
 | XIRR | 6.8906 | Paired dated cash-flow arrays and solver guesses near convergence boundaries. |
 
-Add small array/range shapes and selected result cells using the existing transport, respecting its 1,000-row spill limit. Expose literal S/B and omitted arguments distinctly. Locale/date admission waits for GB.W. Keep subnormals and signed zero in protected sheet-case probes. Track compound-formula, C API and VBA input construction under dc-rdyv3, including cases Value2 cannot write directly. Bound solver work by the measured ramp. A new language version needs exact typed inputs, reproducible index addressing and input vectors on native and wasm before any wider claim.
+Add small array/range shapes and selected result cells using the existing transport, respecting its 1,000-row spill limit. Expose literal S/B and omitted arguments distinctly. Locale/date admission waits for GB.W. Keep subnormals and signed zero in protected sheet-case probes until in-formula argument forms land (dc-vs2xl.6). Track compound-formula, C API and VBA input construction under dc-rdyv3, including cases Value2 cannot write directly. Bound solver work by the measured ramp. A new language version needs exact typed inputs, reproducible index addressing and input vectors on native and wasm before any wider claim.
 
 ## Appendix A. Recipes for four unlike families
 

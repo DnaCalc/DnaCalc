@@ -301,7 +301,10 @@ impl<'a> Draft<'a> {
             .collect::<Result<Vec<_>>>()?;
         let mut calls = Vec::new();
         let mut functions = BTreeSet::new();
-        let mut used = BTreeSet::new();
+        let mut used = closure(
+            &self.axes,
+            bindings.iter().flat_map(|bound| bound.iter().copied()),
+        );
         let mut text = self.canonical.clone() + &format!("claim {claim}\n");
         for (line_no, ts) in self.calls {
             let mut p = Parser::new(&ts, &self.names);
@@ -325,9 +328,6 @@ impl<'a> Draft<'a> {
                 }),
             );
             for bound in &bindings {
-                if let Some(&a) = bound.difference(&dependencies).next() {
-                    return Err(format!("{function} does not use axis {}", self.names[a]));
-                }
                 for &a in dependencies.difference(bound) {
                     if !matches!(self.axes[a], Axis::Derived(_)) {
                         return Err(format!("space does not bind axis {}", self.names[a]));

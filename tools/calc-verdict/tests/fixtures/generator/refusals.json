@@ -1,8 +1,8 @@
 [
   [
-    "unused independent axis",
-    "batch t/a\n claim c\n call F(a)\n a = ints 1..3\n b = ints 1..2\n space a * b",
-    "does not use axis b"
+    "missing call input",
+    "batch t/a\n claim exhaustive\n call F(b)\n a = ints 1..3\n b = ints 1..2\n space a",
+    "which the space does not bind"
   ],
   [
     "axis never used",

@@ -483,14 +483,14 @@ class Batch:
             seen.add(n)
             for d in self.axes[n].deps | self.axes[n].ldeps: reach(d, seen)
         used_any = set()
+        for term in self.terms:
+            for axis in term.bound: reach(axis, used_any)
         for fname, args in self.calls:
             used = set()
             for a in args:
                 if a[0] == "axis": reach(a[1], used)
             used_any |= used
             for t in self.terms:
-                for n in t.bound:
-                    if n not in used: raise GenError(f"{w}: {fname} does not use axis {n}; the batch would repeat invocations")
                 for n in used:
                     if self.axes[n].kind != "derived" and n not in t.bound: raise GenError(f"{w}: {fname} needs axis {n}, which the space does not bind")
         for n in self.axes:

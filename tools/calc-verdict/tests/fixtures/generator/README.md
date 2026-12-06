@@ -8,13 +8,13 @@ These 39 batches freeze the reviewed dnacalc-gen/1 input language. The Python re
 - `python3 check2.py` exercises independent expansions, invalid recipes, the signed-zero cache case and the unsigned 64-bit index limit.
 - `python3 full_check.py` compares every index against nested loops on ten batches and checks decimal construction independently.
 
-`SPEC-NOTES.md` describes the grammar and arithmetic. Some examples deliberately repeat invocations. Their golden hashes describe expansion; admission also requires the distinct-invocation check. No Excel answers are present.
+`SPEC-NOTES.md` describes the grammar and arithmetic. Some examples deliberately repeat invocations. Their golden hashes describe the full expansion, including repeats. No Excel answers are present.
 
 The Rust entry point is `cargo xtask fuzz batch expand <file> [--batch NAME] [--func NAME] [--index A..B] [--check] [--hash]`.
 Indices in the command are inclusive. Without a range it lists calls. The hash option scans all inputs of the selected calls.
-The check option also counts distinct typed invocations and refuses a repeated exhaustive claim.
+The intended check reports total rows and distinct typed invocations together. Repeated inputs are valid in an exhaustive claim.
 
-Four of the reviewed fixtures exercise that refusal. Counts are per function call.
+Four reviewed fixtures contain repeated inputs in exhaustive batches. Counts are per function call.
 
 | Batch | Rows | Distinct |
 |---|---:|---:|

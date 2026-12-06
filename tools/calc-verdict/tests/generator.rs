@@ -274,3 +274,12 @@ fn wide_integer_operands_match_the_reference_at_u64_indices() {
             .contains("an ulp step leaves the finite doubles")
     );
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn exhaustive_space_may_repeat_an_input_through_another_axis() {
+    let src = "gen 1\nbatch repeated\nclaim exhaustive\ncall F(a)\na = ints 1..3\nb = ints 1..2\nspace a * b";
+    let batch = generator::parse(src).unwrap().remove(0);
+    let summary = batch.scan(0, true).unwrap();
+    assert_eq!((summary.rows, summary.distinct), (6, Some(3)));
+}

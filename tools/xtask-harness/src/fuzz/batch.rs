@@ -42,7 +42,6 @@ impl<'a> Options<'a> {
 
 fn expand(batches: &[Batch], opts: &Options<'_>, out: &mut impl Write) -> Result<(), String> {
     let mut selected = 0;
-    let mut repeats = Vec::new();
     for b in batches {
         if opts.batch.is_some_and(|name| name != b.name) {
             continue;
@@ -95,14 +94,6 @@ fn expand(batches: &[Batch], opts: &Options<'_>, out: &mut impl Write) -> Result
                 if let Some(n) = summary.distinct {
                     writeln!(out, "  distinct={n} rows={}", summary.rows)
                         .map_err(|e| e.to_string())?;
-                    if n != summary.rows && b.is_exhaustive() {
-                        repeats.push(format!(
-                            "{} {}: exhaustive claim repeats {} invocations",
-                            b.name,
-                            call.function,
-                            summary.rows - n
-                        ));
-                    }
                 }
             }
         }
@@ -110,11 +101,7 @@ fn expand(batches: &[Batch], opts: &Options<'_>, out: &mut impl Write) -> Result
     if selected == 0 {
         return Err("no recipe call matches the selection".into());
     }
-    if repeats.is_empty() {
-        Ok(())
-    } else {
-        Err(repeats.join("\n"))
-    }
+    Ok(())
 }
 
 fn command(args: &[String]) -> Result<(), String> {
@@ -147,13 +134,13 @@ pub fn run(args: &[String]) -> ExitCode {
 mod tests {
     use super::*;
     #[test]
-    fn check_reports_distinct_counts_before_refusing_exhaustive_repeats() {
+    fn check_accepts_exhaustive_repeats_and_reports_both_counts() {
         let batches = generator::parse(
             "gen 1\nbatch check\nclaim exhaustive\ncall F(a)\na = list 0 1 0\nspace a",
         )
         .unwrap();
         let mut output = Vec::new();
-        let err = expand(
+        expand(
             &batches,
             &Options {
                 check: true,
@@ -161,8 +148,7 @@ mod tests {
             },
             &mut output,
         )
-        .unwrap_err();
-        assert!(err.contains("exhaustive claim repeats 1"));
+        .unwrap();
         assert!(
             String::from_utf8(output)
                 .unwrap()
