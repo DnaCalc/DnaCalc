@@ -28,6 +28,10 @@ pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, Resu
 pub trait StatusSink {
     fn set_status_bar(&self, text: Option<String>);
 }
+/// The owning workbook profile for a registered macro's xlSet callback.
+pub type XlSetHandler =
+    dyn Fn(&calc_value::ReferenceLike, Option<&calc_value::CalcValue>) -> Result<(), String>;
+
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.
 pub trait RtdService {

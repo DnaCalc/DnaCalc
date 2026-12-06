@@ -609,6 +609,11 @@ impl History {
         self.undo.pop()
     }
 
+    pub(crate) fn clear(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub(crate) fn pop_redo(&mut self) -> Option<Step> {
         self.redo.pop()
     }

@@ -388,7 +388,11 @@ impl XllFunction {
             None
         };
         let mut frame = Frame {
-            kind: callbacks::FrameKind::Entry,
+            kind: if r.info.macro_type == 2 {
+                callbacks::FrameKind::Macro
+            } else {
+                callbacks::FrameKind::Entry
+            },
             state: self.state.clone(),
             module: r.module.clone(),
             origin: r.origin.clone(),

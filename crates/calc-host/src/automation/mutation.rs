@@ -6,6 +6,8 @@ use crate::{
 };
 use std::collections::HashSet;
 
+const XL_SET_OWNER: &str = "dc-17spk.17";
+
 /// What a table-aware pre-step leaves of a `Range.Value` write.
 pub(super) enum PreWrite {
     /// Write the range as given.
@@ -17,6 +19,84 @@ pub(super) enum PreWrite {
 }
 
 impl WorkbookAutomation {
+    /// Writes constants into a C API reference through the workbook session.
+    pub fn xl_set(
+        &self,
+        destination: &ReferenceLike,
+        source: Option<&CalcValue>,
+    ) -> Result<(), AutoError> {
+        let rejected = || AutoError::excel(1004, "xlSet cannot write the destination");
+        let [area] = destination.areas() else {
+            return Err(rejected());
+        };
+        self.with_write(|session| {
+            self.guard_area(session, *area)?;
+            let host = session.host();
+            crate::check_destination(host, *area, crate::PasteMode::All).map_err(|error| {
+                match error {
+                    crate::CopyRefusal::PartialSpill { .. } | crate::CopyRefusal::Protected => {
+                        rejected()
+                    }
+                    _ => AutoError::not_modelled(
+                        format!("xlSet destination: {error:?}"),
+                        XL_SET_OWNER,
+                    ),
+                }
+            })?;
+            let definitions = host.model().definitions();
+            if definitions.arrays_meeting(*area).next().is_some()
+                || host
+                    .engine
+                    .spills()
+                    .any(|spill| spill.area().intersection(*area).is_some())
+                || definitions
+                    .tables()
+                    .iter()
+                    .any(|table| table.area.intersection(*area).is_some())
+                || definitions
+                    .pivots()
+                    .tables()
+                    .any(|pivot| pivot.area.intersection(*area).is_some())
+                || host
+                    .merged_areas(area.sheet())
+                    .iter()
+                    .any(|merged| merged.intersection(*area).is_some())
+            {
+                return Err(AutoError::not_modelled(
+                    "xlSet into an array, table or merge",
+                    XL_SET_OWNER,
+                ));
+            }
+            let empty = CalcValue::empty();
+            let edits = xl_set_edits(*area, source.unwrap_or(&empty))?;
+            let receipt = session.execute(SessionCommand::Edit { edits });
+            let committed = receipt
+                .committed
+                .as_ref()
+                .filter(|commit| commit.base() != commit.revision())
+                .map(|commit| commit.revision().get());
+            if receipt.accepted() || committed.is_some() {
+                session.discard_undo_history();
+                self.context_changed(session);
+            }
+            let result = match receipt.error {
+                Some(error) => Err(AutoError::not_modelled(
+                    format!("xlSet: {error}"),
+                    XL_SET_OWNER,
+                )),
+                None => Self::settle_as(session, receipt.recalc, "xlSet"),
+            };
+            match (result, committed) {
+                (Err(cause), Some(revision)) => Err(AutoError::AfterCommit {
+                    revision,
+                    cause: Box::new(cause),
+                }),
+                (result, _) => result.map(|()| AutoValue::Empty),
+            }
+        })
+        .map(|_| ())
+    }
+
     pub(super) fn register_mutation(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Value", InvokeKind::Put, Self::put_value);
         handlers.on("Range", "Value2", InvokeKind::Put, Self::put_value2);
@@ -679,6 +759,63 @@ impl WorkbookAutomation {
             }
         })
     }
+}
+
+/// The measured C1 arrays are clipped or padded within the destination.
+fn xl_set_edits(area: GridArea, source: &CalcValue) -> Result<Vec<CellEdit>, AutoError> {
+    let array = source.as_array();
+    let padding = CalcValue::error(WorksheetErrorCode::NA);
+    if array.is_some_and(|array| array.shape().rows == 1 && array.shape().cols == 1)
+        && area.cell_count() > 1
+    {
+        return Err(AutoError::not_modelled(
+            "xlSet expansion of a 1x1 array",
+            XL_SET_OWNER,
+        ));
+    }
+    let mut edits = Vec::with_capacity(area.cell_count() as usize);
+    for row in 0..area.row_count() {
+        for column in 0..area.column_count() {
+            let at = CellKey::new(
+                area.sheet(),
+                area.first().row() + row,
+                area.first().column() + column,
+            )
+            .expect("cell in valid area");
+            let value = array.map_or(source, |array| {
+                // An entire source row repeats down, and an entire source column repeats across.
+                let row = if array.shape().rows == 1 {
+                    0
+                } else {
+                    row as usize
+                };
+                let column = if array.shape().cols == 1 {
+                    0
+                } else {
+                    column as usize
+                };
+                array.get(row, column).unwrap_or(&padding)
+            });
+            let edit = match value.core_ref() {
+                CoreRef::Empty | CoreRef::Missing => CellEdit::Clear {
+                    area: GridArea::cell(at),
+                },
+                CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Error(_) => {
+                    let input =
+                        crate::copy::value_input(value).ok_or_else(geometry::type_mismatch)?;
+                    CellEdit::Set { at, input }
+                }
+                _ => {
+                    return Err(AutoError::not_modelled(
+                        "xlSet source operand",
+                        XL_SET_OWNER,
+                    ));
+                }
+            };
+            edits.push(edit);
+        }
+    }
+    Ok(edits)
 }
 
 fn input(
