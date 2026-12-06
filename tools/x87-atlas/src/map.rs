@@ -83,43 +83,53 @@ pub const SHAPES: &[Shape] = &[
     },
 ];
 
-fn draw(batch: &str, axis: &str, d: Draw, idx: u64) -> Ext80 {
+fn draw(batch: &str, axis: &str, d: Draw, idx: u64, seed: u64) -> Ext80 {
     let (lo, hi, signed, bits53) = match d {
         Draw::None => return ext(false, 0, 1 << 63),
         Draw::Fixed(f) => return f(),
         Draw::F64(lo, hi, s) => (lo, hi, s, true),
         Draw::Ext(lo, hi, s) => (lo, hi, s, false),
     };
-    let e = lo + position(Counter::new(batch, axis, 1, "").word(idx), (hi - lo + 1) as u64) as i32;
-    let mut sig = Counter::new(batch, axis, 1, "\nsig64").word(idx) | (1 << 63);
+    let e = lo + position(Counter::new(batch, axis, seed, "").word(idx), (hi - lo + 1) as u64) as i32;
+    let mut sig = Counter::new(batch, axis, seed, "\nsig64").word(idx) | (1 << 63);
     if bits53 {
         sig &= !0x7ff;
     }
-    let neg = signed && Counter::new(batch, axis, 1, "\nsign").word(idx) & 1 == 1;
+    let neg = signed && Counter::new(batch, axis, seed, "\nsign").word(idx) & 1 == 1;
     ext(neg, e, sig)
 }
 
 impl Shape {
-    pub fn at(&self, idx: u64) -> (Ext80, Ext80) {
+    /// Operands of row `idx`; seed 1 is the map, any other seed a holdout drawn later.
+    pub fn at(&self, idx: u64, seed: u64) -> (Ext80, Ext80) {
         let batch = format!("x87/{}/{}", self.inst, self.name);
         (
-            draw(&batch, "a", self.a, idx),
-            draw(&batch, "b", self.b, idx),
+            draw(&batch, "a", self.a, idx, seed),
+            draw(&batch, "b", self.b, idx, seed),
         )
     }
 }
 
-/// `map [--only <set>] [--rows <n>] [--listed <dir>]`.
+/// `map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <s>]`: seed 1 (the default) is the
+/// map; a holdout uses a seed fixed after the model it tests was frozen.
 pub fn run(args: &[String]) {
     let mut only: Option<String> = None;
     let mut n: u64 = 1 << 22;
     let mut listed_dir: Option<String> = None;
+    let mut seed: u64 = 1;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--only" => only = it.next().cloned(),
             "--rows" => n = it.next().unwrap().parse().unwrap(),
             "--listed" => listed_dir = it.next().cloned(),
+            "--seed" => {
+                let v = it.next().unwrap();
+                seed = match v.strip_prefix("0x") {
+                    Some(h) => u64::from_str_radix(h, 16).unwrap(),
+                    None => v.parse().unwrap(),
+                }
+            }
             other => panic!("unknown option {other}"),
         }
     }
@@ -129,6 +139,7 @@ pub fn run(args: &[String]) {
         writeln!(out, "# {k}\t{v}").unwrap();
     }
     writeln!(out, "# set_version\t{MAP_VERSION}").unwrap();
+    writeln!(out, "# seed\t{seed}").unwrap();
     writeln!(
         out,
         "inst\tset\tcw\tchunk\trows\targ_digest\thw_digest\texact_equal\tintel_equal"
@@ -152,7 +163,7 @@ pub fn run(args: &[String]) {
                 let mut hw_text = String::new();
                 let (mut exact_eq, mut intel_eq) = (0u64, 0u64);
                 for idx in start..end {
-                    let (a, b) = shape.at(idx);
+                    let (a, b) = shape.at(idx, seed);
                     let o = i.exec(&a, &b, cw);
                     let row = arg_row(i, cw, &a, &b);
                     args_text.push_str(&row);
