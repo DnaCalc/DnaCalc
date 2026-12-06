@@ -648,6 +648,21 @@ fn hypergeometric_counts_reject_the_signed_sentinel() {
     exact(call("HYPGEOM.DIST", cumulative), 1.0);
 }
 
+/// Excel 16.0.20625.20142 computes the upper cumulative tail with the
+/// mass of the complementary count of failures.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hypergeometric_upper_tail_uses_the_complementary_mass() {
+    for (counts, expected) in [
+        ([34.0, 40.0, 1539.0, 1825.0], 0x3fe3_af93_1b4a_3794),
+        ([19.0, 22.0, 68.0, 84.0], 0x3feb_78d6_d0e6_f38f),
+    ] {
+        let mut args = counts.into_iter().map(n).collect::<Vec<_>>();
+        args.push(b(true));
+        exact(call("HYPGEOM.DIST", args), f64::from_bits(expected));
+    }
+}
+
 /// Excel 20527 distinguishes density from cumulative F argument overflow.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
