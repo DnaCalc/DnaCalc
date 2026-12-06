@@ -1086,6 +1086,11 @@ impl Client {
     pub fn env(&self, env_id: &str) -> Option<Value> {
         self.shared.envs.lock().unwrap().get(env_id).cloned()
     }
+
+    /// Environment entries advertised by the service, including historical workers.
+    pub fn environments(&self) -> HashMap<String, Value> {
+        self.shared.envs.lock().unwrap().clone()
+    }
 }
 
 fn nanos() -> u128 {

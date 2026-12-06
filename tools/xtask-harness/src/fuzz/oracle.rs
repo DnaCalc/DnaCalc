@@ -25,10 +25,11 @@ use super::rng::{
 };
 use super::steer::{
     CoverageTracker, FuzzCase, evaluate_traced, generate_steered_round, touchstone_bulk_context,
+    touchstone_separators,
 };
-use super::{FuzzConfig, FuzzSummary, freeze_predictions, main_round_budget, write_outputs};
+use super::{FuzzConfig, FuzzSummary, freeze_predictions_with_invocation, main_round_budget, write_outputs};
 use calc_verdict::value::{ArrayShape, CalcArray, CalcValue, WorksheetErrorCode};
-use calc_verdict::{Severity, decode_result, encode_result};
+use calc_verdict::{Severity, WitnessInvocation, decode_result, encode_result};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -186,7 +187,7 @@ impl SweepPolicy {
             "Touchstone sweep discrepancies",
             &super::utc_timestamp_now(),
             &all,
-            &touchstone_bulk_context(),
+            &invocation_for(cfg),
             &fresh,
             start_id,
         )?;
@@ -524,6 +525,41 @@ pub(crate) fn connect_client(endpoint: Option<&Path>) -> Result<Client, String> 
     client.map_err(|e| format!("touchstone connect failed: {e}"))
 }
 
+pub(super) fn invocation_for(cfg: &FuzzConfig) -> WitnessInvocation {
+    cfg.live_invocation.clone().unwrap_or_else(touchstone_bulk_context)
+}
+
+fn freeze_live_predictions(path: &Path, cfg: &FuzzConfig, cases: &[FuzzCase]) -> Result<String, String> {
+    freeze_predictions_with_invocation(path, &cfg.function, cases, cfg.live_invocation.as_ref())
+}
+
+pub(super) fn active_touchstone_invocation(
+    client: &Client,
+    priority: Priority,
+) -> Result<Option<WitnessInvocation>, String> {
+    if !client.environments().values().any(|env| touchstone_separators(env).is_some()) {
+        return Ok(None);
+    }
+
+    // The hello also includes retired workers. A constant numeric call identifies
+    // the settings of a worker that is actually answering at this priority.
+    let mut request = Request::new("ABS", vec![vec![Arg::Number(0)]]);
+    request.priority = Some(priority);
+    let reply = client.submit(request)
+        .and_then(|handle| handle.wait_timeout(SWEEP_WAIT))
+        .map_err(|error| format!("Touchstone separator probe failed: {error}"))?;
+    let env = reply.env_by_row.first()
+        .and_then(Option::as_ref)
+        .and_then(|env_id| reply.envs.get(env_id));
+    let (decimal, thousands) = env.and_then(touchstone_separators)
+        .ok_or("Touchstone separator probe returned no attested numeric separators")?;
+    Ok(Some(WitnessInvocation {
+        decimal_separator: Some(decimal.to_owned()),
+        thousands_separator: Some(thousands.to_owned()),
+        ..touchstone_bulk_context()
+    }))
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct JudgedRow {
     pub outcome: RowOutcome,
@@ -646,12 +682,11 @@ fn drain_one_chunk(
         let fallback_env = reply.env_id.unwrap_or_else(|| "unknown".to_owned());
         let inputs = reply.inputs.as_deref();
         for (pos, &case_idx) in chunk.indices.iter().enumerate() {
-            let env_id = reply
+            let answer_env = reply
                 .env_by_row
                 .get(pos)
-                .and_then(Option::as_ref)
-                .cloned()
-                .unwrap_or_else(|| fallback_env.clone());
+                .and_then(Option::as_ref);
+            let env_id = answer_env.cloned().unwrap_or_else(|| fallback_env.clone());
             let Some(answer) = reply.rows.get(pos) else {
                 judged[case_idx] = JudgedRow {
                     outcome: RowOutcome::Unread {
@@ -692,6 +727,25 @@ fn drain_one_chunk(
                     env_id,
                 };
                 continue;
+            }
+            if let Some(cfg) = config {
+                let predicted = cfg.live_invocation.as_ref().and_then(|invocation| {
+                    invocation.decimal_separator.as_deref()
+                        .zip(invocation.thousands_separator.as_deref())
+                });
+                let observed = answer_env.and_then(|id| envs.get(id)).and_then(touchstone_separators);
+                if observed != predicted {
+                    judged[case_idx] = JudgedRow {
+                        outcome: RowOutcome::Unread {
+                            reason: format!(
+                                "Touchstone numeric separators changed: prediction {predicted:?}, answer {observed:?}"
+                            ),
+                        },
+                        excel_encoded: None,
+                        env_id,
+                    };
+                    continue;
+                }
             }
             let pred = &cases[case_idx].prediction;
             let outcome = if let Some(fault) = dna_fault_kind(pred) {
@@ -1266,7 +1320,7 @@ fn bisect_shifted_frontiers_excel(
     excel_seconds: &mut f64,
     round: usize,
 ) -> Result<(), String> {
-    let ctx = touchstone_bulk_context();
+    let ctx = invocation_for(cfg);
     let shifted_indices: Vec<usize> = frontiers
         .iter()
         .enumerate()
@@ -1358,7 +1412,7 @@ fn bisect_shifted_frontiers_excel(
     if !bracket_cases.is_empty() {
         *total_generated += bracket_cases.len();
         let pred_path = cfg.out_dir.join(format!("bisect-{round:02}-bracket-predictions.jsonl"));
-        pred_hashes.push(freeze_predictions(&pred_path, &cfg.function, &bracket_cases)?);
+        pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &bracket_cases)?);
         let agg = ask_single_priority(
             client,
             &cfg.function,
@@ -1480,7 +1534,7 @@ fn bisect_shifted_frontiers_excel(
         if !step_cases.is_empty() {
             *total_generated += step_cases.len();
             let pred_path = cfg.out_dir.join(format!("bisect-{round:02}-step{step}-predictions.jsonl"));
-            pred_hashes.push(freeze_predictions(&pred_path, &cfg.function, &step_cases)?);
+            pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &step_cases)?);
             let agg = ask_single_priority(
                 client,
                 &cfg.function,
@@ -1651,7 +1705,7 @@ pub fn fractal_refine_coarse_discrepancies_excel(
     if discrepancies.is_empty() || max_targets == 0 {
         return Ok(0);
     }
-    let ctx = touchstone_bulk_context();
+    let ctx = invocation_for(cfg);
     // Pick up to `max_targets` distinct discrepancy exemplars (one per cluster, deterministic order).
     let mut seen_ckeys: HashSet<String> = HashSet::new();
     let mut exemplars: Vec<DiscrepancyRow> = Vec::new();
@@ -1801,7 +1855,7 @@ pub fn fractal_refine_coarse_discrepancies_excel(
         let pred_path = cfg
             .out_dir
             .join(format!("fractal-coarse-{round:02}-bracket-predictions.jsonl"));
-        pred_hashes.push(freeze_predictions(&pred_path, &cfg.function, &probe_cases)?);
+        pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &probe_cases)?);
         let agg = ask_single_priority(
             client,
             &cfg.function,
@@ -1921,7 +1975,7 @@ pub fn fractal_refine_coarse_discrepancies_excel(
             let pred_path = cfg
                 .out_dir
                 .join(format!("fractal-coarse-{round:02}-step{step}-predictions.jsonl"));
-            pred_hashes.push(freeze_predictions(&pred_path, &cfg.function, &step_cases)?);
+            pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &step_cases)?);
             let agg = ask_single_priority(
                 client,
                 &cfg.function,
@@ -2105,7 +2159,6 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
         None => hints::load_default_hints()?,
     };
     let spec = DomainSpec::for_function_with_hints(&cfg.function, &hints_bank)?;
-    let ctx = touchstone_bulk_context();
     std::fs::create_dir_all(&cfg.out_dir)
         .map_err(|e| format!("{}: {e}", cfg.out_dir.display()))?;
     if cfg.sweep.is_some()
@@ -2152,6 +2205,11 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
     if cfg.sweep.is_some() {
         client.require_sweep().map_err(|e| e.to_string())?;
     }
+    let priority = if cfg.sweep.is_some() { Priority::Sweep } else { Priority::Bulk };
+    let mut live_cfg = cfg.clone();
+    live_cfg.live_invocation = active_touchstone_invocation(&client, priority)?;
+    let cfg = &live_cfg;
+    let ctx = invocation_for(cfg);
 
     let mut rng = Rng::from_seed_and_tag(cfg.seed, &cfg.function);
     let mut tracker = CoverageTracker::new(&cfg.function);
@@ -2216,7 +2274,7 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
 
         // Freeze bulk predictions BEFORE sending to Touchstone.
         let pred_path = cfg.out_dir.join(format!("round-{round:02}-predictions.jsonl"));
-        pred_hashes.push(freeze_predictions(&pred_path, &cfg.function, &bulk_batch)?);
+        pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &bulk_batch)?);
 
         // Prepare interactive boundary window probes for any frontiers discovered after earlier rounds
         // so w3 executes them concurrently while w1/w2 process the bulk batch.
@@ -2244,7 +2302,7 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
                 let bpath = cfg
                     .out_dir
                     .join(format!("round-{round:02}-boundary-predictions.jsonl"));
-                pred_hashes.push(freeze_predictions(&bpath, &cfg.function, &inter_cases)?);
+                pred_hashes.push(freeze_live_predictions(&bpath, cfg, &inter_cases)?);
             }
         }
 
@@ -2415,7 +2473,7 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
                 let bpath = cfg
                     .out_dir
                     .join(format!("round-{round:02}-boundary-predictions.jsonl"));
-                pred_hashes.push(freeze_predictions(&bpath, &cfg.function, &final_cases)?);
+                pred_hashes.push(freeze_live_predictions(&bpath, cfg, &final_cases)?);
                 let agg = ask_single_priority(
                     &client,
                     &cfg.function,
@@ -2569,6 +2627,75 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
+
+    #[test]
+    fn live_fuzz_freezes_active_separators_and_rejects_another_workers_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let out = std::env::temp_dir().join(format!("dnacalc-fuzz-separators-{port}"));
+        std::fs::create_dir_all(&out).unwrap();
+        let endpoint = out.join("endpoint.json");
+        std::fs::write(&endpoint, json!({"host":"127.0.0.1", "port":port}).to_string()).unwrap();
+
+        let broker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert_eq!(read_frame(&mut stream).unwrap().0, b'H');
+            write_frame(&mut stream, b'H', &json!({
+                "v":"touchstone/1", "server":"mixed-separators",
+                "envs":{
+                    "old":{"decimal_separator":".", "thousands_separator":"\u{a0}"},
+                    "active":{"decimal_separator":".", "thousands_separator":","}
+                }
+            }));
+            let (kind, probe) = read_frame(&mut stream).unwrap();
+            assert_eq!(kind, b'S');
+            assert_eq!(probe["groups"][0]["f"], "ABS");
+            write_frame(&mut stream, b'A', &json!({
+                "id":probe["id"], "seq":0, "env":"active", "w":"w1",
+                "g":[{"ty":"n", "v":["0000000000000000"], "o":0}]
+            }));
+            write_frame(&mut stream, b'D', &json!({"id":probe["id"], "calls":1}));
+
+            let (kind, batch) = read_frame(&mut stream).unwrap();
+            assert_eq!(kind, b'S');
+            assert_eq!(batch["groups"][0]["f"], "TEXT");
+            for (position, env) in ["active", "old"].into_iter().enumerate() {
+                write_frame(&mut stream, b'A', &json!({
+                    "id":batch["id"], "seq":0, "env":env, "w":"w1",
+                    "g":[{
+                        "ty":"t", "v":["121,235"], "o":position,
+                        "ity":"nt", "iv":["40934a0000000000", "12,0"]
+                    }]
+                }));
+            }
+            write_frame(&mut stream, b'D', &json!({"id":batch["id"], "calls":2}));
+        });
+
+        let client = connect_client(Some(&endpoint)).unwrap();
+        let mut cfg = FuzzConfig::default_for("TEXT");
+        cfg.live_invocation = active_touchstone_invocation(&client, Priority::Bulk).unwrap();
+        let args = vec![hex_f64(1234.5), json!("12,0")];
+        let (prediction, trace, outcome_class) = evaluate_traced("TEXT", &args, &invocation_for(&cfg));
+        assert_eq!(prediction, "text:121,235");
+        let case = FuzzCase {
+            id:"one".into(), region:"separator-comparison".into(), round:0, args, prediction, trace, outcome_class,
+        };
+        let cases = [case.clone(), FuzzCase { id:"two".into(), ..case }];
+        let path = out.join("predictions.jsonl");
+        freeze_live_predictions(&path, &cfg, &cases).unwrap();
+        let frozen = std::fs::read_to_string(path).unwrap();
+        let row: Value = serde_json::from_str(frozen.lines().next().unwrap()).unwrap();
+        assert_eq!(row["invocation"]["thousands_separator"], ",");
+        let result = ask_single_priority(&client, "TEXT", &cases, 2, 1, Priority::Bulk, Some(&cfg)).unwrap();
+        assert!(matches!(result.rows[0].outcome, RowOutcome::Matched), "{:?}", result.rows);
+        assert!(
+            matches!(&result.rows[1].outcome, RowOutcome::Unread { reason } if reason.contains("separators changed")),
+            "{:?}", result.rows,
+        );
+        assert!(result.rows[1].excel_encoded.is_none());
+        broker.join().unwrap();
+        std::fs::remove_dir_all(out).unwrap();
+    }
 
     #[test]
     fn transpose_fuzz_compares_spill_dimensions_and_every_cell() {
