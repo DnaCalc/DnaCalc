@@ -96,50 +96,96 @@ pub(super) struct Job<'a> {
 }
 
 /// Keep the complete text cell record, including inline runs, shared-string identity and
-/// phonetics. Namespace declarations are retained by the existing source-fragment reader.
+/// phonetics, with the namespace declarations it inherits. One pass over the part: elements off
+/// the `worksheet/sheetData/row/c` path are skipped unread, and a text cell is judged as it is
+/// read (dc-pun36: reading each text cell again as a part of its own cost more than the load).
 pub(crate) fn text_sources(
     xml: &XmlPart,
     sheet: calc_doc_model::value::SheetId,
     decorated: &BTreeSet<u32>,
 ) -> Result<BTreeMap<CellKey, std::sync::Arc<[u8]>>, SaveRefusal> {
-    let cells =
-        super::reader::element_sources_in(xml, Some(&["worksheet", "sheetData", "row"]), |e| {
-            e.name.is(MAIN_NAMESPACE, "c") && matches!(e.attribute("t"), Some("s" | "inlineStr"))
-        })?;
+    use super::text::RawTag;
+    const PATH: [&str; 3] = ["worksheet", "sheetData", "row"];
+    let mut reader = Reader::new(xml);
+    let mut parents: Vec<Vec<u8>> = Vec::new();
+    let mut depth = 0usize;
     let mut sources = BTreeMap::new();
-    for bytes in cells {
-        let cell = XmlPart::new(
-            "text-cell.xml".into(),
-            bytes.clone(),
-            crate::xml::XmlLimits::default(),
-        );
-        let mut reader = Reader::new(&cell);
-        let (root, _) = reader.root("c")?;
-        let Some((row, column)) = root.attribute("r").and_then(crate::load::address::cell) else {
-            return Err(reader.invalid("text cell has no valid address"));
-        };
-        let mut keep = root.attribute("ph").is_some();
-        let mut in_value = false;
-        while let Some((event, _)) = reader.next()? {
-            match event {
-                XmlEvent::Start(e) => {
-                    in_value = e.name.is(MAIN_NAMESPACE, "v");
-                    keep |= e.name.is(MAIN_NAMESPACE, "r")
-                        || e.name.is(MAIN_NAMESPACE, "rPh")
-                        || e.name.is(MAIN_NAMESPACE, "phoneticPr");
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(e) => {
+                if depth < PATH.len() {
+                    if !e.name.is(MAIN_NAMESPACE, PATH[depth]) {
+                        reader.element_end()?;
+                        continue;
+                    }
+                    let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+                    let opening = parents.last().map_or_else(
+                        || tag.rebuilt(&[], tag.is_empty()),
+                        |p| tag.with_inherited_namespaces(&RawTag::parse(p)),
+                    );
+                    parents.push(opening);
+                    depth += 1;
+                    continue;
                 }
-                XmlEvent::Text(t) if in_value => {
-                    keep |= t
-                        .trim()
-                        .parse::<u32>()
-                        .is_ok_and(|i| decorated.contains(&i));
+                if !e.name.is(MAIN_NAMESPACE, "c")
+                    || !matches!(e.attribute("t"), Some("s" | "inlineStr"))
+                {
+                    reader.element_end()?;
+                    continue;
                 }
-                XmlEvent::End(_) => in_value = false,
-                _ => {}
+                let Some(key) = e
+                    .attribute("r")
+                    .and_then(crate::load::address::cell)
+                    .and_then(|(row, column)| CellKey::new(sheet, row, column).ok())
+                else {
+                    return Err(reader.invalid("text cell has no valid address"));
+                };
+                let mut keep = e.attribute("ph").is_some();
+                let mut in_value = false;
+                let mut cell_depth = 1u32;
+                let end;
+                loop {
+                    let (inner, (_, ev_end)) = reader.expect()?;
+                    match inner {
+                        XmlEvent::Start(child) => {
+                            cell_depth += 1;
+                            in_value = child.name.is(MAIN_NAMESPACE, "v");
+                            keep |= child.name.is(MAIN_NAMESPACE, "r")
+                                || child.name.is(MAIN_NAMESPACE, "rPh")
+                                || child.name.is(MAIN_NAMESPACE, "phoneticPr");
+                        }
+                        XmlEvent::Text(t) if in_value => {
+                            keep |= t
+                                .trim()
+                                .parse::<u32>()
+                                .is_ok_and(|i| decorated.contains(&i));
+                        }
+                        XmlEvent::End(_) => {
+                            in_value = false;
+                            cell_depth -= 1;
+                            if cell_depth == 0 {
+                                end = ev_end;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if keep {
+                    let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+                    let mut bytes = match parents.last() {
+                        Some(p) => tag.with_inherited_namespaces(&RawTag::parse(p)),
+                        None => tag.rebuilt(&[], tag.is_empty()),
+                    };
+                    bytes.extend_from_slice(&xml.bytes()[span.1..end]);
+                    sources.insert(key, bytes.into());
+                }
             }
-        }
-        if keep {
-            sources.insert(CellKey::new(sheet, row, column).unwrap(), bytes.into());
+            XmlEvent::End(_) => {
+                parents.pop();
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
         }
     }
     Ok(sources)
