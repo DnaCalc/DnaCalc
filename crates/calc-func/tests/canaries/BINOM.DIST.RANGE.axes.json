@@ -1,0 +1,43 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "BINOM.DIST.RANGE",
+ "aliases": [],
+ "arity": 4,
+ "inputs": ["number", "number", "number", "number"],
+ "forms": ["cell"],
+ "let": [["n", "floor(a1)"], ["p", "a2"], ["s", "floor(a3)"], ["s2", "floor(a4)"]],
+ "axes": [
+  {"name": "n", "strata": [
+   ["n<0", "a1 < 0"], ["n=0", "n == 0"], ["n<=64", "n <= 64"], ["n<=4096", "n <= 4096"], ["n<2^31-1", "n < pow2(31) - 1"],
+   ["n>=2^31-1", "true"]]},
+  {"name": "p", "strata": [
+   ["p<0", "p < 0"], ["p=0", "p == 0"], ["p<2^-12", "p < pow2(-12)"], ["p<0.5", "p < 0.5"], ["p=0.5", "p == 0.5"],
+   ["p<1-2^-12", "p < 1 - pow2(-12)"], ["p<1", "p < 1"], ["p=1", "p == 1"], ["p>1", "true"]]},
+  {"name": "s and s2", "strata": [
+   ["any<0", "a3 < 0 or a4 < 0"], ["s>n", "s > n"], ["s2>n", "s2 > n"], ["s2<s", "s2 < s"], ["s=s2=0", "s2 == 0"],
+   ["s=s2=n", "s == n"], ["s=s2", "s == s2"], ["0..n", "s == 0 and s2 == n"], ["0..s2", "s == 0"], ["s..n", "s2 == n"],
+   ["1..s2", "s == 1"], ["s..n-1", "s2 == n - 1"], ["inside", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"n": "n<0", "s and s2": "s=s2=0"}, "reason": "a1 < 0 with s2 = 0 and s = 0 puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s2>n"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s2<s"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s=s2=n"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s=s2"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "0..n"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "0..s2"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s..n"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "1..s2"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "s..n-1"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n<0", "s and s2": "inside"}, "reason": "a1 < 0 with s and s2 not negative puts s above n, which s>n holds first"},
+  {"where": {"n": "n=0", "s and s2": "s2<s"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "s=s2=n"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "s=s2"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "0..n"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "0..s2"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "s..n"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "1..s2"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "s..n-1"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"},
+  {"where": {"n": "n=0", "s and s2": "inside"}, "reason": "n = 0 leaves s = 0 (s >= 1 is s>n) and then s2 = 0 (s=s2=0), s2 >= 1 (s2>n) or s2 < 0 (any<0)"}
+ ]
+}

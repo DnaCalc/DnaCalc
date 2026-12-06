@@ -10664,3 +10664,26 @@ fn ets_prefers_the_confirmed_cycle_when_the_spectrum_supports_its_half() {
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
 }
+
+/// Excel 16.0.20625.20142 keeps six when the eleven-lag crest falls below it,
+/// even while the independent spectral bin for eleven still qualifies.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_retains_six_when_the_confirmed_eleven_lag_crest_is_lower() {
+    let history = [
+        0x3fd9_2824_4bd6_fb42, 0x3ff1_862a_592a_8a1d, 0x3fe1_c907_7e41_ecaf, 0xbfe2_737a_a1e6_7ab1,
+        0xbff1_3491_0887_914a, 0xbfe0_f198_c20c_eb65, 0x3fdf_7695_16cc_9db8, 0x3ff0_3032_fcb5_9432,
+        0x3fe0_1f38_80b2_0e09, 0xbfdb_cf4f_2b50_8a12, 0xbfe7_ad57_4883_6f55, 0x3fb5_37ae_b952_9874,
+        0x3ff1_7cbd_2937_ee3c, 0x3ff0_8933_a051_427b, 0x3f97_1b0c_0faf_d8f6, 0xbfec_8f68_d2e8_e40b,
+        0xbfe7_72fe_f127_9733, 0x3fca_df14_0d26_dda8, 0x3ff0_1025_b77c_aafc, 0x3fed_1ecf_7d68_c09e,
+        0x3f9c_4a25_a829_ede8, 0xbfe3_e794_8216_9825, 0xbfcb_7095_6555_b114, 0x3feb_b613_ca1d_48fc,
+        0x3ff5_b32e_cc46_d86b, 0x3fe3_c27e_7804_074e, 0xbfdf_b159_b9c2_09de, 0xbfea_2e15_f653_c20f,
+        0xbfba_908a_f1b9_63bf, 0x3fec_b61d_1c12_90aa, 0x3ff3_2d0d_e79f_3f4a, 0x3fe1_dde7_e4b1_4d95,
+        0xbfd8_558c_fea1_eb48, 0xbfda_c0dc_f3a5_4dee, 0x3fe1_ccf1_8749_b1aa, 0x3ff7_3858_6d10_c0e7,
+        0x3ff1_f556_5ac9_8414, 0x3f89_e9ac_68c2_5cd8, 0xbfe6_e0ed_3c29_8ff6, 0xbfd8_3f11_a959_2054,
+        0x3fe5_4f3d_90f8_6b1e, 0x3ff4_b38d_b8b2_6df7, 0x3ff0_44de_6d5c_ee0a, 0x3fa8_97b0_72da_f5b2,
+        0xbfda_caa7_a7ce_1fbe,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+}

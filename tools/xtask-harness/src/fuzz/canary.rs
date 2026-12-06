@@ -895,7 +895,7 @@ const ASKED_KINDS: [&str; 7] = [
 const PRODUCT_OFFSETS: [f64; 9] = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 100.0, 300.0];
 
 /// The most grid points a cell request evaluates.
-const GRID_LIMIT: usize = 2_000_000;
+const GRID_LIMIT: usize = 4_000_000;
 
 /// Numbers a cell request tries at a numeric position, simplest first.
 const LANDMARKS: [f64; 44] = [
@@ -1155,6 +1155,24 @@ fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
             }
         }
     }
+    // Then a position equal to another, or beside it (`s = n`, `s2 = n - 1`).
+    'copy: for &i in &numeric {
+        for &j in numeric.iter().filter(|j| **j != i) {
+            for index in 0..total.min(GRID_LIMIT) {
+                if wanted.is_empty() {
+                    break 'copy;
+                }
+                let mut point = point_at(index);
+                if point[i] != choices[i][0] {
+                    continue;
+                }
+                for d in [0.0, -1.0, 1.0, -2.0, 2.0] {
+                    point[i] = point[j] + d;
+                    try_point(&point, &mut wanted)?;
+                }
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -1243,19 +1261,43 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     let pool = pool(options)?;
     let function = options.function.as_str();
     // The base row: the lowest-hash candidate whose arguments are numbers and logicals and whose
-    // answer is a number.
-    let base = pool
-        .candidates
-        .iter()
-        .filter(|c| {
-            c.result.as_number().is_some()
-                && c.args
-                    .iter()
-                    .all(|a| matches!(a.core(), CoreValue::Number(_) | CoreValue::Logical(_)))
-        })
-        .min_by(|a, b| a.hash.cmp(&b.hash))
-        .map(|c| c.tokens.clone())
-        .ok_or("no candidate gives a base row of numbers")?;
+    // answer is a number, of the declared arity where one is (else its last number repeated).
+    let arity = pool.axes.as_ref().map_or_else(
+        || {
+            pool.candidates
+                .iter()
+                .map(|c| c.args.len())
+                .max()
+                .unwrap_or(0)
+        },
+        |(a, _)| a.arity(),
+    );
+    let numeric = |c: &&Candidate| {
+        c.result.as_number().is_some()
+            && c.args
+                .iter()
+                .all(|a| matches!(a.core(), CoreValue::Number(_) | CoreValue::Logical(_)))
+    };
+    let lowest = |of: Vec<&Candidate>| {
+        of.into_iter()
+            .min_by(|a, b| a.hash.cmp(&b.hash))
+            .map(|c| c.tokens.clone())
+    };
+    let base = lowest(
+        pool.candidates
+            .iter()
+            .filter(numeric)
+            .filter(|c| c.args.len() == arity)
+            .collect(),
+    )
+    .or_else(|| lowest(pool.candidates.iter().filter(numeric).collect()))
+    .map(|mut tokens| {
+        while tokens.len() < arity {
+            tokens.push(tokens.last().cloned().unwrap_or(Value::Null));
+        }
+        tokens
+    })
+    .ok_or("no candidate gives a base row of numbers")?;
     let mut asked = typed_requests(&pool, &base);
     asked.extend(strata_requests(&pool, &base));
     let typed = asked.len();
@@ -1359,15 +1401,9 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     let Some(client) = client else {
         return Ok(ExitCode::SUCCESS);
     };
-    let reply = super::oracle::ask_single_priority(
-        &client,
-        function,
-        &cases,
-        256,
-        2,
-        touchstone_client::Priority::Bulk,
-        None,
-    )?;
+    // In chunks; a chunk Excel cannot finish (a call past the deadline) is asked again call by
+    // call, and a call that still fails is left unread with the service's reason.
+    let reply = ask_in_chunks(&client, function, &cases, CHUNK)?;
     // Readings: one per Excel environment, with the bulk invocation and the capture date.
     let mut readings: Vec<ReadingSource> = Vec::new();
     let mut rows = Vec::new();
@@ -1536,6 +1572,64 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
 
 /// The errors the Excel worker can write into an argument cell (its `Codes`).
 const CELL_ERRORS: [&str; 7] = ["null", "div0", "value", "ref", "name", "num", "na"];
+
+/// Calls per request when reading requests are asked.
+const CHUNK: usize = 32;
+
+fn ask_in_chunks(
+    client: &touchstone_client::Client,
+    function: &str,
+    cases: &[super::steer::FuzzCase],
+    chunk: usize,
+) -> Result<super::oracle::BatchReplyAggregate, String> {
+    let mut all = super::oracle::BatchReplyAggregate {
+        rows: Vec::new(),
+        envs: BTreeMap::new(),
+        worker_calls: BTreeMap::new(),
+        excel_seconds: 0.0,
+    };
+    for part in cases.chunks(chunk.max(1)) {
+        let ask = |part: &[super::steer::FuzzCase]| {
+            super::oracle::ask_single_priority(
+                client,
+                function,
+                part,
+                part.len(),
+                1,
+                touchstone_client::Priority::Bulk,
+                None,
+            )
+        };
+        let replies = match ask(part) {
+            Ok(reply) => vec![reply],
+            Err(_) if part.len() > 1 => part
+                .iter()
+                .map(|case| ask(std::slice::from_ref(case)).unwrap_or_else(|e| unread_reply(e)))
+                .collect(),
+            Err(e) => vec![unread_reply(e)],
+        };
+        for reply in replies {
+            all.rows.extend(reply.rows);
+            all.envs.extend(reply.envs);
+            all.excel_seconds += reply.excel_seconds;
+        }
+    }
+    Ok(all)
+}
+
+fn unread_reply(error: String) -> super::oracle::BatchReplyAggregate {
+    let reason = error.split(':').take(2).collect::<Vec<_>>().join(":");
+    super::oracle::BatchReplyAggregate {
+        rows: vec![super::oracle::JudgedRow {
+            outcome: super::cluster::RowOutcome::Unread { reason },
+            excel_encoded: None,
+            env_id: "unknown".into(),
+        }],
+        envs: BTreeMap::new(),
+        worker_calls: BTreeMap::new(),
+        excel_seconds: 0.0,
+    }
+}
 
 /// Why no row holds a declared item: what the reading path cannot ask, or a request to make.
 fn hole_reason(item: &str) -> &'static str {
