@@ -222,3 +222,53 @@ fn compressed_streams_decompress_to_exactly_their_input() {
         }
     }
 }
+
+/// dc-pun36 (reader fuzz, run4 case 23960): writing a project back frees the chains of the streams
+/// it removes, and an obsolete `__SRP_0` stream whose mini sector chain starts past the mini FAT
+/// panicked in the `cfb` crate. The read, which never opens that stream, still works; the write is
+/// refused with a reason.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn writing_back_refuses_a_stream_chain_outside_the_mini_fat() {
+    use calcvba_ovba::cfb::{Compound, EntryKind};
+    use calcvba_ovba::cfb_write::{Node, write};
+    let blob = write_vba_project(&[SourceModule {
+        name: "Module1",
+        kind: SourceModuleKind::Standard,
+        source: PROBE,
+    }])
+    .unwrap();
+    // The project's streams again, with the performance cache stream Excel leaves beside them.
+    let compound = Compound::open(&blob).unwrap();
+    let mut root: Vec<(String, Node)> = Vec::new();
+    for entry in compound.entries().iter().filter(|e| e.kind == EntryKind::Stream) {
+        let data = compound.read_entry(entry).unwrap();
+        let parts: Vec<&str> = entry.path.split('/').filter(|p| !p.is_empty()).collect();
+        let mut level = &mut root;
+        for storage in &parts[..parts.len() - 1] {
+            let at = match level.iter().position(|(name, _)| name == storage) {
+                Some(at) => at,
+                None => {
+                    level.push(((*storage).to_owned(), Node::Storage(Vec::new())));
+                    level.len() - 1
+                }
+            };
+            let Node::Storage(children) = &mut level[at].1 else { panic!("{storage} is a storage") };
+            level = children;
+        }
+        level.push((parts[parts.len() - 1].to_owned(), Node::Stream(data)));
+    }
+    let Some((_, Node::Storage(vba))) = root.iter_mut().find(|(name, _)| name == "VBA") else { panic!("a VBA storage") };
+    vba.push(("__SRP_0".to_owned(), Node::Stream(vec![7; 1000])));
+    let mut cached = write(root).unwrap();
+    let whole = read_office_project(&cached).unwrap();
+    assert!(whole.to_blob().is_ok(), "a project with an intact cache stream writes back");
+    // Its directory entry's start sector: mini sector 1078, past the mini FAT.
+    let name: Vec<u8> = "__SRP_0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let entry = (512..cached.len()).step_by(128).find(|&at| cached[at..].starts_with(&name)).expect("the entry");
+    cached[entry + 116..entry + 120].copy_from_slice(&1078u32.to_le_bytes());
+    let project = read_office_project(&cached).expect("the read does not open the cache stream");
+    assert_eq!(project.modules().len(), 1);
+    let refusal = project.to_blob().expect_err("the write is refused");
+    assert!(refusal.contains("mini sector chain"), "{refusal}");
+}
