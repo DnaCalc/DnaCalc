@@ -459,8 +459,18 @@ fn repeat() {
     let _ = SPECIALS;
 }
 
-pub fn run() {
-    for (k, v) in hw::fingerprint(None) {
+/// `settle [--microcode HEX]`: the microcode revision as the host reports it, where the tool cannot
+/// read it (Windows; docs/x87-atlas/HARNESS.md).
+pub fn run(args: &[String]) {
+    let mut microcode: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--microcode" => microcode = it.next().map(String::as_str),
+            other => panic!("unknown option {other}"),
+        }
+    }
+    for (k, v) in hw::fingerprint(microcode) {
         println!("# {k}\t{v}");
     }
     control_words();

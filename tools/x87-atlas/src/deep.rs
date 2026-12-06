@@ -428,9 +428,10 @@ pub fn row_text(name: &str, a: &Ext80, b: &Ext80, p: &Probe, m: Option<Ext80>) -
 pub const ROW_HEADER: &str =
     "a\tb\trn\trd\tru\tsw_rn\tsw_rd\tsw_ru\texact\terr_lo\terr_hi\tintel_model_rn_offset\tfyl2x_cut67_error\tintel_rn_equal";
 
-/// `deep [--only INST] [--walks N] [--rows DIR]`: the per-walk table of the four.
+/// `deep [--only INST] [--walks N] [--rows DIR] [--microcode HEX]`: the per-walk table of the four.
 pub fn run(args: &[String]) {
     let mut only: Option<String> = None;
+    let mut microcode: Option<String> = None;
     let mut limit = 256usize;
     let mut rows_dir: Option<String> = None;
     let mut form = Form::Direct;
@@ -442,12 +443,13 @@ pub fn run(args: &[String]) {
             "--rows" => rows_dir = it.next().cloned(),
             "--cut" => form = Form::Cut(it.next().unwrap().parse().unwrap()),
             "--near" => form = Form::Near(it.next().unwrap().parse().unwrap()),
+            "--microcode" => microcode = it.next().cloned(),
             other => panic!("unknown option {other}"),
         }
     }
     let out = std::io::stdout();
     let mut out = out.lock();
-    for (k, v) in hw::fingerprint(None) {
+    for (k, v) in hw::fingerprint(microcode.as_deref()) {
         writeln!(out, "# {k}\t{v}").unwrap();
     }
     writeln!(out, "# set_version\t{DEEP_VERSION}").unwrap();

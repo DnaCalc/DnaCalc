@@ -1,7 +1,7 @@
 //! The x87 atlas probe runner, first version (dc-gj1cr.2; design in docs/x87-atlas/HARNESS.md).
 //!
 //!   x87-atlas cpu [--microcode <hex>]         the host fingerprint
-//!   x87-atlas settle                          the light probes behind docs/x87-atlas/PLAN.md
+//!   x87-atlas settle [--microcode <hex>]      the light probes behind docs/x87-atlas/PLAN.md
 //!   x87-atlas canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>]
 //!                                             the longitudinal set: one digest line per
 //!                                             (instruction, set, control word), with the rows
@@ -13,7 +13,7 @@
 //!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts differ
 //!   x87-atlas selftest                        the runner against facts IEEE 754 fixes
 //!   x87-atlas bench                           nanoseconds per call of the four: hardware and models
-//!   x87-atlas deep [--only <INST>] [--walks <n>] [--rows <dir>]
+//!   x87-atlas deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>]
 //!                                             the interval probe: 256 walks of 4,096 operands
 //!                                             per instruction of the four under RN, RD and RU,
 //!                                             one line per walk (deep.rs)
@@ -21,7 +21,7 @@
 //!   x87-atlas scan <INST> <a|-> <from> <to> <walks> <steps>
 //!                                             short walks spread over a range: where the
 //!                                             error jumps (table intervals, path edges)
-//!   x87-atlas map [--only <set|INST>] [--rows <n>] [--listed <dir>]
+//!   x87-atlas map [--only <set|INST>] [--rows <n>] [--listed <dir>] [--microcode <hex>]
 //!                                             the call shapes of FYL2X and F2XM1, 2^22 rows
 //!                                             each under RN, RD and RU (map.rs)
 //!   x87-atlas exact < lines                   the software x87's exact values with tail bits
@@ -579,7 +579,7 @@ fn main() {
                 println!("{k}\t{v}");
             }
         }
-        Some("settle") => settle::run(),
+        Some("settle") => settle::run(&args[1..]),
         Some("canary") => canary(&args[1..]),
         Some("diff") => diff(&args[1], &args[2]),
         Some("selftest") => selftest(),
@@ -590,7 +590,7 @@ fn main() {
         Some("map") => map::run(&args[1..]),
         Some("scan") => deep::scan(&args[1..]),
         _ => eprintln!(
-            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
+            "usage: x87-atlas cpu [--microcode <hex>] | settle [--microcode <hex>] | canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <n>] [--microcode <hex>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
         ),
     }
 }
