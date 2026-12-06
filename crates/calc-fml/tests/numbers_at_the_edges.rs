@@ -1071,3 +1071,26 @@ fn dc_vs2xl5_rounding_family_on_subnormals() {
     assert_bits(&format!("=MOD({NL},2^-1000)"), 0x0170_0000_0400_0000);
     assert_bits(&format!("=MOD({NU},2^-1000)"), 0);
 }
+
+/// dc-vs2xl.5, Excel 16.0.20625.20142 (na5 sweep1): these functions publish +0 where their result
+/// is subnormal, as Excel's multiplication and division do (NUM.SUBNORMAL.PRODUCT-ORDER).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_vs2xl5_subnormal_results_publish_zero() {
+    const PU: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022))";
+    const NU: &str = "(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const PX: &str = "(2*POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const NX: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-2*POWER(2,-1022))";
+    for x in [PU, NU, PX, NX] {
+        assert_bits(&format!("=SINH({x})"), 0);
+        assert_bits(&format!("=TANH({x})"), 0);
+    }
+    assert_bits(&format!("=ACCRINTM(39539,39614,{PU},1000,3)"), 0);
+    assert_bits(&format!("=ACCRINTM(39539,39614,0.1,{PX},3)"), 0);
+    assert_bits(&format!("=DOLLARDE({PU},16)"), 0);
+    assert_bits(&format!("=DOLLARDE({NU},16)"), 0);
+    assert_bits(&format!("=DOLLARFR({PX},16)"), 0);
+    assert_bits(&format!("=DOLLARFR({NX},16)"), 0);
+    assert_bits(&format!("=RECEIVED(39493,39583,{PU},0.0575,2)"), 0);
+    assert_bits(&format!("=TBILLEQ(39538,39600,{PU})"), 0);
+}
