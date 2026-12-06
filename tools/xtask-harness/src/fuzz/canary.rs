@@ -23,6 +23,17 @@
 //! cells held, protected rows first among equal gains; the first 120 rows are the pinned prefix.
 //! The header's coverage lists every declared item and cell no row holds as a hole.
 //!
+//! `requests --func F [--candidates <set>]... [--inputs <json>] [--ask] [--endpoint <socket>]
+//! [--lane <name>] [--bank-rows-out <dir>] [--out <readings>]` writes reading requests for what no
+//! candidate holds: a greedy cover of the missing kind pairs over a base row (every kind but an
+//! omitted argument and arrays, dc-7r507), each classic error in every position, one row per
+//! numeric stratum not held, and for each declared cell not held the first point of a landmark
+//! grid that lands there (then a position at the product of two others); `--inputs` adds rows in
+//! `witness read --inputs` form. Predictions are frozen in `target/canary/` before Excel is asked;
+//! `--ask` sends the rows through the fuzzer's Touchstone route at bulk priority, writes every
+//! answer as a version 2 set (a candidate file for `select`) and banks the rows Excel answered
+//! otherwise than predicted (`--bank-rows-out`).
+//!
 //! `check --func F [<file>]` makes the four checks of a canary file: the coverage recomputes, every
 //! id recomputes and every reading is listed (the decoder refuses a file otherwise), every reading
 //! has an Excel key (reported; the key arrives with dc-t0kqx), and no protected identity is missing.
@@ -38,7 +49,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "cargo xtask fuzz canary (select --func <F> [--candidates <set>]... [--seed <text>] [--out <path>] | check --func <F> [<file>])";
+const USAGE: &str = "cargo xtask fuzz canary (select --func <F> [--candidates <set>]... [--seed <text>] [--out <path>] | requests --func <F> [--candidates <set>]... [--inputs <json>] [--ask] [--endpoint <socket>] [--lane <name>] [--bank-rows-out <dir>] [--out <readings.jsonl>] | check --func <F> [<file>])";
 pub(crate) const DIR: &str = "crates/calc-func/tests/canaries";
 const LEDGER: &str = "crates/calc-func/tests/canaries/protected.tsv";
 const REPRESENTATIVES: &str = "crates/calc-func/tests/witnesses/fuzz_representatives";
@@ -91,6 +102,11 @@ struct Options {
     seed: String,
     out: Option<PathBuf>,
     file: Option<PathBuf>,
+    inputs: Option<PathBuf>,
+    ask: bool,
+    endpoint: Option<PathBuf>,
+    lane: String,
+    bank_rows_out: Option<PathBuf>,
 }
 
 fn parse(raw: &[String]) -> Result<Options, String> {
@@ -100,6 +116,11 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         seed: DEFAULT_SEED.to_owned(),
         out: None,
         file: None,
+        inputs: None,
+        ask: false,
+        endpoint: None,
+        lane: "canary".to_owned(),
+        bank_rows_out: None,
     };
     let mut args = raw.iter();
     while let Some(arg) = args.next() {
@@ -108,11 +129,19 @@ fn parse(raw: &[String]) -> Result<Options, String> {
                 .cloned()
                 .ok_or_else(|| format!("{arg} needs a value"))
         };
+        if arg == "--ask" {
+            options.ask = true;
+            continue;
+        }
         match arg.as_str() {
             "--func" => options.function = value()?.to_ascii_uppercase(),
             "--candidates" => options.candidates.push(PathBuf::from(value()?)),
             "--seed" => options.seed = value()?,
             "--out" => options.out = Some(PathBuf::from(value()?)),
+            "--inputs" => options.inputs = Some(PathBuf::from(value()?)),
+            "--endpoint" => options.endpoint = Some(PathBuf::from(value()?)),
+            "--lane" => options.lane = value()?,
+            "--bank-rows-out" => options.bank_rows_out = Some(PathBuf::from(value()?)),
             other if !other.starts_with("--") && options.file.is_none() => {
                 options.file = Some(PathBuf::from(other));
             }
@@ -129,6 +158,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     let result = match raw.split_first() {
         Some((verb, rest)) if verb == "select" => parse(rest).and_then(|o| select(&o)),
         Some((verb, rest)) if verb == "check" => parse(rest).and_then(|o| check(&o)),
+        Some((verb, rest)) if verb == "requests" => parse(rest).and_then(|o| requests(&o)),
         _ => Err(USAGE.to_owned()),
     };
     match result {
@@ -327,7 +357,19 @@ fn discrete(value: &CalcValue) -> bool {
     }
 }
 
-fn select(options: &Options) -> Result<ExitCode, String> {
+/// Every candidate of a function with its items and cell, and what they were read from.
+struct Pool {
+    root: PathBuf,
+    axes: Option<(Axes, String)>,
+    names: Vec<String>,
+    candidates: Vec<Candidate>,
+    units: Units,
+    cell_rows: BTreeMap<usize, Vec<usize>>,
+    evidence: String,
+    bank_rows: usize,
+}
+
+fn pool(options: &Options) -> Result<Pool, String> {
     let root = root()?;
     let function = options.function.as_str();
     let axes = axes_of(&root, function)?;
@@ -418,6 +460,30 @@ fn select(options: &Options) -> Result<ExitCode, String> {
             cell_rows.entry(id).or_default().push(n);
         }
     }
+    Ok(Pool {
+        root,
+        axes,
+        names,
+        candidates,
+        units,
+        cell_rows,
+        evidence,
+        bank_rows,
+    })
+}
+
+fn select(options: &Options) -> Result<ExitCode, String> {
+    let Pool {
+        root,
+        axes,
+        names,
+        candidates,
+        units,
+        cell_rows,
+        evidence,
+        bank_rows,
+    } = pool(options)?;
+    let function = options.function.as_str();
 
     // 1. Protected rows; a historical cluster over the limit is sampled by cell.
     let mut chosen: BTreeSet<usize> = BTreeSet::new();
@@ -763,6 +829,618 @@ fn select(options: &Options) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+// ---- reading requests -------------------------------------------------------------------------
+
+/// The kinds a reading request asks for: every kind but an omitted argument (touchstone/1 has no
+/// token for it) and arrays (which worksheet form a version 1 array token stood for is not
+/// recorded; dc-7r507).
+const ASKED_KINDS: [&str; 7] = [
+    "number",
+    "logical",
+    "text-empty",
+    "text-numeric",
+    "text-other",
+    "blank",
+    "error",
+];
+
+/// The most grid points a cell request evaluates.
+const GRID_LIMIT: usize = 2_000_000;
+
+/// Numbers a cell request tries at a numeric position, simplest first.
+const LANDMARKS: [f64; 44] = [
+    0.0,
+    1.0,
+    0.5,
+    2.0,
+    3.0,
+    10.0,
+    -1.0,
+    0.25,
+    0.75,
+    0.1,
+    0.9,
+    4.0,
+    9.0,
+    11.0,
+    2.9,
+    9.5,
+    10.5,
+    -0.5,
+    -2.5,
+    0.3,
+    0.99,
+    20.0,
+    63.0,
+    64.0,
+    65.0,
+    100.0,
+    1000.0,
+    4095.0,
+    4096.0,
+    4097.0,
+    1e5,
+    1e6,
+    2147483646.0,
+    2147483647.0,
+    2147483648.0,
+    1e10,
+    9007199254740992.0,
+    1e300,
+    -1e10,
+    1.52587890625e-5,
+    2.44140625e-4,
+    0.999755859375,
+    0.9999999999999999,
+    8.673617379884035e-19,
+];
+
+/// The token that stands for `kind` at a position whose number is `base`.
+fn kind_token(kind: &str, base: &Value) -> Option<Value> {
+    let number = || {
+        decode_argument(base, "base")
+            .ok()
+            .and_then(|v| v.as_number())
+            .unwrap_or(1.0)
+    };
+    Some(match kind {
+        "number" => base.clone(),
+        "logical" => json!(true),
+        "text-empty" => json!(""),
+        "text-numeric" => {
+            let x = number();
+            json!(if x == 0.0 || (1e-4..1e15).contains(&x.abs()) {
+                format!("{x}")
+            } else {
+                format!("{x:e}")
+            })
+        }
+        "text-other" => json!("x"),
+        "blank" => Value::Null,
+        "error" => json!({"error": "NA"}),
+        _ => return None,
+    })
+}
+
+/// One reading request: its arguments and why it is asked.
+struct Request {
+    id: String,
+    args: Vec<Value>,
+    why: Vec<String>,
+}
+
+/// Rows that hold the typed items no candidate holds: a greedy cover of the missing pairs of asked
+/// kinds over a base row, and one row of each error not held, in every position.
+fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
+    let arity = base.len();
+    let held: BTreeSet<&str> = pool
+        .candidates
+        .iter()
+        .flat_map(|c| c.items.iter())
+        .map(|u| pool.units.names[*u].as_str())
+        .collect();
+    let mut todo: BTreeSet<(usize, usize, usize, usize)> = BTreeSet::new();
+    for i in 0..arity {
+        for j in i + 1..arity {
+            for (a, ka) in ASKED_KINDS.iter().enumerate() {
+                for (b, kb) in ASKED_KINDS.iter().enumerate() {
+                    if !held.contains(format!("pair {i} {ka} {j} {kb}").as_str()) {
+                        todo.insert((i, a, j, b));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(&(i, a, j, b)) = todo.iter().next() {
+        let mut kinds: Vec<Option<usize>> = vec![None; arity];
+        kinds[i] = Some(a);
+        kinds[j] = Some(b);
+        for p in 0..arity {
+            if kinds[p].is_some() {
+                continue;
+            }
+            let gain = |c: usize| {
+                (0..arity)
+                    .filter_map(|q| kinds[q].map(|k| (q, k)))
+                    .filter(|&(q, k)| {
+                        let pair = if q < p { (q, k, p, c) } else { (p, c, q, k) };
+                        todo.contains(&pair)
+                    })
+                    .count()
+            };
+            let best = (0..ASKED_KINDS.len())
+                .max_by_key(|c| (gain(*c), std::cmp::Reverse(*c)))
+                .unwrap_or(0);
+            kinds[p] = Some(best);
+        }
+        let kinds: Vec<usize> = kinds.into_iter().map(|k| k.unwrap_or(0)).collect();
+        for p in 0..arity {
+            for q in p + 1..arity {
+                todo.remove(&(p, kinds[p], q, kinds[q]));
+            }
+        }
+        let args: Vec<Value> = kinds
+            .iter()
+            .zip(base)
+            .map(|(k, b)| kind_token(ASKED_KINDS[*k], b).unwrap_or(Value::Null))
+            .collect();
+        let name: Vec<&str> = kinds.iter().map(|k| ASKED_KINDS[*k]).collect();
+        out.push(Request {
+            id: format!("typed:{}", name.join(",")),
+            args,
+            why: vec!["pair".into()],
+        });
+    }
+    for code in calc_verdict::value::WorksheetErrorCode::all() {
+        let name = format!("{code:?}");
+        let wire = calc_verdict::typed_json(&CalcValue::error(code))
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        if !CELL_ERRORS.contains(&wire.as_str())
+            || (0..arity).all(|i| held.contains(format!("error {i} {wire}").as_str()))
+        {
+            continue;
+        }
+        out.push(Request {
+            id: format!("error:{wire}"),
+            args: vec![json!({"error": name}); arity],
+            why: vec!["pair".into()],
+        });
+    }
+    out
+}
+
+/// Rows aimed at declared cells no candidate holds: the first point of a grid of landmark numbers
+/// (0 and 1 at a flag) that lands in each such cell.
+fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
+    let Some((axes, _)) = &pool.axes else {
+        return Ok(Vec::new());
+    };
+    let held: BTreeSet<&str> = pool
+        .candidates
+        .iter()
+        .filter_map(|c| c.cell)
+        .map(|u| pool.units.names[u].as_str())
+        .collect();
+    let mut wanted: BTreeSet<String> = axes
+        .declared_cells()
+        .into_iter()
+        .map(|c| cell_name(&c))
+        .filter(|c| !held.contains(c.as_str()))
+        .collect();
+    let arity = axes.arity();
+    let flags = axes.flag_positions();
+    let choices: Vec<Vec<f64>> = (0..arity)
+        .map(|i| {
+            if flags.contains(&i) {
+                vec![0.0, 1.0]
+            } else {
+                LANDMARKS.to_vec()
+            }
+        })
+        .collect();
+    let total: usize = choices.iter().map(Vec::len).product();
+    let point_at = |mut index: usize| -> Vec<f64> {
+        choices
+            .iter()
+            .map(|c| {
+                let v = c[index % c.len()];
+                index /= c.len();
+                v
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut try_point = |point: &[f64], wanted: &mut BTreeSet<String>| -> Result<(), String> {
+        let args: Vec<CalcValue> = point.iter().map(|x| CalcValue::number(*x)).collect();
+        let Some(cell) = axes.cell(&args)? else {
+            return Ok(());
+        };
+        if wanted.remove(&cell_name(&cell)) {
+            out.push(Request {
+                id: format!("cell:{}", cell.join("|")),
+                args: point
+                    .iter()
+                    .map(|x| json!(format!("0x{:016x}", x.to_bits())))
+                    .collect(),
+                why: vec!["cell".into()],
+            });
+        }
+        Ok(())
+    };
+    for index in 0..total.min(GRID_LIMIT) {
+        if wanted.is_empty() {
+            break;
+        }
+        try_point(&point_at(index), &mut wanted)?;
+    }
+    // Then a position at the product of two others (and the integers beside it): cells such as
+    // "k near n p" that no landmark reaches alone.
+    let numeric: Vec<usize> = (0..arity).filter(|i| !flags.contains(i)).collect();
+    'outer: for &i in &numeric {
+        for &j in &numeric {
+            for &k in numeric.iter().filter(|k| **k > j) {
+                if j == i || k == i {
+                    continue;
+                }
+                for index in 0..total.min(GRID_LIMIT) {
+                    if wanted.is_empty() {
+                        break 'outer;
+                    }
+                    let mut point = point_at(index);
+                    if point[i] != choices[i][0] {
+                        continue; // each assignment of the other positions once
+                    }
+                    let product = point[j] * point[k];
+                    for v in [
+                        product,
+                        product.floor(),
+                        product.floor() - 1.0,
+                        product.floor() + 1.0,
+                    ] {
+                        point[i] = v;
+                        try_point(&point, &mut wanted)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A number in each numeric stratum the reading path can write (no -0, no subnormal).
+const STRATUM_VALUES: [(&str, f64); 15] = [
+    ("+0", 0.0),
+    ("neg/below-1", -0.5),
+    ("neg/one", -1.0),
+    ("neg/int-below-2^31", -3.0),
+    ("neg/non-integer", -2.5),
+    ("neg/int-2^31-2^53", -1099511627776.0),
+    ("neg/2^53-2^1000", -1e20),
+    ("neg/from-2^1000", -1e305),
+    ("pos/below-1", 0.5),
+    ("pos/one", 1.0),
+    ("pos/int-below-2^31", 3.0),
+    ("pos/non-integer", 2.5),
+    ("pos/int-2^31-2^53", 1099511627776.0),
+    ("pos/2^53-2^1000", 1e20),
+    ("pos/from-2^1000", 1e305),
+];
+
+/// One row per numeric stratum no candidate holds at a position: the base row with that
+/// position's number in the stratum.
+fn strata_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
+    let held: BTreeSet<&str> = pool
+        .candidates
+        .iter()
+        .flat_map(|c| c.items.iter())
+        .map(|u| pool.units.names[*u].as_str())
+        .collect();
+    let mut out = Vec::new();
+    for i in 0..base.len() {
+        for (stratum, x) in STRATUM_VALUES {
+            if held.contains(format!("stratum {i} {stratum}").as_str()) {
+                continue;
+            }
+            let mut args = base.to_vec();
+            args[i] = json!(format!("0x{:016x}", x.to_bits()));
+            out.push(Request {
+                id: format!("stratum:{i}:{stratum}"),
+                args,
+                why: vec!["pair".into()],
+            });
+        }
+    }
+    out
+}
+
+/// Extra inputs, as `witness read --inputs` takes them: `{"function", "witnesses": [{"id",
+/// "args", "why"?}]}`.
+fn input_requests(path: &Path, names: &[String]) -> Result<Vec<Request>, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !doc["function"]
+        .as_str()
+        .is_some_and(|f| names.iter().any(|n| n == f))
+    {
+        return Err(format!("{}: inputs of another function", path.display()));
+    }
+    doc["witnesses"]
+        .as_array()
+        .ok_or_else(|| format!("{}: witnesses is a list", path.display()))?
+        .iter()
+        .map(|w| {
+            Ok(Request {
+                id: w["id"].as_str().unwrap_or_default().to_owned(),
+                args: w["args"]
+                    .as_array()
+                    .cloned()
+                    .ok_or_else(|| format!("{}: args is a list", path.display()))?,
+                why: w["why"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|w| w.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_else(|| vec!["cell".into()]),
+            })
+        })
+        .collect()
+}
+
+fn requests(options: &Options) -> Result<ExitCode, String> {
+    let pool = pool(options)?;
+    let function = options.function.as_str();
+    // The base row: the lowest-hash candidate whose arguments are numbers and logicals and whose
+    // answer is a number.
+    let base = pool
+        .candidates
+        .iter()
+        .filter(|c| {
+            c.result.as_number().is_some()
+                && c.args
+                    .iter()
+                    .all(|a| matches!(a.core(), CoreValue::Number(_) | CoreValue::Logical(_)))
+        })
+        .min_by(|a, b| a.hash.cmp(&b.hash))
+        .map(|c| c.tokens.clone())
+        .ok_or("no candidate gives a base row of numbers")?;
+    let mut asked = typed_requests(&pool, &base);
+    asked.extend(strata_requests(&pool, &base));
+    let typed = asked.len();
+    asked.extend(cell_requests(&pool)?);
+    let cells = asked.len() - typed;
+    if let Some(path) = &options.inputs {
+        asked.extend(input_requests(path, &pool.names)?);
+    }
+    let inputs = asked.len() - typed - cells;
+    // Leave out what a candidate already holds, and repeats.
+    let context = super::steer::touchstone_bulk_context();
+    let known: BTreeSet<&str> = pool.candidates.iter().map(|c| c.id.as_str()).collect();
+    let mut seen = BTreeSet::new();
+    let mut fresh = Vec::new();
+    for r in asked {
+        let values = r
+            .args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| decode_argument(a, &format!("{}[{i}]", r.id)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let typed = values
+            .iter()
+            .map(calc_verdict::typed_json)
+            .collect::<Result<Vec<_>, _>>()?;
+        let id = calc_verdict::row_id(
+            function,
+            &typed,
+            None,
+            &calc_verdict::context_json(Some(&context)),
+        )?;
+        if !known.contains(id.as_str()) && seen.insert(id) {
+            fresh.push(r);
+        }
+    }
+    // Frozen predictions before Excel is asked.
+    let cases: Vec<super::steer::FuzzCase> = fresh
+        .iter()
+        .map(|r| {
+            let (prediction, trace, outcome_class) =
+                super::steer::evaluate_traced(function, &r.args, &context);
+            super::steer::FuzzCase {
+                id: r.id.clone(),
+                region: "canary-request".into(),
+                round: 0,
+                args: r.args.clone(),
+                prediction,
+                trace,
+                outcome_class,
+            }
+        })
+        .collect();
+    let stamp = super::utc_timestamp_now();
+    let scratch = pool.root.join("target/canary");
+    let frozen = scratch.join(format!("{function}-requests.frozen.jsonl"));
+    let digest =
+        super::freeze_predictions_with_invocation(&frozen, function, &cases, Some(&context))?;
+    println!(
+        "xtask fuzz canary requests: {function}: {} requests ({typed} typed and strata, {cells} cells, {inputs} inputs), {} not yet held by a candidate; predictions frozen in {} (sha256 {digest})",
+        typed + cells + inputs,
+        cases.len(),
+        frozen.display()
+    );
+    if !options.ask {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let client = super::oracle::connect_client(options.endpoint.as_deref())?;
+    let reply = super::oracle::ask_single_priority(
+        &client,
+        function,
+        &cases,
+        256,
+        2,
+        touchstone_client::Priority::Bulk,
+        None,
+    )?;
+    // Readings: one per Excel environment, with the bulk invocation and the capture date.
+    let mut readings: Vec<ReadingSource> = Vec::new();
+    let mut rows = Vec::new();
+    let mut discrepancies = Vec::new();
+    let (mut matched, mut differed, mut unread) = (0, 0, BTreeMap::<String, usize>::new());
+    for ((case, judged), request) in cases.iter().zip(&reply.rows).zip(&fresh) {
+        use super::cluster::RowOutcome;
+        let expected = match &judged.outcome {
+            RowOutcome::Matched => {
+                matched += 1;
+                case.prediction.clone()
+            }
+            RowOutcome::Discrepancy {
+                expected,
+                severity,
+                ulp,
+            } => {
+                differed += 1;
+                discrepancies.push(super::cluster::DiscrepancyRow {
+                    case: case.clone(),
+                    expected: expected.clone(),
+                    severity: *severity,
+                    ulp: *ulp,
+                    env_id: judged.env_id.clone(),
+                    cluster_key: format!("canary-request {function}"),
+                });
+                expected.clone()
+            }
+            other => {
+                let what = match other {
+                    RowOutcome::HarnessFault { fault } => format!("not sent, our {fault}"),
+                    RowOutcome::Unread { reason } => format!("unread: {reason}"),
+                    _ => "Excel crashed on it".to_owned(),
+                };
+                *unread.entry(what).or_default() += 1;
+                continue;
+            }
+        };
+        let env = reply.envs.get(&judged.env_id);
+        let field = |k: &str| {
+            env.and_then(|e| e.get(k))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let mut invocation = context.clone();
+        if let Some(env) = env
+            && let Some((decimal, thousands)) = super::steer::touchstone_separators(env)
+        {
+            invocation.decimal_separator = Some(decimal.to_owned());
+            invocation.thousands_separator = Some(thousands.to_owned());
+        }
+        invocation.capture_date = Some(stamp[..10].to_owned());
+        let source = format!(
+            "touchstone/1 env {} (lane {}, {stamp})",
+            judged.env_id, options.lane
+        );
+        let reading = match readings.iter().find(|r| r.source == source) {
+            Some(r) => r.id.clone(),
+            None => {
+                let id = format!("t{}", readings.len() + 1);
+                readings.push(ReadingSource {
+                    id: id.clone(),
+                    source,
+                    excel_build: field("build").or_else(|| field("version")),
+                    platform: Some("Windows".into()),
+                    bitness: field("machine").map(|m| {
+                        if m.contains("64") {
+                            "64-bit".into()
+                        } else {
+                            "32-bit".into()
+                        }
+                    }),
+                    cpu: field("cpu"),
+                    invocation: Some(invocation),
+                });
+                id
+            }
+        };
+        rows.push(WitnessRow {
+            id: String::new(),
+            args: case.args.clone(),
+            result_index: None,
+            expected,
+            reading,
+            calc_func: None,
+            v2: Some(RowV2 {
+                forms: None,
+                other: Vec::new(),
+                why: request.why.clone(),
+                provenance: Some(
+                    [("locator".to_owned(), json!(request.id))]
+                        .into_iter()
+                        .collect(),
+                ),
+            }),
+        });
+    }
+    let mut set = WitnessSet {
+        function: function.to_owned(),
+        selection: String::new(),
+        readings,
+        witnesses: Vec::new(),
+        header: Some(
+            [("profile".to_owned(), json!("readings/1"))]
+                .into_iter()
+                .collect(),
+        ),
+    };
+    for mut row in rows {
+        row.id = set.typed_row(&row)?.1;
+        set.witnesses.push(row);
+    }
+    let out = options
+        .out
+        .clone()
+        .unwrap_or_else(|| scratch.join(format!("{function}-requests.readings.jsonl")));
+    fs::write(&out, set.encode_v2()?).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!(
+        "xtask fuzz canary requests: Excel answered {} of {} ({matched} as we predicted, {differed} otherwise); {} not answered {:?}; readings in {}",
+        matched + differed,
+        cases.len(),
+        unread.values().sum::<usize>(),
+        unread,
+        out.display()
+    );
+    if let Some(dir) = &options.bank_rows_out
+        && !discrepancies.is_empty()
+    {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join(format!(
+            "{function}-canary-requests-{}.json",
+            stamp.replace([':', '-'], "")
+        ));
+        let refs: Vec<&super::cluster::DiscrepancyRow> = discrepancies.iter().collect();
+        let text = super::cluster::encode_witness_set_json(
+            function,
+            &options.lane,
+            &format!("{}", path.display()),
+            "cargo xtask fuzz canary requests: Excel's answers that differ from the frozen prediction",
+            &stamp,
+            &reply.envs,
+            &context,
+            &refs,
+        )?;
+        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        println!(
+            "xtask fuzz canary requests: {} differing rows banked in {}",
+            refs.len(),
+            path.display()
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The errors the Excel worker can write into an argument cell (its `Codes`).
+const CELL_ERRORS: [&str; 7] = ["null", "div0", "value", "ref", "name", "num", "na"];
+
 /// Why no row holds a declared item: what the reading path cannot ask, or a request to make.
 fn hole_reason(item: &str) -> &'static str {
     let words: Vec<&str> = item.split(' ').collect();
@@ -770,6 +1448,10 @@ fn hole_reason(item: &str) -> &'static str {
         "the reading path cannot omit an argument (touchstone/1 has no token for it)"
     } else if words[0] == "stratum" && (words[2] == "-0" || words[2].ends_with("subnormal")) {
         "arguments are written through Value2, which carries no -0 and no subnormal"
+    } else if words[0] == "error" && !CELL_ERRORS.contains(&words[2]) {
+        "touchstone/1 writes only the seven classic errors into argument cells"
+    } else if words.iter().any(|w| w.starts_with("array-")) {
+        "array arguments: which worksheet form a version 1 array token stood for is not recorded (dc-7r507)"
     } else {
         "no candidate holds it: a reading request"
     }
@@ -944,6 +1626,9 @@ mod tests {
         assert!(hole_reason("stratum 0 neg/subnormal").contains("Value2"));
         assert!(hole_reason("stratum 0 neg/below-1").contains("reading request"));
         assert!(hole_reason("cell k<0 | p=0 | n<=64 | mass").contains("reading request"));
+        assert!(hole_reason("error 1 spill").contains("seven classic errors"));
+        assert!(hole_reason("error 1 num").contains("reading request"));
+        assert!(hole_reason("pair 0 array-row 1 number").contains("dc-7r507"));
         assert_eq!(cell_name(&["a".into(), "b".into()]), "cell a | b");
         assert!(discrete(&CalcValue::number(1.0)));
         assert!(!discrete(&CalcValue::number(0.5)));

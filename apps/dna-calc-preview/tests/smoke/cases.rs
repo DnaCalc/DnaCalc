@@ -69,6 +69,44 @@ macro_rules! horizontal_border_case {
     };
 }
 
+macro_rules! fill_handle_trend_case {
+    ($choice:literal, $label:literal, $first:literal, $second:literal) => {
+        Case {
+            name: concat!("Classic right-drag Fill Handle applies ", $label, " and undoes it once"),
+            actions: &[
+                Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", "10"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", "10")),
+                Action::Wait(Check::Value("name-box", "B3")),
+                Action::Into("formula-bar", "20"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B3]", "20")),
+                Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+                Action::Wait(Check::Rendered("[data-cell=B3] [data-dnacalc=fill-handle]", true)),
+                Action::RightDrag("fill-handle", "[data-cell=B5]"),
+                Action::Wait(Check::Text($choice, $label)),
+                Action::Wait(Check::Js("opening the menu leaves revision two", "__dnaProbe().stamp.model === 2")),
+                Action::Click($choice),
+                Action::Wait(Check::Absent("[data-dnacalc=fill-handle-menu]")),
+                Action::Wait(Check::Text("[data-cell=B4]", $first)),
+                Action::Wait(Check::Text("[data-cell=B5]", $second)),
+                Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+                Action::Wait(Check::Js("the fill authored one edit", "__dnaProbe().stamp.model === 3")),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", "10"),
+                Check::Text("[data-cell=B3]", "20"),
+                Check::Text("[data-cell=B4]", ""),
+                Check::Text("[data-cell=B5]", ""),
+                Check::Js("Undo removed both filled cells", "__dnaProbe().stamp.model === 4"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -8482,6 +8520,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e013}"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-series-dialog']")),
             Action::Keys("[data-command='grid.fill-handle-series-dialog']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-growth-trend']")),
+            Action::Keys("[data-command='grid.fill-handle-growth-trend']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-linear-trend']")),
+            Action::Keys("[data-command='grid.fill-handle-linear-trend']", "\u{e013}"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-without-formats']")),
             Action::Keys("[data-command='grid.fill-handle-without-formats']", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B4]", "18")),
@@ -8500,6 +8542,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("both choices undo independently", "__dnaProbe().stamp.model === 10"),
         ],
     },
+    fill_handle_trend_case!("[data-command='grid.fill-handle-linear-trend']", "Linear Trend", "30", "40"),
+    fill_handle_trend_case!("[data-command='grid.fill-handle-growth-trend']", "Growth Trend", "40", "80"),
     Case {
         name: "Classic right-drag Series opens the shared dialog over the proposed range",
         actions: &[
@@ -9884,6 +9928,8 @@ classic_group_starts!(DIALOGS;
     INSERT_WORKSHEET: 1,
     FILL_HANDLE_SERIES_CANCEL: 1,
     FILL_HANDLE_SERIES_DIALOG: 1,
+    FILL_HANDLE_GROWTH_TREND: 1,
+    FILL_HANDLE_LINEAR_TREND: 1,
     FILL_HANDLE_FORMAT: 1,
     FILL_HANDLE_RIGHT: 1,
     CELL_DRAGGING_OPTION: 1,
@@ -11829,6 +11875,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-format",
         start: FILL_HANDLE_FORMAT,
+        end: FILL_HANDLE_LINEAR_TREND,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-linear-trend",
+        start: FILL_HANDLE_LINEAR_TREND,
+        end: FILL_HANDLE_GROWTH_TREND,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-growth-trend",
+        start: FILL_HANDLE_GROWTH_TREND,
         end: FILL_HANDLE_SERIES_DIALOG,
         core: 1,
         setup: &[],

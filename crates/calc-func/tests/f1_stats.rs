@@ -1716,6 +1716,24 @@ fn ets_seasonality_checks_doubled_peak_with_combined_normalization() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
 }
 
+/// Excel 16.0.20625.20142 rejects this near-cutoff six-lag candidate.
+/// The accumulated energy of the standardized values changes the comparison.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_checks_the_standardized_energy_at_the_peak_cutoff() {
+    let history = [
+        0x4058_028b_c55f_676e, 0xc051_8000_0000_0000, 0xc038_0000_0000_0000, 0x4054_0000_0000_0000,
+        0x4042_0000_0000_0000, 0xc03e_0000_0000_0000, 0x4024_0000_0000_0000, 0xc044_0000_0000_0000,
+        0xc040_0000_0000_0000, 0x4051_8000_0000_0000, 0xc032_0000_0000_0000, 0xc068_028b_c55f_676e,
+        0x4048_0000_0000_0000, 0xc000_0000_0000_0000, 0xc034_0000_0000_0000, 0x4045_0000_0000_0000,
+        0x4047_0000_0000_0000, 0xc04e_0000_0000_0000, 0xc018_0000_0000_0000, 0xc02c_0000_0000_0000,
+        0xc030_0000_0000_0000, 0xc028_0000_0000_0000, 0x4058_028b_c55f_676e, 0x4048_0000_0000_0000,
+        0xc042_0000_0000_0000,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
+}
+
 /// Excel 16.0.20625.20142 keeps period four at this adjacent-input
 /// boundary, where standardizing the deviations changes the crest order.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

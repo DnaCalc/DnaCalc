@@ -698,6 +698,16 @@ impl Axes {
         self.arity
     }
 
+    /// The positions whose input is a flag (a number or a logical).
+    pub fn flag_positions(&self) -> Vec<usize> {
+        self.inputs
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| matches!(i, Input::Flag))
+            .map(|(n, _)| n)
+            .collect()
+    }
+
     /// Whether the file declares the literal form beside the cell form.
     pub fn literal_forms(&self) -> bool {
         self.forms > 1

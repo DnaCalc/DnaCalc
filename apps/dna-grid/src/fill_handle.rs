@@ -53,11 +53,13 @@ enum MenuAction {
     SeriesDialog,
 }
 
-const MENU_ITEMS: [(MenuAction, &str, &str); 5] = [
+const MENU_ITEMS: [(MenuAction, &str, &str); 7] = [
     (MenuAction::Fill(FillHandleChoice::Copy), "grid.fill-handle-copy", "Copy Cells"),
     (MenuAction::Fill(FillHandleChoice::Series), "grid.fill-handle-series", "Fill Series"),
     (MenuAction::Fill(FillHandleChoice::FormatsOnly), "grid.fill-handle-formats", "Fill Formatting Only"),
     (MenuAction::Fill(FillHandleChoice::WithoutFormatting), "grid.fill-handle-without-formats", "Fill Without Formatting"),
+    (MenuAction::Fill(FillHandleChoice::LinearTrend), "grid.fill-handle-linear-trend", "Linear Trend"),
+    (MenuAction::Fill(FillHandleChoice::GrowthTrend), "grid.fill-handle-growth-trend", "Growth Trend"),
     (MenuAction::SeriesDialog, "grid.fill-handle-series-dialog", "Series…"),
 ];
 
