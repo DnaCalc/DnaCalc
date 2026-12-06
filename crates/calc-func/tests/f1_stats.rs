@@ -641,6 +641,32 @@ fn f_left_tail_publishes_the_unit_shape_subnormal() {
     exact(call("F.DIST", vec![n(1.0e-4), n(1000.0), n(4.0), b(true)]), 0.0);
 }
 
+/// A one-tail Student t probability that is subnormal is 0 in Excel 16.0.20625.20142 at every
+/// number of degrees of freedom asked (2, 3, 7, 40, 2001, 2002, 2500: 440 rows where half the
+/// two-tail value is below DBL_MIN). The engine refused the lower tail of T.DIST (no flush) and
+/// T.DIST.RT and TDIST above 2001 degrees (the flush stopped there). dc-7me49, lane fbl5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn student_t_one_tail_subnormal_is_zero() {
+    for (t, df) in [
+        (0xd540_3127_b21c_25b3_u64, 3.0),
+        (0xc921_637a_7749_7186, 7.0),
+        (0xc1b1_55b1_e7f0_9dd2, 40.0),
+        (0xc046_9dcb_db6d_93c8, 2001.0),
+        (0xc046_9aa4_a7c0_53b4, 2002.0),
+        (0xc045_beb0_62e1_6742, 2500.0),
+    ] {
+        exact(call("T.DIST", vec![n(f64::from_bits(t)), n(df), b(true)]), 0.0);
+    }
+    exact(call("T.DIST", vec![n(-6.0e153), n(2.0), b(true)]), 0.0);
+    for (t, df) in [(0x4046_9aa4_a7c0_53b4_u64, 2002.0), (0x4045_beb0_62e1_6742, 2500.0)] {
+        exact(call("T.DIST.RT", vec![n(f64::from_bits(t)), n(df)]), 0.0);
+        exact(call("TDIST", vec![n(f64::from_bits(t)), n(df), n(1.0)]), 0.0);
+    }
+    // A normal one-tail value next to the range is kept: T.DIST(-4e153, 2, TRUE).
+    exact(call("T.DIST", vec![n(-4.0e153), n(2.0), b(true)]), f64::from_bits(0x0016_789e_3750_f791));
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
