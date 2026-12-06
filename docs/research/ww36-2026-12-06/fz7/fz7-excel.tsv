@@ -1,0 +1,11 @@
+meta	16.0 20625
+mmul1x3	MMULT=40446498367c7876	direct=40446498367c7876	SUMPRODUCT=40446498367c7876
+mmul2x2	G5=403b30caf350a09e
+mmul2x2	H5=4062e74dd51c4d64
+mmul2x2	G6=4062e74dd51c4d64
+mmul2x2	H6=403b30caf350a09e
+mmul2x2 direct	J5=403b30caf350a09e
+mmul2x2 direct	K5=4062e74dd51c4d64
+mmul2x2 direct	J6=4062e74dd51c4d64
+mmul2x2 direct	K6=403b30caf350a09e
+FATAL Unable to cast object of type 'System.Int32' to type 'System.Double'.

@@ -182,10 +182,7 @@ impl<M: ObjectModel> Executor<M> {
                 let args = self.args(context, args)?;
                 match self.invoke(&target, name, Operation::Call, args) {
                     Ok(value) => {
-                        if name == "getUsedRangeOrNullObject" && self.is_blank_cell(&value)? {
-                            if let AutoValue::Object(object) = &value {
-                                self.model.released(object);
-                            }
+                        if name == "getUsedRangeOrNullObject" && self.discard_blank_range(&value)? {
                             if let Some(out) = out {
                                 self.bind(context, *out, None)?;
                                 result.null_object = true;
@@ -273,16 +270,22 @@ impl<M: ObjectModel> Executor<M> {
         Ok(result)
     }
 
-    /// COM's `UsedRange` of a sheet with nothing in it is A1; Office.js calls that no range.
-    fn is_blank_cell(&self, value: &AutoValue) -> Result<bool, BatchError> {
+    /// COM supplies A1 for an empty sheet. Release that range for the Office.js null-object
+    /// form, and release an acquired range if the checks needed to classify it fail.
+    fn discard_blank_range(&self, value: &AutoValue) -> Result<bool, BatchError> {
         let AutoValue::Object(range) = value else {
             return Ok(false);
         };
         let get = |name: &str| self.invoke_member(range, name, &[InvokeKind::Get], vec![]);
-        let single = matches!(get("Count")?, AutoValue::I4(1));
-        Ok(single
-            && matches!(get("Value2")?, AutoValue::Empty)
-            && get("Formula")?.as_text() == Some(String::new()))
+        let blank = (|| {
+            Ok(matches!(get("Count")?, AutoValue::I4(1))
+                && matches!(get("Value2")?, AutoValue::Empty)
+                && get("Formula")?.as_text() == Some(String::new()))
+        })();
+        if !matches!(blank, Ok(false)) {
+            self.model.released(range);
+        }
+        blank
     }
 
     fn sheet_address(&self, range: &ObjectRef, value: AutoValue) -> Result<AutoValue, BatchError> {

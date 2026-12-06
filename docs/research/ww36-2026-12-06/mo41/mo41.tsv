@@ -1,0 +1,27 @@
+meta	16.0 20625
+VBProject read	VBAProject
+VBProject components initial	2
+AddFromString wb1	name=Module1 lines=7 type=1
+Lines(1,2)	
+Lines(0,1) invalid	EXC 0x80070057 Invalid procedure call or argument
+Lines(99,1) invalid	
+AddFromString syntax error	lines=2
+wb2 module Fone collision	ok
+MacroOptions bare Fone	ok
+MacroOptions bare check	ok
+MacroOptions qualified	ok
+MacroOptions missing name	EXC 0x800A03EC Unable to get the MacroOptions property of the Application class
+MacroOptions qualified missing wb	EXC 0x800A03EC Unable to get the MacroOptions property of the Application class
+MacroOptions empty args array	ok
+MacroOptions too many arg descr	ok
+MacroOptions category numeric 99	EXC 0x800A03EC Unable to get the MacroOptions property of the Application class
+MacroOptions category numeric 4	ok
+MacroOptions description 256	EXC 0x800A03EC Unable to get the MacroOptions property of the Application class
+MacroOptions description 300	EXC 0x800A03EC Unable to get the MacroOptions property of the Application class
+Run bare after	3
+Run qualified wb2	7
+cell Fone(1,2)	-2146826259
+wb1 Fone list	4 components
+SaveAs xlsm	saved
+reopen	comps=4
+reopen Run Fone	EXC 0x800A03EC Cannot run the macro 'Fone'. The macro may not be available in this workbook or all macros may be disabled.
