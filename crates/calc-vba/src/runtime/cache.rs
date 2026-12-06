@@ -9,11 +9,8 @@ pub struct OwnedSession {
     catalogue: Vec<calcvba_host_api::Procedure>,
     typed: Vec<Option<typed::TypedEntry>>,
     event_project: bool,
-    /// Per function of a document project: why it runs on the dynamic runtime, as a worksheet
-    /// function of an add-in or a module does, instead of its owning typed entry: a signature the
-    /// owning value carriers do not hold (Date, Currency, Range results, arrays), or a body the
-    /// typed route cannot link (a VBA library function it has no owning builtin for, a class
-    /// created with `New`). `None`: the owning typed entry runs it (dc-hsa5.12).
+    /// Reason a document function uses the dynamic runtime. The owning entry requires a
+    /// supported signature and a linked body. `None` selects the owning entry (dc-hsa5.12).
     dynamic: Vec<Option<String>>,
 }
 impl OwnedSession {
@@ -41,7 +38,10 @@ impl OwnedSession {
                     .take_while(|p| !p.param_array)
                     .map(|p| owning_parameter_type(&inner, &p.ty))
                     .collect::<Option<Vec<_>>>();
-                let result = procedure.return_type.as_ref().and_then(owning_type);
+                let result = procedure.return_type.as_ref().and_then(|ty| match ty {
+                    OxTy::Date | OxTy::Currency => Some(api::ValueType::Variant),
+                    ty => owning_type(ty),
+                });
                 let (Some(fixed), Some(result)) = (fixed, result) else {
                     dynamic[index] =
                         Some("a signature outside the owning value carriers".to_owned());
