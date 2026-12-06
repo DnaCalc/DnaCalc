@@ -594,9 +594,26 @@ impl ParsedComplex {
         if squares_modulus && (self.re * self.re + self.im * self.im).is_infinite() {
             return Err(WorksheetErrorCode::Num);
         }
+        // The squared modulus drops a square below the binary64 normal range (Excel 20625,
+        // dc-df5cy: "-1E-151+1E-154i" ^ 1 is "-9.99999500000375E-152+9.99999500000604E-155i").
+        // A part that small stops counting in the modulus, though the angle keeps it; with both
+        // dropped the modulus is zero, "0" for a positive exponent and #NUM! otherwise.
+        let dropped = |part: f64| part != 0.0 && part * part < f64::MIN_POSITIVE;
+        let mut modulus = self.abs();
+        if squares_modulus && (dropped(self.re) || dropped(self.im)) {
+            let square = |part: f64| if dropped(part) { 0.0 } else { part * part };
+            modulus = (square(self.re) + square(self.im)).sqrt();
+            if modulus == 0.0 {
+                return if exponent > 0.0 {
+                    Ok(Self::new(0.0, 0.0, None))
+                } else {
+                    Err(WorksheetErrorCode::Num)
+                };
+            }
+        }
         // Off the axes too the magnitude is POWER's kernel (112 of 112 general-complex rows at
         // |n| up to 313.6, Excel 20625, dc-j9k.595; crt_pow matched 70).
-        let scale = crate::ported::power_fn::power_kernel(self.abs(), exponent)
+        let scale = crate::ported::power_fn::power_kernel(modulus, exponent)
             .map_err(|_| WorksheetErrorCode::Num)?;
         // A fully underflowed magnitude is published before validating the angle.
         if scale == 0.0 {
