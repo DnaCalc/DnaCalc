@@ -1208,10 +1208,8 @@ fn mutate_vba_streams(streams: &mut Vec<(String, Vec<u8>)>, rng: &mut Rng) {
     if lower.ends_with("vba/dir") && rng.chance(0.5) {
         if let Ok(mut decompressed) = calcvba_ovba::compress::decompress(data, 512 * 1024) {
             mutate_raw_bytes(&mut decompressed, rng);
-            if let Some(recompressed) = calcvba_ovba::compress::compress(&decompressed) {
-                *data = recompressed;
-                return;
-            }
+            *data = calcvba_ovba::compress::compress(&decompressed);
+            return;
         }
     }
     mutate_raw_bytes(data, rng);
