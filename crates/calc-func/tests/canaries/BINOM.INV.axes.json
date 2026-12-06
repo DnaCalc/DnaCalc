@@ -1,0 +1,21 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "BINOM.INV",
+ "aliases": ["CRITBINOM"],
+ "arity": 3,
+ "inputs": ["number", "number", "number"],
+ "forms": ["cell"],
+ "let": [["n", "floor(a1)"], ["p", "a2"], ["alpha", "a3"]],
+ "axes": [
+  {"name": "n", "strata": [
+   ["n<0", "a1 < 0"], ["n=0", "n == 0"], ["n<=64", "n <= 64"], ["n<=4096", "n <= 4096"], ["n<2^31-1", "n < pow2(31) - 1"],
+   ["n>=2^31-1", "true"]]},
+  {"name": "p", "strata": [
+   ["p<0", "p < 0"], ["p=0", "p == 0"], ["p<2^-12", "p < pow2(-12)"], ["p<0.5", "p < 0.5"], ["p=0.5", "p == 0.5"],
+   ["p<1-2^-12", "p < 1 - pow2(-12)"], ["p<1", "p < 1"], ["p=1", "p == 1"], ["p>1", "true"]]},
+  {"name": "alpha", "strata": [
+   ["a<0", "alpha < 0"], ["a=0", "alpha == 0"], ["a<2^-12", "alpha < pow2(-12)"], ["a<0.5", "alpha < 0.5"], ["a=0.5", "alpha == 0.5"],
+   ["a<1-2^-12", "alpha < 1 - pow2(-12)"], ["a<1", "alpha < 1"], ["a=1", "alpha == 1"], ["a>1", "true"]]}
+ ],
+ "unreachable": []
+}
