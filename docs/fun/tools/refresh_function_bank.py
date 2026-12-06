@@ -3,9 +3,10 @@
 Reads crates/calc-func/witness-status.tsv (full bank) and its git history (last commit of each day),
 the Excel Functions Handbook build's per-function JSON (families, descriptions, verdicts, notes) and
 open beads in .beads/issues.jsonl whose title names a function, the canary files' coverage
-(crates/calc-func/tests/canaries) and the platform class lines (crates/calc-func/class-status.tsv),
-then rewrites the `const` lines (BANK, HIST, BANK_AT, FUZZ, PORTFOLIO, CLASSES) in the data
-asset. Run from the repository root:
+(crates/calc-func/tests/canaries), the platform class lines (crates/calc-func/class-status.tsv) and
+the verified generator batches (crates/calc-func/batch-status.tsv), then rewrites the `const`
+lines (BANK, HIST, BANK_AT, FUZZ, PORTFOLIO, CLASSES, BATCHES) in the data asset. Run from the
+repository root:
 
     py -3 docs/fun/tools/refresh_function_bank.py --handbook ../handbook-preview/site/build/api/functions
 """
@@ -15,6 +16,13 @@ STATUS = 'crates/calc-func/witness-status.tsv'
 FUZZ_STATUS = 'crates/calc-func/fuzz-status.tsv'
 CANARIES = 'crates/calc-func/tests/canaries'
 CLASS_STATUS = 'crates/calc-func/class-status.tsv'
+BATCH_STATUS = 'crates/calc-func/batch-status.tsv'
+BATCH_COLUMNS = ('batch', 'scope', 'invocations', 'distinct', 'discrepancies', 'distinct_discrepancies',
+                 'reasked', 'open_clusters', 'chunks_captured', 'chunks_total', 'state', 'platform_class',
+                 'excel_key', 'engine_commit', 'claim')
+BATCH_NUMBERS = ('invocations', 'distinct', 'discrepancies', 'distinct_discrepancies', 'reasked',
+                 'chunks_captured', 'chunks_total')
+CALC_SOURCES = ('crates/calc-func/src', 'crates/calc-value/src')
 CLASS_COLUMNS = ('layer', 'platform_class', 'backend', 'rows', 'equal_reference', 'differs',
                  'read_on_class', 'matched_on_class', 'owning_bead', 'commit')
 DATA = 'docs/fun/function-bank-data.js'
@@ -106,6 +114,31 @@ def load_classes(path=CLASS_STATUS):
     return out
 
 
+def stale_since(commit):
+    """How many commits have changed the calculation sources since the line's engine commit; None
+    when the commit is not in this repository."""
+    try:
+        return int(git('rev-list', '--count', f'{commit}..HEAD', '--', *CALC_SOURCES).strip())
+    except subprocess.CalledProcessError:
+        return None
+
+
+def load_batches(path=BATCH_STATUS):
+    """Per function: its verified generator batches (GB.8, dc-l9913; smart-fuzzer plan section 6.2),
+    columns found by name, the Excel key shortened to 12 digits, and the number of commits that
+    changed the calculation since the line's engine commit appended (stale when above 0)."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8') as fh:
+        for r in csv.DictReader(fh, delimiter='\t'):
+            line = [int(r[c]) if c in BATCH_NUMBERS else r[c] for c in BATCH_COLUMNS]
+            line[BATCH_COLUMNS.index('excel_key')] = r['excel_key'][:12]
+            line.append(stale_since(r['engine_commit']))
+            out.setdefault(r['function'], []).append(line)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--handbook', help='folder with FUNC.<NAME>.json files from the handbook build; omit to retain existing handbook metadata')
@@ -162,8 +195,9 @@ def main():
              + 'const BANK_AT=' + json.dumps(head + ', ' + dates[-1]) + ';\n'
              + 'const FUZZ=' + json.dumps(fuzz, ensure_ascii=False, separators=(',', ':'), sort_keys=True) + ';\n'
              + 'const PORTFOLIO=' + json.dumps(load_portfolio(), separators=(',', ':'), sort_keys=True) + ';\n'
-             + 'const CLASSES=' + json.dumps(load_classes(), separators=(',', ':'), sort_keys=True) + ';\n')
-    new, k = re.subn(r'const BANK=.*?\nconst HIST=.*?\nconst BANK_AT=.*?;\n(?:const FUZZ=.*?;\n)?(?:const PORTFOLIO=.*?;\n)?(?:const CLASSES=.*?;\n)?', lambda m: lines, page, count=1, flags=re.S)
+             + 'const CLASSES=' + json.dumps(load_classes(), separators=(',', ':'), sort_keys=True) + ';\n'
+             + 'const BATCHES=' + json.dumps(load_batches(), ensure_ascii=False, separators=(',', ':'), sort_keys=True) + ';\n')
+    new, k = re.subn(r'const BANK=.*?\nconst HIST=.*?\nconst BANK_AT=.*?;\n(?:const FUZZ=.*?;\n)?(?:const PORTFOLIO=.*?;\n)?(?:const CLASSES=.*?;\n)?(?:const BATCHES=.*?;\n)?', lambda m: lines, page, count=1, flags=re.S)
     if k != 1:
         sys.exit('data block not found in ' + DATA)
     if a.land:
