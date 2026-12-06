@@ -6570,7 +6570,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic renders every series on a saved chart tab with 5344 points",
         actions: &[
-            Action::WriteCast("ClassicLargeChartTab"),
+            Action::WriteDownload("ClassicLargeChartTab.xlsx", include_bytes!("../fixtures/large-chart-tab.xlsx")),
             Action::UploadDownloadTo("ClassicLargeChartTab.xlsx", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicLargeChartTab.xlsx")),
             Action::Wait(Check::Js(

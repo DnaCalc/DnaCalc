@@ -39,7 +39,7 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 21] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 20] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
@@ -48,7 +48,6 @@ const FIXTURES: [(&str, fn() -> BuildResult); 21] = [
     ("ClassicChartsHidden", || classic_charts(calc_doc::DisplayObjects::Hidden)),
     ("ClassicChartOnly", classic_chart_only),
     ("ClassicSavedChartTab", classic_saved_chart_tab),
-    ("ClassicLargeChartTab", classic_large_chart_tab),
     ("ClassicPivot", classic_pivot),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
@@ -361,30 +360,6 @@ fn classic_saved_chart_tab() -> BuildResult {
     ).to_vec())?;
     fixture.active_sheet = Some(fixture.model().sheets()[1].id());
     fixture.finish()
-}
-
-fn classic_large_chart_tab() -> BuildResult {
-    use std::fmt::Write as _;
-
-    let (bytes, formulas) = classic_saved_chart_tab()?;
-    let mut parts = crate::package::unzip(&bytes)?;
-    let (_, chart) = parts.iter_mut().find(|(name, _)| name == "xl/charts/chart1.xml")
-        .ok_or("The saved chart part is missing")?;
-    let xml = std::str::from_utf8(chart)?;
-    let (before, original) = xml.split_once("<c:barChart>").ok_or("The saved plot is missing")?;
-    let (_, after) = original.split_once("</c:barChart>").ok_or("The saved plot is incomplete")?;
-    let mut line = String::from(r#"<c:lineChart><c:grouping val="standard"/>"#);
-    for series in 0..16 {
-        write!(line, r#"<c:ser><c:idx val="{series}"/><c:order val="{series}"/>"#)?;
-        line.push_str(r#"<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="334"/>"#);
-        for point in 0..334 {
-            write!(line, r#"<c:pt idx="{point}"><c:v>{}</c:v></c:pt>"#, point + series)?;
-        }
-        line.push_str("</c:numLit></c:val></c:ser>");
-    }
-    line.push_str(r#"<c:axId val="1"/><c:axId val="2"/></c:lineChart>"#);
-    *chart = format!("{before}{line}{after}").into_bytes();
-    Ok((crate::package::zip_bytes(&parts), formulas))
 }
 
 fn classic_links() -> BuildResult {
