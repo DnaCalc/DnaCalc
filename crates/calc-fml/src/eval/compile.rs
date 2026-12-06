@@ -2493,21 +2493,24 @@ pub(super) fn only_token(node: &SyntaxNode) -> Option<&Token> {
 }
 
 /// Significant digits Excel keeps of a number it reads.
-const SIGNIFICANT_DIGITS: usize = 15;
+pub(super) const SIGNIFICANT_DIGITS: usize = 15;
 
-/// A number literal's value: the binary64 nearest to its decimal (ties to even), a zero as +0. A
-/// literal above 9.99999999999999E+307, the largest number Excel lets a cell be given, is admitted
-/// up to binary64's maximum (`=1E308`); what Excel does with it in a formula is not measured.
+/// A number literal's value: the binary64 nearest to its decimal (ties to even), a zero as +0.
+fn number(node: &SyntaxNode) -> Result<Literal, CompileError> {
+    let value = only_token(node)
+        .and_then(|token| read_number_literal(token.text()))
+        .ok_or(CompileError::NotModelled {
+            span: node.span(),
+            gap: Gap::NumberLiteral,
+        })?;
+    Ok(Literal::Number(value.to_bits()))
+}
+
+/// Read the value of an admitted number token for the compiler and worksheet entry.
 /// Digits after the 15th significant one are read as 0, as Excel keeps 15 (dc-uar: Excel
 /// 16.0.20527 gives `7200547821627.375&""` as `7200547821627.37` and `1234567890123455&""` as
 /// `1234567890123450`, 384 of 384 such literals in the catalogue oracle's dcuar_text rows).
-fn number(node: &SyntaxNode) -> Result<Literal, CompileError> {
-    let span = node.span();
-    let refused = CompileError::NotModelled {
-        span,
-        gap: Gap::NumberLiteral,
-    };
-    let text = only_token(node).map(Token::text).ok_or(refused.clone())?;
+pub(super) fn read_number_literal(text: &str) -> Option<f64> {
     let (digits, nonzero) = significant_digits(text);
     let kept;
     let text = if digits > SIGNIFICANT_DIGITS {
@@ -2516,23 +2519,21 @@ fn number(node: &SyntaxNode) -> Result<Literal, CompileError> {
     } else {
         text
     };
-    let parsed: f64 = text.parse().map_err(|_| refused.clone())?;
+    let parsed: f64 = text.parse().ok()?;
     let value = if !parsed.is_finite() || (parsed == 0.0 && nonzero) {
-        return Err(refused);
+        return None;
     } else if parsed.is_subnormal() {
         // Excel holds no subnormal: a literal below the normal range that it accepts is 0
         // (`=1E-308+1E-308` is 0, and `=1E-308` is stored as `=0`); one it does not accept
         // (`=1E-310`) is refused.
         if !calc_func::number_literal_scale_is_readable(text) {
-            return Err(refused);
+            return None;
         }
         0.0
     } else {
         parsed
     };
-    Ok(Literal::Number(
-        if value == 0.0 { 0.0f64 } else { value }.to_bits(),
-    ))
+    Some(value)
 }
 
 /// A number literal with the digits of its mantissa after the 15th significant one written as 0.
