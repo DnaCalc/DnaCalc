@@ -1,0 +1,826 @@
+{
+ "classifier": "dnacalc-portfolio-classifier/1",
+ "kinds": [
+  {
+   "value": {
+    "number": "0000000000000000"
+   },
+   "kind": "number"
+  },
+  {
+   "value": {
+    "number": "c004000000000000"
+   },
+   "kind": "number"
+  },
+  {
+   "value": {
+    "logical": true
+   },
+   "kind": "logical"
+  },
+  {
+   "value": {
+    "logical": false
+   },
+   "kind": "logical"
+  },
+  {
+   "value": {
+    "text": ""
+   },
+   "kind": "text-empty"
+  },
+  {
+   "value": {
+    "text": "00310032"
+   },
+   "kind": "text-numeric"
+  },
+  {
+   "value": {
+    "text": "0020002d0031002e0035006500330020"
+   },
+   "kind": "text-numeric"
+  },
+  {
+   "value": {
+    "text": "002e0035"
+   },
+   "kind": "text-numeric"
+  },
+  {
+   "value": {
+    "text": "0031002c003000300030"
+   },
+   "kind": "text-other"
+  },
+  {
+   "value": {
+    "text": "003000780033006600660030003000300030003000300030003000300030003000300030"
+   },
+   "kind": "text-other"
+  },
+  {
+   "value": {
+    "text": "0054005200550045"
+   },
+   "kind": "text-other"
+  },
+  {
+   "value": {
+    "text": "d800"
+   },
+   "kind": "text-other"
+  },
+  {
+   "value": {
+    "empty": true
+   },
+   "kind": "blank"
+  },
+  {
+   "value": {
+    "missing": true
+   },
+   "kind": "missing"
+  },
+  {
+   "value": {
+    "error": "div0"
+   },
+   "kind": "error"
+  },
+  {
+   "value": {
+    "error": "getting_data"
+   },
+   "kind": "error"
+  },
+  {
+   "value": {
+    "array": {
+     "rows": 1,
+     "columns": 1,
+     "cells": [
+      {
+       "number": "3ff0000000000000"
+      }
+     ]
+    }
+   },
+   "kind": "array-1x1"
+  },
+  {
+   "value": {
+    "array": {
+     "rows": 1,
+     "columns": 3,
+     "cells": [
+      {
+       "number": "3ff0000000000000"
+      },
+      {
+       "text": "0061"
+      },
+      {
+       "empty": true
+      }
+     ]
+    }
+   },
+   "kind": "array-row"
+  },
+  {
+   "value": {
+    "array": {
+     "rows": 2,
+     "columns": 1,
+     "cells": [
+      {
+       "number": "3ff0000000000000"
+      },
+      {
+       "number": "4000000000000000"
+      }
+     ]
+    }
+   },
+   "kind": "array-column"
+  },
+  {
+   "value": {
+    "array": {
+     "rows": 2,
+     "columns": 2,
+     "cells": [
+      {
+       "number": "3ff0000000000000"
+      },
+      {
+       "number": "4000000000000000"
+      },
+      {
+       "number": "4008000000000000"
+      },
+      {
+       "error": "na"
+      }
+     ]
+    }
+   },
+   "kind": "array-2d"
+  }
+ ],
+ "strata": [
+  {
+   "number": "0000000000000000",
+   "stratum": "+0"
+  },
+  {
+   "number": "8000000000000000",
+   "stratum": "-0"
+  },
+  {
+   "number": "0000000000000001",
+   "stratum": "pos/subnormal"
+  },
+  {
+   "number": "800fffffffffffff",
+   "stratum": "neg/subnormal"
+  },
+  {
+   "number": "0010000000000000",
+   "stratum": "pos/below-1"
+  },
+  {
+   "number": "3fefffffffffffff",
+   "stratum": "pos/below-1"
+  },
+  {
+   "number": "3ff0000000000000",
+   "stratum": "pos/one"
+  },
+  {
+   "number": "bff0000000000000",
+   "stratum": "neg/one"
+  },
+  {
+   "number": "3ff8000000000000",
+   "stratum": "pos/non-integer"
+  },
+  {
+   "number": "4000000000000000",
+   "stratum": "pos/int-below-2^31"
+  },
+  {
+   "number": "41dfffffffc00000",
+   "stratum": "pos/int-below-2^31"
+  },
+  {
+   "number": "41e0000000000000",
+   "stratum": "pos/int-2^31-2^53"
+  },
+  {
+   "number": "41e0000000100000",
+   "stratum": "pos/non-integer"
+  },
+  {
+   "number": "432fffffffffffff",
+   "stratum": "pos/non-integer"
+  },
+  {
+   "number": "4340000000000000",
+   "stratum": "pos/2^53-2^1000"
+  },
+  {
+   "number": "c340000000000000",
+   "stratum": "neg/2^53-2^1000"
+  },
+  {
+   "number": "7e6fffffffffffff",
+   "stratum": "pos/2^53-2^1000"
+  },
+  {
+   "number": "7e70000000000000",
+   "stratum": "pos/from-2^1000"
+  },
+  {
+   "number": "7fefffffffffffff",
+   "stratum": "pos/from-2^1000"
+  },
+  {
+   "number": "ffefffffffffffff",
+   "stratum": "neg/from-2^1000"
+  },
+  {
+   "number": "4330000000000001",
+   "stratum": "pos/int-2^31-2^53"
+  },
+  {
+   "number": "432ffffffffffffe",
+   "stratum": "pos/int-2^31-2^53"
+  },
+  {
+   "number": "3fe0000000000000",
+   "stratum": "pos/below-1"
+  }
+ ],
+ "results": [
+  {
+   "value": {
+    "number": "3fd0000000000000"
+   },
+   "class": "pos/below-1"
+  },
+  {
+   "value": {
+    "number": "8000000000000000"
+   },
+   "class": "-0"
+  },
+  {
+   "value": {
+    "error": "num"
+   },
+   "class": "error:num"
+  },
+  {
+   "value": {
+    "logical": false
+   },
+   "class": "logical"
+  },
+  {
+   "value": {
+    "text": "0078"
+   },
+   "class": "text-other"
+  },
+  {
+   "value": {
+    "empty": true
+   },
+   "class": "blank"
+  },
+  {
+   "value": {
+    "array": {
+     "rows": 1,
+     "columns": 2,
+     "cells": [
+      {
+       "number": "3ff0000000000000"
+      },
+      {
+       "number": "4000000000000000"
+      }
+     ]
+    }
+   },
+   "class": "array-row"
+  }
+ ],
+ "cells": [
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4008000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "logical": false
+    }
+   ],
+   "cell": [
+    "near mode",
+    "p<0.5",
+    "n<=64",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "bff0000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "logical": true
+    }
+   ],
+   "cell": [
+    "k<0",
+    "p<0.5",
+    "n<=64",
+    "cumulative"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4026000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "number": "3ff0000000000000"
+    }
+   ],
+   "cell": [
+    "k>n",
+    "p<0.5",
+    "n<=64",
+    "cumulative"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fe0000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "k=n",
+    "p=0.5",
+    "n<=64",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "0000000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fe0000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "k=0",
+    "p=0.5",
+    "n<=64",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4022000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fe0000000000000"
+    },
+    {
+     "number": "3ff0000000000000"
+    }
+   ],
+   "cell": [
+    "k=n-1",
+    "p=0.5",
+    "n<=64",
+    "cumulative"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4004000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "above mode",
+    "p=0",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "3ff0000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "near mode",
+    "p=0",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "403e000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "3ee4f8b588e368f1"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "above mode",
+    "p<2^-12",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "40affc0000000000"
+    },
+    {
+     "number": "40b0000000000000"
+    },
+    {
+     "number": "3feffe0000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "near mode",
+    "p<1",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4014000000000000"
+    },
+    {
+     "number": "41e0000000000000"
+    },
+    {
+     "number": "3fe0000000000000"
+    },
+    {
+     "number": "3ff0000000000000"
+    }
+   ],
+   "cell": [
+    "below mode",
+    "p=0.5",
+    "n>=2^31",
+    "cumulative"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "412e848000000000"
+    },
+    {
+     "number": "413e848000000000"
+    },
+    {
+     "number": "3fe0000000000000"
+    },
+    {
+     "number": "3ff0000000000000"
+    }
+   ],
+   "cell": [
+    "near mode",
+    "p=0.5",
+    "n<2^31",
+    "cumulative"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "3ff8000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "below mode",
+    "p>1",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "bfe0000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "above mode",
+    "p<0",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "3ff0000000000000"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "below mode",
+    "p=1",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4054000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "above mode",
+    "p<0.5",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "4059000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": [
+    "below mode",
+    "p<0.5",
+    "n<=4096",
+    "mass"
+   ]
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "text": "0033"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "number": "0000000000000000"
+    }
+   ],
+   "cell": null
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4008000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    },
+    {
+     "missing": true
+    }
+   ],
+   "cell": null
+  },
+  {
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "args": [
+    {
+     "number": "4008000000000000"
+    },
+    {
+     "number": "4024000000000000"
+    },
+    {
+     "number": "3fd3333333333333"
+    }
+   ],
+   "cell": null
+  }
+ ],
+ "axes": {
+  "path": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+  "cells": 576,
+  "declared": 510
+ },
+ "measures": [
+  {
+   "path": "crates/calc-func/tests/witnesses/BINOM.DIST.json",
+   "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
+   "measure": {
+    "rows": 120,
+    "signatures": 1,
+    "typed": 10,
+    "typed_declared": 968,
+    "strata": 7,
+    "strata_declared": 72,
+    "results": [
+     "pos/below-1"
+    ],
+    "cells": 14,
+    "cells_declared": 510,
+    "cells_outside_declared": 0
+   }
+  },
+  {
+   "path": "crates/calc-func/tests/witnesses/ISEVEN.json",
+   "axes": null,
+   "measure": {
+    "rows": 120,
+    "signatures": 1,
+    "typed": 1,
+    "typed_declared": 26,
+    "strata": 10,
+    "strata_declared": 18,
+    "results": [
+     "logical"
+    ]
+   }
+  },
+  {
+   "path": "crates/calc-func/tests/witnesses/SIN.json",
+   "axes": null,
+   "measure": {
+    "rows": 120,
+    "signatures": 1,
+    "typed": 1,
+    "typed_declared": 26,
+    "strata": 7,
+    "strata_declared": 18,
+    "results": [
+     "+0",
+     "error:num",
+     "neg/below-1",
+     "pos/below-1"
+    ]
+   }
+  }
+ ]
+}

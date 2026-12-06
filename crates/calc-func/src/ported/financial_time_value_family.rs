@@ -145,7 +145,10 @@ pub fn pv(
         excel_x87_add(future_value, excel_x87_mul(payment_value, term)),
         factor,
     );
-    if result.is_finite() {
+    if result.is_subnormal() {
+        // A present value below the normal range is +0 for either sign (56 of 56 rows, dc-25b6u).
+        Ok(0.0)
+    } else if result.is_finite() {
         Ok(result)
     } else {
         Err(FinancialError::Num)
@@ -1547,6 +1550,24 @@ mod tests {
         assert_eq!(got.map(f64::to_bits), Ok(0x88400000002cc57a));
         let got = pv(1e300, -1e-12, -1e300, 5.0, PaymentTiming::BeginningOfPeriod);
         assert_eq!(got.map(f64::to_bits), Ok(0xc0140000003b5650));
+    }
+    /// A present value below the normal range is +0 for either sign (Excel 16.0.20625.20142,
+    /// dc-25b6u, lane fbl5: 64 of 64 rows at rates 0.01 to 50, both timings, with and without a
+    /// payment; the kernel returned the subnormal and the function call refused it).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pv_below_the_normal_range_is_zero() {
+        for (rate, n, payment, future, timing) in [
+            (9.0, 308.0, 0.0, -1.0, PaymentTiming::EndOfPeriod),
+            (9.0, 308.0, 0.0, 2.2, PaymentTiming::EndOfPeriod),
+            (0.5, 1748.0, 0.0, -1.0, PaymentTiming::EndOfPeriod),
+            (9.0, 300.0, 0.0, 1e-8, PaymentTiming::BeginningOfPeriod),
+            (1.0, 1023.0, 0.0, 1.0, PaymentTiming::EndOfPeriod),
+        ] {
+            assert_eq!(pv(rate, n, payment, future, timing).map(f64::to_bits), Ok(0), "PV({rate}, {n}, {payment}, {future})");
+        }
+        // The next normal value is kept: PV(9, 308, 0, -2.3) is 2.3e-308.
+        assert_eq!(pv(9.0, 308.0, 0.0, -2.3, PaymentTiming::EndOfPeriod).map(f64::to_bits), Ok(0x0010_89ed_476e_cab0));
     }
     #[allow(unused_imports)]
     use crate::value::{CalcArray, CalcValue, CoreValue, ExcelText};
