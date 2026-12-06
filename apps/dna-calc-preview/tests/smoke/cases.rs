@@ -11271,10 +11271,62 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting blanks authored nothing", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Go To Special Current region includes its blank corner and stops at the empty row and column",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "3")),
+            Action::Click("[data-cell=D4]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "99")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='current-region']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("the unrelated entry is outside the current region",
+                "document.querySelector('[data-cell=D4]').getAttribute('aria-selected') !== 'true'"),
+            Check::Value("name-box", "B1"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special Last cell selects the lower-right cell of the used range",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='last-cell']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("name-box", "D4")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=D4]", "aria-selected", "true"),
+            Check::Text("[data-cell=D4]", "99"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 143;
+const DIALOG_CASES: usize = 145;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -14255,8 +14307,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-go-to-special-authored-cells",
         start: DIALOGS + 140,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 143,
         core: 3,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to-special-used-range",
+        start: DIALOGS + 143,
+        end: PREVIEW_CASES.len(),
+        core: 2,
         setup: &[],
     },
 ];
