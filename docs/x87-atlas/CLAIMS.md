@@ -504,6 +504,24 @@ answers are in `hosts/dna-firehorse/fpatan-quotient-worksheet-lost.tsv`.
 The reduced-angle approximation, the normal-operand losses and the ATAN
 differences belong to dc-gj1cr.6. Extended exceptions belong to dc-r8tc9.
 
+The measured core-angle error for ratios in [2^-10, 1/2) has a smooth
+component. A degree-10 Chebyshev fit in `8q^2 - 1`, scaled by `q^3 * 2^-64`,
+approximates that component across the interval. With the fit frozen, paired
+normal operands on seed `3963170431` improve from 3,603 to 3,130 mismatches
+in 3,735,552 observations. For a positive divisor and a smaller numerator,
+mismatches fall from 1,166 to 706. Map seed `1051302306` improves from
+9,433,709 to 9,435,231 matches in 9,437,184 observations. The fit shifts
+results across an extended rounding boundary on 80 raw and 114 map losses.
+Both sets of losses are in `hosts/dna-firehorse/fpatan-angle-lost.tsv`.
+
+All 24 worksheet observations agree with the native chain and were stable
+across two Touchstone batches on Excel 16.0.20625.20142. The software model
+improves from 3 to 17 matches, including 1 to 7 of the nine disagreements
+found on fresh seed `2837923213`. The fit moves the result for
+`3fdad83f26dbb4cb` across the binary64 rounding boundary, from Excel's
+`3fd96b0e858427a1` to `3fd96b0e858427a2`. This row and the remaining
+normal-angle discrepancies belong to dc-gj1cr.6.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of

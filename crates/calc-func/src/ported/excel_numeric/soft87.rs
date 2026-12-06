@@ -2168,9 +2168,25 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
+/// Chebyshev coefficients for the measured AMD reduced-angle residual. For 2^-10 <= q < 1/2
+/// the fit adds 2^-64 * q^3 * P(8q^2 - 1) to atan(q). The tuples hold sign, exponent and
+/// a 68-bit significand. The reduced-angle evaluation still has residuals (dc-gj1cr.6).
+const FPATAN_AMD_ANGLE_CORRECTION: [(bool, i32, u128); 11] = [
+    (false, -2, 0xa_da74_533a_8e57_0000),
+    (true, -1, 0xb_b81c_445e_7605_0000),
+    (false, -1, 0xa_f196_3c8b_2338_8000),
+    (true, -1, 0xa_ce09_55f2_7db5_0000),
+    (false, -1, 0x9_95d5_c589_da8b_8000),
+    (true, -1, 0x8_6e64_1665_2b56_0000),
+    (false, -2, 0xf_2949_28ac_2478_0000),
+    (true, -2, 0xb_0e82_49e6_651d_0000),
+    (false, -3, 0xb_9f4d_0686_e393_0000),
+    (true, -4, 0x8_ad38_2bee_6a7a_0000),
+    (false, -6, 0xa_10be_f257_9314_0000),
+];
+
 /// AMD-23-1 reduces the smaller magnitude divided by the larger to 68 bits, nearest-even.
-/// The quadrant uses pi rounded to the same width. The exact arctangent models the reduced
-/// angle where its own approximation still has residual differences (dc-gj1cr.6).
+/// The quadrant uses pi rounded to the same width.
 fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite {
@@ -2184,6 +2200,21 @@ fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         // For tiny q, atan(q) lies between q and the next lower point on its 68-bit grid.
         // Keep the side of the rounding boundary even if Big cannot represent the cubic term.
         Big::norm(false, q.e, q.m - 1)
+    } else if (-10..-1).contains(&q.e) {
+        let w = q.mul(q);
+        let t = w.scale2(3).sub(Big::from_u64(1));
+        // Clenshaw evaluation of P in the Chebyshev basis.
+        let mut current = BIG_ZERO;
+        let mut previous = BIG_ZERO;
+        for &(neg, e, m) in FPATAN_AMD_ANGLE_CORRECTION[1..].iter().rev() {
+            let coefficient = Big { neg, e, m: m << 60 };
+            let next = t.mul(current).scale2(1).sub(previous).add(coefficient);
+            previous = current;
+            current = next;
+        }
+        let (neg, e, m) = FPATAN_AMD_ANGLE_CORRECTION[0];
+        let polynomial = t.mul(current).sub(previous).add(Big { neg, e, m: m << 60 });
+        big_atan_unit(q).add(q.mul(w).mul(polynomial).scale2(-64))
     } else {
         big_atan_unit(q)
     };
