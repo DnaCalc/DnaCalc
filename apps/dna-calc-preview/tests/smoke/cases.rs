@@ -138,6 +138,39 @@ macro_rules! number_format_case {
     };
 }
 
+macro_rules! validation_entry_case {
+    ($name:literal, $allow:literal, [$($configure:expr),+], $invalid:literal, $valid:literal) => {
+        Case {
+            name: concat!("Classic Data Validation ", $name),
+            actions: &[
+                Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+                Action::Click("[data-cell=B2]"),
+                Action::Keys("grid", "\u{e03a}avv"),
+                Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+                Action::Choose("[data-field='dv.allow']", $allow),
+                $($configure,)+
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='data-validation']")),
+                Action::Wait(Check::Js("the rule published once", "__dnaProbe().stamp.model === 1")),
+                Action::Into("formula-bar", $invalid),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::TextContains("strip", "data validation restrictions")),
+                Action::Wait(Check::Text("[data-cell=B2]", "")),
+                Action::Wait(Check::Js("the refused draft was never an edit", "__dnaProbe().stamp.model === 1")),
+                Action::Keys("formula-bar", "\u{e00c}"),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", $valid),
+                Action::Keys("formula-bar", "\u{e007}"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", $valid),
+                Check::Attr("[data-cell=B2]", "data-provenance", "literal"),
+                Check::Js("only the rule and valid value were authored", "__dnaProbe().stamp.model === 2"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -10543,10 +10576,58 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Redo reapplies the replacement", "__dnaProbe().stamp.model === 6"),
         ],
     },
+    validation_entry_case!("with Not Between excludes the lower bound and accepts a value above the interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1"),
+        Action::Into("[data-field='dv.maximum']", "10")
+    ], "1", "11"),
+    validation_entry_case!("with Equal To accepts the exact whole number", "whole", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "4", "5"),
+    validation_entry_case!("with Not Equal To excludes the matching whole number", "whole", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "5", "4"),
+    validation_entry_case!("with Greater Than excludes the minimum itself", "whole", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "5", "6"),
+    validation_entry_case!("with Less Than excludes the maximum itself", "whole", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "5", "4"),
+    validation_entry_case!("with Greater Than Or Equal To includes its lower bound", "whole", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "4", "5"),
+    validation_entry_case!("with Less Than Or Equal To includes its upper bound", "whole", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "6", "5"),
+    validation_entry_case!("with Decimal uses a fractional bound", "decimal", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "2.5")
+    ], "2", "2.5"),
+    validation_entry_case!("with Text Length accepts text at its limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "5")
+    ], "abcdef", "abcde"),
+    validation_entry_case!("with Date uses a formula for the limiting date", "date", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.date']", "=DATE(2024,1,1)")
+    ], "45292", "45293"),
+    validation_entry_case!("with Time compares the numeric part of the day", "time", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "0.5")
+    ], "0.5", "0.25"),
+    validation_entry_case!("with Custom evaluates the rule against the candidate cell", "custom", [
+        Action::Into("[data-field='dv.formula']", "=MOD(B2,2)=0")
+    ], "3", "4"),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 90;
+const DIALOG_CASES: usize = 102;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -13132,8 +13213,92 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-find-workbook",
         start: DIALOGS + 82,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 90,
         core: 8,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-not-between",
+        start: DIALOGS + 90,
+        end: DIALOGS + 91,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-equal",
+        start: DIALOGS + 91,
+        end: DIALOGS + 92,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-not-equal",
+        start: DIALOGS + 92,
+        end: DIALOGS + 93,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-greater",
+        start: DIALOGS + 93,
+        end: DIALOGS + 94,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-less",
+        start: DIALOGS + 94,
+        end: DIALOGS + 95,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-greater-or-equal",
+        start: DIALOGS + 95,
+        end: DIALOGS + 96,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-less-or-equal",
+        start: DIALOGS + 96,
+        end: DIALOGS + 97,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-decimal",
+        start: DIALOGS + 97,
+        end: DIALOGS + 98,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-text-length",
+        start: DIALOGS + 98,
+        end: DIALOGS + 99,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-date",
+        start: DIALOGS + 99,
+        end: DIALOGS + 100,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-time",
+        start: DIALOGS + 100,
+        end: DIALOGS + 101,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-validation-entry-custom",
+        start: DIALOGS + 101,
+        end: PREVIEW_CASES.len(),
+        core: 1,
         setup: &[],
     },
 ];
