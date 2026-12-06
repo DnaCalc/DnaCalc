@@ -1225,7 +1225,7 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   is empty), peak unbiased ACF `>= 0.45`, short-window `p_bin` checks,
 ///   `right - 1` trim for `p_bin in {4, 5}`, unified doubled-window tail
 ///   confirmation (`a >= 2 && 2*right < n`, searching
-///   `[(2*a).max(cand+2)..=2*right]`, plus `p_bin == 4` spillover to `5`),
+///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
 ///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
 ///   window can also confirm the first window's interior peak when the
 ///   strongest spectral bin is its second harmonic.
@@ -1234,11 +1234,12 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
 ///   fundamental power on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
-/// - If no ACF candidate remains, a longer bin can supply its interior peak at
-///   lag five when the next four lags have a declining fitted slope. It
-///   competes with the spectral period on fundamental power.
+/// - If no ACF candidate remains, a longer bin can supply a short interior peak
+///   when the next four lags have a declining fitted slope. Such peaks compete
+///   with the spectral period on fundamental power.
 fn detect_period(y: &[f64]) -> usize {
     const MIN_PEAK_CORRELATION: f64 = 0.45;
+    const MAX_SHORT_PERIOD: usize = 5;
     let n = y.len();
     let last_lag = 2 * n / 5;
     if last_lag < 2 {
@@ -1361,10 +1362,10 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
-    let five_is_peak = u[5] > u[4] && u[5] > u[6];
-    let after_five_declines = ols_mse_and_slope(&u[6..=9]).1 < 0.0;
+    let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
+    let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
     let mut candidates = Vec::new();
-    let mut fallback = 0;
+    let mut fallbacks = Vec::new();
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -1409,36 +1410,27 @@ fn detect_period(y: &[f64]) -> usize {
             }
         }
 
-        let mut accepted = false;
         if hill {
-            let mut try_cands = [0usize; 2];
-            let mut ntry = 0usize;
-            if pk >= 3 && pk <= last_lag {
-                try_cands[ntry] = pk;
-                ntry += 1;
-            }
-            if p_bin == 4
-                && 5 <= right
-                && 5 <= last_lag
-                && pk != 5
-                && argmax_slice(&u, left, right) == 5
-            {
-                try_cands[ntry] = 5;
-                ntry += 1;
-            }
-            for &cand in &try_cands[..ntry] {
+            let first = (3..=last_lag).contains(&pk).then_some(pk);
+            let next_lag = b.max(p_bin) + 1;
+            let spillover = (p_bin > 3
+                && next_lag <= right.min(last_lag).min(MAX_SHORT_PERIOD)
+                && pk != next_lag
+                && argmax_slice(&u, left, right) == next_lag)
+                .then_some(next_lag);
+            for cand in first.into_iter().chain(spillover) {
                 if u[cand] < MIN_PEAK_CORRELATION {
                     continue;
                 }
-                if cand == 5 && !five_is_peak {
+                if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
                     continue;
                 }
                 let mut t_ok = if cand >= 6 {
                     true
                 } else if cand == 4 {
                     6 < n && u[5] > u[6]
-                } else if cand == 5 {
-                    after_five_declines
+                } else if cand == MAX_SHORT_PERIOD {
+                    tail_declines(cand)
                 } else {
                     false
                 };
@@ -1453,56 +1445,54 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 if t_ok {
                     push_unique(&mut candidates, cand);
-                    accepted = true;
-                    break;
                 }
             }
         }
-        if !accepted && !hill && p_bin >= 5 {
-            if p_bin > 5
-                && left < 5
-                && 5 < right
-                && five_is_peak
-                && u[5] >= MIN_PEAK_CORRELATION
-                && after_five_declines
-                && argmax_slice(&u, left, right) == 5
+        if !hill && p_bin >= MAX_SHORT_PERIOD {
+            let peak = argmax_slice(&u, left, right);
+            if p_bin > MAX_SHORT_PERIOD
+                && (left + 1..right).contains(&peak)
+                && (3..=last_lag.min(MAX_SHORT_PERIOD)).contains(&peak)
+                && is_peak(peak)
+                && u[peak] >= MIN_PEAK_CORRELATION
+                && tail_declines(peak)
             {
-                fallback = 5;
+                push_unique(&mut fallbacks, peak);
             }
-            let (mut l2, r2) = (if valley { best_t } else { 2 * a }, (2 * right).min(n - 1));
-            let mut hill2 = r2 >= l2 + 4 && check_hill(l2, r2.saturating_sub(2), l2, r2).0;
-            if !hill2
-                && valley
-                && 2 * a > l2
-                && r2 >= 2 * a + 4
-                && check_hill(2 * a, r2.saturating_sub(2), 2 * a, r2).0
-            {
-                (l2, hill2) = (2 * a, true);
-            }
-            if hill2 {
-                let half_pk = argmax_slice(&u, l2, r2) / 2;
-                let confirmed_harmonic = top == 2 * k
-                    && half_pk == 2 * p_top
-                    && l2 == 2 * a
-                    && r2 == 2 * right
-                    && left < half_pk
-                    && half_pk < right
-                    && argmax_slice(&u, left, right) == half_pk;
-                if (half_pk > b || confirmed_harmonic)
-                    && (6..=last_lag).contains(&half_pk)
-                    && u[half_pk] >= MIN_PEAK_CORRELATION
-                    && u[half_pk] > u[half_pk - 1]
-                    && half_pk + 1 < n
-                    && u[half_pk] > u[half_pk + 1]
+            let doubled_left = 2 * a;
+            let doubled_right = (2 * right).min(n - 1);
+            let start = if valley { best_t } else { doubled_left };
+            let starts = std::iter::once(start).chain((start != doubled_left).then_some(doubled_left));
+            for doubled_start in starts {
+                if doubled_right < doubled_start + 4
+                    || !check_hill(doubled_start, doubled_right - 2, doubled_start, doubled_right).0
                 {
-                    push_unique(&mut candidates, half_pk);
+                    continue;
+                }
+                let peak = argmax_slice(&u, doubled_start, doubled_right);
+                let period = peak / 2;
+                if !(6..=last_lag).contains(&period) || u[period] < MIN_PEAK_CORRELATION {
+                    continue;
+                }
+                // Map the two adjacent lags at the midpoint directly to the second harmonic.
+                // Rounding a fundamental bin first and then doubling can skip the strongest bin.
+                let upper_period = peak.div_ceil(2);
+                let second_harmonic_bin = |lag| (2.0 * n as f64 / lag as f64).round() as usize;
+                let harmonic = doubled_start == doubled_left
+                    && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
+                    && (period..=upper_period).contains(&(2 * p_top))
+                    && (left + 1..right).contains(&period)
+                    && (is_peak(period) || is_peak(upper_period));
+                if (period >= b && is_peak(period)) || harmonic {
+                    push_unique(&mut candidates, period);
+                    break;
                 }
             }
         }
     }
 
-    if candidates.is_empty() && fallback != 0 {
-        candidates.push(fallback);
+    if candidates.is_empty() {
+        candidates = fallbacks;
     }
     if !candidates.iter().any(|&p| p >= 6) {
         let sp = if p_top <= 5 { dominant_period } else { outlier_period };
