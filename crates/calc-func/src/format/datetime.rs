@@ -7,7 +7,7 @@ use crate::locale::{
     DateSystem as WorkbookDateSystem, FormatProfile, LocaleId, ymd_from_excel_serial,
 };
 
-use super::names::{month_name, weekday_name};
+use super::names::{HIJRI_ARABIC, hijri_tagged_names, month_name, weekday_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateTimeTokenKind {
@@ -54,6 +54,14 @@ pub(crate) enum DateTimeFormat {
 pub(crate) enum Calendar {
     Gregorian,
     Hijri,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HijriNameSelection {
+    FirstField,
+    NumericField,
+    Weekday,
+    Month,
 }
 
 pub(crate) fn calendar_prefix(section: &str) -> (Option<Calendar>, &str) {
@@ -138,9 +146,11 @@ pub(crate) fn render_with_datetime_tokens(
     name_locale: Option<LocaleId>,
     name_lcid: Option<u16>,
     untagged_locale: bool,
-) -> Option<String> {
+    calendar: Option<Calendar>,
+) -> super::Rendered {
+    use super::Failure::{NotModelled, Value};
     if !value.is_finite() {
-        return None;
+        return Err(Value);
     }
 
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
@@ -151,7 +161,7 @@ pub(crate) fn render_with_datetime_tokens(
         .iter()
         .any(|part| matches!(part, DateTimePart::Token { .. }))
     {
-        return None;
+        return Err(NotModelled);
     }
 
     let has_date_tokens = parts.iter().any(|part| {
@@ -191,32 +201,49 @@ pub(crate) fn render_with_datetime_tokens(
         })
         .unwrap_or(0);
     if places > 3 {
-        return None;
+        return Err(NotModelled);
     }
     let time = TimeParts::from_serial(value, places as u32);
+    let serial = time.elapsed_seconds.div_euclid(86_400);
+    let serial_1900 = serial + if date_system == WorkbookDateSystem::System1904 {
+        crate::ported::date_kernels::OFFSET_1904 as i64
+    } else {
+        0
+    };
+    let hijri = calendar == Some(Calendar::Hijri);
+    let hijri_ordinal = if hijri && (0..=2_958_465).contains(&serial_1900) && serial_1900 != 60 {
+        // The Hijri conversion begins at Gregorian 1900-01-01 on either serial zero or one.
+        Some(693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60))
+    } else {
+        None
+    };
+    if hijri && hijri_ordinal.is_none() && parts.iter().any(|part| matches!(
+        part, DateTimePart::Token { kind, .. }
+            if !matches!(kind, DateTimeTokenKind::Era | DateTimeTokenKind::ElapsedHour
+                | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
+    )) {
+        return Err(Value);
+    }
     // The date is the day the rounded time falls in: a time that rounds up to midnight shows the
     // next day (Excel 16.0.20430, dc-uar: TEXT(0.99999999,"yyyy-mm-dd hh:mm:ss.00") is
     // 1900-01-01 00:00:00.00).
-    let date = if has_date_tokens {
-        Some(ymd_from_excel_serial(
-            date_system,
-            time.elapsed_seconds.div_euclid(86_400) as f64,
-        )?)
+    let date = if hijri {
+        hijri_ordinal.map(hijri_date)
+    } else if has_date_tokens {
+        ymd_from_excel_serial(date_system, serial as f64)
     } else {
         None
     };
     // TEXT follows the same serial calendar as WEEKDAY, including fictitious
     // 1900-02-29. Use the day after the existing time rounding, not Gregorian y/m/d.
     let weekday_index = date.and_then(|_| {
-        let serial = time.elapsed_seconds.div_euclid(86_400) as f64
-            + if date_system == WorkbookDateSystem::System1904 {
-                crate::ported::date_kernels::OFFSET_1904
-            } else {
-                0.0
-            };
-        crate::ported::date_kernels::weekday(serial, None)
-            .ok()
-            .map(|day| day as usize - 1)
+        if let Some(ordinal) = hijri_ordinal {
+            Some((ordinal % 7) as usize)
+        } else {
+            crate::ported::date_kernels::weekday(serial_1900 as f64, None)
+                .ok()
+                .map(|day| day as usize - 1)
+        }
     });
     // A locale tag selects names, while separators and other formatting fields remain those
     // of the workbook profile. Fn1 measured German, French, Japanese and Russian names.
@@ -225,6 +252,8 @@ pub(crate) fn render_with_datetime_tokens(
         ..*profile
     };
 
+    let hijri_names = hijri.then(|| hijri_tagged_names(name_lcid)).flatten();
+    let mut hijri_selection = HijriNameSelection::FirstField;
     let mut rendered = String::new();
     for part in parts {
         match part {
@@ -232,9 +261,14 @@ pub(crate) fn render_with_datetime_tokens(
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
             DateTimePart::Token { kind, width } => {
+                if hijri && hijri_selection == HijriNameSelection::FirstField
+                    && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
+                {
+                    hijri_selection = HijriNameSelection::NumericField;
+                }
                 let fragment = match kind {
                     DateTimeTokenKind::Year => {
-                        let (year, _, _) = date?;
+                        let (year, _, _) = date.ok_or(NotModelled)?;
                         if width <= 2 {
                             format!("{:02}", year.rem_euclid(100))
                         } else {
@@ -242,7 +276,28 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::Month => {
-                        let (_, month, _) = date?;
+                        let (_, month, _) = date.ok_or(NotModelled)?;
+                        if hijri && width >= 3 {
+                            let index = (month - 1) as usize;
+                            let name = if width == 3 {
+                                hijri_selection = HijriNameSelection::Month;
+                                HIJRI_ARABIC.months[index]
+                            } else if let Some(names) = hijri_names {
+                                names.months[index]
+                            } else if hijri_selection == HijriNameSelection::Weekday {
+                                rendered.push_str(HIJRI_ARABIC.weekdays[weekday_index.ok_or(NotModelled)?]);
+                                continue;
+                            } else {
+                                hijri_selection = HijriNameSelection::Month;
+                                HIJRI_ARABIC.months[index]
+                            };
+                            if width == 5 {
+                                rendered.extend(name.chars().take(1));
+                            } else {
+                                rendered.push_str(name);
+                            }
+                            continue;
+                        }
                         match width {
                             1 => month.to_string(),
                             2 => format!("{month:02}"),
@@ -265,20 +320,36 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::Day => {
-                        let (_, _, day) = date?;
+                        let (_, month, day) = date.ok_or(NotModelled)?;
+                        if hijri && width >= 3 {
+                            if hijri_selection == HijriNameSelection::Month {
+                                rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
+                            } else if let Some(names) = hijri_names {
+                                let weekday = crate::ported::date_kernels::weekday(serial_1900 as f64, None)
+                                    .map_err(|_| Value)? as usize - 1;
+                                let days = if width == 3 { &names.short_weekdays } else { &names.weekdays };
+                                rendered.push_str(days[weekday]);
+                            } else {
+                                if hijri_selection == HijriNameSelection::FirstField {
+                                    hijri_selection = HijriNameSelection::Weekday;
+                                }
+                                rendered.push_str(HIJRI_ARABIC.weekdays[weekday_index.ok_or(NotModelled)?]);
+                            }
+                            continue;
+                        }
                         match width {
                             1 => day.to_string(),
                             2 => format!("{day:02}"),
                             3 => weekday_name(
                                 &names_profile,
-                                weekday_index?,
+                                weekday_index.ok_or(NotModelled)?,
                                 true,
                                 name_locale.is_some(),
                                 name_lcid,
                             ),
                             _ => weekday_name(
                                 &names_profile,
-                                weekday_index?,
+                                weekday_index.ok_or(NotModelled)?,
                                 false,
                                 name_locale.is_some(),
                                 name_lcid,
@@ -323,40 +394,43 @@ pub(crate) fn render_with_datetime_tokens(
                             .to_string()
                     }
                     DateTimeTokenKind::BuddhistYear => {
-                        let (year, _, _) = date?;
+                        let (year, _, _) = date.ok_or(NotModelled)?;
                         if untagged_locale && !super::measured_host(profile) {
-                            return None;
+                            return Err(NotModelled);
                         }
                         let year = if untagged_locale { year + 543 } else { year };
                         if width <= 2 {
                             // Two digits are the third and fourth of the year's digits
                             // (Excel 20527 en-ZA: year 9999 is 10542 under bbbb, 54 under b).
-                            year.to_string().get(2..4)?.to_owned()
+                            year.to_string().get(2..4).ok_or(NotModelled)?.to_owned()
                         } else {
                             year.to_string()
                         }
                     }
-                    DateTimeTokenKind::InvalidCalendar => return None,
+                    DateTimeTokenKind::InvalidCalendar => return Err(Value),
                     DateTimeTokenKind::Era
                     | DateTimeTokenKind::EraYear
                     | DateTimeTokenKind::UpperExponent => {
-                        let (year, month, day) = date?;
+                        if hijri && kind == DateTimeTokenKind::Era {
+                            continue;
+                        }
+                        let (year, month, day) = date.ok_or(NotModelled)?;
                         // Fn5 zero section and fn8 width/era-boundary controls:
                         // an untagged e is Gregorian; g contributes no era name.
-                        if name_locale != Some(LocaleId::JaJp) && super::measured_host(profile) {
+                        if hijri || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile)) {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
                                     rendered.push_str(&year.to_string());
                                     continue;
                                 }
                                 DateTimeTokenKind::Era => continue,
-                                _ => return None,
+                                _ => return Err(Value),
                             }
                         }
                         // Excel 20527 readings cover g/gg/ggg and e/ee on both
                         // sides of the era transitions in Excel's date range.
                         if name_locale != Some(LocaleId::JaJp) {
-                            return None;
+                            return Err(NotModelled);
                         }
                         let (base_year, latin, short, long) = if (year, month, day) >= (2019, 5, 1)
                         {
@@ -381,7 +455,7 @@ pub(crate) fn render_with_datetime_tokens(
                             (DateTimeTokenKind::EraYear | DateTimeTokenKind::UpperExponent, 2) => {
                                 format!("{:02}", year - base_year)
                             }
-                            _ => return None,
+                            _ => return Err(NotModelled),
                         }
                     }
                 };
@@ -390,7 +464,25 @@ pub(crate) fn render_with_datetime_tokens(
         }
     }
 
-    Some(rendered)
+    Ok(rendered)
+}
+
+/// Excel's tabular Hijri calendar uses this leap-year placement in its 30-year cycle.
+fn hijri_date(ordinal: i64) -> (i64, i64, i64) {
+    let days = ordinal - 227_014;
+    let year_start = |year| 354 * (year - 1) + (11 * year + 4) / 30;
+    let estimate = (30 * days + 10_646) / 10_631;
+    let year = if year_start(estimate) > days {
+        estimate - 1
+    } else if year_start(estimate + 1) <= days {
+        estimate + 1
+    } else {
+        estimate
+    };
+    let day_of_year = days - year_start(year);
+    let month = (day_of_year * 2 / 59 + 1).min(12);
+    let month_start = (59 * (month - 1) + 1) / 2;
+    (year, month, day_of_year - month_start + 1)
 }
 
 fn tokenize_datetime_format(
