@@ -552,7 +552,15 @@ fn t_two_tail(x: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
 fn t_cdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     let v = truncate_positive_integer(deg_freedom)?;
     let half = 0.5 * t_two_tail(x, v)?;
-    Ok(if x >= 0.0 { 1.0 - half } else { half })
+    // A subnormal lower tail is zero (Excel 16.0.20625.20142 at 2, 3, 7, 40, 2001, 2002 and
+    // 2500 degrees of freedom, dc-7me49).
+    Ok(if x >= 0.0 {
+        1.0 - half
+    } else if half.is_subnormal() {
+        0.0
+    } else {
+        half
+    })
 }
 
 pub fn t_dist_kernel(
@@ -571,8 +579,9 @@ pub fn t_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorC
     let v = truncate_positive_integer(deg_freedom)?;
     let half = 0.5 * t_two_tail(x, v)?;
     let result = if x >= 0.0 { half } else { 1.0 - half };
-    // Excel 20527's measured right tails publish a subnormal as zero.
-    Ok(if (2.0..=2001.0).contains(&v) && result.is_subnormal() { 0.0 } else { result })
+    // Excel's right tails publish a subnormal as zero (20527 up to 2001 degrees of freedom;
+    // 20625 at 2002 and 2500 as well, dc-7me49).
+    Ok(if v >= 2.0 && result.is_subnormal() { 0.0 } else { result })
 }
 
 pub fn t_dist_2t_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
