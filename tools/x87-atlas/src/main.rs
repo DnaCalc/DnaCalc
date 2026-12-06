@@ -18,6 +18,9 @@
 //!                                             per instruction of the four under RN, RD and RU,
 //!                                             one line per walk (deep.rs)
 //!   x87-atlas intervals <rows.tsv>            the interval probe on listed argument rows
+//!   x87-atlas map [--only <set|INST>] [--rows <n>] [--listed <dir>]
+//!                                             the call shapes of FYL2X and F2XM1, 2^22 rows
+//!                                             each under RN, RD and RU (map.rs)
 //!   x87-atlas exact < lines                   the software x87's exact values with tail bits
 //!
 //! A value is 20 lowercase hex digits: 4 of sign and exponent, 16 of significand (the `fstp tbyte`
@@ -40,6 +43,7 @@ mod counter;
 
 mod deep;
 mod hw;
+mod map;
 mod sets;
 mod settle;
 
@@ -569,8 +573,9 @@ fn main() {
         Some("deep") => deep::run(&args[1..]),
         Some("intervals") => deep::intervals(&args[1]),
         Some("exact") => deep::exact_cmd(),
+        Some("map") => map::run(&args[1..]),
         _ => eprintln!(
-            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines"
+            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>]"
         ),
     }
 }

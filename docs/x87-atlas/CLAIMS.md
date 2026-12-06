@@ -79,14 +79,15 @@ value the three results bound, `E` the exact value (good to 2^-58 ulp).
 
 Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
 under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X, `Soft-Intel` (dc-gj1cr.9). The Intel model of FYL2X follows the table.
+every instruction but FYL2X and F2XM1, `Soft-Intel` (dc-gj1cr.9). The Intel models of FYL2X and F2XM1
+follow the table.
 
 | Id | Set | Equal of rows |
 |---|---|---|
 | `X87.SOFT.INTEL-6-60.VALUE-exact-ops` | FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR, FSQRT, FRNDINT, FSCALE, FABS, FCHS `random` | 4,096 of 4,096 each |
 | `X87.SOFT.INTEL-6-60.VALUE-memory-forms` | The 24 memory and integer forms of the arithmetic, `random`; FILD m16, m32, m64 and FBLD, `random` | 4,096 of 4,096 each |
 | `X87.SOFT.INTEL-6-60.VALUE-loads` | FLD m32, FLD m64 over every bit pattern (a NaN operand is not modelled by the runner) | 4,076 of 4,076; 4,091 of 4,091 |
-| `X87.SOFT.INTEL-6-60.VALUE-f2xm1` | `random`; `walk` | 3,674 of 4,096; 3,752 of 4,096 |
+| `X87.SOFT.INTEL-6-60.VALUE-f2xm1` | `random`; `walk` (exact rounding; the Intel model is below) | 3,674 of 4,096; 3,752 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fyl2x` | `random`; `walk`; `chain-ln`; `chain-log10` | 3,850; 3,762; 3,848; 3,846 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fpatan` | `random`; `walk`; `chain-atan`; `chain-atan-reduced` | 3,993; 4,015; 4,091; 3,819 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fptan` | `random`; `walk` | 3,883; 3,943 of 4,096 |
@@ -111,3 +112,48 @@ lane fsp1 fitted to probe results, dc-as2q1).
 Open: the 4 random and 96 walk rows left lie where x is close to a power of two times 1 (three of
 the four random misses have x between 0.82 and 0.93, the fourth 1.00018 x 2^30). The logarithm's
 core near 1 is not yet the hardware's (dc-gj1cr.5).
+
+### FYL2X map on INTEL-6-60 (dc-gj1cr.5)
+
+`x87-atlas map` (sets `x87-map/1`, map.rs): 4,194,304 rows per call shape of calc-func, each
+under RN, RD and RU, digests per 65,536-row chunk. `map-ln` and `map-log10`: FLDLN2 or FLDLG2
+times log2 of a positive binary64 with exponent -1022 to 1023; `map-pow`: a binary64 y with
+exponent -30 to 10, either sign, times log2 of such an x.
+
+| Id | Set | Intel model equal (RN; RD; RU) | Exact rounding (RN; RD; RU) |
+|---|---|---|---|
+| `X87.FYL2X.INTEL-6-60.VALUE-map-ln` | `map-ln` | 4,194,077; 4,194,098; 4,194,098 | 3,931,726; 3,931,958; 3,931,958 |
+| `X87.FYL2X.INTEL-6-60.VALUE-map-log10` | `map-log10` | 4,194,132; 4,194,098; 4,194,098 | 3,932,367; 3,931,921; 3,931,921 |
+| `X87.FYL2X.INTEL-6-60.VALUE-map-pow` | `map-pow` | 4,194,105; 4,194,109; 4,194,109 | 3,931,859; 3,932,736; 3,932,736 |
+
+The model's misses are not spread evenly: of the 227 `map-ln` rows it misses under RN, 128 have x
+in [1/2, 2) (two of the 2,046 binades drawn, about 4,100 rows: 3% of them), 99 lie in the other
+2,044 binades; the hardware is one unit below the model on 163 and above on 64. So the cut-67 form
+holds where log2 x is at least 1 in magnitude and breaks where the logarithm's core is the whole
+result. Near x = 1 the walks (`deep --rows`, exact interval ends) are explained neither by one error
+before a cut at 66 or 67 bits, nor by `(x - 1) * P` with P and the product cut to 66 to 68 bits
+(best 1,364 of 1,536 rows), nor by `s = (x - 1)/(x + 1)` rounded to 65 to 69 bits times a log2(e)
+of 64 to 70 bits (best 346 of 384), nor by F2XM1's form `(x - 1) * C` cut to 66 to 68 bits plus the
+exact higher-order part (best 824 of 1,024), nor by `ln x` rounded to 64 to 68 bits times a log2(e)
+of 64 to 68 bits, cut or rounded to 66 or 67 bits (best 459 of 512): the shape there is open
+(dc-gj1cr.5). Away from [1/2, 2) the cut-67 form with one error per walk leaves 0 to 69 rows of
+4,096 per walk (deep walks, `--cut 3`, exact ends); an inner rounding of log2 of the significand
+at 66 to 72 bits before adding the exponent only loses rows (5,099 of 5,120 at best, against 5,103
+for the plain cut).
+
+## The Intel model of F2XM1 (dc-gj1cr.4)
+
+`Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
+`e^t - 1` of that `t`, rounded once under the rounding control, with
+`C = 0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits gives this same value); below
+2^-68 in magnitude as `x * C` rounded once; from 1/4 up as the exact value rounded once
+(calc-func `soft87::intel::ext_f2xm1`, `f2xm1_cut67`).
+
+| Id | Claim | Status | Evidence |
+|---|---|---|---|
+| `X87.F2XM1.INTEL-6-60.VALUE-cut67` | From 2^-68 to 2^-16 in magnitude, every probe row is `e^t - 1` of `t = x * C` cut toward zero to 67 bits, rounded once: 26,000 of 26,000 random operands (400 per binade, both signs) under RN, RD and RU together. The constant and the cut were found on intervals: a 67-bit cut of the product fits 1,023 of 1,024 rows of four walks at 2^-12, a 68-bit cut 955, an unrounded product fewer | measured | `x87-atlas intervals` on the operands; deep walk rows (`deep --only F2XM1 --rows`) |
+| `X87.F2XM1.INTEL-6-60.VALUE-tiny` | Below 2^-68 in magnitude the result is `x * C` rounded once, without the cut: 4,800 of 4,800 operands with exponent -80 to -69 under the three; the same operands give 1,411 of 3,600 for that form from 2^-68 up | measured | same |
+| `X87.F2XM1.INTEL-6-60.VALUE-higher-terms` | From 2^-12 up the cut form misses a share that roughly doubles per binade (deep walks, rows equal of 65,536 per binade: 65,531 at 2^-12, 65,464 at 2^-8, 65,025 at 2^-5, 63,225 at 2^-3); the residual is not one error per walk (window about 0.004 ulp at 2^-6, 0.05 at 2^-3). In [1/4, 1/2) the cut form gives 57,320 and the exact rounding 63,477: another path | measured | deep walks; the higher-order shape is open (dc-gj1cr.4) |
+| `X87.F2XM1.INTEL-6-60.VALUE-model` | The model: deep walks 1,042,174 of 1,048,576 (exact rounding 945,947); canary `random` 4,090 of 4,096 under 133f (3,674), `walk` 3,995 (3,752), `special` 18 of 33 modelled (18) | measured | deep.tsv, canary.tsv |
+| `X87.F2XM1.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each (map.tsv): `map-exp` (EXP's fraction, [0, 1/2)) 4,187,450; 4,187,466; 4,187,471 under RN; RD; RU (exact rounding 3,771,584; 3,774,114; 3,765,393); `map-pow2` ((-1/2, 1/2)) 4,187,574; 4,187,497; 4,187,606 (3,771,420; 3,770,851; 3,771,160). The model's misses lie from 2^-12 to 1/2 (the higher-order terms, and the other path from 1/4 up) | measured | map.tsv; the missed rows by `map --listed` |
+
