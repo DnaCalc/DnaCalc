@@ -3,12 +3,21 @@
 
 use calc_addin_host::{AddinHost, Document};
 use calc_value::CalcValue;
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 fn build_addin() -> PathBuf {
+    static NEXT_BUILD: AtomicUsize = AtomicUsize::new(0);
+    let build_id = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
-    let dir = std::env::temp_dir().join(format!("addin-host-linux-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "addin-host-linux-{}-{build_id}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let library = dir.join("portable_addin.so");
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
@@ -35,6 +44,17 @@ fn build_addin() -> PathBuf {
         String::from_utf8_lossy(&build.stderr)
     );
     library
+}
+
+/// Native-only: concurrent C fixture builds need separate shared-object files.
+#[test]
+fn concurrent_portable_addin_builds_have_distinct_outputs() {
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(build_addin);
+        let second = build_addin();
+        (first.join().unwrap(), second)
+    });
+    assert_ne!(first, second);
 }
 
 /// Native-only: runs the system C compiler and dlopens the result.

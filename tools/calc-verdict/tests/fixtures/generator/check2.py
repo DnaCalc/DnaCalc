@@ -1,6 +1,6 @@
 """check2.py: checks of the gen2.py model (lane fsf2). Counts against the plan, at(i) against plain nested loops,
 refusals, the dc-j9k.76 rows of round 1 re-created, timing. Usage: python3 check2.py"""
-import time, glob, struct
+import time, glob, struct, json
 from gen2 import *
 
 EXPECT = {  # counts quoted in the plan (sections 3.1, 9.1, appendix A)
@@ -47,31 +47,8 @@ for j in range(1, 489):
                 i += 1
 print("small-p-decimal equals round 1's m9 rows (every 97th and the last 448):", same and i == len(b)); bad += not (same and i == len(b))
 
-REFUSE = [  # (what, recipe body after 'gen 1', fragment of the expected message)
-    ("unused independent axis", "batch t/a\n claim c\n call F(a)\n a = ints 1..3\n b = ints 1..2\n space a * b", "does not use axis b"),
-    ("axis never used", "batch t/a\n claim c\n call F(a)\n a = ints 1..3\n b = ints 1..2\n space a", "never used"),
-    ("negative zero", "batch t/a\n claim c\n call F(t)\n a = dec -0.3..0.3 step 0.3\n t = trunc(a)\n space a", "index 0: argument 1"),
-    ("subnormal", "batch t/a\n claim c\n call F(t)\n a = pow2 -1022..-1021\n t = a / 4\n space a", "Value2 cannot carry"),
-    ("infinity", "batch t/a\n claim c\n call F(t)\n a = pow2 1023..1023\n t = a * 2\n space a", "Value2 cannot carry"),
-    ("zip of unequal lengths", "batch t/a\n claim c\n call F(a, b)\n a = ints 1..3\n b = ints 1..2\n space a & b", "have lengths"),
-    ("random axis in a product", "batch t/a\n claim c\n call F(a)\n a = uniform 0..1\n space a", "no length"),
-    ("later factor read by an earlier one", "batch t/a\n claim c\n call F(n, k)\n n = ints 1..3\n k = ints 0..n\n space k * n", "must be an earlier factor"),
-    ("axis read before it is defined", "batch t/a\n claim c\n call F(k)\n k = ints 0..n\n n = ints 1..3\n space n * k", "not an earlier axis"),
-    ("general power", "batch t/a\n claim c\n call F(k)\n n = ints 1..3\n k = n ^ 2\n space n", "unexpected"),
-    ("exp is not in the language", "batch t/a\n claim c\n call F(k)\n n = ints 1..3\n k = exp(n)\n space n", "unknown function"),
-    ("no claim", "batch t/a\n call F(n)\n n = ints 1..3\n space n", "no claim"),
-    ("space does not bind a call axis", "batch t/a\n claim c\n call F(n, m)\n n = ints 1..3\n m = ints 1..2\n space n * m + n", "does not bind"),
-    ("reserved axis name", "batch t/a\n claim c\n call F(step)\n step = ints 1..3\n space step", "cannot name an axis"),
-    ("non-integer bound", "batch t/a\n claim c\n call F(n, k)\n n = dec 0.5..1.5 step 0.5\n k = ints 0..n\n space n * k", "not an integer"),
-    ("exhaustive on sample", "batch t/a\n claim exhaustive and sampled\n call F(a)\n a = list 1\n space a + sample 2 of (a) seed 0", "exhaustive claim"),
-    ("two strat axes", "batch t/a\n claim sampled\n call F(a,b)\n a = strat 0..1 in 2\n b = strat 0..1 in 3\n space sample 20 of (a,b) seed 0", "at most one strat"),
-    ("pow2 upper bound", "batch t/a\n claim c\n call F(a)\n a = pow2 1024..1025\n space a", "pow2 exponent outside"),
-    ("pow2 lower bound", "batch t/a\n claim c\n call F(a)\n a = pow2 -1023..0\n space a", "pow2 exponent outside"),
-    ("nextup subnormal", "batch t/a\n claim c\n call F(x)\n a = list 2^-1022\n x = nextup(a / 4)\n space a", "Value2-exact centre"),
-    ("nextdown minus zero", "batch t/a\n claim c\n call F(x)\n a = list -0\n x = nextdown(a)\n space a", "Value2-exact centre"),
-    ("bad string escape", 'batch t/a\n claim c\n call F(a)\n a = list "\\u12xx"\n space a', "invalid string escape"),
-    ("space overflow", "batch t/a\n claim c\n call F(a,b)\n a = ints 1..4294967296\n b = ints 1..4294967296\n space a * b", "exceeds u64"),
-]
+with open("refusals.json", encoding="utf-8") as stream:
+    REFUSE = json.load(stream)
 for what, body, frag in REFUSE:
     try:
         bs = parse("gen 1\n" + body)
@@ -98,6 +75,10 @@ sequential = [b.args_of(env) for env in b.space.seq()]
 assert len(b) == 3 and sequential == [b.args(i) for i in range(3)]
 b, = parse("gen 1\nbatch t/u64\nclaim sampled\ncall F(a)\na = list 1\nspace sample 18446744073709551615 of (a) seed 0")
 assert b.length() == M64 and b.args(M64 - 1) == ["3ff0000000000000"]
+for expr in ("sqrt(-a)", "(a - a) / 0", "(a - a) * 0x7ff0000000000000", "a + 0x7ff8000000000001", "powi(0x7ff8000000000001, a)"):
+    src = f"gen 1\nbatch t/nan\nclaim finite\ncall F(y)\na = list 1\nx = distinct({expr}, 0x7ff8000000000000)\nz = distinct(x, 0x7ff8000000000001)\ny = min(1, z)\nspace a * x * z"
+    b, = parse(src)
+    assert b.length() == 2 and [b.args(i) for i in range(2)] == [["3ff0000000000000"]] * 2
 print(f"Refusals: {len(REFUSE)}; signed-zero product: 3 rows; u64 last index exercised")
 print("FAILURES:", bad)
 raise SystemExit(bool(bad))

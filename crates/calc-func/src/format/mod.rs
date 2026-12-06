@@ -1710,7 +1710,9 @@ fn fraction_layout(
                             if tokens.get(at).is_some_and(digit) {
                                 return Err(Failure::Value);
                             }
-                            denominator_commas += (at - start) as i32;
+                            if !tokens[at..].iter().any(digit) {
+                                denominator_commas += (at - start) as i32;
+                            }
                         } else if tokens.get(at).is_some_and(digit) {
                             out.push(FractionToken::Group);
                         }
@@ -1895,18 +1897,16 @@ fn denominator_placeholders(out: &mut String, places: &[char], digits: &mut std:
             padded = true;
         } else if let Some(digit) = digits.next() {
             out.push(char::from(digit));
-        } else {
+        } else if !optional && place == '?' {
+            out.push(' ');
             padded = true;
-            if !optional && place == '?' {
-                out.push(' ');
-            }
         }
     }
     padded
 }
 
 impl FractionLayout {
-    fn denominator_text(&self, denominator: u64) -> String {
+    fn denominator_text(&self, denominator: u64, pad_fraction: bool) -> String {
         let digits = denominator.to_string();
         let mut remaining = digits.bytes();
         let mut out = String::new();
@@ -1914,13 +1914,18 @@ impl FractionLayout {
             let used = remaining.len().min(self.denominator_field.len());
             out.extend(self.denominator_field[..used].iter().copied());
             let missing = self.denominator_field.len() - used;
-            out.push_str(&" ".repeat(missing));
             remaining = digits[used..].bytes();
-            missing != 0
+            if pad_fraction {
+                out.push_str(&" ".repeat(missing));
+            } else {
+                out.extend(remaining.by_ref().map(char::from));
+            }
+            pad_fraction && missing != 0
         } else {
             denominator_placeholders(&mut out, &self.denominator_field, &mut remaining)
         };
         let mut tail = self.denominator_tail.iter().peekable();
+        let mut later_field = false;
         while let Some(token) = tail.next() {
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
@@ -1936,17 +1941,38 @@ impl FractionLayout {
                     // optional digit field writes any digits still pending before padding.
                     if *first != '?' {
                         out.extend(remaining.by_ref().map(char::from));
-                    }
-                    if remaining.len() == 0 && (padded == (*first == '?') || *first == '0') {
+                        if *first == '0' || later_field || !padded {
+                            denominator_placeholders(&mut out, &places, &mut "0".bytes());
+                        }
+                        padded = true;
+                    } else if remaining.len() == 0 && padded {
                         padded = denominator_placeholders(&mut out, &places, &mut "0".bytes());
                     } else {
                         padded = denominator_placeholders(&mut out, &places, &mut remaining);
                     }
+                    later_field = true;
                 }
                 FractionToken::Group | FractionToken::Slash => unreachable!("parsed denominator field"),
             }
         }
         out
+    }
+
+    fn trailing_denominator_spaces(&self) -> usize {
+        if let Some(question) = self.denominator_field.iter().position(|place| *place == '?') {
+            return self.denominator_field.len() - question;
+        }
+        let Some(question) = self.denominator_tail.iter().position(|token| *token == FractionToken::Placeholder('?')) else {
+            return 0;
+        };
+        let start = self.denominator_tail[..question]
+            .iter()
+            .rposition(|token| matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_)))
+            .map_or(0, |i| i + 1);
+        self.denominator_tail[start..].iter().map(|token| match token {
+            FractionToken::Literal(text) => text.chars().count(),
+            _ => 1,
+        }).sum()
     }
 
     fn render(&self, profile: &FormatProfile, value: f64, show_minus: bool) -> Rendered {
@@ -2015,6 +2041,8 @@ impl FractionLayout {
             ""
         };
         let numerator_pattern: Vec<_> = self.numerator.iter().collect();
+        let pad_fraction = self.integer.iter().chain(&self.numerator).any(|item| *item == Item::Digit('?'));
+        let denominator_text = self.denominator_text(denominator, pad_fraction);
         let numerator_text = |n: u64| {
             let digits = n.to_string();
             if !mixed && self.grouping && self.numerator.iter().any(|item| matches!(item, Item::Digit(_))) {
@@ -2029,7 +2057,7 @@ impl FractionLayout {
                 numerator_text(n)?,
                 self.numerator_suffix,
                 self.denominator_prefix,
-                self.denominator_text(denominator),
+                denominator_text,
             ))
         };
         if !mixed {
@@ -2057,32 +2085,26 @@ impl FractionLayout {
             String::new()
         };
         let body = if blank {
-            let anywhere = self
-                .integer
-                .iter()
-                .chain(&self.numerator)
-                .any(|item| *item == Item::Digit('?'))
-                || self.denominator_field.contains(&'?')
-                || self.denominator_tail.contains(&FractionToken::Placeholder('?'));
             let width = self.separator.chars().count()
                 + numerator_text(0)?.chars().count()
                 + self.numerator_suffix.chars().count()
                 + 1
                 + self.denominator_prefix.chars().count()
-                + self.denominator_text(denominator).chars().count();
+                + denominator_text.chars().count();
+            let spaces = if pad_fraction || self.denominator_field.first() == Some(&'?') {
+                width
+            } else {
+                self.trailing_denominator_spaces()
+            };
             // The scaled fraction's width is checked before a missing optional
             // fraction is dropped. Its suffix is subject to the final text limit.
-            if trailing_scale && !anywhere
+            if trailing_scale && spaces == 0
                 && minus.len() + self.prefix.encode_utf16().count() + integer_text.encode_utf16().count() + width
                     > TEXT_OUTPUT_LIMIT
             {
                 return Err(Failure::Value);
             }
-            if anywhere {
-                " ".repeat(width)
-            } else {
-                String::new()
-            }
+            " ".repeat(spaces)
         } else {
             format!("{separator}{}", fraction_text(numerator)?)
         };
@@ -2152,10 +2174,14 @@ fn convergent(x: f64, largest: u64) -> Option<(u64, u64)> {
     let mut y = x;
     for _ in 0..64 {
         let a = y.floor();
-        let (h2, k2) = (a * h1 + h0, a * k1 + k0);
-        if k2 > largest as f64 || !h2.is_finite() || h2 >= 1e15 {
+        let numerator_product = a * h1;
+        let k2 = a * k1 + k0;
+        // The limit applies before adding the previous numerator. Published
+        // convergents can therefore have a numerator above i32::MAX.
+        if k2 > largest as f64 || numerator_product >= 2_147_483_648.0 {
             break;
         }
+        let h2 = numerator_product + h0;
         (h0, h1, k0, k1) = (h1, h2, k1, k2);
         best = Some((h1 as u64, k1 as u64));
         let rest = y - a;

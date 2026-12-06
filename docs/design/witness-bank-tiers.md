@@ -6,6 +6,12 @@ as the low-risk trial. Use ERF.PRECISE as a high-risk control for the time and c
 keeping it full while its historical discrepancy identities are unresolved. Adoption and archive
 eligibility are owner decisions.
 
+Owner direction 2026-12-06 (dc-fxtnv): archive moves go through
+[the per-function test portfolio](function-test-portfolio.md), section 5. It keeps every protection
+here, makes the active tier's ordinary sample a canary file chosen by cell coverage, and adds two
+conditions: the canaries hold every cell the leaving rows hold, and a replay over the function's own
+history shows that nothing the full bank saw goes unseen.
+
 ## What runs when
 
 | Tier | What it contains | When to run |

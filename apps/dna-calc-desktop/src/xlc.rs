@@ -1,0 +1,204 @@
+pub(crate) fn measured_xlc(
+    model: &dyn calc_object_model::ObjectModel,
+    function: i32,
+    operands: &[calc_value::CalcValue],
+) -> Result<Option<calc_value::CalcValue>, (i32, String)> {
+    use calc_host::c_api_commands::{XlcError, command_for_callback, execute};
+    use calc_object_model::{AutoValue, profile::worksheet_function::from_calc};
+    use calc_xll_abi::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XL_INTL, XL_PROMPT};
+
+    let unsupported = || {
+        (
+            INVALID_FUNCTION,
+            "dc-17spk.17: C2 command is not modelled".into(),
+        )
+    };
+    let flags = function & (XL_INTL | XL_PROMPT);
+    let command = command_for_callback((function & !flags) as u32).ok_or_else(unsupported)?;
+    // ww17 C2 and ww36 xlc9 observed these worksheet forms from registered macros.
+    match (command.xlm, flags, operands) {
+        ("CALCULATE.DOCUMENT" | "ECHO" | "FORMULA" | "SELECT", 0, _) => {}
+        ("FORMULA", _, [formula, target])
+            if formula.as_text().is_some() && target.as_text().is_some() => {}
+        ("SELECT", XL_INTL, [target]) if target.as_text().is_some() => {}
+        ("ECHO", XL_PROMPT, [operand]) if operand.as_logical() == Some(true) => {}
+        _ => return Err(unsupported()),
+    }
+    if operands.len() > command.max_operands {
+        return Err((
+            INVALID_COUNT,
+            format!("Too many operands for {}", command.xlm),
+        ));
+    }
+    if command.xlm == "ECHO"
+        && matches!(operands, [value] if !value.is_missing() && value.as_logical().is_none() && value.as_number().is_none())
+    {
+        return Err((
+            INVALID_OPER,
+            "ECHO takes a Boolean or numeric operand".into(),
+        ));
+    }
+    let args = operands
+        .iter()
+        .map(from_calc)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| (INVALID_OPER, error.description()))?;
+    match execute(model, command.ordinal, &args) {
+        Ok(AutoValue::Bool(value)) => Ok(Some(calc_value::CalcValue::logical(value))),
+        Ok(_) => Err((FAILED, format!("{} did not return a Boolean", command.xlm))),
+        Err(XlcError::Operand(message)) => Err((INVALID_OPER, message.into())),
+        Err(XlcError::Model(error)) => Err((FAILED, error.description())),
+        Err(XlcError::NotModelled { what, owner }) => {
+            Err((INVALID_FUNCTION, format!("{owner}: {what}")))
+        }
+        Err(XlcError::NotServed(_)) => Err(unsupported()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::measured_xlc;
+    use calc_host::{
+        HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent,
+        automation::{AutomationHost, WorkbookAutomation},
+    };
+    use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel};
+    use calc_value::{CalcValue, CellKey, ExcelText};
+    use calc_xll_abi::{XL_COMMAND, XL_INTL, XL_PROMPT};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        sync::Arc,
+    };
+
+    struct Host {
+        session: RefCell<HostSession>,
+        events: Cell<bool>,
+    }
+
+    impl calc_object_model::profile::ApplicationHost for Host {
+        fn hwnd(&self) -> isize {
+            0
+        }
+
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Err(AutoError::not_modelled("Run in C2 replay", "dc-17spk.17"))
+        }
+
+        fn events_enabled(&self) -> bool {
+            self.events.get()
+        }
+
+        fn set_events_enabled(&self, enabled: bool) {
+            self.events.set(enabled);
+        }
+    }
+
+    impl AutomationHost for Host {
+        fn with_invocation(
+            &self,
+            _: &mut dyn FnMut(
+                &mut dyn calc_func::UserFunctionContext,
+            ) -> Result<AutoValue, AutoError>,
+        ) -> Option<Result<AutoValue, AutoError>> {
+            None
+        }
+
+        fn with_session(
+            &self,
+            call: &mut dyn FnMut(&HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            call(&self.session.borrow())
+        }
+
+        fn with_session_mut(
+            &self,
+            call: &mut dyn FnMut(&mut HostSession) -> Result<AutoValue, AutoError>,
+        ) -> Result<AutoValue, AutoError> {
+            call(&mut self.session.borrow_mut())
+        }
+    }
+
+    /// Native-only: replays the measured workbook command handler used by the XLL host.
+    #[test]
+    fn c2_workbook_command_replay() {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("../../../crates/calc-host/tests/fixtures/dc_09v/formats.xlsx")
+                    .to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(calc_host::CalcMode::Automatic),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        for (row, column, value) in [(1, 1, "11"), (1, 5, "5"), (2, 2, "22")] {
+            let at = CellKey::new(sheet, row, column).unwrap();
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: value.into()
+                    })
+                    .accepted()
+            );
+        }
+        let host = Rc::new(Host {
+            session: RefCell::new(session),
+            events: Cell::new(true),
+        });
+        let model = WorkbookAutomation::new(host.clone());
+        model.context_changed(&host.session.borrow());
+        let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+        let formula = || vec![text("=RC[-1]+1"), text("R1C6")];
+        let cases = [
+            (96, vec![text("=RC[-1]*2"), text("R1C2:R2C2")]),
+            (96 | XL_INTL, formula()),
+            (96 | XL_PROMPT, formula()),
+            (96 | XL_INTL | XL_PROMPT, formula()),
+            (167, vec![]),
+            (109 | XL_INTL, vec![text("R3C3")]),
+            (109, vec![text("R2C2")]),
+        ];
+        let results: Vec<_> = cases
+            .iter()
+            .map(|(command, args)| measured_xlc(&model, XL_COMMAND | command, args))
+            .collect();
+        assert_eq!(
+            results,
+            vec![Ok(Some(CalcValue::logical(true))); cases.len()]
+        );
+
+        let app = model.application();
+        let get = |target: &calc_object_model::ObjectRef, name, args| {
+            model
+                .invoke(
+                    target,
+                    &Call {
+                        interface: target.interface,
+                        member: Descriptor::get()
+                            .member(target.interface, name, InvokeKind::Get)
+                            .unwrap(),
+                        args,
+                        lcid: 0,
+                    },
+                )
+                .unwrap()
+        };
+        let read = |address| {
+            let AutoValue::Object(range) = get(&app, "Range", vec![AutoValue::text(address)])
+            else {
+                panic!("Range({address}) did not return a range");
+            };
+            let value = get(&range, "Value2", vec![]);
+            model.released(&range);
+            value
+        };
+        assert!(matches!(read("B1"), AutoValue::R8(22.0)));
+        assert!(matches!(read("B2"), AutoValue::R8(22.0)));
+        assert!(matches!(read("F1"), AutoValue::R8(6.0)));
+    }
+}

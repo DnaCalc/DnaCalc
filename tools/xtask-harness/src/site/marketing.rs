@@ -614,9 +614,41 @@ fn build_explorer_pages(
         .and_then(|line| line.strip_prefix("# "))
         .ok_or("docs/site/developers/calcfunc.md has no title")?
         .to_owned();
+    // `## Title {#id}` gives a section a stable anchor (the renderer escapes raw HTML): the
+    // marker leaves both editions, and the HTML heading gets the id.
+    let mut anchors = Vec::new();
+    let page = page
+        .lines()
+        .map(|line| match line.strip_prefix("## ").and_then(|rest| rest.strip_suffix('}')) {
+            Some(rest) => match rest.rsplit_once(" {#") {
+                Some((title, id)) => {
+                    anchors.push((title.to_owned(), id.to_owned()));
+                    format!("## {title}")
+                }
+                None => line.to_owned(),
+            },
+            None => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let edition = "/developers/calcfunc/index.md";
     let extra = llms::write_edition(output, edition, &page)?;
-    let body = format!(r#"<article class="site-doc">{}</article>"#, markdown(&page));
+    let mut html = markdown(&page);
+    for (title, id) in &anchors {
+        let heading = format!("<h2>{}</h2>", escape(title));
+        if !html.contains(&heading) {
+            return Err(format!("docs/site/developers/calcfunc.md: heading {title:?} not rendered"));
+        }
+        html = html.replacen(&heading, &format!(r#"<h2 id="{id}">{}</h2>"#, escape(title)), 1);
+    }
+    // The example link is code in the Markdown edition and a working link on the page.
+    let example = "https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29";
+    html = html.replacen(
+        &format!("<code>{example}</code>"),
+        &format!(r#"<a href="{example}"><code>{example}</code></a>"#),
+        1,
+    );
+    let body = format!(r#"<article class="site-doc">{html}</article>"#);
     write_nested(
         &output.join("developers/calcfunc/index.html"),
         layout
@@ -1453,7 +1485,9 @@ mod tests {
                 // fxi1 picks 16, 17: the CalcFunc page with its Markdown edition, and the rooms.
                 let calcfunc = source(&dir, "developers/calcfunc/index.html")?;
                 assert!(calcfunc.contains("calc_func::{EvalServices"), "the doctest is on the page");
-                assert!(calcfunc.contains(r#"id="embedding""#) && calcfunc.contains(r#"id="links""#));
+                assert!(calcfunc.contains(r#"<h2 id="embedding">"#) && calcfunc.contains(r#"<h2 id="links">"#));
+                assert!(!calcfunc.contains("&lt;h2") && !calcfunc.contains("{#"), "no markup shown as text");
+                assert!(calcfunc.contains(r#"<a href="https://dnacalc.com/onecalc/#f=%3DROUND%282.345%2C2%29">"#));
                 assert!(source(&dir, "developers/calcfunc/index.md")?.contains("FUNC.ROUND.json"));
                 let rooms = source(&dir, "onecalc/gallery/index.html")?;
                 assert!(rooms.contains(r#"href="/onecalc/gallery/hall-of-shame/""#));

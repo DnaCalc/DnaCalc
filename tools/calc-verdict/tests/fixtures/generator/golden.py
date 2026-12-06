@@ -31,18 +31,9 @@ def work(job):
     return out
 
 
-if __name__ == "__main__":
-    jobs = [(f, b.name) for f in FILES for b in load(f)]
-    jobs.sort(key=lambda j: -len(next(x for x in load(j[0]) if x.name == j[1])))
-    with multiprocessing.Pool(int(sys.argv[1]) if len(sys.argv) > 1 else 4) as pool: res = pool.map(work, jobs, chunksize=1)
-    order = {j: k for k, j in enumerate((f, b.name) for f in FILES for b in load(f))}
-    res.sort(key=lambda r: order[(r["file"], r["name"])])
-    for r in res: print(f"{r['name']:38s} {r['len']:>10,d} rows  {r.pop('_seconds'):6.1f} s  all {r['all_args_sha256'][:16]}" + (f"  distinct {r['distinct_invocations']:,d}" if "distinct_invocations" in r else ""))
-    json.dump({"format": "dnacalc-gen-golden/1", "language": "dnacalc-gen/1",
-               "argument_line": "tokens of call 0 joined by ',' then LF; number = 16 lower-case hex digits of the binary64 bits",
-               "batches": res}, open("golden.json", "w"), indent=1)
+def write_mix_vectors():
     triples = [("binom.dist/large-n-sampled", "p", 1), ("kinds/random", "l", 7)]
-    mixv = [{"batch": bn, "axis": ax, "seed": sd, "key_text_utf8": f"dnacalc-gen/1\\n{bn}\\n{ax}\\n{sd}", "key": f"{key_of(bn, ax, sd):016x}",
+    mixv = [{"batch": bn, "axis": ax, "seed": sd, "key_text_utf8": f"dnacalc-gen/1\n{bn}\n{ax}\n{sd}", "key": f"{key_of(bn, ax, sd):016x}",
              "mix": [{"i": i, "u": f"{mix(key_of(bn, ax, sd), i):016x}"} for i in list(range(12)) + [65535, 65536, 3999999, 2 ** 40]]} for bn, ax, sd in triples]
     u = mix(key_of(*triples[0]), 5)
     v = mix(key_of(*triples[0], "\nmantissa"), 5)
@@ -52,4 +43,17 @@ if __name__ == "__main__":
     json.dump({"format": "dnacalc-gen-golden-mix/1", "definition": "mix(key, i) = splitmix64 output function of (key + (i + 1) * 0x9E3779B97F4A7C15) mod 2^64; "
                "key = first 8 bytes, big-endian, of SHA-256(UTF-8 'dnacalc-gen/1' LF batch LF axis LF decimal seed)", "streams": mixv, "reductions": red},
               open("golden-mix.json", "w"), indent=1)
+
+
+if __name__ == "__main__":
+    jobs = [(f, b.name) for f in FILES for b in load(f)]
+    jobs.sort(key=lambda j: -len(next(x for x in load(j[0]) if x.name == j[1])))
+    with multiprocessing.Pool(int(sys.argv[1]) if len(sys.argv) > 1 else 4) as pool: res = pool.map(work, jobs, chunksize=1)
+    order = {j: k for k, j in enumerate((f, b.name) for f in FILES for b in load(f))}
+    res.sort(key=lambda r: order[(r["file"], r["name"])])
+    for r in res: print(f"{r['name']:38s} {r['len']:>10,d} rows  {r.pop('_seconds'):6.1f} s  all {r['all_args_sha256']}" + (f"  distinct {r['distinct_invocations']:,d}" if "distinct_invocations" in r else ""))
+    json.dump({"format": "dnacalc-gen-golden/1", "language": "dnacalc-gen/1",
+               "argument_line": "tokens of call 0 joined by ',' then LF; number = 16 lower-case hex digits of the binary64 bits",
+               "batches": res}, open("golden.json", "w"), indent=1)
+    write_mix_vectors()
     print("wrote golden.json, golden-mix.json")
