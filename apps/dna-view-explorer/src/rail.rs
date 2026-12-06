@@ -172,14 +172,72 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
     }
 }
 
+/// Where the bench's link came from, as (kind, id): `daily:<puzzle>`, `handbook:<function>`,
+/// `plate:<plate>` or `start:<step>`. `None` once the context bar is closed.
+pub(crate) fn context_of(bench: Bench) -> Option<(String, String)> {
+    let from = bench.arrival.with(|a| a.link.as_ref().and_then(|link| link.from.clone()))?;
+    let (kind, id) = from.split_once(':')?;
+    Some((kind.to_owned(), id.to_owned()))
+}
+
+/// The accessible name of a context bar's close button.
+pub(crate) fn close_label(kind: &str) -> Option<&'static str> {
+    match kind {
+        "daily" => Some("Close the puzzle"),
+        "handbook" => Some("Close the Handbook example"),
+        "plate" => Some("Close the gallery plate"),
+        _ => None,
+    }
+}
+
+/// Closes the bar (dc-4lz0c). Closed from the keyboard, focus goes to the formula, so the place
+/// is not lost with the bar; a tap leaves it alone (no on-screen keyboard pops up).
+fn close(bench: Bench, keyboard: bool) {
+    bench.close_context();
+    #[cfg(target_arch = "wasm32")]
+    if keyboard {
+        use leptos::wasm_bindgen::JsCast;
+        if let Some(field) = leptos::web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("formula"))
+            .and_then(|e| e.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+        {
+            let _ = field.focus();
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = keyboard;
+}
+
+/// A bar's close button: a visible ×, named for what it closes, reached with Tab.
+fn close_button(bench: Bench, kind: &str) -> impl IntoView {
+    let label = close_label(kind).unwrap_or("Close");
+    view! {
+        <button type="button" class="fx-close" data-skin0="close-context" aria-label=label title=label
+            on:click=move |event| close(bench, event.detail() == 0)>
+            <span aria-hidden="true">"×"</span>
+        </button>
+    }
+}
+
+/// Escape inside a bar closes it, as its close button does.
+fn escape_closes(bench: Bench) -> impl Fn(leptos::ev::KeyboardEvent) + 'static {
+    move |event| {
+        if event.key() == "Escape" {
+            event.prevent_default();
+            close(bench, true);
+        }
+    }
+}
+
 /// The bar above the formula for a link that came from somewhere: the daily puzzle (with
 /// guess-first), the Handbook (with the way back), a gallery plate or a Start here step.
 pub(crate) fn context_bar(bench: Bench, open: Callback<Trial>) -> impl IntoView {
     move || {
         let link = bench.arrival.with(|a| a.link.clone())?;
-        let from = link.from.clone()?;
-        let (kind, id) = from.split_once(':')?;
-        match kind {
+        let (kind, id) = context_of(bench)?;
+        let id = id.as_str();
+        match kind.as_str() {
             "daily" => {
                 let puzzle = daily::puzzle(id)?;
                 Some(daily_bar(bench, open, puzzle, link.formula.clone()).into_any())
@@ -191,9 +249,11 @@ pub(crate) fn context_bar(bench: Bench, open: Callback<Trial>) -> impl IntoView 
                     None => (HANDBOOK.to_owned(), format!("Back to {id} in the Handbook")),
                 };
                 Some(view! {
-                    <nav class="fx-context" data-skin0="context-handbook" aria-label="Where you came from">
+                    <nav class="fx-context" data-skin0="context-handbook" aria-label="Where you came from"
+                        on:keydown=escape_closes(bench)>
                         <a href=href data-skin0="back-to-handbook"><span aria-hidden="true">"← "</span>{label}</a>
                         <span class="fx-hint">"The example from the Handbook's Try it box. Change it and the answer follows."</span>
+                        {close_button(bench, "handbook")}
                     </nav>
                 }.into_any())
             }
@@ -202,9 +262,11 @@ pub(crate) fn context_bar(bench: Bench, open: Callback<Trial>) -> impl IntoView 
                 let room = gallery::room_route(&plate.category);
                 let recorded = gallery::recorded_text(&plate);
                 Some(view! {
-                    <nav class="fx-context" data-skin0="context-plate" aria-label="Where you came from">
+                    <nav class="fx-context" data-skin0="context-plate" aria-label="Where you came from"
+                        on:keydown=escape_closes(bench)>
                         <a href=room><span aria-hidden="true">"← "</span>"Back to the gallery room"</a>
                         <span><b>{plate.title}</b>" · Excel recorded "<code>{recorded}</code>" for this formula."</span>
+                        {close_button(bench, "plate")}
                     </nav>
                 }.into_any())
             }
@@ -271,7 +333,8 @@ fn daily_bar(bench: Bench, open: Callback<Trial>, puzzle: daily::Puzzle, origina
         })
     };
     view! {
-        <section class="fx-context fx-daily" data-skin0="context-daily" aria-label="Puzzle of the day">
+        <section class="fx-context fx-daily" data-skin0="context-daily" aria-label="Puzzle of the day"
+            on:keydown=escape_closes(bench)>
             <p class="fx-daily-head"><b>"Puzzle · "</b>{format!("{} · {}", puzzle.tier, puzzle.topic)}": "{puzzle.question.clone()}</p>
             <div class="fx-choices" role="group" aria-label="Your guess">{choice_buttons}</div>
             {verdict}
@@ -291,6 +354,7 @@ fn daily_bar(bench: Bench, open: Callback<Trial>, puzzle: daily::Puzzle, origina
                 <a href=back data-skin0="back-to-puzzle"><span aria-hidden="true">"← "</span>"Back to the puzzle"</a>
             </div>
             {try_next}
+            {close_button(bench, "daily")}
         </section>
     }
 }
@@ -334,6 +398,7 @@ impl Bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::write_link;
 
     /// fxi1 pick 14: every function the editor offers resolves to a Handbook page through the
     /// vendored index (refresh it with tools/site/refresh-handbook-index.py), so no function link
@@ -350,6 +415,70 @@ mod tests {
         // DOLLAR); the Explorer draws no Handbook link for it. Any other gap fails here.
         assert_eq!(missing, ["USDOLLAR"], "functions without a Handbook page");
         assert_eq!(handbook_for("round").map(|page| page.name), Some("ROUND"));
+    }
+
+    /// A bench opened on the link `fragment`, as the page arrives on it.
+    fn arrived(fragment: &str) -> Bench {
+        let link = calc_skin::ExplorerLink::parse(fragment).expect("a link");
+        let bench = crate::test_bench(link.formula.as_deref().unwrap_or_default());
+        bench.arrive(link);
+        bench
+    }
+
+    /// dc-4lz0c: closing the puzzle bar before a guess releases the held-back answer, and the
+    /// address (what Share copies and a reload opens) no longer carries the puzzle.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_4lz0c_closing_the_puzzle_before_a_guess_releases_the_answer_and_drops_the_context() {
+        let bench = arrived("#f=%3D1%2BTRUE&from=daily:newcomer-01&guess=1");
+        assert!(bench.guess_held());
+        assert_eq!(context_of(bench), Some(("daily".to_owned(), "newcomer-01".to_owned())));
+        assert_eq!(write_link(bench), "#f=%3D1%2BTRUE&from=daily%3Anewcomer-01&guess=1");
+        bench.close_context();
+        assert!(!bench.guess_held(), "closing releases the held-back answer");
+        assert_eq!(context_of(bench), None, "no bar after closing");
+        assert_eq!(write_link(bench), "#f=%3D1%2BTRUE");
+    }
+
+    /// dc-4lz0c: after a guess, closing drops the guess (`g`) from the address with the puzzle.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_4lz0c_closing_the_puzzle_after_a_guess_drops_the_guess() {
+        let bench = arrived("#f=%3D1%2BTRUE&from=daily:newcomer-01&guess=1");
+        bench.choice.set(Some(2));
+        assert_eq!(write_link(bench), "#f=%3D1%2BTRUE&from=daily%3Anewcomer-01&g=2");
+        bench.close_context();
+        assert_eq!(bench.choice.get_untracked(), None);
+        assert_eq!(write_link(bench), "#f=%3D1%2BTRUE");
+    }
+
+    /// dc-4lz0c: the Handbook and gallery plate bars close the same way, and an unrelated formula
+    /// typed afterwards is shared without their context.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_4lz0c_the_handbook_and_plate_bars_close_the_same_way() {
+        for (fragment, kind) in [
+            ("#f=%3DROUND%28-7.25%2C1%29&from=handbook:ROUND", "handbook"),
+            ("#f=%3D1&from=plate:lambda-factorial", "plate"),
+        ] {
+            let bench = arrived(fragment);
+            assert_eq!(context_of(bench).map(|(k, _)| k).as_deref(), Some(kind));
+            bench.formula.set("=SUM(1,2)".to_owned());
+            assert!(write_link(bench).contains("&from="), "{kind}: kept until closed");
+            bench.close_context();
+            assert_eq!(context_of(bench), None, "{kind}");
+            assert_eq!(write_link(bench), "#f=%3DSUM%281%2C2%29", "{kind}");
+        }
+    }
+
+    /// dc-4lz0c: each bar's close button says what it closes.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_4lz0c_each_close_button_names_its_bar() {
+        assert_eq!(close_label("daily"), Some("Close the puzzle"));
+        assert_eq!(close_label("handbook"), Some("Close the Handbook example"));
+        assert_eq!(close_label("plate"), Some("Close the gallery plate"));
+        assert_eq!(close_label("start"), None, "Start here draws no bar");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
