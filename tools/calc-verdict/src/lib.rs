@@ -64,6 +64,7 @@ mod sha256;
 mod typed;
 mod verdict;
 mod witness;
+mod witness_v2;
 
 /// The value model the comparisons are typed over, and the numeric mode that selects an Exact
 /// target.
@@ -102,6 +103,10 @@ pub use verdict::{
 pub use witness::{
     ReadingSource, Severity, WITNESS_SET_FORMAT, WitnessInvocation, WitnessRow, WitnessSet,
     decode_argument, decode_result, encode_result, result_index, select_result,
+};
+pub use witness_v2::{
+    RowV2, WHY, WITNESS_SET_FORMAT_2, argument_token, canonical_json, context_json, reading_object,
+    result_token, row_id, typed_json,
 };
 
 use std::fmt;

@@ -1260,12 +1260,13 @@ fn detect_period(y: &[f64]) -> usize {
     if denominator == 0.0 || !denominator.is_finite() {
         return 0;
     }
-    let r = |k: usize| -> f64 { (0..n - k).map(|i| d[i] * d[i + k]).sum::<f64>() / denominator };
+    let lag_product = |k: usize| (0..n - k).map(|i| d[i] * d[i + k]).sum::<f64>();
     if n == 5 {
         // Measured five-point boundary (eng21 five_quadric: 22 switch points
         // on 12 residual planes fit one quadric to 7e-7): period two exactly
         // when the residual periodogram at frequency two exceeds 1.4 times
         // the one at frequency one.
+        let r = |k| lag_product(k) / denominator;
         let c1 = r(1) + r(4);
         let c2 = r(2) + r(3);
         let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
@@ -1275,9 +1276,13 @@ fn detect_period(y: &[f64]) -> usize {
     }
 
     let mut u = Vec::with_capacity(n);
+    let mut lag_products = Vec::with_capacity(n);
     u.push(1.0);
+    lag_products.push(denominator);
     for k in 1..n {
-        u.push(r(k) * n as f64 / (n - k) as f64);
+        let product = lag_product(k);
+        lag_products.push(product);
+        u.push((product / denominator) * n as f64 / (n - k) as f64);
     }
 
     let ends = n / 10;
@@ -1389,6 +1394,7 @@ fn detect_period(y: &[f64]) -> usize {
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
+    let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
     let mut separate_bin_confirms_four = false;
@@ -1535,20 +1541,39 @@ fn detect_period(y: &[f64]) -> usize {
                 {
                     continue;
                 }
+                let confirmed_period = |peak: usize| {
+                    let period = peak / 2;
+                    if !(6..=last_lag).contains(&period) || !qualifies(period) {
+                        return None;
+                    }
+                    // Map the adjacent lags at the midpoint directly to the second harmonic.
+                    // Rounding the fundamental bin first can skip the strongest bin.
+                    let upper_period = peak.div_ceil(2);
+                    let harmonic = doubled_start == doubled_left
+                        && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
+                        && (period..=upper_period).contains(&(2 * p_top))
+                        && (left + 1..right).contains(&period)
+                        && (is_peak(period) || is_peak(upper_period));
+                    ((period >= b && is_peak(period)) || harmonic).then_some(period)
+                };
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
-                let period = peak / 2;
-                if !(6..=last_lag).contains(&period) || !qualifies(period) {
-                    continue;
-                }
-                // Map the two adjacent lags at the midpoint directly to the second harmonic.
-                // Rounding a fundamental bin first and then doubling can skip the strongest bin.
-                let upper_period = peak.div_ceil(2);
-                let harmonic = doubled_start == doubled_left
-                    && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
-                    && (period..=upper_period).contains(&(2 * p_top))
-                    && (left + 1..right).contains(&period)
-                    && (is_peak(period) || is_peak(upper_period));
-                if (period >= b && is_peak(period)) || harmonic {
+                let found = confirmed_period(peak).or_else(|| {
+                    // Combining the lag-count and variance factors before applying
+                    // them to the lag product can change which crest wins near a tie.
+                    let scores = doubled_scores.get_or_insert_with(|| {
+                        let normalization = n as f64 / denominator;
+                        lag_products
+                            .iter()
+                            .enumerate()
+                            .map(|(lag, &product)| {
+                                let weight = excel_x87_mul(normalization, ((n - lag) as f64).recip());
+                                if weight.is_normal() { product * weight } else { u[lag] }
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    confirmed_period(argmax_slice(scores, doubled_start, doubled_right))
+                });
+                if let Some(period) = found {
                     push_unique(&mut candidates, period);
                     wide_window_confirms_adjacent |= period == adjacent_to_short;
                     break;

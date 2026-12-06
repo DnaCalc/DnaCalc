@@ -1,4 +1,7 @@
-"""Writes golden.json: the vectors every port of classify.py must reproduce (dc-vluns, PF.1).
+"""Writes golden.json: the vectors every port of classify.py must reproduce (dc-vluns, PF.1), and
+witness-set-2.vector.jsonl: a version 2 witness set every reader must accept with the ids it
+holds and write back byte for byte (dc-yd5jd, PF.2a). The vector's answers are made up to exercise
+the format; its reading says so, and its function name is no Excel function.
 
     python3 golden.py
 
@@ -9,6 +12,7 @@ import os
 import struct
 
 import classify
+import witness_set
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", ".."))
 AXES = "crates/calc-func/tests/canaries/BINOM.DIST.axes.json"
@@ -76,7 +80,48 @@ CELLS = [
 ]
 
 
+VECTOR_READINGS = [
+    {"bitness": "64-bit", "capture_date": "2026-12-06", "cpu": {"brand": "a CPU brand string", "family": "25",
+     "model": "96", "vendor": "AuthenticAMD"}, "excel_build": "16.0.20131.20000", "id": "r1",
+     "invocation": {"date_system": "1900", "input_transport": "cell_value2_bulk"}, "os": "Windows",
+     "provenance": {"locator": "format test vector; not an Excel reading"}},
+    {"id": "r2", "provenance": {"locator": "format test vector; not an Excel reading"}},
+]
+VECTOR_ROWS = [
+    ([text("0x3ff0000000000000")], None, num(18.0), "r1", [], ["pair"]),
+    ([{"text": "d800000d000a"}], None, {"text": "dc00"}, "r1", [], ["edge:text=lone surrogate"]),
+    ([num(1.0), {"missing": True}, {"logical": True}], ["cell", "cell", "literal"], {"error": "getting_data"},
+     "r1", [], ["cell", "lesson:literal-coercion"]),
+    ([array(2, 2, [num(1.0), text(""), {"empty": True}, {"error": "na"}])], None,
+     array(1, 2, [num(-0.0), {"logical": False}]), "r2", [], ["representative"]),
+    ([{"empty": True}], None, {"empty": True}, "r1", [("r2", num(0.0))], ["conflict", "regression"]),
+]
+
+
+def vector_lines():
+    """The vector in the byte form calc-verdict writes: header fields in the specification's order,
+    row fields in theirs, every other object with its keys sorted."""
+    c = witness_set.canonical
+    header = '{"format":"dnacalc-witness-set/2","profile":"canary/1","function":"FORMAT.VECTOR","aliases":[],' \
+             '"readings":%s}' % c(VECTOR_READINGS)
+    lines = [header]
+    contexts = {r["id"]: r.get("invocation", {}) for r in VECTOR_READINGS}
+    for args, forms, expected, reading, other, why in VECTOR_ROWS:
+        fields = ['"id":%s' % c(witness_set.row_id("FORMAT.VECTOR", args, forms, contexts[reading])),
+                  '"args":%s' % c(args)]
+        if forms:
+            fields.append('"forms":%s' % c(forms))
+        fields += ['"expected":%s' % c(expected), '"reading":%s' % c(reading)]
+        if other:
+            fields.append('"other":[%s]' % ",".join('{"reading":%s,"expected":%s}' % (c(r), c(e)) for r, e in other))
+        fields.append('"why":%s' % c(why))
+        lines.append("{%s}" % ",".join(fields))
+    return "".join(line + "\n" for line in lines)
+
+
 def main():
+    with open("witness-set-2.vector.jsonl", "w", encoding="utf-8", newline="") as f:
+        f.write(vector_lines())
     axes = classify.Axes(os.path.join(ROOT, AXES))
     out = {
         "classifier": classify.CLASSIFIER,
