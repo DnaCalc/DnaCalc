@@ -499,8 +499,8 @@ better program to protect a count.
     not-modelled result) unless its wrapper publishes subnormals, and Excel does one of three
     things there: answers 0, publishes the subnormal, or reports an error. For each function and
     shape, bisect the engine's own edge of the normal range in one argument, ask 40 rows around
-    it and compare kinds (normal, subnormal, zero, error, refused). 164 cases in four scans found
-    five rules in minutes each: F.DIST's unit-shape power is published at `d2 = 2`, a one-tail
+    it and compare kinds (normal, subnormal, zero, error, refused). A corner sample of the T and F
+    wrappers and four such scans (164 cases) found five rules in minutes each: F.DIST's unit-shape power is published at `d2 = 2`, a one-tail
     Student t is 0, T.DIST's density is 0 from 3 degrees of freedom, published at 2 and #DIV/0!
     at 1 where its denominator overflows, the Weibull cumulative is published (negative values
     included), PV is 0 (docs/research/far-tail-scan-2026-12-06, lane fbl5). The unit-shape arms
