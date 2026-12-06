@@ -2,6 +2,11 @@
 
 use crate::locale::{FormatProfile, LocaleId};
 
+/// Excel 16.0.20625.20142 month names after `mmm` under `B2[$-0c....]`.
+pub(super) const ARABIC_FRENCH_B2_MONTHS: [&str; 12] = [
+    "جانفييه", "فيفرييه", "مارس", "أفريل", "مي", "جوان", "جوييه", "أوت", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر",
+];
+
 #[derive(Clone, Copy)]
 struct LocaleNames {
     months_short: [&'static str; 12],

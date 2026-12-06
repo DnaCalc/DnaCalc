@@ -1333,11 +1333,116 @@ pub fn exact_fpatan(y: &Ext80, x: &Ext80) -> Option<Exact128> {
     ))
 }
 
-/// `FPTAN`'s exact value (the tangent) for a finite nonzero operand.
+/// `FPTAN`'s exact value (the tangent) for a finite nonzero operand: from 1 in magnitude the
+/// operand is reduced by pi/2 (`reduce_half_pi`), and the tangent of the remainder, or minus
+/// its cotangent for an odd multiple, is taken.
 #[allow(dead_code)] // read by tools/x87-atlas
 pub fn exact_tan(x: &Ext80) -> Option<Exact128> {
-    let r = Big::from_unpacked(&finite_operand(x)?);
-    Some(Exact128::from_big(big_sin(r).div(big_cos(r)), false))
+    let u = finite_operand(x)?;
+    if u.exp < 0 {
+        let r = Big::from_unpacked(&u);
+        return Some(Exact128::from_big(big_sin(r).div(big_cos(r)), false));
+    }
+    let (r, odd) = reduce_half_pi(&u);
+    let (s, c) = (big_sin(r), big_cos(r));
+    let t = if odd { c.div(s).neg() } else { s.div(c) };
+    Some(Exact128::from_big(if u.neg { t.neg() } else { t }, false))
+}
+
+/// pi/2 times 2^320, rounded down, as six 64-bit words (least significant first); pi from
+/// Machin's formula at 460 bits (its top 128 bits are `PI_M`).
+const HALF_PI_320: [u64; 6] = [
+    0xa294_10f3_1c68_09bb,
+    0x0417_7d4c_7627_3644,
+    0x5204_9c11_14cf_98e8,
+    0x898c_c517_01b8_39a2,
+    0x921f_b544_42d1_8469,
+    0x1,
+];
+
+/// `|x|` (exponent 0 to 62) reduced by pi/2 in 384-bit integer arithmetic at scale 2^-320: the
+/// remainder `r = |x| - k pi/2` with `|r| <= pi/4` (to about 126 bits, absolute error below
+/// 2^-250) and whether `k` is odd.
+fn reduce_half_pi(u: &Unpacked) -> (Big, bool) {
+    type W = [u64; 6];
+    let shl = |v: u64, sh: u32| -> W {
+        let mut w = [0u64; 6];
+        let (i, b) = ((sh / 64) as usize, sh % 64);
+        w[i] |= v << b;
+        if b > 0 && i + 1 < 6 {
+            w[i + 1] |= v >> (64 - b);
+        }
+        w
+    };
+    let mul = |a: &W, k: u64| -> W {
+        let mut w = [0u64; 6];
+        let mut carry = 0u128;
+        for i in 0..6 {
+            let p = a[i] as u128 * k as u128 + carry;
+            w[i] = p as u64;
+            carry = p >> 64;
+        }
+        debug_assert!(carry == 0);
+        w
+    };
+    let less = |a: &W, b: &W| -> bool {
+        for i in (0..6).rev() {
+            if a[i] != b[i] {
+                return a[i] < b[i];
+            }
+        }
+        false
+    };
+    let sub = |a: &W, b: &W| -> W {
+        let mut w = [0u64; 6];
+        let mut borrow = 0u64;
+        for i in 0..6 {
+            let (d1, b1) = a[i].overflowing_sub(b[i]);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            w[i] = d2;
+            borrow = (b1 || b2) as u64;
+        }
+        w
+    };
+    let x = shl(u.sig, (u.exp + 257) as u32);
+    let mut half = [0u64; 6];
+    for i in 0..6 {
+        half[i] = (HALF_PI_320[i] >> 1) | if i + 1 < 6 { HALF_PI_320[i + 1] << 63 } else { 0 };
+    }
+    // k from the 128-bit quotient |x| / (pi/2), then corrected to the nearest multiple.
+    let q = Big::from_unpacked(&Unpacked { neg: false, ..*u }).div(Big::pi().scale2(-1));
+    let mut k: u64 = if q.e < 0 {
+        0
+    } else {
+        let int = q.m >> (127 - q.e);
+        let frac_half = (q.m >> (126 - q.e)) & 1;
+        (int + frac_half) as u64
+    };
+    let (neg, r) = loop {
+        let kp = mul(&HALF_PI_320, k);
+        let (neg, r) = if less(&x, &kp) { (true, sub(&kp, &x)) } else { (false, sub(&x, &kp)) };
+        if !less(&half, &r) {
+            break (neg, r);
+        }
+        if neg { k -= 1 } else { k += 1 }
+    };
+    // The remainder's top 128 bits as a Big: value r * 2^-320.
+    let top = (0..6).rev().find(|&i| r[i] != 0);
+    let Some(top) = top else {
+        return (BIG_ZERO, k & 1 == 1);
+    };
+    let lz = r[top].leading_zeros();
+    let p = top as i32 * 64 + 63 - lz as i32; // bit index of the leading one
+    let mut m: u128 = 0;
+    for i in (0..6).rev() {
+        let bit_lo = i as i32 * 64;
+        let sh = 127 - (p - bit_lo); // where limb i's bit 0 lands in m
+        if sh >= 128 || sh <= -64 {
+            continue;
+        }
+        m |= if sh >= 0 { (r[i] as u128) << sh } else { (r[i] as u128) >> -sh };
+    }
+    (Big { neg, e: p - 320, m }, k & 1 == 1)
 }
 
 /// `FSIN`'s exact value for a finite nonzero operand.
@@ -1735,17 +1840,17 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_6a,
+        m: 0xe87d6_bda43_7afe2_47,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_5398b_78,
+        m: 0x9be60_d47a5_53a6b_59,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec2_cb9cd_ba,
+        m: 0xca971_a0ec1_d107f_1e,
     },
 ];
 
@@ -1758,17 +1863,17 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_bd,
+        m: 0x96f2c_97ddd_f7901_af,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9b03_56,
+        m: 0xea5c0_005e3_c9b5a_5f,
     },
     Fp68 {
         neg: false,
-        e: 0,
-        m: 0x80000_00000_0b571_14,
+        e: -1,
+        m: 0xfffff_fffff_ffcb4_e3,
     },
 ];
 
@@ -2034,8 +2139,31 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
 const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
 
+/// `sum_n (-1)^n z^n / (2n + k)!` (`k` 2: `(1 - cos x)/x^2`; `k` 3: `(x - sin x)/x^3`, both as
+/// functions of `z = x^2`), for `0 <= z <= 1/16`.
+fn big_trig_series(z: Big, k: u64) -> Big {
+    let mut f = 1u64;
+    for i in 2..=k {
+        f *= i;
+    }
+    let mut term = Big::from_u64(1).div_small(f);
+    let mut sum = term;
+    let mut n = k;
+    loop {
+        term = term.mul(z).div_small((n + 1) * (n + 2)).neg();
+        if negligible(&term, &sum) {
+            break;
+        }
+        sum = sum.add(term);
+        n += 2;
+    }
+    sum
+}
+
 /// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
-/// toward zero to 67 bits: below 1/4 the exact values; from 1/4 a table of quarter-binade
+/// toward zero to 67 bits: below 1/4 from `z = r^2` cut to 67 bits, the two series rounded to
+/// 64 bits as multiplier operands and the products cut to 67 bits (`big_trig_series`;
+/// `X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`); from 1/4 a table of quarter-binade
 /// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
 /// place), sin c and cos c rounded to nearest at 67 bits, sin(r - c) rounded to nearest at 64
 /// bits in the products, the corrections cut to 67 bits before they are added.
@@ -2045,8 +2173,17 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         ..b
     };
     let ar = Big { neg: false, ..r };
-    let (s, c) = if ar.e < -2 {
-        (big_sin(ar), big_cos(ar))
+    let (s, c) = if ar.is_zero() {
+        (ar, Big::from_u64(1))
+    } else if ar.e < -2 {
+        // z = r^2 cut to 67 bits; 1 - cos r = cut67(z * RN64((1 - cos)/z)); r - sin r =
+        // cut67(r * RN64(z * RN64((r - sin r)/(r z)))); each difference with 1 or r is exact
+        // (big_add_exact) and cut to 67 bits below.
+        let z = cut67(ar.mul(ar));
+        let w = cut67(z.mul(big_round_nearest(big_trig_series(z, 2), 64)));
+        let p = big_round_nearest(big_trig_series(z, 3), 64);
+        let d = cut67(ar.mul(big_round_nearest(z.mul(p), 64)));
+        (big_add_exact(ar, d.neg()).0, big_add_exact(Big::from_u64(1), w.neg()).0)
     } else {
         let centre = Big {
             m: (ar.m >> 125 << 125) | 1 << 124,
@@ -2076,6 +2213,11 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     if u.class != Class::Finite || u.exp >= 62 {
         return ext_tan(x, cw);
+    }
+    if u.exp < -68 {
+        // Below 2^-68 the operand itself, exact (measured: every operand from 2^-16382 to just
+        // below 2^-68 under RD; from 2^-68 up one unit less, `RC-tiny`).
+        return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
     }
     let ax = Unpacked { neg: false, ..u };
     let (r, odd) = if u.exp < -1 {
@@ -2495,11 +2637,70 @@ mod tests {
                 0xbfff_9474_9b3c_c11c_db3d,
             ],
         ];
+        // Below 1/4: z = x^2 cut to 67 bits; 1 - cos x as z times (1 - cos x)/z rounded to nearest at 64
+        // bits, cut to 67 bits; x - sin x as x times (z times (x - sin x)/(x z) rounded to 64 bits)
+        // rounded to 64 bits, cut to 67 bits (lane x87c, INTEL-6-60, 2026-12-06, `intervals`).
+        let small: [[u128; 4]; 6] = [
+            [
+                0xbffa_d0ff_db97_4f63_4961,
+                0xbffa_d12e_5709_371d_831a,
+                0xbffa_d12e_5709_371d_831b,
+                0xbffa_d12e_5709_371d_831a,
+            ],
+            [
+                0x3ffa_da2b_0b9e_8029_348c,
+                0x3ffa_da5f_ec1a_db8d_58a6,
+                0x3ffa_da5f_ec1a_db8d_58a5,
+                0x3ffa_da5f_ec1a_db8d_58a6,
+            ],
+            [
+                0x3ffb_b2bb_b125_2cca_54aa,
+                0x3ffb_b330_3632_27a5_6900,
+                0x3ffb_b330_3632_27a5_68ff,
+                0x3ffb_b330_3632_27a5_6900,
+            ],
+            [
+                0xbffb_c9a6_41bd_f0f8_95e8,
+                0xbffb_ca4d_ba18_8b59_94a1,
+                0xbffb_ca4d_ba18_8b59_94a2,
+                0xbffb_ca4d_ba18_8b59_94a1,
+            ],
+            [
+                0xbffc_f900_351c_da6e_2724,
+                0xbffc_fe07_0822_c147_8158,
+                0xbffc_fe07_0822_c147_8159,
+                0xbffc_fe07_0822_c147_8158,
+            ],
+            [
+                0x3ffc_b07f_449a_f1b3_7c1c,
+                0x3ffc_b244_162d_94df_4796,
+                0x3ffc_b244_162d_94df_4796,
+                0x3ffc_b244_162d_94df_4797,
+            ],
+        ];
+        // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
+        // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
+        let tiny: [[u128; 4]; 2] = [
+            [
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+            ],
+            [
+                0x0000_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+            ],
+        ];
         for [x, rn, rd, ru] in rows
             .into_iter()
             .chain(table)
             .chain(corrections)
             .chain(reduced)
+            .chain(small)
+            .chain(tiny)
         {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
@@ -2955,7 +3156,7 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 9] = [
+        let edges: [[u128; 4]; 11] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -3010,6 +3211,18 @@ mod tests {
                 0x3ffc_a876_1a5b_54b9_39d0,
                 0x3ffc_a876_1a5b_54b9_39d1,
             ],
+            [
+                0x3ffb_d88f_9d36_0ff1_6555,
+                0x3ffb_9bbf_258f_aa6e_60f5,
+                0x3ffb_9bbf_258f_aa6e_60f5,
+                0x3ffb_9bbf_258f_aa6e_60f6,
+            ],
+            [
+                0xbffc_ab16_5249_fae4_2111,
+                0xbffb_dff5_6ec8_2b11_a206,
+                0xbffb_dff5_6ec8_2b11_a206,
+                0xbffb_dff5_6ec8_2b11_a205,
+            ],
         ];
         for [x, rn, rd, ru] in edges {
             let x = value(x);
@@ -3018,6 +3231,27 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         assert_eq!(amd::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
+    }
+
+    /// The exact tangent reduces by pi/2 from 1 in magnitude: tangents of operands up to 2^63 and
+    /// near a multiple of pi/2, against an independent evaluation (Python integers, pi from
+    /// Machin's formula at 700 bits; lane x87c, 2026-12-06: 5,000 operands, the 64-bit floor
+    /// equal on all, tails within 9 units).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn exact_tan_reduces_large_operands() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // (x, negative, exponent, floor)
+        let rows: [(u128, bool, i32, u64); 4] = [
+            (0xc02c_89c4_28d8_89eb_3061, true, 3, 0x9d55_0c5c_e227_f1bc),
+            (0xc03d_deae_71b3_b517_da60, false, 0, 0x8833_da93_cef1_96d1),
+            (0x4013_f4f9_f8af_50a4_b220, false, 0, 0x8ed3_1c86_9d46_0b90),
+            (0x4013_b9dc_4de7_5ca0_5fbb, false, -47, 0xb27d_8588_a7cc_bba8),
+        ];
+        for (x, neg, exp, floor) in rows {
+            let e = exact_tan(&value(x)).unwrap();
+            assert_eq!((e.neg, e.exp, e.floor), (neg, exp, floor), "{x:x}");
+        }
     }
 
     /// The exported exact values (dc-r5jsp) against values computed independently at 90 decimal

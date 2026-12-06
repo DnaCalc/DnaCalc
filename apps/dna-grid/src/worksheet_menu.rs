@@ -10,8 +10,16 @@ pub(super) fn focus_grid(session: Session) {
 }
 
 pub(super) fn focus_item(command: &str) {
+    focus_selector(&format!("[data-command='{command}']"));
+}
+
+pub(super) fn focus_item_in(component: &str, command: &str) {
+    focus_selector(&format!("[data-dnacalc='{component}'] [data-command='{command}']"));
+}
+
+fn focus_selector(selector: &str) {
     if let Some(button) = document()
-        .query_selector(&format!("[data-command='{command}']"))
+        .query_selector(selector)
         .ok()
         .flatten()
         .and_then(|element| element.dyn_into::<HtmlElement>().ok())
@@ -29,12 +37,26 @@ pub(super) fn panel(
     height: &'static str,
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
 ) -> impl IntoView {
+    panel_with_handler(component, title, x, y, height, choices, move |command| {
+        let _ = session.command(command);
+    })
+}
+
+pub(super) fn panel_with_handler(
+    component: &'static str,
+    title: &'static str,
+    x: i32,
+    y: i32,
+    height: &'static str,
+    choices: impl IntoIterator<Item = (&'static str, &'static str)>,
+    run: impl Fn(&'static str) + Copy + 'static,
+) -> impl IntoView {
     let buttons = choices
         .into_iter()
         .map(|(command, label)| {
             view! {
                 <button type="button" role="menuitem" data-command=command
-                    on:click=move |_| { let _ = session.command(command); }>{label}</button>
+                    on:click=move |_| run(command)>{label}</button>
             }
         })
         .collect_view();

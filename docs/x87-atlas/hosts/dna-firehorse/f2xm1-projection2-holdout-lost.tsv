@@ -1,0 +1,8 @@
+set	cw	x	hardware	model
+map-exp	173f	3ffde9fd7f8b42e40a0c	3ffdbed202b8f7257615	3ffdbed202b8f7257614
+map-exp	1b3f	3ffde9fd7f8b42e40a0c	3ffdbed202b8f7257616	3ffdbed202b8f7257615
+map-exp	133f	3ffde96153319625a8db	3ffdbe3d79e896d941d9	3ffdbe3d79e896d941da
+map-exp	133f	3ffdfd9c06f5d9df5dd2	3ffdd1bce0dd948fbe96	3ffdd1bce0dd948fbe95
+map-pow2	173f	bffdfad61b0f82ed4338	bffd936bee68305e9598	bffd936bee68305e9599
+map-pow2	1b3f	bffdfad61b0f82ed4338	bffd936bee68305e9597	bffd936bee68305e9598
+map-pow2	133f	bffdf2dd077e4c476d0f	bffd8f7710ea6f7089bb	bffd8f7710ea6f7089ba
