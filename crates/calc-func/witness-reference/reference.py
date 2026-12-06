@@ -94,6 +94,8 @@ def ref(*names):
 def fl(v): return int(mp.floor(mpf(v)))
 
 # ---- elementary ----
+@ref('ACOT')
+def _(x): return mp.pi / 2 - mp.atan(mpf(x))
 @ref('ATAN')
 def _(x): return mp.atan(mpf(x))
 @ref('ATAN2')
@@ -613,8 +615,15 @@ def _(k, n, K, N):
 def _(*xs):
     xs = [fl(x) for arg in xs for x in _flat(arg) if is_numeric_argument(x)]
     return mp.factorial(sum(xs)) / mp.fprod([mp.factorial(x) for x in xs])
-@ref('ERFC')
+@ref('ERFC', 'ERFC.PRECISE')
 def _(x): return mp.erfc(mpf(x))
+@ref('ERF.PRECISE')
+def _(x): return mp.erf(mpf(x))
+@ref('ERF')
+def _(lower, upper=None):
+    if upper is None:
+        return mp.erf(mpf(lower))
+    return mp.erf(mpf(upper)) - mp.erf(mpf(lower))
 
 
 def _flat(a):

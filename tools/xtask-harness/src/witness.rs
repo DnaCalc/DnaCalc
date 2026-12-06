@@ -3030,6 +3030,9 @@ const CALL_COUNT_COLUMNS: usize = 6;
 const RANGE_HEADER: &str =
     "\tsignatures\ttyped\ttyped_declared\tstrata\tstrata_declared\tcells\tcells_declared";
 const RANGE_COLUMNS: usize = 7;
+/// The platform class the line was judged on (PF.3; design section 7): `hard/INTEL-6-60`,
+/// `hard/AMD-23-1`, `soft-amd`; `-` on a line no judge has rewritten since.
+const CLASS_HEADER: &str = "\tplatform_class";
 /// Where the axes files of the portfolio live, one per function (`<FUNCTION>.axes.json`).
 const AXES_DIR: &str = "crates/calc-func/tests/canaries";
 
@@ -3195,6 +3198,7 @@ fn write_status(
     bank: &str,
     statuses: &[Status],
     only: Option<&str>,
+    platform_class: &str,
 ) -> Result<(), String> {
     let path = root.join(STATUS);
     let commit = calc_func_commit(root);
@@ -3218,6 +3222,9 @@ fn write_status(
                 if columns <= LEGACY_STATUS_COLUMNS + CALL_COUNT_COLUMNS {
                     line.push_str(&range_columns(None));
                 }
+                if columns <= LEGACY_STATUS_COLUMNS + CALL_COUNT_COLUMNS + RANGE_COLUMNS {
+                    line.push_str("\t-");
+                }
                 lines.insert((f.to_owned(), b.to_owned()), line);
             }
         }
@@ -3238,11 +3245,14 @@ fn write_status(
             s.counts.gross,
             s.counts.structural,
             s.counts.refused,
-        ) + &range_columns(s.range.as_ref());
+        ) + &range_columns(s.range.as_ref())
+            + "\t"
+            + platform_class;
         lines.insert((s.function.clone(), bank.to_owned()), line);
     }
     let mut text = String::from(STATUS_HEADER);
     text.push_str(RANGE_HEADER);
+    text.push_str(CLASS_HEADER);
     text.push('\n');
     for line in lines.values() {
         text.push_str(line);
@@ -4765,6 +4775,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         Bank::Full if request.intel_studies => "studies-intel",
         Bank::Full => "full",
     };
+    let (platform_class, platform_report) = crate::platform::this_process();
     if let Some(path) = &request.report {
         let functions: Vec<Value> = statuses.iter().map(|s| serde_json::json!({
             "function": s.function, "rows": s.rows, "matched": s.matched,
@@ -4797,7 +4808,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             }
         }
         let summary = serde_json::json!({
-            "format": "dnacalc-witness-summary", "bank": bank,
+            "format": "dnacalc-witness-summary", "bank": bank, "platform": platform_report,
             "totals": {"functions": statuses.len(), "exact": exact, "rows": rows,
                 "matched": matched, "failed": rows - matched, "unread": unread_rows, "excluded": excluded},
             "functions": functions,
@@ -4807,8 +4818,8 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         println!("xtask witness: wrote read-only report {}", path.display());
     } else {
-        write_status(&ws.root, bank, &statuses, only)?;
-        println!("xtask witness: wrote {STATUS} ({bank})");
+        write_status(&ws.root, bank, &statuses, only, &platform_class)?;
+        println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
         if request.bank == Bank::Full {
             // `pin` judged the full banks too, so it writes their status as judge does.
             write_differences(&ws.root, &differences, only)?;
@@ -6794,7 +6805,7 @@ mod tests {
             }
         })
         .collect();
-        write_status(&root, "full", &[status_of("ABS", &rows)], Some("ABS")).unwrap();
+        write_status(&root, "full", &[status_of("ABS", &rows)], Some("ABS"), "hard/AMD-23-96").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let mut lines = text.lines();
@@ -6818,6 +6829,8 @@ mod tests {
         assert_eq!(full["rows"], "8");
         assert_eq!(full["class"], "structural");
         assert_eq!(full["worst_ulp"], "1025");
+        assert_eq!(full["platform_class"], "hard/AMD-23-96");
+        assert_eq!(header.last(), Some(&"platform_class"));
         let pinned: Vec<_> = lines.next().unwrap().split('\t').collect();
         assert_eq!(pinned.len(), header.len());
         assert!(pinned[9..].iter().all(|count| *count == "-"));
@@ -6880,7 +6893,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("xtask-witness-range-{}", std::process::id()));
         let path = root.join(STATUS);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        write_status(&root, "full", &[status, status_of("ABS", &rows)], None).unwrap();
+        write_status(&root, "full", &[status, status_of("ABS", &rows)], None, "soft-amd").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let mut lines = text.lines();
@@ -6907,6 +6920,8 @@ mod tests {
             assert_eq!(abs[name], "-", "{name} without a measured range");
         }
         assert_eq!(binom["class"], "exact");
+        assert_eq!(binom["platform_class"], "soft-amd");
+        assert_eq!(abs["platform_class"], "soft-amd");
     }
 
     #[test]
@@ -6924,7 +6939,7 @@ mod tests {
         let path = root.join(STATUS);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, &committed).unwrap();
-        write_status(&root, "full", &[], Some("no function has this name")).unwrap();
+        write_status(&root, "full", &[], Some("no function has this name"), "hard/INTEL-6-60").unwrap();
         let rewritten = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let old_header: Vec<_> = committed.lines().next().unwrap().split('\t').collect();
@@ -6954,7 +6969,7 @@ mod tests {
             for (column, value) in before {
                 assert_eq!(&after[column], value, "{key:?} {column}");
             }
-            for column in ["signatures", "typed", "cells_declared"] {
+            for column in ["signatures", "typed", "cells_declared", "platform_class"] {
                 assert_eq!(after[column], "-", "{key:?} {column}");
             }
         }
