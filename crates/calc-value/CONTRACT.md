@@ -11,5 +11,8 @@ CalcValue supplies the shared worksheet values, identities and coordinates used 
   compare with the folding rules in `src/name_case.rs`.
 - Consumers own evaluation, references to workbook contents, and value provenance. The crate's unit tests
   exercise values, coordinates, identities and name comparisons.
+- Which numbers, texts and other values Excel can hold, and where it flushes or refuses them, is
+  defined by Excel evidence in the semantics atlas ([docs/semantics](../../docs/semantics/README.md));
+  the number domain is the topic [numbers at the edges](../../docs/semantics/numbers-at-the-edges.md).
 
 Surface: d5c55beafa7e5c79 at 4fb74eaf
