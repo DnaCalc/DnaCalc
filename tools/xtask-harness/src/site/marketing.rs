@@ -1151,6 +1151,26 @@ fn corpus_counts(root: &Path) -> Result<Measured, String> {
 /// The full bank's totals, its function count and how many functions match on every row.
 fn bank_counts(root: &Path) -> Result<(Measured, u64, u64), String> {
     let table = source(root, WITNESS)?;
+    let (matched, total, functions, clean) = bank_totals(&table)?;
+    let origin = cargo::git(root, &["log", "-1", "--format=%cs · %h", "--", WITNESS])?;
+    let evidence = format!(
+        "{functions} functions · {} · witness-status.tsv",
+        origin.trim()
+    );
+    Ok((
+        Measured {
+            matched,
+            total,
+            evidence,
+        },
+        functions,
+        clean,
+    ))
+}
+
+/// From the text of `witness-status.tsv`: the full bank's matched and total rows, its function
+/// count and how many functions match on every row. Columns are found by name.
+pub(crate) fn bank_totals(table: &str) -> Result<(u64, u64, u64, u64), String> {
     let mut rows = table
         .lines()
         .map(|line| line.split('\t').collect::<Vec<_>>());
@@ -1177,20 +1197,7 @@ fn bank_counts(root: &Path) -> Result<(Measured, u64, u64), String> {
         total += count(rows_col)?;
         matched += count(matched_col)?;
     }
-    let origin = cargo::git(root, &["log", "-1", "--format=%cs · %h", "--", WITNESS])?;
-    let evidence = format!(
-        "{functions} functions · {} · witness-status.tsv",
-        origin.trim()
-    );
-    Ok((
-        Measured {
-            matched,
-            total,
-            evidence,
-        },
-        functions,
-        clean,
-    ))
+    Ok((matched, total, functions, clean))
 }
 
 /// The home page's one sentence of proof, from the same counts as the Status page.

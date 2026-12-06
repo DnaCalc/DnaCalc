@@ -195,7 +195,11 @@ ruling on dc-as2q1).
    instruction and class: zero differing rows on the map sets (2^22 chain rows per call shape,
    256 x 4,096 walk rows, the special set) under RN, RD and RU, then
    zero differing rows on a holdout of 2^20 operands per call shape whose seed is drawn after the
-   model is frozen. Until then the label is the count.
+   model is frozen. Until then the label is the count. A change to `soft87::amd`, the answer of the
+   wasm32 and `soft-x87` builds, is also scored against AMD Excel before and after: `cargo test -p
+   calc-func --features soft-x87` (the pinned witness sets) and, once it can run on that backend,
+   the full witness bank (dc-6ndeo). It lands when it wins on net, every lost row listed with its
+   owning bead.
 5. **Stop rule.** If after the map more than 1% of a chain shape's rows need the internal rounding
    sequence and the residual shows no structure by operand bits, the model lane for that
    instruction and class stops at a partial model with its residual rows counted, and the class

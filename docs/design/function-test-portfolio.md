@@ -434,7 +434,10 @@ yet banked.)
 - `crates/calc-func/witness-status.tsv` keeps one row per (function, bank) with the reference
   meaning. It gains the bank value `canary` and eight columns at its end: `signatures`,
   `typed`, `typed_declared`, `strata`, `strata_declared`, `cells`, `cells_declared` (`-` without
-  an axes file) and `platform_class` (the class of section 7 that the line was judged on). Its existing column `class` (the worst severity: exact, last_bit,
+  an axes file) and `platform_class` (the class of section 7 that the line was judged on). The
+  first seven are written by `witness judge` since PF.1 (`-` on a line no judge has rewritten
+  since); `platform_class` comes with PF.3's class key and the `canary` bank with PF.2a's
+  format. Its existing column `class` (the worst severity: exact, last_bit,
   numeric, gross, structural) keeps its name and meaning. Its three readers key or filter by
   column name and by `bank == full` (the judge's writer in `tools/xtask-harness/src/witness.rs`,
   keyed by function and bank; `refresh_function_bank.py`; `bank_counts` in
@@ -749,8 +752,8 @@ without our Rust (PF.7) right after the first canary files, before the sweep wri
 - **PF.1 · Classifier version 1 and range in the judge.** Linux, no Excel. The classifier of
   section 3.1 with its specification, the axes language and BINOM.DIST's axes file, a Python
   reference, and the port to calc-verdict (portable, tested natively and in the browsers).
-  `witness judge` writes the eight new witness-status columns and accepts the `canary` bank; the
-  totals of the three readers are unchanged before and after. The table of section 4.2 measured
+  `witness judge` writes the seven range columns (PF.3 adds `platform_class`, PF.2a the `canary`
+  bank); the totals of the three readers are unchanged before and after. The table of section 4.2 measured
   again under version 1, beside version 0, at a named evidence revision.
 - **PF.2a · `dnacalc-witness-set/2` and the selector.** After PF.1. Linux. The format of section
   8 with its JSON Schema and Python reader; one decoder for versions 1 and 2 in calc-verdict;

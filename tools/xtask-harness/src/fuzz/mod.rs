@@ -13,6 +13,7 @@ pub mod fractal;
 pub mod hints;
 pub mod oracle;
 pub mod patient_zero;
+pub mod readers;
 pub mod rng;
 pub mod spec_gen;
 pub mod steer;
@@ -34,7 +35,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use steer::{CoverageTracker, FuzzCase, generate_steered_round, touchstone_bulk_context};
 
-pub const USAGE: &str = "cargo xtask fuzz (batch expand <recipe> ... | sweep ... | coverage ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
+pub const USAGE: &str = "cargo xtask fuzz (readers ... | batch expand <recipe> ... | sweep ... | coverage ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
 
 #[derive(Clone, Debug)]
 pub struct FuzzConfig {
@@ -942,6 +943,9 @@ pub fn write_outputs(
 
 pub fn run(raw: &[String]) -> ExitCode {
     if let Some((mode, args)) = raw.split_first() {
+        if mode == "readers" {
+            return readers::run(args);
+        }
         if mode == "batch" {
             return batch::run(args);
         }

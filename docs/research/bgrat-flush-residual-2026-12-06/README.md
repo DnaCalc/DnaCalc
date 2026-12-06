@@ -31,6 +31,7 @@ hook, `dbg-hook.patch.txt`) and Excel's zero/non-zero pattern, the interval of c
 | `d11-A.json`, 80 groups sharing x | 530 | 415 | |
 | `d11-B.json`, 80 groups sharing `nu` and `a` | 525 | 433 | |
 | `d14-C.json`, 25 groups sharing the stored `z` | 326 | 261 | |
+| `f2.json`, `f4.json`, `f5.json`, flat-top runs of 401 rows | 25 | 0 | 25 |
 
 What that says:
 
@@ -72,15 +73,47 @@ share x agree on an offset 94.4% of the time against 93.9% for unrelated runs; s
 function of `z` alone either, nor a sum of one-variable parts: sharing any one of x, `nu`, `z`
 leaves it as scattered as before.
 
+## Flat-top runs: the residual is not constant along `b` (asked last, corrects point 2 above)
+
+The correction has a maximum in `b` near 0.864. `f4.py` tunes (x, a) by whole doubles until that
+maximum sits within three units of DBL_MIN; over 401 consecutive `b` at the top the smooth part
+is flat to 1e-3 units, so every row compares the model's own stored-log sawtooth (spread -15 to
++9 units) plus an offset with zero. 25 such runs (10,025 rows, BETADIST):
+
+- No run is consistent with one constant offset. The bound from the non-zero rows exceeds the
+  bound from the zero rows by 0.24 to 1.42 units (mean 0.93; `f7.py`).
+- The engine is on the wrong side with a margin above 0.15 units on 137 rows: 95 where Excel is
+  zero and 42 where it is not.
+- No single change makes more than one run consistent (`f7.py`: four forms of `d_1`, the numerator
+  store, the stored power, five added stores, exact `ln nu`, exact `ln B`), and no pair of them
+  (`f8.py`). Added stores make the crossing worse by about 0.1 units each, as noise would.
+- The same runs confirm the model's stored exponent pieces sharply (`f9.py`): an unstored
+  `b + 1`, a 64-bit `LN(-ln x)`, both, or `b L + L` move the mean crossing from 0.93 to 2.0 ..
+  4.5 units, and six other formations of `d_1` (`f10.py`: a 64-bit 1/6 on either side, `b / 6`,
+  one store of the difference) move it to 4.4 .. 6.0 units. `d_1 = st(st(b * RN(1/6)) - RN(1/6))`
+  stands.
+
+So near `b` = 0.864 Excel's correction differs from the model's row by row, by up to about 0.7
+units either way. The 25-row runs of the first part could not see it: they hold two or three
+rows near zero margin, and most of them sit at small `b`, where `d_1 = (b - 1) / 6` has no
+cancellation. "Constant along `b`" was a statement about what those runs could resolve.
+
 ## Where that leaves it
 
-Constant along 25 adjacent `b`; not `nu` arithmetic; not a function of x, of `nu` (with `a`), or
-of the stored `z` alone; no single store; not the stop rule. What has not been tried: a design
-that fixes `b` exactly across runs (place each run's edge within 80 doubles of one `b` by
-bisecting `a`, then ask the same 200 consecutive `b` for every run), which separates "depends on
-the high bits of `b`" from "depends jointly on x and `nu`"; and the correction formed in a
-different normalisation (`r exp(-u)` with TOMS 708's `u = algdiv(b, a) + b ln(nu)`), scored on
-the 873 runs with the per-run intervals rather than by row counts.
+Not `nu` arithmetic; not a function of x, of `nu` (with `a`), or of the stored `z` alone; no
+single store; not the stop rule; and at `b` near 0.864 not constant along `b`. The flat-top runs
+are the instrument for the next step: a candidate program is right when it makes all 25 runs
+consistent (`f7.py` prints the count). Already excluded on them: other formations of `d_1`
+(`f10.py`), `ln B(a, b)` taken before its last store (`f11.py`: the bounds cross by 3.3 units),
+an unstored power or a 64-bit logarithm in the stored exponent (`f9.py`). Every per-row rounding
+of the model that was varied is confirmed, and every single added store makes the crossing
+slightly worse, so what Excel has in addition is not one more store of the present formula's
+intermediates. TOMS 708's own normalisation, `U = r exp(-u)` with `u = algdiv(b, a) + b ln(nu)`
+and `r = exp(b ln z - z - GAMMALN(b))`, scored as a full second model (`f12.py`, 48 store
+patterns): the bounds cross by 7.5 to 10.8 units on eight runs against 0.93 for the present
+model, so it is excluded. Next: whether the quantity Excel tests is the value it adds to `q` or
+a separately formed product, and stores inside the pieces of `ln B(a, b)` and of the first
+recurrence step that the debug hook does not print yet.
 
 ## Service notes
 

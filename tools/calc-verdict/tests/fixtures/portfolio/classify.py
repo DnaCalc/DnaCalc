@@ -146,8 +146,14 @@ def kind(value, form=None):
 
 
 def stratum(x, bits):
+    """One of the 18 strata, or nan, neg/infinite, pos/infinite, which are none of them: Excel's
+    arguments are finite, but a reading can carry them (ROUND's w111roundendpoint-ROUND-03013)."""
+    if x != x:
+        return "nan"
     if x == 0:
         return "-0" if bits >> 63 else "+0"
+    if math.isinf(x):
+        return "neg/infinite" if x < 0 else "pos/infinite"
     a = abs(x)
     if a < 2.0 ** -1022:
         band = "subnormal"
@@ -443,7 +449,7 @@ def measure(rows, axes=None):
         for i, v in enumerate(args):
             if v[0] == "error":
                 typed_held.add(("error", i, v[1]))
-            if v[0] == "number":
+            if v[0] == "number" and stratum(v[1], v[2]) in STRATA:
                 strata.add((i, stratum(v[1], v[2])))
         results.add(result_class(result))
         if axes is not None:
