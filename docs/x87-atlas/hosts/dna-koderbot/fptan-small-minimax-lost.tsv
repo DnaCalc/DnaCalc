@@ -1,0 +1,11 @@
+# FPTAN rows 5890d64c1 matched and the model with the small path's minimax polynomials and 128-bit constants (x87d) misses: map-tan (x87-map/2) under each control word, then deep walks (walk, x, rn, rd, ru); open (dc-gj1cr.7). No canary row lost.
+FPTAN	133f	-	3ffca39bf2e57bf3aa26	3ffca504078987e544d2	3ffca504078987e544d2	3ffca504078987e544d1
+FPTAN	133f	-	3ffce4f9b16ab74c0184	3ffce8de9d7f53d6a5be	3ffce8de9d7f53d6a5be	3ffce8de9d7f53d6a5bd
+FPTAN	133f	-	bffddbeb36f2afd1e38c	bffdea85a891391921e9	bffdea85a891391921e9	bffdea85a891391921e8
+FPTAN	173f	-	bffce02aef7004b3a8e8	bffce3d1941dff931df7	bffce3d1941dff931df6	bffce3d1941dff931df6
+FPTAN	173f	-	3ffcc38e6f87a8d218cf	3ffcc5f80d1c6809a3c0	3ffcc5f80d1c6809a3c1	3ffcc5f80d1c6809a3c1
+FPTAN	173f	-	3ffcd33fd406153c7aa4	3ffcd64c4f930dca3b28	3ffcd64c4f930dca3b28	3ffcd64c4f930dca3b29
+FPTAN	1b3f	-	bffce02aef7004b3a8e8	bffce3d1941dff931df6	bffce3d1941dff931df5	bffce3d1941dff931df5
+FPTAN	1b3f	-	3ffcc38e6f87a8d218cf	3ffcc5f80d1c6809a3c1	3ffcc5f80d1c6809a3c2	3ffcc5f80d1c6809a3c2
+FPTAN	1b3f	-	3ffcd33fd406153c7aa4	3ffcd64c4f930dca3b29	3ffcd64c4f930dca3b29	3ffcd64c4f930dca3b2a
+walk	x	rn	rd	ru

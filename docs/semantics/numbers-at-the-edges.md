@@ -44,8 +44,14 @@ number crosses matters.
 | `NUM.NEGZERO.CELL` | A typed −0 written by Value2 reads back as +0. Entering `=-0` by Formula2 or FormulaLocal gives +0 in the source and its dependent. | measured for Value2 reads, displayed Text open | na1 write, boundary and entrychecks. Direct Text belongs to dc-vs2xl.1. |
 | `NUM.NEGZERO.INTERMEDIATE` | The tested literal, negation, multiplication, ROUND and underflow zero producers read as +0 and behave like +0 in the tested consumers. `-EXP(-745)` gives the **positive least subnormal**. | measured for these formulas | pilot, zero, paths |
 | `NUM.OVERFLOW` | An overflowing operator result is `#NUM!`; `1/0` is `#DIV/0!`. Infinity and NaN are never worksheet values. | measured for operators (quirks A007); per-function overflow kept as metadata by some entries | quirks A007; catalogue trait `retain_overflow_number` |
-| `NUM.CAPI` | What an add-in sees and returns through the C API (`XLOPER12` doubles): subnormal, `-0`, NaN and infinity as arguments to `Excel12(xlfF, ...)` and as UDF results. | open | dc-rdyv3 |
-| `NUM.VBA` | What `WorksheetFunction` and `Evaluate` do with VBA Doubles holding subnormals and `-0`. | open | dc-rdyv3 |
+| `NUM.NEGZERO.PRODUCERS` | No tested worksheet route creates −0. 68 candidate producers (truncation and rounding of small negatives, `VALUE("-0")`, `--"-0"`, `{-0}`, `0/-1`, `MOD(-1,1)`, flushed negative underflows, `IMREAL("-0+i")` and others) read `0000000000000000` directly, through a referencing cell and through `SQRT`, give `ATAN2(-1,x)` = π and convert to the text `0`. | measured | na5, negzero1 |
+| `NUM.NEGZERO.SIGN-CONTROL` | `ATAN2(-1,x)` sees the sign of a tiny negative value: the least negative subnormal gives −π inline and through a cell, so the +0 readings above are not a blind consumer. | measured | na5, negzero1 |
+| `NUM.SUBNORMAL.TEXT` | A negative subnormal converts to the text `-0` (`x&""`, VALUETOTEXT); text-reading functions then refuse it (BIN2DEC, BIN2HEX, BIN2OCT, OCT2BIN, OCT2DEC, OCT2HEX give `#NUM!`). A positive one converts to `0`. | measured | na5, negzero1 and sweep1 |
+| `NUM.CAPI.UDF-NONFINITE` | A UDF returning NaN as `B` or as an xltypeNum `Q`, or +∞ through an `E` pointer, gives `#NUM!`, also when called through `CALL`. | measured | Excel 16.0.20527, X1 fixture (`crates/calc-xll-reference/fixture/x1-cases.json`, `MyNonfinite*`) |
+| `NUM.CAPI.UDF-ARGUMENT` | A `Q` argument built by `-1E-300*1E-300` arrives as the xltypeNum `0000000000000000`. | measured | Excel 16.0.20527, x15 (`x15-foundation-cases.json`) |
+| `NUM.CAPI.XLSET` | `xlSet` of −0 or any of the ten tested signed subnormals stores +0; normals keep their bits. | measured | wh1 Windows run of na1's packet (dc-vs2xl.1 comment, 2026-12-06) |
+| `NUM.CAPI` | What `Excel12(xlfF, ...)` does with −0, subnormal, NaN and infinity arguments, and what a UDF returning −0 or a subnormal (`B`, `E`, `Q`, xltypeMulti, FP12) leaves in its cell and shows its dependants and nested callers. | open | dc-vs2xl.4; probes `MyEdge*` in calc-xll-fixture, cases `x20-edge-*-cases.json` |
+| `NUM.VBA` | What `WorksheetFunction`, late-bound `Application` calls and `Evaluate` do with VBA Doubles holding subnormals and −0, and what a VBA UDF returning them leaves in its cell. | open | dc-vs2xl.4; Touchstone template draft in `dna-koderbot:~/codex-runs/na5/vba-edge-numbers/` |
 
 ## Operator readings
 
@@ -230,6 +236,48 @@ read `0010000000000011`. The raw requests, replies and paired values are under
 the classic Formula property, paste and persistence are separate Windows observations
 owned by dc-vs2xl.1.
 
+## Negative zero and the API boundaries
+
+Touchstone on 2026-12-06 (Excel 16.0.20625.20142, AMD Ryzen 7 4800H, environment
+`00851215b6f4`, request `12dcfe89316d466e9efc556fdb8961ce`) entered 68 candidate −0 producers and two
+controls, each read five ways: the cell's Value2, `ATAN2(-1,x)` inline, `x&""`, `ATAN2(-1,cell)` from
+a dependent and `ATAN2(-1,SQRT(x))`. All 340 producer readings were +0, π or the text `0`. The least
+negative subnormal control gave `8000000000000001`, −π (`c00921fb54442d18`) inline and through the
+cell, the text `-0` and `#NUM!` from SQRT, so the consumers distinguish a negative operand. Inside
+the worksheet a −0 can therefore come only from outside: the C API, VBA, COM or a file. Cell writes
+(Value2, Value, Formula, `xlSet`) and file values already turn it into +0 (`NUM.NEGZERO.CELL`,
+`NUM.CAPI.XLSET`, dc-vs2xl.1). The cases and readings are
+`dna-koderbot:~/codex-runs/na5/runs/negzero1-{cases,request,reply,paired}.json`; 39 of them are
+canaries in [the fixture](numbers-at-the-edges.canaries.json). DNA Calc's worksheet entry route
+(`dnacalc set`) matched 344 of 345; the miss is `NUM.SUBNORMAL.TEXT`.
+
+The remaining API crossings need a Windows Excel with an add-in or a VBA project loaded, which the
+Touchstone service does not offer from Linux (its add-in workers open only `EUROTOOL.XLAM`, and VBA
+cases run only approved templates). The instruments are in the repository:
+
+- The X1 fixture's opt-in edge-number probes (`crates/calc-xll-fixture/src/fixture/edges.rs`,
+  marker `edge-numbers.enable`): `MyEdgeNum`, `MyEdgePtr` and `MyEdgeOper` return a double given
+  as 16 hex digits through `B`, `E` and `Q`; `MyEdgeMulti` and `MyEdgeFp` return it in an
+  xltypeMulti and an FP12; `MyEdgeXlf(fn, ...)` calls `Excel12` with `#w:<16 hex digits>` arguments
+  turned into exact xltypeNum operands and reports numbers by their bits; `MyEdgeArg` reports the
+  bits a `B` argument arrives with.
+- Case lists for the existing runner (`crates/calc-xll-reference/run.ps1`, through
+  `traces/2026-11-10-x13-boundary/run-batch.ps1 -Cases`): `fixture/x20-edge-number-cases.json`
+  (288 cases over nine finite words: ±0, ±least and ±largest subnormal, ±least normal and 1) and
+  `fixture/x20-edge-nonfinite-cases.json` (160 cases over ±∞, two quiet NaNs and a signalling NaN),
+  each case recording the cell, a dependent `MyOperBytes` reading and nested consumers. They hold
+  no Excel answers yet (`"value": null`); the runner records a dependent without checking it when a
+  case has no `dependent_value`.
+- A Touchstone VBA template draft (`Echo`, `Negated`, nine `WorksheetFunction` calls, late-bound
+  `Application.Atan2` and `Product`, two `Evaluate` strings, a cell round trip and a UDF returning
+  −0 and ±2^-1074) awaiting review in `dna-koderbot:~/codex-runs/na5/vba-edge-numbers/`.
+
+Our host today: an XLL result that is not finite becomes `#NUM!` and −0 and subnormal results pass
+unchanged (`crates/calc-xll-host/src/invoke.rs`, `normalize_return` and the operand conversion);
+a non-finite FP12 result is refused; an argument that is not finite is refused on the way out
+(`crates/calc-xll-abi/src/value.rs`). Where Excel turns these into +0 is what the Windows run will
+show.
+
 ## Our implementation
 
 | Point | Status | Where |
@@ -281,6 +329,6 @@ dc-rdyv3 holds the topic's questions; epic dc-vs2xl carries the parts:
 - dc-vs2xl.1 remains open for scalar Value2, Value, classic Formula and xlSet writes, direct Value/Text reads, paste values, xlsx/xlsb/xls save and reopen, and handmade numeric XML. The private-desktop packet and instructions are in `dna-koderbot:~/codex-runs/na1/RUN-ON-WINDOWS.txt`.
 - dc-vs2xl.2 measured the operator and intermediate cases above. The implementation beads in the table own the differences;
 - dc-c0jtt owns the provider fixtures and one COMBINA deadline from the completed dc-vs2xl.3 worksheet sweep.
-- dc-vs2xl.4: the C API, VBA and Office.js;
+- dc-vs2xl.4: the C API and VBA runs of the instruments above (Windows), and Office.js;
 - dc-vs2xl.5: aligning the engine and the CalcValue contract with the measured claims;
 - dc-vs2xl.6: an in-formula argument form in the recipe language for values no cell can be given.
