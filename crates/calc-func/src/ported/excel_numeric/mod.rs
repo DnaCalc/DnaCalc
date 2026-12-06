@@ -8,11 +8,13 @@
 //! behind a documented interface (under licence review, dc-96l). Each sequence is written once
 //! over the [`Fpu`] trait; on other targets
 //! (wasm32) it runs on [`soft87`], the x87 in software (dc-8dg). The software x87 is exact for
-//! the arithmetic, the loads and stores and the remainder; its transcendental instructions
-//! (`F2XM1`, `FYL2X`, `FPATAN`, `FSIN`, `FCOS`, `FPTAN`) round the exact value once, where the
-//! hardware's microcode rounds a value a few bits wider than the format, so the two can differ
-//! by one unit of the 64-bit significand, and a binary64 result then differs only where that
-//! unit decides the binary64 rounding. The tests measure both rates.
+//! the arithmetic, the loads and stores and the remainder. For the four transcendental
+//! instructions the chains reach (`F2XM1`, `FYL2X`, `FPATAN`, `FPTAN`) the manuals do not fix the
+//! last bit and Intel and AMD differ, so the software x87 answers them through a vendor model
+//! ([`SoftAmd`], [`SoftIntel`]; dc-gj1cr.9): where a model is not yet measured it rounds the
+//! exact value once, which can differ from the hardware by one unit of the 64-bit significand,
+//! and a binary64 result then differs only where that unit decides the binary64 rounding. The
+//! tests measure the rates. See `docs/design/x87-in-calc-func.md`, "Backends".
 //!
 //! # Portable core (`expm1`/`log1p`/`sqrt` substrate)
 //! [`exp_portable`] / [`log_portable`] are a pure-Rust, zero-dependency port of
@@ -79,12 +81,12 @@ mod soft87;
 /// describe: written clean-room under dc-96l.3 from Intel's documented instruction set.
 mod x87_chains;
 pub(crate) use x87_chains::{
-    excel_beta_basym, excel_beta_bgrat, excel_beta_bgrat_prefactor, excel_beta_bup160_rescaled, excel_beta_fraction,
-    excel_beta_power_series, excel_beta_up_sum, excel_deviance_in_series, excel_deviance_series,
-    excel_exp, excel_exp_compensated, excel_exp_of_sum, excel_exp_running, excel_exp_running_over,
-    excel_exp_running_with_exp_correction, excel_exp_rz, excel_gamma_fraction, excel_geomean_extended, excel_log, excel_log10,
-    excel_log1p_times, excel_pow_x87_direct, excel_rlog1,
-    excel_root_x87, excel_stirling_recurrence,
+    excel_beta_basym, excel_beta_bgrat, excel_beta_bgrat_prefactor, excel_beta_bup160_rescaled,
+    excel_beta_fraction, excel_beta_power_series, excel_beta_up_sum, excel_deviance_in_series,
+    excel_deviance_series, excel_exp, excel_exp_compensated, excel_exp_of_sum, excel_exp_running,
+    excel_exp_running_over, excel_exp_running_with_exp_correction, excel_exp_rz,
+    excel_gamma_fraction, excel_geomean_extended, excel_log, excel_log1p_times, excel_log10,
+    excel_pow_x87_direct, excel_rlog1, excel_root_x87, excel_stirling_recurrence,
 };
 
 /// The Microsoft runtime's `pow` in portable Rust (dc-sbo).
@@ -124,7 +126,7 @@ pub(crate) trait Fpu {
 }
 
 macro_rules! fpu_backend {
-    ($backend:ident, $($m:ident)::+) => {
+    ($backend:ident, exact: $($m:ident)::+, four: $($t:ident)::+) => {
         impl Fpu for $backend {
             fn add(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_add(a, b, cw) }
             fn sub(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_sub(a, b, cw) }
@@ -136,32 +138,274 @@ macro_rules! fpu_backend {
             fn prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) {
                 $($m)::+::ext_prem1_quo(x, modulus, cw)
             }
-            fn f2xm1(x: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_f2xm1(x, cw) }
-            fn fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_fyl2x(y, x, cw) }
-            fn fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_fpatan(y, x, cw) }
-            fn tan(x: &Ext80, cw: u16) -> Ext80 { $($m)::+::ext_tan(x, cw) }
+            fn f2xm1(x: &Ext80, cw: u16) -> Ext80 { $($t)::+::ext_f2xm1(x, cw) }
+            fn fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { $($t)::+::ext_fyl2x(y, x, cw) }
+            fn fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { $($t)::+::ext_fpatan(y, x, cw) }
+            fn tan(x: &Ext80, cw: u16) -> Ext80 { $($t)::+::ext_tan(x, cw) }
             fn store(x: &Ext80, cw: u16) -> f64 { $($m)::+::ext_to_f64(x, cw) }
         }
     };
 }
 
-/// The software x87 ([`soft87`]).
-pub(crate) struct Soft;
-fpu_backend!(Soft, soft87);
+// Two choices make a backend (owner, 2026-12-06; docs/design/x87-in-calc-func.md, "Backends"):
+// where the exactly specified operations run (the hardware or the software x87: the same bits,
+// different speed), and who answers the four instructions the manuals leave open (`F2XM1`,
+// `FYL2X`, `FPATAN`, `FPTAN`): the processor itself, the software Intel model or the software
+// AMD model. A backend is chosen when the crate is built, never by looking at the processor.
 
-/// The x87 instructions ([`x87::raw`]).
+/// The software x87 with the exact value rounded once for the four: the reference the vendor
+/// models are measured against. No processor answers exactly like this.
+pub(crate) struct Soft;
+fpu_backend!(Soft, exact: soft87, four: soft87);
+
+/// Soft-Intel: the software x87, the four as Intel's processors answer ([`soft87::intel`]).
+pub(crate) struct SoftIntel;
+fpu_backend!(SoftIntel, exact: soft87, four: soft87::intel);
+
+/// Soft-AMD: the software x87, the four as AMD's processors answer ([`soft87::amd`]).
+pub(crate) struct SoftAmd;
+fpu_backend!(SoftAmd, exact: soft87, four: soft87::amd);
+
+/// The x87 instructions ([`x87::raw`]): the processor's own answer for everything.
 #[cfg(target_arch = "x86_64")]
 pub(crate) struct Hard;
 #[cfg(target_arch = "x86_64")]
-fpu_backend!(Hard, x87::raw);
+fpu_backend!(Hard, exact: x87::raw, four: x87::raw);
 
-/// The backend the entry points run: the hardware where it exists, the software x87 elsewhere,
-/// and on x86_64 too under the `soft-x87` feature (to measure the wasm32 route natively, for
-/// example `cargo xtask compare` over the catalogue oracle).
-#[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
-pub(crate) type Native = Hard;
-#[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
-pub(crate) type Native = Soft;
+/// Hybrid-Intel: the hardware for the exactly specified operations, the software Intel model for
+/// the four. Intel's bits on any x86_64 processor at close to hardware speed.
+#[cfg(target_arch = "x86_64")]
+pub(crate) struct HybridIntel;
+#[cfg(target_arch = "x86_64")]
+fpu_backend!(HybridIntel, exact: x87::raw, four: soft87::intel);
+
+/// Hybrid-AMD: the hardware for the exactly specified operations, the software AMD model for the
+/// four.
+#[cfg(target_arch = "x86_64")]
+pub(crate) struct HybridAmd;
+#[cfg(target_arch = "x86_64")]
+fpu_backend!(HybridAmd, exact: x87::raw, four: soft87::amd);
+
+/// The backend the entry points run.
+///
+/// | Target | Features | Backend |
+/// |---|---|---|
+/// | x86_64 | none | [`Hard`]: the processor's own instructions, as Excel on that machine runs |
+/// | x86_64 | `x87-amd` | [`HybridAmd`] |
+/// | x86_64 | `x87-intel` | [`HybridIntel`] |
+/// | x86_64 | `soft-x87` | [`SoftAmd`], or [`SoftIntel`] with `x87-intel` |
+/// | wasm32, ARM, any other | none or `x87-amd` | [`SoftAmd`]: Excel's reference machine is AMD |
+/// | wasm32, ARM, any other | `x87-intel` | [`SoftIntel`] |
+///
+/// With both vendor features on, `x87-amd` decides (features only add in Cargo).
+#[cfg(all(
+    target_arch = "x86_64",
+    not(feature = "soft-x87"),
+    not(feature = "x87-amd"),
+    not(feature = "x87-intel")
+))]
+pub(crate) type Chosen = Hard;
+#[cfg(all(target_arch = "x86_64", not(feature = "soft-x87"), feature = "x87-amd"))]
+pub(crate) type Chosen = HybridAmd;
+#[cfg(all(
+    target_arch = "x86_64",
+    not(feature = "soft-x87"),
+    feature = "x87-intel",
+    not(feature = "x87-amd")
+))]
+pub(crate) type Chosen = HybridIntel;
+#[cfg(all(
+    not(all(target_arch = "x86_64", not(feature = "soft-x87"))),
+    any(feature = "x87-amd", not(feature = "x87-intel"))
+))]
+pub(crate) type Chosen = SoftAmd;
+#[cfg(all(
+    not(all(target_arch = "x86_64", not(feature = "soft-x87"))),
+    feature = "x87-intel",
+    not(feature = "x87-amd")
+))]
+pub(crate) type Chosen = SoftIntel;
+
+/// The chosen backend, counted under the `x87-count` feature (dc-xado4).
+#[cfg(not(feature = "x87-count"))]
+pub(crate) type Native = Chosen;
+#[cfg(feature = "x87-count")]
+pub(crate) type Native = Counting<Chosen>;
+
+/// The chosen backend's name, for reports: the operations' side, then who answers the four.
+pub(crate) fn backend_name() -> &'static str {
+    let hard_exact = cfg!(all(target_arch = "x86_64", not(feature = "soft-x87")));
+    let amd = cfg!(feature = "x87-amd");
+    let intel = cfg!(feature = "x87-intel") && !amd;
+    match (hard_exact, amd, intel) {
+        (true, false, false) => "hard",
+        (true, true, _) => "hybrid-amd",
+        (true, false, true) => "hybrid-intel",
+        (false, _, true) => "soft-intel",
+        (false, _, false) => "soft-amd",
+    }
+}
+
+/// How many times each operation ran on this thread through a [`Counting`] backend.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) struct FpuCounts {
+    pub(crate) add: u64,
+    pub(crate) sub: u64,
+    pub(crate) mul: u64,
+    pub(crate) div: u64,
+    pub(crate) sqrt: u64,
+    pub(crate) rndint: u64,
+    pub(crate) scale: u64,
+    pub(crate) prem1: u64,
+    pub(crate) f2xm1: u64,
+    pub(crate) fyl2x: u64,
+    pub(crate) fpatan: u64,
+    pub(crate) fptan: u64,
+    pub(crate) store: u64,
+}
+
+impl FpuCounts {
+    /// Calls of the four instructions the vendors answer differently.
+    pub(crate) fn four(&self) -> u64 {
+        self.f2xm1 + self.fyl2x + self.fpatan + self.fptan
+    }
+
+    /// Calls of the exactly specified operations and stores.
+    pub(crate) fn exact(&self) -> u64 {
+        self.add
+            + self.sub
+            + self.mul
+            + self.div
+            + self.sqrt
+            + self.rndint
+            + self.scale
+            + self.prem1
+            + self.store
+    }
+}
+
+/// One of the four, as a [`Counting`] backend recorded it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Four {
+    F2xm1,
+    Fyl2x,
+    Fpatan,
+    Fptan,
+}
+
+/// One recorded call of one of the four: the operands in stack order (`ST(1)`, then `ST(0)`; a
+/// one-operand instruction has no `ST(1)`) and the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FourCall {
+    pub(crate) instruction: Four,
+    pub(crate) st1: Option<Ext80>,
+    pub(crate) st0: Ext80,
+    pub(crate) result: Ext80,
+}
+
+/// The most calls of the four one thread keeps between two [`take_four_calls`].
+const FOUR_CALLS_KEPT: usize = 4096;
+
+thread_local! {
+    static FPU_COUNTS: core::cell::Cell<FpuCounts> = const { core::cell::Cell::new(FpuCounts {
+        add: 0, sub: 0, mul: 0, div: 0, sqrt: 0, rndint: 0, scale: 0, prem1: 0,
+        f2xm1: 0, fyl2x: 0, fpatan: 0, fptan: 0, store: 0,
+    }) };
+    static FOUR_CALLS: core::cell::RefCell<Vec<FourCall>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// This thread's counts since the last call, which are then reset.
+pub(crate) fn take_counts() -> FpuCounts {
+    FPU_COUNTS.with(|c| c.replace(FpuCounts::default()))
+}
+
+/// This thread's recorded calls of the four since the last call (the first 4,096), then cleared.
+pub(crate) fn take_four_calls() -> Vec<FourCall> {
+    FOUR_CALLS.with(|c| core::mem::take(&mut *c.borrow_mut()))
+}
+
+fn counted(bump: impl FnOnce(&mut FpuCounts)) {
+    FPU_COUNTS.with(|c| {
+        let mut counts = c.get();
+        bump(&mut counts);
+        c.set(counts);
+    });
+}
+
+fn recorded(instruction: Four, st1: Option<&Ext80>, st0: &Ext80, result: Ext80) -> Ext80 {
+    FOUR_CALLS.with(|c| {
+        let mut calls = c.borrow_mut();
+        if calls.len() < FOUR_CALLS_KEPT {
+            calls.push(FourCall {
+                instruction,
+                st1: st1.copied(),
+                st0: *st0,
+                result,
+            });
+        }
+    });
+    result
+}
+
+/// Any backend, with every operation counted per thread and the calls of the four recorded with
+/// their operands (dc-xado4: which functions reach the four, how often, with what). The answers
+/// are the wrapped backend's.
+pub(crate) struct Counting<F>(core::marker::PhantomData<F>);
+
+impl<F: Fpu> Fpu for Counting<F> {
+    fn add(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.add += 1);
+        F::add(a, b, cw)
+    }
+    fn sub(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.sub += 1);
+        F::sub(a, b, cw)
+    }
+    fn mul(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.mul += 1);
+        F::mul(a, b, cw)
+    }
+    fn div(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.div += 1);
+        F::div(a, b, cw)
+    }
+    fn sqrt(x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.sqrt += 1);
+        F::sqrt(x, cw)
+    }
+    fn rndint(x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.rndint += 1);
+        F::rndint(x, cw)
+    }
+    fn scale(x: &Ext80, k: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.scale += 1);
+        F::scale(x, k, cw)
+    }
+    fn prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) {
+        counted(|c| c.prem1 += 1);
+        F::prem1_quo(x, modulus, cw)
+    }
+    fn f2xm1(x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.f2xm1 += 1);
+        recorded(Four::F2xm1, None, x, F::f2xm1(x, cw))
+    }
+    fn fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.fyl2x += 1);
+        recorded(Four::Fyl2x, Some(y), x, F::fyl2x(y, x, cw))
+    }
+    fn fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.fpatan += 1);
+        recorded(Four::Fpatan, Some(y), x, F::fpatan(y, x, cw))
+    }
+    fn tan(x: &Ext80, cw: u16) -> Ext80 {
+        counted(|c| c.fptan += 1);
+        recorded(Four::Fptan, None, x, F::tan(x, cw))
+    }
+    fn store(x: &Ext80, cw: u16) -> f64 {
+        counted(|c| c.store += 1);
+        F::store(x, cw)
+    }
+}
 
 /// `FPATAN(x, 1)`.
 fn atan_with<F: Fpu>(x: f64) -> f64 {
@@ -503,39 +747,63 @@ pub(crate) fn excel_tan(x: f64) -> f64 {
 /// accumulation; dc-6qki: the worksheet `+` and SUM's running total). Bit-exact to 64-bit Excel
 /// on `x86_64`; elsewhere the same operation in the software x87.
 pub(crate) fn excel_x87_add(a: f64, b: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::add(a, b)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    )))]
     {
-        binary_with::<Soft>(Soft::add, a, b)
+        binary_with::<Native>(Native::add, a, b)
     }
 }
 
 /// `RN53(RN64(a - b))` — the x87 double-rounded difference (W109: NPER's
 /// numerator). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_sub(a: f64, b: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::sub(a, b)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    )))]
     {
-        binary_with::<Soft>(Soft::sub, a, b)
+        binary_with::<Native>(Native::sub, a, b)
     }
 }
 
 /// `RN53(RN64(a * b))` — the x87 double-rounded product as a `pub(crate)`
 /// spill-loop helper (the same op `POWER` uses internally via [`x87::mul`]).
 pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::mul(a, b)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    )))]
     {
-        binary_with::<Soft>(Soft::mul, a, b)
+        binary_with::<Native>(Native::mul, a, b)
     }
 }
 
@@ -594,13 +862,21 @@ pub(crate) fn excel_x87_add_quotient(a: f64, b: f64, c: f64) -> f64 {
 /// `RN53(RN64(a / b))` — the x87 double-rounded quotient (W109: XNPV's
 /// per-term `value / pow`). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::div(a, b)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    )))]
     {
-        binary_with::<Soft>(Soft::div, a, b)
+        binary_with::<Native>(Native::div, a, b)
     }
 }
 
@@ -626,13 +902,21 @@ fn excel_backward_period_sum_with<F: Fpu>(last: f64, factor: f64, rate: f64, cou
 /// `POWER(x, y)` for `y < 0` (positive power, stored to `binary64`, then one
 /// reciprocal). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_recip(x: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::recip(x)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-count")
+    )))]
     {
-        binary_with::<Soft>(Soft::div, 1.0, x)
+        binary_with::<Native>(Native::div, 1.0, x)
     }
 }
 
@@ -640,13 +924,26 @@ pub(crate) fn excel_x87_recip(x: f64) -> f64 {
 /// and research comparisons. W111's ATAN and revised imaginary-family callers
 /// use the magnitude-reduced graph below.
 pub(crate) fn excel_atan(x: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::atan(x)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel"),
+        not(feature = "x87-count")
+    )))]
     {
-        atan_with::<Soft>(x)
+        atan_with::<Native>(x)
     }
 }
 
@@ -657,13 +954,26 @@ pub(crate) fn excel_atan2(y: f64, x: f64) -> f64 {
 
 /// Magnitude-reduced ATAN graph characterized by W111 live observations.
 pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel"),
+        not(feature = "x87-count")
+    ))]
     {
         x87::atan_reduced(x)
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel"),
+        not(feature = "x87-count")
+    )))]
     {
-        atan_reduced_with::<Soft>(x)
+        atan_reduced_with::<Native>(x)
     }
 }
 
@@ -1150,7 +1460,9 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn exp_and_ln_against_live_excel() {
         const GROUND_TRUTH: &str = include_str!("x87_excel_ground_truth.tsv");
-        let software = cfg!(not(all(target_arch = "x86_64", not(feature = "soft-x87"))));
+        let software = backend_name() != "hard";
+        // The Intel model answers LN as the Intel hardware does on every witness here.
+        let intel_model = backend_name().ends_with("-intel");
         let (mut exp_rows, mut ln_rows, mut ln_differ) = (0u32, 0u32, Vec::new());
         let mut exp_differ = Vec::new();
         for line in GROUND_TRUTH
@@ -1181,12 +1493,12 @@ mod tests {
                             "original Excel reading"
                         );
                         if software {
-                            assert_eq!(
-                                got,
-                                row.software_bits,
-                                "software LN x={:016x}",
-                                x.to_bits()
-                            );
+                            let model_bits = if intel_model {
+                                row.for_vendor("GenuineIntel").bits
+                            } else {
+                                row.software_bits
+                            };
+                            assert_eq!(got, model_bits, "software LN x={:016x}", x.to_bits());
                             want // Preserve the software backend's own difference list below.
                         } else {
                             row.expected_bits()
@@ -1212,7 +1524,18 @@ mod tests {
             exp_differ,
             EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY
         );
-        if software {
+        if intel_model {
+            // Of the 113 witnesses the Intel model differs from Excel on the AMD machine on
+            // exactly the 13 inputs where the Intel hardware does.
+            let mut vendor_rows: Vec<u64> = x87_cpu::ROWS
+                .iter()
+                .filter(|row| row.function == "LN")
+                .map(|row| row.input)
+                .collect();
+            vendor_rows.sort_unstable();
+            ln_differ.sort_unstable();
+            assert_eq!(ln_differ, vendor_rows);
+        } else if software {
             assert_eq!(
                 ln_differ,
                 LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY
@@ -1471,7 +1794,10 @@ mod tests {
         for &(a, b, lam) in samples {
             let soft = x87_chains::beta_basym::<Soft>(a, b, lam, eps).to_bits();
             let native = x87_chains::beta_basym::<Native>(a, b, lam, eps).to_bits();
-            assert_eq!(soft, native, "a={a} b={b} lam={lam}: soft={soft:#018x} native={native:#018x}");
+            assert_eq!(
+                soft, native,
+                "a={a} b={b} lam={lam}: soft={soft:#018x} native={native:#018x}"
+            );
         }
     }
 
@@ -1481,7 +1807,11 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_basym_underflow_is_monotone() {
         let eps = 2.220_446_049_250_313e-16;
-        for lam in [2.72110981788201e6, 2.7211100831613326e6, 2.7211111442786246e6] {
+        for lam in [
+            2.72110981788201e6,
+            2.7211100831613326e6,
+            2.7211111442786246e6,
+        ] {
             let v = x87_chains::beta_basym::<Native>(1.0e10, 1.0e10, lam, eps);
             assert_eq!(v.to_bits(), 0, "lam={lam}: {:#x}", v.to_bits());
         }

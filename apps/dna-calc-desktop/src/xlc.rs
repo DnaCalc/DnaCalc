@@ -4,7 +4,10 @@ pub(crate) fn measured_xlc(
     operands: &[calc_value::CalcValue],
 ) -> Result<Option<calc_value::CalcValue>, (i32, String)> {
     use calc_host::c_api_commands::{XlcError, command_for_callback, execute};
-    use calc_object_model::{AutoValue, profile::worksheet_function::from_calc};
+    use calc_object_model::{
+        AutoValue,
+        profile::worksheet_function::{from_calc, to_calc},
+    };
     use calc_xll_abi::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XL_INTL, XL_PROMPT};
 
     let unsupported = || {
@@ -28,6 +31,9 @@ pub(crate) fn measured_xlc(
             if formula.as_text().is_some() && target.as_text().is_some() => {}
         ("SELECT", _, [target]) if target.as_text().is_some() => {}
         ("ECHO", XL_PROMPT, [operand]) if operand.as_logical() == Some(true) => {}
+        ("RUN", 0, [name, step])
+            if name.as_text().is_some()
+                && step.as_number().is_some_and(|step| !matches!(step, 0.0 | 1.0)) => {}
         _ => return Err(unsupported()),
     }
     if operands.len() > command.max_operands {
@@ -51,6 +57,9 @@ pub(crate) fn measured_xlc(
         .map_err(|error| (INVALID_OPER, error.description()))?;
     match execute(model, command.ordinal, &args) {
         Ok(AutoValue::Bool(value)) => Ok(Some(calc_value::CalcValue::logical(value))),
+        Ok(value @ AutoValue::Error(_)) if command.xlm == "RUN" => to_calc(&value)
+            .map(Some)
+            .map_err(|error| (FAILED, error.description())),
         Ok(_) => Err((FAILED, format!("{} did not return a Boolean", command.xlm))),
         Err(XlcError::Operand(message)) => Err((INVALID_OPER, message.into())),
         Err(XlcError::Model(error)) => Err((FAILED, error.description())),
@@ -69,7 +78,7 @@ mod tests {
         automation::{AutomationHost, WorkbookAutomation},
     };
     use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel};
-    use calc_value::{CalcValue, CellKey, ExcelText};
+    use calc_value::{CalcValue, CellKey, ExcelText, WorksheetErrorCode};
     use calc_xll_abi::{XL_COMMAND, XL_INTL, XL_PROMPT};
     use std::{
         cell::{Cell, RefCell},
@@ -236,6 +245,12 @@ mod tests {
         assert!(matches!(after_delete, AutoValue::R8(22.0)));
         assert!(matches!(after_clear, AutoValue::Empty));
         assert_eq!(sheet_count(), initial_sheets + 2);
+
+        // ww18 recorded a successful callback carrying #VALUE! and no macro invocation.
+        assert_eq!(
+            run(17, &[text("Ww18RunArg"), CalcValue::number(601.0)]),
+            Ok(Some(CalcValue::error(WorksheetErrorCode::Value)))
+        );
 
         // ww36 xlc9: CLEAR with XL_INTL succeeds; cross-sheet and 3-D SELECT return xlretFailed.
         select_b2();

@@ -3,8 +3,9 @@
 Ids, statuses and evidence as [PLAN.md](PLAN.md), section 2, defines them. Class `INTEL-6-60` is
 host dna-koderbot (CPUID `000306c1`, "Intel Core Processor (Haswell, no TSX)", KVM, microcode 0x1
 as Linux reports it). Evidence files are in `hosts/dna-koderbot/`: `settle.txt` (`x87-atlas
-settle`) and `canary.tsv` (`x87-atlas canary`, set version `x87-canary/1`), both from
-`tools/x87-atlas` at commit 2d25082da. "Random operands" are the 20,000 of the settle probe per
+settle`) and `canary.tsv` (`x87-atlas canary`, set version `x87-canary/2`: the 454 lines of
+version 1 with the digests first committed at 2d25082da, three model columns added with
+dc-gj1cr.9, and 408 lines for the memory forms, loads, FCOMI, FUCOMI and FISTTP m32 and m16). "Random operands" are the 20,000 of the settle probe per
 instruction, in the documented range.
 
 Every claim here is single-class until the AMD hosts and the second Intel host run the same two
@@ -54,17 +55,19 @@ commands (dc-gj1cr.3).
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
-| `X87.ALL.INTEL-6-60.VALUE-repeat` | An execution repeats: 0 of 66,000 immediate repetitions (2,000 per instruction) gave another result or status word, and two canary runs gave byte-identical files (455 digest lines, 1,067,500 rows) | measured | settle.txt, last line; canary.tsv |
+| `X87.ALL.INTEL-6-60.VALUE-repeat` | An execution repeats: 0 of 66,000 immediate repetitions (2,000 per instruction) gave another result or status word, and two canary runs gave byte-identical files (862 digest lines, 1,942,114 rows) | measured | settle.txt, last line; canary.tsv |
 
 ## The software x87 against the hardware
 
 Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
 under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X, `Soft-Intel` (dc-gj1cr.9).
+every instruction but FYL2X, `Soft-Intel` (dc-gj1cr.9). The Intel model of FYL2X follows the table.
 
 | Id | Set | Equal of rows |
 |---|---|---|
 | `X87.SOFT.INTEL-6-60.VALUE-exact-ops` | FADD, FSUB, FSUBR, FMUL, FDIV, FDIVR, FSQRT, FRNDINT, FSCALE, FABS, FCHS `random` | 4,096 of 4,096 each |
+| `X87.SOFT.INTEL-6-60.VALUE-memory-forms` | The 24 memory and integer forms of the arithmetic, `random`; FILD m16, m32, m64 and FBLD, `random` | 4,096 of 4,096 each |
+| `X87.SOFT.INTEL-6-60.VALUE-loads` | FLD m32, FLD m64 over every bit pattern (a NaN operand is not modelled by the runner) | 4,076 of 4,076; 4,091 of 4,091 |
 | `X87.SOFT.INTEL-6-60.VALUE-f2xm1` | `random`; `walk` | 3,674 of 4,096; 3,752 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fyl2x` | `random`; `walk`; `chain-ln`; `chain-log10` | 3,850; 3,762; 3,848; 3,846 of 4,096 |
 | `X87.SOFT.INTEL-6-60.VALUE-fpatan` | `random`; `walk`; `chain-atan`; `chain-atan-reduced` | 3,993; 4,015; 4,091; 3,819 of 4,096 |
@@ -72,3 +75,21 @@ every instruction but FYL2X, `Soft-Intel` (dc-gj1cr.9).
 | `X87.SOFT.INTEL-6-60.VALUE-fyl2xp1` | `random`; `walk` (3,072 rows inside the software's range) | 3,654 of 4,096; 2,795 of 3,072 |
 | `X87.SOFT.INTEL-6-60.VALUE-special` | `special` sets: FADD, FMUL, FDIV, FSCALE, FYL2X, FPATAN of 2,209; FSQRT, FRNDINT of 47 | 1,341; 1,265; 1,277; 1,265; 1,352; 1,260; 36; 37 |
 | `X87.SOFT.INTEL-6-60.PC-transcendentals` | The software x87 rounds the transcendentals to the precision-control width; the hardware does not: under 123f it equals the hardware on 8 (F2XM1), 9 (FYL2X), 18 (FPATAN), 8 (FPTAN), 4 (FYL2XP1) of 20,000 | contradicted model, fixed for the vendor backends in dc-gj1cr.9 |
+
+## The Intel model of FYL2X
+
+`Soft-Intel` and `Hybrid-Intel` answer FYL2X as log2(x) cut toward zero to 67 bits, times y
+exactly, rounded once under the rounding control (calc-func `soft87::intel::ext_fyl2x`; the form
+lane fsp1 fitted to probe results, dc-as2q1).
+
+| Id | Set | Intel model equal of rows | Exact rounding |
+|---|---|---|---|
+| `X87.FYL2X.INTEL-6-60.VALUE-model-chain` | `chain-ln` (FLDLN2 times log2 of a binary64, as LN calls it); `chain-log10` | 4,096 of 4,096; 4,096 of 4,096 | 3,848; 3,846 |
+| `X87.FYL2X.INTEL-6-60.VALUE-model-random` | `random` under 133f; under 173f, 1b3f and 1f3f | 4,092 of 4,096; 4,096 of 4,096 each | 3,850; 3,835 each |
+| `X87.FYL2X.INTEL-6-60.VALUE-model-walk` | `walk` (y = 1; x from 0.75, just above 1, 1.4 and 10) | 4,000 of 4,096: 21, 57, 13 and 5 rows missed per centre | 3,762 |
+| `X87.FYL2X.INTEL-6-60.VALUE-model-test` | calc-func test `fyl2x_models_against_this_processor`: 20,000 operands, half random, half as LN calls it | 19,990 to nearest, 19,996 toward zero | 18,727; 18,769 |
+| `X87.FYL2X.INTEL-6-60.VALUE-model-witnesses` | The 113 LN witnesses read from Excel on the AMD machine | differs on exactly the 13 inputs where the Intel hardware does | differs on 18 |
+
+Open: the 4 random and 96 walk rows left lie where x is close to a power of two times 1 (three of
+the four random misses have x between 0.82 and 0.93, the fourth 1.00018 x 2^30). The logarithm's
+core near 1 is not yet the hardware's (dc-gj1cr.5).

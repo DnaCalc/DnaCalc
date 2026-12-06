@@ -1,0 +1,235 @@
+//! Formula-route canary tests for `docs/semantics/numbers-at-the-edges.md` (dc-vs2xl.5).
+//!
+//! Every test runs through calc-fml's public pipeline (`parse_formula`, `compile`, `instantiate`,
+//! `evaluate`) natively and on wasm32.
+
+use calc_fml::reference::{
+    CellRun, ExternalBookRef, FormulaAnchor, NameDefinition, NameScope, ReferenceNotation,
+    SpillExtent, TableLookup,
+};
+use calc_fml::{
+    CalcEnvironment, EvalFault, EvalFrame, EvalScratch, FactRead, FormulaEvaluationContext,
+    PlanCache, ReadDenial, ReadRequest, ReferenceCatalog, ReferenceReader, compile, evaluate,
+    instantiate, parse_formula,
+};
+use calc_func::locale::{DateSystem, LocaleId, format_profile};
+use calc_func::value::{
+    CalcValue, CellKey, CoreRef, GridArea, IdAllocator, NumericMode, SheetId, WorksheetErrorCode,
+};
+use std::collections::BTreeMap;
+use std::ops::ControlFlow;
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test;
+
+struct EmptyCatalog;
+
+impl ReferenceCatalog for EmptyCatalog {
+    fn sheet_named(&self, _: &str) -> Option<SheetId> {
+        None
+    }
+
+    fn defined_name(&self, _: &str, _: NameScope) -> NameDefinition {
+        NameDefinition::Unknown
+    }
+
+    fn table(&self, _: &str) -> TableLookup {
+        TableLookup::NotModelled
+    }
+
+    fn table_containing(&self, _: CellKey) -> TableLookup {
+        TableLookup::NotModelled
+    }
+
+    fn sheet_span(&self, _: SheetId, _: SheetId) -> Option<Vec<SheetId>> {
+        None
+    }
+
+    fn unknown_calls_are_names(&self) -> bool {
+        false
+    }
+
+    fn workbook_name(&self) -> Option<&str> {
+        None
+    }
+
+    fn external_sheet(&self, _: &ExternalBookRef, _: &str) -> Option<SheetId> {
+        None
+    }
+
+    fn external_function_target(&self, _: &ExternalBookRef) -> Option<String> {
+        None
+    }
+}
+
+struct CellMap {
+    cells: BTreeMap<CellKey, CalcValue>,
+}
+
+impl ReferenceReader for CellMap {
+    fn can_reuse_reads(&self) -> bool {
+        true
+    }
+
+    fn read_denial(&self) -> Option<ReadDenial> {
+        None
+    }
+
+    fn read_fact(&mut self, _: FactRead) {}
+
+    fn spill_extent(&mut self, _: CellKey) -> SpillExtent {
+        SpillExtent::NotModelled
+    }
+
+    fn subtotal_exclusions(&mut self, _: GridArea) -> Option<calc_func::SubtotalExclusions> {
+        None
+    }
+
+    fn read_area(
+        &mut self,
+        _: ReadRequest,
+        area: GridArea,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        let empty = CalcValue::empty();
+        for row in area.first().row()..=area.last().row() {
+            for col in area.first().column()..=area.last().column() {
+                let key = CellKey::new(area.sheet(), row, col).expect("in area");
+                let value = self.cells.get(&key).unwrap_or(&empty);
+                if sink(CellRun::Values(std::slice::from_ref(value))).is_break() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn eval_formula(formula: &str) -> Result<CalcValue, EvalFault> {
+    eval_formula_with_cells(formula, BTreeMap::new())
+}
+
+fn eval_formula_with_cells(
+    formula: &str,
+    cells: BTreeMap<CellKey, CalcValue>,
+) -> Result<CalcValue, EvalFault> {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().expect("sheet id");
+    let anchor = FormulaAnchor::new(CellKey::new(sheet, 1, 8).expect("H1"));
+    let mut cache = PlanCache::new();
+    let plan = compile(
+        &parse_formula(formula),
+        ReferenceNotation::A1,
+        anchor,
+        &EmptyCatalog,
+        &mut cache,
+    )
+    .expect("formula compiles");
+    let instance = instantiate(&plan, anchor);
+    let mut reader = CellMap { cells };
+    let mut scratch = EvalScratch::new();
+    let mut env = CalcEnvironment::dates(DateSystem::System1900);
+    env.profile = Some(format_profile(LocaleId::EnUs));
+    let mut ctx = FormulaEvaluationContext::new(
+        &NumericMode::Fast,
+        &mut reader,
+        Some(env),
+        None,
+        ReadRequest::DEPENDENCY,
+    );
+    evaluate(EvalFrame::new(&instance, &mut scratch), &mut ctx)
+}
+
+fn assert_bits(formula: &str, expected_bits: u64) {
+    let got = eval_formula(formula).unwrap_or_else(|fault| {
+        panic!("expected 0x{expected_bits:016x} for {formula}, got fault {fault:?}")
+    });
+    match got.core_ref() {
+        CoreRef::Number(n) => assert_eq!(
+            n.to_bits(),
+            expected_bits,
+            "formula {formula}: got 0x{:016x}, expected 0x{expected_bits:016x}",
+            n.to_bits()
+        ),
+        other => panic!("formula {formula}: expected number 0x{expected_bits:016x}, got {other:?}"),
+    }
+}
+
+#[allow(dead_code)]
+fn assert_error(formula: &str, expected: WorksheetErrorCode) {
+    let got = eval_formula(formula).unwrap_or_else(|fault| {
+        panic!("expected error {expected:?} for {formula}, got fault {fault:?}")
+    });
+    assert_eq!(got, CalcValue::error(expected), "formula {formula}");
+}
+
+#[allow(dead_code)]
+fn assert_logical(formula: &str, expected: bool) {
+    let got = eval_formula(formula).unwrap_or_else(|fault| {
+        panic!("expected logical {expected} for {formula}, got fault {fault:?}")
+    });
+    assert_eq!(got, CalcValue::logical(expected), "formula {formula}");
+}
+
+#[allow(dead_code)]
+fn assert_text(formula: &str, expected: &str) {
+    let got = eval_formula(formula).unwrap_or_else(|fault| {
+        panic!("expected text {expected:?} for {formula}, got fault {fault:?}")
+    });
+    assert_eq!(
+        got,
+        CalcValue::text(calc_func::value::ExcelText::from_interop_assignment(expected)),
+        "formula {formula}"
+    );
+}
+
+/// dc-ddpgx: unary minus respects the positive subnormal transition at 2^-1026
+/// (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.NEGATE).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_ddpgx_unary_minus_subnormal_transition() {
+    // Positive subnormals below 2^-1026 (0x0000_0000_0000_0001..=0x0000_ffff_ffff_ffff)
+    // keep their positive bits under unary minus.
+    assert_bits(
+        "=-((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits("=-EXP(-745)", 0x0000_0000_0000_0001);
+    assert_bits(
+        "=-((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022))",
+        0x0000_ffff_ffff_ffff,
+    );
+    // At and above 2^-1026 (0x0001_0000_0000_0000..=0x000f_ffff_ffff_ffff), unary minus sets sign.
+    assert_bits(
+        "=-((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))",
+        0x8001_0000_0000_0000,
+    );
+    assert_bits(
+        "=-((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))",
+        0x800f_ffff_ffff_ffff,
+    );
+    // Negative subnormals of any magnitude negate to positive.
+    assert_bits(
+        "=-(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52))))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=-(POWER(2,-1022)-(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52))))",
+        0x0000_ffff_ffff_ffff,
+    );
+    assert_bits(
+        "=-(POWER(2,-1022)-(POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52))))",
+        0x0001_0000_0000_0000,
+    );
+    assert_bits(
+        "=-(POWER(2,-1022)-(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52))))",
+        0x000f_ffff_ffff_ffff,
+    );
+    // Double unary minus on -u1 stays +u1 because the inner result is +u1 < 2^-1026.
+    assert_bits(
+        "=--(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52))))",
+        0x0000_0000_0000_0001,
+    );
+    // Negative zero stays +0.
+    assert_bits("=-(0)", 0x0000_0000_0000_0000);
+    assert_bits("=-0", 0x0000_0000_0000_0000);
+}

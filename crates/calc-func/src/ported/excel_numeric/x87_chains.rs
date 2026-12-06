@@ -888,8 +888,286 @@ fn root<F: Fpu>(product: f64, count: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Soft;
+    use super::super::soft87::ext_pi;
+    use super::super::{
+        Counting, Four, FourCall, Soft, SoftAmd, SoftIntel, atan_reduced_with, atan_with,
+        atan2_with, backend_name, cos_with, sin_with, take_counts, take_four_calls, tan_with,
+    };
     use super::*;
+
+    /// Deterministic binary64 arguments: magnitudes `2^lo .. 2^hi`, random significands.
+    struct Arguments(u64);
+    impl Arguments {
+        fn word(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn positive(&mut self, lo: i32, hi: i32) -> f64 {
+            let e = lo + (self.word() % (hi - lo + 1) as u64) as i32;
+            f64::from_bits(((e + 1023) as u64) << 52 | self.word() >> 12)
+        }
+        fn signed(&mut self, lo: i32, hi: i32) -> f64 {
+            let x = self.positive(lo, hi);
+            if self.word() & 1 == 1 { -x } else { x }
+        }
+    }
+
+    fn magnitude(x: &Ext80) -> (u16, u64) {
+        let se = u16::from_le_bytes([x.0[8], x.0[9]]) & 0x7fff;
+        (se, u64::from_le_bytes(x.0[..8].try_into().unwrap()))
+    }
+
+    /// The backend the crate is built with: the processor's own instructions on x86_64, the
+    /// software AMD model everywhere else and under `soft-x87`; a vendor feature replaces the
+    /// processor for the four.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_default_backend_is_the_processor_on_x86_64_and_soft_amd_elsewhere() {
+        let hardware = cfg!(all(target_arch = "x86_64", not(feature = "soft-x87")));
+        let expected = match (
+            hardware,
+            cfg!(feature = "x87-amd"),
+            cfg!(feature = "x87-intel"),
+        ) {
+            (true, false, false) => "hard",
+            (true, true, _) => "hybrid-amd",
+            (true, false, true) => "hybrid-intel",
+            (false, false, true) => "soft-intel",
+            (false, _, _) => "soft-amd",
+        };
+        assert_eq!(backend_name(), expected);
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(any(feature = "soft-x87", feature = "x87-amd", feature = "x87-intel"))
+        ))]
+        assert_eq!(backend_name(), "hard");
+        #[cfg(not(target_arch = "x86_64"))]
+        assert!(backend_name().starts_with("soft-"));
+    }
+
+    /// The counting backend returns the wrapped backend's bits, counts every operation and records
+    /// each call of the four with its operands (dc-xado4).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_counting_backend_counts_and_records_the_four() {
+        let _ = (take_counts(), take_four_calls());
+        assert_eq!(
+            exp_with::<Counting<Soft>>(1.5, CW),
+            exp_with::<Soft>(1.5, CW)
+        );
+        let counts = take_counts();
+        // EXP(1.5): FMUL by log2(e), FRNDINT, FSUB, F2XM1 of the fraction 0.164, FADD of 1,
+        // FSCALE, one store.
+        assert_eq!(
+            (counts.f2xm1, counts.fyl2x, counts.fpatan, counts.fptan),
+            (1, 0, 0, 0)
+        );
+        assert_eq!(
+            (
+                counts.mul,
+                counts.rndint,
+                counts.sub,
+                counts.add,
+                counts.scale,
+                counts.store
+            ),
+            (1, 1, 1, 1, 1, 1)
+        );
+        assert_eq!((counts.div, counts.four(), counts.exact()), (0, 1, 6));
+        let calls = take_four_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].instruction, Four::F2xm1);
+        assert_eq!(calls[0].st1, None);
+        assert_eq!(calls[0].result, Soft::f2xm1(&calls[0].st0, CW));
+        // EXP(1.25) leaves a negative fraction, -0.197: one FDIV more for the reciprocal.
+        exp_with::<Counting<Soft>>(1.25, CW);
+        let counts = take_counts();
+        assert_eq!((counts.div, counts.four(), counts.exact()), (1, 1, 7));
+        let _ = take_four_calls();
+
+        assert_eq!(
+            pow_direct::<Counting<SoftAmd>>(3.0, 2.5),
+            pow_direct::<SoftAmd>(3.0, 2.5)
+        );
+        let counts = take_counts();
+        assert_eq!(
+            (counts.f2xm1, counts.fyl2x, counts.fpatan, counts.fptan),
+            (1, 1, 0, 0)
+        );
+        let calls = take_four_calls();
+        assert_eq!(
+            calls.iter().map(|c| c.instruction).collect::<Vec<_>>(),
+            [Four::Fyl2x, Four::F2xm1]
+        );
+        assert_eq!((calls[0].st1, calls[0].st0), (Some(load(2.5)), load(3.0)));
+        // Taking resets.
+        assert_eq!(take_counts(), Default::default());
+        assert!(take_four_calls().is_empty());
+    }
+
+    /// What Excel's chains feed the four (docs/x87-atlas/PLAN.md, section 5.1): the operand shapes
+    /// of the ten call sites, on 400 arguments per chain across each chain's range.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_four_are_fed_only_these_operand_shapes() {
+        type C = Counting<SoftAmd>;
+        let one = ext_one();
+        let half = load(0.5);
+        let quarter_pi = C::scale(&ext_pi(), &load(-2.0), CW);
+        let within = |x: &Ext80, bound: &Ext80| magnitude(x) <= magnitude(bound);
+        let non_negative = |x: &Ext80| x.0[9] & 0x80 == 0;
+        let only = |calls: Vec<FourCall>, instruction: Four| -> FourCall {
+            assert_eq!(calls.len(), 1, "{calls:?}");
+            assert_eq!(calls[0].instruction, instruction);
+            calls[0]
+        };
+        let mut a = Arguments(0x9E37_79B9_7F4A_7C15);
+        let _ = (take_counts(), take_four_calls());
+        let mut four_calls = 0;
+        for _ in 0..400 {
+            // EXP: F2XM1 of a fraction in [0, 1/2].
+            let x = a.signed(-40, 9);
+            exp_with::<C>(x, CW);
+            let call = only(take_four_calls(), Four::F2xm1);
+            assert!(
+                non_negative(&call.st0) && within(&call.st0, &half),
+                "EXP({x:e}): {call:?}"
+            );
+
+            // LN and LOG10: FYL2X of the constant and the loaded binary64.
+            let x = a.positive(-1022, 1023);
+            for constant in [ext_ln2(), ext_lg2()] {
+                log_with::<C>(x, &constant);
+                let call = only(take_four_calls(), Four::Fyl2x);
+                assert_eq!((call.st1, call.st0), (Some(constant), load(x)));
+            }
+
+            // The direct power: FYL2X of the two binary64 operands, then F2XM1 of a fraction of
+            // either sign in [-1/2, 1/2].
+            let (base, exponent) = (a.positive(-8, 8), a.signed(-6, 4));
+            pow_direct::<C>(base, exponent);
+            let calls = take_four_calls();
+            assert_eq!(calls.len(), 2, "{calls:?}");
+            assert_eq!(calls[0].instruction, Four::Fyl2x);
+            assert_eq!(
+                (calls[0].st1, calls[0].st0),
+                (Some(load(exponent)), load(base))
+            );
+            assert_eq!(calls[1].instruction, Four::F2xm1);
+            assert!(
+                within(&calls[1].st0, &half),
+                "POWER({base:e}, {exponent:e}): {calls:?}"
+            );
+
+            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2: FPATAN(y / x, 1).
+            let x = a.signed(-40, 40);
+            atan_with::<C>(x);
+            let call = only(take_four_calls(), Four::Fpatan);
+            assert_eq!((call.st1, call.st0), (Some(load(x)), one));
+            atan_reduced_with::<C>(x);
+            let call = only(take_four_calls(), Four::Fpatan);
+            if x.abs() > 1.0 {
+                assert_eq!((call.st1, call.st0), (Some(one), load(x.abs())));
+            } else {
+                assert_eq!((call.st1, call.st0), (Some(load(x)), one));
+            }
+            let (y, x) = (a.signed(-40, 40), a.signed(-40, 40));
+            atan2_with::<C>(y, x);
+            let call = only(take_four_calls(), Four::Fpatan);
+            assert_eq!(call.st1, Some(C::div(&load(y), &load(x), CW)));
+            assert_eq!(call.st0, one);
+            let _ = take_four_calls();
+
+            // SIN, COS, TAN: FPTAN of the FPREM1 remainder, at most pi/4 in magnitude.
+            let x = a.signed(-20, 40);
+            for chain in [sin_with::<C>, cos_with::<C>, tan_with::<C>] {
+                chain(x);
+                let call = only(take_four_calls(), Four::Fptan);
+                assert!(within(&call.st0, &quarter_pi), "{x:e}: {call:?}");
+            }
+            four_calls += 11;
+        }
+        assert_eq!(take_counts().four(), four_calls);
+    }
+
+    /// LN on the 13 inputs where the Intel and AMD hardware differ (measured, `x87_cpu::ROWS`):
+    /// Soft-Intel returns the Intel hardware's result on every one. Soft-AMD is still the exact
+    /// rounding, which is the Intel side on all 13: the AMD model has these to learn.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn soft_intel_ln_returns_the_measured_intel_results() {
+        use super::super::x87_cpu::ROWS;
+        let (mut rows, mut amd_equal) = (0, 0);
+        for row in ROWS.iter().filter(|row| row.function == "LN") {
+            let x = f64::from_bits(row.input);
+            let intel = row.for_vendor("GenuineIntel").bits;
+            let amd = row.for_vendor("AuthenticAMD").bits;
+            assert_eq!(
+                log_with::<SoftIntel>(x, &ext_ln2()).to_bits(),
+                intel,
+                "LN({:#018x})",
+                row.input
+            );
+            assert_eq!(
+                log_with::<SoftAmd>(x, &ext_ln2()).to_bits(),
+                row.software_bits
+            );
+            amd_equal += (row.software_bits == amd) as u32;
+            rows += 1;
+        }
+        assert_eq!((rows, amd_equal), (13, 0));
+    }
+
+    /// A vendor's bits do not depend on where the exactly specified operations run: every chain
+    /// gives the same result on the software x87 as on the hardware with the software model for
+    /// the four. Native-only in effect: the Hybrid backends exist on x86_64 only.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn hybrid_backends_give_the_soft_backends_bits() {
+        use super::super::{HybridAmd, HybridIntel};
+        let mut a = Arguments(0x2545_F491_4F6C_DD1D);
+        for _ in 0..300 {
+            let x = a.signed(-30, 9);
+            assert_eq!(
+                exp_with::<HybridAmd>(x, CW).to_bits(),
+                exp_with::<SoftAmd>(x, CW).to_bits()
+            );
+            assert_eq!(
+                exp_with::<HybridIntel>(x, CW).to_bits(),
+                exp_with::<SoftIntel>(x, CW).to_bits()
+            );
+            let p = a.positive(-1022, 1023);
+            let ln2 = ext_ln2();
+            assert_eq!(
+                log_with::<HybridAmd>(p, &ln2).to_bits(),
+                log_with::<SoftAmd>(p, &ln2).to_bits()
+            );
+            assert_eq!(
+                log_with::<HybridIntel>(p, &ln2).to_bits(),
+                log_with::<SoftIntel>(p, &ln2).to_bits()
+            );
+            let (base, exponent) = (a.positive(-8, 8), a.signed(-6, 4));
+            assert_eq!(
+                pow_direct::<HybridIntel>(base, exponent).to_bits(),
+                pow_direct::<SoftIntel>(base, exponent).to_bits()
+            );
+            let t = a.signed(-20, 40);
+            assert_eq!(
+                atan_reduced_with::<HybridAmd>(t).to_bits(),
+                atan_reduced_with::<SoftAmd>(t).to_bits()
+            );
+            assert_eq!(
+                tan_with::<HybridAmd>(t).to_bits(),
+                tan_with::<SoftAmd>(t).to_bits()
+            );
+            assert_eq!(
+                sin_with::<HybridIntel>(t).to_bits(),
+                sin_with::<SoftIntel>(t).to_bits()
+            );
+        }
+    }
 
     /// The software x87 gives the same bits as the backend the entry points run, on the values the
     /// interface names.

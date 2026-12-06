@@ -1314,6 +1314,23 @@ fn ets_seasonality_keeps_the_sample_index_in_whole_cycle_power() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625.20142 chooses period five when the phase products
+/// round through extended precision before entering the binary64 sums.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_rounds_each_harmonic_product_before_summing() {
+    let history = [
+        0x3ff2_1ac9_8de3_6cbc, 0x3fd6_abca_03a1_3e80, 0x3fea_d92a_0da5_8e5c, 0xbfd9_c1ae_2f02_0c57,
+        0xbfe4_151d_87cd_cea8, 0x4000_e6c3_4ce3_b5ac, 0xbfba_b709_8492_ef72, 0x3fc0_3029_6f30_a514,
+        0x3ff4_5349_d068_42fc, 0xc000_5530_3df5_fec8, 0xbfe2_6ad8_9dbb_0955, 0xbfe9_3c12_c120_db34,
+        0xbfeb_fd97_cee5_3282, 0x4006_6cd1_27aa_f6ed, 0xbfeb_a951_2599_ebd9, 0x3fd5_46a9_6257_4a12,
+        0xbffc_84f0_44c6_7330, 0xbfc6_e723_5189_c3f6, 0x4001_2da9_68c9_f508, 0xbfd9_3cc7_06fc_3db9,
+        0x3ff8_a647_4736_0fb0,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
 /// Excel 16.0.20625.20142 keeps the seven-lag peak when the dominant
 /// period-three bin already supplied a candidate and lost on harmonic amplitude.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1331,6 +1348,50 @@ fn ets_seasonality_keeps_a_long_peak_after_direct_period_three_competition() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 7.0);
+}
+
+/// Excel 16.0.20625.20142 keeps the dominant six-lag outlier until the
+/// spectral bin supporting the long period exceeds half the runner-up power.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_requires_spectral_support_for_competing_long_cycles() {
+    let history = [
+        0x3ff4_8b80_3afd_5a96, 0x3fdf_9e33_b5fc_e9a6, 0xbfe6_ae7f_cee3_e363, 0xbfee_f8a2_b5b0_bb10,
+        0xbfc5_2957_dc73_6472, 0x3fe3_a57a_9dbd_a7e2, 0x3fdb_6e95_af07_ec16, 0xbfdf_0e3e_437b_c1d0,
+        0xbfef_ecca_3d63_134a, 0xbfd6_f3ed_2195_3ad8, 0x3fea_b905_a89f_080c, 0x3ff4_b247_2823_869f,
+        0x3fe0_501a_5de0_b0a2, 0xbfe6_6ee2_b750_eed4, 0xbfee_1723_3aff_0044, 0xbfc4_a046_df9e_f81f,
+        0x3fe4_7ad3_c5dc_8b5d, 0x3fd9_d330_8a45_a086, 0xbfdf_9f7a_2946_8a62, 0xbfef_db04_fbe2_2ea8,
+        0xbfd6_c6c8_5b0a_234a, 0x3fea_9d20_44b1_6698, 0x3ff4_ce31_4e8c_3aa4, 0x3fde_44cd_38d1_28f0,
+        0xbfe6_a75f_458e_11a9, 0xbfef_7959_cd59_5c2c, 0xbfc4_b219_2bb1_d9ca, 0x3fe4_9d38_caf9_2cf6,
+        0x3fdb_15a7_8d71_7e4e, 0xbfde_debb_0f6a_d798, 0xbfef_71de_5ebe_f93e, 0xbfd6_af76_c7fd_05b0,
+        0x3fea_7f4f_78c6_f89a, 0x3ff4_c22e_a297_0064, 0x3fdf_3944_7014_3efe, 0xbfe7_123f_c635_b902,
+        0xbfee_6272_28ed_6baf, 0xbfbe_d644_c5da_0c03, 0x3fe4_820d_9249_7e52, 0x3fdc_158a_47ba_9526,
+        0xbfdf_1d5c_ec82_46ce, 0xbfef_7125_47a1_38ed, 0xbfd6_d77d_99d4_1e4a, 0x3fea_57a3_544b_c95e,
+        0x3ff4_7d07_ece8_951e, 0x3fdf_bb4a_476b_2948, 0xbfe6_1cfb_eedf_2649, 0xbfef_5da4_71ba_37a5,
+        0xbfc2_f3e2_d434_b5df, 0x3fe4_9b98_25e5_e254, 0x3fdb_253d_5c2c_ab0f, 0xbfdf_a3a2_ab35_d576,
+        0xbff0_4403_888b_af49, 0xbfd7_2352_6320_b71c, 0x3fea_efa5_72c7_c4f6, 0x3ff4_ca4f_e2f9_7915,
+        0x3fde_f5c4_b562_a33c,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+}
+
+/// Excel 16.0.20625.20142 keeps period three when standardizing the
+/// deviations puts the borderline lag-six correlation back at the cutoff.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_period_six_cutoff_accounts_for_standardizing_deviations() {
+    let history = [
+        0x4020_0000_0000_0000, 0x401c_ec4e_af1d_b0a2, 0x3ff0_0000_0000_0000, 0xc018_0000_0000_0000,
+        0xc020_0000_0000_0000, 0xc000_0000_0000_0000, 0xc02c_ec4e_af1d_b0a2, 0xc03e_0000_0000_0000,
+        0x4037_0000_0000_0000, 0x4035_0000_0000_0000, 0xc024_0000_0000_0000, 0x401c_ec4e_af1d_b0a2,
+        0x4038_0000_0000_0000, 0xc035_0000_0000_0000, 0xc022_0000_0000_0000, 0x4041_8000_0000_0000,
+        0xc030_0000_0000_0000, 0xc034_0000_0000_0000, 0x4014_0000_0000_0000, 0xc034_0000_0000_0000,
+        0x4032_0000_0000_0000, 0x4044_0000_0000_0000, 0xc028_0000_0000_0000, 0xc041_8000_0000_0000,
+        0x402c_0000_0000_0000,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
 }
 
 /// Excel 16.0.20625.20142 chooses period three at an exact lag-six correlation of 9/20.

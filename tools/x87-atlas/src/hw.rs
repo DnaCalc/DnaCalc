@@ -23,12 +23,13 @@ const ZERO: Ext80 = Ext80([0u8; 10]);
 /// does not clear C0 to C3). `fnstsw` before any store. `fld tbyte` raises no exception (SDM
 /// vol. 2, FLD: no #D or #IA for an m80 operand) and sets C1 to zero.
 macro_rules! run {
-    (load0, $inst:literal, $pops:tt) => { run!(@go [], $inst, $pops) };
-    (load1, $inst:literal, $pops:tt) => { run!(@go ["fld tbyte ptr [{b}]"], $inst, $pops) };
-    (load2, $inst:literal, $pops:tt) => {
+    (load0, $inst:expr, $pops:tt) => { run!(@go [], $inst, $pops) };
+    (load1, $inst:expr, $pops:tt) => { run!(@go ["fld tbyte ptr [{b}]"], $inst, $pops) };
+    (loada, $inst:expr, $pops:tt) => { run!(@go ["fld tbyte ptr [{a}]"], $inst, $pops) };
+    (load2, $inst:expr, $pops:tt) => {
         run!(@go ["fld tbyte ptr [{a}]", "fld tbyte ptr [{b}]"], $inst, $pops)
     };
-    (@go [$($load:literal),*], $inst:literal, [$($pop:literal),*]) => {
+    (@go [$($load:literal),*], $inst:expr, [$($pop:literal),*]) => {
         |a: &Ext80, b: &Ext80, cw: u16| -> ([Ext80; 2], u16) {
             let cw = cw | 0x003F;
             let mut r0 = ZERO;
@@ -84,6 +85,13 @@ pub enum Shape {
     Flags2,
     /// ST(0) in, a memory store out (the bytes are returned zero-extended in an 80-bit image).
     Store,
+    /// ST(0) and a memory operand in (the low bytes of `b`'s image: binary32, binary64, int16 or
+    /// int32), one result in ST(0).
+    BinaryMem,
+    /// A memory operand in (the low bytes of `b`'s image), one result pushed.
+    Load,
+    /// ST(1), ST(0) in, the comparison in EFLAGS: the result image holds ZF, PF and CF (mask 45h).
+    Compare,
 }
 
 pub struct Inst {
@@ -96,8 +104,12 @@ impl Inst {
     pub fn arity(&self) -> usize {
         match self.shape {
             Shape::Const => 0,
-            Shape::Unary | Shape::Unary2 | Shape::Flags1 | Shape::Store => 1,
-            Shape::Binary | Shape::BinaryKeep | Shape::Flags2 => 2,
+            Shape::Unary | Shape::Unary2 | Shape::Flags1 | Shape::Store | Shape::Load => 1,
+            Shape::Binary
+            | Shape::BinaryKeep
+            | Shape::Flags2
+            | Shape::BinaryMem
+            | Shape::Compare => 2,
         }
     }
     pub fn results(&self) -> u8 {
@@ -173,6 +185,34 @@ macro_rules! inst {
             run: run!(load2, $inst, ["fstp st(0)", "fstp st(0)"]),
         }
     };
+    ($name:literal, BinaryMem, $inst:literal) => {
+        Inst {
+            name: $name,
+            shape: Shape::BinaryMem,
+            run: run!(loada, $inst, ["fstp tbyte ptr [{r0}]"]),
+        }
+    };
+    ($name:literal, Load, $inst:literal) => {
+        Inst {
+            name: $name,
+            shape: Shape::Load,
+            run: run!(load0, $inst, ["fstp tbyte ptr [{r0}]"]),
+        }
+    };
+    ($name:literal, Compare, $inst:literal) => {
+        Inst {
+            name: $name,
+            shape: Shape::Compare,
+            run: run!(
+                load2,
+                concat!(
+                    $inst,
+                    "\npushfq\npop rax\nand rax, 0x45\nmov qword ptr [{r0}], rax"
+                ),
+                ["fstp st(0)", "fstp st(0)"]
+            ),
+        }
+    };
     // A store that pops: the instruction itself empties the stack.
     ($name:literal, Store, $inst:literal) => {
         Inst {
@@ -193,6 +233,31 @@ pub static INSTRUCTIONS: &[Inst] = &[
     inst!("FDIV", Binary, "fdivp st(1), st"),
     inst!("FDIVR", Binary, "fdivrp st(1), st"),
     inst!("FSQRT", Unary, "fsqrt"),
+    // A, memory and integer forms (`a op m`; the reversed forms are `m op a`).
+    inst!("FADD.M32", BinaryMem, "fadd dword ptr [{b}]"),
+    inst!("FADD.M64", BinaryMem, "fadd qword ptr [{b}]"),
+    inst!("FIADD.M16", BinaryMem, "fiadd word ptr [{b}]"),
+    inst!("FIADD.M32", BinaryMem, "fiadd dword ptr [{b}]"),
+    inst!("FSUB.M32", BinaryMem, "fsub dword ptr [{b}]"),
+    inst!("FSUB.M64", BinaryMem, "fsub qword ptr [{b}]"),
+    inst!("FISUB.M16", BinaryMem, "fisub word ptr [{b}]"),
+    inst!("FISUB.M32", BinaryMem, "fisub dword ptr [{b}]"),
+    inst!("FSUBR.M32", BinaryMem, "fsubr dword ptr [{b}]"),
+    inst!("FSUBR.M64", BinaryMem, "fsubr qword ptr [{b}]"),
+    inst!("FISUBR.M16", BinaryMem, "fisubr word ptr [{b}]"),
+    inst!("FISUBR.M32", BinaryMem, "fisubr dword ptr [{b}]"),
+    inst!("FMUL.M32", BinaryMem, "fmul dword ptr [{b}]"),
+    inst!("FMUL.M64", BinaryMem, "fmul qword ptr [{b}]"),
+    inst!("FIMUL.M16", BinaryMem, "fimul word ptr [{b}]"),
+    inst!("FIMUL.M32", BinaryMem, "fimul dword ptr [{b}]"),
+    inst!("FDIV.M32", BinaryMem, "fdiv dword ptr [{b}]"),
+    inst!("FDIV.M64", BinaryMem, "fdiv qword ptr [{b}]"),
+    inst!("FIDIV.M16", BinaryMem, "fidiv word ptr [{b}]"),
+    inst!("FIDIV.M32", BinaryMem, "fidiv dword ptr [{b}]"),
+    inst!("FDIVR.M32", BinaryMem, "fdivr dword ptr [{b}]"),
+    inst!("FDIVR.M64", BinaryMem, "fdivr qword ptr [{b}]"),
+    inst!("FIDIVR.M16", BinaryMem, "fidivr word ptr [{b}]"),
+    inst!("FIDIVR.M32", BinaryMem, "fidivr dword ptr [{b}]"),
     // B: exactly specified, x87-specific.
     inst!("FPREM", BinaryKeep, "fprem"),
     inst!("FPREM1", BinaryKeep, "fprem1"),
@@ -205,12 +270,22 @@ pub static INSTRUCTIONS: &[Inst] = &[
     inst!("FTST", Flags1, "ftst"),
     inst!("FCOM", Flags2, "fcom st(1)"),
     inst!("FUCOM", Flags2, "fucom st(1)"),
+    inst!("FCOMI", Compare, "fcomi st, st(1)"),
+    inst!("FUCOMI", Compare, "fucomi st, st(1)"),
+    inst!("FLD.M32", Load, "fld dword ptr [{b}]"),
+    inst!("FLD.M64", Load, "fld qword ptr [{b}]"),
+    inst!("FILD.M16", Load, "fild word ptr [{b}]"),
+    inst!("FILD.M32", Load, "fild dword ptr [{b}]"),
+    inst!("FILD.M64", Load, "fild qword ptr [{b}]"),
+    inst!("FBLD", Load, "fbld tbyte ptr [{b}]"),
     inst!("FSTP.M64", Store, "fstp qword ptr [{r0}]"),
     inst!("FSTP.M32", Store, "fstp dword ptr [{r0}]"),
     inst!("FISTP.M64", Store, "fistp qword ptr [{r0}]"),
     inst!("FISTP.M32", Store, "fistp dword ptr [{r0}]"),
     inst!("FISTP.M16", Store, "fistp word ptr [{r0}]"),
     inst!("FISTTP.M64", Store, "fisttp qword ptr [{r0}]"),
+    inst!("FISTTP.M32", Store, "fisttp dword ptr [{r0}]"),
+    inst!("FISTTP.M16", Store, "fisttp word ptr [{r0}]"),
     inst!("FBSTP", Store, "fbstp tbyte ptr [{r0}]"),
     // C: constants.
     inst!("FLD1", Const, "fld1"),

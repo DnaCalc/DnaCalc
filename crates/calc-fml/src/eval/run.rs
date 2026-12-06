@@ -4678,7 +4678,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn function_faults_pass_through() {
-        // This previously refused difference is a real subnormal in Excel.
+        // Both previously refused subnormal formulas match Excel 16.0.20625.20142 (dc-1943, dc-ddpgx).
         assert_eq!(
             evaluated(
                 "=POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022)",
@@ -4686,9 +4686,13 @@ mod tests {
             ),
             Ok(CalcValue::number(f64::from_bits(1)))
         );
-        // Unary minus on a computed subnormal remains unmodelled.
-        assert!(matches!(
+        assert_eq!(
             evaluated("=-EXP(-745)", CalcValue::empty()),
+            Ok(CalcValue::number(f64::from_bits(1)))
+        );
+        // SIN on a computed subnormal remains unmodelled (dc-vs2xl.3).
+        assert!(matches!(
+            evaluated("=SIN(EXP(-745))", CalcValue::empty()),
             Err(EvalFault::Function(FunctionFault::NotImplemented { .. }))
         ));
     }

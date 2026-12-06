@@ -20,7 +20,12 @@ impl CaptureCpu {
     /// Software builds replay the capture on every host. A hardware build only
     /// compares with Excel captures from the same vendor.
     pub fn compares_on_active_backend(&self) -> bool {
-        #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(feature = "soft-x87"),
+            not(feature = "x87-amd"),
+            not(feature = "x87-intel")
+        ))]
         {
             let vendor = cpuid_vendor();
             if vendor.as_slice() != self.vendor.as_bytes() {
@@ -49,11 +54,21 @@ fn cpuid_vendor() -> [u8; 12] {
 }
 
 pub fn uses_intel_hardware() -> bool {
-    #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel")
+    ))]
     {
         cpuid_vendor() == *b"GenuineIntel"
     }
-    #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel")
+    )))]
     {
         false
     }
@@ -249,11 +264,21 @@ impl Row {
     }
 
     pub fn expected_bits(&self) -> u64 {
-        #[cfg(all(target_arch = "x86_64", not(feature = "soft-x87")))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(feature = "soft-x87"),
+            not(feature = "x87-amd"),
+            not(feature = "x87-intel")
+        ))]
         {
             self.hardware_bits()
         }
-        #[cfg(not(all(target_arch = "x86_64", not(feature = "soft-x87"))))]
+        #[cfg(not(all(
+            target_arch = "x86_64",
+            not(feature = "soft-x87"),
+            not(feature = "x87-amd"),
+            not(feature = "x87-intel")
+        )))]
         {
             self.software_bits
         }
