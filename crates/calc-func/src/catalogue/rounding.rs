@@ -185,11 +185,14 @@ fn int(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    // A computed subnormal (Excel 16.0.20625.20142, na5 rounding1 and rounding2): a positive one
+    // gives 0, and so does a negative one below 2^-1026 in magnitude; from 2^-1026 a negative one
+    // gives -1. The transition is unary minus's and SIGN's (NUM.SUBNORMAL.NEGATE).
     if let Some(n) = arguments[0].as_number()
         && n.is_subnormal()
-        && n.is_sign_positive()
     {
-        return Ok(CalcValue::number(0.0));
+        let low = n > 0.0 || super::kit::excel_hi16_zero(n.abs());
+        return Ok(CalcValue::number(if low { 0.0 } else { -1.0 }));
     }
     numeric(INT, arguments, services, |site, n| {
         let x = n[0];
@@ -240,6 +243,11 @@ fn round(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     numeric(ROUND, arguments, services, |site, n| {
+        // A computed subnormal, at any num_digits: kept when its top 16 bits are zero (positive,
+        // below 2^-1026), otherwise +0 (Excel 16.0.20625.20142, na5 rounding1 and rounding2).
+        if n[0].is_subnormal() {
+            return Ok(if super::kit::excel_hi16_zero(n[0]) { n[0] } else { 0.0 });
+        }
         nearest_digits(site, n[0], n[1])
     })
 }
@@ -431,6 +439,11 @@ fn directed_places(places: f64) -> (i32, bool) {
 /// num_digits out of range ROUNDUP adds no unit for a positive count and is #NUM! for a negative
 /// one whenever a digit is dropped.
 fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> Step<f64> {
+    // A computed subnormal is returned as it is, at any num_digits (Excel 16.0.20625.20142, na5
+    // rounding1: TRUNC, ROUNDUP and ROUNDDOWN at 0, 2, -1, 310 and -308).
+    if number.is_subnormal() {
+        return Ok(number);
+    }
     if number == 0.0 {
         return Ok(0.0);
     }
@@ -528,7 +541,10 @@ fn mround(
 ) -> Result<CalcValue, FunctionFault> {
     numeric(MROUND, arguments, services, |site, n| {
         let (number, multiple) = (n[0], n[1]);
-        if multiple == 0.0 || number == 0.0 {
+        // A subnormal multiple is #NUM! for every tested number, 0 included (na5 rounding2-3).
+        if multiple.is_subnormal() {
+            Err(Exit::Error(WorksheetErrorCode::Num))
+        } else if multiple == 0.0 || number == 0.0 {
             Ok(0.0)
         } else if (number < 0.0) != (multiple < 0.0) {
             Err(Exit::Error(WorksheetErrorCode::Num))
@@ -598,6 +614,10 @@ fn ceiling_for(
             Ok(0.0)
         } else if number > 0.0 && significance < 0.0 {
             Err(Exit::Error(WorksheetErrorCode::Num))
+        } else if significance.is_subnormal() {
+            // Dividing by a subnormal significance is #DIV/0!, as for the operator (na5
+            // rounding1-3, NUM.SUBNORMAL.DIVISOR).
+            Err(Exit::Error(WorksheetErrorCode::Div0))
         } else {
             to_multiple(site, number, significance, Toward::Up)
         }
@@ -614,7 +634,15 @@ fn floor(
 ) -> Result<CalcValue, FunctionFault> {
     numeric(FLOOR, arguments, services, |site, n| {
         let (number, significance) = (n[0], n[1]);
-        if number == 0.0 {
+        if significance.is_subnormal() {
+            // Excel divides by it even for a zero number: #DIV/0!, or #NUM! for a positive number
+            // and a negative significance (na5 rounding1-3, NUM.SUBNORMAL.DIVISOR).
+            if number > 0.0 && significance < 0.0 {
+                Err(Exit::Error(WorksheetErrorCode::Num))
+            } else {
+                Err(Exit::Error(WorksheetErrorCode::Div0))
+            }
+        } else if number == 0.0 {
             Ok(0.0)
         } else if significance == 0.0 {
             Err(Exit::Error(WorksheetErrorCode::Div0))
@@ -672,8 +700,35 @@ fn modulo(
         if divisor == 0.0 {
             return Err(Exit::Error(WorksheetErrorCode::Div0));
         }
+        // A computed subnormal (Excel 16.0.20625.20142, na5 rounding1-3). As the divisor: zero
+        // below 2^-1026 (#DIV/0!), otherwise #NUM! unless the number is 0.
+        if divisor.is_subnormal() {
+            return if super::kit::excel_hi16_zero(divisor) {
+                Err(Exit::Error(WorksheetErrorCode::Div0))
+            } else if number == 0.0 {
+                Ok(0.0)
+            } else {
+                Err(Exit::Error(WorksheetErrorCode::Num))
+            };
+        }
         if number == 0.0 {
             return Ok(0.0);
+        }
+        // As the number: of the divisor's sign it is the remainder, which is subnormal, so #NUM!.
+        // Of the other sign it is moved to the divisor as a tiny remainder is: below 2^-1026 its
+        // magnitude is added to the divisor's ([`tiny_remainder`]), from there it is taken from
+        // it; a result that rounds to the divisor is 0 (MOD(-2^-1042, 2^-1000) is
+        // 0170000000000400, MOD(-2^-1074, 1) is 0).
+        if number.is_subnormal() {
+            if (number < 0.0) == (divisor < 0.0) {
+                return Err(Exit::Error(WorksheetErrorCode::Num));
+            }
+            let quotient = site.divide(number, divisor)?;
+            let moved = match tiny_remainder(site, number, divisor, quotient)? {
+                Some(sum) => sum,
+                None => site.add(number, divisor)?,
+            };
+            return Ok(if moved == divisor { 0.0 } else { moved });
         }
         let quotient = site.divide(number, divisor)?;
         if !(quotient.abs() < MOD_QUOTIENT_LIMIT) {
@@ -753,6 +808,10 @@ fn quotient(
         let (numerator, denominator) = (n[0], n[1]);
         if denominator == 0.0 {
             return Err(Exit::Error(WorksheetErrorCode::Div0));
+        }
+        // A subnormal denominator is #NUM! for every tested numerator, 0 included (na5 rounding2-3).
+        if denominator.is_subnormal() {
+            return Err(Exit::Error(WorksheetErrorCode::Num));
         }
         if numerator == 0.0 {
             return Ok(0.0);
