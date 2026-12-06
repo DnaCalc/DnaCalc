@@ -1673,6 +1673,24 @@ fn ets_short_cycle_uses_the_unrounded_bin_period() {
     }
 }
 
+/// Excel 16.0.20625.20142 confirms the six-lag cycle at a doubled-window
+/// crest where the normalization factors change the last bit of the ranking.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_checks_doubled_peak_with_combined_normalization() {
+    let history = [
+        0xc01c_6597_197e_0000, 0xc013_17e6_5348_0000, 0x4029_3767_29b2_8000, 0x3fdf_ce0d_0480_0000,
+        0xc033_555e_0637_4000, 0x4016_eb58_62fe_0000, 0x4002_fad4_b55c_0000, 0xc002_f60e_f350_0000,
+        0x4033_77d6_7010_8000, 0x4012_3ef7_def8_0000, 0xc029_d63d_8354_0000, 0x4024_10d4_1c97_0000,
+        0xc01b_ffa1_e7f2_0000, 0xc019_1144_3a7c_0000, 0x401a_59ea_ed42_0000, 0x4018_1b44_2840_0000,
+        0xc01a_3e26_8442_0000, 0xbff5_3b6f_49c0_0000, 0x4021_69f1_096c_0000, 0xc022_f358_c50f_0000,
+        0x4020_28c6_46f3_0000, 0x4033_bcd2_64ec_8000, 0xc036_75e0_7acb_0001, 0xc032_a088_7de7_8000,
+        0x402b_9b31_7424_0000,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+}
+
 /// Excel 16.0.20625.20142 keeps period four at this adjacent-input
 /// boundary, where standardizing the deviations changes the crest order.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
