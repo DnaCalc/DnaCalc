@@ -10779,3 +10779,24 @@ fn ets_compares_standardized_eleven_and_twelve_lag_crests() {
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
 }
+
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj): in the saddle-point mass (count and mean above
+/// 1.1) a ratio x / mean below DBL_MIN is #NUM!, bisected to the double at mean = x / DBL_MIN for
+/// x = 2 and 3 (that mean itself answers 0). The same prefactor makes GAMMA.DIST's density #NUM!
+/// (the lane intake's sweep rows, Excel 20625). The cumulative answers already agree.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn poisson_and_gamma_density_reject_a_subnormal_count_to_mean_ratio() {
+    let bits = |v: u64| n(f64::from_bits(v));
+    for x in [2.0_f64, 3.0] {
+        let edge = x / f64::MIN_POSITIVE;
+        exact(call("POISSON.DIST", vec![n(x), n(edge), b(false)]), 0.0);
+        error(call("POISSON.DIST", vec![n(x), n(edge.next_up()), b(false)]), Num);
+    }
+    error(call("POISSON.DIST", vec![n(2.0), bits(0x7fe1_0040_305f_8104), b(false)]), Num);
+    // A count at or below 1.1 takes the logarithmic route, which has no such check.
+    exact(call("POISSON.DIST", vec![n(1.0), n(f64::MAX), b(false)]), 0.0);
+    error(call("GAMMA.DIST", vec![n(2.0), bits(0x3ff1_9999_9999_999c), n(f64::MIN_POSITIVE), b(false)]), Num);
+    error(call("GAMMA.DIST", vec![bits(0x7fe0_1221_ac6c_1a74), bits(0x3ff1_9ed6_15b8_6aef), n(1.0), b(false)]), Num);
+    error(call("GAMMA.DIST", vec![bits(0x7fd9_2f85_d3a1_65b2), bits(0x3ff1_c915_61d3_7d04), n(0.5), b(false)]), Num);
+}
