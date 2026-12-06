@@ -408,7 +408,7 @@ fn counts_as_number(
             Err(Stop::Error(_)) => Ok(false),
             // Text coercion alone does not read (a date without a year, dc-bd5: COUNT("1/2") is
             // 1): read as VALUE reads it under the call's environment.
-            Err(Stop::NotModelled) => match site.read_text(index, value) {
+            Err(Stop::NotModelled) => match site.coerced_text(index, value) {
                 Ok(Some(_)) => Ok(true),
                 Ok(None) => Err(site.not_modelled(Some(index))),
                 Err(Exit::Error(_)) => Ok(false),
