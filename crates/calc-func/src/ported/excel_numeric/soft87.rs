@@ -2393,10 +2393,10 @@ fn big_poly(k: &[Big], z: Big) -> Big {
 /// (`FPTAN_SMALL_H`, `FPTAN_SMALL_G`) rounded to 64 bits as multiplier operands and the products
 /// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`). From 1/4 a table of
 /// quarter-binade intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus
-/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`,
-/// sin d as `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`,
-/// `FPTAN_TABLE_Q`), the four products cut to 67 bits and the corrections cut to 67 bits before
-/// they are added.
+/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`
+/// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-table-square`), sin d as `RN64(d - d z Q(z))`
+/// and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`, `FPTAN_TABLE_Q`), the four products
+/// cut to 67 bits and the corrections cut to 67 bits before they are added.
 fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2424,7 +2424,7 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
             big_round_nearest(big_cos(centre), 67),
         );
         let d = ar.sub(centre);
-        let z = d.mul(d);
+        let z = cut67(d.mul(d));
         let sd = big_round_nearest(d.sub(d.mul(z.mul(big_poly(&FPTAN_TABLE_Q, z)))), 64);
         // 1 - cos d
         let w = big_round_nearest(z.mul(big_round_nearest(big_poly(&FPTAN_TABLE_P, z), 64)), 64);
@@ -2468,16 +2468,16 @@ const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
 /// Nonconstant coefficients of the small-angle ratio r P(r²) / Q(r²), fitted from hardware
 /// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
 const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
-    (true, -3, 0xc_c3a3_70aa_4a78_9310),
-    (false, -8, 0xb_ae23_c0c0_df88_d5df),
-    (true, -15, 0xa_fa1f_16e4_a5f7_c1c1),
-    (false, -25, 0xb_6a50_3e20_f453_14f9),
+    (true, -3, 0xc_c3a3_70aa_4a78_9270),
+    (false, -8, 0xb_ae23_c0c0_df90_7daa),
+    (true, -15, 0xa_fa1f_16e6_f9e1_c317),
+    (false, -25, 0xb_6a50_3af2_a054_5783),
 ];
 const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
-    (true, -1, 0xa_f057_4ac9_e278_8b8c),
-    (false, -5, 0xa_36f5_651e_07ed_2c02),
-    (true, -11, 0x9_978e_ffe4_652c_0cc7),
-    (false, -19, 0x8_0000_0000_0000_0000),
+    (true, -1, 0xa_f057_4ac9_e278_8b64),
+    (false, -5, 0xa_36f5_651e_07ee_2026),
+    (true, -11, 0x9_978e_ffe4_8a7f_1a87),
+    (false, -20, 0xf_ffff_ffff_5f11_4500),
 ];
 
 fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
@@ -2490,7 +2490,7 @@ fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
 }
 
 /// AMD-23-1 FPTAN uses pi66/2 for large arguments. At reduced magnitudes below 2^-34,
-/// P and Q collapse to their common constant. Below 1/8 the fitted polynomials use
+/// P and Q collapse to their common constant. Below 1/2 the fitted polynomials use
 /// nearest-even rounding at 68 bits. The larger reduced angles use the exact tangent
 /// to approximate the hardware calculation (dc-gj1cr.7).
 fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
@@ -2502,7 +2502,7 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
         return *x;
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    if r.e < -3 {
+    if r.e < -1 {
         let arg = Fp68 { neg: r.neg ^ u.neg, e: r.e, m: r.m >> 60 };
         let (p, denominator) = if r.e < -34 {
             (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)
@@ -3107,6 +3107,29 @@ mod tests {
                 0xbffd_818f_b1d9_9315_5fcf,
             ],
         ];
+        // The table path's z = d^2 is cut to 67 bits, as below 1/4: three operands from 1/4 to
+        // pi/4 where 1 - cos d = z P(z) with the exact square sits just above a rounding midpoint
+        // (lane x87e, INTEL-6-60, 2026-12-06, `intervals`).
+        let table_z67: [[u128; 4]; 3] = [
+            [
+                0xbffe_bf30_a71e_1e0c_1d2c,
+                0xbffe_ecfa_f1c9_bb1d_78b6,
+                0xbffe_ecfa_f1c9_bb1d_78b7,
+                0xbffe_ecfa_f1c9_bb1d_78b6,
+            ],
+            [
+                0x3ffe_9fb6_c658_0383_caab,
+                0x3ffe_b843_f3bc_f908_836e,
+                0x3ffe_b843_f3bc_f908_836e,
+                0x3ffe_b843_f3bc_f908_836f,
+            ],
+            [
+                0x3ffe_c0c5_9ca8_ac31_1848,
+                0x3ffe_efef_42a4_c3c0_4faf,
+                0x3ffe_efef_42a4_c3c0_4fae,
+                0x3ffe_efef_42a4_c3c0_4faf,
+            ],
+        ];
         // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
         // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
@@ -3132,6 +3155,7 @@ mod tests {
             .chain(polynomial)
             .chain(minimax)
             .chain(small_minimax)
+            .chain(table_z67)
             .chain(tiny)
         {
             let x = value(x);
