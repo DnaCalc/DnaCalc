@@ -944,6 +944,16 @@ fn big_ln(v: Big) -> Big {
     }
     let one = Big::from_u64(1);
     let s = f.sub(one).div(f.add(one));
+    let atanh2 = big_atanh_series(s).scale2(1);
+    if k == 0 {
+        return atanh2;
+    }
+    let kb = Big::from_u64(k.unsigned_abs() as u64);
+    let kb = if k < 0 { kb.neg() } else { kb };
+    kb.mul(Big::ln2()).add(atanh2)
+}
+
+fn big_atanh_series(s: Big) -> Big {
     let mut sum = s;
     if !s.is_zero() {
         let s2 = s.mul(s);
@@ -959,13 +969,7 @@ fn big_ln(v: Big) -> Big {
             j += 2;
         }
     }
-    let atanh2 = sum.scale2(1);
-    if k == 0 {
-        return atanh2;
-    }
-    let kb = Big::from_u64(k.unsigned_abs() as u64);
-    let kb = if k < 0 { kb.neg() } else { kb };
-    kb.mul(Big::ln2()).add(atanh2)
+    sum
 }
 
 /// `atan t` for `0 <= t <= 1`.
@@ -1466,6 +1470,53 @@ fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     )
 }
 
+/// Round a logarithm intermediate to 68 significant bits, nearest-even.
+fn round_big68(value: Big) -> Big {
+    let sig = round_shift(value.m, 60, false, value.neg, Rc::Nearest);
+    if sig >> 68 == 0 {
+        Big { m: sig << 60, ..value }
+    } else {
+        Big {
+            m: sig << 59,
+            e: value.e + 1,
+            ..value
+        }
+    }
+}
+
+/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f * 2^k with f around 1, and let
+/// z = (f - 1) / (f + 1). Round k + 2*z*log2(e) to 68 bits before adding the
+/// higher-order part of log2(f). For k = 0, round z and log2(e) to 68 bits before
+/// forming the leading term. The completed logarithm rounds to 68 bits, then
+/// multiplies y exactly before the instruction's rounding control is applied.
+fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
+        return ext_fyl2x(y, x, cw);
+    }
+    let normalized = Big::from_unpacked(&xu);
+    let half = i32::from(normalized.m > SQRT2_M);
+    let k = xu.exp + half;
+    let f = Big { e: -half, ..normalized };
+    let one = Big::from_u64(1);
+    let z = f.sub(one).div(f.add(one));
+    let correction = big_atanh_series(z).sub(z).scale2(1).div(Big::ln2());
+    let lead = if k == 0 {
+        let l2e = Big {
+            neg: false,
+            e: 0,
+            m: LOG2E_NEAR68,
+        };
+        round_big68(z).mul(l2e).scale2(1)
+    } else {
+        let integer = Big::from_u64(k.unsigned_abs() as u64);
+        let integer = if k < 0 { integer.neg() } else { integer };
+        integer.add(z.scale2(1).div(Big::ln2()))
+    };
+    let log2 = round_big68(round_big68(lead).add(correction));
+    fyl2x_times_cut(&yu, log2, cw, 68)
+}
+
 /// ln 2 as the Intel F2XM1 shape multiplies by it: `0xB17217F7D1CF79ABC * 2^-68`.
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
@@ -1678,17 +1729,17 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_9e,
+        m: 0xe87d6_bda43_7afe2_6a,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_53952_32,
+        m: 0x9be60_d47a5_5398b_78,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec0_84e3c_e5,
+        m: 0xca971_a0ec2_cb9cd_ba,
     },
 ];
 
@@ -1701,17 +1752,17 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_d5,
+        m: 0x96f2c_97ddd_f7901_bd,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9ad3_1d,
+        m: 0xea5c0_005e3_c9b03_56,
     },
     Fp68 {
         neg: false,
         e: 0,
-        m: 0x80000_00000_00000_00,
+        m: 0x80000_00000_0b571_14,
     },
 ];
 
@@ -2013,8 +2064,8 @@ pub(crate) mod intel {
 pub(crate) mod amd {
     use super::{Ext80, transcendental_cw};
 
-    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` with monic
-    /// cubic `Q`, reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
+    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)`,
+    /// reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
     /// rounding control (dc-gj1cr.4): the shape the x87 atlas's interval probe found on AMD-23-1
     /// (dna-firehorse; identical canary digests to Excel's Ryzen 7 4800H). Exact on every probed
     /// row below 2^-6 and >99.97% on `[-1/2, 1/2]` (`map-exp`, `map-pow2`, `deep`).
@@ -2022,10 +2073,9 @@ pub(crate) mod amd {
         super::f2xm1_amd_rat68(x, transcendental_cw(cw))
     }
 
-    /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 2.1% of random
-    /// operands, and does not fit Intel's chopped-logarithm form).
+    /// A logarithm formed in two 68-bit additions, times y exactly (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_fyl2x(y, x, transcendental_cw(cw))
+        super::fyl2x_amd(y, x, transcendental_cw(cw))
     }
 
     /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 1.7%).
@@ -2100,10 +2150,53 @@ mod tests {
         );
     }
 
+    /// AMD-23-1, CPUID 00800f12, microcode 0x1000065. The atlas's canary probes read both
+    /// logarithm paths and the product with ordinary y, FLDLN2 and FLDLG2 (dc-gj1cr.5).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_fyl2x_returns_the_measured_amd_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for [y, x, rn, rd, ru] in [
+            [
+                0x3fff_8000_0000_0000_0000,
+                0x3ffe_c000_0000_0000_0019,
+                0xbffd_d47f_cb8c_0852_f060,
+                0xbffd_d47f_cb8c_0852_f061,
+                0xbffd_d47f_cb8c_0852_f060,
+            ],
+            [
+                0x3ffe_b172_17f7_d1cf_79ac,
+                0x3c01_a184_b16a_bf3e_5000,
+                0xc008_b10a_7c31_7207_f3cf,
+                0xc008_b10a_7c31_7207_f3cf,
+                0xc008_b10a_7c31_7207_f3ce,
+            ],
+            [
+                0x3ff7_ca19_4e56_847b_4290,
+                0x3fee_e568_3976_3ded_88a4,
+                0xbffb_cc18_f79e_c6d7_39c3,
+                0xbffb_cc18_f79e_c6d7_39c4,
+                0xbffb_cc18_f79e_c6d7_39c3,
+            ],
+            [
+                0x3ffd_9a20_9a84_fbcf_f799,
+                0x3c08_f392_8be4_9d45_5800,
+                0xc007_98a2_0d2f_a736_dc87,
+                0xc007_98a2_0d2f_a736_dc87,
+                0xc007_98a2_0d2f_a736_dc86,
+            ],
+        ] {
+            let (y, x) = (value(y), value(x));
+            for (cw, expected) in [(CW_PC64_RN, rn), (0x173f, rd), (0x1b3f, ru)] {
+                assert_eq!(amd::ext_fyl2x(&y, &x, cw), value(expected), "{y:?} {x:?}");
+            }
+        }
+    }
+
     /// `FYL2X(FLDLN2, x)` as LN calls it, on six binary64 operands where the Intel hardware is one
     /// unit below the exact rounding: results read on INTEL-6-60 (dna-koderbot, CPUID 000306c1,
     /// 2026-12-06, `x87-atlas canary --listed`, set `FYL2X/chain-ln`). The Intel model returns the
-    /// hardware's bits; the AMD model is still the exact rounding, one unit away.
+    /// hardware's bits. The AMD measurements on these operands equal the exact rounding.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn intel_fyl2x_returns_the_measured_intel_results() {
@@ -2741,8 +2834,8 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
-        // witness `log2(e)/2`, and ±1.0.
-        let edges: [[u128; 4]; 6] = [
+        // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
+        let edges: [[u128; 4]; 9] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -2778,6 +2871,24 @@ mod tests {
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
+            ],
+            [
+                0x3ffd_cf30_6a98_6eee_cc52,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+                0x3ffd_a5c6_d6c3_abc0_7be5,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+            ],
+            [
+                0xbffd_85e9_2e50_12cf_28d0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6bf,
+            ],
+            [
+                0x3ffc_e100_0e80_7473_050b,
+                0x3ffc_a876_1a5b_54b9_39d1,
+                0x3ffc_a876_1a5b_54b9_39d0,
+                0x3ffc_a876_1a5b_54b9_39d1,
             ],
         ];
         for [x, rn, rd, ru] in edges {

@@ -5180,6 +5180,69 @@ fn run_read(root: &Path, checkout: &Path, request: &Request) -> Result<ExitCode,
     })
 }
 
+// ---------------------------------------------------------------------------------------------
+// The full bank as the canary selector reads it (dc-yd5jd)
+
+/// One reading of the full bank, as `judge --bank full` loads it.
+pub(crate) struct BankReading {
+    pub id: String,
+    pub args: Vec<Value>,
+    pub index: Option<(usize, usize)>,
+    pub expected: String,
+    /// The bank file, relative to the evidence checkout.
+    pub source: String,
+    pub env: ReadingSource,
+}
+
+/// The full bank of `function`, by the judge's route (`load_full` and `group`): one entry per
+/// distinct invocation, its readings with the latest build's first, the rows the judge excludes
+/// left out; and the evidence revision read.
+pub(crate) fn full_bank(
+    root: &Path,
+    function: &str,
+) -> Result<(Vec<Vec<BankReading>>, String), String> {
+    let checkout = legacy_root(root).path.join(CHECKOUT);
+    if !checkout.join(MANIFESTS[0]).is_file() {
+        return Err(format!(
+            "the evidence checkout belongs at {} (<legacy root>/{CHECKOUT})",
+            checkout.display()
+        ));
+    }
+    let revision = check_evidence_checkout(&checkout, false)?
+        .head
+        .map_or_else(|| "unknown".to_owned(), |h| short_rev(&h).to_owned());
+    let (banks, _) = load_full(&checkout, Some(function))?;
+    let (grouped, _) = group(&banks);
+    let mut out = Vec::new();
+    for readings in grouped.get(function).into_iter().flatten() {
+        let mut readings: Vec<&Reading> = readings
+            .iter()
+            .filter(|r| exclusion_reason(r, &banks.sources[r.source]).is_none())
+            .copied()
+            .collect();
+        readings.sort_by_key(|r| {
+            std::cmp::Reverse(build_order(&banks.sources[r.source].env.excel_build))
+        });
+        if readings.is_empty() {
+            continue;
+        }
+        out.push(
+            readings
+                .into_iter()
+                .map(|r| BankReading {
+                    id: r.id.clone(),
+                    args: r.args.clone(),
+                    index: r.index,
+                    expected: r.expected.clone(),
+                    source: banks.sources[r.source].path.clone(),
+                    env: banks.sources[r.source].env.clone(),
+                })
+                .collect(),
+        );
+    }
+    Ok((out, revision))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

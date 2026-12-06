@@ -190,8 +190,10 @@ canary file). A canary file adds `classifier` (`dnacalc-portfolio-classifier/1`)
 SHA-256 of the axes file's bytes, or absent without one), `selection` (`seed`, `tool`, `evidence`:
 the selection seed, the selector's revision, the evidence revision it read) and `coverage`:
 `rows`, `signatures`, `typed`, `typed_declared`, `strata`, `strata_declared`, `cells` and
-`cells_declared` (with an axes file), each as section 4 defines it, and `holes`: the declared pairs
-and cells no row holds, each `{"what", "reason"}`.
+`cells_declared` (with an axes file), each as section 4 defines it, and `holes`: every declared
+item no row holds (`kind <i> <kind>`, `error <i> <error>`, `pair <i> <kind> <j> <kind>`,
+`stratum <i> <stratum>`, `cell <stratum> | <stratum> | ...`, positions from 0), grouped by why:
+`[{"reason", "what": [items]}]`.
 
 **Readings.** Each is `{"id", "excel_build", "os", "bitness", "cpu": {"vendor", "family", "model",
 "brand"}, "capture_date", "excel_key", "invocation", "provenance"}`; only `id` is required, and a
