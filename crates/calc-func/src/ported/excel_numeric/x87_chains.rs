@@ -1143,6 +1143,18 @@ mod tests {
             rows += 1;
         }
         assert_eq!(rows, 13);
+
+        // Excel 16.0.20625.20142 on Ryzen 7 4800H, via Touchstone.
+        for (input, expected) in [
+            (0x3fe4_fa6a_0f59_3480, 0xbfdb_0631_7fdc_c8b1),
+            (0x3ff5_e981_31bc_5653, 0x3fd4_1ff9_5283_dedb),
+        ] {
+            assert_eq!(
+                log_with::<SoftAmd>(f64::from_bits(input), &ext_ln2()).to_bits(),
+                expected,
+                "LN({input:#018x})"
+            );
+        }
     }
 
     /// A vendor's bits do not depend on where the exactly specified operations run: every chain
