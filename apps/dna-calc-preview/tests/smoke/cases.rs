@@ -8979,6 +8979,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens Rename from the context menu of an inactive worksheet tab",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:first-of-type", "Sheet2")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:first-of-type", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Wait(Check::Focused("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']")),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']"),
+            Action::Wait(Check::Value("sheet-rename-name", "Sheet1")),
+            Action::Keys("sheet-rename-name", "Results\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+        ],
+        checks: &[
+            Check::Text("[aria-label='Worksheets'] button:nth-of-type(2)", "Results"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true"),
+            Check::Absent("worksheet-tab-menu"),
+        ],
+    },
+    Case {
+        name: "Classic Shift+F10 opens the worksheet tab menu and Escape restores tab focus",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[aria-label='Worksheets'] button[aria-current='true']"),
+            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            Action::Wait(Check::Focused("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']")),
+            Action::Keys("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("worksheet-tab-menu"),
+            Check::Focused("[aria-label='Worksheets'] button[aria-current='true']"),
+            Check::Js("opening and cancelling the context menu authored nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic keeps a composing in-cell entry at its original address",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -11235,6 +11271,7 @@ classic_group_starts!(DIALOGS;
     EDIT_CELL_SELECTION: 1,
     EDIT_BAR_COMPOSITION: 2,
     EDIT_CELL_COMPOSITION: 2,
+    SHEET_TAB_CONTEXT: 2,
     SHEET_RENAME: 5,
     AUTO_SUM_MULTIPLE: 2,
     AUTO_SUM: 1,
@@ -13244,8 +13281,22 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-sheet-rename",
         start: SHEET_RENAME,
-        end: EDIT_CELL_COMPOSITION,
+        end: SHEET_TAB_CONTEXT,
         core: 5,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-context-right-click",
+        start: SHEET_TAB_CONTEXT,
+        end: SHEET_TAB_CONTEXT + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-context-key",
+        start: SHEET_TAB_CONTEXT + 1,
+        end: EDIT_CELL_COMPOSITION,
+        core: 1,
         setup: &[],
     },
     CaseGroup {

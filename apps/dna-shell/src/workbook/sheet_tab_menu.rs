@@ -1,0 +1,171 @@
+//! The Classic worksheet tab menu targets the worksheet that opened it.
+
+use super::sheet_rename::{COMMAND, SheetRename};
+use calc_skin::{Refusal, WorkbookId, grid::Sheet};
+use dna_kit::{InputMode, Seam, Session, worksheet_menu};
+use leptos::{
+    ev::{KeyboardEvent, MouseEvent, PointerEvent},
+    leptos_dom::helpers::request_animation_frame,
+    prelude::*,
+    wasm_bindgen::JsCast,
+    web_sys::{Element, EventTarget, HtmlElement},
+};
+
+const MENU: &str = "worksheet-tab-menu";
+const SELECTOR: &str = "[data-dnacalc='worksheet-tab-menu']";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Target {
+    workbook: WorkbookId,
+    sheet: Sheet,
+    x: i32,
+    y: i32,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct SheetTabMenu(RwSignal<Option<Target>>);
+
+impl SheetTabMenu {
+    fn open(self, session: Session, sheet: Sheet, x: i32, y: i32) -> bool {
+        let context = session.context();
+        if context.view.0 != "classic"
+            || context.read_only
+            || context.mode != InputMode::Ready
+            || !matches!(session.seam(), Seam::Idle)
+        {
+            return false;
+        }
+        let Some(stamp) = session.stamp() else {
+            return false;
+        };
+        self.0.set(Some(Target {
+            workbook: stamp.workbook,
+            sheet,
+            x,
+            y,
+        }));
+        true
+    }
+
+    pub(super) fn mouse(self, session: Session, sheet: Sheet, event: &MouseEvent) -> bool {
+        if event.default_prevented()
+            || event.shift_key()
+            || !self.open(session, sheet, event.client_x(), event.client_y())
+        {
+            return false;
+        }
+        event.prevent_default();
+        event.stop_propagation();
+        true
+    }
+
+    pub(super) fn keyboard(self, session: Session, sheet: Sheet, event: &KeyboardEvent) -> bool {
+        let context_key = event.key() == "ContextMenu" || event.key() == "F10" && event.shift_key();
+        if !context_key
+            || event.alt_key()
+            || event.ctrl_key()
+            || event.meta_key()
+            || event.is_composing()
+        {
+            return false;
+        }
+        let Some(tab) = event
+            .current_target()
+            .and_then(|target| target.dyn_into::<Element>().ok())
+        else {
+            return false;
+        };
+        let bounds = tab.get_bounding_client_rect();
+        if !self.open(
+            session,
+            sheet,
+            bounds.left().round() as i32,
+            bounds.bottom().round() as i32,
+        ) {
+            return false;
+        }
+        event.prevent_default();
+        event.stop_propagation();
+        true
+    }
+
+    pub(super) fn outside(self, event: &PointerEvent) {
+        if self.0.get_untracked().is_some() && !inside(event.target()) {
+            self.0.set(None);
+        }
+    }
+
+    pub(super) fn escape(self, event: &KeyboardEvent) -> bool {
+        if event.key() != "Escape" || !inside(event.target()) {
+            return false;
+        }
+        let Some(target) = self.0.try_update(Option::take).flatten() else {
+            return false;
+        };
+        event.prevent_default();
+        event.stop_propagation();
+        let selector = format!(
+            "[data-worksheet-slot='{}'][data-worksheet-generation='{}']",
+            target.sheet.0, target.sheet.1
+        );
+        if let Some(tab) = document()
+            .query_selector(&selector)
+            .ok()
+            .flatten()
+            .and_then(|element| element.dyn_into::<HtmlElement>().ok())
+        {
+            let _ = tab.focus();
+        }
+        true
+    }
+
+    pub(super) fn view(self, session: Session) -> impl IntoView {
+        Effect::new(move |_| {
+            if let Some(target) = self.0.get() {
+                if session.view().0 != "classic"
+                    || session
+                        .stamp()
+                        .is_none_or(|stamp| stamp.workbook != target.workbook)
+                {
+                    self.0.set(None);
+                    return;
+                }
+                request_animation_frame(move || {
+                    if self.0.try_get_untracked().flatten() == Some(target) {
+                        worksheet_menu::focus_item_in(MENU, COMMAND);
+                    }
+                });
+            }
+        });
+        move || {
+            self.0.get().map(|target| {
+                worksheet_menu::panel_with_handler(
+                    MENU,
+                    "Worksheet tab commands",
+                    target.x,
+                    target.y,
+                    "3rem",
+                    [(COMMAND, "Rename")],
+                    move |_| {
+                        if self.0.try_update(Option::take).flatten() == Some(target)
+                            && session
+                                .stamp()
+                                .is_some_and(|stamp| stamp.workbook == target.workbook)
+                            && let Err(reason) =
+                                session.local::<SheetRename>().open(session, target.sheet)
+                        {
+                            session.refuse(Refusal::Invalid { reason });
+                        }
+                    },
+                )
+            })
+        }
+    }
+}
+
+fn inside(target: Option<EventTarget>) -> bool {
+    target
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|element| element.closest(SELECTOR).ok().flatten())
+        .is_some()
+}

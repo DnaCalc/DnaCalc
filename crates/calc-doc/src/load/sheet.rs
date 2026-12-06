@@ -38,6 +38,9 @@ pub(super) struct SheetLoad {
     pub(super) protected: bool,
     /// `sheetPr transitionEvaluation`: the sheet's Lotus evaluation option (dc-4oy5).
     pub(super) lotus_evaluation: bool,
+    /// The `codeName` of the part's first `sheetPr` when that comes before `sheetData`, as the
+    /// worksheet reader read it; `None` for a sheet whose part it did not read (dc-pun36).
+    pub(super) code_name: Option<Option<String>>,
     pub(super) protection: Option<super::FileProtection>,
     pub(super) merged_areas: Vec<GridArea>,
     pub(super) ignored_number_text: Vec<GridArea>,
@@ -1126,6 +1129,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         review: Default::default(),
         protected: false,
         lotus_evaluation: false,
+        code_name: None,
         protection: None,
         merged_areas: Vec::new(),
         ignored_number_text: Vec::new(),
@@ -1199,6 +1203,7 @@ pub(super) fn load_sheet(
             review: super::review::read(package, part, id),
             protected: false,
             lotus_evaluation: false,
+            code_name: Some(None),
             protection: None,
             merged_areas: Vec::new(),
             ignored_number_text: Vec::new(),
@@ -1233,6 +1238,7 @@ pub(super) fn load_sheet(
         styles: Vec::new(),
     };
     let mut sheet_data = false;
+    let mut sheet_properties = false;
     let mut bars = BTreeMap::new();
     loop {
         match events.next()? {
@@ -1362,6 +1368,11 @@ pub(super) fn load_sheet(
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetPr") => {
                 sheet.load.lotus_evaluation =
                     matches!(element.attribute("transitionEvaluation"), Some("1" | "true"));
+                // The code name VBA knows the sheet by, read where `vba_document_names` looks.
+                if !sheet_properties && !sheet_data {
+                    sheet.load.code_name = Some(element.attribute("codeName").map(str::to_owned));
+                }
+                sheet_properties = true;
                 events.skip()?;
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetFormatPr") => {

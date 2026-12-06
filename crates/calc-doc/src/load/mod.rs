@@ -161,6 +161,8 @@ pub struct LoadedSheet {
     preserved: Option<&'static str>,
     protected: bool,
     lotus_evaluation: bool,
+    /// `sheetPr codeName` as the worksheet reader read it (see [`LoadedWorkbook::vba_document_names`]).
+    code_name: Option<Option<String>>,
     protection: Option<FileProtection>,
     merged_areas: Vec<GridArea>,
     ignored_number_text: Vec<GridArea>,
@@ -192,6 +194,7 @@ impl LoadedSheet {
             preserved: None,
             protected: false,
             lotus_evaluation: false,
+            code_name: None,
             protection: None,
             merged_areas: Vec::new(),
             ignored_number_text: Vec::new(),
@@ -1349,53 +1352,61 @@ impl LoadedWorkbook {
         &self,
     ) -> Result<Vec<(String, Option<SheetId>)>, crate::VbaReadError> {
         let mut names = Vec::new();
-        for (part, element, sheet) in
-            std::iter::once((self.workbook_part.as_str(), "workbookPr", None)).chain(
-                self.sheets
-                    .iter()
-                    .map(|sheet| (sheet.part().name(), "sheetPr", Some(sheet.id()))),
-            )
-        {
-            let xml = self
-                .package
-                .read_xml(part)
-                .map_err(crate::VbaReadError::Part)?;
-            let mut reader = xml.reader();
-            let mut depth = 0u32;
-            while let Some(event) = reader
-                .next_event()
-                .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?
-            {
-                match event {
-                    crate::xml::XmlEvent::Start(e) => {
-                        depth += 1;
-                        if depth == 2 && e.name.is(MAIN_NAMESPACE, element) {
-                            if let Some(name) = e.attribute("codeName") {
-                                names.push((name.to_owned(), sheet));
-                            }
-                            break;
-                        }
-                        if depth == 2
-                            && (e.name.is(MAIN_NAMESPACE, "sheetData")
-                                || e.name.is(MAIN_NAMESPACE, "sheets"))
-                        {
-                            break;
-                        }
-                        if depth == 2 {
-                            reader
-                                .skip_element()
-                                .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?;
-                            depth -= 1;
-                        }
-                    }
-                    crate::xml::XmlEvent::End(_) => {
-                        depth = depth.saturating_sub(1);
-                    }
-                    _ => {}
-                }
-            }
+        if let Some(name) = self.code_name_in(&self.workbook_part, "workbookPr")? {
+            names.push((name, None));
+        }
+        for sheet in self.sheets.iter() {
+            // A worksheet the load read gives the code name it found there; only a sheet it did
+            // not read (preserved, partless) is read here (dc-pun36: reading every sheet part
+            // again in full took 10-23 s on each of three 44-48 MB workbooks, debug build).
+            let name = match &sheet.code_name {
+                Some(name) => name.clone(),
+                None => self.code_name_in(sheet.part().name(), "sheetPr")?,
+            };
+            names.extend(name.map(|name| (name, Some(sheet.id()))));
         }
         Ok(names)
+    }
+
+    /// The `codeName` of `part`'s first `element` child of its document element, when that comes
+    /// before `sheetData` or `sheets`.
+    fn code_name_in(&self, part: &str, element: &str) -> Result<Option<String>, crate::VbaReadError> {
+        let xml = self
+            .package
+            .read_xml(part)
+            .map_err(crate::VbaReadError::Part)?;
+        let mut reader = xml.reader();
+        let mut depth = 0u32;
+        while let Some(event) = reader
+            .next_event()
+            .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?
+        {
+            match event {
+                crate::xml::XmlEvent::Start(e) => {
+                    depth += 1;
+                    if depth == 2 && e.name.is(MAIN_NAMESPACE, element) {
+                        return Ok(e.attribute("codeName").map(str::to_owned));
+                    }
+                    if depth == 2
+                        && (e.name.is(MAIN_NAMESPACE, "sheetData")
+                            || e.name.is(MAIN_NAMESPACE, "sheets"))
+                    {
+                        return Ok(None);
+                    }
+                    if depth == 2 {
+                        reader
+                            .skip_element()
+                            .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?;
+                        depth -= 1;
+                    }
+                }
+                crate::xml::XmlEvent::End(_) => {
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Each sheet's records, in workbook order, as the model's sheets are.
@@ -2479,6 +2490,7 @@ pub fn load_preserving_sheet_ids(
                     preserved: declared.preserved,
                     protected: loaded.protected,
                     lotus_evaluation: loaded.lotus_evaluation,
+                    code_name: loaded.code_name,
                     protection: loaded.protection,
                     merged_areas: loaded.merged_areas,
                     ignored_number_text: loaded.ignored_number_text,
