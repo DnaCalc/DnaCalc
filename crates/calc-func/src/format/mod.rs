@@ -1548,6 +1548,7 @@ struct FractionLayout {
     denominator_prefix: String,
     suffix: String,
     percents: i32,
+    denominator_commas: i32,
 }
 
 enum Denominator {
@@ -1671,6 +1672,7 @@ fn fraction_layout(
     let digit = |token: &FractionToken| {
         matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_))
     };
+    let mut denominator_commas = 0;
     if active_comma {
         let mut out = Vec::with_capacity(tokens.len());
         let mut denominator = false;
@@ -1686,9 +1688,11 @@ fn fraction_layout(
                     let before = start.checked_sub(1).map(|p| &tokens[p]);
                     if before.is_some_and(digit) {
                         if denominator {
-                            return Err(Failure::Value);
-                        }
-                        if tokens.get(at).is_some_and(digit) {
+                            if tokens.get(at).is_some_and(digit) {
+                                return Err(Failure::Value);
+                            }
+                            denominator_commas += (at - start) as i32;
+                        } else if tokens.get(at).is_some_and(digit) {
                             out.push(FractionToken::Group);
                         }
                     } else {
@@ -1839,6 +1843,7 @@ fn fraction_layout(
         denominator_prefix,
         suffix,
         percents: p1 + p2 + p3,
+        denominator_commas,
     }))
 }
 
@@ -1864,7 +1869,17 @@ impl FractionLayout {
     }
 
     fn render(&self, profile: &FormatProfile, value: f64, show_minus: bool) -> Rendered {
-        let x = value.abs() * 100f64.powi(self.percents);
+        // Excel 20625 reduces the combined scale to a decimal exponent modulo 256
+        // when a comma follows the denominator. The unscaled fraction then uses the
+        // same display limit and continued fraction as other fractions.
+        let trailing_scale = self.denominator_commas != 0;
+        let x = if trailing_scale {
+            let shift = (2 * self.percents - 3 * self.denominator_commas).rem_euclid(256);
+            let scaled = value.abs() * 10f64.powi(shift);
+            if scaled.is_finite() { scaled } else { 0.0 }
+        } else {
+            value.abs() * 100f64.powi(self.percents)
+        };
         if !x.is_finite() {
             return Err(Failure::Value);
         }
@@ -1876,7 +1891,8 @@ impl FractionLayout {
         };
         let (mut numerator, denominator) = match &self.denominator {
             Denominator::Fixed(d) => {
-                let (n, _) = digits(rest * *d as f64, 0);
+                let product = rest * *d as f64;
+                let (n, _) = digits(if trailing_scale && !product.is_finite() { 0.0 } else { product }, 0);
                 let n: u64 = if n.is_empty() {
                     0
                 } else {
