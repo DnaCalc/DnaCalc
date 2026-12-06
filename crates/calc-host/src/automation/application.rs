@@ -418,19 +418,17 @@ impl WorkbookAutomation {
     }
 
     /// `Workbook.PrecisionAsDisplayed = False` restores full-precision calculation using the
-    /// workbook's stored values. Enabling display rounding is owned by dc-oxh8w.64.
+    /// workbook's stored values. True rounds the inputs and recalculates the workbook.
     fn put_precision_as_displayed(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.mutate(target, call, |_, _| {
+        self.mutate_with_owner(target, call, "dc-oxh8w.64", |_, _| {
             if call.args.len() != 1 {
                 return Err(excel_error());
             }
-            if geometry::boolean(call.arg(0))? {
-                return Err(AutoError::not_modelled(
-                    "Workbook.PrecisionAsDisplayed = True (rounds stored values to their displayed formats)",
-                    "dc-oxh8w.64",
-                ));
-            }
-            Ok(SessionCommand::SetFullPrecision)
+            Ok(if geometry::boolean(call.arg(0))? {
+                SessionCommand::SetDisplayedPrecision
+            } else {
+                SessionCommand::SetFullPrecision
+            })
         })
     }
 

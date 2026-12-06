@@ -28,8 +28,7 @@ pub struct HostOptions {
     pub calc_mode: Option<CalcMode>,
     /// `Application.CalculateBeforeSave` as a macro put it; `None` follows the file's `calcOnSave`.
     pub calculate_before_save: Option<bool>,
-    /// `Workbook.PrecisionAsDisplayed` as a macro put it (only False: the engine always keeps full
-    /// precision); `None` follows the file's `fullPrecision`.
+    /// `Workbook.PrecisionAsDisplayed` as a macro put it. `None` follows the file's `fullPrecision`.
     pub precision_as_displayed: Option<bool>,
     /// The host's locale profile (decimal and group separators, currency, date order), which
     /// TEXT, VALUE, FIXED, DOLLAR and number text read as a number use. `None` refuses them.
