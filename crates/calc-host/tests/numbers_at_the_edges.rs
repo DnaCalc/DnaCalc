@@ -152,3 +152,139 @@ fn dc_0610x_range_value2_flushes_subnormals_and_negzero_to_pos_zero() {
         );
     }
 }
+
+fn new_session() -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..Default::default()
+        },
+    )
+    .expect("blank workbook")
+}
+
+fn projected_calc(session: &HostSession, at: calc_host::value::CellKey) -> calc_value::CalcValue {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+    match page.cells()[0].value() {
+        ProjectedValue::Calculated { value, .. } => value.clone(),
+        other => panic!("expected Calculated at {at:?}, got {other:?}"),
+    }
+}
+
+/// dc-g6j42 (NUM.LITERAL.STORED-FORMULA): Excel 16.0.20625.20142 refuses formulas containing
+/// numeric literals whose scale lies outside -308..=308 (`=1E-310`, `=1E308`, `=0E-309`, etc.)
+/// at entry, leaving the target cell blank with ISBLANK=TRUE, ISFORMULA=FALSE, FORMULATEXT=#N/A.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g6j42_unreadable_numeric_literals_rejected_before_storing() {
+    use calc_host::value::{CellKey, CoreRef, WorksheetErrorCode};
+
+    let mut session = new_session();
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, col| CellKey::new(sheet, row, col).unwrap();
+
+    let refused = [
+        "=1E-310",
+        "=0.01E-308",
+        "=1+1E-310",
+        "=0E-309",
+        "=0E-310",
+        "=0E-400",
+        "=0E+400",
+        "=0.0E-308",
+        "=1E308",
+        "=1.7976931348623157E308",
+        "=1E309",
+    ];
+    for (idx, formula) in refused.iter().enumerate() {
+        let row = (idx + 1) as u32;
+        let receipt = session.dispatch(SkinIntent::EnterCell {
+            at: at(row, 1),
+            text: (*formula).into(),
+        });
+        assert!(
+            !receipt.accepted(),
+            "{formula} must be rejected at worksheet entry before storing"
+        );
+        assert!(
+            session.host().model().cell(at(row, 1)).is_none(),
+            "{formula}: target cell must remain empty"
+        );
+
+        let is_blank = at(row, 2);
+        let is_formula = at(row, 3);
+        let formula_text = at(row, 4);
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at: is_blank,
+                    text: format!("=ISBLANK(A{row})"),
+                })
+                .accepted()
+        );
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at: is_formula,
+                    text: format!("=ISFORMULA(A{row})"),
+                })
+                .accepted()
+        );
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at: formula_text,
+                    text: format!("=FORMULATEXT(A{row})"),
+                })
+                .accepted()
+        );
+        assert_eq!(
+            projected_calc(&session, is_blank).core_ref(),
+            CoreRef::Logical(true),
+            "{formula}: ISBLANK"
+        );
+        assert_eq!(
+            projected_calc(&session, is_formula).core_ref(),
+            CoreRef::Logical(false),
+            "{formula}: ISFORMULA"
+        );
+        assert_eq!(
+            projected_calc(&session, formula_text).core_ref(),
+            CoreRef::Error(WorksheetErrorCode::NA),
+            "{formula}: FORMULATEXT"
+        );
+    }
+
+    let accepted: &[(&str, u64)] = &[
+        ("=0E308", 0x0000_0000_0000_0000),
+        ("=0E-308", 0x0000_0000_0000_0000),
+        ("=0.0E309", 0x0000_0000_0000_0000),
+        ("=0.0E-307", 0x0000_0000_0000_0000),
+        ("=1E-309", 0x0000_0000_0000_0000),
+        ("=9E-309", 0x0000_0000_0000_0000),
+        ("=1000E-311", 0x0000_0000_0000_0000),
+        ("=2.2250738585072099E-308", 0x0000_0000_0000_0000),
+        ("=2.2250738585072100E-308", 0x0010_0000_0000_0011),
+        ("=9.99999999999999E307", 0x7fe1_ccf3_85eb_c89b),
+        ("=9.999999999999999E307", 0x7fe1_ccf3_85eb_c89b),
+    ];
+    for (idx, &(formula, expected_bits)) in accepted.iter().enumerate() {
+        let row = (idx + 20) as u32;
+        let receipt = session.dispatch(SkinIntent::EnterCell {
+            at: at(row, 1),
+            text: formula.into(),
+        });
+        assert!(receipt.accepted(), "{formula} should be accepted at entry");
+        let val = projected_calc(&session, at(row, 1));
+        let got = val
+            .as_number()
+            .unwrap_or_else(|| panic!("{formula}: expected number, got {val:?}"))
+            .to_bits();
+        assert_eq!(
+            got, expected_bits,
+            "{formula}: got 0x{got:016x}, expected 0x{expected_bits:016x}"
+        );
+    }
+}

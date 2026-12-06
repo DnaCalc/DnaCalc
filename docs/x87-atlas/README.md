@@ -52,7 +52,11 @@ Here the oracle is a CPU instead of Excel, so it is fast, local and free to ask.
 
 The four Linux hosts are virtual machines: their CPUID shows the hypervisor's model, so the
 physical generation is not established (the first probe, 2026-12-06, gave identical bits on the
-two AMD hosts and identical bits on the two Intel hosts). The Ryzen is physical. A claim names
+two AMD hosts and identical bits on the two Intel hosts). The Ryzen is physical. The light set
+x87-canary/2 (862 digest lines, 1,942,114 rows; `hosts/`) on all five, 2026-12-06: the Ryzen
+equals both EPYC hosts on every line and in `settle`; the two Intel hosts equal each other; the
+two classes differ on 112 lines, all in the eight microcoded transcendentals, never in an exactly
+specified instruction. So the AMD Linux hosts answer as Excel's machine does for x87 work. A claim names
 the CPUID it saw and the host it ran on. More generations, for example
 newer cloud instance types, need the owner's yes before any new host is used. Each probe run
 records CPUID family, model and stepping and the microcode revision.

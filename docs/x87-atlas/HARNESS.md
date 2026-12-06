@@ -17,6 +17,10 @@ target/release/x87-atlas selftest       # 15 fixed facts, 72,000 exact rows agai
 target/release/x87-atlas settle  > settle.txt
 target/release/x87-atlas canary  > canary.tsv         # 862 digest lines, 1,942,114 rows, 14 s
 target/release/x87-atlas bench                        # nanoseconds per call of the four
+target/release/x87-atlas deep > deep.tsv              # the interval probe: 4 x 256 walks, 21 s
+target/release/x87-atlas deep --only FYL2X --rows rows/   # with every row and its interval
+target/release/x87-atlas intervals listed.tsv          # the interval probe on listed rows
+target/release/x87-atlas exact < operands.txt          # the 128-bit exact values (INST a b)
 target/release/x87-atlas canary --only FYL2X --rows rows/   # the rows of one instruction
 target/release/x87-atlas canary --listed listed/            # the rows a software model misses
 target/release/x87-atlas diff a/FYL2X.random.133f.tsv b/FYL2X.random.133f.tsv
@@ -171,14 +175,52 @@ listed <chunk_number> <arg_digest> <zero_based_offset> <reference> <answer_token
 
 ## 5. What the runner still needs
 
-1. RD and RU on the walk and chain sets, and the remaining stack-effect forms if a difference
-   ever shows in their siblings.
-2. A reference with tail bits: the exact result to 128 bits, exported by the software x87, so a
-   probe row can carry "floor at 64 bits and the next 64 bits". The interval method of PLAN.md
-   5.3 needs it; lane fsp1's throwaway probe had it as a hook in a copy.
-3. `x87-atlas run <rows.tsv>` for expanded recipes, and the `cargo xtask x87` front (run, rows,
+Done (dc-r5jsp, 2026-12-06):
+
+- **RD and RU on the walk and chain sets**: set version `x87-canary/3` is version 2 (862 lines,
+  the same digests) plus those sets under 173f and 1b3f: 886 lines. Only dna-koderbot has run
+  it; the other hosts' files are version 2 until they rerun `canary`.
+- **The reference with tail bits.** `soft87::Exact128` and `exact_f2xm1`, `exact_fyl2x`,
+  `exact_fyl2xp1`, `exact_fpatan`, `exact_tan`, `exact_sin`, `exact_cos`: the value the software
+  x87 rounds, as sign, exponent, the 64-bit floor of the magnitude and the next 64 bits. One unit
+  of the tail is 2^-64 of a unit in the last place (ulp). Its error bound is
+  `EXACT128_TAIL_ERROR` = 64 tail units, three times the largest error measured against an
+  independent evaluation at 90 decimal digits (Python `decimal`, `ln` and `exp`, plain series for
+  atan, sin and cos; the check script is `exact_check.py` in the lane's run folder) on 59,914
+  operands over each instruction's range: 21 tail units (FYL2X), 19 (F2XM1), 18 (FYL2XP1), 7
+  (FPTAN), 5 (FPATAN), 4 (FSIN, FCOS). So the reference is good to 2^-58 ulp.
+- **The interval probe** (`deep`, `intervals`; src/deep.rs). Each operand runs under RN, RD and
+  RU. If the instruction rounds one internal value `v` under the rounding control, RD and RU give
+  the floor and ceiling of `v` and RN its half, so the row bounds the internal error
+  `|v| - |E|` (`E` the exact value; on magnitudes, so a cut toward zero is negative for either
+  sign) to an interval half an ulp wide, or a point where the three agree. A row whose three
+  results are not of that form (RD > RN, more than one unit apart, RN at neither end) is counted
+  as not consistent; so is a row whose C1 under RN contradicts the side RN took (`c1_odd`).
+  A walk is 4,096 consecutive significands. If its intervals intersect, one smooth error explains
+  it (`smooth yes`, the intersection in `err_lo`, `err_hi`); otherwise `window` is the narrowest
+  range of errors that meets every interval (`err_lo` to `err_hi`) and `drop` the fewest rows to
+  leave out so the rest share a point. Walk sets, version `x87-deep/2`: F2XM1 over the 16
+  binades below 1/2, FPATAN as ATAN calls it (`FPATAN(x, 1)`) over the 16 below 1, FPTAN over the
+  16 below pi/4, each in 8 slices with both signs; FYL2X with y = 1 over 8 binades (2^-4 to 2^4)
+  in 16 slices, and from 1 + 2^-j and 1 - 2^-j for j = 1 to 64. F2XM1 and FYL2X walk consecutive
+  significands; FPATAN and FPTAN step 2^20 units (4,096 steps span 2^-31 of the operand), because
+  on consecutive operands atan x and tan x keep their place inside the result's unit and a walk
+  bounds the error only to half an ulp (version 1 did that: 184 and 146 "smooth" walks, each
+  located to about 0.5 ulp). A walk can still land where the result moves exactly one unit per
+  step (FYL2X walk 58, x near log2(e)/4): its intersection stays half an ulp wide. Each walk's line carries a
+  digest of its rows' six answers, so two runs compare by line. `intervals` reads listed argument
+  rows (`INST cw a b`) and prints each with its interval, the Intel model's offset and, for
+  FYL2X, the Intel model's own internal error (`fyl2x_cut67_error`). `deep --cut <c>` (or
+  `--near <c>`) reads each row under a shape hypothesis instead: the internal value is
+  `|E| + delta` cut toward zero (rounded to nearest) to `64 + c` bits, and the row's interval
+  becomes the interval of `delta`; a walk is then smooth when one `delta` explains it.
+
+Still open:
+
+1. The remaining stack-effect forms if a difference ever shows in their siblings.
+2. `x87-atlas run <rows.tsv>` for expanded recipes, and the `cargo xtask x87` front (run, rows,
    diff, verify a model against a manifest).
-4. Threads: one core ran the light set at 137,000 rows a second with the software x87 beside the
+3. Threads: one core ran the light set at 137,000 rows a second with the software x87 beside the
    hardware (1,942,114 rows in 14.4 s; 1,067,500 in 7.8 s before the memory forms). A deep set of
    2^22 rows under three control words is then about 90 s per call shape, so threads are a
    convenience.
