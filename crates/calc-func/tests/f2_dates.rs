@@ -1377,6 +1377,89 @@ fn time_text_colon_after_a_fraction_and_fraction_percent() {
     }
 }
 
+/// dc-h8xb0 (Touchstone, Excel 16.0.20625.20142, 2026-12-06): worksheet number coercion (an
+/// operator, a number argument, a cell) does not read date or time text after a leading space,
+/// while VALUE, DATEVALUE, TIMEVALUE and the complex functions' reading do; a number, fraction,
+/// percentage or currency amount after a leading space still reads.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn number_coercion_refuses_date_text_after_a_leading_space() {
+    let env = host();
+    for (function, input) in [
+        ("ABS", " 1/3"),
+        ("ABS", " 12:30"),
+        ("ABS", " 1-3"),
+        ("ABS", " jan 3"),
+        ("ABS", "  1/3"),
+        ("INT", " 1/3"),
+        ("SQRT", " 1/3"),
+        ("DAY", " 1/3"),
+        ("YEAR", " 1/3"),
+        ("WEEKDAY", " 1/3"),
+        ("MONTH", " jan 3"),
+        ("HOUR", " 12:30"),
+        ("MINUTE", " 12:30"),
+        ("ABS", " 12:30 pm"),
+        ("ABS", " 2026/1/3"),
+        ("ABS", " 3 jan 2026"),
+        ("ABS", " 1/3 "),
+        ("ABS", " 1/3 12:00"),
+        ("ABS", " 12:30:00"),
+        ("ABS", " 12 am"),
+        ("ABS", " 1-jan-2026"),
+    ] {
+        error(c(&env, function, vec![t(input)]), Value);
+    }
+    error(c(&env, "COMPLEX", vec![t(" 1/3"), n(1.0)]), Value);
+    for function in ["SUM", "AVERAGE", "MAX", "PRODUCT"] {
+        error(c(&env, function, vec![t(" 1/3")]), Value);
+        exact(c(&env, function, vec![t("1/3")]), 46025.0);
+    }
+    error(c(&env, "MIN", vec![t(" 12:30")]), Value);
+    exact(c(&env, "COUNT", vec![t(" 1/3")]), 0.0);
+    exact(c(&env, "COUNT", vec![t(" 12:30")]), 0.0);
+    exact(c(&env, "COUNT", vec![t("1/3")]), 1.0);
+    exact(c(&env, "COUNT", vec![t(" 1")]), 1.0);
+    for (function, input, expected) in [
+        ("ABS", " 1", 1.0),
+        ("ABS", " 1 1/3", 4.0 / 3.0),
+        ("ABS", "12 am", 0.0),
+        ("ABS", " 1 1/2", 1.5),
+        ("ABS", " 1%", 0.01),
+        ("ABS", " R1", 1.0),
+        ("ABS", " (1)", 1.0),
+        ("ABS", "1/3 ", 46025.0),
+        ("ABS", "1/3", 46025.0),
+        ("VALUE", " 1/3", 46025.0),
+        ("DATEVALUE", " 1/3", 46025.0),
+        ("IMREAL", " 1/3", 46025.0),
+    ] {
+        exact(c(&env, function, vec![t(input)]), expected);
+    }
+    exact(c(&env, "TIMEVALUE", vec![t(" 12:30")]), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    // Of dates after a leading space only a day and a month name read.
+    for (input, bits) in [
+        (" 3 jan", 0x40e6_7920_0000_0000),
+        (" 3 january", 0x40e6_7920_0000_0000),
+        (" 3-jan", 0x40e6_7920_0000_0000),
+        (" 3jan", 0x40e6_7920_0000_0000),
+        ("  3 jan ", 0x40e6_7920_0000_0000),
+        (" 03 jan", 0x40e6_7920_0000_0000),
+        (" 31 dec", 0x40e6_a660_0000_0000),
+        (" 3 sept", 0x40e6_9780_0000_0000),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 3 jan 26", " jan 3", " january 3", " 3 jan.", " 2026 jan", " 3 am", " 32 jan", " 29 feb", " 3-jan-2026"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    // A day and a month name with a time or a marker read in a way not modelled
+    // (" 3 jan 12:00" is 40904.05, " 3 jan pm" 178960000-odd).
+    for input in [" 3 jan 12:00", " 3 jan pm"] {
+        assert!(c(&env, "ABS", vec![t(input)]).is_err(), "{input}");
+    }
+}
+
 /// dc-ukqev (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a TEXT code longer than 255
 /// characters is #VALUE! whatever it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

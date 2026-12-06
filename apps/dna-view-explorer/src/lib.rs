@@ -186,7 +186,84 @@ pub(crate) struct Bench {
     pub choice: RwSignal<Option<u32>>,
 }
 
+/// The Inputs rows for `inputs`: one empty row when there are none, so there is a row to type in.
+fn input_rows(inputs: Vec<TestInput>) -> Vec<TestInput> {
+    if inputs.is_empty() {
+        vec![TestInput {
+            name: String::new(),
+            constant: String::new(),
+        }]
+    } else {
+        inputs
+    }
+}
+
 impl Bench {
+    /// The bench over `formula` and its field's `assist`, opened on `draft`'s settings and inputs.
+    fn new(
+        formula: RwSignal<String>,
+        assist: FormulaAssist,
+        draft: &Trial,
+        mode: RwSignal<CalcMode>,
+        steps_open: RwSignal<bool>,
+    ) -> Self {
+        Bench {
+            formula,
+            culture: RwSignal::new(draft.culture.clone()),
+            format: RwSignal::new(draft.number_format.clone()),
+            date_1904: RwSignal::new(draft.date_1904),
+            legacy: RwSignal::new(draft.legacy),
+            inputs: RwSignal::new(input_rows(draft.inputs.clone())),
+            result: RwSignal::new(RequestState::default()),
+            last: RwSignal::new(Live::Idle),
+            last_formula: RwSignal::new(String::new()),
+            steps: RwSignal::new(RequestState::default()),
+            mode,
+            paused: RwSignal::new(false),
+            elapsed: RwSignal::new(None),
+            steps_open,
+            display_open: RwSignal::new(false),
+            look_open: RwSignal::new(false),
+            tab: RwSignal::new(Tab::Steps),
+            more_open: RwSignal::new(false),
+            story: RwSignal::new(None),
+            conditional: RwSignal::new(None),
+            pinned: RwSignal::new(None),
+            provider_catalogue: RwSignal::new(ProviderCatalog::default()),
+            assist,
+            arrival: RwSignal::new(Arrival::default()),
+            choice: RwSignal::new(None),
+        }
+    }
+
+    /// The link the page opened with: its context bar, view, mode and a daily guess (fxi1 picks
+    /// 12-14).
+    pub(crate) fn arrive(self, link: ExplorerLink) {
+        if let Some(calc) = link.calc {
+            self.mode.set(calc);
+        }
+        self.choice.set(link.choice);
+        self.arrive_view(link.view.as_deref());
+        if let Some(step) = link
+            .from
+            .as_deref()
+            .and_then(|from| from.strip_prefix("start:"))
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            self.story.set(step.checked_sub(1));
+        }
+        self.arrival.set(Arrival { link: Some(link) });
+    }
+
+    /// Closes the context bar (dc-4lz0c): the bench forgets the link it arrived on, so the bar
+    /// goes, an answer held back for a guess shows, and the address (what Share copies and a
+    /// reload opens) keeps the formula without `from`, `g` or `guess`.
+    pub(crate) fn close_context(self) {
+        self.arrival.set(Arrival::default());
+        self.choice.set(None);
+        bench::write_link(self);
+    }
+
     /// The setting markers beside the answer: settings that change it, when not at their default.
     pub fn markers(self) -> Vec<(&'static str, String)> {
         let mut out = Vec::new();
@@ -226,22 +303,11 @@ impl Bench {
 
 impl FormulaView for Explorer {
     fn mount(context: FormulaContext) -> AnyView {
-        let empty_input = || TestInput {
-            name: String::new(),
-            constant: String::new(),
-        };
-        let rows = move |inputs: Vec<TestInput>| {
-            if inputs.is_empty() {
-                vec![empty_input()]
-            } else {
-                inputs
-            }
-        };
-        let formula = RwSignal::new(context.draft.formula);
+        let formula = RwSignal::new(context.draft.formula.clone());
         let status = context.status;
         let clock = context.clock;
         let port = StoredValue::new_local(context.port);
-        let caller = RwSignal::new(context.draft.caller);
+        let caller = RwSignal::new(context.draft.caller.clone());
         let mode = RwSignal::new(
             remembered(MODE_KEY)
                 .as_deref()
@@ -255,33 +321,7 @@ impl FormulaView for Explorer {
             edits.update(|n| *n += 1);
         });
         let assist = FormulaAssist::new(text_binding);
-        let bench = Bench {
-            formula,
-            culture: RwSignal::new(context.draft.culture),
-            format: RwSignal::new(context.draft.number_format),
-            date_1904: RwSignal::new(context.draft.date_1904),
-            legacy: RwSignal::new(context.draft.legacy),
-            inputs: RwSignal::new(rows(context.draft.inputs)),
-            result: RwSignal::new(RequestState::default()),
-            last: RwSignal::new(Live::Idle),
-            last_formula: RwSignal::new(String::new()),
-            steps: RwSignal::new(RequestState::default()),
-            mode,
-            paused: RwSignal::new(false),
-            elapsed: RwSignal::new(None),
-            steps_open,
-            display_open: RwSignal::new(false),
-            look_open: RwSignal::new(false),
-            tab: RwSignal::new(Tab::Steps),
-            more_open: RwSignal::new(false),
-            story: RwSignal::new(None),
-            conditional: RwSignal::new(None),
-            pinned: RwSignal::new(None),
-            provider_catalogue: RwSignal::new(ProviderCatalog::default()),
-            assist,
-            arrival: RwSignal::new(Arrival::default()),
-            choice: RwSignal::new(None),
-        };
+        let bench = Bench::new(formula, assist, &context.draft, mode, steps_open);
         let Bench {
             culture,
             format,
@@ -524,7 +564,7 @@ impl FormulaView for Explorer {
             assist.start_edit(formula.get_untracked());
             culture.set(trial.culture);
             format.set(trial.number_format);
-            inputs.set(rows(trial.inputs));
+            inputs.set(input_rows(trial.inputs));
             caller.set(trial.caller);
             date_1904.set(trial.date_1904);
             legacy.set(trial.legacy);
@@ -613,26 +653,10 @@ impl FormulaView for Explorer {
             paused.set(false);
             calculate(Reason::Asked);
         });
-        // The link the page opened with: its context bar, view, mode and a daily guess (fxi1 picks
-        // 12-14). A later `hashchange` (another link opened in the same tab) opens that link.
-        let arrive = move |link: ExplorerLink| {
-            if let Some(calc) = link.calc {
-                mode.set(calc);
-            }
-            bench.choice.set(link.choice);
-            bench.arrive_view(link.view.as_deref());
-            if let Some(step) = link
-                .from
-                .as_deref()
-                .and_then(|from| from.strip_prefix("start:"))
-                .and_then(|n| n.parse::<usize>().ok())
-            {
-                bench.story.set(step.checked_sub(1));
-            }
-            bench.arrival.set(Arrival { link: Some(link) });
-        };
+        // The link the page opened with. A later `hashchange` (another link opened in the same
+        // tab) opens that link.
         if let Some(link) = context.link.clone() {
-            arrive(link);
+            bench.arrive(link);
         }
         if context.auto_preview && !formula.get_untracked().is_empty() {
             preview();
@@ -649,7 +673,7 @@ impl FormulaView for Explorer {
                         return;
                     };
                     open.run(link.trial());
-                    arrive(link);
+                    bench.arrive(link);
                     preview();
                 });
                 on_cleanup(move || handle.remove());
@@ -680,6 +704,23 @@ impl FormulaView for Explorer {
         }
         bench::view(parts)
     }
+}
+
+/// A bench over `formula`, as a page opens it with no link, for the unit tests.
+#[cfg(test)]
+pub(crate) fn test_bench(formula: &str) -> Bench {
+    let text = RwSignal::new(formula.to_owned());
+    let draft = Trial {
+        formula: formula.to_owned(),
+        ..Trial::default()
+    };
+    Bench::new(
+        text,
+        FormulaAssist::new(text),
+        &draft,
+        RwSignal::new(CalcMode::Auto),
+        RwSignal::new(false),
+    )
 }
 
 fn current_result(shown: &Shown<TrialValue>) -> Option<(CalcGeneration, ArrayPosition)> {
