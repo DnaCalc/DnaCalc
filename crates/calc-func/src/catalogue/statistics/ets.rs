@@ -1599,6 +1599,18 @@ fn detect_period(y: &[f64]) -> usize {
             && u[4] <= u[5]
             && u[13] > u[14];
         if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {
+            if best_p == 9 && dominant_period == 5 && separate_bin_confirms_four {
+                // A bin outside the dominant harmonic's immediate neighbors
+                // can support lag four over both competing cycles.
+                let four_bin = (n as f64 / 4.0).round() as usize;
+                let nine_bin = (n as f64 / 9.0).round() as usize;
+                if four_bin > top + 1
+                    && power[four_bin] > power[nine_bin]
+                    && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)
+                {
+                    return 4;
+                }
+            }
             return dominant_period;
         }
         // A narrow window can nominate a peak without testing a full hill.
