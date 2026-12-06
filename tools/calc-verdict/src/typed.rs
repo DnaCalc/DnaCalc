@@ -45,6 +45,8 @@ pub enum MismatchClass {
         column: usize,
         class: Box<MismatchClass>,
     },
+    /// Both worksheet references, differing in sheet slot, generation, area count, or bounds.
+    Reference,
 }
 
 impl MismatchClass {
@@ -77,6 +79,7 @@ impl MismatchClass {
                 ("column", Out::Unsigned(*column as u64)),
                 ("cell", class.out()),
             ]),
+            MismatchClass::Reference => Out::Object(vec![("class", Out::text("reference"))]),
         }
     }
 }
@@ -238,7 +241,7 @@ pub(crate) fn decode_value(node: &Node, path: &str) -> Result<CalcValue, DecodeE
 
 /// Whether the canonical form holds `value`: not an omitted argument or a reference (which no cell
 /// holds), and no array inside an array.
-pub(crate) fn representable(value: &CalcValue) -> bool {
+pub fn representable(value: &CalcValue) -> bool {
     match value.core() {
         CoreValue::Missing | CoreValue::Reference(_) => false,
         CoreValue::Array(array) => array.iter_row_major().all(|cell| {
@@ -323,6 +326,10 @@ pub fn compare(expected: &CalcValue, actual: &CalcValue) -> Option<MismatchClass
             actual: *a,
         }),
         (CoreValue::Empty, CoreValue::Empty) => None,
+        (CoreValue::Missing, CoreValue::Missing) => None,
+        (CoreValue::Reference(e), CoreValue::Reference(a)) => {
+            (e != a).then_some(MismatchClass::Reference)
+        }
         (CoreValue::Array(e), CoreValue::Array(a)) => {
             if e.shape() != a.shape() {
                 return Some(MismatchClass::ArrayShape {
@@ -539,5 +546,26 @@ mod tests {
                 })
             })
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn missing_and_identical_references_compare_equal_while_staying_unrepresentable() {
+        use crate::value::{CellKey, GridArea, ReferenceLike, SheetId};
+
+        assert!(!representable(&CalcValue::missing()));
+        assert_eq!(compare(&CalcValue::missing(), &CalcValue::missing()), None);
+
+        let sheet = SheetId::from_parts(1, 0);
+        let area_a1 = GridArea::new(
+            CellKey::new(sheet, 1, 1).unwrap(),
+            CellKey::new(sheet, 1, 1).unwrap(),
+        )
+        .unwrap();
+        let ref_a1 = CalcValue::reference(ReferenceLike::area(area_a1));
+        let ref_b2 = CalcValue::reference(ReferenceLike::cell(CellKey::new(sheet, 2, 2).unwrap()));
+        assert!(!representable(&ref_a1));
+        assert_eq!(compare(&ref_a1, &ref_a1.clone()), None);
+        assert_eq!(compare(&ref_a1, &ref_b2), Some(MismatchClass::Reference));
     }
 }

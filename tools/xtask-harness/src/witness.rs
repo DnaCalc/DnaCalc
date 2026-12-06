@@ -2351,7 +2351,7 @@ fn plain_readings(dir: &Path) -> Vec<PathBuf> {
 // Calculating
 
 #[path = "../../../crates/calc-func/tests/witnesses/call.rs"]
-mod witness_call;
+pub(crate) mod witness_call;
 
 /// Resolve only syntax that is invalid regardless of the workbook and formula position. The
 /// bank does not retain either, so the CalcFml binder must refuse all references needing them.

@@ -43,6 +43,7 @@
 //! strings only; files are the caller's (`cargo xtask verdict` and `cargo xtask capture` are the
 //! repository commands).
 
+pub mod batch;
 mod capture;
 mod capture_failures;
 pub use capture_failures::{CaptureFailureClass, CaptureFailureEvidence};
@@ -89,7 +90,7 @@ pub use session::{
     STAGE_ISOLATION, SharedRange,
 };
 pub use sha256::{Sha256, sha256_hex};
-pub use typed::{MismatchClass, compare};
+pub use typed::{MismatchClass, compare, representable};
 pub use verdict::{
     CaptureFailureCounts, CellVerdict, Certainty, Counts, OutsideResult, REPORT_FORMAT,
     REPORT_VERSION, StaleSource, Strata, UncertifiedReason, Verdict, VerdictPolicy, VerdictReport,
