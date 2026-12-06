@@ -877,6 +877,59 @@ macro_rules! paste_numeric_transpose_case {
     };
 }
 
+const NAME_MANAGER_FORMULAS_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::Into("formula-bar", "5"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "5")),
+    Action::Click("[data-cell=A2]"),
+    Action::Into("formula-bar", "7"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A2]", "7")),
+    Action::Click("[data-cell=A3]"),
+    Action::Into("formula-bar", "9"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A3]", "9")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "2")),
+    Action::Click("[data-cell=B2]"),
+    Action::Into("formula-bar", "4"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B2]", "4")),
+    Action::Click("[data-cell=B3]"),
+    Action::Into("formula-bar", "6"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B3]", "6")),
+];
+
+macro_rules! name_manager_formula_case {
+    ($description:literal, $name:literal, $definition:literal, $formula:literal, $value:literal) => {
+        Case {
+            name: concat!("Classic Name Manager ", $description),
+            actions: &[
+                Action::Keys("grid", "\u{e03a}mn"),
+                Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+                Action::Into("name-manager-name", $name),
+                Action::Into("name-manager-formula", $definition),
+                Action::Keys("name-manager-formula", "\u{e007}"),
+                Action::Wait(Check::TextContains("name-manager-list", $name)),
+                Action::Keys("name-manager-name", "\u{e00c}"),
+                Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+                Action::Click("[data-cell=E1]"),
+                Action::Into("formula-bar", $formula),
+                Action::Keys("formula-bar", "\u{e007}"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=E1]", $value),
+                Check::Attr("[data-cell=E1]", "data-provenance", "calculated"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -12589,10 +12642,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     },
     paste_numeric_transpose_case!("transpose values uses the six cells in rotated order", "A5:C6", "C6", ("B8", "2"), ("C8", "7"), ("B9", "3"), ("C9", "11"), ("B10", "5"), ("C10", "13")),
     paste_numeric_transpose_case!("transpose retains the first source column as its first row", "A5:A6", "A6", ("B8", "2"), ("C8", "7")),
+    name_manager_formula_case!("sums a named column", "SalesItems", "=Sheet1!$A$1:$A$3", "=SUM(SalesItems)", "21"),
+    name_manager_formula_case!("uses an absolute single-cell name in arithmetic", "SelectedCell", "=Sheet1!$A$2", "=SelectedCell*3", "21"),
+    name_manager_formula_case!("evaluates the formula stored in a name", "ShiftedTotals", "=SUM(Sheet1!$A$1:$A$3)+1", "=ShiftedTotals*2", "44"),
+    name_manager_formula_case!("preserves the spaces within a named string", "NamedLabel", "=\"North West\"", "=NamedLabel&\" warehouse\"", "North West warehouse"),
+    name_manager_formula_case!("uses a named Boolean in IF", "EnabledMode", "=TRUE", "=IF(EnabledMode,\"on\",\"off\")", "on"),
+    name_manager_formula_case!("propagates a named error to IFNA", "MissingPrice", "=NA()", "=IFNA(MissingPrice,0)", "0"),
+    name_manager_formula_case!("uses a named total across nonadjacent cells", "CombinedCosts", "=SUM(Sheet1!$A$1,Sheet1!$A$3)", "=CombinedCosts", "14"),
+    name_manager_formula_case!("uses a fractional name with an underscore", "Tax_Rate", "=0.25", "=Tax_Rate*A3", "2.25"),
+    name_manager_formula_case!("returns both dimensions of a named rectangle", "MatrixRows", "=Sheet1!$A$1:$B$3", "=ROWS(MatrixRows)*COLUMNS(MatrixRows)", "6"),
+    name_manager_formula_case!("preserves blankness through a named cell", "BlankSource", "=Sheet1!$A$15", "=ISBLANK(BlankSource)", "TRUE"),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 300;
+const DIALOG_CASES: usize = 310;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -15720,5 +15783,12 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: DIALOGS + 300,
         core: 9,
         setup: PASTE_NUMERIC_SETUP,
+    },
+    CaseGroup {
+        name: "dialog-name-manager-defined-formulas",
+        start: DIALOGS + 300,
+        end: DIALOGS + 310,
+        core: 10,
+        setup: NAME_MANAGER_FORMULAS_SETUP,
     },
 ];

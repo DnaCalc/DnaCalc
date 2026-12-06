@@ -10752,6 +10752,85 @@ fn ets_recovers_eleven_when_the_short_bin_ends_at_lag_six() {
     }
 }
 
+/// Excel 16.0.20625.20142 accepts an independently confirmed eleven-lag
+/// cycle beside the lower adjacent bin even when lag six is stronger.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_adjacent_bin_confirms_eleven_with_a_stronger_six_lag_crest() {
+    let histories: &[&[u64]] = &[
+        &[
+            0x3fc0_5404_52fc_0000, 0xbfe4_9ffc_0777_0000, 0xbfe1_f1fa_5425_0000, 0x3fca_078f_8708_0000,
+            0x3fec_946e_8e77_0000, 0x3fea_2c7d_9baf_0000, 0xbfbe_8b58_ae38_0000, 0xbff1_893a_809a_8000,
+            0xbfee_1f99_4ba7_0000, 0x3fd3_6e14_3118_0000, 0x3ff1_e5ae_199c_0000, 0x3fe2_b582_ca0e_0000,
+            0xbfda_1223_b786_0000, 0xbfe6_70e4_5f32_0000, 0xbfcb_6df2_40a4_0000, 0x3fe1_e460_dbce_0000,
+            0x3fef_26eb_b682_0000, 0x3fda_93bb_dd38_0000, 0xbfe8_798d_0da5_0000, 0xbff3_6c1b_d4ab_0000,
+            0xbfd4_dead_321c_0000, 0x3fea_d10a_859d_0000, 0x3fee_9da7_0eac_0000, 0x3faf_3989_6330_0000,
+            0xbfe6_b572_35c4_0000, 0xbfe2_2e3e_0af5_0000, 0x3fca_74b1_bd10_0000, 0x3feb_26fc_d759_0000,
+            0x3fe8_216b_6bf5_0000, 0xbfc8_736c_8e80_0000, 0xbff2_a6ed_4e29_8000, 0xbfee_203f_7f71_0000,
+            0x3fd6_1ca8_1474_0000, 0x3ff1_6b1b_26fb_8000, 0x3fe0_2307_8bd2_0000, 0xbfdc_f419_1f58_0000,
+            0xbfe7_5c8a_ab7b_0000, 0xbfce_c909_ceb4_0000, 0x3fe1_d1f0_5723_0000, 0x3fed_f202_6eaf_0000,
+            0x3fd4_1df9_45fe_0000, 0xbfea_d26d_2162_0000, 0xbff3_8da0_8415_8000, 0xbfd4_56d7_dfba_0000,
+            0x3fea_e097_9914_0000, 0x3fed_90ac_d937_0000, 0xbf95_1655_cbc0_0000, 0xbfe8_7aad_21ab_0000,
+            0xbfe2_1987_4f40_0000, 0x3fc8_eb88_7fb4_0000, 0x3fe9_c072_4226_0000, 0x3fe6_7850_6a36_0000,
+            0xbfd1_9599_6748_0000, 0xbff3_cd6d_bad9_8000, 0xbfed_917e_ea5b_0000, 0x3fd8_4b39_97b2_0000,
+            0x3ff0_bc70_2b5e_8000, 0x3fdc_0312_08b0_0000, 0xbfdf_cb6f_a3ca_0000, 0xbfe8_b2ed_192f_0000,
+            0xbfd0_58b3_9de6_0000, 0x3fe1_eafe_b59b_0000, 0x3fec_3072_bc8e_0000, 0x3fcb_e2b3_5d54_0000,
+            0xbfec_c0e3_cc8b_0000, 0xbff3_dd77_4616_0000, 0xbfd3_d923_ee58_0000, 0x3feb_590e_081e_0000,
+            0x3fec_24a7_c641_0000,
+        ],
+        &[
+            0x3fe7_f8ff_7096_0f68, 0x3fd0_cf06_45fa_897f, 0xbfdf_d590_8c5f_0609, 0xbfe4_49fe_aed8_d3da,
+            0x3fa4_cef4_af70_fa22, 0x3feb_31a8_9373_aab5, 0x3fec_e5f6_e027_c74b, 0xbf8d_3902_eb12_0e14,
+            0xbfee_ee1e_66d7_10ec, 0xbff0_4e6c_e476_829c, 0xbfc5_a012_33ad_0ef2, 0x3fe8_b5df_4822_4492,
+            0x3feb_1664_6d8f_1495, 0x3f99_5a9d_55ee_2a5c, 0xbfe7_e36b_c2e3_a5f3, 0xbfe0_c4bb_92e9_057a,
+            0x3fd8_6c11_2c7f_ff6e, 0x3ff0_6a9f_db80_b562, 0x3fe0_ebae_3280_9297, 0xbfe3_7e9c_3272_e047,
+            0xbff4_8179_fd58_4a67, 0xbfe7_73ba_346c_caee, 0x3fdf_03e5_b801_652b, 0x3ff2_9722_bd7c_5e94,
+            0x3fe3_6f1a_dd66_3957, 0xbfde_728d_bc44_9242, 0xbfec_e874_7c90_64af, 0xbfc6_4c40_9d60_86cc,
+            0x3fe8_ec32_2ecd_3c2e, 0x3fed_1e18_5389_00a4, 0xbfb0_94b8_7bdf_3d95, 0xbff2_732c_5afa_70da,
+            0xbff2_1456_3e05_5eed, 0x3faf_6af0_708c_b399, 0x3ff2_38a5_9ca6_e7c1, 0x3ff1_75a4_1c9e_ae61,
+            0xbf81_b658_3a22_31a2, 0xbfec_e34d_6835_10db, 0xbfe5_b6ba_b27a_7744, 0x3fd4_2b5f_bd5c_c542,
+            0x3fed_547c_ee8f_8c0e, 0x3fd9_fdc9_016c_cfc1, 0xbfe7_9c27_151a_959c, 0xbff2_c58c_73b3_8af0,
+            0xbfdc_56f7_0c89_a93b, 0x3fea_5c6e_fdbf_ea0e, 0x3ff3_e1ce_ae39_fea3, 0x3fe0_6ad5_9ea6_8df8,
+            0xbfe3_2812_013d_3943, 0xbfef_7bd4_1153_b5aa, 0xbfd1_e5bd_97dc_96f5, 0x3fe3_c93a_e97e_70f1,
+            0x3fe5_d769_73d9_c533, 0xbfc0_5d8f_fea0_c386, 0xbfee_6647_b2a7_c845, 0xbfe7_d97d_79c8_6c25,
+            0x3fd1_3b5b_e934_15b8, 0x3ff1_d967_da62_c0bf, 0x3fec_d179_596a_0c50, 0xbfb4_bdbc_ca68_e07a,
+            0xbfec_9dd8_9311_c8d1, 0xbfe8_8590_c425_1849, 0x3fb4_ecde_9e84_c437, 0x3fe5_5497_5ffc_1456,
+            0x3fd9_8fa4_1a0a_89ac, 0xbfd8_d4dc_a269_32cd, 0xbfe8_fa06_c18b_0def, 0xbfd2_dc7c_1502_c629,
+            0x3fe4_34c2_e199_5df2, 0x3ff0_fa30_6b1b_c5d9, 0x3fdf_1d64_4aad_32aa, 0xbfe1_da9a_8458_a606,
+            0xbff0_106e_0ef3_0646, 0xbfe1_80b3_032d_5f81, 0x3fd5_e5de_b8ef_419d,
+        ],
+        &[
+            0xbfd1_07af_b75c_de34, 0xbfef_74d2_1e9f_19a2, 0xbfe5_3bd5_2d0c_59a7, 0x3fd0_3fcf_bd4b_5b20,
+            0x3fe9_351f_04f9_ed46, 0x3fd4_ac06_2611_bce6, 0xbfe1_048d_1f45_0fa3, 0xbfea_e561_c9d1_ddfb,
+            0xbfbd_b7c0_30dc_94f2, 0x3feb_f3f5_ee07_2c2d, 0x3ff0_f624_5be1_ed88, 0x3fc9_9789_d826_1467,
+            0xbfec_c28c_dc3d_4941, 0xbff1_af49_30ef_c470, 0xbfc9_f4be_0d81_d823, 0x3fe8_f68c_9969_d4ea,
+            0x3fe9_fbd1_57ee_e0f9, 0xbfba_cc5d_9954_e00b, 0xbfeb_78a4_f857_d684, 0xbfe2_76c2_40a8_22a6,
+            0x3fde_8c10_0f95_8aeb, 0x3ff2_ac8e_7b92_6e10, 0x3fe5_0793_992a_fa14, 0xbfe3_828c_1e8a_067d,
+            0xbff4_485c_1cce_76f4, 0xbfe5_be9d_785b_51d4, 0x3fe0_d9ca_2baf_e686, 0x3ff0_bb8f_c9e5_6197,
+            0x3fda_9f8c_37ef_9f5d, 0xbfe4_3d7f_c520_4ed6, 0xbfeb_5fb4_b97c_ca8c, 0xbf87_6347_1fc6_e94a,
+            0x3fef_f158_4485_6d30, 0x3fee_39a9_6be5_1cf9, 0xbfc4_0153_c4e4_9708, 0xbff3_043d_264f_b835,
+            0xbff0_c483_ada6_1348, 0x3fb7_2c3f_7644_7fca, 0x3ff0_fef0_d6a7_5681, 0x3fea_8ddb_1ce1_7210,
+            0xbfc9_c575_b722_3957, 0xbfec_b263_d166_4c33, 0xbfde_0a27_f29c_1db0, 0x3fe2_ba6a_59d8_91ea,
+            0x3ff0_3d2a_6300_0bd5, 0x3fd2_a384_798a_6dc1, 0xbfeb_c250_99e7_186d, 0xbff3_345c_13a3_a268,
+            0xbfd6_3ed8_37d7_a9ed, 0x3fe9_df07_071a_5359, 0x3ff1_a952_0255_5819, 0x3fd1_838f_8b73_122c,
+            0xbfe5_e9d0_7012_0621, 0xbfe8_4073_04c9_35f9, 0x3fb6_9221_76b9_c42a, 0x3fe9_f0f8_9875_ddc1,
+            0x3fe2_c3ca_efc0_6cbf, 0xbfd8_56a9_efc7_b784, 0xbff1_8b98_15bb_aa98, 0xbfe7_1380_67be_a755,
+            0x3fd6_c010_8812_7239, 0x3ff1_2d49_1c0f_ddcc, 0x3fe7_f32b_f2ec_3bb0, 0xbfce_d4e2_87e4_1320,
+            0xbfea_b66a_2875_3b78, 0xbfdb_f061_2204_cf13, 0x3fd9_e0c1_538a_a212, 0x3fe7_4074_382e_8f4c,
+            0x3fbf_7be6_0377_8166, 0xbfe7_4f3a_1341_cbaa, 0xbfed_4718_ca41_8b85, 0xbfc2_9177_13aa_604d,
+            0x3feb_0520_8f4a_0896, 0x3ff0_5aea_29c1_f28a, 0x3fd0_3444_ebd0_5898, 0xbfe5_609e_67cd_c876,
+            0xbfea_d860_1609_ccd4, 0xbfc1_2c71_c91b_1747, 0x3fe3_5694_57e7_7808, 0x3fe1_d130_5ecb_11ed,
+            0xbfc9_c067_38a3_8a2b, 0xbfea_c72d_8d59_fa17, 0xbfe2_f9d5_7045_6db7, 0x3fd8_b293_f9e1_f9b4,
+            0x3ff1_1267_d826_1062, 0x3fe8_4cba_1883_fa3c,
+        ],
+    ];
+    for bits in histories {
+        let history: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+    }
+}
+
 /// Excel 16.0.20625.20142 chooses eleven across a standardized crest tie.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
