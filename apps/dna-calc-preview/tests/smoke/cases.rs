@@ -588,6 +588,159 @@ macro_rules! sort_rows_case {
     };
 }
 
+const FILTER_ROWS_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::Into("formula-bar", "Item"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "Item")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "Tier"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "Tier")),
+    Action::Click("[data-cell=C1]"),
+    Action::Into("formula-bar", "Score"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C1]", "Score")),
+    Action::Click("[data-cell=A2]"),
+    Action::Into("formula-bar", "Delta"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A2]", "Delta")),
+    Action::Click("[data-cell=B2]"),
+    Action::Into("formula-bar", "Gold"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B2]", "Gold")),
+    Action::Click("[data-cell=C2]"),
+    Action::Into("formula-bar", "8"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C2]", "8")),
+    Action::Click("[data-cell=A3]"),
+    Action::Into("formula-bar", "Alpha"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A3]", "Alpha")),
+    Action::Click("[data-cell=B3]"),
+    Action::Into("formula-bar", "Silver"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B3]", "Silver")),
+    Action::Click("[data-cell=C3]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C3]", "2")),
+    Action::Click("[data-cell=A4]"),
+    Action::Into("formula-bar", "Epsilon"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A4]", "Epsilon")),
+    Action::Click("[data-cell=B4]"),
+    Action::Into("formula-bar", "Gold"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B4]", "Gold")),
+    Action::Click("[data-cell=C4]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C4]", "2")),
+    Action::Click("[data-cell=A5]"),
+    Action::Into("formula-bar", "Gamma"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A5]", "Gamma")),
+    Action::Click("[data-cell=C5]"),
+    Action::Into("formula-bar", "8"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C5]", "8")),
+    Action::Click("[data-cell=A6]"),
+    Action::Into("formula-bar", "Beta"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A6]", "Beta")),
+    Action::Click("[data-cell=B6]"),
+    Action::Into("formula-bar", "Silver"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B6]", "Silver")),
+    Action::Click("[data-cell=C6]"),
+    Action::Into("formula-bar", "0"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C6]", "0")),
+    Action::Click("[data-cell=A7]"),
+    Action::Into("formula-bar", "Zeta"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A7]", "Zeta")),
+    Action::Click("[data-cell=C7]"),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C7]", "2")),
+    Action::Into("name-box", "A1:C7"),
+    Action::Keys("name-box", "\u{e007}"),
+    Action::Wait(Check::Attr("[data-cell=C7]", "aria-selected", "true")),
+    Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+    Action::Wait(Check::Attr("[data-cell=C1]", "data-filter-header", "true")),
+];
+
+macro_rules! filter_rows_case {
+    ($name:literal, $result:literal, $edit_count:literal, [$($column:literal => [$($excluded:literal),+]),+] $(,)?) => {
+        Case {
+            name: concat!("Classic AutoFilter ", $name),
+            actions: &[
+                Action::Wait(Check::Js(
+                    "record the model with the filter enabled",
+                    r#"(() => {
+                        window.filterModel = __dnaProbe().stamp.model;
+                        window.visibleFilterItems = () => [2,3,4,5,6,7].map(row =>
+                            document.querySelector('[data-cell=A'+row+']')?.textContent ?? '').filter(Boolean).join('|');
+                        return window.visibleFilterItems() === 'Delta|Alpha|Epsilon|Gamma|Beta|Zeta';
+                    })()"#,
+                )),
+                $(
+                    Action::Click(concat!("[data-cell=", $column, "1]")),
+                    Action::KeyChord("\u{e00a}", "\u{e015}"),
+                    Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+                    $(Action::SetChecked(concat!("[aria-label='Filter values'] input[value=", stringify!($excluded), "]"), false),)+
+                    Action::Click("[role=dialog][aria-label=AutoFilter] [data-command='grid.apply-column-filter']"),
+                    Action::Wait(Check::Absent("[role=dialog][aria-label=AutoFilter]")),
+                )+
+                Action::Wait(Check::Js(
+                    "the surviving rows are those Excel returns",
+                    concat!("window.visibleFilterItems() === ", stringify!($result)),
+                )),
+                Action::Wait(Check::Js(
+                    "each column's filter is one edit",
+                    concat!("__dnaProbe().stamp.model === window.filterModel + ", stringify!($edit_count)),
+                )),
+                $(
+                    Action::Click(concat!("[data-cell=", $column, "1]")),
+                    Action::Keys("grid", "\u{e009}z\u{e000}"),
+                )+
+            ],
+            checks: &[
+                Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
+                Check::Js(
+                    "Undo restores all the original rows",
+                    "window.visibleFilterItems() === 'Delta|Alpha|Epsilon|Gamma|Beta|Zeta'",
+                ),
+            ],
+        }
+    };
+}
+
+const FILTER_CANCEL_CASE: Case = Case {
+    name: "Classic AutoFilter Escape discards the edited choices without hiding a row",
+    actions: &[
+        Action::Click("[data-cell=B1]"),
+        Action::Wait(Check::Js("record the starting revision", "(window.filterModel = __dnaProbe().stamp.model) > 0")),
+        Action::KeyChord("\u{e00a}", "\u{e015}"),
+        Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+        Action::SetChecked("[aria-label='Filter values'] input[value=Gold]", false),
+        Action::Keys("[role=dialog][aria-label=AutoFilter]", "\u{e00c}"),
+        Action::Wait(Check::Absent("[role=dialog][aria-label=AutoFilter]")),
+        Action::KeyChord("\u{e00a}", "\u{e015}"),
+        Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+        Action::Wait(Check::Value("[aria-label='Filter values'] input[value=Gold]", "true")),
+        Action::Click("[role=dialog][aria-label=AutoFilter] .dna-filter-list-buttons button:last-child"),
+    ],
+    checks: &[
+        Check::Text("[data-cell=A2]", "Delta"),
+        Check::Text("[data-cell=A7]", "Zeta"),
+        Check::Js("cancelling never authored an edit", "__dnaProbe().stamp.model === window.filterModel"),
+    ],
+};
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -12221,10 +12374,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         Action::Choose("[data-dialog='sort'] .dna-sort-level:nth-of-type(2) [data-dnacalc=classic-sort-key]", "0"),
         Action::Choose("[data-dialog='sort'] .dna-sort-level:nth-of-type(2) label:nth-of-type(2) select", "ascending"),
     ),
+    FILTER_CANCEL_CASE,
+    filter_rows_case!("retains repeated text matches", "Delta|Epsilon", 1, ["B" => ["Silver", ""]]),
+    filter_rows_case!("retains a second repeated text value", "Alpha|Beta", 1, ["B" => ["Gold", ""]]),
+    filter_rows_case!("includes only the blank value", "Gamma|Zeta", 1, ["B" => ["Gold", "Silver"]]),
+    filter_rows_case!("excludes only the blank value", "Delta|Alpha|Epsilon|Beta", 1, ["B" => [""]]),
+    filter_rows_case!("retains a numeric value with ties", "Alpha|Epsilon|Zeta", 1, ["C" => ["0", "8"]]),
+    filter_rows_case!("combines the two columns by intersection", "Epsilon", 2, ["B" => ["Silver", ""], "C" => ["0", "8"]]),
+    filter_rows_case!("combines blanks with a numeric value", "Gamma", 2, ["B" => ["Gold", "Silver"], "C" => ["0", "2"]]),
+    filter_rows_case!("keeps two chosen values in one column", "Delta|Epsilon|Gamma|Zeta", 1, ["B" => ["Silver"]]),
+    filter_rows_case!("retains a zero when selected as a numeric value", "Beta", 1, ["C" => ["2", "8"]]),
+    filter_rows_case!("retains any nonzero numeric score", "Delta|Alpha|Epsilon|Gamma|Zeta", 1, ["C" => ["0"]]),
+    filter_rows_case!("returns an empty result for disjoint choices", "", 2, ["B" => ["Silver", ""], "C" => ["2", "8"]]),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 279;
+const DIALOG_CASES: usize = 291;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -15338,5 +15503,12 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: DIALOGS + 279,
         core: 18,
         setup: SORT_ROWS_SETUP,
+    },
+    CaseGroup {
+        name: "classic-auto-filter-values-and-intersection",
+        start: DIALOGS + 279,
+        end: DIALOGS + 291,
+        core: 12,
+        setup: FILTER_ROWS_SETUP,
     },
 ];
