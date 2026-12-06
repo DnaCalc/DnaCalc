@@ -983,14 +983,32 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
             },
         );
     }
-    // Measured differences whose kernels are not aligned yet stay typed refusals: COT divides
-    // by the subnormal, which Excel answers #DIV/0! (owner in the refusal table).
-    for x in [PU, NU, PX, NX] {
+    // Measured differences whose kernels are not aligned yet stay typed refusals: GAMMALN of a
+    // positive subnormal is -ln x in Excel (owner dc-0nrwp, in the refusal table).
+    for x in [PU, PX] {
         assert!(
-            eval_formula(&format!("=COT({x})")).is_err(),
-            "COT({x}) stays refused"
+            eval_formula(&format!("=GAMMALN({x})")).is_err(),
+            "GAMMALN({x}) stays refused"
         );
     }
+}
+
+/// dc-hlpbw, Excel 16.0.20625.20142 (na5 sweep1): the reciprocal trigonometric functions divide by
+/// their subnormal argument's sine, tangent or value, which Excel answers #DIV/0! for the least and
+/// largest subnormal of either sign (NUM.SUBNORMAL.DIVISOR); ACOT(0) stays pi/2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_hlpbw_reciprocal_trig_of_a_subnormal_is_div0() {
+    const PU: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022))";
+    const NU: &str = "(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const PX: &str = "(2*POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const NX: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-2*POWER(2,-1022))";
+    for x in [PU, NU, PX, NX] {
+        for f in ["COT", "CSC", "COTH", "CSCH", "ACOT"] {
+            assert_error(&format!("={f}({x})"), WorksheetErrorCode::Div0);
+        }
+    }
+    assert_bits("=ACOT(0)", 0x3ff9_21fb_5444_2d18);
 }
 
 /// dc-vs2xl.5, Excel 16.0.20625.20142 (AMD Ryzen 7 4800H, na5 rounding1-3): the rounding family on

@@ -4343,11 +4343,11 @@ fn dc_ibp2__error_fallback() {
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
     // LN still refuses a computed subnormal at its argument boundary (dc-vs2xl.5).
-    // COT of a computed subnormal stays a typed refusal (Excel's #DIV/0! is not modelled yet,
-    // dc-vs2xl.5); LN of one now calculates.
+    // GAMMALN of a positive computed subnormal stays a typed refusal (Excel's -ln x is not
+    // modelled yet, dc-0nrwp); LN and COT of one now calculate (dc-vs2xl.5, dc-hlpbw).
     let unmodelled_cot = catalogue()
-        .resolve_surface(Notation::Call, "COT")
-        .expect("COT")
+        .resolve_surface(Notation::Call, "GAMMALN")
+        .expect("GAMMALN")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4391,7 +4391,7 @@ fn dc_ibp2__error_fallback() {
         (retained.outcome, retained.reads),
         (Ok(CalcValue::number(f64::from_bits(1))), vec![])
     );
-    let refused = book.evaluate("=IFERROR(COT(EXP(-745)),A1)", at);
+    let refused = book.evaluate("=IFERROR(GAMMALN(EXP(-745)),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
@@ -4407,7 +4407,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Call COT", "Call IFERROR"]
+        ["Prefix -", "Call EXP", "Call GAMMALN", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA
