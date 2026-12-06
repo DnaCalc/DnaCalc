@@ -1344,6 +1344,39 @@ fn time_text_minutes_seconds_fraction_milliseconds_and_two_overflows() {
     }
 }
 
+/// dc-5q9br (Touchstone, Excel 16.0.20625.20142, 2026-12-06): after "h:m.f" a further colon field
+/// makes the text hours:minutes, the fraction's digits counting as whole seconds and as the
+/// fraction and the last field ignored; a mixed fraction takes one trailing percent sign.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_colon_after_a_fraction_and_fraction_percent() {
+    let env = host();
+    for (input, bits) in [
+        ("1:2.3:4", 0x3fa6_1062_4dd2_f1aa),
+        ("1:2.3:45", 0x3fa6_1062_4dd2_f1aa),
+        ("1:2.30:4", 0x3fa6_3958_1062_4dd3),
+        ("1:2.03:4", 0x3fa6_0ff9_7247_4539),
+        ("1:2.300:4", 0x3fa7_d2f1_a9fb_e76d),
+        ("1:30.5:00", 0x3fb0_042b_fe7b_a376),
+        ("1:30.5:60", 0x3fb0_042b_fe7b_a376),
+        ("1:30.25:00", 0x3fb0_1327_104e_e2cc),
+        ("0:0.5:0", 0x3f10_aff9_ee8d_d7cc),
+        ("12:30.5:7", 0x3fe0_ab30_2a7a_1f19),
+        ("1:2.3:4 pm", 0x3fe1_6106_24dd_2f1b),
+        ("1:2.3:", 0x3f47_a0ba_e622_6fce),
+        ("1 1/2%", 0x3f8e_b851_eb85_1eb8),
+        ("1 1/2 %", 0x3f8e_b851_eb85_1eb8),
+        ("2 1/4%", 0x3f97_0a3d_70a3_d70a),
+        ("0 1/2%", 0x3f74_7ae1_47ae_147b),
+        ("-1 1/2%", 0xbf8e_b851_eb85_1eb8),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["1:2.3:4.5", "1 1/2%%", "1 1/2%5"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
 /// dc-ukqev (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a TEXT code longer than 255
 /// characters is #VALUE! whatever it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
