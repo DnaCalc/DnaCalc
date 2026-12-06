@@ -1100,7 +1100,8 @@ impl WorkbookPort for Connection {
                             }
                             continue;
                         }
-                        ModelPropertyDiff::WorksheetInserted { sheet, .. } => SourceRef::Sheet(*sheet),
+                        ModelPropertyDiff::WorksheetInserted { sheet, .. }
+                        | ModelPropertyDiff::WorksheetRenamed { sheet, .. } => SourceRef::Sheet(*sheet),
                         ModelPropertyDiff::CellFormat { at, .. } => {
                             let area = GridArea::cell(cell(*at)?);
                             formatted.push(area);

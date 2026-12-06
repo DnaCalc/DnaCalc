@@ -54,7 +54,9 @@
 //! `--release` and `--profile perf` select speed/profiler builds in the standard target folder.
 //!
 //! `pin` judges the full banks as `judge --bank full` does, writes what it writes, and then the
-//! pinned sets: per function, the first rows of each bank
+//! pinned sets. A function with a canary file (`crates/calc-func/tests/canaries/<F>.jsonl`, or the
+//! file whose axes file names it an alias) pins the first `--rows` rows of the canary order, so its
+//! pinned set is generated from the canary file (dc-gxevh). Any other function pins the first rows of each bank
 //! (the generators write their edge rows first) and an evenly spaced sample of the rest, at most
 //! `--rows` (default 120) in all; a row the calculation does not match carries the calculated
 //! result (`calc_func`), so the portable test fails on a regression and on a gain alike. Rows on
@@ -3359,6 +3361,16 @@ fn write_pinned(
     let mut bytes = 0;
     let mut panics = Vec::new();
     for (function, rows) in judged {
+        // A function with a canary file (its own, or the file an axes file names it an alias of)
+        // pins the first rows of the canary order (dc-gxevh).
+        if let Some((path, set)) = crate::fuzz::canary::canary_set(root, function)? {
+            let (text, left_out) = canary_pins(function, &set, &path, budget)?;
+            panics.extend(left_out);
+            bytes += text.len();
+            let path = dir.join(file_name(function));
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            continue;
+        }
         let usable: Vec<Row> = rows
             .iter()
             .filter(|r| {
@@ -3445,6 +3457,87 @@ fn write_pinned(
     index.push_str("];\n");
     fs::write(dir.join("index.rs"), index).map_err(|e| format!("index.rs: {e}"))?;
     Ok((bytes, panics))
+}
+
+/// The pinned set of `function` from its canary file: the first `budget` rows in canary order that
+/// calc-func calculates within [`SLOW_MILLIS`] without a panic, each with the result calculated
+/// now where it is not Excel's; and the rows left out.
+fn canary_pins(
+    function: &str,
+    set: &WitnessSet,
+    path: &str,
+    budget: usize,
+) -> Result<(String, Vec<String>), String> {
+    let contexts: BTreeMap<&str, Option<std::sync::Arc<calc_verdict::WitnessInvocation>>> = set
+        .readings
+        .iter()
+        .map(|r| (r.id.as_str(), r.invocation.clone().map(std::sync::Arc::new)))
+        .collect();
+    let (mut rows, mut left_out) = (Vec::new(), Vec::new());
+    for chunk in set.witnesses.chunks(budget.max(1)) {
+        if rows.len() >= budget {
+            break;
+        }
+        let jobs: Vec<_> = chunk
+            .iter()
+            .map(|w| {
+                let context = contexts.get(w.reading.as_str()).cloned().flatten();
+                (w.args.clone(), w.result_index, context)
+            })
+            .collect();
+        for (w, actual) in chunk.iter().zip(calculate_all(function, &jobs, true)) {
+            if rows.len() >= budget {
+                break;
+            }
+            let (slow, actual) = match actual.strip_prefix(SLOW) {
+                Some(rest) => (true, rest.to_owned()),
+                None => (false, actual),
+            };
+            if slow || actual == "fault:Panic" || actual == "fault:Timeout" {
+                left_out.push(format!("{function} {} {}", w.id, Value::Array(w.args.clone())));
+                continue;
+            }
+            let mut row = w.clone();
+            row.v2 = None;
+            row.calc_func = (judge(&w.expected, &actual).0 != Severity::Exact).then_some(actual);
+            rows.push(row);
+        }
+    }
+    let mut readings: Vec<ReadingSource> = Vec::new();
+    for row in &mut rows {
+        let source = set
+            .readings
+            .iter()
+            .find(|r| r.id == row.reading)
+            .ok_or_else(|| format!("{path}: row {} names no reading", row.id))?;
+        let same = |r: &ReadingSource| {
+            r == &ReadingSource {
+                id: r.id.clone(),
+                ..source.clone()
+            }
+        };
+        let id = match readings.iter().position(same) {
+            Some(at) => readings[at].id.clone(),
+            None => {
+                let mut env = source.clone();
+                env.id = format!("r{}", readings.len());
+                readings.push(env);
+                format!("r{}", readings.len() - 1)
+            }
+        };
+        row.reading = id;
+    }
+    let pinned = WitnessSet {
+        function: function.to_owned(),
+        selection: format!(
+            "cargo xtask witness pin: the first {} rows of the canary order of {path} (dnacalc-witness-set/2), rows calc-func calculates in over {SLOW_MILLIS} ms left out; calc_func is the result calc-func calculated at pinning, on rows it did not match",
+            rows.len()
+        ),
+        readings,
+        witnesses: rows,
+        header: None,
+    };
+    Ok((pinned.encode(), left_out))
 }
 
 // ---------------------------------------------------------------------------------------------

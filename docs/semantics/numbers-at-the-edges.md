@@ -27,6 +27,11 @@ number crosses matters.
 | `NUM.SUBNORMAL.WRAPPER` | A wrapper can read an inner function's subnormal before that function flushes it: BETAINV publishes 0 where F.INV uses the subnormal root. | measured | last-bit guide entries 51, 53 |
 | `NUM.SUBNORMAL.SCALED-READ` | A subnormal hidden by a final flush can be read by scaling it out with a free argument (BETA.INV with `upper = 2^100`). | measured | last-bit guide entry 51 |
 | `NUM.SUBNORMAL.ARGUMENT` | A computed subnormal reaches worksheet function arguments. For the least positive subnormal, `SQRT`, `^0.5` and `POWER(x,0.5)` all return `1e60000000000000`. The negative input gives `#NUM!`. | measured | na1, roles |
+| `NUM.SUBNORMAL.FUNCTION-ROUTE` | For 26 sampled functions, the least subnormal of either sign gave the same output when passed as inline subtraction or read from a calculated cell. | measured | na4, pilot |
+| `NUM.SUBNORMAL.FUNCTION-OUTPUT` | SIN, TAN, ATAN and ATANH return the least subnormal of either sign and pass it to a multiplication that produces a normal number. | measured | na4, pilot |
+| `NUM.SUBNORMAL.FUNCTION-CATALOGUE-ROUTE` | Nested SIN producers and calculated-cell arguments can differ where the outer function observes reference identity. The sampled route differences were AGGREGATE, ISREF, SHEET and SHEETS. | measured | na4, catalogue sweep |
+| `NUM.SUBNORMAL.AVERAGE` | AVERAGE can use a subnormal input in a normal result. Given two copies of `2^-1021`, adding the largest positive subnormal as a third input changes the average from `0015555555555555` to `001aaaaaaaaaaaab`. | measured | na4, distinguish |
+| `NUM.SUBNORMAL.RADIANS` | RADIANS of the least normal publishes +0. DEGREES of the largest subnormal publishes a normal result for either sign. | measured | na4, distinguish |
 | `NUM.SUBNORMAL.ADD-SUM` | Adding opposite normals, subtracting like-signed normals, and summing opposite normals can produce a signed subnormal that survives multiplication by `2^100`. | measured | pilot, edge, consume |
 | `NUM.SUBNORMAL.PRODUCT-ORDER` | For either sign, multiplication, division by a normal, percent and PRODUCT flushed the tested subnormal results to +0 before a later rescale. Normal results survived. | measured | pilot, edge, paths |
 | `NUM.SUBNORMAL.DIVISOR` | With a computed subnormal as denominator, even the largest subnormal, `2^-1022/x` gives `#DIV/0!`. A subnormal numerator divided by a normal can give a normal result. | measured | magnitude, transition, roles |
@@ -82,6 +87,99 @@ and returned the string `0.0`. The same consumers of `-EXP(-745)` saw a value gr
 than zero in comparison, zero in SIGN, and a zero divisor in `1/x`. The reads establish
 the observable signs at these boundaries. Other function internals belong to dc-vs2xl.3.
 
+## Function readings
+
+The first catalogue batch obtained 208 Formula2/Value2 readings from Excel
+16.0.20625.20142 on AMD Ryzen 7 4800H (environment `00851215b6f4`, request
+`d5e360e1757a444ea0649e14cf7a15ac`). Each function received the least
+subnormal of both signs, built by subtraction and either passed inline or
+read from a calculated cell. The batch also compared `0` and `0*-1`, and
+scaled both inline results by `2^100`. The raw batch is in
+`dna-firehorse:~/codex-runs/na4/pilot-{request,reply}.json`.
+
+| Functions | Output for positive and negative least subnormal |
+|---|---|
+| SIN, TAN, ATAN, ATANH, N, SUM, PRODUCT, MIN, MAX, MEDIAN, TRUNC, ROUNDUP, ROUNDDOWN | Original bits for both signs. Scaling gave `0310000000000000` and `8310000000000000`. The directed rounding calls used zero digits. |
+| ABS | Positive least subnormal for both signs. |
+| ROUND, zero digits | Positive least subnormal for positive input, +0 for negative input. |
+| SQRT, LN, LOG10 | A finite normal result for positive input, `#NUM!` for negative input. LN and LOG10 gave `#NUM!` on the zero control. |
+| SIGN | +0 for positive input, −1 for negative input. |
+| ASIN, ASINH, SINH, TANH, AVERAGE, INT | +0 for both signs. These observations alone leave input flushing, kernel rounding and output flushing indistinguishable. |
+| EXP | 1 for both signs and both zero controls. |
+
+For all 26 functions, the two input routes agreed for both signs and the
+`0*-1` control agreed with `0`. The latter used a worksheet expression
+whose Value2 readback is +0. Passing an actual binary64 negative-zero value
+through a callable boundary belongs to dc-vs2xl.4.
+
+The usage-ordered [catalogue sweep](numbers-at-the-edges.functions.tsv) ran
+11,778 formulas across 504 of the 532 entries in the checked-in usage table.
+Excel returned 11,631 typed answers. The table counts readbacks at each anchor,
+including worksheet errors and spill anchors. It records the request IDs,
+positions used, and pairs that distinguish the tested boundaries. It includes
+the initial templates and the three corrected array-formula templates.
+Excel refused 133 formula entries. The other 14 reads were unavailable
+through the requested layout.
+
+The sweep built both signs of the least and largest subnormal by subtracting
+normal numbers. It embedded the expression, embedded `SIN(expression)` as a
+function-produced value, or referred to a cell that calculated the original
+expression. It also paired the inline arguments `0` and `0*-1`. Fixed arguments
+came from existing bank calls or from small authored layouts. Bounds, optional
+arguments, and array elements outside these layouts have no general rule from
+this experiment.
+
+- 1,004 of 3,312 inline comparisons against the zero control differed, across
+  291 functions. A difference can establish that some aspect of the input
+  remains observable. Equal results can also come from rounding or a domain
+  rule shared by zero and subnormal inputs.
+- 16 of 3,312 function-produced versus calculated-cell pairs differed, all
+  in AGGREGATE, ISREF, SHEET and SHEETS. These functions distinguish reference
+  arguments from calculated values. The comparisons include the spill
+  payload when Excel returned one.
+- 663 anchors held a subnormal across 58 functions. Some are direct kernel
+  results and some are selected values or referenced cells.
+- All 828 signed-zero-expression pairs agreed. These controls establish what
+  the sheet exposes for `0*-1`. The actual negative-zero payload requires the
+  API experiment in dc-vs2xl.4.
+
+The Excel service answered on build 16.0.20625.20142 with environment
+`00851215b6f4` on an AMD Ryzen 7 4800H. Raw inputs and outputs are in
+`dna-firehorse:~/codex-runs/na4/{survey,survey-tail,extension,targeted,repaired}-*`.
+The run includes 7 catalogue entries with no arguments in the coverage
+table. The 21 entries needing provider, add-in, file or model setup are
+owned by dc-c0jtt. That bead also owns the 14 unread COMBINA probes.
+
+For the discriminating controls below let `N = 2^-1022` and let `x` be the
+largest positive subnormal. Excel reads the controls through Formula2 and
+Value2. Request `51b4ea2ddc014ac4ba88a51e59d1b319` contains the arguments
+with each sign, the least subnormal and normal and zero controls.
+
+| Formula | Excel bits or result | What the result establishes |
+|---|---|---|
+| `AVERAGE(2*N,2*N,x)` and `AVERAGE(2*N,2*N,0)` | `001aaaaaaaaaaaab` and `0015555555555555` | AVERAGE can use the subnormal argument. AVERAGE on the least subnormal alone publishes zero. |
+| `DEGREES(x)`, `DEGREES(-x)` | `006ca5dc1a63c1f6`, `806ca5dc1a63c1f6` | The argument survives to a normal result for either sign. The least subnormal gives +0. |
+| `RADIANS(N)` | +0 | Even a normal input can lose its mathematically subnormal result. |
+| `INT(-x)`, `INT(-2^-1074)` | −1, +0 | Different subnormal magnitudes can select different outcomes at the same sign. Both negative inputs were constructed by subtraction. |
+| `TRUNC(x,0)`, `TRUNC(-x,0)` | `000fffffffffffff`, `800fffffffffffff` | TRUNC preserves both subnormal results at zero digits. |
+| `QUOTIENT(2*N,x)`, `QUOTIENT(2*N,0)` | `#NUM!`, `#DIV/0!` | The function distinguishes the subnormal from zero even though either argument fails. |
+
+With `p = 2*N`, Excel publishes +0 for `BETAINV(p,1,5)`. Multiplying the
+result by `2^100` gives +0 whether the call is embedded or read from a
+calculated cell. The built-in bound in `BETA.INV(p,1,5,0,2^100)`
+yields `063999999999978c` and `F.INV(p,2,10)` yields
+`001ffffffffffd71`. This reproduces the wrapper distinction on the
+same build as the catalogue sweep. At `p = 32*N` the standalone root is
+normal and the three scaled reads agree. Request
+`8a690ecedbd74f34b27cbd84f4241bc7` has 25 reads across five probabilities.
+
+For SIN, TAN and ATAN, the three 72-read layouts from the visibility batch
+were exact in 90 of 216 comparisons before the change and 216 of 216 after
+it, with zero losses. The original workbook comparison used `dnacalc get`
+and the second replay used the public CalcFml evaluator with the calculated
+source cells. Excel was asked again after the change and returned the same
+216 values in request `ce999e65849b49db951f6a85da56f79c`.
+
 ## Cell readings
 
 On the same Excel build and CPU, Touchstone wrote the following words through a bulk Value2
@@ -123,7 +221,7 @@ owned by dc-vs2xl.1.
 | Computed subnormal from subtraction | matches `NUM.SUBNORMAL.SUB` | `crates/calc-fml/src/eval/run.rs`, test `function_faults_pass_through` |
 | Unary minus on a computed subnormal (`=-EXP(-745)`) | refuses | same test |
 | Typed host input | 6/16 echo readbacks matched (including −0). The host refused all 10 subnormal writes that Excel accepted as +0. | `crates/calc-formula-host/src/session.rs`, `InputValue::number`, dc-0610x |
-| Per-entry boundary traits | modelled for the rounding family only | `crates/calc-catalogue/src/declarations.rs` (`flush_subnormal_inputs`, `retain_subnormal_output`) |
+| Per-entry boundary traits | Rounding rules and retained outputs for SIN, TAN and ATAN. Other measured boundaries, including ATANH and LN, are owned by dc-vs2xl.5. | `crates/calc-catalogue/src/declarations.rs` (`flush_subnormal_inputs`, `retain_subnormal_output`) |
 | Smart-fuzzer generator | refuses subnormal and `-0` arguments, because `Value2` writes cannot carry them | [smart-fuzzer plan](../research/smart-fuzzer-plan.md) section 3.4 |
 
 The workbook CLI recalculated cache-free copies of all 1,041 operator probes through CalcFml
@@ -165,8 +263,7 @@ dc-rdyv3 holds the topic's questions; epic dc-vs2xl carries the parts:
 
 - dc-vs2xl.1 remains open for scalar Value2, Value, classic Formula and xlSet writes, direct Value/Text reads, paste values, xlsx/xlsb/xls save and reopen, and handmade numeric XML. The private-desktop packet and instructions are in `dna-koderbot:~/codex-runs/na1/RUN-ON-WINDOWS.txt`.
 - dc-vs2xl.2 measured the operator and intermediate cases above. The implementation beads in the table own the differences;
-- dc-vs2xl.3: function boundaries across the catalogue (flush on entry, flush on exit, nested and
-  wrapper visibility), filling the catalogue traits from evidence;
+- dc-vs2xl.3: bank the remaining local comparisons from the catalogue sweep. dc-c0jtt owns the provider fixtures and one COMBINA deadline. dc-vs2xl.5 owns engine alignment for the worksheet observations;
 - dc-vs2xl.4: the C API, VBA and Office.js;
 - dc-vs2xl.5: aligning the engine and the CalcValue contract with the measured claims;
 - dc-vs2xl.6: an in-formula argument form in the recipe language for values no cell can be given.

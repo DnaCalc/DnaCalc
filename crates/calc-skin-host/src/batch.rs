@@ -680,6 +680,18 @@ pub(crate) fn prepare(
                     inserted = Some((Sheet::of(id), name));
                     edits.push(edit);
                 }
+                ModelChange::RenameSheet { sheet, name } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Rename one worksheet at a time."));
+                    }
+                    let session = state.session();
+                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change: calc_host::SheetChange::Rename { name: name.clone() },
+                    }).map_err(refusal)?);
+                }
                 ModelChange::SetCellHyperlink { at, target, display, tooltip } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1755,6 +1767,18 @@ pub(crate) fn prepare(
     };
     if let Some((sheet, name)) = inserted {
         properties.push(ModelPropertyDiff::WorksheetInserted { sheet, name });
+    }
+    for edit in &edits {
+        if let CellEdit::Sheet(calc_doc_model::SheetEdit::Rename { sheet, .. }) = edit
+            && let (Some(prior), Some(next)) = (before.sheet_by_id(*sheet), after.sheet_by_id(*sheet))
+            && prior.name().text() != next.name().text()
+        {
+            properties.push(ModelPropertyDiff::WorksheetRenamed {
+                sheet: Sheet::of(*sheet),
+                before: prior.name().text().to_string_lossy(),
+                after: next.name().text().to_string_lossy(),
+            });
+        }
     }
     if let Some(sheet) = page_setup {
         properties.push(ModelPropertyDiff::Scope {

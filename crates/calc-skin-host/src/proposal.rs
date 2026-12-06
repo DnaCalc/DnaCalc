@@ -542,6 +542,9 @@ fn trail_event(
             ModelPropertyDiff::WorksheetInserted { name, .. } => {
                 targets.insert(name.clone());
             }
+            ModelPropertyDiff::WorksheetRenamed { before, after, .. } => {
+                targets.extend([before.clone(), after.clone()]);
+            }
             ModelPropertyDiff::CellMoved { from, to } => {
                 targets.extend(
                     [*from, *to]

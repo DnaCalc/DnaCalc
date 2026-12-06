@@ -29,6 +29,20 @@ fn raw(
     out(site, policy.publish(x, kernel(x)))
 }
 
+/// SIN, TAN and ATAN round to the input throughout the subnormal range.
+/// Excel preserves both signs in cells and nested calls (dc-vs2xl.3).
+fn raw_with_subnormal_identity(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    policy: ExcelRealPolicy,
+    kernel: fn(f64) -> f64,
+) -> Step<CalcValue> {
+    match a[0].core_ref() {
+        CoreRef::Number(x) if x.is_subnormal() => Ok(CalcValue::number(x)),
+        _ => raw(site, a, policy, kernel),
+    }
+}
+
 /// A one-argument kernel that publishes its own result.
 fn unary(
     site: &Site<'_>,
@@ -62,7 +76,7 @@ ported_shared_family! {
     // Every subnormal rounds the ASINH identity to LN(1), hence positive zero.
     6 asinh |s, a, sv| { out(s, k::asinh::asinh_kernel(num_with_subnormal(s, a, 0)?)) }
     7 atan |s, a, sv| {
-        raw(s, a, ExcelRealPolicy::PASS, k::atan::atan_kernel)
+        raw_with_subnormal_identity(s, a, ExcelRealPolicy::PASS, k::atan::atan_kernel)
     }
     8 atan2 |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;
@@ -85,13 +99,13 @@ ported_shared_family! {
     16 sec |s, a, sv| { unary(s, a, k::sec::sec_kernel) }
     17 sech |s, a, sv| { unary(s, a, k::sech::sech_kernel) }
     18 sin |s, a, sv| {
-        raw(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
+        raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }
     19 sinh |s, a, sv| {
         raw(s, a, ExcelRealPolicy::FINITE, k::sinh::sinh_kernel)
     }
     20 tan |s, a, sv| {
-        raw(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::tan::tan_kernel)
+        raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::tan::tan_kernel)
     }
     21 tanh |s, a, sv| {
         raw(s, a, ExcelRealPolicy::SATURATE_SIGN, k::tanh::tanh_kernel)
