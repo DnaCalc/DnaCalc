@@ -290,9 +290,34 @@ A refit that let the cubic coefficient of `Q` vary reduced disagreements from
 1,129 to 727 among 129,024 RN/RD/RU observations of independent signed operands
 with `1/128 <= |x| < 1`. It improved the RN canary walk to 4,066, while the deep
 walks dropped to 1,046,887 and the EXP map RN dropped to 4,192,440. The inherited
-fit remains the model. Fusing Horner steps at the inherited coefficients improved
+fit was retained at that stage. Fusing Horner steps at the inherited coefficients improved
 at most 4 of 196,608 observations. Narrowing the final numerator or denominator
 to 66 or 67 bits increased the disagreements on that sample.
+
+The next refit kept the 68-bit Horner evaluation and exact quotient. It
+estimated the coefficients from 524,288 window probes and 26,624 near-tie inputs, then constrained
+the fit with hardware results at 1, several inputs immediately below 1 in
+magnitude on both signs, and four inputs from Excel EXP. All four Excel answers match the
+EPYC result on build 16.0.20625.20142. Soft-AMD EXP improves from two matches to
+four. The input encodings are `bfd0b9f00a4199ea`, `bfc552a489c5e2df`,
+`bfd0aa03a85726fc` and `bfcbd6dbaf60d52a`.
+
+| Set | Rows | Inherited model RN/RD/RU | Refit RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,047,069 (RN) | 1,048,174 (RN) |
+| Map EXP | 4,194,304 | 4,192,695 / 4,192,686 / 4,192,686 | 4,193,866 / 4,193,835 / 4,193,835 |
+| Map signed pow2 | 4,194,304 | 4,192,876 / 4,192,813 / 4,192,813 | 4,193,916 / 4,193,863 / 4,193,863 |
+| Canary random | 4,096 | 4,090 (RN) | 4,093 (RN) |
+| Canary walk | 4,096 | 4,030 (RN) | 4,063 (RN) |
+
+A new holdout seed, `3321096149`, was drawn after the final fit. The EXP map
+matches 1,048,470 / 1,048,449 / 1,048,449 and signed pow2
+1,048,483 / 1,048,467 / 1,048,467 (RN/RD/RU, 1,048,576 per mode).
+The refit changes 21 deep, 231 map and 42 canary matches to results one
+extended ulp from the hardware. The coefficient changes move those operands
+across rounding boundaries. The rows are in `hosts/dna-firehorse/f2xm1-active-*-lost.tsv`.
+The remaining normal-operand differences belong to dc-gj1cr.4. The remaining
+extended exception and encoding cases belong to dc-r8tc9.
 
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
