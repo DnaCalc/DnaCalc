@@ -9015,6 +9015,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic refuses a colon in a worksheet name and leaves the draft editable",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "Bad:Name\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "U+003A")),
+            Action::Wait(Check::Value("sheet-rename-name", "Bad:Name")),
+            Action::Keys("sheet-rename-name", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("sheet-rename-name"),
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "Sheet1"),
+            Check::Js("the refused name authored nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic refuses a 32-character worksheet name and accepts it shortened to 31",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "12345678901234567890123456789012\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "at most 31")),
+            Action::Wait(Check::Value("sheet-rename-name", "12345678901234567890123456789012")),
+            Action::Wait(Check::Js("the overlong name authored nothing", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("sheet-rename-name", "\u{e003}\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+        ],
+        checks: &[
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "1234567890123456789012345678901"),
+            Check::Js("only the shortened name was published", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic keeps a composing in-cell entry at its original address",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -11271,6 +11306,7 @@ classic_group_starts!(DIALOGS;
     EDIT_CELL_SELECTION: 1,
     EDIT_BAR_COMPOSITION: 2,
     EDIT_CELL_COMPOSITION: 2,
+    SHEET_RENAME_RULES: 2,
     SHEET_TAB_CONTEXT: 2,
     SHEET_RENAME: 5,
     AUTO_SUM_MULTIPLE: 2,
@@ -13295,6 +13331,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-sheet-context-key",
         start: SHEET_TAB_CONTEXT + 1,
+        end: SHEET_RENAME_RULES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-forbidden-character",
+        start: SHEET_RENAME_RULES,
+        end: SHEET_RENAME_RULES + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-length",
+        start: SHEET_RENAME_RULES + 1,
         end: EDIT_CELL_COMPOSITION,
         core: 1,
         setup: &[],
