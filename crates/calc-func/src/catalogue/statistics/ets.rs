@@ -1367,6 +1367,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let adjacent_to_short = dominant_period + 1;
+    let mut dominant_bin_confirms_three = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     for k in 2..=half {
@@ -1448,6 +1449,7 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 if t_ok {
                     push_unique(&mut candidates, cand);
+                    dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
                         wide_window_confirms_adjacent |= right >= left + 4;
@@ -1530,7 +1532,9 @@ fn detect_period(y: &[f64]) -> usize {
                 && top == second_harmonic_bin(peak)
                 && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
         };
-        if supports_short_cycle(best_p) {
+        // A direct period-three candidate has already competed with this peak.
+        // The odd-cycle recovery still applies when the dominant bin rounded to four.
+        if supports_short_cycle(best_p) && !dominant_bin_confirms_three {
             return dominant_period;
         }
         // A narrow window can nominate a peak without testing a full hill.
