@@ -3154,6 +3154,22 @@ fn range_of(rows: &[Row], axes: Option<&portfolio::Axes>) -> Result<portfolio::R
     )
 }
 
+/// The range in a read-only report, under the classifier's name.
+fn range_json(r: &portfolio::Range) -> Value {
+    serde_json::json!({
+        "classifier": portfolio::CLASSIFIER,
+        "rows": r.rows,
+        "signatures": r.signatures,
+        "typed": r.typed,
+        "typed_declared": r.typed_declared,
+        "strata": r.strata,
+        "strata_declared": r.strata_declared,
+        "cells": r.cells.map(|c| c.0),
+        "cells_declared": r.cells.map(|c| c.1),
+        "results": r.results,
+    })
+}
+
 fn range_columns(range: Option<&portfolio::Range>) -> String {
     let Some(r) = range else {
         return "\t-".repeat(RANGE_COLUMNS);
@@ -4650,6 +4666,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         let functions: Vec<Value> = statuses.iter().map(|s| serde_json::json!({
             "function": s.function, "rows": s.rows, "matched": s.matched,
             "failed": s.rows - s.matched, "excluded": s.excluded, "worst_ulp": s.worst_ulp, "class": status_class(s),
+            "range": s.range.as_ref().map(range_json),
         })).collect();
         let mut excluded_rows: Vec<Value> = Vec::new();
         for (function, rows) in &judged {
