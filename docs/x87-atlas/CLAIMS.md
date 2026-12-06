@@ -450,6 +450,78 @@ rounding-boundary rows are listed in
 `hosts/dna-firehorse/f2xm1-lattice-map-remaining.tsv`. The remaining normal
 differences, most at magnitudes from 0.5 to 1, stay with dc-gj1cr.4.
 
+Threshold probes of the 68-bit Horner sums constrain the linear coefficient
+of each polynomial to its existing value. Each intersection used 176
+thresholds. Holding those coefficients fixed and searching the four higher
+coefficients resolves all 248 disagreeing pairs in the fit and all four
+disagreeing pairs in a separate sample used to choose the fit.
+
+On seed `3819204520`, drawn after freezing the coefficients, 37,748,736
+stratified RN/RD/RU observations have 10 mismatches, down from 632. The ten
+lost results are one extended ulp from hardware at magnitudes above 0.5.
+They are listed in `hosts/dna-firehorse/f2xm1-first-terms-lost.tsv` and stay
+with dc-gj1cr.4. The deep walks retain all 1,048,576 RN matches and canary
+counts are unchanged. Held-out seed `3154864581` matches all 6,291,456
+EXP and signed-power map results, up from 6,291,454. Touchstone returned
+the same 12 EXP answers before and after the refit.
+
+Fixing the denominator's cubic coefficient at exactly 1 and refining the
+two higher numerator coefficients resolves the remaining observed AMD normal
+differences. After the freeze, seed `2476953405` matches all 75,497,472
+stratified observations under RN, RD and RU, with 15 gains and zero losses.
+The 262,144 adjacent magnitudes immediately below 1 match on both signs
+under all three modes, 1,572,864 results with 26 gains and zero losses.
+Thirty additional binades from -16,381 to -13 match all 1,474,560 results.
+Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
+were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
+exceptions and encodings remain with dc-r8tc9.
+
+## The AMD model of FPATAN (dc-gj1cr.6)
+
+On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
+68 bits. For tiny ratios, the arctangent is just below that quotient. Quadrant
+placement combines the core angle with pi or pi/2 where required, with pi
+rounded to 68 bits. The exact arctangent of the 68-bit quotient approximates
+the hardware's core angle. A sweep at all 63 positive boundaries `j/64` found
+no repeated jumps like those on Intel. The largest difference between the mean
+error-interval midpoints on opposite sides was 0.02342 extended ulp.
+
+On held-out seed `1822251406` (drawn after the implementation was frozen),
+the 68-bit quotient and quadrant model reduces 66,246 to 3,814 mismatches
+across 3,735,552 observations of paired finite operands under RN, RD and RU.
+The positive-divisor case with the smaller numerator improves from 24,904 to
+1,245 mismatches. The 1,664
+lost observations are in `hosts/dna-firehorse/fpatan-quotient-pairs-lost.tsv`.
+On canary/4 under RN, the random set improves from 4,022 to 4,093 and reduced
+ATAN from 4,003 to 4,094, of 4,096 each. The 28 canary losses are in
+`hosts/dna-firehorse/fpatan-quotient-canary-lost.tsv`.
+
+Touchstone Excel 16.0.20625.20142 matches the native instruction chain on all
+15 discriminating worksheet ATAN inputs. The software baseline and new model
+each match two. The quotient adjustment shifts the binary64 store across its
+rounding boundary on two gains and two losses. The lost inputs and exact
+answers are in `hosts/dna-firehorse/fpatan-quotient-worksheet-lost.tsv`.
+The reduced-angle approximation, the normal-operand losses and the ATAN
+differences belong to dc-gj1cr.6. Extended exceptions belong to dc-r8tc9.
+
+The measured core-angle error for ratios in [2^-10, 1/2) has a smooth
+component. A degree-10 Chebyshev fit in `8q^2 - 1`, scaled by `q^3 * 2^-64`,
+approximates that component across the interval. With the fit frozen, paired
+normal operands on seed `3963170431` improve from 3,603 to 3,130 mismatches
+in 3,735,552 observations. For a positive divisor and a smaller numerator,
+mismatches fall from 1,166 to 706. Map seed `1051302306` improves from
+9,433,709 to 9,435,231 matches in 9,437,184 observations. The fit shifts
+results across an extended rounding boundary on 80 raw and 114 map losses.
+Both sets of losses are in `hosts/dna-firehorse/fpatan-angle-lost.tsv`.
+
+All 24 worksheet observations agree with the native chain and were stable
+across two Touchstone batches on Excel 16.0.20625.20142. The software model
+improves from 3 to 17 matches, including 1 to 7 of the nine disagreements
+found on fresh seed `2837923213`. The fit moves the result for
+`3fdad83f26dbb4cb` across the binary64 rounding boundary, from Excel's
+`3fd96b0e858427a1` to `3fd96b0e858427a2`. This row and the remaining
+normal-angle discrepancies belong to dc-gj1cr.6.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
@@ -483,12 +555,65 @@ rounding's handling.
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-polynomial` | Seed 0x10ef1016 (the id of 10ef10169, which froze the polynomial), drawn after the freeze: `map-atan` 1,048,573; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (the model before 1,048,442; 1,048,429; 1,048,417; exact rounding 1,037,328; 950,887; 950,509), `map-atan-reduced` 1,048,570; 1,048,568; 1,048,568 (1,048,341; 1,048,302; 1,048,385; exact rounding 978,727; 1,001,567; 956,598) (`holdout-10ef1016.tsv`); `intervals` on fresh operands from the same seed, under RN: ATAN's shape, 250,000 x from 1/16 to 1 (both signs) 249,999 (before 249,314; exact rounding 241,774), 50,000 pairs with other divisors 49,998 (49,826; 48,369; both misses are ratios just below 3/64, the direct path) | measured | `map --seed`, `intervals` (lane x87c) |
 | `X87.FPATAN.INTEL-6-60.VALUE-direct-series` | The direct path (ratio q from 2^-40 to 3/64, q the quotient cut to 67 bits) is `q - D`, exact, rounded once, with `z = q^2` rounded to nearest at 64 bits (ties to even or away alike), `D = cut67(q * cut67(z * RN64(g(z))))`, `g = (q - atan q)/q^3` as a series in z: on 400,000 random ratios from 2^-10 to 3/64 (x = 1, y a binary64), RN, RD and RU together, 57 rows missed by the exact arctangent, 25 by this form; z cut at 64 bits 97, rounded at 63, 65 or 66 bits 95, 53, 57; the difference cut at 67 to 70 bits loses about 6,300 of 100,176 informative rows. Rust model: RN 399,967 -> 399,987 of those rows; deep walks 1,048,556 -> 1,048,565 (gains 12, loses 3: `fpatan-direct-deep-lost.tsv`); `map-atan` 4,194,294; 4,194,295; 4,194,293 -> 4,194,301; 4,194,298; 4,194,296 under RN; RD; RU, `map-atan-reduced` 4,194,267; 4,194,271; 4,194,274 -> 4,194,276; 4,194,282; 4,194,282, `map-atan2` every row before and after (the maps gain 54 rows, lose 13: `fpatan-direct-map-lost.tsv`); canary unchanged (every FPATAN set 4,096 of 4,096, `special` the same). Holdout seed 0x4f018385 (after the freeze, 4f0183850): ATAN's shape, 200,000 ratios from 1/64 to 3/64, RN 199,972 -> 199,987, RN, RD and RU together 199,943 -> 199,976; other divisors, 200,000 ratios from 2^-10 to 3/64, RN 199,965 -> 199,968, together 199,930 -> 199,942. The misses left are open | measured | `intervals`, deep (lane x87c) |
 
+## The AMD model of FPTAN (dc-gj1cr.7)
+
+On AMD-23-1 the tiny-angle expression is `RN68(r C) / C`, rounded under the
+instruction's rounding control. `C = 0xb9f25a5eef7c79a2c × 2^-67`. Adjacent
+significands have the same sequence of rounding directions at all five tested
+exponents from -1,000 to -35. The sequence constrains the product's constant.
+Probes on both sides of the product's normalization boundary distinguish the
+68-bit constant from wider candidates that fit the initial windows.
+
+For wide operands, the instruction reduces the magnitude by the nearest
+multiple of pi66/2, then uses the tangent or negative cotangent of the
+remainder, depending on parity. Results with the original operand at
+magnitudes from 2^63 agree in the 147,456 range probes. The firehorse and
+kode-fi hardware digests agree for the eight comparable non-special
+canaries. The six special-encoding digest differences belong to dc-r8tc9.
+
+Held-out seed `2675977612` matches all 638,976 tiny RN/RD/RU results, up from
+426,392. Above 1 in magnitude and below 2^63 it matches 812,304 of 835,584,
+compared with 108,509 for exact mathematical tangent. The 2,375 observations
+that shifted away from their hardware result are listed in
+`hosts/dna-firehorse/fptan-tiny-raw-lost.tsv`. They use the reduced-angle
+approximation, which remains with dc-gj1cr.7. The nine canary losses are in
+`hosts/dna-firehorse/fptan-tiny-canary-lost.tsv`.
+
+Held-out map seed `2228853169` matches 1,034,026 / 1,032,031 / 1,032,031 of
+1,048,576 each under RN/RD/RU, from 1,034,026 / 795,722 / 795,722, with no
+losses. All 40 selected worksheet TAN differences from the baseline were
+confirmed by Touchstone Excel 16.0.20625.20142 and remained after the change.
+They belong to dc-gj1cr.7's remaining reduced-angle calculation.
+
+The small-angle model extends this ratio to `r P(r²) / Q(r²)` for
+`|r| < 1/8`. Both fourth-degree polynomials have the same constant
+`C`. A change in directed rounding at exponent -34 isolates the first
+denominator term, near `-0.47062227941221746 C`. The remaining fitted
+terms and the 68-bit Horner evaluation model the measured small-angle
+results. The larger angles still use the exact tangent as an approximation.
+
+With the model frozen, raw seed `3825309157` gives 114,686 to 29,666
+mismatches in 4,325,376 observations, across signs, operands through
+binade 62, and RN/RD/RU. Map seed `1266510307` gives
+1,033,700 / 1,032,108 / 1,032,108 to
+1,046,772 / 1,046,676 / 1,046,676 matches of 1,048,576 per mode.
+The numerator and denominator move the quotient across the extended
+rounding boundary on the 1,591 raw and 602 map losses, listed in
+`hosts/dna-firehorse/fptan-small-lost.tsv`.
+
+Live Excel 16.0.20625.20142 agrees with native AMD on all 87 worksheet
+inputs. The software model goes from 1 to 51 matches. Of the 47
+discriminating rows on fresh seed `3710404729`, it goes from 1 to 42.
+For input `3fbf8efebfd0a532`, the change moves the stored result from the
+Excel value `3fbfb82baefd8a72` to `3fbfb82baefd8a71`. That loss and
+the ordinary reduced-angle residuals belong to dc-gj1cr.7.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
 (exactly), then sin r and cos r each cut toward zero to 67 bits (below 1/4 from z = r^2 cut to 67
 bits, `VALUE-small-evaluation`; from 1/4 through a table,
-`VALUE-table-centred`, `VALUE-table-corrections`, `VALUE-table-cosine`) and their quotient, `S/C` or `-C/S` for an odd
+`VALUE-table-centred`, `VALUE-table-corrections`, `VALUE-table-cosine`, `VALUE-table-minimax`) and their quotient, `S/C` or `-C/S` for an odd
 quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`); from 2^62 in
 magnitude the exact rounding.
 
@@ -513,3 +638,8 @@ magnitude the exact rounding.
 | `X87.FPTAN.INTEL-6-60.VALUE-reduction-large` | With the probe's exact tangent now reduced by pi/2 (`soft87::exact_tan`, a 320-bit pi/2 in integer arithmetic; checked against an independent 700-bit evaluation on 3,000 random operands from 1 to 2^63 and 2,000 next to multiples of pi/2: the 64-bit floor equal on all, tails within 9 units of 2^-64 ulp), the model (the 66-bit pi reduction of `VALUE-reduction`) is measured above 2^12: random operands (both signs), RN: 19,830 of 19,961 from 2^12 to 2^32, 29,818 of 30,039 from 2^32 to 2^62, 992 of 1,000 from 1 to 2^12; the exact rounding 0, 0 and 194 of them. The misses are the remainder's table and small paths (`VALUE-table-centred`, `VALUE-small-evaluation`) | measured | `intervals` (lane x87c) |
 | `X87.FPTAN.INTEL-6-60.VALUE-table-cosine` | In the table path (from 1/4) `1 - cos d` (`d = r - c`) is not the series: it is `z P(z)`, `z = d^2`, with P a cubic in z (cos d of degree 8 in d), and the four products `cos c sin d`, `sin c (1 - cos d)`, `sin c sin d`, `cos c (1 - cos d)` are each cut to 67 bits before the two corrections are formed. Found from probes: the table, the combination and the cuts are exact for `abs(d)` up to 2^-12 (0 misses in about 100,000 rows); the misses start at 2^-11 and peak (3.5%) at 2^-6; sin d rounded to 64 bits stays (it beats the exact sine and 63 or 65 bits); a relative error of `1 - cos d` near -2^-57 removes most misses at `abs(d)` below 2^-6 and none above 2^-5.5; per row the feasible absolute error of `1 - cos d` (87,021 informative rows from 1,054,972) traces an oscillating curve, about -2^-70.4 at `abs(d)` = 2^-6 and +2^-70.5 at 2^-5, that a quintic in z with the z^5 coefficient of a cubic P fits (86,528 rows; the free quintic 86,474, its z^5 coefficient within 1.4% of the cubic's). P's coefficients, 67 bits each, are `soft87::FPTAN_TABLE_P` (fitted). Before -> after, Soft-Intel equal to the hardware: 200,000 random operands of [1/4, pi/4) RN 197,909 -> 199,950 (RN, RD and RU together, the same form in the lane's scripts, 195,829 -> 199,893); 300,000 fresh operands of [0.0001, pi/4) RN 297,793 -> 299,935; deep walks 1,046,957 -> 1,048,511 of 1,048,576 (gains 1,573, loses 19); `map-tan` RN; RD; RU 4,192,926; 4,192,880; 4,192,880 -> 4,194,253; 4,194,233; 4,194,233 of 4,194,304 (gains 4,074, loses 41); canary `random` 4,096 of 4,096 under every control word (4,091 to 4,093), `walk` 4,070; 4,073; 4,073 -> 4,095; 4,096; 4,096 (loses one row); `special` unchanged. Lost rows: `fptan-table-cosine-lost.tsv`, `fptan-table-cosine-deep-lost.tsv`. Every miss left on the 200,000 rows is fixed by moving sin d one unit of its 64-bit rounding, several at near-ties: sin d is a polynomial too (open), as are P's exact constants | measured | `intervals`, deep, map, canary (lane x87d, scripts in its run folder) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-table-cosine` | Seed 0xae70a9c4 (the id of ae70a9c4e, which froze the table-path cosine polynomial), drawn after the freeze: 200,000 random operands of [1/4, pi/4) (both signs) RN 197,941 -> 199,936; `map-tan` 1,048,219; 1,048,236; 1,048,236 -> 1,048,562; 1,048,556; 1,048,556 of 1,048,576 under RN; RD; RU (exact rounding 1,015,769; 525,234; 525,234; `holdout-ae70a9c4.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
+| `X87.FPTAN.INTEL-6-60.VALUE-table-minimax` | The table path's two polynomials are minimax approximations on `abs(d)` up to 65/1024 (1/16 + 1/1024), not fits: with `z = d^2`, `1 - cos d = z P(z)` with P the cubic of least absolute error of cos d, and `d - sin d = d z Q(z)` with Q the cubic of least relative error of sin d (Remez; coefficients rounded to 67 bits, `soft87::FPTAN_TABLE_P`, `FPTAN_TABLE_Q`); sin d enters as `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (multiplier operands, as below 1/4). Found from probes: the error of `1 - cos d` per row (191,442 informative rows) and the sine's error at 5,184 operands whose sin d lies within 0.004 of a unit of a 64-bit rounding midpoint both equioscillate like a degree-5 Chebyshev polynomial; fitted coefficients match the minimax ones once the interval is widened by the factor (65/64)^2 in z (fitted `T` 1.0315 for P, 1.028 to 1.036 for Q), and the minimax P with no fitted constant explains more rows than any fit (190,871 against 190,759). Before -> after (`VALUE-table-cosine`'s fitted cubic -> this), Soft-Intel equal to the hardware under RN: 200,000 random operands of [1/4, pi/4) 199,950 -> 199,988; 300,000 of [0.0001, pi/4) 299,935 -> 299,979; the 200,000 of the 0xae70a9c4 holdout 199,936 -> 199,991; RN, RD and RU together (lane scripts) 199,893 -> 199,974, 199,869 -> 199,981, near-tie operands 4,774 -> 5,138 of 5,184; deep walks 1,048,511 -> 1,048,551 of 1,048,576 (gains 46, loses 6); `map-tan` 4,194,253; 4,194,233; 4,194,233 -> 4,194,280; 4,194,270; 4,194,270 of 4,194,304 (gains 112, loses 11); canary `random` and `walk` every row under every control word (`walk` 133f 4,095 -> 4,096), `special` unchanged, no canary row lost. Lost rows: `fptan-table-minimax-lost.tsv`, `fptan-table-minimax-deep-lost.tsv`. The map's remaining misses are mostly the small path below 1/4 (its series are not yet minimax polynomials) | measured | `intervals`, deep, map, canary (lane x87d, scripts in its run folder: remez2.py, tmodel4.py) |
+| `X87.FPTAN.INTEL-6-60.VALUE-holdout-table-minimax` | Seed 0x5890d64c (the id of 5890d64c1, which froze the minimax polynomials), drawn after the freeze: 200,000 random operands of [1/4, pi/4) (both signs) RN 199,946 -> 199,987 (against ae70a9c4e's cubic fit); `map-tan` 1,048,563; 1,048,555; 1,048,555 -> 1,048,567; 1,048,570; 1,048,570 of 1,048,576 under RN; RD; RU (exact rounding 1,015,739; 525,814; 525,814; `holdout-5890d64c.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
+| `X87.FPTAN.INTEL-6-60.VALUE-small-minimax` | Below 1/4 the two series of `VALUE-small-evaluation` are minimax polynomials too: `(1 - cos x)/x^2` and `(x - sin x)/x^3` are quintics in `z = x^2` on `abs(x)` up to 65/256 (1/4 widened by 65/64, as the table path's 1/16), H of least absolute error in cos x, G of least relative error in sin x (`soft87::FPTAN_SMALL_H`, `FPTAN_SMALL_G`), with the same roundings (z cut to 67 bits, H and G rounded to 64 bits as multiplier operands). On 1,000,000 random operands of [2^-7, 1/4), RN, RD and RU together (lane scripts): the series 999,860; minimax on 65/256 999,964, on 1/4 999,952; quintic H alone 999,958; sextics no better than the series; the established roundings stay best (774,523 of 774,558 rows from 1/16, other z, W and D forms 772,666 at most). The constants are carried at 128 bits: rounding G's to 67, 70 or 72 bits loses 58, 39 or 1 rows, H's to 67 bits 10 (the hardware's constants are wider than 67 bits); the table path's P and Q are carried the same way (`VALUE-table-minimax`). Before -> after (5890d64c1 -> this), Soft-Intel equal to the hardware under RN: the 1,000,000 operands of [2^-7, 1/4) 999,925 -> 999,974; 300,000 of [0.0001, pi/4) 299,979 -> 299,988; 200,000 of [1/4, pi/4) 199,988 -> 199,988 and the 0x5890d64c holdout's 200,000 199,987 -> 199,986; deep walks 1,048,551 -> 1,048,568 of 1,048,576 (gains 17, loses 0); `map-tan` 4,194,280; 4,194,270; 4,194,270 -> 4,194,297; 4,194,291; 4,194,291 of 4,194,304 (gains 67, loses 8: `fptan-small-minimax-lost.tsv`); canary every `random` and `walk` row under every control word before and after | measured | `intervals`, deep, map, canary (lane x87d: remez3.py, small_eval.py, small_bits.py) |
+| `X87.FPTAN.INTEL-6-60.VALUE-holdout-small-minimax` | Seed 0x2e2b7f94 (the id of 2e2b7f942, which froze the small path's minimax polynomials), drawn after the freeze: 300,000 random operands of [2^-7, 1/4) (both signs) RN 299,983 -> 299,997 (against 5890d64c1); `map-tan` 1,048,569; 1,048,569; 1,048,569 -> 1,048,574; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (exact rounding 1,015,702; 525,086; 525,086; `holdout-2e2b7f94.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
+| `X87.FPTAN.INTEL-6-60.VALUE-reduction-minimax` | Above pi/4 (the 66-bit pi reduction of `VALUE-reduction`, then the paths below pi/4) the minimax polynomials carry over: fresh random operands (both signs), Soft-Intel equal to the hardware under RN, the model before lane x87d -> after 2e2b7f942: 100,000 with `abs(x)` from 1 to 2^12 99,313 -> 99,991; 50,000 from 2^12 to 2^62 49,650 -> 49,998 | measured | `intervals` (lane x87d) |

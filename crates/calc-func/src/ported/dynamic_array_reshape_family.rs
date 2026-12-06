@@ -182,7 +182,7 @@ fn parse_positive_integer(prepared: &CalcValue) -> Result<usize, DynamicArrayRes
 fn parse_bool_like(prepared: &CalcValue) -> Result<bool, DynamicArrayReshapeEvalError> {
     match prepared.core_ref() {
         CoreRef::Logical(b) => Ok(b),
-        CoreRef::Number(n) => Ok(n != 0.0),
+        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
         CoreRef::Empty | CoreRef::Missing => Ok(false),
         CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
             CoercionError::WorksheetError(code),
@@ -690,7 +690,7 @@ fn build_filter_mask(
                     .get(row, 0)
                     .map_or(Ok(false), |cell| match cell.core_ref() {
                         CoreRef::Logical(b) => Ok(b),
-                        CoreRef::Number(n) => Ok(n != 0.0),
+                        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
                         CoreRef::Empty | CoreRef::Missing => Ok(false),
                         CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
                             CoercionError::WorksheetError(code),
@@ -708,7 +708,7 @@ fn build_filter_mask(
                     .get(0, col)
                     .map_or(Ok(false), |cell| match cell.core_ref() {
                         CoreRef::Logical(b) => Ok(b),
-                        CoreRef::Number(n) => Ok(n != 0.0),
+                        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
                         CoreRef::Empty | CoreRef::Missing => Ok(false),
                         CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
                             CoercionError::WorksheetError(code),

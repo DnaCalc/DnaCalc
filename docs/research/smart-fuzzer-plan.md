@@ -459,6 +459,29 @@ Five rules keep a large number from standing in for coverage:
    clusters beside them. A draft of `p-edges` had 972,918 rows and 865,654 distinct invocations,
    and its 528 discrepancy rows were 269 invocations in two clusters.
 
+### 6.4 What a lane measures and quotes at close
+
+GB.8 writes the batch line and shows it; a lane quotes what the tools print, never a rate:
+
+- `cargo xtask fuzz batch run <recipe> --batch B --func F --out-dir DIR --verify-only --status`
+  verifies a capture offline and writes its line in `crates/calc-func/batch-status.tsv`, keyed by
+  function, batch and platform class, from a clean calc-func checkout only: invocations and
+  distinct invocations, discrepancies (listed rows) and distinct discrepancies with the number
+  re-asked singly and serially, chunks captured of the total and `complete` or `partial`, the
+  Excel key, the verifying engine's platform class and commit, and the claim. A chunk the engine
+  does not verify writes no line. `open_clusters` stays `-` until the bank's clustering (GB.5)
+  records them.
+- At close a lane quotes, per batch, that line: "4,294,290 invocations, 4,294,290 distinct, 9
+  distinct discrepancies (9 re-asked), 66 of 66 chunks, Excel key 00851215b6f4..., hard x87 on
+  AMD-23-96 at 7c50f128a, exhaustive: every n <= 64, ...". The claim travels with the count.
+- The Function Bank and `/status` count only lines of the reference class (hard x87 on Excel's
+  Ryzen); a line verified on another class is listed apart (Intel: "await an Intel Excel
+  reading"; soft-amd: "differ from the reference"). A line whose engine commit predates a change
+  to `crates/calc-func/src` or `crates/calc-value/src` is shown as stale, with the number of such
+  commits, and is verified again before it is quoted.
+- The corpus headline and the bank keep their denominators (section 6.1); the batch counts are
+  never added to them.
+
 ## 7. Diamonds
 
 A discrepancy found by a batch follows one path. Steps 1 to 4 are automatic.

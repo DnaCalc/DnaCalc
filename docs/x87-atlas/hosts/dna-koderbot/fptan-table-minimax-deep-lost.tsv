@@ -1,0 +1,8 @@
+# FPTAN deep-walk rows (x87-deep/2) the cubic fit of dc-gj1cr.7 (ae70a9c4e) matched under RN and the minimax-polynomial model (x87d) misses: the polynomials' evaluation details, open (dc-gj1cr.7).
+walk	x	rn	rd	ru
+097	bffe9f061b9e7f939c4d	bffeb7384627c48c5ee6	bffeb7384627c48c5ee6	bffeb7384627c48c5ee5
+163	bffdd9086c8bd13a8e2e	bffde70a2766b95b065b	bffde70a2766b95b065c	bffde70a2766b95b065b
+193	bffebd7a4da9dd4f5a0e	bffee9d1f544bfee733b	bffee9d1f544bfee733c	bffee9d1f544bfee733b
+195	bffde5670996cae481da	bffdf6185702f7bb7056	bffdf6185702f7bb7056	bffdf6185702f7bb7055
+224	3ffec33eb85c7277e3c4	3ffef49f697259ba092b	3ffef49f697259ba092a	3ffef49f697259ba092b
+225	bffec35ce6ae3b30515e	bffef4d92d1986ced730	bffef4d92d1986ced731	bffef4d92d1986ced730

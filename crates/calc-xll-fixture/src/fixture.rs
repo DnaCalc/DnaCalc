@@ -11,6 +11,7 @@ use std::{
 
 mod boundary;
 mod command_probe;
+mod edges;
 mod uncalced;
 mod volatility;
 #[link(name = "kernel32")]
@@ -396,6 +397,13 @@ pub unsafe extern "system" fn xlAutoOpen() -> i32 {
         || directory.is_some_and(|path| path.join("boundary-tests.enable").is_file())
     {
         if !unsafe { boundary::register_all(&module) } {
+            return 0;
+        }
+    }
+    if std::env::var_os("DNA_XLL_EDGE_NUMBERS").is_some()
+        || directory.is_some_and(|path| path.join("edge-numbers.enable").is_file())
+    {
+        if !unsafe { edges::register_all(&module) } {
             return 0;
         }
     }

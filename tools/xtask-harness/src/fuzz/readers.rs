@@ -1359,6 +1359,44 @@ fn check_err_display(err: &dyn std::fmt::Display, outcome: &mut CaseOutcome) {
     }
 }
 
+/// The largest input whose loaded workbook the lazily read routes run on: they read parts again,
+/// which a large corpus file would pay for many times over.
+const MAX_LAZY_ROUTE_BYTES: usize = 4 << 20;
+
+/// The routes a host calls on a loaded workbook after the load, each reading parts again: the
+/// calculation chain, the review people, and the workbook's and the first sheets' metadata checks
+/// that rename, insert, delete and sort ask before they edit (they answer a value, never a
+/// refusal, so a hostile part can only make them panic or hang); then a save of the workbook.
+fn lazy_routes(out: &mut CaseOutcome, loaded: &calc_doc::LoadedWorkbook, bytes: &[u8]) {
+    if bytes.len() > MAX_LAZY_ROUTE_BYTES {
+        return;
+    }
+    timed(out, "lazy_routes", || {
+        let _ = loaded.calc_chain();
+        let _ = loaded.review_people();
+        let _ = loaded.sheet_reference_metadata_supported();
+        let _ = loaded.structure_protected();
+        for sheet in loaded.sheets().iter().take(4) {
+            let id = sheet.id();
+            let _ = loaded.sheet_rename_metadata_supported(id);
+            let _ = loaded.cell_shift_metadata_supported(id);
+            let _ = loaded.cell_sort_metadata_supported(id);
+            let _ = loaded.review_drawing_shared(id);
+        }
+    });
+    // Saving the workbook as opened (no edit): the route a host takes for Save after it opens a file.
+    let saved = timed(out, "save", || {
+        let snapshot = loaded.snapshot(loaded.model());
+        let plan = calc_doc::prepare_save(&snapshot, &calc_doc::SavePolicy::default()).map_err(|e| e.to_string())?;
+        let mut written = Vec::new();
+        calc_doc::write(plan, &mut written).map_err(|e| e.to_string())?;
+        Ok::<_, String>(written.len())
+    });
+    if let Err(error) = saved {
+        check_err_display(&error, out);
+    }
+}
+
 fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> CaseOutcome {
     let mut out = CaseOutcome::default();
     match target {
@@ -1371,6 +1409,7 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                     match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
+                            lazy_routes(&mut out, &loaded, bytes);
                             if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
                                 check_err_display(&e, &mut out);
                             }
@@ -1408,6 +1447,7 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                     match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
+                            lazy_routes(&mut out, &loaded, bytes);
                             if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
                                 check_err_display(&e, &mut out);
                             }
@@ -1446,6 +1486,7 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                     match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
+                            lazy_routes(&mut out, &loaded, bytes);
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
                                 if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
                                     let text = format!("{e:?}");
@@ -2169,6 +2210,25 @@ mod tests {
             output.status,
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    /// A workbook the xlsx, xlsb and xls routes load also runs the routes a host reads lazily
+    /// after the load (calculation chain, review people, the edit metadata checks) and a save.
+    #[test]
+    fn loaded_workbooks_run_the_lazily_read_routes() {
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        for (target, path) in [
+            (ReaderTarget::Xlsx, "crates/calc-doc/tests/fixtures/cdoc_m1_1/package.xlsx"),
+            (ReaderTarget::Xlsb, "crates/calc-doc/tests/fixtures/vba_udf_names/collision.xlsb"),
+            (ReaderTarget::Xls, "crates/calc-doc/tests/fixtures/dc_4j0e/FormsWorkbook.xls"),
+        ] {
+            let bytes = fs::read(root.join(path)).unwrap();
+            let out = execute_target(target, &bytes, 1);
+            assert!(out.loaded_ok, "{path} loads");
+            for route in ["lazy_routes", "save"] {
+                assert!(out.phases.iter().any(|(phase, _)| *phase == route), "{path} {route}: {:?}", out.phases);
+            }
+        }
     }
 
     #[test]

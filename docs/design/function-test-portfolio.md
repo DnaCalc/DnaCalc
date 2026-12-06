@@ -484,14 +484,15 @@ atlas has not yet measured an AMD host; it improves in place as dc-as2q1 learns 
 instructions. The Intel model's FYL2X is fitted (19,990 of 20,000 operands on INTEL-6-60).
 
 The only CPUID reads in `crates/calc-func/src` are in `#[cfg(test)]` code that decides whether a
-test compares against the processor (`soft87.rs`, module `hardware`; `x87_cpu.rs`). The rule
-becomes mechanical by extending xtask's os-imports scan (`tools/xtask/src/arch.rs`), which already
-covers the non-test code of every portable package and skips `tests/` and `#[cfg(test)]` items,
-with denied processor checks: `__cpuid`, `__cpuid_count`, `_xgetbv`, the
-`is_*_feature_detected!` macros and the `#[target_feature]` function attribute.
-`cfg(target_feature = ...)` stays allowed: it is a choice made when building. The scan's rules
-match module paths, ABIs and attributes today, so the intrinsics and macros need new matching
-code, not only entries in `architecture.json` (PF.3).
+test compares against the processor (`soft87.rs`, module `hardware`; `x87_cpu.rs`). The rule is
+mechanical (PF.3): xtask's os-imports scan (`tools/xtask/src/arch.rs`), which covers the non-test
+code of every portable package and skips `tests/` and `#[cfg(test)]` items, denies the processor
+checks listed under `processor_checks` in `architecture.json`: `__cpuid`, `__cpuid_count`,
+`_xgetbv`, the `is_*_feature_detected!` macros, the `#[target_feature]` function attribute (also
+inside `cfg_attr`) and a `cpuid` or `xgetbv` instruction in an `asm!`. `cfg(target_feature = ...)`
+stays allowed: it is a choice made when building. The fixture `tools/xtask/tests/fixtures/os_imports`
+holds one case of each, and the test `calc_func_x87_backends_ask_the_processor_only_in_tests`
+scans `excel_numeric` and finds its two CPUID reads only in test code.
 
 **The class key.** A class is the backend and, where the processor answers the four, the
 processor class of the x87 atlas (`docs/x87-atlas/HARNESS.md`: the host key is a SHA-256 over
@@ -543,12 +544,19 @@ list (section 8). Our own answers per class are engine data: they stay in `class
 in the Intel input files. For Intel, the rows of each function go into one input file for `cargo
 xtask witness read --inputs`, which freezes our Intel answer as the prediction; an Intel Windows
 machine with Excel runs it under dc-ymjf.7. One bead per function family, not one per row.
+The files are `crates/calc-func/class-inputs/INTEL-6-60/<F>.json` (PF.3): BINOM.DIST's 12 rows of
+appendix B with an Intel difference and LN's 13 vendor-dependent inputs (`x87_cpu.rs`), each with
+the AMD reading it differs from. Run on dna-koderbot at `503b012b8`, `witness read --inputs` froze
+our Intel answers before stopping at the Excel step: 12 of 12 and 13 of 13 differ from the AMD
+reading, by exactly the units recorded (BINOM.DIST -830 to +1,792 ulp; LN one unit toward zero).
 
 **The first entries** are the 13 rows of plan appendix B. On `hard/AMD-23-1` all 13 equal Excel's
 reading (fsf2, comment on dc-ymjf.7 of 2026-12-05); they count as the reference's once our engine
 has run them on the Ryzen (dc-sa2p6, or dc-as2q1 part B) or GB.W has shown the two classes agree.
-On `hard/INTEL-6-60` 12 differ and await an Intel Excel reading; on `soft-amd` 6 differ
-(dc-d24r4).
+On `hard/INTEL-6-60` 12 differ and await an Intel Excel reading; on `soft-amd` 6 differed at
+`27a49f1e0` (dc-d24r4) and none do at `503b012b8` (PF.3, `fuzz batch diff --after-soft-x87` on
+dna-koderbot: soft-amd gives Excel's AMD reading on all 13 rows, and on LN's 13 vendor-dependent
+inputs).
 
 **What the tag buys the next implementation.** A Python or C# port that uses its platform's
 `log` will differ on exactly the kind of row the tag marks. The fixture tells it so before it
@@ -714,6 +722,17 @@ None of the seven is in place. The recipes exist and are reviewed, the detection
 exist, and the bank supplies candidates for every numeric cell it holds. What is missing is the
 axes files, the typed and edge cells for five of the seven (readings to request), the canary
 files, the class lines, and the captured manifests that GB.3a brings.
+
+**At the end of PF.3 and PF.4's first pass (pf3, 2026-12-06).** P1 and P2 hold for all seven:
+five axes files and five canary files (aliases share), 4,425 canary rows, cells held of declared
+510 of 510 (BINOM.DIST, BINOMDIST), 486 of 486 (BINOM.INV, CRITBINOM), 522 of 522
+(BINOM.DIST.RANGE), 648 of 648 (NEGBINOM.DIST), 324 of 324 (NEGBINOMDIST). P3 has begun:
+`class-status.tsv` holds BINOM.DIST's full bank on `hard/INTEL-6-60`, 71,359 of 71,359 equal to
+the reference reading, and `class-inputs/INTEL-6-60/BINOM.DIST.json` holds the 12 appendix-B rows
+that await an Intel reading; the canaries are not yet judged per class and no soft-amd line is
+written. P4: no manifest is captured at a full Excel key (dc-t0kqx); `batch run --verify-only
+--status` writes `batch-status.tsv` once one is. P6: the Function Bank block and the `/status`
+totals are generated from these files. None of the seven is in place yet; P4 decides.
 
 ### 9.3 Order
 

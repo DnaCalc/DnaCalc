@@ -21,7 +21,9 @@ mod cdoc_m1_1_support;
 use calc_doc::model::value::{IdAllocator, SheetId};
 use calc_doc::model::{SheetVisibility, WorkbookOp};
 use calc_doc::{LoadError, LoadRepair, LoadedWorkbook, SavePolicy, SaveRefusal, prepare_save};
-use cdoc_m1_1_support::d1::{at, edited, formula_text, load, number, open, part, save_model, save_untouched, sheet};
+use cdoc_m1_1_support::d1::{
+    at, edited, formula_text, load, number, open, part, replace_part, save_model, save_untouched, sheet,
+};
 
 const DANGLING_CONTROL: &[u8] = include_bytes!("fixtures/reader_tolerance/dangling-rid-control.xlsx");
 const DANGLING: &[u8] = include_bytes!("fixtures/reader_tolerance/dangling-rid.xlsx");
@@ -331,6 +333,46 @@ fn reader_tolerance__an_edited_save_writes_excels_repairs() {
         if file == "dangling-rid.xlsx" {
             assert_eq!(again.sheets()[1].preserved_kind(), None);
             assert!(part(&saved, again.sheets()[1].part().name()).is_some());
+        }
+    }
+}
+
+/// dc-vs2xl.5: Excel opens a numeric `<v>` holding -0 or a subnormal as +0 and keeps the least
+/// normal's bits (wh1, Excel 16.0.20625 on the Ryzen 7 4800H, 2026-12-06: the dc-vs2xl.1 handmade
+/// files read +0 for +-least and +-largest subnormal, -0 and -0.0; NUM.SUBNORMAL.CELL-WRITE).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn reader_tolerance__a_negative_zero_or_subnormal_constant_opens_as_positive_zero() {
+    let values = [
+        ("A1", "4.9406564584124654E-324", 0u64),
+        ("A2", "-4.9406564584124654E-324", 0),
+        ("A3", "2.2250738585072009E-308", 0),
+        ("A4", "-2.2250738585072009E-308", 0),
+        ("A5", "-0", 0),
+        ("A6", "-0.0", 0),
+        ("A7", "2.2250738585072014E-308", 0x0010_0000_0000_0000),
+        ("A8", "-2.2250738585072014E-308", 0x8010_0000_0000_0000),
+    ];
+    let cells: String = values
+        .iter()
+        .map(|(address, text, _)| {
+            let row = &address[1..];
+            format!(r#"<row r="{row}"><c r="{address}"><v>{text}</v></c></row>"#)
+        })
+        .collect();
+    let sheet_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{cells}</sheetData></worksheet>"#
+    );
+    let package = replace_part(EMPTY_CONTROL, "xl/worksheets/sheet1.xml", sheet_xml.as_bytes());
+    let loaded = load(&package);
+    let one = sheet(&loaded, "One");
+    for (address, text, bits) in values {
+        let held = loaded.model().cell(at(one, address));
+        let expected = number(f64::from_bits(bits));
+        assert_eq!(held, Some(&expected), "<v>{text}</v> at {address}");
+        match held {
+            Some(calc_doc::model::CellInput::Number(n)) => assert_eq!(n.to_bits(), bits, "{address}"),
+            other => panic!("{address}: {other:?}"),
         }
     }
 }

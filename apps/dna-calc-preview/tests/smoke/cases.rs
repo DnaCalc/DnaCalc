@@ -108,7 +108,7 @@ macro_rules! fill_handle_trend_case {
 }
 
 macro_rules! number_format_case {
-    ($name:literal, $category:literal, $input:literal, $output:literal $(, $configure:expr)?) => {
+    ($name:literal, $category:literal, $input:literal, $output:literal $(, $configure:expr)* $(; $code:literal)? $(,)?) => {
         Case {
             name: concat!("Classic Format Cells applies ", $name, " and undoes it once"),
             actions: &[
@@ -121,7 +121,11 @@ macro_rules! number_format_case {
                 Action::KeyChord("\u{e009}", "1"),
                 Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
                 Action::Choose("[data-field='number.category']", $category),
-                $($configure,)?
+                $($configure,)*
+                $(Action::Wait(Check::Js(
+                    "the dialog composes the Excel format code",
+                    concat!("__dnaProbe().dialog.fields['number.code'] === ", stringify!($code)),
+                )),)?
                 Action::Wait(Check::Text("format-sample", $output)),
                 Action::Click("dialog-ok"),
                 Action::Wait(Check::Absent("[data-dialog='format-cells']")),
@@ -272,6 +276,40 @@ macro_rules! paste_blank_case {
                 Check::Text("[data-cell=B2]", "10"),
                 Check::Text("[data-cell=B3]", "20"),
                 Check::Js("one Undo restores the padded destination", "__dnaProbe().stamp.model === 5"),
+            ],
+        }
+    };
+}
+
+macro_rules! go_to_value_kind_case {
+    ($group:literal, $kind:literal, $numbers:literal, $text:literal, $logicals:literal,
+     $errors:literal, $selected:literal, $($setup:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Go To Special ", $group, " selects only ", $kind),
+            actions: &[
+                $($setup,)*
+                Action::Into("name-box", "A1:C4"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr("[data-cell=C4]", "aria-selected", "true")),
+                Action::Keys("grid", "\u{e03a}hfds"),
+                Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[data-field='special.select'] [value='", $group, "']")),
+                Action::SetChecked("[data-field='special.numbers']", $numbers),
+                Action::SetChecked("[data-field='special.text']", $text),
+                Action::SetChecked("[data-field='special.logicals']", $logicals),
+                Action::SetChecked("[data-field='special.errors']", $errors),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            ],
+            checks: &[
+                Check::Js(
+                    "the selection contains exactly the matching cells",
+                    concat!(
+                        "[...document.querySelectorAll('[data-cell][aria-selected=true]')]",
+                        ".map(cell => cell.dataset.cell).join(',') === '", $selected, "'",
+                    ),
+                ),
+                Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
             ],
         }
     };
@@ -9015,6 +9053,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic refuses a colon in a worksheet name and leaves the draft editable",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "Bad:Name\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "U+003A")),
+            Action::Wait(Check::Value("sheet-rename-name", "Bad:Name")),
+            Action::Keys("sheet-rename-name", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("sheet-rename-name"),
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "Sheet1"),
+            Check::Js("the refused name authored nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic refuses a 32-character worksheet name and accepts it shortened to 31",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "12345678901234567890123456789012\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "at most 31")),
+            Action::Wait(Check::Value("sheet-rename-name", "12345678901234567890123456789012")),
+            Action::Wait(Check::Js("the overlong name authored nothing", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("sheet-rename-name", "\u{e003}\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+        ],
+        checks: &[
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "1234567890123456789012345678901"),
+            Check::Js("only the shortened name was published", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic keeps a composing in-cell entry at its original address",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -11236,10 +11309,422 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting blanks authored nothing", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Go To Special Current region includes its blank corner and stops at the empty row and column",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "3")),
+            Action::Click("[data-cell=D4]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "99")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='current-region']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("the unrelated entry is outside the current region",
+                "document.querySelector('[data-cell=D4]').getAttribute('aria-selected') !== 'true'"),
+            Check::Value("name-box", "B1"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special Last cell selects the lower-right cell of the used range",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='last-cell']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("name-box", "D4")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=D4]", "aria-selected", "true"),
+            Check::Text("[data-cell=D4]", "99"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    go_to_value_kind_case!(
+        "formulas", "numbers", true, false, false, false, "B1,C1",
+        Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+        Action::Into("formula-bar", "7"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A2")),
+        Action::Into("formula-bar", "label"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A3")),
+        Action::Into("formula-bar", "TRUE"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Attr("[data-cell=A3]", "data-provenance", "literal")),
+        Action::Click("[data-cell=B1]"),
+        Action::Into("formula-bar", "=9"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B2")),
+        Action::Into("formula-bar", "=\"\""),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B3")),
+        Action::Into("formula-bar", "=1<2"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B4")),
+        Action::Into("formula-bar", "=1/0"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=B4]", "#DIV/0!")),
+        Action::Click("[data-cell=C1]"),
+        Action::Into("formula-bar", "=SEQUENCE(2)"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=C2]", "2")),
+    ),
+    go_to_value_kind_case!("formulas", "text", false, true, false, false, "B2",),
+    go_to_value_kind_case!("formulas", "logical values", false, false, true, false, "B3",),
+    go_to_value_kind_case!("formulas", "errors", false, false, false, true, "B4",),
+    go_to_value_kind_case!("constants", "numbers", true, false, false, false, "A1",),
+    go_to_value_kind_case!("constants", "text", false, true, false, false, "A2",),
+    go_to_value_kind_case!("constants", "logical values", false, false, true, false, "A3",),
+    Case {
+        name: "Classic Go To Special preserves a multi-cell selection when its requested value kind is absent",
+        actions: &[
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='formulas']"),
+            Action::SetChecked("[data-field='special.numbers']", false),
+            Action::SetChecked("[data-field='special.text']", false),
+            Action::SetChecked("[data-field='special.logicals']", false),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("strip", "No cells were found.")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A3]", "aria-selected", "true"),
+            Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
+        ],
+    },
+    number_format_case!("an integer rounded away from zero", "Number", "-1234.5", "-1235",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0",
+    ),
+    number_format_case!("an ungrouped number with trailing zeros", "Number", "1234.5", "1234.5000",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000",
+    ),
+    number_format_case!("a grouped number with the minus sign", "Number", "-9876.25", "-9,876.250",
+        Action::Into("[data-field='number.decimals']", "3"),
+        Action::SetChecked("[data-field='number.separator']", true);
+        "#,##0.000",
+    ),
+    number_format_case!("a red negative number", "Number", "-1234.5", "1234.50",
+        Action::Choose("[data-field='number.negative']", "red");
+        "0.00;[Red]0.00",
+    ),
+    number_format_case!("a negative number with parentheses", "Number", "-9876.25", "(9876.25)",
+        Action::Choose("[data-field='number.negative']", "parentheses");
+        "0.00_);(0.00)",
+    ),
+    number_format_case!("a grouped negative number with red parentheses", "Number", "-9876.25", "(9,876.25)",
+        Action::SetChecked("[data-field='number.separator']", true),
+        Action::Choose("[data-field='number.negative']", "red-parentheses");
+        "#,##0.00_);[Red](#,##0.00)",
+    ),
+    number_format_case!("a currency amount with zero decimal places", "Currency", "1234.75", "$1,235",
+        Action::Into("[data-field='number.decimals']", "0");
+        "$#,##0",
+    ),
+    number_format_case!("currency without a symbol", "Currency", "1234.75", "1,234.75",
+        Action::Choose("[data-field='number.symbol']", "none");
+        "#,##0.00",
+    ),
+    number_format_case!("negative currency with a minus sign", "Currency", "-1234.5", "-$1,234.50";
+        "$#,##0.00",
+    ),
+    number_format_case!("negative currency in red", "Currency", "-1234.5", "$1,234.50",
+        Action::Choose("[data-field='number.negative']", "red");
+        "$#,##0.00;[Red]$#,##0.00",
+    ),
+    number_format_case!("negative currency with parentheses", "Currency", "-1234.5", "($1,234.50)",
+        Action::Choose("[data-field='number.negative']", "parentheses");
+        "$#,##0.00_);($#,##0.00)",
+    ),
+    number_format_case!("negative currency with red parentheses and no symbol", "Currency", "-1234.5", "(1,234.50)",
+        Action::Choose("[data-field='number.symbol']", "none"),
+        Action::Choose("[data-field='number.negative']", "red-parentheses");
+        "#,##0.00_);[Red](#,##0.00)",
+    ),
+    number_format_case!("a percentage rounded to whole units", "Percentage", "0.125", "13%",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0%",
+    ),
+    number_format_case!("a negative percentage with one decimal place", "Percentage", "-0.125", "-12.5%",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0%",
+    ),
+    number_format_case!("a percentage with four decimal places", "Percentage", "0.5", "50.0000%",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000%",
+    ),
+    number_format_case!("a percentage greater than one hundred", "Percentage", "2.5", "250.0%",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0%",
+    ),
+    number_format_case!("zero as a percentage", "Percentage", "0", "0.000%",
+        Action::Into("[data-field='number.decimals']", "3");
+        "0.000%",
+    ),
+    number_format_case!("scientific notation that rounds into the next exponent", "Scientific", "999", "1E+03",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0E+00",
+    ),
+    number_format_case!("scientific notation with a negative exponent", "Scientific", "0.125", "1.250E-01",
+        Action::Into("[data-field='number.decimals']", "3");
+        "0.000E+00",
+    ),
+    number_format_case!("scientific notation with a negative mantissa", "Scientific", "-1234.5", "-1.2345E+03",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000E+00",
+    ),
+    number_format_case!("zero in scientific notation", "Scientific", "0", "0.0E+00",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0E+00",
+    ),
+    number_format_case!("a custom thousands scaler", "Custom", "1234567", "1234.6k",
+        Action::Into("[data-field='number.code']", "0.0,\"k\"");
+        "0.0,\"k\"",
+    ),
+    number_format_case!("a custom millions scaler", "Custom", "1234567", "1.23M",
+        Action::Into("[data-field='number.code']", "0.00,,\"M\"");
+        "0.00,,\"M\"",
+    ),
+    number_format_case!("a custom zero section", "Custom", "0", "n/a",
+        Action::Into("[data-field='number.code']", "0.00;(0.00);\"n/a\"");
+        "0.00;(0.00);\"n/a\"",
+    ),
+    number_format_case!("a custom negative section", "Custom", "-1.25", "loss 1.25",
+        Action::Into("[data-field='number.code']", "0.00;\"loss \"0.00;0");
+        "0.00;\"loss \"0.00;0",
+    ),
+    number_format_case!("a custom conditional format above the cutoff", "Custom", "100", "large 100",
+        Action::Into("[data-field='number.code']", "[>=100]\"large \"0;0");
+        "[>=100]\"large \"0;0",
+    ),
+    number_format_case!("a custom conditional format below the cutoff", "Custom", "99", "99",
+        Action::Into("[data-field='number.code']", "[>=100]\"large \"0;0");
+        "[>=100]\"large \"0;0",
+    ),
+    number_format_case!("a custom escaped percent literal", "Custom", "7", "7%",
+        Action::Into("[data-field='number.code']", "0\\%");
+        "0\\%",
+    ),
+    number_format_case!("a custom four-digit identifier", "Custom", "73", "ID-0073",
+        Action::Into("[data-field='number.code']", "\"ID-\"0000");
+        "\"ID-\"0000",
+    ),
+    number_format_case!("a localised month in a custom format", "Custom", "45351", "Februar",
+        Action::Into("[data-field='number.code']", "[$-407]mmmm");
+        "[$-407]mmmm",
+    ),
+    number_format_case!("a localised weekday in a custom format", "Custom", "45351", "jeudi",
+        Action::Into("[data-field='number.code']", "[$-40C]dddd");
+        "[$-40C]dddd",
+    ),
+    validation_entry_case!("includes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-3", "-2"),
+    validation_entry_case!("includes the upper bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "3", "2"),
+    validation_entry_case!("excludes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-2", "-3"),
+    validation_entry_case!("includes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.625", "1.5"),
+    validation_entry_case!("excludes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.25", "1.125"),
+    validation_entry_case!("excludes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.5", "1.625"),
+    validation_entry_case!("refuses equality at the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value above the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value below the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.125"),
+    validation_entry_case!("includes equality at the lower decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes equality at the upper decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.375", "1.25"),
+    validation_entry_case!("includes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45349", "45350"),
+    validation_entry_case!("includes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45353", "45352"),
+    validation_entry_case!("excludes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45350", "45349"),
+    validation_entry_case!("excludes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45352", "45353"),
+    validation_entry_case!("accepts equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("refuses equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45351"),
+    validation_entry_case!("requires a value below the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45349"),
+    validation_entry_case!("includes equality at the lower date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45349", "45350"),
+    validation_entry_case!("includes equality at the upper date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("includes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.625", "0.5"),
+    validation_entry_case!("excludes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.25", "0.125"),
+    validation_entry_case!("excludes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.5", "0.625"),
+    validation_entry_case!("accepts equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("refuses equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("requires a value above the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("includes equality at the lower time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes equality at the upper time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("includes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "ab", "abc"),
+    validation_entry_case!("includes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcdef", "abcde"),
+    validation_entry_case!("excludes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abc", "ab"),
+    validation_entry_case!("excludes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcde", "abcdef"),
+    validation_entry_case!("accepts equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abcd", "abc"),
+    validation_entry_case!("refuses equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value above the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value below the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "ab"),
+    validation_entry_case!("includes equality at the lower text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "ab", "abc"),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 143;
+const DIALOG_CASES: usize = 223;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11271,6 +11756,7 @@ classic_group_starts!(DIALOGS;
     EDIT_CELL_SELECTION: 1,
     EDIT_BAR_COMPOSITION: 2,
     EDIT_CELL_COMPOSITION: 2,
+    SHEET_RENAME_RULES: 2,
     SHEET_TAB_CONTEXT: 2,
     SHEET_RENAME: 5,
     AUTO_SUM_MULTIPLE: 2,
@@ -11582,6 +12068,10 @@ pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
     core: 0,
     setup: &[],
 }];
+
+const fn dialog_single_case(name: &'static str, offset: usize) -> CaseGroup {
+    CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
+}
 
 pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
@@ -13295,6 +13785,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-sheet-context-key",
         start: SHEET_TAB_CONTEXT + 1,
+        end: SHEET_RENAME_RULES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-forbidden-character",
+        start: SHEET_RENAME_RULES,
+        end: SHEET_RENAME_RULES + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-length",
+        start: SHEET_RENAME_RULES + 1,
         end: EDIT_CELL_COMPOSITION,
         core: 1,
         setup: &[],
@@ -14205,8 +14709,92 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-go-to-special-authored-cells",
         start: DIALOGS + 140,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 143,
         core: 3,
         setup: &[],
     },
+    CaseGroup {
+        name: "dialog-go-to-special-used-range",
+        start: DIALOGS + 143,
+        end: DIALOGS + 145,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to-special-value-kinds",
+        start: DIALOGS + 145,
+        end: DIALOGS + 153,
+        core: 8,
+        setup: &[],
+    },
+    dialog_single_case("dialog-format-integer-rounded-away-from-zero", 153),
+    dialog_single_case("dialog-format-ungrouped-number-with-trailing-zeros", 154),
+    dialog_single_case("dialog-format-grouped-number-with-the-minus-sign", 155),
+    dialog_single_case("dialog-format-red-negative-number", 156),
+    dialog_single_case("dialog-format-negative-number-with-parentheses", 157),
+    dialog_single_case("dialog-format-grouped-negative-number-with-red-parentheses", 158),
+    dialog_single_case("dialog-format-currency-amount-with-zero-decimal-places", 159),
+    dialog_single_case("dialog-format-currency-without-a-symbol", 160),
+    dialog_single_case("dialog-format-negative-currency-with-a-minus-sign", 161),
+    dialog_single_case("dialog-format-negative-currency-in-red", 162),
+    dialog_single_case("dialog-format-negative-currency-with-parentheses", 163),
+    dialog_single_case("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
+    dialog_single_case("dialog-format-percentage-rounded-to-whole-units", 165),
+    dialog_single_case("dialog-format-negative-percentage-with-one-decimal-place", 166),
+    dialog_single_case("dialog-format-percentage-with-four-decimal-places", 167),
+    dialog_single_case("dialog-format-percentage-greater-than-one-hundred", 168),
+    dialog_single_case("dialog-format-zero-as-a-percentage", 169),
+    dialog_single_case("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-exponent", 171),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
+    dialog_single_case("dialog-format-zero-in-scientific-notation", 173),
+    dialog_single_case("dialog-format-custom-thousands-scaler", 174),
+    dialog_single_case("dialog-format-custom-millions-scaler", 175),
+    dialog_single_case("dialog-format-custom-zero-section", 176),
+    dialog_single_case("dialog-format-custom-negative-section", 177),
+    dialog_single_case("dialog-format-custom-conditional-format-above-the-cutoff", 178),
+    dialog_single_case("dialog-format-custom-conditional-format-below-the-cutoff", 179),
+    dialog_single_case("dialog-format-custom-escaped-percent-literal", 180),
+    dialog_single_case("dialog-format-custom-four-digit-identifier", 181),
+    dialog_single_case("dialog-format-localised-month-in-a-custom-format", 182),
+    dialog_single_case("dialog-format-localised-weekday-in-a-custom-format", 183),
+    dialog_single_case("dialog-validation-whole-between-lower", 184),
+    dialog_single_case("dialog-validation-whole-between-upper", 185),
+    dialog_single_case("dialog-validation-whole-not-between-lower", 186),
+    dialog_single_case("dialog-validation-decimal-between-lower", 187),
+    dialog_single_case("dialog-validation-decimal-between-upper", 188),
+    dialog_single_case("dialog-validation-decimal-not-between-lower", 189),
+    dialog_single_case("dialog-validation-decimal-not-between-upper", 190),
+    dialog_single_case("dialog-validation-decimal-not-equal", 191),
+    dialog_single_case("dialog-validation-decimal-greater", 192),
+    dialog_single_case("dialog-validation-decimal-less", 193),
+    dialog_single_case("dialog-validation-decimal-greater-or-equal", 194),
+    dialog_single_case("dialog-validation-decimal-less-or-equal", 195),
+    dialog_single_case("dialog-validation-date-between-lower", 196),
+    dialog_single_case("dialog-validation-date-between-upper", 197),
+    dialog_single_case("dialog-validation-date-not-between-lower", 198),
+    dialog_single_case("dialog-validation-date-not-between-upper", 199),
+    dialog_single_case("dialog-validation-date-equal", 200),
+    dialog_single_case("dialog-validation-date-not-equal", 201),
+    dialog_single_case("dialog-validation-date-less", 202),
+    dialog_single_case("dialog-validation-date-greater-or-equal", 203),
+    dialog_single_case("dialog-validation-date-less-or-equal", 204),
+    dialog_single_case("dialog-validation-time-between-lower", 205),
+    dialog_single_case("dialog-validation-time-between-upper", 206),
+    dialog_single_case("dialog-validation-time-not-between-lower", 207),
+    dialog_single_case("dialog-validation-time-not-between-upper", 208),
+    dialog_single_case("dialog-validation-time-equal", 209),
+    dialog_single_case("dialog-validation-time-not-equal", 210),
+    dialog_single_case("dialog-validation-time-greater", 211),
+    dialog_single_case("dialog-validation-time-greater-or-equal", 212),
+    dialog_single_case("dialog-validation-time-less-or-equal", 213),
+    dialog_single_case("dialog-validation-text-length-between-lower", 214),
+    dialog_single_case("dialog-validation-text-length-between-upper", 215),
+    dialog_single_case("dialog-validation-text-length-not-between-lower", 216),
+    dialog_single_case("dialog-validation-text-length-not-between-upper", 217),
+    dialog_single_case("dialog-validation-text-length-equal", 218),
+    dialog_single_case("dialog-validation-text-length-not-equal", 219),
+    dialog_single_case("dialog-validation-text-length-greater", 220),
+    dialog_single_case("dialog-validation-text-length-less", 221),
+    dialog_single_case("dialog-validation-text-length-greater-or-equal", 222),
 ];

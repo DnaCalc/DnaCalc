@@ -1616,15 +1616,21 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
     if best_p > MAX_SHORT_PERIOD {
-        // With four complete eleven-lag cycles, keep the full cycle when
-        // its bin independently confirms it and the dominant bin's period
-        // is closer to its half-cycle than to six lags. The full-cycle
-        // crest must also reach the height of the six-lag crest.
-        if best_p == 6 && outlier_period == 6 && n >= 4 * 11
-            && eleven_bin_confirms_eleven && top == second_harmonic_bin(11) && u[11] >= u[6]
+        // The independently confirmed full-cycle crest must reach the
+        // six-lag crest. Three complete cycles suffice if the centered
+        // bin's upper period edge reaches at most six. A centered bin
+        // otherwise needs four cycles, and the adjacent lower bin needs six.
+        if best_p == 6 && outlier_period == 6 && n >= 3 * 11
+            && eleven_bin_confirms_eleven && u[11] >= u[6]
         {
+            let harmonic_bin = second_harmonic_bin(11);
             let spectral_period = n as f64 / top as f64;
-            if (spectral_period - 5.5).abs() < (spectral_period - 6.0).abs() {
+            // The upper period edge of bin k is n / (k - 0.5).
+            let band_ends_by_six = 2 * n <= 6 * (2 * top - 1);
+            if (top == harmonic_bin && (n >= 4 * 11 || band_ends_by_six)
+                && (spectral_period - 5.5).abs() < (spectral_period - 6.0).abs())
+                || (n >= 6 * 11 && top + 1 == harmonic_bin)
+            {
                 return 11;
             }
         }

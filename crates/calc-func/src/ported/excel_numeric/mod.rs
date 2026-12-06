@@ -1337,6 +1337,40 @@ mod tests {
     use super::*;
     use test_support::Rng;
 
+    /// Worksheet ATAN observed through Touchstone on AMD (dc-gj1cr.6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_atan_matches_touchstone_for_reduced_angles() {
+        for (input, expected) in [
+            (0x3fa4_57ed_c0e0_2768, 0x3fa4_5530_cf69_397c),
+            (0x3fc4_244c_1b9f_fc88, 0x3fc3_fa5c_07a2_12e2),
+            (0x3fd5_a931_0269_b5e1, 0x3fd4_e2ea_c9c9_055d),
+        ] {
+            assert_eq!(
+                atan_reduced_with::<SoftAmd>(f64::from_bits(input)).to_bits(),
+                expected,
+                "ATAN input {input:016x}"
+            );
+        }
+    }
+
+    /// Worksheet TAN observed through Touchstone on AMD (dc-gj1cr.7).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_tan_matches_touchstone_for_small_remainders() {
+        for (input, expected) in [
+            (0x3eb9_15b4_170d_e137, 0x3eb9_15b4_170d_f5c5),
+            (0x3f7b_8ff0_4024_ede1, 0x3f7b_900b_83c0_be0d),
+            (0x4095_2216_56f7_b19e, 0xc02e_2d52_d02e_38bf),
+        ] {
+            assert_eq!(
+                tan_with::<SoftAmd>(f64::from_bits(input)).to_bits(),
+                expected,
+                "TAN input {input:016x}"
+            );
+        }
+    }
+
     /// dc-6qki, dc-8dg: the software x87's double-rounded operations equal the x87 hardware's,
     /// operation for operation, over random operands of mixed magnitudes, among which a few
     /// hundred per operation are the near-midpoint cases where the double rounding moves the

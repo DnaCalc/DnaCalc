@@ -424,6 +424,7 @@ struct RunOptions<'a> {
     max_chunks: Option<usize>,
     seconds: Option<u64>,
     verify_only: bool,
+    status: bool,
 }
 
 impl<'a> RunOptions<'a> {
@@ -433,6 +434,10 @@ impl<'a> RunOptions<'a> {
         while let Some(flag) = it.next() {
             if flag == "--verify-only" {
                 opts.verify_only = true;
+                continue;
+            }
+            if flag == "--status" {
+                opts.status = true;
                 continue;
             }
             let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -656,7 +661,7 @@ pub(super) fn run(
     let engine = resolve_engine_binary(
         &root,
         &EngineSpec {
-            bin: opts.engine,
+            bin: opts.engine.clone(),
             ..EngineSpec::default()
         },
         &scratch.0,
@@ -687,7 +692,13 @@ pub(super) fn run(
     if opts.verify_only || verified_rows == batch.len() {
         writeln!(out, "verified rows={verified_rows}/{} chunks={} differences={differing} num_errors={num_errors}",
             batch.len(), manifest.chunks.len()).map_err(|error| error.to_string())?;
+        if opts.status {
+            write_status_line(&root, batch, call_index, &manifest, opts.engine, out)?;
+        }
         return Ok(());
+    }
+    if opts.status {
+        return Err("--status needs --verify-only: a line is written from a verified capture".into());
     }
 
     let commit = run_output(Command::new("git").args(["rev-parse", "HEAD"]))?
@@ -759,6 +770,66 @@ pub(super) fn run(
         "verified rows={verified_rows}/{} chunks={} differences={differing} num_errors={num_errors} new_chunks={captured} excel_seconds={:.3}",
         batch.len(), manifest.chunks.len(), visit.used).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// GB.8: the verified capture's line in crates/calc-func/batch-status.tsv, from a clean calc-func
+/// checkout, with the engine's platform class on this host.
+fn write_status_line(
+    root: &Path,
+    batch: &Batch,
+    call_index: usize,
+    manifest: &Manifest,
+    engine: Option<PathBuf>,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    use crate::fuzz::batch_status::{BATCH_STATUS, BatchStatusLine, write};
+    let commit = crate::fuzz::storage::current_calc_func_commit();
+    if commit == "unknown" || commit.ends_with("+changes") {
+        return Err(format!(
+            "{BATCH_STATUS} is written from a clean calc-func checkout (engine {commit})"
+        ));
+    }
+    let class = EngineSpec {
+        bin: engine,
+        ..EngineSpec::default()
+    }
+    .platform_class(crate::platform::Fingerprint::of_host().as_ref());
+    let listed: Vec<(u64, bool)> = manifest
+        .chunks
+        .iter()
+        .flat_map(|(n, chunk)| {
+            chunk
+                .listed
+                .iter()
+                .map(move |(offset, listed)| (n * CHUNK_ROWS + *offset as u64, listed.reasked))
+        })
+        .collect();
+    let line = BatchStatusLine::from_capture(
+        batch,
+        call_index,
+        &listed,
+        manifest.chunks.len() as u64,
+        batch.len().div_ceil(CHUNK_ROWS),
+        manifest.key.as_deref().ok_or("manifest has no Excel key")?,
+        &class,
+        &commit,
+    )?;
+    write(root, &line)?;
+    writeln!(
+        out,
+        "status {} {} {class}: {} invocations, {} distinct, {} discrepancies ({} distinct, {} re-asked), {} of {} chunks, {}; wrote {BATCH_STATUS}",
+        line.function,
+        line.batch,
+        line.invocations,
+        line.distinct,
+        line.discrepancies,
+        line.distinct_discrepancies,
+        line.reasked,
+        line.chunks_captured,
+        line.chunks_total,
+        line.state()
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub(super) struct ChangedCall {

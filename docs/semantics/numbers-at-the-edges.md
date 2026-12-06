@@ -39,13 +39,21 @@ number crosses matters.
 | `NUM.SUBNORMAL.POWER-PATH` | Both caret and POWER return +0 for `2^(-1022.5)` and the positive subnormal `000b504f333f9e95` for `0.5^1022.5`. | measured | paths, direct and scaled |
 | `NUM.SUBNORMAL.NEGATE` | Unary minus preserves the positive word `0000ffffffffffff` and changes the next word `0001000000000000` to `8001000000000000`. It changes both corresponding negative inputs to positive. | measured | transition, roles |
 | `NUM.SUBNORMAL.SIGN` | SIGN gives 0 and +1 respectively at that same adjacent positive pair, and −1 for both corresponding negative inputs. | measured | transition, roles |
+| `NUM.SUBNORMAL.LOGICAL` | A number is FALSE as a logical when its top 16 bits are zero: +0 and the positive subnormals up to `0000ffffffffffff` are FALSE; `0001000000000000` (2^-1026), every larger positive number and every negative subnormal are TRUE. Measured for IF, AND, OR, XOR, NOT, IFS and FILTER's include, the transition of `NUM.SUBNORMAL.NEGATE` and `NUM.SUBNORMAL.SIGN`. | measured | na5, logical1 and logical2 |
+| `NUM.SUBNORMAL.ARGUMENT-SIGN` | A function's numeric argument receives the computed subnormal with its sign: a positive one passes "greater than zero" checks and truncates to 0, a negative one fails "at least zero" checks. | measured | na5, sweep1 (2,444 calls over 297 functions) |
 | `NUM.SUBNORMAL.COMPARE` | The least subnormals of either sign compare unequal to zero and order on their respective sides of zero, including the positive input for which SIGN returns 0. | measured | consume, roles |
 | `NUM.SUBNORMAL.ATAN2` | `ATAN2(x,0)` gives `#DIV/0!` for the tested signed subnormal first coordinates. At the positive normal boundary it gives +0. | measured | magnitude, transition, roles |
 | `NUM.NEGZERO.CELL` | A typed −0 written by Value2 reads back as +0. Entering `=-0` by Formula2 or FormulaLocal gives +0 in the source and its dependent. | measured for Value2 reads, displayed Text open | na1 write, boundary and entrychecks. Direct Text belongs to dc-vs2xl.1. |
 | `NUM.NEGZERO.INTERMEDIATE` | The tested literal, negation, multiplication, ROUND and underflow zero producers read as +0 and behave like +0 in the tested consumers. `-EXP(-745)` gives the **positive least subnormal**. | measured for these formulas | pilot, zero, paths |
 | `NUM.OVERFLOW` | An overflowing operator result is `#NUM!`; `1/0` is `#DIV/0!`. Infinity and NaN are never worksheet values. | measured for operators (quirks A007); per-function overflow kept as metadata by some entries | quirks A007; catalogue trait `retain_overflow_number` |
-| `NUM.CAPI` | What an add-in sees and returns through the C API (`XLOPER12` doubles): subnormal, `-0`, NaN and infinity as arguments to `Excel12(xlfF, ...)` and as UDF results. | open | dc-rdyv3 |
-| `NUM.VBA` | What `WorksheetFunction` and `Evaluate` do with VBA Doubles holding subnormals and `-0`. | open | dc-rdyv3 |
+| `NUM.NEGZERO.PRODUCERS` | No tested worksheet route creates −0. 68 candidate producers (truncation and rounding of small negatives, `VALUE("-0")`, `--"-0"`, `{-0}`, `0/-1`, `MOD(-1,1)`, flushed negative underflows, `IMREAL("-0+i")` and others) read `0000000000000000` directly, through a referencing cell and through `SQRT`, give `ATAN2(-1,x)` = π and convert to the text `0`. | measured | na5, negzero1 |
+| `NUM.NEGZERO.SIGN-CONTROL` | `ATAN2(-1,x)` sees the sign of a tiny negative value: the least negative subnormal gives −π inline and through a cell, so the +0 readings above are not a blind consumer. | measured | na5, negzero1 |
+| `NUM.SUBNORMAL.TEXT` | A negative subnormal converts to the text `-0` (`x&""`, VALUETOTEXT); text-reading functions then refuse it (BIN2DEC, BIN2HEX, BIN2OCT, OCT2BIN, OCT2DEC, OCT2HEX give `#NUM!`). A positive one converts to `0`. | measured | na5, negzero1 and sweep1 |
+| `NUM.CAPI.UDF-NONFINITE` | A UDF returning NaN as `B` or as an xltypeNum `Q`, or +∞ through an `E` pointer, gives `#NUM!`, also when called through `CALL`. | measured | Excel 16.0.20527, X1 fixture (`crates/calc-xll-reference/fixture/x1-cases.json`, `MyNonfinite*`) |
+| `NUM.CAPI.UDF-ARGUMENT` | A `Q` argument built by `-1E-300*1E-300` arrives as the xltypeNum `0000000000000000`. | measured | Excel 16.0.20527, x15 (`x15-foundation-cases.json`) |
+| `NUM.CAPI.XLSET` | `xlSet` of −0 or any of the ten tested signed subnormals stores +0; normals keep their bits. | measured | wh1 Windows run of na1's packet (dc-vs2xl.1 comment, 2026-12-06) |
+| `NUM.CAPI` | What `Excel12(xlfF, ...)` does with −0, subnormal, NaN and infinity arguments, and what a UDF returning −0 or a subnormal (`B`, `E`, `Q`, xltypeMulti, FP12) leaves in its cell and shows its dependants and nested callers. | open | dc-vs2xl.4; probes `MyEdge*` in calc-xll-fixture, cases `x20-edge-*-cases.json` |
+| `NUM.VBA` | What `WorksheetFunction`, late-bound `Application` calls and `Evaluate` do with VBA Doubles holding subnormals and −0, and what a VBA UDF returning them leaves in its cell. | open | dc-vs2xl.4; Touchstone template draft in `dna-koderbot:~/codex-runs/na5/vba-edge-numbers/` |
 
 ## Operator readings
 
@@ -230,15 +238,60 @@ read `0010000000000011`. The raw requests, replies and paired values are under
 the classic Formula property, paste and persistence are separate Windows observations
 owned by dc-vs2xl.1.
 
+## Negative zero and the API boundaries
+
+Touchstone on 2026-12-06 (Excel 16.0.20625.20142, AMD Ryzen 7 4800H, environment
+`00851215b6f4`, request `12dcfe89316d466e9efc556fdb8961ce`) entered 68 candidate −0 producers and two
+controls, each read five ways: the cell's Value2, `ATAN2(-1,x)` inline, `x&""`, `ATAN2(-1,cell)` from
+a dependent and `ATAN2(-1,SQRT(x))`. All 340 producer readings were +0, π or the text `0`. The least
+negative subnormal control gave `8000000000000001`, −π (`c00921fb54442d18`) inline and through the
+cell, the text `-0` and `#NUM!` from SQRT, so the consumers distinguish a negative operand. Inside
+the worksheet a −0 can therefore come only from outside: the C API, VBA, COM or a file. Cell writes
+(Value2, Value, Formula, `xlSet`) and file values already turn it into +0 (`NUM.NEGZERO.CELL`,
+`NUM.CAPI.XLSET`, dc-vs2xl.1). The cases and readings are
+`dna-koderbot:~/codex-runs/na5/runs/negzero1-{cases,request,reply,paired}.json`; 39 of them are
+canaries in [the fixture](numbers-at-the-edges.canaries.json). DNA Calc's worksheet entry route
+(`dnacalc set`) matched 344 of 345; the miss is `NUM.SUBNORMAL.TEXT`.
+
+The remaining API crossings need a Windows Excel with an add-in or a VBA project loaded, which the
+Touchstone service does not offer from Linux (its add-in workers open only `EUROTOOL.XLAM`, and VBA
+cases run only approved templates). The instruments are in the repository:
+
+- The X1 fixture's opt-in edge-number probes (`crates/calc-xll-fixture/src/fixture/edges.rs`,
+  marker `edge-numbers.enable`): `MyEdgeNum`, `MyEdgePtr` and `MyEdgeOper` return a double given
+  as 16 hex digits through `B`, `E` and `Q`; `MyEdgeMulti` and `MyEdgeFp` return it in an
+  xltypeMulti and an FP12; `MyEdgeXlf(fn, ...)` calls `Excel12` with `#w:<16 hex digits>` arguments
+  turned into exact xltypeNum operands and reports numbers by their bits; `MyEdgeArg` reports the
+  bits a `B` argument arrives with.
+- Case lists for the existing runner (`crates/calc-xll-reference/run.ps1`, through
+  `traces/2026-11-10-x13-boundary/run-batch.ps1 -Cases`): `fixture/x20-edge-number-cases.json`
+  (288 cases over nine finite words: ±0, ±least and ±largest subnormal, ±least normal and 1) and
+  `fixture/x20-edge-nonfinite-cases.json` (160 cases over ±∞, two quiet NaNs and a signalling NaN),
+  each case recording the cell, a dependent `MyOperBytes` reading and nested consumers. They hold
+  no Excel answers yet (`"value": null`); the runner records a dependent without checking it when a
+  case has no `dependent_value`.
+- A Touchstone VBA template draft (`Echo`, `Negated`, nine `WorksheetFunction` calls, late-bound
+  `Application.Atan2` and `Product`, two `Evaluate` strings, a cell round trip and a UDF returning
+  −0 and ±2^-1074) awaiting review in `dna-koderbot:~/codex-runs/na5/vba-edge-numbers/`.
+
+Our host today: an XLL result that is not finite becomes `#NUM!` and −0 and subnormal results pass
+unchanged (`crates/calc-xll-host/src/invoke.rs`, `normalize_return` and the operand conversion);
+a non-finite FP12 result is refused; an argument that is not finite is refused on the way out
+(`crates/calc-xll-abi/src/value.rs`). Where Excel turns these into +0 is what the Windows run will
+show.
+
 ## Our implementation
 
 | Point | Status | Where |
 |---|---|---|
-| Numeric literal evaluation | Matches the two cutoff values. The host accepts an unreadable formula and CalcFml refuses it later (dc-g6j42). | `crates/calc-fml/src/eval/compile.rs` (number literal) |
+| Numeric literal evaluation | Matches the two cutoff values; worksheet entry refuses an unreadable literal (dc-g6j42) and stores Excel's canonical text (dc-7xppb). | `crates/calc-fml/src/eval/compile.rs` (number literal) |
 | Computed subnormal from subtraction | matches `NUM.SUBNORMAL.SUB` | `crates/calc-fml/src/eval/run.rs`, test `function_faults_pass_through` |
-| Unary minus on a computed subnormal (`=-EXP(-745)`) | refuses | same test |
-| Typed host input | 6/16 echo readbacks matched (including −0). The host refused all 10 subnormal writes that Excel accepted as +0. | `crates/calc-formula-host/src/session.rs`, `InputValue::number`, dc-0610x |
-| Per-entry boundary traits | Rounding rules and retained outputs for SIN, TAN and ATAN. Other measured boundaries, including ATANH and LN, are owned by dc-vs2xl.5. | `crates/calc-catalogue/src/declarations.rs` (`flush_subnormal_inputs`, `retain_subnormal_output`) |
+| Operators on computed subnormals (unary minus, division, percent, `^`, comparison, SUM, PRODUCT, SIGN, ATAN2, TEXT) | match: all 1,041 operator probes of na1's eight batches matched on na5's replay (`dnacalc set`, 2026-12-06) | dc-ddpgx, dc-ftgsr, dc-2lipd, dc-qxb8i, dc-60yms, dc-zat2n, dc-87edr, dc-ftmyh, dc-scgtl, dc-tfoh7; `crates/calc-fml/tests/numbers_at_the_edges.rs` |
+| Typed host input | 16/16 echo readbacks match: −0 and subnormals are written as +0 (dc-0610x). | `crates/calc-formula-host/src/session.rs`, `InputValue::number` |
+| Per-entry boundary traits | Rounding rules and retained outputs for SIN, TAN and ATAN. ATANH's retained output and the other measured boundaries are owned by dc-vs2xl.5. | `crates/calc-catalogue/src/declarations.rs` (`flush_subnormal_inputs`, `retain_subnormal_output`) |
+| Subnormal function arguments | A computed subnormal reaches the kernel as it is (`NUM.SUBNORMAL.ARGUMENT`), except at the 64 (function, position, sign) places where the sweep measured a different answer, which stay typed refusals. A subnormal result is still refused unless the entry retains it. | `crates/calc-func/src/coerce.rs` (`operand`), `crates/calc-func/src/call.rs` (`SUBNORMAL_ARGUMENTS_NOT_MODELLED`), `crates/calc-func/src/kernel.rs` (`Site::number`) |
+| Number as text | matches `NUM.SUBNORMAL.TEXT`: `-0` for a negative subnormal | `crates/calc-func/src/number_text.rs` |
+| Number as a logical | matches `NUM.SUBNORMAL.LOGICAL` (logical1 48/48 and logical2 45/45; master 16/48 and 9/45 with 66 refusals) | `crates/calc-func/src/coerce.rs` (`number_is_true`), `catalogue/logical.rs`, FILTER's mask |
 | Smart-fuzzer generator | refuses subnormal and `-0` arguments, because `Value2` writes cannot carry them | [smart-fuzzer plan](../research/smart-fuzzer-plan.md) section 3.4 |
 
 The workbook CLI recalculated cache-free copies of all 1,041 operator probes through CalcFml
@@ -274,6 +327,34 @@ The input-echo comparison used the formula host's typed input API and a real dep
 | Admission of `=1E-310` | 4 source entry differences and 16 dependent failures, including ISFORMULA true on the stored formula. | dc-g6j42, `cell-rejected-entry.json` |
 | Readable literal formula text | 6 FORMULATEXT differences across the two entry modes. DNA Calc retains the source spelling. | dc-7xppb, `cell-stored-formula.json` |
 
+## Catalogue sweep with subnormal arguments
+
+na5 took each one-call-per-function line of the catalogue's prefix files
+(`crates/calc-func/tests/fixtures/catalogue/prefix-*.txt`, the Data sheet laid out as in the
+catalogue oracle) and replaced each numeric literal argument, up to four per call, by the least
+and the largest subnormal of either sign, built by subtracting normals: 2,444 calls over 297
+functions. Excel 16.0.20625.20142 answered all of them (AMD Ryzen 7 4800H, environment
+`00851215b6f4`; `dna-koderbot:~/codex-runs/na5/runs/sweep1-{cases,request,reply}.json`).
+
+Excel passes the subnormal to the kernel as a tiny signed number. A positive one passes
+"greater than zero" checks and truncates to 0 (`BESSELJ(1.9,x)` is `BESSELJ(1.9,0)`); a negative
+one fails "at least zero" checks (`#NUM!` from BINOM.DIST, CHISQ.DIST.RT, BASE); continuous
+kernels compute with it (`ACOS(x)` is π/2). Where a kernel divides by it Excel answers `#DIV/0!`
+(COT, CSC, ACOT, SLN, ISPMT, the significance of CEILING.MATH and FLOOR.MATH, the standard
+deviation of NORM.DIST), the same rule as the division operator (`NUM.SUBNORMAL.DIVISOR`); where
+it multiplies into the subnormal range the product is +0 (`SQRTPI(least)` is 0), as for the
+operator (`NUM.SUBNORMAL.PRODUCT-ORDER`).
+
+| DNA Calc on the 2,444 calls (`dnacalc set`) | matched | refused | different |
+|---|---|---|---|
+| master before (21:00, 2026-12-06) | 250 | 2,168 | 26 |
+| subnormal operands accepted, measured differences refused, `-0` text | 2,230 | 208 | 6 |
+
+No call that matched before differs after. The six differences are two RANDBETWEEN draws and four
+DOLLAR currency symbols (the replay's locale, not the subnormal). The 208 refusals are subnormal
+results the engine does not publish yet (SINH, TANH, ERF, ACCRINTM, DOLLARDE, PRICEDISC and
+others) and the 64 refused argument places; dc-vs2xl.5 owns both.
+
 ## Open questions and their beads
 
 dc-rdyv3 holds the topic's questions; epic dc-vs2xl carries the parts:
@@ -281,6 +362,6 @@ dc-rdyv3 holds the topic's questions; epic dc-vs2xl carries the parts:
 - dc-vs2xl.1 remains open for scalar Value2, Value, classic Formula and xlSet writes, direct Value/Text reads, paste values, xlsx/xlsb/xls save and reopen, and handmade numeric XML. The private-desktop packet and instructions are in `dna-koderbot:~/codex-runs/na1/RUN-ON-WINDOWS.txt`.
 - dc-vs2xl.2 measured the operator and intermediate cases above. The implementation beads in the table own the differences;
 - dc-c0jtt owns the provider fixtures and one COMBINA deadline from the completed dc-vs2xl.3 worksheet sweep.
-- dc-vs2xl.4: the C API, VBA and Office.js;
+- dc-vs2xl.4: the C API and VBA runs of the instruments above (Windows), and Office.js;
 - dc-vs2xl.5: aligning the engine and the CalcValue contract with the measured claims;
 - dc-vs2xl.6: an in-formula argument form in the recipe language for values no cell can be given.

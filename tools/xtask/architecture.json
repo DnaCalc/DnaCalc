@@ -639,5 +639,22 @@
   ],
   "os_import_attributes": [
     "link"
-  ]
+  ],
+  "processor_checks": {
+    "functions": [
+      "__cpuid",
+      "__cpuid_count",
+      "_xgetbv"
+    ],
+    "macros": [
+      "is_*_feature_detected"
+    ],
+    "attributes": [
+      "target_feature"
+    ],
+    "instructions": [
+      "cpuid",
+      "xgetbv"
+    ]
+  }
 }
