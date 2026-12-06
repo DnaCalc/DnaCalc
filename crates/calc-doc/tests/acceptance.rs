@@ -6367,9 +6367,10 @@ fn cdoc_m1_2__authored_vs_cache() {
     // Excel's formula-length limit, counted on the decoded text and, for a shared formula's
     // member, on the master's text moved to it.
     assert_eq!(FORMULA_MAX_UTF16_CODE_UNITS, 8192);
-    let ones = |count: usize| "1".repeat(count);
-    let longest = format!("A9+{}", ones(FORMULA_MAX_UTF16_CODE_UNITS - 3));
-    let too_long = format!("A9+{}", ones(FORMULA_MAX_UTF16_CODE_UNITS - 2));
+    // Pad the literal 1 with leading zeros so its magnitude remains readable at both lengths.
+    let zeros = |count: usize| "0".repeat(count);
+    let longest = format!("A9+{}1", zeros(FORMULA_MAX_UTF16_CODE_UNITS - 4));
+    let too_long = format!("A9+{}1", zeros(FORMULA_MAX_UTF16_CODE_UNITS - 3));
     let refusal = |sheet_data: &str, ids: &mut IdAllocator<SheetId>| -> LoadError {
         match m1_2_load(&m1_2_one_sheet(sheet_data), ids) {
             Ok(_) => panic!("the package is refused, but it loaded"),
@@ -6409,7 +6410,7 @@ fn cdoc_m1_2__authored_vs_cache() {
         },
         "a shared formula's master at the limit whose member's text (A10 for A9) is past it"
     );
-    let escaped = format!("A9+{}_x0031_", ones(FORMULA_MAX_UTF16_CODE_UNITS - 4));
+    let escaped = format!("A9+{}_x0031_", zeros(FORMULA_MAX_UTF16_CODE_UNITS - 4));
     let within = m1_2_load(
         &m1_2_one_sheet(&format!(
             r#"<row r="1"><c r="A1"><f>{escaped}</f><v>1</v></c><c r="B1"><f>LEN("_x0041_")&amp;"_x005F_x0041_"</f></c></row>"#
