@@ -146,7 +146,7 @@ the 64-bit significand (dc-as2q1: 783,186 inputs, hosts dna-koderbot, xladn, dna
 | Instruction | Intel vs exact rounding | AMD vs exact rounding | Intel vs AMD | Shape known |
 |---|---|---|---|---|
 | F2XM1 | 10.05% | 2.6% | 9.9% | none |
-| FYL2X | 6.53% | 2.1% | 6.3% | Intel: log2(x) chopped to 67 significant bits, times y exactly, rounded once (leaves 23 of 20,000; lane fsp1, fitted from probes). AMD: that form does not fit |
+| FYL2X | 6.53% | 2.1% | 6.3% | Intel: log2(x) chopped to 67 significant bits, times y exactly, rounded once (lane fsp1, fitted from probes). Built into `Soft-Intel` and re-measured here: 8,192 of 8,192 rows as LN and LOG10 call it, 4,092 of 4,096 random operands to nearest and 4,096 of 4,096 under each directed mode (CLAIMS.md). AMD: that form does not fit |
 | FPATAN | 2.77% | 1.7% | 1.6% | none |
 | FPTAN | 4.71% | 2.2% | 4.5% | none |
 

@@ -2,11 +2,15 @@
 //!
 //!   x87-atlas cpu [--microcode <hex>]         the host fingerprint
 //!   x87-atlas settle                          the light probes behind docs/x87-atlas/PLAN.md
-//!   x87-atlas canary [--rows <dir>] [--only <INST>] [--microcode <hex>]
+//!   x87-atlas canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>]
 //!                                             the longitudinal set: one digest line per
 //!                                             (instruction, set, control word), with the rows
 //!                                             on which the software x87 equals the hardware
-//!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts (or models) differ
+//!                                             --rows writes every row with the hardware's
+//!                                             answer; --listed writes the rows on which a
+//!                                             software model differs from the hardware
+//!                                             (INST cw a b, then hardware, exact, Intel, AMD)
+//!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts differ
 //!   x87-atlas selftest                        the runner against facts IEEE 754 fixes
 //!
 //! A value is 20 lowercase hex digits: 4 of sign and exponent, 16 of significand (the `fstp tbyte`
@@ -85,29 +89,50 @@ fn soft_defined(name: &str, b: &Ext80) -> bool {
     }
 }
 
+/// Which software answer: the exact value rounded once, or a vendor model of the four.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Model {
+    Exact,
+    Intel,
+    Amd,
+}
+
 /// The software x87's answer for an instruction it models, or `None`.
 pub fn soft(name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
+    model(Model::Exact, name, a, b, cw)
+}
+
+/// A model's answer: the vendor models differ from the exact rounding on the four only.
+pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
     use soft87::*;
     if !soft_defined(name, b) {
         return None;
     }
-    Some(match name {
-        "FADD" => ext_add(a, b, cw),
-        "FSUB" => ext_sub(a, b, cw),
-        "FSUBR" => ext_sub(b, a, cw),
-        "FMUL" => ext_mul(a, b, cw),
-        "FDIV" => ext_div(a, b, cw),
-        "FDIVR" => ext_div(b, a, cw),
-        "FSQRT" => ext_sqrt(b, cw),
-        "FRNDINT" => ext_rndint(b, cw),
-        "FSCALE" => ext_scale(b, a, cw),
-        "FABS" => ext_abs(b, cw),
-        "FCHS" => ext_chs(b, cw),
-        "F2XM1" => ext_f2xm1(b, cw),
-        "FYL2X" => ext_fyl2x(a, b, cw),
-        "FYL2XP1" => ext_fyl2xp1(a, b, cw),
-        "FPATAN" => ext_fpatan(a, b, cw),
-        "FPTAN" => ext_tan(b, cw),
+    Some(match (name, m) {
+        ("F2XM1", Model::Intel) => intel::ext_f2xm1(b, cw),
+        ("F2XM1", Model::Amd) => amd::ext_f2xm1(b, cw),
+        ("FYL2X", Model::Intel) => intel::ext_fyl2x(a, b, cw),
+        ("FYL2X", Model::Amd) => amd::ext_fyl2x(a, b, cw),
+        ("FPATAN", Model::Intel) => intel::ext_fpatan(a, b, cw),
+        ("FPATAN", Model::Amd) => amd::ext_fpatan(a, b, cw),
+        ("FPTAN", Model::Intel) => intel::ext_tan(b, cw),
+        ("FPTAN", Model::Amd) => amd::ext_tan(b, cw),
+        ("FADD", _) => ext_add(a, b, cw),
+        ("FSUB", _) => ext_sub(a, b, cw),
+        ("FSUBR", _) => ext_sub(b, a, cw),
+        ("FMUL", _) => ext_mul(a, b, cw),
+        ("FDIV", _) => ext_div(a, b, cw),
+        ("FDIVR", _) => ext_div(b, a, cw),
+        ("FSQRT", _) => ext_sqrt(b, cw),
+        ("FRNDINT", _) => ext_rndint(b, cw),
+        ("FSCALE", _) => ext_scale(b, a, cw),
+        ("FABS", _) => ext_abs(b, cw),
+        ("FCHS", _) => ext_chs(b, cw),
+        ("F2XM1", _) => ext_f2xm1(b, cw),
+        ("FYL2X", _) => ext_fyl2x(a, b, cw),
+        ("FYL2XP1", _) => ext_fyl2xp1(a, b, cw),
+        ("FPATAN", _) => ext_fpatan(a, b, cw),
+        ("FPTAN", _) => ext_tan(b, cw),
         _ => return None,
     })
 }
@@ -133,12 +158,14 @@ pub fn answer_row(o: &Out) -> String {
 
 fn canary(args: &[String]) {
     let mut rows_dir: Option<String> = None;
+    let mut listed_dir: Option<String> = None;
     let mut only: Option<String> = None;
     let mut microcode: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--rows" => rows_dir = it.next().cloned(),
+            "--listed" => listed_dir = it.next().cloned(),
             "--only" => only = it.next().cloned(),
             "--microcode" => microcode = it.next().cloned(),
             other => panic!("unknown option {other}"),
@@ -152,7 +179,7 @@ fn canary(args: &[String]) {
     writeln!(out, "# set_version\t{}", sets::VERSION).unwrap();
     writeln!(
         out,
-        "inst\tset\tcw\trows\targ_digest\thw_digest\tsoft_rows\tsoft_equal"
+        "inst\tset\tcw\trows\targ_digest\thw_digest\tsoft_rows\texact_equal\tintel_equal\tamd_equal"
     )
     .unwrap();
     for i in INSTRUCTIONS {
@@ -163,8 +190,9 @@ fn canary(args: &[String]) {
             for &cw in set.cws {
                 let mut args_text = String::from("dnacalc-x87-args/1\n");
                 let mut hw_text = String::new();
-                let mut equal = 0u64;
+                let mut equal = [0u64; 3];
                 let mut modelled = 0u64;
+                let mut listed = String::new();
                 let n = set.len();
                 for idx in 0..n {
                     let (a, b) = set.at(idx);
@@ -173,10 +201,28 @@ fn canary(args: &[String]) {
                     args_text.push('\n');
                     hw_text.push_str(&answer_row(&o));
                     hw_text.push('\n');
-                    // The software x87 models values, not flags, so it is scored by rows equal.
-                    if let Some(s) = soft(i.name, &a, &b, cw) {
+                    // The software x87 models values, not flags, so each model is scored by the
+                    // rows on which it returns the hardware's first result.
+                    if let Some(exact) = soft(i.name, &a, &b, cw) {
                         modelled += 1;
-                        equal += (o.n >= 1 && s == o.r[0]) as u64;
+                        let answers = [
+                            exact,
+                            model(Model::Intel, i.name, &a, &b, cw).unwrap(),
+                            model(Model::Amd, i.name, &a, &b, cw).unwrap(),
+                        ];
+                        for (k, answer) in answers.iter().enumerate() {
+                            equal[k] += (o.n >= 1 && *answer == o.r[0]) as u64;
+                        }
+                        if listed_dir.is_some() && answers.iter().any(|m| *m != o.r[0]) {
+                            listed.push_str(&format!(
+                                "{}\t{}\t{}\t{}\t{}\n",
+                                arg_row(i, cw, &a, &b),
+                                hex(&o.r[0]),
+                                hex(&answers[0]),
+                                hex(&answers[1]),
+                                hex(&answers[2])
+                            ));
+                        }
                     }
                 }
                 let arg_digest = sha256_hex(args_text.as_bytes());
@@ -185,10 +231,20 @@ fn canary(args: &[String]) {
                 };
                 let hw_digest = frame(&hw_text);
                 let (soft_rows, soft_equal) = if modelled > 0 {
-                    (modelled.to_string(), equal.to_string())
+                    (
+                        modelled.to_string(),
+                        equal.map(|e| e.to_string()).join("\t"),
+                    )
                 } else {
-                    ("-".into(), "-".into())
+                    ("-".into(), "-\t-\t-".into())
                 };
+                if let Some(dir) = &listed_dir {
+                    if !listed.is_empty() {
+                        std::fs::create_dir_all(dir).unwrap();
+                        let path = format!("{dir}/{}.{}.{cw:04x}.tsv", i.name, set.name);
+                        std::fs::write(path, listed).unwrap();
+                    }
+                }
                 writeln!(
                     out,
                     "{}\t{}\t{cw:04x}\t{n}\t{arg_digest}\t{hw_digest}\t{soft_rows}\t{soft_equal}",
