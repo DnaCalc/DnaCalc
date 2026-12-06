@@ -94,6 +94,11 @@ fn divide(
 ) -> Result<CalcValue, FunctionFault> {
     let zeroed = lotus_zeroed(arguments, services);
     binary(DIVIDE, zeroed.as_deref().unwrap_or(arguments), services, |site, a, b| {
+        // Excel treats any subnormal divisor as zero (#DIV/0!), even when the mathematical
+        // quotient would be finite (dc-ftgsr; Excel 16.0.20625.20142, NUM.SUBNORMAL.DIVISOR).
+        if b.is_subnormal() {
+            return Err(Exit::Error(WorksheetErrorCode::Div0));
+        }
         Ok(flushed(site.divide(a, b)?))
     })
 }

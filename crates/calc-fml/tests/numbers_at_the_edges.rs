@@ -274,3 +274,51 @@ fn dc_ftmyh_sign_subnormal_transition() {
     );
     assert_bits("=SIGN(-0)", 0x0000_0000_0000_0000);
 }
+
+/// dc-ftgsr: division treats any computed subnormal divisor as zero (#DIV/0!), while a subnormal
+/// numerator divided by a normal produces the quotient (flushed if subnormal)
+/// (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.DIVISOR).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_ftgsr_subnormal_divisor_is_div0() {
+    // Subnormal divisors of either sign and any magnitude give #DIV/0!, regardless of numerator.
+    assert_error("=1/EXP(-745)", WorksheetErrorCode::Div0);
+    assert_error(
+        "=POWER(2,-1022)/((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=POWER(2,-1022)/((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=POWER(2,-1022)/(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52))))",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=0/((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))/((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))",
+        WorksheetErrorCode::Div0,
+    );
+    // Normal divisor at the boundary succeeds.
+    assert_bits(
+        "=POWER(2,-1022)/((POWER(2,-1022)*(1+(67108864*2^26+0)*2^(-52)))-POWER(2,-1022))",
+        0x3ff0_0000_0000_0000,
+    );
+    // Subnormal numerator divided by normal: normal result kept, subnormal result flushed to +0.
+    assert_bits(
+        "=((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))/(2^(-100))",
+        0x0310_0000_0000_0000,
+    );
+    assert_bits(
+        "=((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))/POWER(2,-4)",
+        0x0010_0000_0000_0000,
+    );
+    assert_bits(
+        "=((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022))/POWER(2,-4)",
+        0x0000_0000_0000_0000,
+    );
+}
