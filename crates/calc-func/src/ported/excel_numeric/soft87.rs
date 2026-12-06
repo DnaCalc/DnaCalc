@@ -2263,8 +2263,9 @@ mod hardware {
     }
 
     /// Native-only: runs the x87 hardware. The four ignore precision control on the hardware:
-    /// measured on Intel (docs/x87-atlas/CLAIMS.md, `X87.CTRL.INTEL-6-60.PC-ignored`) and asserted
-    /// there; on another vendor the count is printed, for the atlas to record.
+    /// measured on Intel (docs/x87-atlas/CLAIMS.md, `X87.CTRL.INTEL-6-60.PC-ignored`) and on AMD
+    /// (0 of 16,000 on AMD-23-1, dna-firehorse; 0 of 20,000 per instruction in its `settle`), and
+    /// asserted on both; another vendor's count is printed, for the atlas to record.
     #[test]
     fn the_four_ignore_precision_control_on_this_processor() {
         let n = 2_000;
@@ -2308,7 +2309,7 @@ mod hardware {
             String::from_utf8_lossy(&vendor()),
             8 * n
         );
-        if vendor() == *b"GenuineIntel" {
+        if vendor() == *b"GenuineIntel" || vendor() == *b"AuthenticAMD" {
             assert_eq!(differing, 0);
         }
     }
@@ -2346,16 +2347,29 @@ mod hardware {
         if vendor == *b"GenuineIntel" {
             // INTEL-6-60 (dna-koderbot): the chopped-logarithm form leaves about one row in a
             // thousand; the exact rounding leaves about one in sixteen.
-            assert!(
-                equal[0][0] >= n * 995 / 1000,
-                "Intel model to nearest: {}",
-                equal[0][0]
-            );
-            assert!(equal[0][0] > equal[0][1]);
+            // Toward zero as well: 19,996 of 20,000 (exact rounding 18,769).
+            for k in 0..2 {
+                assert!(
+                    equal[k][0] >= n * 995 / 1000,
+                    "Intel model, control word {k}: {}",
+                    equal[k][0]
+                );
+                assert!(equal[k][0] > equal[k][1]);
+            }
         } else if vendor == *b"AuthenticAMD" {
             // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
-            // 2.1% of random operands and from Intel on 6.3%.
-            assert!(equal[0][1] > equal[0][0]);
+            // 2.1% of random operands and from Intel on 6.3%. AMD-23-1 (dna-firehorse,
+            // 2026-12-06): the AMD model (still the exact rounding) equals 19,575 to nearest and
+            // 19,606 toward zero, the Intel model 18,744 and 18,727. A floor under both control
+            // words, so a change to the AMD model cannot lose ground unseen.
+            for k in 0..2 {
+                assert!(
+                    equal[k][1] >= n * 97 / 100,
+                    "AMD model, control word {k}: {}",
+                    equal[k][1]
+                );
+                assert!(equal[k][1] > equal[k][0]);
+            }
         }
     }
 
@@ -2401,8 +2415,17 @@ mod hardware {
             assert!(equal[0][0] > equal[0][1]);
         } else if vendor == *b"AuthenticAMD" {
             // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
-            // 2.6% of random operands and from Intel on 9.9%.
-            assert!(equal[0][1] > equal[0][0]);
+            // 2.6% of random operands and from Intel on 9.9%. AMD-23-1 (dna-firehorse,
+            // 2026-12-06): the AMD model (still the exact rounding) equals 19,470 to nearest and
+            // 19,494 toward zero, the Intel model 18,057 and 18,130.
+            for k in 0..2 {
+                assert!(
+                    equal[k][1] >= n * 96 / 100,
+                    "AMD model, control word {k}: {}",
+                    equal[k][1]
+                );
+                assert!(equal[k][1] > equal[k][0]);
+            }
         }
     }
 
