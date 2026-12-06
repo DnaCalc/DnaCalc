@@ -106,6 +106,22 @@ fn imabs_takes_the_first_order_root_for_a_small_ratio() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMLOG2 and IMLOG10 of an operand off
+/// the axes multiply IMLN's parts by log2(e) and log10(e), as the axis route does, rather than
+/// dividing by ln 2 and ln 10; the two differ at the 15th digit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imlog2_and_imlog10_multiply_by_the_log_of_e() {
+    for (function, z, expected) in [
+        ("IMLOG2", "5.723754316479275E-175+2.5421447166850762E-135i", "-447.114246648806+2.2661800709136i"),
+        ("IMLOG2", "-2.287471098545437E-146-6.16739124181631E-260i", "-483.807748338027-4.53236014182719i"),
+        ("IMLOG2", "1.00726706248528E-153+5.319058550559584E-255i", "-508.244552273705+7.61841588878768E-102i"),
+        ("IMLOG10", "-2.0545775161124808E-190+1.7128056132101375E-141i", "-140.766291922441+0.682188176920921i"),
+    ] {
+        text(call(function, vec![t(z)]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-df5cy): where IMPOWER squares the modulus
 /// (every operand but a positive real or a pure imaginary one), a square below the binary64
 /// normal range is dropped. A part that small stops counting in the modulus (the angle keeps

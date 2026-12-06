@@ -15,7 +15,6 @@ use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
-use crate::ported::excel_numeric::crt_log;
 use crate::ported::{self as k};
 use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -326,9 +325,10 @@ ported_shared_family! {
                     std::f64::consts::LOG10_E,
                 )
             } else {
-                ln.re / crt_log(10.0)
+                crate::ported::excel_numeric::excel_x87_mul(ln.re, std::f64::consts::LOG10_E)
             };
-            Ok(ParsedComplex::new(flush(re), flush(ln.im / crt_log(10.0)), None))
+            let im = crate::ported::excel_numeric::excel_x87_mul(ln.im, std::f64::consts::LOG10_E);
+            Ok(ParsedComplex::new(flush(re), flush(im), None))
         })
     }
     44 imlog2 |s, a, sv| {
@@ -345,9 +345,10 @@ ported_shared_family! {
                     f64::from_bits(0x3ff7_1547_652b_82ff),
                 )
             } else {
-                ln.re / crt_log(2.0)
+                crate::ported::excel_numeric::excel_x87_mul(ln.re, f64::from_bits(0x3ff7_1547_652b_82ff))
             };
-            Ok(ParsedComplex::new(flush(re), flush(ln.im / crt_log(2.0)), None))
+            let im = crate::ported::excel_numeric::excel_x87_mul(ln.im, f64::from_bits(0x3ff7_1547_652b_82ff));
+            Ok(ParsedComplex::new(flush(re), flush(im), None))
         })
     }
     45 imsec |s, a, sv| { unary_complex(s, a, |z| z.sec()) }
