@@ -1316,7 +1316,7 @@ mod test_support {
 const EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY: [u64; 0] = [];
 
 #[cfg(test)]
-const LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY: [u64; 18] = [
+const LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY: [u64; 18] = [
     0x0d45fbbe4b0e7d55,
     0x0dbe4e3a44304ad6,
     0x11f544676cf1bf2f,
@@ -1485,10 +1485,9 @@ mod tests {
     /// [`EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY`], each one unit of the last place
     /// away, on both backends. Hardware LN results are exact against the measured CPU vendor
     /// in `x87_cpu` for its listed rows, and against the original reading for every other row.
-    /// Excel itself on Intel has not been measured for these inputs. On the software x87 the LN rows match except
-    /// [`LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY`], each one unit of the last place
-    /// away. On x86_64, listed hardware `FYL2X` rows use the same exact vendor expectations;
-    /// every other row in that list must differ from the exactly rounded software result.
+    /// The AMD model matches the original Excel LN readings. The Intel model matches Intel's
+    /// measured x87 answers. The exact-rounding reference independently retains its measured
+    /// differences in [`LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY`].
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn exp_and_ln_against_live_excel() {
@@ -1568,14 +1567,11 @@ mod tests {
             vendor_rows.sort_unstable();
             ln_differ.sort_unstable();
             assert_eq!(ln_differ, vendor_rows);
-        } else if software {
-            assert_eq!(
-                ln_differ,
-                LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY
-            );
+        } else {
+            assert!(ln_differ.is_empty(), "AMD LN differences: {ln_differ:x?}");
         }
         #[cfg(target_arch = "x86_64")]
-        for bits in LN_WITNESSES_THE_SOFTWARE_X87_ROUNDS_THE_OTHER_WAY {
+        for bits in LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY {
             let x = load(f64::from_bits(bits));
             let hard = Hard::fyl2x(&ext_ln2(), &x, CW);
             let soft = Soft::fyl2x(&ext_ln2(), &x, CW);

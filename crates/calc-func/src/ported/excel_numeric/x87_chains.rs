@@ -1093,14 +1093,14 @@ mod tests {
         assert_eq!(take_counts().four(), four_calls);
     }
 
-    /// LN on the 13 inputs where the Intel and AMD hardware differ (measured, `x87_cpu::ROWS`):
-    /// Soft-Intel returns the Intel hardware's result on every one. Soft-AMD is still the exact
-    /// rounding, which is the Intel side on all 13: the AMD model has these to learn.
+    /// LN on the 13 inputs where Intel and AMD hardware differ (`x87_cpu::ROWS`). Each model
+    /// returns its vendor's measured result, and the exact-rounding reference retains its bits.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn soft_intel_ln_returns_the_measured_intel_results() {
+    fn ln_models_return_their_measured_vendor_results() {
+        use super::super::Soft;
         use super::super::x87_cpu::ROWS;
-        let (mut rows, mut amd_equal) = (0, 0);
+        let mut rows = 0;
         for row in ROWS.iter().filter(|row| row.function == "LN") {
             let x = f64::from_bits(row.input);
             let intel = row.for_vendor("GenuineIntel").bits;
@@ -1113,12 +1113,17 @@ mod tests {
             );
             assert_eq!(
                 log_with::<SoftAmd>(x, &ext_ln2()).to_bits(),
+                amd,
+                "LN({:#018x})",
+                row.input
+            );
+            assert_eq!(
+                log_with::<Soft>(x, &ext_ln2()).to_bits(),
                 row.software_bits
             );
-            amd_equal += (row.software_bits == amd) as u32;
             rows += 1;
         }
-        assert_eq!((rows, amd_equal), (13, 0));
+        assert_eq!(rows, 13);
     }
 
     /// A vendor's bits do not depend on where the exactly specified operations run: every chain

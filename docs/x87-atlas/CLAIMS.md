@@ -188,6 +188,53 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | `X87.F2XM1.INTEL-6-60.VALUE-holdout-q64` | `map-exp`; `map-pow2` with seed 0x6e194bbd (the id of 6e194bbd8, which froze the t + Q64 form; `holdout-6e194bbd.tsv`) | 1,047,939; 1,047,854; 1,047,882 / 1,047,857; 1,047,930; 1,047,915 | 942,280; 943,880; 941,823 / 942,634; 942,922; 942,878 |
 | `X87.F2XM1.INTEL-6-60.VALUE-holdout-table` | `map-exp`; `map-pow2` with seed 0x21ed2da9 (the id of 21ed2da98, which froze the centred table; `holdout-21ed2da9.tsv`) | 1,048,372; 1,048,377; 1,048,393 / 1,048,410; 1,048,409; 1,048,395 | 942,827; 943,449; 941,294 / 942,252; 942,922; 942,941 |
 
+## The AMD model of FYL2X (dc-gj1cr.5)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`, microcode `0x1000065`),
+holding x fixed and varying y in [1, 2) makes the RN, RD and RU results bound the
+logarithm before multiplication. With 96 choices of y for each x, the resulting
+intervals admit a 68-bit value for all 2,471 operands in a range and near-1 sample,
+and 1,299 of those intervals admit a 67-bit value. The 2,980 exponent-shift cases
+also all admit a 68-bit value. Within each result binade, changing the integer
+part of the logarithm preserves the recovered fractional part of that result for
+the 11 significands examined.
+
+Reduce x to f × 2^k with f near 1, using sqrt(2) as the significand boundary. With
+z = (f − 1)/(f + 1), the model rounds k + 2z log2(e) to nearest-even at 68 bits,
+adds the higher-order part of log2(f), and rounds again to 68 bits. The two-step
+form matches 2,967 of 2,969 nonzero-k intervals in the exponent-shift sample. For
+k = 0 the model first rounds z and log2(e) to 68 bits and uses the same two-step
+sum. This gives 795 of 825 intervals with k = 0 across the two samples, with
+log2(e) = `0xB8AA3B295C17F0BBC × 2^-67`. This path covers the reduced interval
+around 1. On the two sides of 7/8 and of 9/8, respectively, the model matches
+2,041 / 2,039 and 2,038 / 2,037 of 2,048 nearest results. The 68-bit logarithm
+is multiplied by y exactly and the instruction rounds the product under RC.
+
+The deep walks improve from 1,014,411 to 1,045,250 of 1,048,576. The RN canary
+counts improve from 4,010 to 4,095 (random), 3,950 to 4,071 (walk), 4,016 to 4,096
+(LN) and 4,014 to 4,096 (LOG10), of 4,096 each. The held-out seed `1131630823`
+was drawn after the model was frozen. Of 1,048,576 map inputs per shape and
+rounding mode, it matches 1,048,495 / 1,048,504 / 1,048,504 for LN,
+1,048,495 / 1,048,510 / 1,048,510 for LOG10 and 1,048,516 / 1,048,491 / 1,048,491
+for POWER (RN/RD/RU).
+
+| 4,194,304 operands per map shape | Exact rounding RN | AMD model RN |
+|---|---:|---:|
+| LN | 4,106,958 | 4,193,949 |
+| LOG10 | 4,107,164 | 4,193,983 |
+| POWER | 4,107,225 | 4,193,970 |
+
+The operands that moved away from the hardware are listed in
+`hosts/dna-firehorse/fyl2x-*-lost.tsv`. They reflect the approximation that
+still remains in the leading term and its correction (dc-gj1cr.5).
+
+Soft-AMD improves from 95 to 113 of 113 pinned Excel LN witnesses. Touchstone
+re-read the 18 pinned differences and nine additional inputs before and after
+the model change on Excel 16.0.20625.20142 (Ryzen 7 4800H). All 27 Excel answers
+were unchanged, and the model improved from 7 to 25 matches. The two remaining
+LN inputs are `3fe4fa6a0f593480` and `3ff5e98131bc5653`. The calculation residuals
+and the remaining low-bit evaluation of the logarithm belong to dc-gj1cr.5.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
