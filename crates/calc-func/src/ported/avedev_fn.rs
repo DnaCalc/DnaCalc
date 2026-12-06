@@ -1,6 +1,7 @@
 /// AVEDEV stores the running mean sum after x87 rounding (dc-j9k.740: 6,002 of 6,002
 /// rows match Excel 16.0.20625, versus 5,994 with binary64 additions). It also stores
-/// each subtraction from the mean after x87 rounding (dc-j9k.816).
+/// each subtraction from the mean (dc-j9k.816) and each addition to the deviation sum
+/// (dc-o15wq) after x87 rounding.
 pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
     if values.is_empty() {
@@ -9,12 +10,34 @@ pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
     let n = values.len() as f64;
     let sum = values.iter().fold(0.0, |a, v| excel_x87_add(a, *v));
     let mean = sum / n;
-    Some(values.iter().map(|v| excel_x87_sub(*v, mean).abs()).sum::<f64>() / n)
+    let deviations = values
+        .iter()
+        .fold(0.0, |sum, v| excel_x87_add(sum, excel_x87_sub(*v, mean).abs()));
+    Some(deviations / n)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn avedev_deviation_sum_is_x87_double_rounded() {
+        // The small deviations straddle the midpoint on opposite sides.
+        // Touchstone Excel 16.0.20625.20142, dc-o15wq.
+        let rows = [
+            (0x3fe0000000000000, 0x3ca0010000000000, 0x3fd0000000000000),
+            (0x3fe0000000000001, 0x3c9ffe0000000000, 0x3fd0000000000002),
+        ];
+        for (large, small, expected) in rows {
+            let large = f64::from_bits(large);
+            let small = f64::from_bits(small);
+            assert_eq!(
+                avedev_kernel(&[large, -large, small, -small]).map(f64::to_bits),
+                Some(expected),
+            );
+        }
+    }
 
     /// Excel 0x41870f3346f27ef0 on the 43 values of the fuzz representative (dc-j9k.740).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
