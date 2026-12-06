@@ -1524,8 +1524,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text(
-                "[data-skin0=array] caption",
-                "Rows 33–35 of 35 · Columns 17–18 of 18",
+                "[data-skin0=array-more-text]",
+                "Rows 33–35 of 35, columns 17–18 of 18",
             ),
             Check::Text(
                 "[data-skin0=array] tbody tr:last-child td:last-child span",
@@ -1784,6 +1784,200 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[
             Check::Count("[data-onecalc=ribbon-part]", 0),
             Check::Text("ribbon-flow", ""),
+        ],
+    },
+    // dc-zr6e1: the Explorer's array answer is a plain array (headers are a Display option and the
+    // link key hdr), Copy sits beside every answer, an array downloads as CSV, and a large array
+    // pages inside its own area. Groups skin-0-array and skin-0-array-browser.
+    Case {
+        name: "explorer array: plain by default, no row or column numbers, values lined up by type, its size stated",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Formula("={1,\"text\";TRUE,#N/A}"),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=array-size]", "Array 2 × 2"),
+            Check::Attr("[data-skin0=array]", "data-headers", "false"),
+            Check::Count("[data-skin0=array] thead", 0),
+            Check::Count("[data-skin0=array] th", 0),
+            Check::Count("[data-skin0=array] tbody td", 4),
+            Check::Absent("[data-skin0=array-more]"),
+            Check::Absent("[data-skin0=next-rows]"),
+            Check::Js(
+                "numbers right, text left, logicals and errors centred, the error in the error colour, no cell borders",
+                "(function(){var c=document.querySelectorAll('[data-skin0=array] tbody td'),a=function(i){return getComputedStyle(c[i]).textAlign;};var e=getComputedStyle(c[3]),n=getComputedStyle(c[0]);return c.length===4&&['end','right'].indexOf(a(0))>=0&&['start','left'].indexOf(a(1))>=0&&a(2)==='center'&&a(3)==='center'&&e.color!==n.color&&Array.prototype.every.call(c,function(t){var s=getComputedStyle(t);return s.borderTopStyle==='none'&&s.borderLeftStyle==='none';});})()",
+            ),
+            Check::Rendered("[data-skin0=copy]", true),
+            Check::Rendered("[data-skin0=download-csv]", true),
+        ],
+    },
+    Case {
+        name: "explorer array: the Display option shows row and column numbers and puts hdr=1 in the link",
+        actions: &[
+            Action::Click("[data-skin0=display-toggle]"),
+            Action::SetChecked("[data-skin0=array-headers]", true),
+        ],
+        checks: &[
+            Check::Attr("[data-skin0=array]", "data-headers", "true"),
+            Check::Count("[data-skin0=array] thead th", 2),
+            Check::Text("[data-skin0=array] tbody tr:last-child th", "2"),
+            Check::Starts("[data-skin0=display-toggle]", "Display & settings · General"),
+            Check::TextContains("[data-skin0=display-toggle]", "array headers"),
+            Check::Js(
+                "the page's link (what Share copies) holds hdr=1",
+                "location.hash.indexOf('&hdr=1')>0",
+            ),
+        ],
+    },
+    Case {
+        name: "explorer array: a link with hdr=1 opens with the row and column numbers shown",
+        actions: &[
+            Action::FormulaLink("#f=%3DSEQUENCE%282%2C3%29&hdr=1"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 2 × 3")),
+        ],
+        checks: &[
+            Check::Attr("[data-skin0=array]", "data-headers", "true"),
+            Check::Count("[data-skin0=array] thead th", 3),
+            Check::Value("[data-skin0=array-headers]", "true"),
+        ],
+    },
+    Case {
+        name: "explorer array: a link without hdr opens plain; Copy puts the array on the clipboard as tab-separated rows",
+        actions: &[
+            Action::FormulaLink("#f=%3D%7B1%2C%22a%22%3BTRUE%2C0.1%2B0.2%7D"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 2 × 2")),
+            Action::Click("[data-skin0=copy]"),
+        ],
+        checks: &[
+            Check::Attr("[data-skin0=array]", "data-headers", "false"),
+            Check::Text("[data-skin0=copy-note]", "Copied the 2 × 2 array."),
+            Check::Clipboard("1\ta\r\nTRUE\t0.30000000000000004\r\n"),
+        ],
+    },
+    Case {
+        name: "explorer answer: Copy beside a single value copies it whole, 17 digits and not the 15 shown",
+        actions: &[
+            Action::Formula("=0.1+0.2"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=answer-type]", "Number")),
+            Action::Click("[data-skin0=copy]"),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=copy-note]", "Copied."),
+            Check::Clipboard("0.30000000000000004"),
+            Check::Absent("[data-skin0=download-csv]"),
+        ],
+    },
+    Case {
+        name: "explorer array: a long value ends in an ellipsis and shows whole on hover and focus",
+        actions: &[
+            Action::Formula("=REPT(\"long words \",6)&{1,2}"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1 × 2")),
+            Action::Click("[data-skin0=array] td"),
+        ],
+        checks: &[
+            Check::Attr(
+                "[data-skin0=array] td",
+                "title",
+                "long words long words long words long words long words long words 1",
+            ),
+            Check::Attr("[data-skin0=array] td", "tabindex", "0"),
+            Check::Js(
+                "the second cell is cut short with an ellipsis",
+                "(function(){var s=document.querySelectorAll('[data-skin0=array] td .dna-fe-cell')[1];return getComputedStyle(s).textOverflow==='ellipsis'&&s.scrollWidth>s.clientWidth;})()",
+            ),
+            Check::Computed("[data-skin0=array] td:focus .dna-fe-cell", "white-space:pre-wrap"),
+        ],
+    },
+    Case {
+        name: "explorer array: Copy above the stated cell limit says so and copies nothing",
+        actions: &[
+            Action::Formula("=SEQUENCE(501,500)"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 501 × 500")),
+            Action::Click("[data-skin0=copy]"),
+        ],
+        checks: &[Check::Text(
+            "[data-skin0=copy-note]",
+            "This array has 250,500 cells; Copy and Download take up to 250,000.",
+        )],
+    },
+    Case {
+        name: "explorer array: a 1000 x 20 array shows a first page and a quiet line, and pages",
+        actions: &[
+            Action::Window(1280, 900),
+            Action::Formula("=SEQUENCE(1000,20)"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1,000 × 20")),
+        ],
+        checks: &[
+            Check::Count("[data-skin0=array] tbody tr", 32),
+            Check::Count("[data-skin0=array] tbody tr:first-child td", 16),
+            Check::Text("[data-skin0=array-more-text]", "and 968 more rows · 4 more columns"),
+            Check::Rendered("[data-skin0=next-rows]", true),
+            Check::Rendered("[data-skin0=next-columns]", true),
+            Check::Fits,
+            Check::Js(
+                "the array scrolls inside its own area",
+                "(function(){var s=document.querySelector('[data-skin0=array-scroll]'),r=s.getBoundingClientRect();return s.scrollHeight>s.clientHeight&&getComputedStyle(s).overflowY==='auto'&&r.right<=innerWidth;})()",
+            ),
+        ],
+    },
+    Case {
+        name: "explorer array: Next rows shows the next page and says where it is",
+        actions: &[Action::Click("[data-skin0=next-rows]")],
+        checks: &[
+            Check::Text("[data-skin0=array] tbody tr:first-child td span", "641"),
+            Check::Text(
+                "[data-skin0=array-more-text]",
+                "Rows 33–64 of 1,000, columns 1–16 of 20 · and 936 more rows · 4 more columns",
+            ),
+            Check::Fits,
+        ],
+    },
+    Case {
+        name: "explorer array: on a 390 px phone the array scrolls inside its area and the page does not scroll sideways",
+        actions: &[Action::Window(390, 844)],
+        checks: &[
+            Check::Narrow(400),
+            Check::Fits,
+            Check::Js(
+                "the array area fits the phone and scrolls sideways inside itself",
+                "(function(){var s=document.querySelector('[data-skin0=array-scroll]'),r=s.getBoundingClientRect();return r.right<=innerWidth+1&&s.scrollWidth>s.clientWidth;})()",
+            ),
+            Check::Rendered("[data-skin0=next-rows]", true),
+        ],
+    },
+    Case {
+        name: "explorer array: restore the desktop window after the phone case",
+        actions: &[Action::Window(1280, 1000)],
+        checks: &[Check::Fits],
+    },
+    Case {
+        name: "explorer array: Download CSV saves the whole 1000 x 20 array, not the page on screen",
+        actions: &[
+            Action::Formula("=SEQUENCE(1000,20)"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1,000 × 20")),
+            Action::ClearDownloads,
+            Action::Click("[data-skin0=download-csv]"),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=copy-note]", "Download started: formula-result-1000x20.csv."),
+            Check::DownloadedText("formula-result-1000x20.csv", "\u{feff}1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20\r\n21,"),
+            Check::DownloadedText("formula-result-1000x20.csv", "\r\n19981,19982,"),
+            Check::DownloadedText("formula-result-1000x20.csv", ",19999,20000\r\n"),
+        ],
+    },
+    Case {
+        name: "explorer array: Download TSV saves the same values with tabs",
+        actions: &[Action::Click("[data-skin0=download-tsv]")],
+        checks: &[
+            Check::Text("[data-skin0=copy-note]", "Download started: formula-result-1000x20.tsv."),
+            Check::DownloadedText("formula-result-1000x20.tsv", "\u{feff}1\t2\t3\t"),
+            Check::DownloadedText("formula-result-1000x20.tsv", "\t19999\t20000\r\n"),
         ],
     },
     Case {
@@ -2235,10 +2429,16 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     // dc-4lz0c: every context bar closes, with its × button or Escape; the address, Share and a
     // reload then carry the formula without the puzzle, Handbook or plate context.
     Case {
-        name: "skin 0 close: the puzzle bar has a close button named for it",
+        name: "skin 0 close: the puzzle bar names its level and has a close button named for it",
         actions: &[Action::FormulaLink("#f=%3D1%2BTRUE&from=daily:newcomer-01&guess=1")],
         checks: &[
             Check::Rendered("[data-skin0=answer-held]", true),
+            // dc-vmsqt: the level in words; 'Puzzle of the day' only on the day daily.js shows it.
+            Check::Js(
+                "the bar says 'Newcomer level · Coercion'",
+                "/^(Puzzle of the day|Puzzle) · Newcomer level · Coercion$/.test(document.querySelector('[data-skin0=daily-meta]').textContent)",
+            ),
+            Check::Text("[data-skin0=daily-question]", "Can you add TRUE to a number?"),
             Check::Name("[data-skin0=close-context]", "Close the puzzle"),
             Check::Text("[data-skin0=close-context]", "×"),
         ],
@@ -2498,8 +2698,22 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len() - 49,
+        end: ONECALC_CASES.len() - 62,
         core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-array",
+        start: ONECALC_CASES.len() - 62,
+        end: ONECALC_CASES.len() - 51,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-array-browser",
+        start: ONECALC_CASES.len() - 51,
+        end: ONECALC_CASES.len() - 49,
+        core: 1,
         setup: &[],
     },
     CaseGroup {

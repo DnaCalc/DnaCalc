@@ -61,15 +61,81 @@ pub fn puzzle(id: &str) -> Option<Puzzle> {
     })
 }
 
-/// `docs/site/daily.js`'s order, exactly: FNV-1a of the id (UTF-16 units) seeds mulberry32, and a
-/// Fisher-Yates pass over `[answer, ...wrong]`.
-fn shuffle(id: &str, items: &mut [String]) {
+/// The puzzle docs/site/daily.js shows on `day` (whole days since 1970-01-01, UTC): its
+/// `puzzleForDay`, which tools/site/daily-mail.py repeats.
+pub fn id_of_day(day: i64) -> Option<String> {
+    let data: Value = serde_json::from_slice(DATA).ok()?;
+    let ids: Vec<&str> = data["puzzles"]
+        .as_array()?
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    let count = i64::try_from(ids.len()).ok().filter(|n| *n > 0)?;
+    let order = cycle_order(&ids, day.div_euclid(count));
+    let at = usize::try_from(day.rem_euclid(count)).ok()?;
+    Some(ids[order[at]].to_owned())
+}
+
+/// One cycle of `ids.len()` days (daily.js `cycleOrder`): positions sorted by FNV-1a of
+/// "<id>/<cycle>", ties by position; a cycle never starts with the puzzle that ended the one before.
+fn cycle_order(ids: &[&str], cycle: i64) -> Vec<usize> {
+    let raw = |cycle: i64| {
+        let mut order: Vec<usize> = (0..ids.len()).collect();
+        order.sort_by_key(|&i| (fnv1a(&format!("{}/{cycle}", ids[i])), i));
+        order
+    };
+    let mut order = raw(cycle);
+    if order.len() > 2 && raw(cycle - 1).last() == order.first() {
+        order.swap(0, 1);
+    }
+    order
+}
+
+/// FNV-1a over UTF-16 units, as daily.js's `seed`.
+fn fnv1a(text: &str) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
-    for unit in id.encode_utf16() {
+    for unit in text.encode_utf16() {
         hash ^= u32::from(unit);
         hash = hash.wrapping_mul(0x0100_0193);
     }
-    let mut state = hash;
+    hash
+}
+
+/// A tier as the puzzle bar and the daily page name it: `newcomer` is "Newcomer level".
+pub fn level_words(tier: &str) -> String {
+    format!("{} level", capitalized(tier))
+}
+
+/// A topic as the puzzle bar, the daily page and the daily mail name it: capitalised.
+pub fn topic_words(topic: &str) -> String {
+    capitalized(topic)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+impl Puzzle {
+    /// The bar's first line, as docs/site/daily.js writes the daily page's: "Puzzle of the day ·
+    /// Newcomer level · Coercion", or "Puzzle · ..." for another day's puzzle.
+    pub fn heading(&self, today: bool) -> String {
+        format!(
+            "{} · {} · {}",
+            if today { "Puzzle of the day" } else { "Puzzle" },
+            level_words(&self.tier),
+            topic_words(&self.topic)
+        )
+    }
+}
+
+/// `docs/site/daily.js`'s order, exactly: FNV-1a of the id (UTF-16 units) seeds mulberry32, and a
+/// Fisher-Yates pass over `[answer, ...wrong]`.
+fn shuffle(id: &str, items: &mut [String]) {
+    let mut state = fnv1a(id);
     let mut next = move || {
         state = state.wrapping_add(0x6D2B_79F5);
         let mut t = state;
@@ -101,6 +167,37 @@ mod tests {
 
     const ORDER_NEWCOMER_01: &[&str] = &["1", "2", "TRUE", "#VALUE!"];
     const ORDER_NEWCOMER_03: &[&str] = &["0", "#VALUE!", "TRUE", "FALSE"];
+
+    /// dc-vmsqt: the bar names the level in words, as docs/site/daily.js does.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_vmsqt_the_heading_names_the_level_and_topic() {
+        let first = puzzle("newcomer-01").unwrap();
+        assert_eq!(first.heading(true), "Puzzle of the day · Newcomer level · Coercion");
+        assert_eq!(first.heading(false), "Puzzle · Newcomer level · Coercion");
+        assert_eq!(level_words("practitioner"), "Practitioner level");
+        assert_eq!(level_words("expert"), "Expert level");
+        // As the daily mail capitalises them (tools/site/daily-mail.py).
+        assert_eq!(topic_words("text"), "Text");
+        assert_eq!(topic_words("let-lambda"), "Let-lambda");
+    }
+
+    /// dc-vmsqt: the puzzle of the day is the one daily.js shows that day. The ids are
+    /// tools/site/daily-mail.py's own `puzzle_for` (daily.js's twin) run over these puzzles.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_vmsqt_the_puzzle_of_the_day_follows_the_daily_page() {
+        for (day, id) in [
+            (0, "newcomer-22"),
+            (89, "newcomer-29"),
+            (90, "newcomer-22"),
+            (180, "practitioner-18"),
+            (-1, "practitioner-05"),
+            (20_794, "newcomer-11"), // 2026-12-07
+        ] {
+            assert_eq!(id_of_day(day).as_deref(), Some(id), "day {day}");
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
