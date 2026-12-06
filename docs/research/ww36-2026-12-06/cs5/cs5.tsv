@@ -1,0 +1,15 @@
+meta	16.0 20625	AMD Ryzen 7 4800H with Radeon Graphics	2026-12-06T02:24:56.6476092Z
+Gamma_Inv	p=3fe32c09f9d77836 alpha=000a02412eb8c3c4 beta=08bfdc83fbaccb2a	changed=alpha sub=orig	EXC 800A03EC Unable to get the Gamma_Inv property of the WorksheetFunction class	300ms
+GammaInv	p=3fe32c09f9d77836 alpha=000a02412eb8c3c4 beta=08bfdc83fbaccb2a	changed=alpha sub=orig	EXC 800A03EC Unable to get the GammaInv property of the WorksheetFunction class	9ms
+Gamma_Inv	p=3fe32c09f9d77836 alpha=0000000000000000 beta=08bfdc83fbaccb2a	changed=alpha sub=+0	EXC 800A03EC Unable to get the Gamma_Inv property of the WorksheetFunction class	3ms
+GammaInv	p=3fe32c09f9d77836 alpha=0000000000000000 beta=08bfdc83fbaccb2a	changed=alpha sub=+0	EXC 800A03EC Unable to get the GammaInv property of the WorksheetFunction class	3ms
+Gamma_Inv	p=3fe32c09f9d77836 alpha=0010000000000000 beta=08bfdc83fbaccb2a	changed=alpha sub=0010000000000000	R8:0000000000000000	5ms
+GammaInv	p=3fe32c09f9d77836 alpha=0010000000000000 beta=08bfdc83fbaccb2a	changed=alpha sub=0010000000000000	R8:0000000000000000	3ms
+Gamma_Inv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=000735e047b4956b	changed=beta sub=orig	EXC 800A03EC Unable to get the Gamma_Inv property of the WorksheetFunction class	3ms
+GammaInv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=000735e047b4956b	changed=beta sub=orig	EXC 800A03EC Unable to get the GammaInv property of the WorksheetFunction class	3ms
+Gamma_Inv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=0000000000000000	changed=beta sub=+0	EXC 800A03EC Unable to get the Gamma_Inv property of the WorksheetFunction class	2ms
+GammaInv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=0000000000000000	changed=beta sub=+0	EXC 800A03EC Unable to get the GammaInv property of the WorksheetFunction class	2ms
+Gamma_Inv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=0010000000000000	changed=beta sub=0010000000000000	R8:0000000000000000	3ms
+GammaInv	p=3fe901f92a46d06a alpha=0989e131c53bcb94 beta=0010000000000000	changed=beta sub=0010000000000000	R8:0000000000000000	3ms
+sheet readback	A1..C1 bits 3fe32c09f9d77836 0000000000000000 08bfdc83fbaccb2a
+sheet GAMMA.INV	ERR:0x800A07F4

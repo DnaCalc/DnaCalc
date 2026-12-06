@@ -79,3 +79,17 @@ These are Automation reads, not keyboard/dialog gestures; the UI-only parts (Ctr
 - Replace (Range.Replace, LookAt part): ~* changes A1 slot*code→slot/code and C2 *b*c→/b/c and the text inside the formula ="slot*code"→="slot/code", leaves slotXcode; ~? only slot?code→slot/code; ~~ only slot~code→slot/code. Unescaped *b (part): xbxc→[R]xc, bcabc→[R]c[R]c; * on bab replaces the whole text with one [R]; ? part replaces every character; entire-cell (whole) *b matches only b, ? matches no multi-character cell.
 - AutoFill (Range.AutoFill after seeds; constant -4105 is not a valid fill type, xlFillDefault is 0): seed 1 copy 1,1,1,1,1, series 1..5; seeds 1,2: copy 1,2,1,2,1,2, series and linear trend 1..6, growth 1,2,1,2,..; seeds 1,2,4: series and linear trend 1,2,4,5.333333,6.833333,..., growth 1,2,4,1,2,4,1 (growth is a copy here); blank-first seed: copy ,5,,5; series ,5,,6,,7.
 - AutoSum (Alt+=): not run (CommandBars is null in the owned session).
+
+## Run 3 (from 04:00)
+
+### dc-17spk.15 xlSet (xlset/README.md, trial-A/B.jsonl)
+See xlset/README.md: 19 cases x automatic/manual, two fresh private-desktop trials, 38/38 rows equal.
+
+### cs5 / dc-j9k.71 GAMMA.INV subnormal argument transport (cs5/cs5.tsv, job cs5/job.ps1), Excel 16.0.20625, AMD Ryzen 7 4800H
+Direct COM `WorksheetFunction.Gamma_Inv` and `GammaInv` with the exact doubles: both original rows (alpha 000a02412eb8c3c4 or beta 000735e047b4956b, subnormal) raise 0x800A03EC "Unable to get the ... property of the WorksheetFunction class" (same error as +0 in that argument). With 0010000000000000 (DBL_MIN) in the changed argument COM answers 0000000000000000. A sheet cell written with Value2 = 000a02412eb8c3c4 reads back 0000000000000000 and =GAMMA.INV gives #NUM! (0x800A07F4): the subnormal never reaches the function through COM or the sheet. Only an XLL xltypeNum route could carry it (not run; owner dc-j9k.71).
+
+### cs6 / dc-j9k.5 GAMMA.DIST and GAMMADIST (3fb999999999999a, 7fdd65f0937da3fa, 1, TRUE)
+Entered through Value2 and a sheet formula on an owned private desktop. GAMMA.DIST did not return: Excel stayed at 100% CPU for more than 3 minutes (stopped by PID), the same condition the ww22 deadline rows recorded. No value was read; dc-j9k.5 stays open (owner dc-j9k.5).
+
+### dc-oxh8w.57 DialogSheet (ds57/ds57.tsv, job ds57/job.ps1)
+Workbook.DialogSheets.Add names the sheet Dialog1; Sheets.Count 4 with 2 worksheets, 1 chart sheet, 1 dialog sheet; Sheets(name) and DialogSheets(1|name) return it; DialogSheets(0) and (2) raise 0x8002000B; Worksheets(dialog name) and Charts(dialog name) raise 0x8002000B. The dialog sheet has no Type property over IDispatch (0x80020006). ActiveSheet after Activate is the dialog. Rename: duplicate "That name is already taken", "[" and 32 characters the invalid-name text, empty 0x800A03EC, 31 characters accepted, History "reserved name" (all 0x800A03EC). Visible accepts 0, 2, -1 and silently keeps the old value for 1. Activating a hidden or very hidden dialog sheet leaves the active sheet unchanged. Save/reopen keeps the dialog sheet (DialogSheets.Count 1); Delete removes it. Hiding every worksheet raises 0x800A03EC.
