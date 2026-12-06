@@ -5772,7 +5772,9 @@ fn kurt_stores_the_leading_coefficient_before_the_fourth_moment() {
     exact(call_on(&mut sheet, "KURT", vec![range]), expected);
 }
 
-/// Recorded subnormal inputs reach the measured policies of these functions.
+/// Recorded subnormal inputs reach the measured policies of these functions. GAMMALN of a computed
+/// negative subnormal is #NUM! (Excel 16.0.20625.20142, na5 sweep1); a positive one gives -ln x
+/// there, which the kernel does not yet produce, so it stays a refusal (dc-vs2xl.5).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
@@ -5780,6 +5782,8 @@ fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
         for function in ["ROUND", "ROUNDUP", "ROUNDDOWN", "TRUNC"] {
             exact(call(function, vec![n(f64::from_bits(bits)), n(0.0)]), 0.0);
         }
+    }
+    for bits in [0x8000_0000_0000_0001, 0x800f_ffff_ffff_ffff] {
         for function in ["GAMMALN", "GAMMALN.PRECISE"] {
             error(call(function, vec![n(f64::from_bits(bits))]), Num);
         }

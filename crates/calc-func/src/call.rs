@@ -877,6 +877,12 @@ fn admit_argument(
     index: usize,
     value: &CalcValue,
 ) -> Result<(), FunctionFault> {
+    if subnormal_argument_refused(entry.id, index, value) {
+        return Err(FunctionFault::NotImplemented {
+            id: entry.id,
+            argument: Some(index),
+        });
+    }
     let is_reference = matches!(value.core_ref(), CoreRef::Reference(_));
     match entry.parameter_class(index) {
         ParameterClass::Value if is_reference => Err(FunctionFault::ReferenceArgument {
@@ -891,6 +897,121 @@ fn admit_argument(
             Ok(())
         }
     }
+}
+
+/// Arguments whose subnormal value Excel 16.0.20625 answers differently from the entry's kernel
+/// (na5's catalogue sweep, 2026-12-06: each listed position and sign gave at least one differing
+/// answer for the least or largest subnormal). A subnormal there is refused as not
+/// modelled until the kernel follows Excel's arithmetic, so the call never publishes a value
+/// Excel does not give. Everywhere else a computed subnormal reaches the kernel as it is
+/// (NUM.SUBNORMAL.ARGUMENT). Owner: dc-vs2xl.5 and the beads it links, by cause:
+/// - a kernel division by the subnormal, which Excel answers #DIV/0! (ACOT, COT, COTH, CSC,
+///   CSCH, RRI, the significance of CEILING.MATH, FLOOR.MATH, FLOOR.PRECISE and ISO.CEILING,
+///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
+///   LOGNORM.DIST, STANDARDIZE and WEIBULL);
+/// - domain checks and flushed products on the least subnormal (#NUM! in BETA.INV, BINOM.INV,
+///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB, SYD; +0 from SQRTPI);
+/// - kernel values: ERF's largest subnormal differs in the last bit, GAMMALN computes -ln x,
+///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, COMBIN and COMBINA test the
+///   sign before truncating, SERIESSUM, T.INV, TIME, ACCRINT.
+const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
+    use SubnormalSign::{Any, Negative, Positive};
+    &[
+        ("ACCRINT", &[(3, Positive)]),
+        ("ACOT", &[(0, Any)]),
+        ("BESSELJ", &[(0, Any)]),
+        ("BESSELY", &[(0, Positive)]),
+        ("BETA.INV", &[(0, Positive)]),
+        ("BETAINV", &[(0, Positive)]),
+        ("BINOM.DIST", &[(2, Positive)]),
+        ("BINOM.DIST.RANGE", &[(1, Positive)]),
+        ("BINOM.INV", &[(1, Positive), (2, Positive)]),
+        ("BINOMDIST", &[(2, Positive)]),
+        ("CEILING.MATH", &[(1, Any)]),
+        ("COMBIN", &[(1, Negative)]),
+        ("COMBINA", &[(1, Negative)]),
+        ("CONFIDENCE", &[(1, Positive)]),
+        ("CONFIDENCE.NORM", &[(1, Positive)]),
+        ("CONFIDENCE.T", &[(1, Positive)]),
+        ("COT", &[(0, Any)]),
+        ("COTH", &[(0, Any)]),
+        ("CRITBINOM", &[(1, Positive), (2, Positive)]),
+        ("CSC", &[(0, Any)]),
+        ("CSCH", &[(0, Any)]),
+        ("DB", &[(2, Positive), (3, Positive)]),
+        ("DDB", &[(3, Positive)]),
+        ("ERF", &[(0, Any)]),
+        ("ERF.PRECISE", &[(0, Any)]),
+        ("EXPON.DIST", &[(1, Positive)]),
+        ("EXPONDIST", &[(1, Positive)]),
+        ("F.DIST", &[(0, Positive)]),
+        ("F.DIST.RT", &[(0, Positive)]),
+        ("FDIST", &[(0, Positive)]),
+        ("FLOOR.MATH", &[(1, Any)]),
+        ("FLOOR.PRECISE", &[(1, Any)]),
+        ("FV", &[(4, Positive)]),
+        ("GAMMA", &[(0, Any)]),
+        ("GAMMA.DIST", &[(0, Positive)]),
+        ("GAMMADIST", &[(0, Positive)]),
+        ("GAMMALN", &[(0, Positive)]),
+        ("GAMMALN.PRECISE", &[(0, Positive)]),
+        ("ISO.CEILING", &[(1, Any)]),
+        ("ISPMT", &[(2, Any)]),
+        ("LOGINV", &[(0, Positive), (2, Positive)]),
+        ("LOGNORM.DIST", &[(0, Positive), (2, Positive)]),
+        ("LOGNORM.INV", &[(0, Positive), (2, Positive)]),
+        ("LOGNORMDIST", &[(0, Positive), (2, Positive)]),
+        ("NORM.DIST", &[(2, Positive)]),
+        ("NORM.INV", &[(0, Positive), (2, Positive)]),
+        ("NORM.S.INV", &[(0, Positive)]),
+        ("NORMDIST", &[(2, Positive)]),
+        ("NORMINV", &[(0, Positive), (2, Positive)]),
+        ("NORMSINV", &[(0, Positive)]),
+        ("NPER", &[(4, Positive)]),
+        ("PV", &[(4, Positive)]),
+        ("RANDARRAY", &[(2, Negative)]),
+        ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
+        ("SERIESSUM", &[(0, Positive)]),
+        ("SLN", &[(2, Any)]),
+        ("SQRTPI", &[(0, Positive)]),
+        ("STANDARDIZE", &[(2, Positive)]),
+        ("SYD", &[(3, Positive)]),
+        ("T.INV", &[(0, Positive)]),
+        ("TIME", &[(0, Negative), (1, Negative), (2, Negative)]),
+        ("WEIBULL", &[(1, Positive), (2, Positive)]),
+        ("WEIBULL.DIST", &[(1, Positive), (2, Positive)]),
+    ]
+};
+
+/// Which subnormals a listed position refuses: the signs for which the sweep measured a
+/// difference. The other sign reaches the kernel, which matched Excel there.
+#[derive(Clone, Copy)]
+enum SubnormalSign {
+    Any,
+    Positive,
+    Negative,
+}
+
+/// Whether `value` is a subnormal number of a refused sign at a position listed in
+/// [`SUBNORMAL_ARGUMENTS_NOT_MODELLED`].
+fn subnormal_argument_refused(id: FunctionId, index: usize, value: &CalcValue) -> bool {
+    let Some(n) = value.as_number().filter(|n| n.is_subnormal()) else {
+        return false;
+    };
+    calc_catalogue::declaration(id).is_some_and(|declaration| {
+        SUBNORMAL_ARGUMENTS_NOT_MODELLED
+            .iter()
+            .filter(|(spelling, _)| *spelling == declaration.spelling())
+            .flat_map(|(_, positions)| positions.iter())
+            .any(|&(position, sign)| {
+                position == index
+                    && match sign {
+                        SubnormalSign::Any => true,
+                        SubnormalSign::Positive => n > 0.0,
+                        SubnormalSign::Negative => n < 0.0,
+                    }
+            })
+    })
 }
 
 fn admit_return(id: FunctionId, value: CalcValue) -> Result<CalcValue, FunctionFault> {

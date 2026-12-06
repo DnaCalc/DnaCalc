@@ -22,10 +22,11 @@
 //! from there.
 //!
 //! A number read as text takes its text from [`number_text`], which implements Excel's two-branch
-//! `Q0.64` fixed-point 15-digit conversion (dc-b1l.25). A subnormal number reads as text as 0,
-//! since Excel holds none and reads a cell written as one back as +0; read as a number
-//! ([`operand`]) a subnormal is refused as not modelled, since Excel's arithmetic on one is not
-//! (dc-j9k owns subnormal numbers and makes the two readings agree).
+//! `Q0.64` fixed-point 15-digit conversion (dc-b1l.25). A computed subnormal reads as text as `0`,
+//! or `-0` when negative (NUM.SUBNORMAL.TEXT); read as a number ([`operand`]) it is the tiny
+//! signed number it is, as Excel passes it to a function's argument (NUM.SUBNORMAL.ARGUMENT,
+//! docs/semantics/numbers-at-the-edges.md). Where a kernel's own arithmetic on one is not yet
+//! Excel's, the call refuses it at admission (`call::subnormal_argument_refused`, dc-vs2xl.5).
 
 use crate::number_text;
 use crate::number_words;
@@ -166,17 +167,28 @@ pub(crate) fn number(value: &CalcValue) -> Result<Numeric, Stop> {
     }
 }
 
-/// A number as an operand. A non-finite number is not a worksheet value, and Excel's handling of
-/// a subnormal one is not modelled; both are refused.
+/// A number as an operand. A non-finite number is not a worksheet value and is refused. A
+/// subnormal one is kept: Excel 16.0.20625 hands a computed subnormal to a function's argument
+/// unchanged (na5's catalogue sweep: 2,265 of 2,444 calls over 297 functions matched with it).
 pub(crate) fn operand(n: f64) -> Result<f64, Stop> {
-    if n.is_finite() && !n.is_subnormal() {
+    if n.is_finite() {
         Ok(n)
     } else {
         Err(Stop::NotModelled)
     }
 }
 
-/// The value as a logical: a number is TRUE unless it is 0, a logical as it is, Empty and
+/// A number as a logical. Excel 16.0.20625.20142 (na5 logical1 and logical2, 2026-12-06): IF,
+/// AND, OR, XOR, NOT, IFS and FILTER's include read a number as FALSE when its top 16 bits are zero,
+/// so +0 and the positive subnormals below 2^-1026 are FALSE and `0001000000000000`, every larger
+/// positive number and every negative one TRUE: the transition unary minus and SIGN share
+/// (NUM.SUBNORMAL.NEGATE, NUM.SUBNORMAL.LOGICAL). No worksheet route makes -0; it reads FALSE.
+pub(crate) fn number_is_true(n: f64) -> bool {
+    n != 0.0 && n.to_bits() >> 48 != 0
+}
+
+/// The value as a logical: a number is TRUE unless it is 0 (or a positive subnormal below
+/// 2^-1026, [`number_is_true`]), a logical as it is, Empty and
 /// Missing as FALSE, the text TRUE or FALSE in any ASCII case as that logical, an error as
 /// itself. Other text is #VALUE!, digit text included: Excel reads no number from text in a
 /// logical position (NOT("1") and IF("1",1,2) are #VALUE! in the captures of dc_fwpz and
@@ -189,7 +201,7 @@ pub(crate) fn logical(value: &CalcValue) -> Result<bool, Stop> {
         return Ok(false);
     }
     match value.core_ref() {
-        CoreRef::Number(n) => operand(n).map(|n| n != 0.0),
+        CoreRef::Number(n) => operand(n).map(number_is_true),
         CoreRef::Logical(b) => Ok(b),
         CoreRef::Text(text) => match spelled_logical(text) {
             Some(logical) => Ok(logical),
