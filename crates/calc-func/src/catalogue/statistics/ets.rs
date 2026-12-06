@@ -1177,21 +1177,19 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
     if sxx == 0.0 { 0.0 } else { sxy / sxx }
 }
 
-/// Fundamental harmonic power on the trailing whole cycles of the raw series `y`,
-/// used by Excel 20527 to break ties among validated AUTOPERIOD candidates.
-fn fundamental_power(y: &[f64], period: usize) -> f64 {
+/// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
+/// Excel 20625's near ties distinguish the unwrapped angles and normalization after
+/// the magnitude is formed.
+fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let m = (y.len() / period) * period;
     let seg = &y[y.len() - m..];
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
-        let angle = 2.0 * std::f64::consts::PI * (t % period) as f64 / period as f64;
+        let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
         re += v * angle.cos();
         im += v * angle.sin();
     }
-    let mf = m as f64;
-    re /= mf;
-    im /= mf;
-    re * re + im * im
+    (re * re + im * im).sqrt() / m as f64
 }
 
 fn argmax_slice(u: &[f64], lo: usize, hi: usize) -> usize {
@@ -1233,11 +1231,11 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
-///   fundamental power on trailing whole cycles of raw `y` (strict `>`, keeping
+///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
 /// - If no ACF candidate remains, a longer bin can supply a short interior peak
 ///   when the next four lags have a declining fitted slope. Such peaks compete
-///   with the spectral period on fundamental power.
+///   with the spectral period on fundamental amplitude.
 fn detect_period(y: &[f64]) -> usize {
     const MIN_PEAK_CORRELATION: f64 = 0.45;
     const MAX_SHORT_PERIOD: usize = 5;
@@ -1514,9 +1512,9 @@ fn detect_period(y: &[f64]) -> usize {
     };
     let mut best_p = first;
     if candidates.len() > 1 {
-        let mut best_score = fundamental_power(y, first);
+        let mut best_score = fundamental_amplitude(y, first);
         for &p in &candidates[1..] {
-            let s = fundamental_power(y, p);
+            let s = fundamental_amplitude(y, p);
             if s > best_score {
                 (best_p, best_score) = (p, s);
             }
