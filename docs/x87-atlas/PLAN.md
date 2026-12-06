@@ -114,7 +114,8 @@ When it runs:
 3. Again on every host when the set version changes or a host is added.
 4. Otherwise monthly, with the keepers' full bank replay: 15 s per host.
 
-The next version adds RD and RU on the walk and chain sets.
+Version `x87-canary/3` (dc-r5jsp) adds RD and RU on the walk and chain sets: 886 lines, the 862 of
+version 2 with the same digests; run on dna-koderbot only so far.
 
 ## 5. The deep plan for the four
 

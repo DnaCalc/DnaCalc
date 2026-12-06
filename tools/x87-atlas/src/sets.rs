@@ -11,11 +11,15 @@ use crate::soft87::Ext80;
 use crate::{CW_PC24, CW_PC53, CW_RD, CW_RN, CW_RU, CW_RZ, ext, raw};
 
 /// Version 2 is version 1 (454 lines, the same digests) plus the memory and integer forms of the
-/// arithmetic, the narrow loads, FILD, FBLD, FCOMI, FUCOMI and FISTTP m32 and m16.
-pub const VERSION: &str = "x87-canary/2";
+/// arithmetic, the narrow loads, FILD, FBLD, FCOMI, FUCOMI and FISTTP m32 and m16. Version 3 is
+/// version 2 (862 lines, the same digests) plus the walk and chain sets under round-down and
+/// round-up (dc-r5jsp): with round-to-nearest they bound each row's internal value.
+pub const VERSION: &str = "x87-canary/3";
 
 pub const ALL_CW: &[u16] = &[CW_RN, CW_RD, CW_RU, CW_RZ, CW_PC53, CW_PC24];
 pub const RN_ONLY: &[u16] = &[CW_RN];
+/// Round-to-nearest, then down and up: the interval probe's three (docs/x87-atlas/PLAN.md).
+pub const RN_RD_RU: &[u16] = &[CW_RN, CW_RD, CW_RU];
 
 /// An exponent range `lo..=hi` and whether the sign is drawn.
 pub type Range = (i32, i32, bool);
@@ -418,7 +422,7 @@ pub fn sets_for(i: &Inst) -> Vec<Set> {
                 vary_a,
             },
             4 * WALK,
-            RN_ONLY,
+            RN_RD_RU,
         )
     };
     let chain = |name, a: Range, b: Range, fixed_a, fixed_b| {
@@ -431,7 +435,7 @@ pub fn sets_for(i: &Inst) -> Vec<Set> {
                 fixed_b,
             },
             R,
-            RN_ONLY,
+            RN_RD_RU,
         )
     };
     let dbl: Range = (-1022, 1023, false);

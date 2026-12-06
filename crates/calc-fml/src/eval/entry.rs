@@ -63,6 +63,10 @@ pub enum GrammarRule {
     /// a call of a function whose result is never a reference (`=SUM(A1) (A1)`), or a function's
     /// name with no call (`=SUM (A1)`, `=@SUM (A1)`); `=INDEX(A1:A3,1) (A1)` enters (dc-ctfy6).
     IntersectionOperand,
+    /// A numeric literal whose decimal scale lies outside Excel's readable range (`-308..=308`,
+    /// below `1E-309` or at/above `1E308`), such as `=1E-310`, `=0E-309`, `=0.0E-308` or
+    /// `=1E308` (Excel 16.0.20625.20142, `0x800A03EC`, dc-g6j42).
+    NumberLiteral,
 }
 
 /// Why Excel's entry refuses a formula: a rule of the grammar, or a rule of one function's entry
@@ -100,6 +104,7 @@ impl fmt::Display for Rejection {
                 GrammarRule::OperatorCall => "a call of an operator's name",
                 GrammarRule::SpacedRowRange => "a row range with a space at its colon",
                 GrammarRule::IntersectionOperand => "an intersection of an operand that is no reference",
+                GrammarRule::NumberLiteral => "a number literal outside Excel's range",
             }),
             Rejection::Function { function, rule } => {
                 let spelling = catalogue()
@@ -251,6 +256,14 @@ fn check_node(node: &SyntaxNode, loaded: bool) -> Result<(), Rejection> {
                 if refused {
                     return Err(Rejection::Grammar(GrammarRule::IntersectionOperand));
                 }
+            }
+            Ok(())
+        }
+        SyntaxKind::NumberLiteralExpr => {
+            if let Some(text) = only_token(node).map(|token| token.text())
+                && !calc_func::number_literal_scale_is_readable(text)
+            {
+                return Err(Rejection::Grammar(GrammarRule::NumberLiteral));
             }
             Ok(())
         }
