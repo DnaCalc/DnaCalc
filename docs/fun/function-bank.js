@@ -276,7 +276,7 @@
     h += ref.concat(other).map(function (b) {
       var where = b[11] === REFERENCE ? '' : esc(classLabel(b[11])) + ' · ';
       var differ = b[11] === REFERENCE ? fmt(b[5]) + ' distinct discrepancies (' + fmt(b[6]) + ' re-asked)'
-        : (/^hard\/INTEL-/.test(b[11]) ? fmt(b[5]) + ' await an Intel Excel reading' : fmt(b[5]) + ' differ from the reference');
+        : (/^hard\/INTEL-/.test(b[11]) ? fmt(b[5]) + ' await an Intel Excel reading' : b[11] === 'hard/AMD-23-1' ? fmt(b[5]) + ' await our run on the Ryzen' : fmt(b[5]) + ' differ from the reference');
       return '<span>' + where + esc(b[0]) + '</span><b>' + fmt(b[3]) + ' distinct of ' + fmt(b[2]) + ' · ' + differ + (b[10] !== 'complete' ? ' · ' + fmt(b[8]) + ' of ' + fmt(b[9]) + ' chunks' : '') + (b[15] === null ? ' · engine commit not in this history' : b[15] ? ' · stale: the calculation changed in ' + fmt(b[15]) + ' commits since ' + esc(b[13]) : '') + '</b><span></span><b class="chart-muted">' + esc(b[14]) + ' · Excel key ' + esc(b[12]) + ' · verified at ' + esc(b[13]) + '</b>';
     }).join('');
     return h + '</div>';
