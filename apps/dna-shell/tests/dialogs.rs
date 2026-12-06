@@ -45,6 +45,69 @@ fn set(page: &Page, id: &'static str, value: Value) {
     dialog::change(page.session, id, value);
 }
 
+/// Native-only: uses the Classic session and saves and reopens an authored workbook.
+#[test]
+fn zoom_dialog_sets_the_exact_scale_for_each_worksheet_view() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "7");
+    enter(&page, 2, 2, "=A1*3");
+    let selected = page.at(2, 2);
+    let cells = query::Cells { interest: calc_skin::Interest::Area(Area(selected, selected)) };
+    let calculated = || {
+        let answer = page.port.ask(cells.request(), dna_kit::PAGE_BUDGET).unwrap();
+        let window = query::Cells::decode(answer).unwrap().body;
+        let shown = &window.cells[0].shown;
+        assert!(matches!(shown.provenance, calc_skin::Provenance::Calculated { .. }));
+        assert_eq!(shown.value, calc_skin::RawValue::Number { bits: 21f64.to_bits() });
+    };
+    calculated();
+    session.select_cell(selected);
+    page.settle();
+    let initial = session.stamp().unwrap();
+    let zoom = || match session.worksheet_geometry() {
+        dna_kit::Live::Ready(answer) => answer.body.zoom,
+        other => panic!("Worksheet geometry was unavailable: {other:?}"),
+    };
+    for (command, scale) in [("grid.view-normal", 125), ("grid.view-page-layout", 140)] {
+        session.command(command).unwrap();
+        page.settle();
+        assert_eq!(zoom(), 100);
+        session.command("classic.zoom").unwrap();
+        assert_eq!(dialog::open(session), Some("zoom"));
+        dialog::poll(session);
+        assert_eq!(dialog::state(session).unwrap().text("zoom.percent"), "100");
+        set(&page, "zoom.percent", Value::Text("401".into()));
+        assert!(dialog::accept(session).is_err());
+        assert_eq!(dialog::open(session), Some("zoom"));
+        assert_eq!(zoom(), 100);
+        set(&page, "zoom.percent", Value::Text(scale.to_string()));
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(zoom(), scale);
+        assert_eq!(session.active(), Some(selected));
+        let current = session.stamp().unwrap();
+        assert_eq!((current.model, current.calc), (initial.model, initial.calc));
+        calculated();
+    }
+
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Custom zoom.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(zoom(), 140);
+    session.command("grid.view-normal").unwrap();
+    page.settle();
+    assert_eq!(zoom(), 125);
+    session.command("grid.view-page-break-preview").unwrap();
+    page.settle();
+    assert_eq!(zoom(), 60);
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+}
+
 /// Native-only: links the workbook service to drive Format Cells over the shell's packet carrier.
 #[test]
 fn format_cells_opens_on_the_selection_and_commits_its_changed_fields_in_one_undo_step() {
