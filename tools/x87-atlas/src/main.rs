@@ -12,6 +12,7 @@
 //!                                             (INST cw a b, then hardware, exact, Intel, AMD)
 //!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts differ
 //!   x87-atlas selftest                        the runner against facts IEEE 754 fixes
+//!   x87-atlas bench                           nanoseconds per call of the four: hardware and models
 //!
 //! A value is 20 lowercase hex digits: 4 of sign and exponent, 16 of significand (the `fstp tbyte`
 //! image read from its high byte down). A control word and a status word are 4 hex digits.
@@ -102,9 +103,72 @@ pub fn soft(name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
     model(Model::Exact, name, a, b, cw)
 }
 
+/// The extended value a memory operand loads as: exact for every finite binary32, binary64,
+/// integer and valid packed BCD value. A NaN, and BCD with a digit above 9, are not modelled.
+fn mem_value(form: sets::Form, b: &Ext80) -> Option<Ext80> {
+    use sets::Form;
+    let (se, low) = parts(b);
+    let integer = |v: i64| -> Ext80 {
+        if v == 0 {
+            return raw(0, 0);
+        }
+        let lz = v.unsigned_abs().leading_zeros();
+        ext(v < 0, 63 - lz as i32, v.unsigned_abs() << lz)
+    };
+    Some(match form {
+        Form::F32 => {
+            let x = f32::from_bits(low as u32);
+            if x.is_nan() {
+                return None;
+            }
+            soft87::ext_from_f64(x as f64)
+        }
+        Form::F64 => {
+            let x = f64::from_bits(low);
+            if x.is_nan() {
+                return None;
+            }
+            soft87::ext_from_f64(x)
+        }
+        Form::I16 => integer(low as u16 as i16 as i64),
+        Form::I32 => integer(low as u32 as i32 as i64),
+        Form::I64 => integer(low as i64),
+        Form::Bcd => {
+            let mut v: i64 = 0;
+            for k in (0..18).rev() {
+                let d = if k < 16 {
+                    low >> (4 * k) & 0xf
+                } else {
+                    (se as u64) >> (4 * (k - 16)) & 0xf
+                };
+                if d > 9 {
+                    return None;
+                }
+                v = v * 10 + d as i64;
+            }
+            // The sign is bit 79. Minus zero stays a zero.
+            if se & 0x8000 != 0 {
+                if v == 0 { raw(0x8000, 0) } else { integer(-v) }
+            } else {
+                integer(v)
+            }
+        }
+    })
+}
+
 /// A model's answer: the vendor models differ from the exact rounding on the four only.
 pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
     use soft87::*;
+    let i = hw::inst(name);
+    if i.shape == hw::Shape::Load {
+        return mem_value(sets::form_of(name), b);
+    }
+    if i.shape == hw::Shape::BinaryMem {
+        // `FIADD.M16` is FADD of the loaded integer, `FSUBR.M64` FSUBR of the loaded binary64.
+        let base = name.split('.').next().unwrap().replacen("FI", "F", 1);
+        let operand = mem_value(sets::form_of(name), b)?;
+        return model(m, &base, a, &operand, cw);
+    }
     if !soft_defined(name, b) {
         return None;
     }
@@ -364,6 +428,46 @@ fn selftest() {
         "FXAM of +1: C3 C2 C0 = 0 1 0 (normal)",
         run("FXAM", &one, &one, CW_RN).sw & 0x4500 == 0x0400,
     );
+    let mem = |bits: u64| raw(0, bits);
+    check(
+        "FADD m64: 1 + 2.0",
+        run("FADD.M64", &one, &mem(2.0f64.to_bits()), CW_RN).r[0] == three,
+    );
+    check(
+        "FSUBR m32: 3.0 - 1",
+        run("FSUBR.M32", &one, &mem(3.0f32.to_bits() as u64), CW_RN).r[0] == two,
+    );
+    check(
+        "FIDIV m16: 3 / -1",
+        run("FIDIV.M16", &three, &mem(0xffff), CW_RN).r[0] == ext(true, 1, 3 << 62),
+    );
+    check(
+        "FIMUL m32: 1.5 * 2",
+        run("FIMUL.M32", &ext(false, 0, 3 << 62), &mem(2), CW_RN).r[0] == three,
+    );
+    check(
+        "FLD m32 of 1.0",
+        run("FLD.M32", &one, &mem(1.0f32.to_bits() as u64), CW_RN).r[0] == one,
+    );
+    check(
+        "FILD m64 of -2",
+        run("FILD.M64", &one, &mem(-2i64 as u64), CW_RN).r[0] == ext(true, 1, 1 << 63),
+    );
+    check("FBLD of 3", run("FBLD", &one, &mem(3), CW_RN).r[0] == three);
+    let below = run("FCOMI", &two, &one, CW_RN);
+    check(
+        "FCOMI: ST(0) = 1 below ST(1) = 2 sets CF only",
+        parts(&below.r[0]).1 == 0x01,
+    );
+    check(
+        "FCOMI: equal sets ZF only",
+        parts(&run("FCOMI", &one, &one, CW_RN).r[0]).1 == 0x40,
+    );
+    let unordered = run("FUCOMI", &one, &raw(0x7fff, 0xc000_0000_0000_0000), CW_RN);
+    check(
+        "FUCOMI: a quiet NaN sets ZF, PF, CF and no IE",
+        parts(&unordered.r[0]).1 == 0x45 && unordered.sw & 1 == 0,
+    );
     let st = run("FSTP.M64", &one, &third.r[0], CW_RN);
     check(
         "FSTP m64 of 1/3",
@@ -405,6 +509,39 @@ fn selftest() {
     println!("selftest: {checks} fixed facts and {rows} exact-operation rows equal");
 }
 
+/// Nanoseconds per call of each of the four on the hardware and in each software model, on
+/// in-range random operands under 133f: what the Hybrid and Soft backends pay per call.
+fn bench() {
+    use std::time::Instant;
+    println!("inst\tcalls\thardware_ns\texact_ns\tintel_ns\tamd_ns");
+    for name in ["F2XM1", "FYL2X", "FPATAN", "FPTAN"] {
+        let i = hw::inst(name);
+        let mut set = *sets::sets_for(i)
+            .iter()
+            .find(|s| s.name == "random")
+            .unwrap();
+        set.n = 20_000;
+        let operands: Vec<(Ext80, Ext80)> = (0..set.len()).map(|k| set.at(k)).collect();
+        let mut sink = 0u64;
+        let mut time = |f: &dyn Fn(&Ext80, &Ext80) -> Ext80| -> f64 {
+            let start = Instant::now();
+            for (a, b) in &operands {
+                sink ^= parts(&f(a, b)).1;
+            }
+            start.elapsed().as_nanos() as f64 / operands.len() as f64
+        };
+        let hardware = time(&|a, b| i.exec(a, b, CW_RN).r[0]);
+        let exact = time(&|a, b| model(Model::Exact, name, a, b, CW_RN).unwrap());
+        let intel = time(&|a, b| model(Model::Intel, name, a, b, CW_RN).unwrap());
+        let amd = time(&|a, b| model(Model::Amd, name, a, b, CW_RN).unwrap());
+        println!(
+            "{name}\t{}\t{hardware:.0}\t{exact:.0}\t{intel:.0}\t{amd:.0}",
+            operands.len()
+        );
+        std::hint::black_box(sink);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -421,8 +558,9 @@ fn main() {
         Some("canary") => canary(&args[1..]),
         Some("diff") => diff(&args[1], &args[2]),
         Some("selftest") => selftest(),
+        Some("bench") => bench(),
         _ => eprintln!(
-            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--only <INST>] | diff <a> <b> | selftest"
+            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench"
         ),
     }
 }

@@ -10,7 +10,9 @@ use crate::hw::{Inst, Shape};
 use crate::soft87::Ext80;
 use crate::{CW_PC24, CW_PC53, CW_RD, CW_RN, CW_RU, CW_RZ, ext, raw};
 
-pub const VERSION: &str = "x87-canary/1";
+/// Version 2 is version 1 (454 lines, the same digests) plus the memory and integer forms of the
+/// arithmetic, the narrow loads, FILD, FBLD, FCOMI, FUCOMI and FISTTP m32 and m16.
+pub const VERSION: &str = "x87-canary/2";
 
 pub const ALL_CW: &[u16] = &[CW_RN, CW_RD, CW_RU, CW_RZ, CW_PC53, CW_PC24];
 pub const RN_ONLY: &[u16] = &[CW_RN];
@@ -38,6 +40,163 @@ pub enum Kind {
     },
     /// Every special encoding, or every pair of them for two operands.
     Special,
+    /// A memory operand in `b` (the low bytes of the image). `wide` draws every bit pattern (the
+    /// loads); otherwise a binary32 or binary64 with its exponent in -30..30. `a` as in `Random`.
+    Mem { a: Range, form: Form, wide: bool },
+    /// Every special memory operand of the form; with `with_a`, against each of seven values of
+    /// ST(0).
+    MemSpecial { form: Form, with_a: bool },
+}
+
+/// The format of a memory operand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Form {
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    Bcd,
+}
+
+impl Form {
+    /// Bits of an integer form.
+    fn width(self) -> u32 {
+        match self {
+            Form::I16 => 16,
+            Form::I32 | Form::F32 => 32,
+            _ => 64,
+        }
+    }
+}
+
+/// Special binary32 operands: zeros, denormals, the smallest and largest normal, 1, infinities,
+/// signalling and quiet NaNs.
+const SPECIAL_F32: &[u32] = &[
+    0x0000_0000,
+    0x8000_0000,
+    0x0000_0001,
+    0x007f_ffff,
+    0x8000_0001,
+    0x0080_0000,
+    0x3f80_0000,
+    0xbf80_0000,
+    0x7f7f_ffff,
+    0x7f80_0000,
+    0xff80_0000,
+    0x7f80_0001,
+    0x7fbf_ffff,
+    0x7fc0_0000,
+    0xffc0_0000,
+    0x7fff_ffff,
+    0xffa0_0001,
+];
+/// The same classes in binary64.
+const SPECIAL_F64: &[u64] = &[
+    0x0000_0000_0000_0000,
+    0x8000_0000_0000_0000,
+    0x0000_0000_0000_0001,
+    0x000f_ffff_ffff_ffff,
+    0x8000_0000_0000_0001,
+    0x0010_0000_0000_0000,
+    0x3ff0_0000_0000_0000,
+    0xbff0_0000_0000_0000,
+    0x7fef_ffff_ffff_ffff,
+    0x7ff0_0000_0000_0000,
+    0xfff0_0000_0000_0000,
+    0x7ff0_0000_0000_0001,
+    0x7ff7_ffff_ffff_ffff,
+    0x7ff8_0000_0000_0000,
+    0xfff8_0000_0000_0000,
+    0x7fff_ffff_ffff_ffff,
+    0xfff4_0000_0000_0001,
+];
+/// Special integers per width: 0, 1, -1, the largest, the smallest, the smallest plus one.
+const SPECIAL_INTS: u64 = 6;
+/// Special packed BCD operands (sign and two digits, then sixteen digits): zeros, 1, the largest
+/// magnitudes, then four that are not valid BCD (the manuals leave their result undefined).
+const SPECIAL_BCD: &[(u16, u64)] = &[
+    (0x0000, 0x0000_0000_0000_0000),
+    (0x8000, 0x0000_0000_0000_0000),
+    (0x0000, 0x0000_0000_0000_0001),
+    (0x0099, 0x9999_9999_9999_9999),
+    (0x8099, 0x9999_9999_9999_9999),
+    (0x0000, 0x0000_0000_0000_000a),
+    (0x00ff, 0xffff_ffff_ffff_ffff),
+    (0xffff, 0xc000_0000_0000_0000),
+    (0x7f12, 0x3456_7890_1234_5678),
+];
+/// The ST(0) values the special memory operands are combined with: 1, -0, a denormal, the largest
+/// normal, infinity, a signalling NaN and a quiet NaN with a payload.
+const SPECIAL_A: &[(u16, u64)] = &[
+    (0x3fff, 0x8000_0000_0000_0000),
+    (0x8000, 0x0000_0000_0000_0000),
+    (0x0000, 0x0000_0000_0000_0001),
+    (0x7ffe, 0xffff_ffff_ffff_ffff),
+    (0x7fff, 0x8000_0000_0000_0000),
+    (0x7fff, 0x8000_0000_0000_0001),
+    (0x7fff, 0xc000_0000_0000_0001),
+];
+
+fn special_count(form: Form) -> u64 {
+    match form {
+        Form::F32 => SPECIAL_F32.len() as u64,
+        Form::F64 => SPECIAL_F64.len() as u64,
+        Form::I16 | Form::I32 | Form::I64 => SPECIAL_INTS,
+        Form::Bcd => SPECIAL_BCD.len() as u64,
+    }
+}
+
+fn special_image(form: Form, k: u64) -> Ext80 {
+    let k = k as usize;
+    match form {
+        Form::F32 => raw(0, SPECIAL_F32[k] as u64),
+        Form::F64 => raw(0, SPECIAL_F64[k]),
+        Form::I16 | Form::I32 | Form::I64 => {
+            let w = form.width();
+            let mask = u64::MAX >> (64 - w);
+            let smallest = 1u64 << (w - 1);
+            raw(0, [0, 1, mask, smallest - 1, smallest, smallest + 1][k])
+        }
+        Form::Bcd => raw(SPECIAL_BCD[k].0, SPECIAL_BCD[k].1),
+    }
+}
+
+/// A memory image for a drawn operand.
+fn mem_image(batch: &str, form: Form, wide: bool, idx: u64) -> Ext80 {
+    let bits = Counter::new(batch, "b", 1, "\nbits").word(idx);
+    match form {
+        Form::F32 if wide => raw(0, bits >> 32),
+        Form::F64 if wide => raw(0, bits),
+        Form::F32 | Form::F64 => {
+            let e = -30 + position(Counter::new(batch, "b", 1, "").word(idx), 61) as i64;
+            let sign = bits >> 63;
+            if form == Form::F32 {
+                raw(
+                    0,
+                    sign << 31 | ((e + 127) as u64) << 23 | (bits >> 9 & 0x7f_ffff),
+                )
+            } else {
+                raw(
+                    0,
+                    sign << 63 | ((e + 1023) as u64) << 52 | (bits >> 9 & 0xf_ffff_ffff_ffff),
+                )
+            }
+        }
+        Form::I16 => raw(0, bits >> 48),
+        Form::I32 => raw(0, bits >> 32),
+        Form::I64 => raw(0, bits),
+        Form::Bcd => {
+            // Eighteen decimal digits from the nibbles of two words, and a sign.
+            let more = Counter::new(batch, "b", 1, "\nbcd-high").word(idx);
+            let mut low = 0u64;
+            for k in 0..16 {
+                low |= ((bits >> (4 * k) & 0xf) % 10) << (4 * k);
+            }
+            let high = ((more & 0xf) % 10) | ((more >> 4 & 0xf) % 10) << 4;
+            raw(((more >> 63) as u16) << 15 | high as u16, low)
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -158,6 +317,20 @@ impl Set {
                     (s(idx / k), s(idx % k))
                 }
             }
+            Kind::Mem { a, form, wide } => (
+                draw(&batch, "a", a, idx, false),
+                mem_image(&batch, form, wide, idx),
+            ),
+            Kind::MemSpecial { form, with_a } => {
+                let k = special_count(form);
+                let a = if with_a {
+                    let (se, sig) = SPECIAL_A[(idx / k) as usize];
+                    raw(se, sig)
+                } else {
+                    one()
+                };
+                (a, special_image(form, idx % k))
+            }
         }
     }
 }
@@ -179,6 +352,20 @@ const CENTRES_LOG: &[(u16, u64)] = &[
     (0x4002, 0xa000_0000_0000_0000),
 ];
 
+/// The memory format an instruction's name gives: `FI...` forms read integers, `.M32` and `.M64`
+/// otherwise binary32 and binary64, FBLD packed BCD.
+pub fn form_of(name: &str) -> Form {
+    let integer = name.starts_with("FI");
+    match name.rsplit('.').next().unwrap() {
+        "M16" => Form::I16,
+        "M32" if integer => Form::I32,
+        "M64" if integer => Form::I64,
+        "M32" => Form::F32,
+        "M64" => Form::F64,
+        _ => Form::Bcd,
+    }
+}
+
 /// The longitudinal sets of an instruction.
 pub fn sets_for(i: &Inst) -> Vec<Set> {
     let set = |name, kind, n, cws| Set {
@@ -188,6 +375,30 @@ pub fn sets_for(i: &Inst) -> Vec<Set> {
         n,
         cws,
     };
+    if i.shape == Shape::BinaryMem || i.shape == Shape::Load {
+        let form = form_of(i.name);
+        let with_a = i.shape == Shape::BinaryMem;
+        let wide = !with_a;
+        let specials = special_count(form) * if with_a { SPECIAL_A.len() as u64 } else { 1 };
+        return vec![
+            set(
+                "random",
+                Kind::Mem {
+                    a: (-40, 40, true),
+                    form,
+                    wide,
+                },
+                R,
+                ALL_CW,
+            ),
+            set(
+                "special",
+                Kind::MemSpecial { form, with_a },
+                specials,
+                ALL_CW,
+            ),
+        ];
+    }
     let random = |a: Range, b: Range| set("random", Kind::Random { a, b }, R, ALL_CW);
     let any: Range = (-40, 40, true);
     let unit: Range = (-40, -1, true);
@@ -225,14 +436,15 @@ pub fn sets_for(i: &Inst) -> Vec<Set> {
     };
     let dbl: Range = (-1022, 1023, false);
     let mut sets = match i.name {
-        "FADD" | "FSUB" | "FSUBR" | "FMUL" | "FDIV" | "FDIVR" | "FCOM" | "FUCOM" => {
+        "FADD" | "FSUB" | "FSUBR" | "FMUL" | "FDIV" | "FDIVR" | "FCOM" | "FUCOM" | "FCOMI"
+        | "FUCOMI" => {
             vec![random(any, any)]
         }
         "FSQRT" => vec![random(any, (-80, 80, false))],
         "FPREM" | "FPREM1" => vec![random((-2, 2, true), (0, 70, true))],
         "FRNDINT" | "FISTP.M64" | "FISTTP.M64" => vec![random(any, (-3, 66, true))],
-        "FISTP.M32" => vec![random(any, (-3, 34, true))],
-        "FISTP.M16" => vec![random(any, (-3, 18, true))],
+        "FISTP.M32" | "FISTTP.M32" => vec![random(any, (-3, 34, true))],
+        "FISTP.M16" | "FISTTP.M16" => vec![random(any, (-3, 18, true))],
         "FBSTP" => vec![random(any, (-3, 62, true))],
         "FSTP.M64" => vec![random(any, (-1080, 1030, true))],
         "FSTP.M32" => vec![random(any, (-155, 130, true))],
