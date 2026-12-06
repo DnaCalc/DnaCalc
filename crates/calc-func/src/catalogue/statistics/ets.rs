@@ -12,6 +12,7 @@
 use super::super::kit::{fail, grid, num, opt};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
+use crate::ported::excel_numeric::excel_x87_mul;
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1178,16 +1179,16 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
-/// Excel 20625's near ties distinguish the unwrapped angles and normalization after
-/// the magnitude is formed.
+/// Excel 20625's near ties distinguish the unwrapped angles, the separately
+/// rounded phase products and the normalization after the magnitude is formed.
 fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let m = (y.len() / period) * period;
     let seg = &y[y.len() - m..];
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
         let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
-        re += v * angle.cos();
-        im += v * angle.sin();
+        re += excel_x87_mul(v, angle.cos());
+        im += excel_x87_mul(v, angle.sin());
     }
     (re * re + im * im).sqrt() / m as f64
 }
