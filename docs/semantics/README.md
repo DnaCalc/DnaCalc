@@ -74,3 +74,7 @@ The quirks ids refer to the 381 probes in
 [the 2026-10 quirks inventory](../architecture/review-2026-10/pro/5-excel-quirks-answer.md), a
 list of questions written without Excel. It is the atlas's backlog, not its evidence: a probe
 enters a page only with readings.
+
+The [quirks inventory readings](quirks-inventory.md) map all 381 probe IDs to
+these topics and record the worksheet observations and remaining Excel
+operations.

@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import unittest
 
 import mpmath as mp
@@ -51,6 +54,38 @@ class ReferenceTests(unittest.TestCase):
     def test_mirr_discounts_financed_and_reinvested_cash_flows(self):
         result = ref.R['MIRR']([-100.0, 0.0, 121.0], 0.05, 0.08)
         self.assertTrue(mp.almosteq(result, mp.mpf('0.1')))
+
+    def test_dollar_fractions_scale_by_the_power_of_ten_at_least_the_denominator(self):
+        # The documented examples, and 10^ceil(log10(d)): a power-of-ten denominator scales by itself.
+        self.assertEqual(ref.R['DOLLARFR'](1.125, 16), mp.mpf(102) / 100)
+        self.assertEqual(ref.R['DOLLARFR'](-1.125, 16.9), -mp.mpf(102) / 100)
+        self.assertEqual(ref.R['DOLLARFR'](1.5, 10), mp.mpf('1.5'))
+        self.assertEqual(ref.R['DOLLARDE'](1.5, 10), mp.mpf('1.5'))
+        self.assertEqual(ref.R['DOLLARDE'](1.25, 32), 1 + mp.mpf(25) / 32)
+        with self.assertRaises(ValueError):
+            ref.R['DOLLARFR'](1.5, 0.5)
+
+    def test_dollarfr_midpoint_is_an_exact_tie(self):
+        # w111extended DOLLARFR-00589: the quotient lies exactly halfway between two doubles.
+        x, d = ref.b2f(0x3ffeebd78b6d9b26), ref.b2f(0x403fc5b338dad694)
+        true = ref.R['DOLLARFR'](x, d)
+        self.assertEqual(ref.ulps_from(true, ref.b2f(0x3ff4a026a8a9a86a)), mp.mpf('0.5'))
+        self.assertEqual(ref.numeric_class(true, ref.b2f(0x3ff4a026a8a9a86a),
+                                           ref.b2f(0x3ff4a026a8a9a86b))[0], 'ours-wrong')
+
+    def test_pylib_dirs_reads_both_spellings(self):
+        argv = ['t', 'o', '--pylib', '/a', '--pylib=/b', '--jobs', '2']
+        self.assertEqual(ref.pylib_dirs(argv), ['/a', '/b'])
+        self.assertEqual(ref.pylib_dirs(['t', '--pylib']), [])
+
+    def test_isolated_run_finds_mpmath_in_a_pylib(self):
+        # python3 -I ignores PYTHONPATH, as the xtask runner starts it (dc-32w1c).
+        pylib = os.path.dirname(os.path.dirname(os.path.abspath(mp.__file__)))
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reference.py')
+        done = subprocess.run([sys.executable, '-I', script, '--help', '--pylib', pylib],
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('--pylib', done.stdout)
 
 
 if __name__ == '__main__':

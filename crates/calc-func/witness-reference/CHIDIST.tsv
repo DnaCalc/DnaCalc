@@ -1,2 +1,0 @@
-id	args	excel	ours	reference	excel_ulp	ours_ulp	class	detail	source	result_index	reading
-cb7/frozen_cb7_scored.json $[203]	["0x404ebc4b1fc9e280", "0x4046800000000000"]	0x3faa72db87bdf1c5	0x3faa72db87bdf1cb	0.0516575434876105739240834	0.538487799	5.4615122	excel-quirk	both-inexact	readings/excel-20527/discrepancies/cb7.json [cb7/frozen_cb7_scored.json]	null	{"bitness": "64", "cpu": "AMD Ryzen 7 4800H with Radeon Graphics", "excel_build": "20527", "platform": "Windows"}
