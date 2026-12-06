@@ -676,6 +676,25 @@ larger reduced angles and exact higher coefficients.
 | `407fe0773b34050b` | `3ffec181126c1e66` | `3ffec181126c1e65` |
 | `3ff4e7099dc236aa` | `400d8cc68590c140` | `400d8cc68590c141` |
 
+For the paired fit, probe `r` and the exactly representable `pi66/2 - r`.
+Their results constrain the same quotient from opposite sides. Of 1,048,576
+candidate pairs, 240,985 distinguished nearby numerator and denominator
+values. All measured pairs agreed with at least one combination in the
+tested ranges, and 73,843 narrowed at least one range. The fit preserves
+both linear coefficients and adjusts the six higher terms.
+
+With the coefficients frozen, raw seed `3566870196` reduces mismatches from
+16,446 to 11,235 of 4,325,376. Map seed `1658569193` goes from
+1,047,735 / 1,047,742 / 1,047,742 to 1,048,022 / 1,048,021 / 1,048,021
+matches of 1,048,576 per mode. The 181 raw and 23 map losses cross rounding
+boundaries of the ratio or its reciprocal. See
+`hosts/dna-firehorse/fptan-paired-fit-lost.tsv`. The exact higher coefficients
+and the large-angle calculation remain with dc-gj1cr.7.
+
+Live Excel agrees with native AMD on all 163 selected TAN inputs, and all
+answers were stable after the change. Soft-AMD matches 101 to 119, with no
+losses. Seven fresh discrepancies from seed `2208303652` include one gain.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi

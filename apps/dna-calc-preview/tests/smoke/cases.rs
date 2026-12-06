@@ -930,6 +930,76 @@ macro_rules! name_manager_formula_case {
     };
 }
 
+const FIND_WILDCARD_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::Into("formula-bar", "a1b"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "a1b")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "BETA aXB text"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "BETA aXB text")),
+    Action::Click("[data-cell=C1]"),
+    Action::Into("formula-bar", "aLONGb"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C1]", "aLONGb")),
+    Action::Click("[data-cell=A2]"),
+    Action::Into("formula-bar", "a?b"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A2]", "a?b")),
+    Action::Click("[data-cell=B2]"),
+    Action::Into("formula-bar", "a~b"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B2]", "a~b")),
+    Action::Click("[data-cell=C2]"),
+    Action::Into("formula-bar", "a*b"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C2]", "a*b")),
+    Action::Click("[data-cell=A3]"),
+    Action::Into("formula-bar", "lobby A2B"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A3]", "lobby A2B")),
+    Action::Click("[data-cell=B3]"),
+    Action::Into("formula-bar", "a9b ends"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B3]", "a9b ends")),
+    Action::Click("[data-cell=C3]"),
+    Action::Into("formula-bar", "unrelated"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=C3]", "unrelated")),
+    Action::Click("[data-cell=A1]"),
+    Action::Keys("grid", "\u{e009}f\u{e000}"),
+    Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='find.look-in']", "values"),
+];
+
+macro_rules! find_wildcard_case {
+    ($description:literal, $pattern:literal, $entire:literal, $matches:literal) => {
+        Case {
+            name: concat!("Classic Find All ", $description),
+            actions: &[
+                Action::SetChecked("[data-field='find.entire']", $entire),
+                Action::Into("[data-field='find.what']", $pattern),
+                Action::Click("[data-field='find.all']"),
+            ],
+            checks: &[
+                Check::Js(
+                    "Find All returns the matching addresses in row order",
+                    concat!(
+                        "[...document.querySelectorAll('[data-dnacalc=find-result]')]",
+                        ".map(button => button.textContent.trim()).join(',') === '",
+                        $matches,
+                        "'"
+                    ),
+                ),
+                Check::Value("name-box", "A1"),
+                Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 9"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -12652,10 +12722,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     name_manager_formula_case!("uses a fractional name with an underscore", "Tax_Rate", "=0.25", "=Tax_Rate*A3", "2.25"),
     name_manager_formula_case!("returns both dimensions of a named rectangle", "MatrixRows", "=Sheet1!$A$1:$B$3", "=ROWS(MatrixRows)*COLUMNS(MatrixRows)", "6"),
     name_manager_formula_case!("preserves blankness through a named cell", "BlankSource", "=Sheet1!$A$15", "=ISBLANK(BlankSource)", "TRUE"),
+    find_wildcard_case!("matches exactly one intervening character", "a?b", false, "$A$1,$B$1,$A$2,$B$2,$C$2,$A$3,$B$3"),
+    find_wildcard_case!("matches any number of intervening characters", "a*b", false, "$A$1,$B$1,$C$1,$A$2,$B$2,$C$2,$A$3,$B$3"),
+    find_wildcard_case!("finds a literal question mark", "~?", false, "$A$2"),
+    find_wildcard_case!("finds a literal tilde", "~~", false, "$B$2"),
+    find_wildcard_case!("finds a literal asterisk", "~*", false, "$C$2"),
+    find_wildcard_case!("keeps the letters around a literal question mark", "a~?b", true, "$A$2"),
+    find_wildcard_case!("keeps the letters around a literal asterisk", "a~*b", true, "$C$2"),
+    find_wildcard_case!("excludes extra characters outside a whole-cell match", "a?b", true, "$A$1,$A$2,$B$2,$C$2"),
+    find_wildcard_case!("allows extra characters before a whole-cell match", "*a?b", true, "$A$1,$A$2,$B$2,$C$2,$A$3"),
+    find_wildcard_case!("allows extra characters after a whole-cell match", "a?b*", true, "$A$1,$A$2,$B$2,$C$2,$B$3"),
+    Case {
+        name: "Classic Find All clears the previous results for an absent wildcard pattern",
+        actions: &[
+            Action::SetChecked("[data-field='find.entire']", true),
+            Action::Into("[data-field='find.what']", "z?z"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='find-results']"),
+            Check::TextContains("dialog-message", "We couldn't find"),
+            Check::Value("name-box", "A1"),
+            Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 9"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 310;
+const DIALOG_CASES: usize = 321;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -15790,5 +15884,12 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         end: DIALOGS + 310,
         core: 10,
         setup: NAME_MANAGER_FORMULAS_SETUP,
+    },
+    CaseGroup {
+        name: "dialog-find-wildcard-values",
+        start: DIALOGS + 310,
+        end: DIALOGS + 321,
+        core: 11,
+        setup: FIND_WILDCARD_SETUP,
     },
 ];
