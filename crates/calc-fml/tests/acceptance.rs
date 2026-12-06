@@ -2652,6 +2652,10 @@ fn cfml_m1_3__reuse_plan() {
                     },
                 ..
             }) => "arity".to_owned(),
+            Err(CompileError::Rejected {
+                rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::NumberLiteral),
+                ..
+            }) => "number literal".to_owned(),
             Err(CompileError::Rejected { rule, .. }) => format!("rejected {rule}"),
             Err(CompileError::Reference { .. }) => "reference".to_owned(),
             Err(CompileError::NotModelled {

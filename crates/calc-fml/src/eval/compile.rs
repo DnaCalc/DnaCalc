@@ -2829,15 +2829,17 @@ mod tests {
                 calc_func::EntryRule::ReferenceRequired { index: 0 }
             )
         );
-        for literal in ["=1E400", "=1E-310", "=1E-400"] {
-            assert!(
-                matches!(
-                    refusal(literal),
-                    CompileError::NotModelled {
-                        gap: Gap::NumberLiteral,
-                        ..
-                    }
-                ),
+        for literal in [
+            "=1E400",
+            "=1E-310",
+            "=1E-400",
+            "=1E308",
+            "=0E-309",
+            "=0.0E-308",
+        ] {
+            assert_eq!(
+                refusal(literal).rejection(),
+                Some(Rejection::Grammar(GrammarRule::NumberLiteral)),
                 "{literal}"
             );
         }
@@ -2995,9 +2997,14 @@ mod tests {
         assert_eq!(pushed("=1234567890123450000"), 1.23456789012345e18);
         assert_eq!(pushed("=0.000000000000000000001"), 1e-21);
         assert_eq!(pushed("=0e5").to_bits(), 0.0f64.to_bits());
-        // Above 9.99999999999999E+307, the largest number Excel lets a cell be given: admitted, and
-        // what Excel does with it is not measured.
-        assert_eq!(pushed("=1E308"), 1e308);
+        // 9.99999999999999E+307 is the largest readable formula literal; =1E308 is refused at
+        // entry by Excel 16.0.20625.20142 (0x800A03EC, dc-g6j42).
+        assert_eq!(pushed("=9.99999999999999E307").to_bits(), 0x7fe1_ccf3_85eb_c89b);
+        assert_eq!(pushed("=9.999999999999999E307").to_bits(), 0x7fe1_ccf3_85eb_c89b);
+        assert_eq!(
+            refusal("=1E308").rejection(),
+            Some(Rejection::Grammar(GrammarRule::NumberLiteral))
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
