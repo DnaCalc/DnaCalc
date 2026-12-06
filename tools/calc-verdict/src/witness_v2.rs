@@ -471,10 +471,14 @@ impl WitnessSet {
                     .other
                     .iter()
                     .map(|(reading, result)| {
-                        Ok(json!({"reading": reading, "expected": expected(result)?}))
+                        Ok(format!(
+                            "{{\"reading\":{},\"expected\":{}}}",
+                            json!(reading),
+                            expected(result)?
+                        ))
                     })
-                    .collect::<Result<Vec<Value>, String>>()?;
-                fields.push(format!("\"other\":{}", Value::Array(other)));
+                    .collect::<Result<Vec<String>, String>>()?;
+                fields.push(format!("\"other\":[{}]", other.join(",")));
             }
             fields.push(format!("\"why\":{}", json!(v2.why)));
             if let Some(provenance) = &v2.provenance {
@@ -490,6 +494,9 @@ impl WitnessSet {
 }
 
 fn check_why(why: &[Value], path: &str) -> Result<Vec<String>, String> {
+    if why.is_empty() {
+        return Err(format!("{path}: a row gives at least one reason"));
+    }
     why.iter()
         .map(|reason| {
             let text = reason

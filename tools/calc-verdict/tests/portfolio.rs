@@ -215,3 +215,49 @@ fn the_axes_language_holds_its_grammar_and_refuses_the_rest() {
         "unreachable": [{"where": {"x": "nowhere"}, "reason": "-"}]}"#;
     assert!(Axes::decode(unknown.as_bytes()).is_err());
 }
+
+/// The version 2 vector `golden.py` writes with `witness_set.py`'s ids: calc-verdict recomputes
+/// every id, writes the file back byte for byte, and measures what the Python reader measures.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_version_2_vector_decodes_with_its_ids_and_writes_back_unchanged() {
+    let bytes: &[u8] = include_bytes!("fixtures/portfolio/witness-set-2.vector.jsonl");
+    let set = WitnessSet::decode(bytes).unwrap();
+    assert_eq!(set.function, "FORMAT.VECTOR");
+    assert_eq!(set.witnesses.len(), 5);
+    assert_eq!(set.encode_v2().unwrap().as_bytes(), bytes);
+    let rows: Vec<(Vec<CalcValue>, Option<Vec<Form>>, CalcValue)> = set
+        .witnesses
+        .iter()
+        .map(|w| {
+            let args = w
+                .args
+                .iter()
+                .map(|a| decode_argument(a, &w.id).unwrap())
+                .collect();
+            let forms = w.v2.as_ref().and_then(|v| v.forms.clone());
+            (args, forms, decode_result(&w.expected).unwrap())
+        })
+        .collect();
+    let range = portfolio::measure(
+        rows.iter().map(|(args, forms, result)| Row {
+            args,
+            forms: forms.as_deref(),
+            result,
+        }),
+        None,
+    )
+    .unwrap();
+    // As `python3 witness_set.py witness-set-2.vector.jsonl` reports them.
+    assert_eq!(
+        (
+            range.rows,
+            range.signatures,
+            range.typed,
+            range.typed_declared,
+            range.strata,
+            range.strata_declared
+        ),
+        (5, 4, 9, 510, 1, 54)
+    );
+}
