@@ -406,8 +406,9 @@ pub fn row_text(name: &str, a: &Ext80, b: &Ext80, p: &Probe, m: Option<Ext80>) -
         None
     };
     let cut = cut.map_or("-".into(), |c| format!("{c:.6}"));
+    let model_equal = m.map_or("-", |m| if m == p.rn { "1" } else { "0" });
     format!(
-        "{}\t{}\t{}\t{}\t{}\t{:04x}\t{:04x}\t{:04x}\t{}{:04x}.{:016x}.{:016x}{}\t{lo}\t{hi}\t{moff}\t{cut}",
+        "{}\t{}\t{}\t{}\t{}\t{:04x}\t{:04x}\t{:04x}\t{}{:04x}.{:016x}.{:016x}{}\t{lo}\t{hi}\t{moff}\t{cut}\t{model_equal}",
         hex(a),
         hex(b),
         hex(&p.rn),
@@ -425,7 +426,7 @@ pub fn row_text(name: &str, a: &Ext80, b: &Ext80, p: &Probe, m: Option<Ext80>) -
 }
 
 pub const ROW_HEADER: &str =
-    "a\tb\trn\trd\tru\tsw_rn\tsw_rd\tsw_ru\texact\terr_lo\terr_hi\tintel_model_rn_offset\tfyl2x_cut67_error";
+    "a\tb\trn\trd\tru\tsw_rn\tsw_rd\tsw_ru\texact\terr_lo\terr_hi\tintel_model_rn_offset\tfyl2x_cut67_error\tintel_rn_equal";
 
 /// `deep [--only INST] [--walks N] [--rows DIR]`: the per-walk table of the four.
 pub fn run(args: &[String]) {
