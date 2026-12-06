@@ -1,5 +1,6 @@
 //! Portable data, ports and transport for DNA Calc views and their hosts.
 
+pub mod clipboard;
 pub mod editor;
 pub mod parts;
 pub mod query;
