@@ -1504,6 +1504,36 @@ fn text_renders_the_hijri_calendar_switch() {
     text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]), "1444-08-23");
 }
 
+/// Excel 16.0.20625.20142 uses the packed calendar ID 06 for the
+/// tabular Hijri calendar and takes the name locale from the low word.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_the_packed_hijri_calendar() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for code in [
+        "[$-60401]yyyy-mm-dd",
+        "B1[$-60401]yyyy-mm-dd",
+        "[$-60401]B1yyyy-mm-dd",
+        "yyyy[$-60401]-mm-dd",
+        "[$-1060401]yyyy-mm-dd",
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(45000.5), t(code)]), "1444-08-23");
+    }
+    for (code, expected) in [
+        ("[$-60401]mmmm dddd", "شعبان الأربعاء"),
+        ("[$-60409]yyyy mmmm dddd", "1444 Sha'ban AlArbia'a"),
+        ("[$-60401]0.00", "45000.50"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(45000.5), t(code)]), expected);
+    }
+    error(call_in(&env, None, None, "TEXT", vec![n(60.0), t("[$-60401]yyyy-mm-dd")]), Value);
+}
+
 /// Excel 16.0.20625.20142 readbacks with the en-ZA host profile, alongside
 /// the same formats evaluated without the host's date and time settings.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
