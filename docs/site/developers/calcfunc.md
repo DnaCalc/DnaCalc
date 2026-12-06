@@ -14,11 +14,11 @@ not built.
 
 | Surface | Status | Where |
 |---|---|---|
-| A link to a formula in the Formula Explorer | Experimental | [The link](#links) |
-| The `dnacalc` runner for Linux x86-64 | Experimental | [The runner](#runner) |
-| Rust crates (`calc-func`, `calc-value`) | Experimental, unpublished: pin a commit | [Rust](#rust) |
-| Python, .NET and JavaScript libraries | Planned (dc-dfl.2.2, dc-dfl.2.3, dc-dfl.2.4) | [Design sketches](#planned) |
-| Embedding the Formula Explorer | Internal | [Embedding](#embedding) |
+| A link to a formula in the Formula Explorer | Experimental | [The link](/developers/calcfunc/#links) |
+| The `dnacalc` runner for Linux x86-64 | Experimental | [The runner](/developers/calcfunc/#runner) |
+| Rust crates (`calc-func`, `calc-value`) | Experimental, unpublished: pin a commit | [Rust](/developers/calcfunc/#rust) |
+| Python, .NET and JavaScript libraries | Planned (dc-dfl.2.2, dc-dfl.2.3, dc-dfl.2.4) | [Design sketches](/developers/calcfunc/#planned) |
+| Embedding the Formula Explorer | Internal | [Embedding](/developers/calcfunc/#embedding) |
 
 ## A link to a formula {#links}
 
@@ -107,7 +107,7 @@ const value = evaluate("=PMT(A1/12, A2, -A3)", { at: "Sheet1!B1", workbook: book
 contract yet, and the site's response headers block framing (`frame-ancestors 'none'`). A
 proposed JavaScript component would take a host element, an initial formula and inputs, report
 each answer as a typed value, a diagnostic with its span or a refusal, and unmount on disposal.
-That is a design proposal. Until then, link to a formula with the [link](#links) above.
+That is a design proposal. Until then, link to a formula with the [link](/developers/calcfunc/#links) above.
 
 ## For agents
 

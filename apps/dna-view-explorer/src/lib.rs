@@ -657,7 +657,11 @@ impl FormulaView for Explorer {
                 on_cleanup(move || handle.remove());
             }
         }
+        // An explicit action on the formula (Apply to cell) drops a pending Auto calculation, so
+        // its outcome is not overwritten a moment later by a calculation nobody asked for.
+        let settle_auto = Callback::new(move |()| calculated.set_value(Some(authored())));
         let parts = bench::Parts {
+            settle_auto,
             bench,
             port,
             draft,

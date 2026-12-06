@@ -10,6 +10,7 @@ use dna_skin_runtime::RequestState;
 use leptos::prelude::*;
 
 pub(crate) struct Parts {
+    pub settle_auto: Callback<()>,
     pub bench: Bench,
     pub port: Port,
     pub draft: Callback<(), Trial>,
@@ -44,6 +45,7 @@ const KEYS: &[&str] = &["=", "(", ")", ",", ";", "\"", ":", "&", "{", "}"];
 
 pub(crate) fn view(parts: Parts) -> AnyView {
     let Parts {
+        settle_auto,
         bench,
         port,
         draft,
@@ -133,7 +135,10 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             {calc_mode}
             {apply.map(|apply| view! {
                 <button type="button" data-command="explorer.apply"
-                    on:click=move |_| apply.run(formula.get_untracked())>"Apply to cell"</button>
+                    on:click=move |_| {
+                        settle_auto.run(());
+                        apply.run(formula.get_untracked());
+                    }>"Apply to cell"</button>
             })}
             <span class="fx-spacer"></span>
             {(!docked).then(|| view! {
