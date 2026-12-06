@@ -154,10 +154,12 @@ enum Submission {
 }
 
 type OperationCompletion = Box<dyn FnOnce(Result<Stamp, Refusal>)>;
+type SaveCopyCompletion = Box<dyn FnOnce(Result<(String, Vec<u8>), Refusal>)>;
 
 enum Pending {
     Quiet,
     Open,
+    SaveCopy(SaveCopyCompletion),
     Watch(WatchKey),
     Select { client_seq: u64 },
     Preview,
@@ -1206,6 +1208,19 @@ impl Client {
         Changes::default()
     }
 
+    pub fn save_copy(&mut self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) -> Changes {
+        let pending = Pending::SaveCopy(Box::new(complete));
+        let Some(stamp) = self.stamp() else {
+            return self.reply(pending, Err(Refusal::Invalid { reason: "The workbook is unavailable.".into() }), None);
+        };
+        if self.edit.is_some() || !matches!(self.seam(), Seam::Idle) {
+            let reason = Refusal::Invalid { reason: "Finish or cancel the current edit before downloading.".into() };
+            return self.reply(pending, Err(reason), None);
+        }
+        self.send(WorkbookRequest::SaveCopy { workbook: stamp.workbook }, None, pending);
+        Changes::default()
+    }
+
     // The carrier side
 
     pub fn deliver(&mut self, packet: Packet) -> Changes {
@@ -1238,11 +1253,11 @@ impl Client {
                 }
             }
             Message::WorkbookReply(reply) => match self.pending.remove(&request) {
-                Some(pending) => self.reply(pending, Ok(reply)),
+                Some(pending) => self.reply(pending, Ok(reply), packet.bytes),
                 None => Changes::default(),
             },
             Message::Failure(reason) => match self.pending.remove(&request) {
-                Some(pending) => self.reply(pending, Err(reason)),
+                Some(pending) => self.reply(pending, Err(reason), None),
                 None => self.refuse(reason),
             },
             Message::WorkbookRequest(_) => {
@@ -1319,8 +1334,16 @@ impl Client {
         changes
     }
 
-    fn reply(&mut self, pending: Pending, result: Result<WorkbookReply, Refusal>) -> Changes {
+    fn reply(&mut self, pending: Pending, result: Result<WorkbookReply, Refusal>, bytes: Option<Vec<u8>>) -> Changes {
         match (pending, result) {
+            (Pending::SaveCopy(callback), result) => {
+                let file = result.and_then(|reply| match (reply, bytes) {
+                    (WorkbookReply::SaveCopy { name }, Some(bytes)) => Ok((name, bytes)),
+                    _ => Err(Refusal::Transport("The workbook copy did not contain a file".into())),
+                });
+                self.completions.push(Box::new(move || callback(file)));
+                Changes::default()
+            }
             (Pending::Complete(callback), result) => {
                 self.completions.push(Box::new(move || callback(result)));
                 Changes::default()

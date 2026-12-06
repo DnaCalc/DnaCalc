@@ -7,25 +7,17 @@ mod worker {
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{DedicatedWorkerGlobalScope, MessageEvent};
 
-    fn post(scope: &DedicatedWorkerGlobalScope, envelope: Envelope) -> Result<(), JsValue> {
-        let text = serde_json::to_string(&envelope).map_err(|error| error.to_string())?;
-        scope.post_message(&text.into())
+    fn post(scope: &DedicatedWorkerGlobalScope, packet: Packet) -> Result<(), JsValue> {
+        let text = serde_json::to_string(&packet.envelope).map_err(|error| error.to_string())?;
+        let Some(bytes) = packet.bytes else { return scope.post_message(&text.into()) };
+        let bytes = js_sys::Uint8Array::from(bytes.as_slice()).buffer();
+        let message = js_sys::Array::of2(&text.into(), &bytes);
+        scope.post_message_with_transfer(&message, &js_sys::Array::of1(&bytes))
     }
 
     fn frames(scope: &DedicatedWorkerGlobalScope, port: &Connection) -> Result<(), JsValue> {
-        for Packet { envelope, bytes } in
-            port.next_packets().map_err(|error| format!("{error:?}"))?
-        {
-            match bytes {
-                Some(bytes) => {
-                    let control =
-                        serde_json::to_string(&envelope).map_err(|error| error.to_string())?;
-                    let bytes = js_sys::Uint8Array::from(bytes.as_slice()).buffer();
-                    let message = js_sys::Array::of2(&control.into(), &bytes);
-                    scope.post_message_with_transfer(&message, &js_sys::Array::of1(&bytes))?;
-                }
-                None => post(scope, envelope)?,
-            }
+        for packet in port.next_packets().map_err(|error| format!("{error:?}"))? {
+            post(scope, packet)?;
         }
         Ok(())
     }
@@ -113,8 +105,8 @@ mod worker {
                         .ok_or_else(|| Refusal::Transport("Expected a control message".into()))
                         .and_then(|text| decode(text.as_bytes(), bytes));
                     let reply = match packet {
-                        Ok(packet) => port.handle(packet).envelope,
-                        Err(reason) => Envelope::new(0, Message::Failure(reason)),
+                        Ok(packet) => port.handle(packet),
+                        Err(reason) => Packet { envelope: Envelope::new(0, Message::Failure(reason)), bytes: None },
                     };
                     post(&scope, reply)?;
                     frames(&scope, &port)?;

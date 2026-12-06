@@ -4395,6 +4395,48 @@ fn chart_sheet_when_no_visible_worksheet_opens_with_its_chart() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn downloading_a_workbook_copy_preserves_the_active_chart_tab() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx");
+    let book = HostSession::open(
+        Arc::new(MemorySource::new(bytes.to_vec()).named("ChartSource.xlsx")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let chart = Sheet::of(book.host().sheets()[1].id());
+    let host = SkinHost::new(book);
+    let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    port.select(Selection {
+        seq: 1,
+        target: SourceRef::Sheet(chart),
+        active: None,
+        grouped: Vec::new(),
+        item: None,
+    }, 1).unwrap();
+    let snapshot = || port.ask(query::Summary.request(), BUDGET).unwrap();
+    let before = snapshot();
+    assert_eq!(before.stamp.model.0, 0);
+    let control = serde_json::json!({
+        "schema": SCHEMA_VERSION,
+        "request": 13,
+        "message": { "WorkbookRequest": { "SaveCopy": { "workbook": before.stamp.workbook } } },
+    });
+    let request = decode(&serde_json::to_vec(&control).unwrap(), None).unwrap();
+    let reply = port.handle(request);
+    assert_eq!(reply.envelope.request, 13);
+    let envelope = serde_json::to_value(&reply.envelope.message).unwrap();
+    assert_eq!(envelope["WorkbookReply"]["SaveCopy"]["name"], "ChartSource (copy).xlsx");
+    let copy = HostSession::open(
+        Arc::new(MemorySource::new(reply.bytes.expect("the copy must contain the XLSX package"))),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    assert_eq!(copy.host().loaded().active_sheet(), Some(chart.id()));
+    assert_eq!(snapshot().stamp.model, before.stamp.model);
+    assert_eq!(ask(&port, query::Summary).chart_sheet, Some(chart));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn saved_chart_tab_opens_and_can_be_reselected_without_a_model_edit() {
     use calc_host::SavePolicy;
 

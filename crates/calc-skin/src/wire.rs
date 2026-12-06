@@ -22,6 +22,8 @@ pub enum WorkbookRequest {
     Open {
         name: String,
     },
+    /// Serialize a copy of the open workbook. Its package travels in the reply's binary payload.
+    SaveCopy { workbook: crate::WorkbookId },
     Ask {
         query: WorkbookQuery,
         budget: Budget,
@@ -74,6 +76,7 @@ pub enum WorkbookReply {
     MacroReview(crate::MacroReview),
     MacroRun(crate::MacroRun),
     Stamp(Stamp),
+    SaveCopy { name: String },
     Accepted,
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
     Scroll { sheet: crate::grid::Sheet, row: u32, column: u32, zoom: u16 },
