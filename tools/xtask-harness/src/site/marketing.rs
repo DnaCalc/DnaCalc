@@ -100,6 +100,10 @@ const PAGES: &str = "docs/site/pages";
 const LAYOUT: &str = "docs/site/layout.json";
 const WITNESS: &str = "crates/calc-func/witness-status.tsv";
 const FUZZ_STATUS: &str = crate::fuzz::coverage::FUZZ_STATUS_PATH;
+/// The test portfolio's committed data (docs/design/function-test-portfolio.md, section 6).
+const CANARIES: &str = "crates/calc-func/tests/canaries";
+const CLASS_STATUS: &str = "crates/calc-func/class-status.tsv";
+const BATCH_STATUS: &str = "crates/calc-func/batch-status.tsv";
 const RELEASES: &str = "docs/plan/RELEASES.md";
 const VBA: &str = "crates/calc-vba/tests/corpus/baseline.json";
 const SAMPLE: &str = "crates/calc-doc/tests/fixtures/cdoc_m1_2/d1.xlsx";
@@ -436,6 +440,7 @@ pub(super) fn build(
     let mut index = Index::default();
     let vba = vba_table(root)?;
     let fuzz = fuzz_section(root)?;
+    let portfolio = portfolio_section(root)?;
     let builds = builds_table(root, version, commit, built)?;
     let runner = runner_commands(root)?;
     let live = live_box(layout.explorer)?;
@@ -455,6 +460,7 @@ pub(super) fn build(
             ("cards", &cards),
             ("vba", &vba),
             ("fuzz", &fuzz),
+            ("portfolio", &portfolio),
             ("builds", &builds),
             ("runner", &runner),
             ("packages", &packages),
@@ -1304,6 +1310,104 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
     Ok(html)
 }
 
+/// The test portfolio's three totals (PF.4, dc-lt5jh; design section 6), each from its committed
+/// file: canary rows (the row lines of the canary files, one file per function and its
+/// aliases); rows awaiting an Intel Excel reading (`class-status.tsv`: on each Intel class line,
+/// the rows that differ from the reference reading less those read on that class); and
+/// functions with a portfolio in place (design section 9.1), counted only once a function with a
+/// canary file also has captured batches in `batch-status.tsv` (GB.8), which no function has yet.
+fn portfolio_section(root: &Path) -> Result<String, String> {
+    let mut files = 0u64;
+    let mut canary_rows = 0u64;
+    let mut functions = std::collections::BTreeSet::new();
+    if let Ok(entries) = fs::read_dir(root.join(CANARIES)) {
+        let mut paths: Vec<_> = entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+            let header: Value = serde_json::from_str(lines.next().unwrap_or_default())
+                .map_err(|e| format!("{}: header: {e}", path.display()))?;
+            let name = header["function"]
+                .as_str()
+                .ok_or_else(|| format!("{}: header names no function", path.display()))?;
+            functions.insert(name.to_owned());
+            for alias in header["aliases"].as_array().into_iter().flatten() {
+                if let Some(alias) = alias.as_str() {
+                    functions.insert(alias.to_owned());
+                }
+            }
+            files += 1;
+            canary_rows += lines.count() as u64;
+        }
+    }
+    let mut awaiting = 0u64;
+    let mut awaiting_functions = std::collections::BTreeSet::new();
+    if let Ok(table) = fs::read_to_string(root.join(CLASS_STATUS)) {
+        let mut rows = table.lines().map(|line| line.split('\t').collect::<Vec<_>>());
+        let headers = rows.next().ok_or("missing class-status header")?;
+        let col = |name: &str| {
+            headers
+                .iter()
+                .position(|label| *label == name)
+                .ok_or_else(|| format!("{CLASS_STATUS}: missing {name} column"))
+        };
+        let [function, class, differs, read] = [
+            col("function")?,
+            col("platform_class")?,
+            col("differs")?,
+            col("read_on_class")?,
+        ];
+        for row in rows {
+            let intel = row
+                .get(class)
+                .is_some_and(|c| c.starts_with("hard/INTEL-") || *c == "soft-intel");
+            if !intel {
+                continue;
+            }
+            let count = |i: usize| {
+                row.get(i)
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .ok_or_else(|| format!("{CLASS_STATUS}: invalid row {row:?}"))
+            };
+            let waiting = count(differs)?.saturating_sub(count(read)?);
+            if waiting > 0 {
+                awaiting += waiting;
+                awaiting_functions.insert(row[function].to_owned());
+            }
+        }
+    }
+    let batched: std::collections::BTreeSet<String> = fs::read_to_string(root.join(BATCH_STATUS))
+        .map(|table| {
+            table
+                .lines()
+                .skip(1)
+                .filter_map(|line| line.split('\t').next())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let in_place = functions.iter().filter(|f| batched.contains(*f)).count() as u64;
+    let mut html = String::from("<h2>Per-function test portfolio</h2>");
+    let _ = write!(
+        html,
+        r#"<div class="site-table"><table><thead><tr><th>Total</th><th>Count</th><th>From</th></tr></thead><tbody><tr><th scope="row">Functions with a portfolio in place</th><td>{}</td><td>a canary file and batches captured at the reference key (<code>batch-status.tsv</code>, GB.8): no function has captured batches yet</td></tr><tr><th scope="row">Canary rows</th><td>{}</td><td>{} canary files, {} functions with their aliases (<code>crates/calc-func/tests/canaries</code>)</td></tr><tr><th scope="row">Rows awaiting an Intel Excel reading</th><td>{}</td><td>{} functions (<code>crates/calc-func/class-status.tsv</code>, Intel class lines)</td></tr></tbody></table></div>"#,
+        number(in_place),
+        number(canary_rows),
+        number(files),
+        number(functions.len() as u64),
+        number(awaiting),
+        number(awaiting_functions.len() as u64),
+    );
+    html.push_str(
+        r#"<p class="site-note">The workbook and bank counts above are the reference class's: hard x87 on the Ryzen that runs Excel. Rows of another platform class are shown apart and never folded into them; a row that awaits a reading is neither a pass nor a failure. Per function in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+    );
+    Ok(html)
+}
+
 fn builds_table(root: &Path, version: &str, commit: &str, built: &str) -> Result<String, String> {
     let path = super::PUBLISHED_FILE;
     let data: Value =
@@ -1591,6 +1695,40 @@ mod tests {
         })();
         let _ = fs::remove_dir_all(output);
         result.unwrap();
+    }
+
+    /// Native-only: writes temporary canary, class-status and batch-status files and checks the
+    /// three portfolio totals of /status (PF.4).
+    #[test]
+    fn status_portfolio_totals_come_from_the_committed_files() {
+        let base =
+            std::env::temp_dir().join(format!("dnacalc-site-portfolio-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let empty = portfolio_section(&base).unwrap();
+        assert!(empty.contains(r#"Canary rows</th><td>0</td><td>0 canary files, 0 functions"#));
+        fs::create_dir_all(base.join(CANARIES)).unwrap();
+        fs::write(
+            base.join(CANARIES).join("BINOM.DIST.jsonl"),
+            "{\"function\":\"BINOM.DIST\",\"aliases\":[\"BINOMDIST\"]}\n{}\n{}\n{}\n",
+        )
+        .unwrap();
+        fs::write(base.join(CANARIES).join("BINOM.DIST.axes.json"), "{}").unwrap();
+        fs::write(
+            base.join(CLASS_STATUS),
+            "function\tlayer\tplatform_class\tbackend\trows\tequal_reference\tdiffers\tread_on_class\tmatched_on_class\towning_bead\tcommit\n\
+             LN\tfull\thard/INTEL-6-60\thard\t1685\t1672\t13\t0\t0\tdc-ymjf.7\tc\n\
+             LN\tfull\tsoft-amd\tsoft-amd\t1685\t1679\t6\t0\t0\tdc-as2q1\tc\n\
+             EXP\tfull\thard/INTEL-6-60\thard\t10\t8\t2\t2\t1\tdc-ymjf.7\tc\n",
+        )
+        .unwrap();
+        let html = portfolio_section(&base).unwrap();
+        assert!(html.contains("with a portfolio in place</th><td>0</td>"));
+        assert!(html.contains(r#"Canary rows</th><td>3</td><td>1 canary files, 2 functions"#));
+        assert!(html.contains("Rows awaiting an Intel Excel reading</th><td>13</td><td>1 functions"));
+        fs::write(base.join(BATCH_STATUS), "function\tbatch\nBINOMDIST\tx\nPOWER\ty\n").unwrap();
+        let html = portfolio_section(&base).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        assert!(html.contains("with a portfolio in place</th><td>1</td>"));
     }
 
     /// Native-only: writes a temporary fuzz-status.tsv and checks /status fuzz rendering.
