@@ -21,6 +21,7 @@ target/release/x87-atlas deep > deep.tsv              # the interval probe: 4 x 
 target/release/x87-atlas deep --only FYL2X --rows rows/   # with every row and its interval
 target/release/x87-atlas intervals listed.tsv          # the interval probe on listed rows
 target/release/x87-atlas exact < operands.txt          # the 128-bit exact values (INST a b)
+target/release/x87-atlas map --listed listed/ > map.tsv   # FYL2X and F2XM1 call shapes, 2^22 rows each
 target/release/x87-atlas canary --only FYL2X --rows rows/   # the rows of one instruction
 target/release/x87-atlas canary --listed listed/            # the rows a software model misses
 target/release/x87-atlas diff a/FYL2X.random.133f.tsv b/FYL2X.random.133f.tsv
@@ -214,6 +215,13 @@ Done (dc-r5jsp, 2026-12-06):
   `--near <c>`) reads each row under a shape hypothesis instead: the internal value is
   `|E| + delta` cut toward zero (rounded to nearest) to `64 + c` bits, and the row's interval
   becomes the interval of `delta`; a walk is then smooth when one `delta` explains it.
+
+- **The map sets** (`map`, src/map.rs, version `x87-map/1`; dc-gj1cr.5, dc-gj1cr.4): the call
+  shapes of PLAN.md 5.1 for FYL2X (`map-ln`, `map-log10`, `map-pow`) and F2XM1 (`map-exp` on
+  [0, 1/2), `map-pow2` on (-1/2, 1/2)), 4,194,304 rows each under RN, RD and RU, one line per
+  65,536-row chunk (argument and answer digests, rows equal for the exact rounding and the Intel
+  model); `--listed` writes the rows the Intel model misses. The 15 lines (5 shapes, 3 control
+  words) take about 15 minutes on one core of dna-koderbot; dna-koderbot's are `hosts/dna-koderbot/map.tsv`.
 
 Still open:
 

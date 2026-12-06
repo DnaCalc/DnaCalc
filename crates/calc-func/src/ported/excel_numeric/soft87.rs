@@ -1412,14 +1412,51 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     )
 }
 
+/// ln 2 as the Intel F2XM1 shape multiplies by it: `0xB17217F7D1CF79ABC * 2^-68`.
+const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
+
+/// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, `e^t - 1` of that `t`, rounded once; below
+/// 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 up, the exact value rounded once.
+fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
+    let u = unpack(x);
+    // From 1/4 up the hardware is nearer the exact rounding than this form (another path; the
+    // exact rounding stays the first guess there).
+    if u.class != Class::Finite || u.exp >= -2 {
+        return ext_f2xm1(x, cw);
+    }
+    let ln2 = Big {
+        neg: false,
+        e: -1,
+        m: LN2_F2XM1_INTEL,
+    };
+    // The 128-bit product is the exact one cut toward zero, so cutting it again to 67 bits is
+    // the exact product cut to 67 bits.
+    let t = Big::from_unpacked(&u).mul(ln2);
+    if u.exp < -68 {
+        // Below 2^-68 the result is the product itself, rounded once (it has 130 significant
+        // bits, so the cut 128 never sits on a tie).
+        return t.to_ext(cw);
+    }
+    let t = Big {
+        m: t.m & !((1u128 << 61) - 1),
+        ..t
+    };
+    big_expm1(t).to_ext(cw)
+}
+
 /// Intel (`Soft-Intel`, `Hybrid-Intel`).
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
 
-    /// First guess: the exact value rounded once. On INTEL-6-60 (dna-koderbot, 2026-12-06) that
-    /// equals the hardware on 3,674 of 4,096 random operands and 3,752 of 4,096 walk operands.
+    /// `x * ln 2` cut toward zero to 67 bits, then `e^t - 1` of the cut `t`, rounded once: the
+    /// shape the x87 atlas's interval probe found on INTEL-6-60 (dc-gj1cr.4). `ln 2` is
+    /// `0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits: the same value). Below
+    /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. From 1/4 up it is
+    /// nearer the exact rounding (another path), which stays the guess there. Between 2^-68 and
+    /// 2^-12 nearly every probe row follows this; from 2^-12 to 1/4 the share falls as the
+    /// hardware's higher-order terms carry more error than this form (docs/x87-atlas/CLAIMS.md).
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_f2xm1(x, transcendental_cw(cw))
+        super::f2xm1_cut67(x, transcendental_cw(cw))
     }
 
     /// `log2(x)` cut to 67 bits, times `y` exactly, rounded once: the form lane fsp1 fitted to
@@ -1603,6 +1640,111 @@ mod tests {
         );
     }
 
+    /// `F2XM1` on ten operands where the Intel hardware's result is not the exact rounding:
+    /// results under RN, RD and RU read on INTEL-6-60 (dna-koderbot, CPUID 000306c1, 2026-12-06,
+    /// `x87-atlas deep --only F2XM1 --rows`, walks 13, 20, 21, 26, 27). The Intel model (x ln 2
+    /// cut to 67 bits, dc-gj1cr.4) returns the hardware's bits under all three.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_f2xm1_returns_the_measured_intel_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // (x, RN, RD, RU) as 20 hex digits.
+        let rows: [[u128; 4]; 10] = [
+            [
+                0x3ff3_80be_d136_0810_2e94,
+                0x3ff2_b27e_82df_1066_ea73,
+                0x3ff2_b27e_82df_1066_ea73,
+                0x3ff2_b27e_82df_1066_ea74,
+            ],
+            [
+                0x3ff3_80be_d136_0810_2e99,
+                0x3ff2_b27e_82df_1066_ea7a,
+                0x3ff2_b27e_82df_1066_ea7a,
+                0x3ff2_b27e_82df_1066_ea7b,
+            ],
+            [
+                0x3ff0_8c48_8932_2bf0_e639,
+                0x3fef_c279_ec52_a29e_324a,
+                0x3fef_c279_ec52_a29e_324a,
+                0x3fef_c279_ec52_a29e_324b,
+            ],
+            [
+                0x3ff0_8c48_8932_2bf0_e646,
+                0x3fef_c279_ec52_a29e_325c,
+                0x3fef_c279_ec52_a29e_325c,
+                0x3fef_c279_ec52_a29e_325d,
+            ],
+            [
+                0xbff3_8e73_8833_108a_03a1,
+                0xbff2_c575_f94b_0e8d_d4e2,
+                0xbff2_c575_f94b_0e8d_d4e3,
+                0xbff2_c575_f94b_0e8d_d4e2,
+            ],
+            [
+                0xbff3_8e73_8833_108a_03a6,
+                0xbff2_c575_f94b_0e8d_d4e9,
+                0xbff2_c575_f94b_0e8d_d4ea,
+                0xbff2_c575_f94b_0e8d_d4e9,
+            ],
+            [
+                0xbff0_81a1_5721_8181_4e94,
+                0xbfef_b3b4_284e_012e_5247,
+                0xbfef_b3b4_284e_012e_5248,
+                0xbfef_b3b4_284e_012e_5247,
+            ],
+            [
+                0xbff0_81a1_5721_8181_4ea1,
+                0xbfef_b3b4_284e_012e_5259,
+                0xbfef_b3b4_284e_012e_525a,
+                0xbfef_b3b4_284e_012e_5259,
+            ],
+            [
+                0xbff7_8cc5_50fe_a3ee_4418,
+                0xbff6_c2dc_0546_4036_4184,
+                0xbff6_c2dc_0546_4036_4185,
+                0xbff6_c2dc_0546_4036_4184,
+            ],
+            [
+                0xbff7_8cc5_50fe_a3ee_4420,
+                0xbff6_c2dc_0546_4036_418f,
+                0xbff6_c2dc_0546_4036_4190,
+                0xbff6_c2dc_0546_4036_418f,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows {
+            let x = value(x);
+            assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        // Below 2^-68 the hardware returns x ln 2 rounded once, without the cut: two operands
+        // near -2^-80 where the cut gives one unit less in magnitude (same host and day,
+        // `x87-atlas intervals` on 400 random operands per binade from 2^-80 to 2^-16).
+        let tiny: [[u128; 4]; 2] = [
+            [
+                0xbfaf_a217_bead_dbc4_96cb,
+                0xbfae_e0b5_512c_5484_4669,
+                0xbfae_e0b5_512c_5484_4669,
+                0xbfae_e0b5_512c_5484_4668,
+            ],
+            [
+                0xbfaf_dc90_a958_7403_e430,
+                0xbfaf_98e2_5228_1529_8d54,
+                0xbfaf_98e2_5228_1529_8d54,
+                0xbfaf_98e2_5228_1529_8d53,
+            ],
+        ];
+        for [x, rn, rd, ru] in tiny {
+            let x = value(x);
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        // The exact values stay: zeros keep their sign.
+        assert_eq!(intel::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
+    }
+
     /// The exported exact values (dc-r5jsp) against values computed independently at 90 decimal
     /// digits (Python `decimal`), and rounded once they are the software x87's answers.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1651,8 +1793,15 @@ mod tests {
         ];
         for (k, (value, neg, exp, floor, tail)) in cases.into_iter().enumerate() {
             let v = value.unwrap();
-            assert_eq!((v.neg, v.exp, v.floor, v.exact), (neg, exp, floor, false), "case {k}");
-            assert!(v.tail.abs_diff(tail) < EXACT128_TAIL_ERROR, "case {k}: {v:?}");
+            assert_eq!(
+                (v.neg, v.exp, v.floor, v.exact),
+                (neg, exp, floor, false),
+                "case {k}"
+            );
+            assert!(
+                v.tail.abs_diff(tail) < EXACT128_TAIL_ERROR,
+                "case {k}: {v:?}"
+            );
         }
         // An integer logarithm is exact: 3 * log2(8) = 9.
         let nine = exact_fyl2x(&three, &ext_from_f64(8.0)).unwrap();
@@ -1663,9 +1812,18 @@ mod tests {
         let x = ext_div(&one, &ext_from_f64(7.0), CW_PC64_RN);
         for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
             assert_eq!(exact_f2xm1(&x).unwrap().round(cw), ext_f2xm1(&x, cw));
-            assert_eq!(exact_fyl2x(&x, &three).unwrap().round(cw), ext_fyl2x(&x, &three, cw));
-            assert_eq!(exact_fyl2xp1(&x, &x).unwrap().round(cw), ext_fyl2xp1(&x, &x, cw));
-            assert_eq!(exact_fpatan(&x, &three).unwrap().round(cw), ext_fpatan(&x, &three, cw));
+            assert_eq!(
+                exact_fyl2x(&x, &three).unwrap().round(cw),
+                ext_fyl2x(&x, &three, cw)
+            );
+            assert_eq!(
+                exact_fyl2xp1(&x, &x).unwrap().round(cw),
+                ext_fyl2xp1(&x, &x, cw)
+            );
+            assert_eq!(
+                exact_fpatan(&x, &three).unwrap().round(cw),
+                ext_fpatan(&x, &three, cw)
+            );
             assert_eq!(exact_tan(&x).unwrap().round(cw), ext_tan(&x, cw));
             assert_eq!(exact_sin(&x).unwrap().round(cw), ext_sin(&x, cw));
             assert_eq!(exact_cos(&x).unwrap().round(cw), ext_cos(&x, cw));
