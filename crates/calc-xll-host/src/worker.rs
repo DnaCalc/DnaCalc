@@ -227,6 +227,7 @@ pub(crate) fn submit(
                     closed,
                     status: None,
                     xl_set: None,
+                    xlc: None,
                     workers: None,
                     pending_async: BTreeMap::new(),
                     async_continuations: false,

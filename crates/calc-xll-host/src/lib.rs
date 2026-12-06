@@ -31,6 +31,9 @@ pub trait StatusSink {
 /// The owning workbook profile for a registered macro's xlSet callback.
 pub type XlSetHandler =
     dyn Fn(&calc_value::ReferenceLike, Option<&calc_value::CalcValue>) -> Result<(), String>;
+/// The owning workbook dispatch for a registered macro's measured Excel command callbacks.
+pub type XlcHandler =
+    dyn Fn(i32, &[calc_value::CalcValue]) -> Result<Option<calc_value::CalcValue>, (i32, String)>;
 
 /// Owning-STA RTD service; worksheet results require admitted input reads. A topic is Excel's
 /// identity (ProgID, server, strings): the service shares one connection among every caller.

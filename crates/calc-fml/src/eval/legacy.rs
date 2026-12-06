@@ -56,6 +56,7 @@
 //! since the measurements above do not say what Excel does there.
 
 use super::Admission;
+use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode};
 use calc_func::ParameterClass;
 
 /// The kind of place an argument holds in a legacy formula. See the module documentation.
@@ -216,6 +217,289 @@ impl Place {
             }
         }
     }
+}
+
+/// Show the measured intersections a legacy formula makes explicit in Formula2.
+/// The caller identifies simple defined references in workbook scope. A missing shape or
+/// unmodelled syntax returns None, so the caller can report a typed readback refusal.
+pub fn explicit_legacy_intersections<'a>(
+    text: &str,
+    named_reference: impl Fn(&str) -> Option<&'a str>,
+) -> Option<String> {
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut renderer = Readback {
+        name_is_range: |name: &str| {
+            let tree = crate::parse_formula(named_reference(name)?);
+            if !tree.diagnostics().is_empty() {
+                return None;
+            }
+            spelled_reference_is_range(tree.expression()?)
+        },
+        intersections: Vec::new(),
+    };
+    renderer.visit(tree.expression()?, Place::Value, Admission::IntersectAll, 0)?;
+    apply_readback_edits(
+        text,
+        renderer
+            .intersections
+            .into_iter()
+            .map(|at| (at, at, "@"))
+            .collect(),
+    )
+}
+
+/// Read a cell or rectangle's syntactic shape without evaluating its values.
+/// A one-cell rectangle still takes an explicit intersection in Formula2.
+fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
+    use crate::reference::{ReferenceNotation, is_cell_callee};
+    match node.kind() {
+        SyntaxKind::IdentifierExpr if is_cell_callee(&node.text(), ReferenceNotation::A1) => {
+            Some(false)
+        }
+        SyntaxKind::QualifiedReferenceExpr => {
+            spelled_reference_is_range(node.child_nodes().last()?)
+        }
+        SyntaxKind::RangeExpr
+            if node.child_nodes().count() == 2
+                && node
+                    .child_nodes()
+                    .all(|part| spelled_reference_is_range(part) == Some(false)) =>
+        {
+            Some(true)
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Scalar,
+    Range,
+    Array,
+}
+
+impl Shape {
+    fn reference(range: bool) -> Self {
+        if range { Self::Range } else { Self::Scalar }
+    }
+
+    fn intersects(self, admission: Admission) -> Option<bool> {
+        match (self, admission) {
+            (Self::Scalar, _) | (_, Admission::Lift) => Some(false),
+            (Self::Range, Admission::IntersectAll | Admission::IntersectReferences)
+            | (Self::Array, Admission::IntersectAll) => Some(true),
+            (Self::Array, Admission::IntersectReferences) => Some(false),
+            (_, Admission::Refuse) => None,
+        }
+    }
+}
+
+struct Readback<F> {
+    name_is_range: F,
+    intersections: Vec<usize>,
+}
+
+impl<F: Fn(&str) -> Option<bool>> Readback<F> {
+    fn visit(
+        &mut self,
+        node: &SyntaxNode,
+        place: Place,
+        admission: Admission,
+        depth: usize,
+    ) -> Option<Shape> {
+        use SyntaxKind::*;
+        if depth > 128 {
+            return None;
+        }
+        let shape = match node.kind() {
+            NumberLiteralExpr | StringLiteralExpr | ErrorLiteralExpr | OmittedArgExpr => {
+                Shape::Scalar
+            }
+            ArrayLiteralExpr => Shape::Array,
+            IdentifierExpr => {
+                let name = node.text();
+                if name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE") {
+                    Shape::Scalar
+                } else {
+                    Shape::reference(
+                        spelled_reference_is_range(node).or_else(|| (self.name_is_range)(&name))?,
+                    )
+                }
+            }
+            RangeExpr | QualifiedReferenceExpr => {
+                Shape::reference(spelled_reference_is_range(node)?)
+            }
+            PostfixExpr if node.text().ends_with('#') => {
+                spelled_reference_is_range(node.child_nodes().next()?)?;
+                Shape::Range
+            }
+            CallExpr => self.call(node, place, depth)?,
+            PrefixExpr if matches!(node.children().first(), Some(SyntaxChild::Token(op)) if op.text() == "@") =>
+            {
+                self.visit(
+                    node.child_nodes().next()?,
+                    place,
+                    Admission::Lift,
+                    depth + 1,
+                )?;
+                Shape::Scalar
+            }
+            BinaryExpr | PrefixExpr | PostfixExpr => {
+                let mut shape = Shape::Scalar;
+                for operand in node.child_nodes() {
+                    if self.visit(operand, place.operand(), place.admission(), depth + 1)?
+                        != Shape::Scalar
+                    {
+                        shape = Shape::Array;
+                    }
+                }
+                shape
+            }
+            _ => return None,
+        };
+        if shape.intersects(admission)? {
+            self.intersections.push(node.span().start);
+            return Some(Shape::Scalar);
+        }
+        Some(shape)
+    }
+
+    fn call(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
+        use calc_catalogue::{FileShapeRule, LegacyPlace, file_shape_rule};
+        let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
+            return None;
+        };
+        let name = name.text().to_ascii_uppercase();
+        let entry = calc_catalogue::named(&name)?;
+        let file_form = entry.file_form()?;
+        let lazy = entry.demand().is_lazy();
+        let args: Vec<_> = args.child_nodes().collect();
+        let mut shapes = Vec::with_capacity(args.len());
+        for (position, argument) in args.iter().enumerate() {
+            let class = entry.parameter(position).map(|parameter| parameter.class);
+            let under = place.argument(&name, position, class, lazy);
+            let legacy =
+                LegacyPlace::for_grouped_position(entry.parameters(), entry.groups(), position);
+            let admission = if !lazy && legacy.intersects_reference(place == Place::Array) {
+                Admission::IntersectReferences
+            } else if class == Some(ParameterClass::Value) {
+                under.admission()
+            } else {
+                Admission::Lift
+            };
+            shapes.push(self.visit(argument, under, admission, depth + 1)?);
+        }
+        if file_shape_rule(&name) == FileShapeRule::IndexNumbers {
+            let selectors = args.get(1..)?;
+            let numbers = selectors
+                .iter()
+                .map(|arg| arg.text().parse::<f64>().ok())
+                .collect::<Option<Vec<_>>>()?;
+            return Some(Shape::reference(numbers.contains(&0.0)));
+        }
+        if entry.traits().intersect_legacy_result && shapes.contains(&Shape::Range) {
+            if place != Place::Array {
+                self.intersections.push(node.span().start);
+                return Some(Shape::Scalar);
+            }
+            return Some(Shape::Array);
+        }
+        let base = args.len().checked_sub(file_form.first_count)?;
+        if file_form.bases.get(base).copied()? {
+            return Some(Shape::Array);
+        }
+        if shapes.iter().enumerate().any(|(index, shape)| {
+            *shape != Shape::Scalar && file_form.positions.get(index).copied().unwrap_or(false)
+        }) {
+            return None;
+        }
+        Some(Shape::Scalar)
+    }
+}
+
+/// Spell the saved worksheet calls for intersection and spill as their display operators.
+pub fn display_saved_reference_operators(text: &str) -> String {
+    let has_operator = |prefix: &[u8]| {
+        text.as_bytes()
+            .windows(prefix.len())
+            .any(|w| w.eq_ignore_ascii_case(prefix))
+    };
+    if !has_operator(b"_xlfn.SINGLE") && !has_operator(b"_xlfn.ANCHORARRAY") {
+        return text.to_owned();
+    }
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return text.to_owned();
+    }
+    let mut edits = Vec::new();
+    let mut todo = vec![tree.root()];
+    while let Some(node) = todo.pop() {
+        todo.extend(node.child_nodes());
+        let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
+            continue;
+        };
+        if node.kind() != SyntaxKind::CallExpr {
+            continue;
+        }
+        let [
+            SyntaxChild::Token(open),
+            SyntaxChild::Node(operand),
+            SyntaxChild::Token(close),
+        ] = args.children()
+        else {
+            continue;
+        };
+        if name.text().eq_ignore_ascii_case("_xlfn.SINGLE")
+            && spelled_reference_is_range(operand).is_some()
+        {
+            edits.push((name.span().start, open.span().end(), "@"));
+            edits.push((close.span().start, close.span().end(), ""));
+        } else if name.text().eq_ignore_ascii_case("_xlfn.ANCHORARRAY")
+            && spelled_reference_is_range(operand) == Some(false)
+        {
+            edits.push((name.span().start, open.span().end(), ""));
+            edits.push((close.span().start, close.span().end(), "#"));
+        }
+    }
+    apply_readback_edits(text, edits).unwrap_or_else(|| text.to_owned())
+}
+
+/// Drop an explicit intersection on a whole-formula rectangle for the legacy Formula getter.
+pub fn display_legacy_formula(text: &str) -> String {
+    let shown = display_saved_reference_operators(text);
+    if let Some(body) = shown.strip_prefix('=')
+        && body.trim_start().starts_with('@')
+    {
+        let tree = crate::parse_formula(&shown);
+        if let Some(node) = tree.expression()
+            && node.kind() == SyntaxKind::PrefixExpr
+            && let [SyntaxChild::Token(operator), SyntaxChild::Node(operand)] = node.children()
+            && operator.text() == "@"
+            && spelled_reference_is_range(operand) == Some(true)
+        {
+            return apply_readback_edits(
+                &shown,
+                vec![(operator.span().start, operator.span().end(), "")],
+            )
+            .unwrap_or(shown);
+        }
+    }
+    shown
+}
+
+fn apply_readback_edits(text: &str, mut edits: Vec<(usize, usize, &str)>) -> Option<String> {
+    if edits.is_empty() {
+        return Some(text.to_owned());
+    }
+    let mut units: Vec<_> = text.encode_utf16().collect();
+    edits.sort_unstable_by_key(|&(start, _, _)| start);
+    for (start, end, replacement) in edits.into_iter().rev() {
+        units.splice(start..end, replacement.encode_utf16());
+    }
+    String::from_utf16(&units).ok()
 }
 
 #[cfg(test)]
