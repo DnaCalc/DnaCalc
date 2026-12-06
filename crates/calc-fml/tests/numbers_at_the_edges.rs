@@ -698,3 +698,79 @@ fn dc_tfoh7_text_subnormal_formatting() {
     );
     assert_text(r#"=TEXT(-0,"0;[Red](0);0.0")"#, "0.0");
 }
+
+/// dc-zat2n: SUM retains subnormal inputs (direct and held in references) and subnormal
+/// cancellation results (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.ADD-SUM).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_zat2n_sum_subnormals() {
+    // Cancellation of opposite normals to positive and negative subnormals.
+    assert_bits(
+        "=SUM((POWER(2,-1022)*(1+POWER(2,-52))),-POWER(2,-1022))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM((POWER(2,-1022)*(1+POWER(2,-52))),-(2*POWER(2,-1022)))",
+        0x800f_ffff_ffff_ffff,
+    );
+    // Direct subnormal inputs and sums crossing back into normal range.
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM((POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))",
+        0x8000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0002,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),(POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0010_0000_0000_0000,
+    );
+    // Held subnormals in a referenced cell range (A1=u1, A2=u1, A3=-u1, A4=u_max).
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().expect("sheet id");
+    let cell = |r, c| CellKey::new(sheet, r, c).expect("cell");
+    let mut map = BTreeMap::new();
+    map.insert(cell(1, 1), CalcValue::number(f64::from_bits(1)));
+    map.insert(cell(2, 1), CalcValue::number(f64::from_bits(1)));
+    map.insert(cell(3, 1), CalcValue::number(f64::from_bits(0x8000_0000_0000_0001)));
+    map.insert(cell(4, 1), CalcValue::number(f64::from_bits(0x000f_ffff_ffff_ffff)));
+    for (formula, expected_bits) in [
+        ("=SUM(A1)", 0x0000_0000_0000_0001u64),
+        ("=SUM(A1:A2)", 0x0000_0000_0000_0002u64),
+        ("=SUM(A1,A3)", 0x0000_0000_0000_0000u64),
+        ("=SUM(A1:A4)", 0x0010_0000_0000_0000u64),
+    ] {
+        let anchor = FormulaAnchor::new(cell(1, 8));
+        let mut cache = PlanCache::new();
+        let plan = compile(
+            &parse_formula(formula),
+            ReferenceNotation::A1,
+            anchor,
+            &EmptyCatalog,
+            &mut cache,
+        )
+        .expect("compiles");
+        let instance = instantiate(&plan, anchor);
+        let mut reader = CellMap { cells: map.clone() };
+        let mut scratch = EvalScratch::new();
+        let mut ctx = FormulaEvaluationContext::new(
+            &NumericMode::Fast,
+            &mut reader,
+            None,
+            None,
+            ReadRequest::DEPENDENCY,
+        );
+        let got = evaluate(EvalFrame::new(&instance, &mut scratch), &mut ctx)
+            .unwrap_or_else(|e| panic!("{formula}: {e:?}"));
+        assert_eq!(got.as_number().map(f64::to_bits), Some(expected_bits), "{formula}");
+    }
+}

@@ -104,14 +104,35 @@ fn sum(
         Err(exit) => return Site::finish(Err(exit)),
     };
     let arguments: &[CalcValue] = held.as_deref().unwrap_or(arguments);
-    let read = direct_first(&site, arguments).and_then(|()| {
-        each_number(&site, arguments, services, Held::Numbers, &mut |n| {
-            last_left = total;
-            total = site.add(total, n)?;
-            Ok(())
-        })
+    let read = direct_first_with_subnormal(&site, arguments).and_then(|()| {
+        each_number(
+            &site,
+            arguments,
+            services,
+            Held::NumbersWithSubnormal,
+            &mut |n| {
+                last_left = total;
+                total = site.add(total, n)?;
+                Ok(())
+            },
+        )
     });
-    Site::finish(read.and_then(|()| site.number(crate::adjust_final_sum(last_left, total))))
+    Site::finish(read.and_then(|()| {
+        super::kit::out_with_subnormal(&site, Ok(crate::adjust_final_sum(last_left, total)))
+    }))
+}
+
+/// Like [`direct_first`], admitting computed subnormals for SUM (dc-zat2n).
+fn direct_first_with_subnormal(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
+    for (index, argument) in arguments.iter().enumerate() {
+        if !matches!(
+            argument.core_ref(),
+            CoreRef::Reference(_) | CoreRef::Array(_)
+        ) {
+            super::kit::num_with_subnormal(site, arguments, index)?;
+        }
+    }
+    Ok(())
 }
 
 /// Reads the direct arguments through worksheet number coercion, in order, and stops at the first
@@ -841,6 +862,9 @@ pub(super) enum Origin {
 pub(super) enum Held {
     /// Numbers only: text, logicals and blank cells are skipped.
     Numbers,
+    /// Like [`Held::Numbers`], admitting computed subnormals both directly and when held in
+    /// references or arrays (SUM, PRODUCT; dc-zat2n, dc-87edr).
+    NumbersWithSubnormal,
     /// MODE skips text/logicals, but a direct blank or omission is #VALUE!.
     /// A single-cell reference follows that scalar rule; larger ranges skip blanks.
     ModeNumbers,
@@ -874,12 +898,19 @@ pub(super) fn number_of(
         {
             return Err(Exit::Error(WorksheetErrorCode::Value));
         }
+        if matches!(held, Held::NumbersWithSubnormal)
+            && let CoreRef::Number(n) = value.core_ref()
+            && n.is_subnormal()
+        {
+            return Ok(Some(n));
+        }
         return site.number_argument(index, value).map(Some);
     }
     match (held, value.core_ref()) {
         (_, CoreRef::Number(_)) if value.is_excel_overflow() => {
             Err(Exit::Error(WorksheetErrorCode::Num))
         }
+        (Held::NumbersWithSubnormal, CoreRef::Number(n)) if n.is_subnormal() => Ok(Some(n)),
         (_, CoreRef::Number(n)) => site.argument(index, coerce::operand(n)).map(Some),
         (_, CoreRef::Error(code)) => Err(Exit::Error(code)),
         (Held::AverageValues, CoreRef::Text(_)) => Ok(Some(0.0)),
@@ -888,7 +919,10 @@ pub(super) fn number_of(
             Ok(Some(if b { 1.0 } else { 0.0 }))
         }
         (Held::Values | Held::AverageValues, CoreRef::Text(_) | CoreRef::Logical(_)) => Ok(None),
-        (Held::Numbers | Held::ModeNumbers, CoreRef::Text(_) | CoreRef::Logical(_))
+        (
+            Held::Numbers | Held::NumbersWithSubnormal | Held::ModeNumbers,
+            CoreRef::Text(_) | CoreRef::Logical(_),
+        )
         | (_, CoreRef::Empty | CoreRef::Missing) => Ok(None),
         (_, CoreRef::Array(_) | CoreRef::Reference(_)) => Err(site.not_modelled(Some(index))),
     }
