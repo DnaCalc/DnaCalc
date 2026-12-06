@@ -174,9 +174,14 @@ fn view(
     if zoom.is_some() || mode.is_some() {
         attrs.push(("zoomScale", zoom.as_deref()));
     }
+    let normal = mode == Some(SheetViewMode::Normal);
     if let Some(mode) = mode {
-        attrs.push(("view", Some(mode.as_xml())));
+        attrs.push(("view", (!normal).then(|| mode.as_xml())));
     }
+    // Excel omits the inactive Page Break Preview scale when it returns to 60% in Normal.
+    let preview = SheetViewMode::PageBreakPreview;
+    let omit_preview_zoom = normal
+        && state.and_then(|view| view.zooms.get(preview)) == Some(preview.default_zoom());
     let stored_zooms = SheetViewMode::ALL.map(|view_mode| {
         let percent = state.and_then(|v| {
             let stored = v.zooms.get(view_mode);
@@ -192,7 +197,9 @@ fn view(
         (view_mode.zoom_attribute(), percent.map(|z| z.to_string()))
     });
     for (attribute, percent) in &stored_zooms {
-        if let Some(percent) = percent {
+        if omit_preview_zoom && *attribute == preview.zoom_attribute() {
+            attrs.push((*attribute, None));
+        } else if let Some(percent) = percent {
             attrs.push((*attribute, Some(percent.as_str())));
         }
     }

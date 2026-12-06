@@ -4338,10 +4338,10 @@ fn dc_ibp2__error_fallback() {
 
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
-    // Unary minus on a computed subnormal remains unmodelled.
-    let caret = catalogue()
-        .resolve_surface(Notation::Prefix, "-")
-        .expect("-")
+    // SIN on a computed subnormal remains unmodelled (dc-vs2xl.3).
+    let unmodelled_sin = catalogue()
+        .resolve_surface(Notation::Call, "SIN")
+        .expect("SIN")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4380,11 +4380,11 @@ fn dc_ibp2__error_fallback() {
         (unread.outcome, unread.reads),
         (Ok(CalcValue::number(1.0)), vec![])
     );
-    let refused = book.evaluate("=IFERROR(-EXP(-745),A1)", at);
+    let refused = book.evaluate("=IFERROR(SIN(EXP(-745)),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
-            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == caret
+            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == unmodelled_sin
         ),
         "{:?}",
         refused.outcome
@@ -4396,7 +4396,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Prefix -", "Call IFERROR"]
+        ["Prefix -", "Call EXP", "Call SIN", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA

@@ -12,6 +12,7 @@
 use super::super::kit::{fail, grid, num, opt};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
+use crate::ported::excel_numeric::excel_x87_mul;
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1178,16 +1179,16 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
-/// Excel 20625's near ties distinguish the unwrapped angles and normalization after
-/// the magnitude is formed.
+/// Excel 20625's near ties distinguish the unwrapped angles, the separately
+/// rounded phase products and the normalization after the magnitude is formed.
 fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let m = (y.len() / period) * period;
     let seg = &y[y.len() - m..];
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
         let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
-        re += v * angle.cos();
-        im += v * angle.sin();
+        re += excel_x87_mul(v, angle.cos());
+        im += excel_x87_mul(v, angle.sin());
     }
     (re * re + im * im).sqrt() / m as f64
 }
@@ -1391,6 +1392,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut dominant_bin_confirms_three = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
+    let mut period_four_right = None;
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -1403,6 +1405,10 @@ fn detect_period(y: &[f64]) -> usize {
         let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
         let b = ((1.0 / (inv_p - inv_n) + 0.5).floor() as usize).saturating_sub(1);
         let (left, right) = (a.max(1), (b + 2).min(n - 1));
+        if p_bin == 4 {
+            period_four_right = Some(right);
+        }
+        let mut full_window_peak = 0;
         let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
         if right < left + 4 {
             if p_bin == 3 {
@@ -1421,6 +1427,9 @@ fn detect_period(y: &[f64]) -> usize {
             if hill {
                 let hi_p = if p_bin <= 4 { b.max(p_bin).min(n - 1) } else { right };
                 pk = argmax_slice(&u, left, hi_p);
+                if p_bin == 4 {
+                    full_window_peak = argmax_slice(&u, left, right);
+                }
             } else if p_bin <= 5 {
                 let pk_try = argmax_slice(&u, left, right);
                 if (pk_try == 4 || pk_try == 5)
@@ -1444,7 +1453,16 @@ fn detect_period(y: &[f64]) -> usize {
                 && argmax_slice(&u, left, right) == next_lag)
                 .then_some(next_lag);
             for cand in first.into_iter().chain(spillover) {
+                let displaced_four = p_bin == 4 && cand == 4 && full_window_peak > cand;
+                if displaced_four && full_window_peak > last_lag {
+                    continue;
+                }
                 if !qualifies(cand) {
+                    continue;
+                }
+                // A longer hill must have enough spectral power to compete with
+                // the outlier. The switch is at half the second-highest bin power.
+                if outlier_period != 0 && cand > outlier_period && power[k] <= 0.5 * second {
                     continue;
                 }
                 if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
@@ -1453,14 +1471,21 @@ fn detect_period(y: &[f64]) -> usize {
                 let mut t_ok = if cand >= 6 {
                     true
                 } else if cand == 4 {
-                    6 < n && u[5] > u[6]
+                    // A displaced crest needs confirmation in the doubled window.
+                    !displaced_four && 6 < n && u[5] > u[6]
                 } else if cand == MAX_SHORT_PERIOD {
                     tail_declines(cand)
                 } else {
                     false
                 };
                 if !t_ok && cand <= 5 && a >= 2 && 2 * right < n && (cand == 3 || cand >= p_bin) {
-                    let (s_lo, s_hi) = ((2 * a).max(cand + 2), 2 * right);
+                    // Period three also checks the active competing four-lag window.
+                    let confirmation_right = if cand == 3 {
+                        period_four_right.unwrap_or(right).max(right)
+                    } else {
+                        right
+                    };
+                    let (s_lo, s_hi) = ((2 * a).max(cand + 2), (2 * confirmation_right).min(n - 1));
                     if s_lo <= s_hi {
                         let pk2 = argmax_slice(&u, s_lo, s_hi);
                         let p3_ok = cand != 3

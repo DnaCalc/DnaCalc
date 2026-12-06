@@ -124,7 +124,7 @@ fn numbers(
                     _ => {}
                 }
             }
-            if (matches!(id, ABS | EVEN | ODD)
+            if (matches!(id, ABS | SIGN | EVEN | ODD)
                 || index == 0 && matches!(id, CEILING | FLOOR | QUOTIENT))
                 && argument.as_number().is_some_and(f64::is_subnormal)
             {
@@ -156,24 +156,20 @@ fn abs(
     numeric(ABS, arguments, services, |_, n| Ok(n[0].abs()))
 }
 
-/// SIGN: 1 for a positive number, -1 for a negative one, 0 for zero.
+/// SIGN: 1 for a positive number at or above `2^-1026`, -1 for any negative number (including all
+/// negative subnormals), 0 for zero and positive subnormals below `2^-1026`
+/// (dc-ftmyh; Excel 16.0.20625.20142, NUM.SUBNORMAL.SIGN).
 fn sign(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    if let Some(n) = arguments[0].as_number()
-        && n.is_subnormal()
-        && n.is_sign_negative()
-    {
-        return Ok(CalcValue::number(-1.0));
-    }
     numeric(SIGN, arguments, services, |_, n| {
-        Ok(if n[0] > 0.0 {
-            1.0
-        } else if n[0] < 0.0 {
+        Ok(if n[0] < 0.0 {
             -1.0
-        } else {
+        } else if n[0] == 0.0 || super::kit::excel_hi16_zero(n[0]) {
             0.0
+        } else {
+            1.0
         })
     })
 }
