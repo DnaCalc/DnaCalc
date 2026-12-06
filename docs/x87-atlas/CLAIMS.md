@@ -290,15 +290,41 @@ A refit that let the cubic coefficient of `Q` vary reduced disagreements from
 1,129 to 727 among 129,024 RN/RD/RU observations of independent signed operands
 with `1/128 <= |x| < 1`. It improved the RN canary walk to 4,066, while the deep
 walks dropped to 1,046,887 and the EXP map RN dropped to 4,192,440. The inherited
-fit remains the model. Fusing Horner steps at the inherited coefficients improved
+fit was retained at that stage. Fusing Horner steps at the inherited coefficients improved
 at most 4 of 196,608 observations. Narrowing the final numerator or denominator
 to 66 or 67 bits increased the disagreements on that sample.
+
+The next refit kept the 68-bit Horner evaluation and exact quotient. It
+estimated the coefficients from 524,288 window probes and 26,624 near-tie inputs, then constrained
+the fit with hardware results at 1, several inputs immediately below 1 in
+magnitude on both signs, and four inputs from Excel EXP. All four Excel answers match the
+EPYC result on build 16.0.20625.20142. Soft-AMD EXP improves from two matches to
+four. The input encodings are `bfd0b9f00a4199ea`, `bfc552a489c5e2df`,
+`bfd0aa03a85726fc` and `bfcbd6dbaf60d52a`.
+
+| Set | Rows | Inherited model RN/RD/RU | Refit RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,047,069 (RN) | 1,048,174 (RN) |
+| Map EXP | 4,194,304 | 4,192,695 / 4,192,686 / 4,192,686 | 4,193,866 / 4,193,835 / 4,193,835 |
+| Map signed pow2 | 4,194,304 | 4,192,876 / 4,192,813 / 4,192,813 | 4,193,916 / 4,193,863 / 4,193,863 |
+| Canary random | 4,096 | 4,090 (RN) | 4,093 (RN) |
+| Canary walk | 4,096 | 4,030 (RN) | 4,063 (RN) |
+
+A new holdout seed, `3321096149`, was drawn after the final fit. The EXP map
+matches 1,048,470 / 1,048,449 / 1,048,449 and signed pow2
+1,048,483 / 1,048,467 / 1,048,467 (RN/RD/RU, 1,048,576 per mode).
+The refit changes 21 deep, 231 map and 42 canary matches to results one
+extended ulp from the hardware. The coefficient changes move those operands
+across rounding boundaries. The rows are in `hosts/dna-firehorse/f2xm1-active-*-lost.tsv`.
+The remaining normal-operand differences belong to dc-gj1cr.4. The remaining
+extended exception and encoding cases belong to dc-r8tc9.
 
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
 the smaller of `abs(y)`, `abs(x)` over the larger: below 3/64 the arctangent of that quotient cut
-to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32). For x > 0 and
+to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32), the remainder's
+arctangent a degree-9 polynomial cut to 67 bits (`VALUE-table-polynomial`). For x > 0 and
 `abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
 (`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
 `abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
@@ -308,7 +334,7 @@ rounding's handling.
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
 | `X87.FPATAN.INTEL-6-60.VALUE-table-32` | From 3/64 to 1 in `q = abs(y)/x` the error against the exact value is one offset per interval between odd multiples of 1/64 (jumps at 5/64, 7/64, 11/64, 13/64, 15/64, 19/64 ... 31/64, about -0.05 to +0.05 ulp), so the table points are j/32. With `j` the nearest integer to 32 q, `c = j/32`, `T = atan(c)` rounded to nearest at 67 bits and `r = (abs(y) - c x) / (x + c abs(y))` cut toward zero to 67 bits, the result is `sign(y) (T + atan(r))` rounded once: as ATAN calls it (x = 1), 19,855 of 20,000 random operands of [1/16, 1) under RN, RD and RU together (exact rounding 18,686); T unrounded 18,686, r rounded to 64 bits 19,571. For other divisors the reduction is formed from y and x, not from a rounded quotient: 38,349 of 38,683 random pairs with x from 2^-20 to 2^20 (exact rounding 36,030; r from the quotient rounded to 64 bits 21,642, to 67 bits 36,441). Below 3/64 there is no table: from 1/64 to 3/64 (j = 1) the exact rounding gives 59,824 of 59,840 and the table form 55,149; below 1/64 39,997 of 40,000 | measured | `intervals` on random operands (lane x87b, scripts in its run folder) |
-| `X87.FPATAN.INTEL-6-60.VALUE-table-noise` | What the table form leaves grows as q falls: per binade of q from 1/16 up, 1.7%, 0.7%, 0.4%, 0.1% of rows missed (x = 1, positive y), the needed corrections about 2^-73.5 in absolute size in every binade (up to 0.03 ulp at 1/16, 0.002 at 1/2); from 3/64 to 1/16, 3.7%. Not it: the denominator rounded or cut at 64 or 67 bits, the quotient cut or rounded at 64 to 68 bits, `r` as the numerator times a reciprocal rounded at 64 to 70 bits, `atan(r)` as `r + RN64(r64 * R)`, `r`, `atan(r)` or T on absolute grids of 2^-70 to 2^-76 | measured | same |
+| `X87.FPATAN.INTEL-6-60.VALUE-table-noise` | (Explained by `VALUE-table-polynomial` below.) What the table form leaves grows as q falls: per binade of q from 1/16 up, 1.7%, 0.7%, 0.4%, 0.1% of rows missed (x = 1, positive y), the needed corrections about 2^-73.5 in absolute size in every binade (up to 0.03 ulp at 1/16, 0.002 at 1/2); from 3/64 to 1/16, 3.7%. Not it: the denominator rounded or cut at 64 or 67 bits, the quotient cut or rounded at 64 to 68 bits, `r` as the numerator times a reciprocal rounded at 64 to 70 bits, `atan(r)` as `r + RN64(r64 * R)`, `r`, `atan(r)` or T on absolute grids of 2^-70 to 2^-76 | measured | same |
 | `X87.FPATAN.INTEL-6-60.VALUE-model` | The model with the table: deep walks 1,047,479 of 1,048,576 (exact rounding 1,038,919; gains 9,071 and loses 511 rows, listed per walk in `fpatan-table-deep-lost.tsv`); 400,000 random operands of [1/16, 1) as ATAN calls it 398,898 under RN (386,858); 120,000 of [2^-7, 2^-4) 119,725 (119,201); 40,000 pairs with other divisors 39,805 (38,649); canary `random` 3,998 of 4,096 under 133f (3,993), `walk` 4,094 (4,015), `chain-atan` 4,093 (4,091), `chain-atan-reduced` 3,822 (3,819), `special` 1,265 (1,260). Canary rows lost: 3 of `chain-atan-reduced` 133f, 1 each under 173f and 1b3f, 2 of `chain-atan` 133f and 2 under 1b3f, 1 of `random` under 1b3f and 1f3f, 3 of `walk` under 173f and 3 under 1b3f | measured | deep, canary, `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout` | Seed 0x62b8bfac (the id of 62b8bface, which froze the table), drawn after the freeze: ATAN's shape, 250,000 random x from 2^-5 to 1, both signs, 249,165 under RN (exact rounding 242,434); 50,000 pairs with other positive divisors 49,747 | measured | `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-above` | With x > 0 and `abs(y) > x` the error, binned by `q = x/abs(y)`, jumps at the same odd multiples of 1/64 as below 1: the angle of q is formed as for `abs(y) <= x` (the table from 3/64, the exact angle below), cut toward zero to 67 bits, and subtracted from pi/2 rounded to nearest at 67 bits (66, 67 and 68 bits give one value); the difference is rounded once. As ATAN calls it (x = 1, y from 1 to 16) 5,990 of 6,000 under RN, RD and RU together (exact rounding 5,522); the sum cut at 68 bits instead, 5,768; a combined table `pi/2 - atan(c)` rounded at 67 bits less atan(r) falls below the exact rounding in every binade of y from 1 to 16 (16,997 against 17,161 of 20,000 in [1, 2)). Pairs with other divisors (|y| up to 2^7 x): table ratios 18,477 of 18,501, direct ratios (q below 3/64) 11,467 of 11,499 (exact rounding 17,198 and 11,127) | measured | `intervals` (lane x87b) |
@@ -321,6 +347,8 @@ rounding's handling.
 | `X87.FPATAN.INTEL-6-60.VALUE-map-holdout` | The map shapes with seed 0xbad383a1 (fixed after bad383a1a froze the model), 1,048,576 rows each under RN; RD; RU (`holdout-bad383a1.tsv`): `map-atan` 1,048,418; 1,048,444; 1,048,408 (exact rounding 1,037,412; 950,526; 950,855); `map-atan-reduced` 1,048,342; 1,048,307; 1,048,416 (978,499; 1,000,855; 955,494); `map-atan2` every row (1,048,576; 660,165; 659,506) | measured | `map --seed` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-negative` | With x < 0: for `abs(y) <= abs(x)` pi rounded to nearest at 67 bits less the angle of `abs(y)/abs(x)` cut to 67 bits, for `abs(y) > abs(x)` pi/2 at 67 bits plus the angle of `abs(x)/abs(y)` cut to 67 bits, the sign y's, rounded once: 24,866 of 24,868 and 5,131 of 5,132 random pairs under RN, RD and RU together (magnitudes 2^-20 to 2^20, ratios 2^-50 to 2^10); without the cut 24,816 and 5,065. Soft-Intel before this: 29,429 of 30,000 under RN, after 29,998; canary `random` 4,096 of 4,096 under 133f (4,065), 4,096, 4,095, 4,095 under 173f, 1b3f, 1f3f (4,060, 4,057, 4,059); `special` 1,287 (1,286); no canary row lost. Excel's chains never pass a negative divisor (ATAN2 divides first) | measured | `intervals`, canary (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-negative` | Seed 0xfaf82568 (the id of faf82568d, which froze the negative-divisor form), drawn after the freeze: 60,000 random pairs with x < 0, 59,999 under RN (the model before it 58,820) | measured | `intervals` (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.VALUE-table-polynomial` | The table path's residual is how r and its arctangent are formed: the denominator `x + c abs(y)` is cut toward zero to 67 bits before the division (r cut to 67 bits as before), and atan r is the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` cut toward zero to 67 bits (on its own binade); `T + A` is then exact and rounded once (on 4 of the 6 test rows RN, RD and RU are one value). Found from the probes: binned by r, the needed corrections double per binade of r (relative to r, not absolute); against the fraction of atan r on its 67-bit grid every missed row needs exactly minus that fraction (the 67-bit cut); the rows the cut leaves need +-1 unit only where atan r lies within 0.03 of a grid point, and those constraints on the pre-cut error E(r) are met by an odd polynomial of degree 9 with leading coefficient 1 (all 26,402 constraints of 3.5 million rows; degree 7 infeasible; a free linear term fits -0.13 +- 0.93 units of 2^-80 at abs(r) = 1/64, so the leading coefficient is 1). The error against atan r oscillates (sign changes near 64 abs(r) = 0.45, 0.72, 0.92), about 2^-72 relative; no Remez minimax (relative or absolute weight, domain 2^-12 to 1.25 2^-12) meets every constraint, so G is fitted: the max-margin centre of 48,042 constraints (6.5 million rows, one conflicting row dropped), `soft87::FPATAN_G`. On 3,000,000 fresh rows with q from 3/64 to 1 (half x = 1, half other divisors; fitted on the first 3.5 million only), RN, RD and RU together: 13,055 rows missed by the model before, 303 with the two cuts and the exact arctangent, 3 with the polynomial (each within 0.0005 of a 67-bit unit of the cut, the size of a 64-bit rounding inside the polynomial: open). The direct path (below 3/64) keeps the exact arctangent of the cut quotient: 399,943 of 400,000 random ratios from 2^-10 to 3/64 (cut at 68 to 79 bits or on absolute grids, no better); its 57 misses (9 below 1/64) are open | measured | `intervals` (lane x87c, scripts in its run folder) |
+| `X87.FPATAN.INTEL-6-60.VALUE-model-polynomial` | The model with the polynomial (commit of this claim): deep walks 1,048,556 of 1,048,576 (1,047,479 before; gains 1,077, loses 0; the 20 left are ratios below 3/64, the direct path); `map-atan` 4,194,294; 4,194,295; 4,194,293 under RN; RD; RU (4,193,698; 4,193,729; 4,193,768); `map-atan-reduced` 4,194,267; 4,194,271; 4,194,274 (4,193,381; 4,193,139; 4,193,563); canary `random` 4,096 under every control word (4,095 under 1b3f and 1f3f before), `walk` 4,096, 4,096, 4,096 under 133f, 173f, 1b3f (4,094, 4,085, 4,091), `chain-atan` 4,096 each (4,093, 4,096, 4,094), `chain-atan-reduced` 4,096 each (4,093, 4,094, 4,095), `special` unchanged; no canary row lost | measured | deep, map, canary (lane x87c) |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
