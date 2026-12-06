@@ -4694,11 +4694,12 @@ mod tests {
             evaluated("=SIN(EXP(-745))", CalcValue::empty()),
             Ok(CalcValue::number(f64::from_bits(1)))
         );
-        // LN still refuses the computed subnormal at its argument boundary (dc-vs2xl.5).
-        assert!(matches!(
+        // LN takes the computed subnormal as it is: Excel 16.0.20625.20142 gives c0874385446d71c3
+        // for LN of the least subnormal (na5 sweep1, dc-vs2xl.5).
+        assert_eq!(
             evaluated("=LN(EXP(-745))", CalcValue::empty()),
-            Err(EvalFault::Function(FunctionFault::NotImplemented { .. }))
-        ));
+            Ok(CalcValue::number(f64::from_bits(0xc087_4385_446d_71c3)))
+        );
     }
 
     /// A file's field access `_FV(value, field)` is FIELDVALUE (dc-ifc): #FIELD! for a value that is

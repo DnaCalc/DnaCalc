@@ -227,16 +227,21 @@ fn hyperbolic_functions() {
     close(call("CSCH", vec![n(1.0)]), 0.8509181282393216, 1e-15);
 }
 
-/// Recorded build-20228 admission witnesses: the ported kernels implement DAZ,
-/// and the catalogue must let those inputs reach them.
+/// Excel 16.0.20625.20142 (na5 sweep1, dc-vs2xl.5): a computed subnormal reaches these kernels as
+/// it is. ATANH returns it; COMBIN's and COMBINA's number fails for both signs against a count of
+/// 2 or 3, and their count truncates a positive one to 0. (The build-20228 readings these rows
+/// replace wrote the subnormal to a cell, which holds +0.)
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn measured_subnormal_admission_reaches_the_kernel() {
-    for bits in [1, 0x8000_0000_0000_0001] {
-        exact(call("ATANH", vec![n(f64::from_bits(bits))]), 0.0);
-        exact(call("COMBIN", vec![n(f64::from_bits(bits)), n(0.0)]), 1.0);
-        exact(call("COMBIN", vec![n(1.0), n(f64::from_bits(bits))]), 1.0);
-        exact(call("COMBINA", vec![n(1.0), n(f64::from_bits(bits))]), 1.0);
+    for bits in [1, 0x8000_0000_0000_0001, 0x000f_ffff_ffff_ffff, 0x800f_ffff_ffff_ffff] {
+        exact(call("ATANH", vec![n(f64::from_bits(bits))]), f64::from_bits(bits));
+        error(call("COMBIN", vec![n(f64::from_bits(bits)), n(2.0)]), Num);
+        error(call("COMBINA", vec![n(f64::from_bits(bits)), n(3.0)]), Num);
+    }
+    for bits in [1, 0x000f_ffff_ffff_ffff] {
+        exact(call("COMBIN", vec![n(5.0), n(f64::from_bits(bits))]), 1.0);
+        exact(call("COMBINA", vec![n(4.0), n(f64::from_bits(bits))]), 1.0);
     }
     error(call("ATANH", vec![t("not a number")]), Value);
     error(call("COMBIN", vec![n(-f64::MIN_POSITIVE), n(0.0)]), Num);

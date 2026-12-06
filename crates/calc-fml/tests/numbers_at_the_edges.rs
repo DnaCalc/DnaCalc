@@ -904,3 +904,91 @@ fn dc_87edr_product_subnormals() {
         assert_eq!(got.as_number().map(f64::to_bits), Some(expected_bits), "{formula}");
     }
 }
+
+/// dc-vs2xl.5, Excel 16.0.20625.20142 (AMD Ryzen 7 4800H, na5 sweep1 and negzero1): a computed
+/// subnormal reaches a function's numeric argument as the tiny signed number it is. A positive
+/// one passes `> 0` checks and truncates to 0; a negative one fails `>= 0` checks; continuous
+/// kernels compute with it. A negative subnormal reads as the text `-0` (NUM.SUBNORMAL.TEXT).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_vs2xl5_functions_take_subnormal_arguments() {
+    const PU: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022))";
+    const NU: &str = "(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const PX: &str = "(2*POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const NX: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-2*POWER(2,-1022))";
+    for x in [PU, NU, PX, NX] {
+        assert_bits(&format!("=ACOS({x})"), 0x3ff9_21fb_5444_2d18);
+        assert_bits(
+            &format!("=BETA.DIST(2,8,10,TRUE,{x},3)"),
+            0x3fef_207c_48fd_9586,
+        );
+        assert_bits(&format!("=BITLSHIFT(4,{x})"), 0x4010_0000_0000_0000);
+    }
+    for x in [PU, PX] {
+        assert_bits(&format!("=BESSELJ(1.9,{x})"), 0x3fd2_0950_b89e_48a1);
+        assert_bits(&format!("=CHISQ.DIST.RT({x},10)"), 0x3ff0_0000_0000_0000);
+        assert_bits(
+            &format!("=BINOM.DIST({x},10,0.5,FALSE)"),
+            0x3f50_0000_0000_0000,
+        );
+        assert_text(&format!("=BASE({x},2)"), "0");
+        assert_text(&format!("={x}&\"\""), "0");
+        assert_text(&format!("=VALUETOTEXT({x})"), "0");
+        assert_bits(&format!("=BIN2DEC({x})"), 0);
+    }
+    for x in [NU, NX] {
+        assert_error(&format!("=BESSELJ(1.9,{x})"), WorksheetErrorCode::Num);
+        assert_error(&format!("=CHISQ.DIST.RT({x},10)"), WorksheetErrorCode::Num);
+        assert_error(
+            &format!("=BINOM.DIST({x},10,0.5,FALSE)"),
+            WorksheetErrorCode::Num,
+        );
+        assert_error(&format!("=BASE({x},2)"), WorksheetErrorCode::Num);
+        assert_text(&format!("={x}&\"\""), "-0");
+        assert_text(&format!("=VALUETOTEXT({x})"), "-0");
+        assert_error(&format!("=BIN2DEC({x})"), WorksheetErrorCode::Num);
+        assert_error(&format!("=OCT2HEX({x},4)"), WorksheetErrorCode::Num);
+    }
+    // A number is FALSE as a logical when its top 16 bits are zero (na5 logical1 and logical2): the
+    // positive subnormals below 2^-1026 are FALSE, from 0001000000000000 up and every negative
+    // one TRUE.
+    const BELOW: &str = "((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022))";
+    const AT: &str = "((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))";
+    for (x, truth) in [
+        (PU, false),
+        (BELOW, false),
+        (AT, true),
+        (PX, true),
+        (NU, true),
+        (NX, true),
+    ] {
+        assert_bits(
+            &format!("=IF({x},1,2)"),
+            if truth {
+                0x3ff0_0000_0000_0000
+            } else {
+                0x4000_0000_0000_0000
+            },
+        );
+        assert_logical(&format!("=OR({x})"), truth);
+        assert_logical(&format!("=AND({x},TRUE)"), truth);
+        assert_logical(&format!("=XOR(FALSE,{x})"), truth);
+        assert_logical(&format!("=NOT({x})"), !truth);
+        assert_bits(
+            &format!("=IFS({x},1,TRUE,2)"),
+            if truth {
+                0x3ff0_0000_0000_0000
+            } else {
+                0x4000_0000_0000_0000
+            },
+        );
+    }
+    // Measured differences whose kernels are not aligned yet stay typed refusals: COT divides
+    // by the subnormal, which Excel answers #DIV/0! (owner in the refusal table).
+    for x in [PU, NU, PX, NX] {
+        assert!(
+            eval_formula(&format!("=COT({x})")).is_err(),
+            "COT({x}) stays refused"
+        );
+    }
+}
