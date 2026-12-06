@@ -519,6 +519,8 @@ impl WorkbookAutomation {
             Self::workbook_read_only,
         );
         handlers.on("Workbooks", "Close", InvokeKind::Method, Self::books_close);
+        handlers.on("Application", "MacroOptions", InvokeKind::Method, Self::macro_options);
+        handlers.on("Application", "_MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on(
             "Workbook",
             "Close",
@@ -528,6 +530,60 @@ impl WorkbookAutomation {
     }
     fn book_object(id: u64) -> AutoValue {
         AutoValue::Object(object("Workbook", ObjectKey::Workbook(id)))
+    }
+    fn macro_options(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        const OWNER: &str = "dc-oxh8w.41";
+        let invalid = || {
+            AutoError::excel(
+                1004,
+                "Unable to get the MacroOptions property of the Application class",
+            )
+        };
+        self.with_app_target(target, |meta| {
+            if call.args.len() > call.member.params.len() {
+                return Err(geometry::bad_count());
+            }
+            let Some(name) = call.arg(0).as_text() else {
+                return Err(AutoError::not_modelled("Application.MacroOptions Macro argument", OWNER));
+            };
+            if matches!(call.arg(1), AutoValue::Text(text) if text.utf16_code_units().len() > 255) {
+                return Err(invalid());
+            }
+            let category = match call.arg(6) {
+                AutoValue::I2(value) => Some(i32::from(*value)),
+                AutoValue::I4(value) => Some(*value),
+                _ => None,
+            };
+            if category.is_some_and(|value| value > 32) {
+                return Err(invalid());
+            }
+            let books = self.open_books()?;
+            let (book, request) = match name.rsplit_once('!') {
+                Some((qualifier, request)) => {
+                    let qualifier = qualifier.trim();
+                    let qualifier = qualifier
+                        .strip_prefix('\'')
+                        .and_then(|quoted| quoted.strip_suffix('\''))
+                        .unwrap_or(qualifier)
+                        .replace("''", "'");
+                    let book = books.iter().find(|b| {
+                        calc_value::workbook_names_equal(&b.full_name, &qualifier)
+                            || calc_value::workbook_names_equal(book_name(&b.full_name), &qualifier)
+                    });
+                    (book, request)
+                }
+                None => {
+                    let active = self.active_book_id(meta.ok_or_else(invalid)?.workbook)?;
+                    (books.iter().find(|book| book.id == active), name.as_str())
+                }
+            };
+            let book = book.ok_or_else(invalid)?;
+            let request = request.trim().trim_matches('\'');
+            if book.runner.as_ref().is_none_or(|runner| !runner.knows(request)) {
+                return Err(invalid());
+            }
+            Err(AutoError::not_modelled("Application.MacroOptions metadata update", OWNER))
+        })
     }
     pub(super) fn active_book_id(&self, fallback: u64) -> Result<u64, AutoError> {
         let books = self.open_books()?;

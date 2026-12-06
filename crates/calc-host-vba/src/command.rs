@@ -493,6 +493,47 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn macro_options_resolves_the_target_workbook_and_reports_excel_errors() {
+        let (mut session, owner) = project();
+        second_book("Other.xlsm", OTHER);
+        let model = &owner.automation;
+        model.with_event_session(&mut session, false, || {
+            let app = model.application();
+            let descriptor = Descriptor::get();
+            let invoke = |target: &calc_object_model::ObjectRef, name, kind, args| {
+                let member = descriptor.member(target.interface, name, kind).unwrap();
+                model.invoke(target, &Call { interface: target.interface, member, args, lcid: 0 })
+            };
+            let Ok(AutoValue::Object(books)) = invoke(&app, "Workbooks", InvokeKind::Get, vec![]) else {
+                panic!("Expected Workbooks");
+            };
+            let Ok(AutoValue::Object(other)) = invoke(&books, "Item", InvokeKind::Get, vec![AutoValue::I4(2)]) else {
+                panic!("Expected second workbook");
+            };
+            invoke(&other, "Activate", InvokeKind::Method, vec![]).unwrap();
+
+            for args in [
+                vec![AutoValue::text("Answer"), AutoValue::text("bare uses the active book")],
+                vec![AutoValue::text("'Closed.xlsm'!Answer"), AutoValue::text("missing book")],
+                vec![AutoValue::text("'Test Book.xlsm'!Missing"), AutoValue::text("missing macro")],
+                vec![AutoValue::text("'Test Book.xlsm'!Answer"), AutoValue::text(&"x".repeat(256))],
+                vec![AutoValue::text("WhoAmI"), AutoValue::Missing, AutoValue::Missing,
+                    AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::I4(99)],
+            ] {
+                let result = invoke(&app, "MacroOptions", InvokeKind::Method, args);
+                assert!(matches!(result, Err(AutoError::Excel { number: 1004, ref description })
+                    if description == "Unable to get the MacroOptions property of the Application class"), "{result:?}");
+            }
+            for name in ["WhoAmI", "'Test Book.xlsm'!Module1.Answer"] {
+                let result = invoke(&app, "MacroOptions", InvokeKind::Method,
+                    vec![AutoValue::text(name), AutoValue::text("help")]);
+                assert!(matches!(result, Err(AutoError::NotModelled { owner: "dc-oxh8w.41", .. })), "{result:?}");
+            }
+        });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn application_run_maps_arguments_defaults_and_procedure_results() {
         let (mut session, owner) = project();
         let args = [AutoValue::text("Answer"), AutoValue::Missing, AutoValue::I4(8)];
