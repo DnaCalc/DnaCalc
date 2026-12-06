@@ -511,6 +511,36 @@ rounding's handling.
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-polynomial` | Seed 0x10ef1016 (the id of 10ef10169, which froze the polynomial), drawn after the freeze: `map-atan` 1,048,573; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (the model before 1,048,442; 1,048,429; 1,048,417; exact rounding 1,037,328; 950,887; 950,509), `map-atan-reduced` 1,048,570; 1,048,568; 1,048,568 (1,048,341; 1,048,302; 1,048,385; exact rounding 978,727; 1,001,567; 956,598) (`holdout-10ef1016.tsv`); `intervals` on fresh operands from the same seed, under RN: ATAN's shape, 250,000 x from 1/16 to 1 (both signs) 249,999 (before 249,314; exact rounding 241,774), 50,000 pairs with other divisors 49,998 (49,826; 48,369; both misses are ratios just below 3/64, the direct path) | measured | `map --seed`, `intervals` (lane x87c) |
 | `X87.FPATAN.INTEL-6-60.VALUE-direct-series` | The direct path (ratio q from 2^-40 to 3/64, q the quotient cut to 67 bits) is `q - D`, exact, rounded once, with `z = q^2` rounded to nearest at 64 bits (ties to even or away alike), `D = cut67(q * cut67(z * RN64(g(z))))`, `g = (q - atan q)/q^3` as a series in z: on 400,000 random ratios from 2^-10 to 3/64 (x = 1, y a binary64), RN, RD and RU together, 57 rows missed by the exact arctangent, 25 by this form; z cut at 64 bits 97, rounded at 63, 65 or 66 bits 95, 53, 57; the difference cut at 67 to 70 bits loses about 6,300 of 100,176 informative rows. Rust model: RN 399,967 -> 399,987 of those rows; deep walks 1,048,556 -> 1,048,565 (gains 12, loses 3: `fpatan-direct-deep-lost.tsv`); `map-atan` 4,194,294; 4,194,295; 4,194,293 -> 4,194,301; 4,194,298; 4,194,296 under RN; RD; RU, `map-atan-reduced` 4,194,267; 4,194,271; 4,194,274 -> 4,194,276; 4,194,282; 4,194,282, `map-atan2` every row before and after (the maps gain 54 rows, lose 13: `fpatan-direct-map-lost.tsv`); canary unchanged (every FPATAN set 4,096 of 4,096, `special` the same). Holdout seed 0x4f018385 (after the freeze, 4f0183850): ATAN's shape, 200,000 ratios from 1/64 to 3/64, RN 199,972 -> 199,987, RN, RD and RU together 199,943 -> 199,976; other divisors, 200,000 ratios from 2^-10 to 3/64, RN 199,965 -> 199,968, together 199,930 -> 199,942. The misses left are open | measured | `intervals`, deep (lane x87c) |
 
+## The AMD model of FPTAN (dc-gj1cr.7)
+
+On AMD-23-1 the tiny-angle expression is `RN68(r C) / C`, rounded under the
+instruction's rounding control. `C = 0xb9f25a5eef7c79a2c × 2^-67`. Adjacent
+significands have the same sequence of rounding directions at all five tested
+exponents from -1,000 to -35. The sequence constrains the product's constant.
+Probes on both sides of the product's normalization boundary distinguish the
+68-bit constant from wider candidates that fit the initial windows.
+
+For wide operands, the instruction reduces the magnitude by the nearest
+multiple of pi66/2, then uses the tangent or negative cotangent of the
+remainder, depending on parity. Results with the original operand at
+magnitudes from 2^63 agree in the 147,456 range probes. The firehorse and
+kode-fi hardware digests agree for the eight comparable non-special
+canaries. The six special-encoding digest differences belong to dc-r8tc9.
+
+Held-out seed `2675977612` matches all 638,976 tiny RN/RD/RU results, up from
+426,392. Above 1 in magnitude and below 2^63 it matches 812,304 of 835,584,
+compared with 108,509 for exact mathematical tangent. The 2,375 observations
+that shifted away from their hardware result are listed in
+`hosts/dna-firehorse/fptan-tiny-raw-lost.tsv`. They use the reduced-angle
+approximation, which remains with dc-gj1cr.7. The nine canary losses are in
+`hosts/dna-firehorse/fptan-tiny-canary-lost.tsv`.
+
+Held-out map seed `2228853169` matches 1,034,026 / 1,032,031 / 1,032,031 of
+1,048,576 each under RN/RD/RU, from 1,034,026 / 795,722 / 795,722, with no
+losses. All 40 selected worksheet TAN differences from the baseline were
+confirmed by Touchstone Excel 16.0.20625.20142 and remained after the change.
+They belong to dc-gj1cr.7's remaining reduced-angle calculation.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
