@@ -741,7 +741,8 @@ struct Stripped {
     name_locale: Option<crate::locale::LocaleId>,
     name_lcid: Option<u16>,
     locale_declared: bool,
-    packed_calendar: Option<(u8, usize)>,
+    packed_calendar: Option<u8>,
+    locale_position: Option<usize>,
     decimal_digits: Option<&'static str>,
 }
 
@@ -752,6 +753,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
     let mut locale_declared = false;
     let mut currency_tag_seen = false;
     let mut packed_calendar = None;
+    let mut locale_position = None;
     let mut decimal_digits = None;
     let mut chars = section.chars().peekable();
     let (mut quoted, mut escaped) = (false, false);
@@ -790,6 +792,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                     let (symbol, locale) = body.split_once('-').unwrap_or((body, ""));
                     if !locale.is_empty() {
                         locale_declared = true;
+                        locale_position = Some(out.chars().count());
                         use crate::locale::LocaleId;
                         // The packed locale tag carries the calendar in the third byte
                         // and the name locale in its low word.
@@ -799,8 +802,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                             .filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21 | 23));
                         let default_calendar = locale_value
                             .filter(|value| value >> 24 != 0 && (value >> 16) & 0xff == 0);
-                        packed_calendar = packed_locale
-                            .map(|value| ((value >> 16) as u8, out.chars().count()));
+                        packed_calendar = packed_locale.map(|value| (value >> 16) as u8);
                         name_lcid = packed_locale.or(default_calendar)
                             .map(|value| value as u16)
                             .or_else(|| u16::from_str_radix(locale, 16).ok())
@@ -828,7 +830,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
             _ => out.push(ch),
         }
     }
-    Ok(Stripped { code: out, name_locale, name_lcid, locale_declared, packed_calendar, decimal_digits })
+    Ok(Stripped { code: out, name_locale, name_lcid, locale_declared, packed_calendar, locale_position, decimal_digits })
 }
 
 /// Excel allows one currency or locale tag per section, including inactive sections.
@@ -2847,9 +2849,12 @@ fn calendar_and_body<'a>(
     use datetime::GregorianNames;
 
     let (calendar, body) = datetime::calendar_prefix(&stripped.code);
-    if let Some((id, position)) = stripped.packed_calendar
+    if let Some(id) = stripped.packed_calendar
         && matches!(date_format, datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
     {
+        // When the active section has no tag, its fields precede the
+        // inherited calendar's year shift.
+        let position = stripped.locale_position.unwrap_or_else(|| stripped.code.chars().count());
         let prefix_length = stripped.code.len() - body.len();
         let preceded_by_b2 = calendar == Some(Hijri) && position >= 2;
         if !matches!(id, 6 | 23) && preceded_by_b2 && position < prefix_length {
@@ -2896,14 +2901,21 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     let sections = sections(code);
     let (index, signed_section) = choose_index(&sections, value)?;
     let section = &sections[index];
-    let stripped = strip_tokens(section)?;
-    let Stripped { name_locale, name_lcid, locale_declared, .. } = stripped;
-    // The first section supplies the decimal style for all numeric sections.
-    let decimal_digits = if index == 0 {
-        stripped.decimal_digits
-    } else {
-        strip_tokens(&sections[0]).ok().and_then(|first| first.decimal_digits)
-    };
+    let mut stripped = strip_tokens(section)?;
+    if index != 0 {
+        // Locale, calendar and decimal style come from the first section.
+        // The tag's position and any currency symbol belong to the active one.
+        if let Ok(first) = strip_tokens(&sections[0]) {
+            stripped.name_locale = first.name_locale;
+            stripped.name_lcid = first.name_lcid;
+            stripped.locale_declared = first.locale_declared;
+            stripped.packed_calendar = first.packed_calendar;
+            stripped.decimal_digits = first.decimal_digits;
+        } else {
+            stripped.decimal_digits = None;
+        }
+    }
+    let Stripped { name_locale, name_lcid, locale_declared, decimal_digits, .. } = stripped;
     let code_decimal = profile
         .format_code_decimal_token
         .chars()
