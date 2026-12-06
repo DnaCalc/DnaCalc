@@ -530,6 +530,43 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
     Ok(kept)
 }
 
+/// What worksheet number coercion (not VALUE) makes of date text after a leading space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SpacedDate {
+    /// A day and a month name: read as VALUE reads it.
+    Reads,
+    /// A day and a month name followed by a time or an AM/PM marker: Excel reads it in a way
+    /// not modelled (" 3 jan 12:00" is 40904.05).
+    NotModelled,
+    /// Any other date or time: #VALUE!.
+    Rejected,
+}
+
+/// Excel 16.0.20625.20142 (dc-h8xb0): after a leading space, coercion reads only a day and a
+/// month name (" 3 jan", " 3-jan", " 3/jan", " 3jan", " 31 dec"); " jan 3", " 3 jan 2026",
+/// " 1/3", " 12:30" and " 1-jan-2026" are #VALUE!.
+pub(crate) fn spaced_date(text: &str) -> SpacedDate {
+    let body = text.trim_matches(' ');
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=2).contains(&digits) {
+        return SpacedDate::Rejected;
+    }
+    let rest = body[digits..].trim_start_matches([' ', '-', '/']);
+    let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+    if letters == 0 || month_named(&rest[..letters].to_ascii_lowercase()).is_none() {
+        return SpacedDate::Rejected;
+    }
+    let tail = &rest[letters..];
+    if tail.is_empty() {
+        return SpacedDate::Reads;
+    }
+    let marker = tail.trim_start_matches(' ').to_ascii_lowercase();
+    if tail.starts_with(' ') && (tail.contains(':') || matches!(marker.as_str(), "a" | "am" | "p" | "pm")) {
+        return SpacedDate::NotModelled;
+    }
+    SpacedDate::Rejected
+}
+
 fn month_named(word: &str) -> Option<i64> {
     const NAMES: [&str; 12] = [
         "january",
