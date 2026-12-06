@@ -214,8 +214,9 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) with x > 0, `abs(y) <= x` and
-`abs(y)/x >= 3/64` by a table of atan(j/32) (calc-func `soft87::fpatan_table32`); every other
-operand pair keeps the exact rounding.
+`abs(y)/x >= 3/64` by a table of atan(j/32), and with x > 0, `abs(y) > x` as pi/2 less the angle
+of `x/abs(y)` (table or exact) cut to 67 bits (calc-func `soft87::fpatan_table32`,
+`fpatan_angle_intel`); a negative divisor, and `abs(y) <= x` below 3/64, keep the exact rounding.
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -223,7 +224,9 @@ operand pair keeps the exact rounding.
 | `X87.FPATAN.INTEL-6-60.VALUE-table-noise` | What the table form leaves grows as q falls: per binade of q from 1/16 up, 1.7%, 0.7%, 0.4%, 0.1% of rows missed (x = 1, positive y), the needed corrections about 2^-73.5 in absolute size in every binade (up to 0.03 ulp at 1/16, 0.002 at 1/2); from 3/64 to 1/16, 3.7%. Not it: the denominator rounded or cut at 64 or 67 bits, the quotient cut or rounded at 64 to 68 bits, `r` as the numerator times a reciprocal rounded at 64 to 70 bits, `atan(r)` as `r + RN64(r64 * R)`, `r`, `atan(r)` or T on absolute grids of 2^-70 to 2^-76 | measured | same |
 | `X87.FPATAN.INTEL-6-60.VALUE-model` | The model with the table: deep walks 1,047,479 of 1,048,576 (exact rounding 1,038,919; gains 9,071 and loses 511 rows, listed per walk in `fpatan-table-deep-lost.tsv`); 400,000 random operands of [1/16, 1) as ATAN calls it 398,898 under RN (386,858); 120,000 of [2^-7, 2^-4) 119,725 (119,201); 40,000 pairs with other divisors 39,805 (38,649); canary `random` 3,998 of 4,096 under 133f (3,993), `walk` 4,094 (4,015), `chain-atan` 4,093 (4,091), `chain-atan-reduced` 3,822 (3,819), `special` 1,265 (1,260). Canary rows lost: 3 of `chain-atan-reduced` 133f, 1 each under 173f and 1b3f, 2 of `chain-atan` 133f and 2 under 1b3f, 1 of `random` under 1b3f and 1f3f, 3 of `walk` under 173f and 3 under 1b3f | measured | deep, canary, `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout` | Seed 0x62b8bfac (the id of 62b8bface, which froze the table), drawn after the freeze: ATAN's shape, 250,000 random x from 2^-5 to 1, both signs, 249,165 under RN (exact rounding 242,434); 50,000 pairs with other positive divisors 49,747 | measured | `intervals` (lane x87b) |
-| `X87.FPATAN.INTEL-6-60.EDGE-open` | Not yet measured as a shape: a negative divisor (pi minus the angle), `abs(y) > x` (pi/2 minus the angle), and the directed roundings of small ratios (`RC-chain-atan`) | open | dc-gj1cr.6 |
+| `X87.FPATAN.INTEL-6-60.VALUE-above` | With x > 0 and `abs(y) > x` the error, binned by `q = x/abs(y)`, jumps at the same odd multiples of 1/64 as below 1: the angle of q is formed as for `abs(y) <= x` (the table from 3/64, the exact angle below), cut toward zero to 67 bits, and subtracted from pi/2 rounded to nearest at 67 bits (66, 67 and 68 bits give one value); the difference is rounded once. As ATAN calls it (x = 1, y from 1 to 64) 5,990 of 6,000 under RN, RD and RU together (exact rounding 5,522); the sum cut at 68 bits instead, 5,768; a combined table `pi/2 - atan(c)` rounded at 67 bits less atan(r) falls below the exact rounding in every binade of y from 1 to 16 (16,997 against 17,161 of 20,000 in [1, 2)). Pairs with other divisors (|y| up to 2^7 x): table ratios 18,477 of 18,501, direct ratios (q below 3/64) 11,467 of 11,499 (exact rounding 17,198 and 11,127) | measured | `intervals` (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.VALUE-model-above` | With `abs(y) > x` modelled: 120,000 random y in [1, 64) with x = 1, 119,927 under RN (117,553 before); 30,000 general pairs with `abs(y) > x`, 29,977 (29,385); canary `random` 4,014 of 4,096 under 133f (3,998), 4,004, 3,991, 4,013 under 173f, 1b3f, 1f3f; `special` 1,269 of 2,209 (1,265); no canary row lost; deep walks unchanged (they stay below 1) | measured | `intervals`, canary (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.EDGE-open` | Not yet measured as a shape: a negative divisor (pi minus the angle) and the directed roundings of small ratios (`RC-chain-atan`) | open | dc-gj1cr.6 |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
 

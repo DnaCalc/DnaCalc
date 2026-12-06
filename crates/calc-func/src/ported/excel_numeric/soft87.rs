@@ -1594,33 +1594,29 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
-/// `FPATAN` for a positive divisor and `|y| <= x` with `|y| / x >= 3/64`, the Intel table path:
-/// `j` the nearest integer to `32 |y| / x` (2 to 32), `c = j/32`; the result is `s (T + atan(r))`
-/// rounded once, with `T = atan(c)` rounded to nearest at 67 bits, `r = (|y| - c x) / (x + c |y|)`
-/// cut toward zero to 67 bits and `s` the sign of y. Below 3/64 the hardware is nearer the
-/// exact rounding (no table), and a negative divisor or `|y| > x` is not yet measured: those
-/// return `None`. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
-fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
-    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg {
-        return None;
-    }
-    if (yu.exp, yu.sig) > (xu.exp, xu.sig) {
-        return None;
-    }
-    // 64 |y| / x = (ys << (ey - ex + 6)) / xs; below a shift of 1 the ratio is under 1/32.
-    let shift = yu.exp - xu.exp + 6;
-    if shift < 1 {
-        return None;
-    }
-    let num = (yu.sig as u128) << shift;
-    let j = ((num + xu.sig as u128) / (2 * xu.sig as u128)) as u64;
+/// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it: for a
+/// ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to 32), `c = j/32`, the angle is
+/// `T + atan(r)` with `T = atan(c)` rounded to nearest at 67 bits and
+/// `r = (num - c den) / (den + c num)` cut toward zero to 67 bits; below 3/64 the exact angle (`None`
+/// for the table flag). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
+    let (a, b) = (
+        Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
+        Big::from_unpacked(&Unpacked { neg: false, ..*du }),
+    );
+    // 64 num / den = (ns << (en - ed + 6)) / ds; below a shift of 1 the ratio is under 1/32.
+    let shift = nu.exp - du.exp + 6;
+    let j = if shift < 1 {
+        0
+    } else {
+        let num = (nu.sig as u128) << shift;
+        ((num + du.sig as u128) / (2 * du.sig as u128)) as u64
+    };
     if j < 2 {
-        return None;
+        return (big_atan_unit(a.div(b)), false);
     }
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
-    let (a, b) = (Big::from_unpacked(yu), Big::from_unpacked(xu));
-    let a = Big { neg: false, ..a };
     let r = a.sub(c.mul(b)).div(b.add(c.mul(a)));
     let r = Big {
         m: r.m & !((1u128 << 61) - 1),
@@ -1631,12 +1627,38 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     } else {
         big_atan_unit(r)
     };
-    let v = table.add(atan_r);
+    (table.add(atan_r), true)
+}
+
+/// `FPATAN` for a positive divisor, the Intel paths measured so far: for `|y| <= x` the table
+/// angle of `|y| / x` from 3/64 up (below it the exact rounding: `None`); for `|y| > x`, pi/2
+/// rounded to nearest at 67 bits less the angle of `x / |y|` (table or exact) cut toward zero to
+/// 67 bits. The sign is y's, and the result is rounded once. A negative divisor is not yet
+/// measured (`None`).
+fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
+    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg {
+        return None;
+    }
+    // `inexact`: the table angle carries a transcendental part; pi/2 less a 67-bit angle is exact.
+    let (v, inexact) = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
+        let (angle, table) = fpatan_angle_intel(yu, xu);
+        if !table {
+            return None;
+        }
+        (angle, true)
+    } else {
+        let (angle, _) = fpatan_angle_intel(xu, yu);
+        let angle = Big {
+            m: angle.m & !((1u128 << 61) - 1),
+            ..angle
+        };
+        (big_round_nearest(Big::pi().scale2(-1), 67).sub(angle), false)
+    };
     Some(round_pack(
         yu.neg,
         v.e,
         v.m,
-        true,
+        inexact,
         precision_of(cw),
         rc_of(cw),
     ))
@@ -1715,9 +1737,10 @@ pub(crate) mod intel {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
-    /// A table of atan(j/32) for a positive divisor and ratios from 3/64 to 1 (`fpatan_table32`,
-    /// dc-gj1cr.6); elsewhere the exact value rounded once (a negative divisor, `|y| > x`, and
-    /// below 3/64, where the hardware is within a ten-thousandth of an ulp of the exact value).
+    /// For a positive divisor: a table of atan(j/32) for ratios from 3/64 to 1, and for `|y| > x`
+    /// pi/2 less the angle of `x / |y|` cut to 67 bits (`fpatan_table32`, dc-gj1cr.6); elsewhere
+    /// the exact value rounded once (a negative divisor, and `|y| <= x` below 3/64, where the
+    /// hardware is within a ten-thousandth of an ulp of the exact value).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fpatan_intel(y, x, transcendental_cw(cw))
     }
@@ -2053,7 +2076,39 @@ mod tests {
                 0xbffd_b800_12b4_f402_778e,
             ],
         ];
-        for [y, x, rn, rd, ru] in rows {
+        // |y| > x: pi/2 less the angle of x/|y| cut to 67 bits; as ATAN calls it above 1 (a table
+        // ratio and a direct one) and with other divisors (same host and day).
+        let above: [[u128; 5]; 4] = [
+            [
+                0x3fff_c53b_1863_5da3_64b6,
+                ONE,
+                0x3ffe_fec1_21ca_e5b9_f2a2,
+                0x3ffe_fec1_21ca_e5b9_f2a2,
+                0x3ffe_fec1_21ca_e5b9_f2a3,
+            ],
+            [
+                0xc003_ad81_89ae_534a_a010,
+                ONE,
+                0xbfff_c32a_0f29_690e_4e62,
+                0xbfff_c32a_0f29_690e_4e63,
+                0xbfff_c32a_0f29_690e_4e62,
+            ],
+            [
+                0xbffd_b791_43c1_7892_d977,
+                0x3ffd_9d2e_b988_506a_f09f,
+                0xbffe_dcd8_5390_5b3b_84f0,
+                0xbffe_dcd8_5390_5b3b_84f0,
+                0xbffe_dcd8_5390_5b3b_84ef,
+            ],
+            [
+                0x400c_a21c_763a_6d1a_ecb1,
+                0x4006_c137_e780_b137_174b,
+                0x3fff_c6ad_ad8a_5ce3_a68c,
+                0x3fff_c6ad_ad8a_5ce3_a68c,
+                0x3fff_c6ad_ad8a_5ce3_a68d,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows.into_iter().chain(above) {
             let (y, x) = (value(y), value(x));
             assert_ne!(ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
