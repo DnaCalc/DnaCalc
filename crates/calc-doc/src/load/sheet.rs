@@ -683,7 +683,7 @@ impl Sheet<'_> {
                 }));
             }
             (kind, Some(text), None) => match self.cached(kind, &text, vm).map_err(fail)? {
-                Ok(CachedValue::Number(number)) => Some(CellInput::Number(number)),
+                Ok(CachedValue::Number(number)) => Some(CellInput::Number(opened(number))),
                 Ok(CachedValue::Text(text)) => Some(CellInput::Text(text)),
                 Ok(CachedValue::Logical(logical)) => Some(CellInput::Logical(logical)),
                 Ok(CachedValue::Error(code)) => Some(CellInput::Error(code)),
@@ -1649,6 +1649,18 @@ fn pane_count(text: &str) -> Option<u32> {
         .ok()
         .filter(|n| n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n <= u32::MAX as f64)
         .map(|n| n as u32)
+}
+
+/// A numeric constant as Excel opens it: -0 and a subnormal as +0, every other number as written
+/// (wh1, Excel 16.0.20625 on the Ryzen 7 4800H, 2026-12-06: the dc-vs2xl.1 handmade files read +0
+/// for <v> of +-least and +-largest subnormal, -0 and -0.0; NUM.SUBNORMAL.CELL-WRITE).
+fn opened(number: FiniteNumber) -> FiniteNumber {
+    let value = number.get();
+    if value == 0.0 || value.is_subnormal() {
+        FiniteNumber::new(0.0).expect("zero is finite")
+    } else {
+        number
+    }
 }
 
 #[cfg(test)]
