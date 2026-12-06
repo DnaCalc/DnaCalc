@@ -16,8 +16,8 @@ const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 const SPREADSHEET_DRAWING: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const CHART_NAMESPACE: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
-const FILTER_CHART_NAMESPACE: &str = "http://schemas.microsoft.com/office/drawing/2012/chart";
-const FILTER_EXTENSION: &str = "{02D57815-91ED-43cb-92C2-25804820EDAC}";
+pub(crate) const FILTER_CHART_NAMESPACE: &str = "http://schemas.microsoft.com/office/drawing/2012/chart";
+pub(crate) const FILTER_EXTENSION: &str = "{02D57815-91ED-43cb-92C2-25804820EDAC}";
 const RELATIONSHIP_ATTRIBUTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -451,7 +451,7 @@ fn read_chart_xml_within(
             && let ["chart", "plotArea", kind, "extLst", "ext"] = names.as_slice()
         {
             filter_wrapper = element.name.namespace.as_deref() == Some(FILTER_CHART_NAMESPACE)
-                && matches_filtered_series(kind, &local);
+                && filtered_series_element(kind) == Some(local.as_str());
         }
         if local == "ser" {
             let visible = matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"))
@@ -1070,16 +1070,17 @@ fn read_chart_xml_within(
 }
 
 /// The plot/filter pairs from MS-ODRAWXML 2.2.1.1.
-fn matches_filtered_series(plot: &str, wrapper: &str) -> bool {
-    matches!((plot, wrapper),
-        ("lineChart" | "line3DChart", "filteredLineSeries")
-        | ("barChart" | "bar3DChart", "filteredBarSeries")
-        | ("areaChart" | "area3DChart", "filteredAreaSeries")
-        | ("surfaceChart" | "surface3DChart", "filteredSurfaceSeries")
-        | ("scatterChart", "filteredScatterSeries")
-        | ("radarChart", "filteredRadarSeries")
-        | ("bubbleChart", "filteredBubbleSeries")
-    )
+pub(crate) fn filtered_series_element(plot: &str) -> Option<&'static str> {
+    Some(match plot {
+        "lineChart" | "line3DChart" => "filteredLineSeries",
+        "barChart" | "bar3DChart" => "filteredBarSeries",
+        "areaChart" | "area3DChart" => "filteredAreaSeries",
+        "surfaceChart" | "surface3DChart" => "filteredSurfaceSeries",
+        "scatterChart" => "filteredScatterSeries",
+        "radarChart" => "filteredRadarSeries",
+        "bubbleChart" => "filteredBubbleSeries",
+        _ => return None,
+    })
 }
 
 /// The data of the last series of the last plot that `slot` names, made when missing.

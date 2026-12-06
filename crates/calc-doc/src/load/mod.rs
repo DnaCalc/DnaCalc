@@ -28,7 +28,7 @@
 //! give a save any revision of its model together with the records the save rewrites from.
 
 pub(crate) mod address;
-mod chart;
+pub(crate) mod chart;
 mod chartex;
 mod drawing;
 pub(crate) mod conditional;

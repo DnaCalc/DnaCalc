@@ -147,16 +147,18 @@ fn dc_zjsg_1__an_untouched_save_keeps_the_drawing_parts_byte_for_byte() {
 fn dc_oxh8w_3__retains_imported_chart_filters_across_edits() {
     const CHART_PART: &str = "xl/charts/chart1.xml";
     const SOURCE: &str = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
-        xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart">
+        xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart" xmlns:q="urn:visible">
         <c:chart><c:plotArea><c:barChart>
             <c:barDir val="col"/><c:grouping val="clustered"/>
-            <c:ser><c:idx val="7"/><c:order val="0"/><c:tx><c:v>First</c:v></c:tx></c:ser>
+            <c:ser><c:idx val="7"/><c:order val="0"/><c:tx><c:v>First</c:v></c:tx>
+                <c:extLst><c:ext uri="visible"><q:visibleStyle/></c:ext></c:extLst></c:ser>
             <c:ser><c:idx val="12"/><c:order val="2"/><c:tx><c:v>Last</c:v></c:tx></c:ser>
-            <c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}">
+            <c:extLst xmlns:q="urn:filtered"><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}">
                 <c15:filteredBarSeries>
-                    <c15:ser><c:idx val="3"/><c:order val="1"/><c:tx><c:v>Middle</c:v></c:tx></c15:ser>
+                    <c15:ser><c:idx val="3"/><c:order val="1"/><c:tx><c:v>Middle</c:v></c:tx>
+                        <c:extLst><c:ext uri="filtered"><q:filteredStyle/></c:ext></c:extLst></c15:ser>
                 </c15:filteredBarSeries>
-            </c:ext></c:extLst>
+            </c:ext><c:ext uri="keep"><q:otherStyle/></c:ext></c:extLst>
         </c:barChart></c:plotArea></c:chart>
     </c:chartSpace>"#;
     let bytes = replace_part(CHARTS, CHART_PART, SOURCE.as_bytes());
@@ -191,6 +193,34 @@ fn dc_oxh8w_3__retains_imported_chart_filters_across_edits() {
     let chart = &reloaded.model().definitions().charts(sheet)[index];
     assert_eq!(chart.title.as_deref(), Some("Filtered chart"));
     check_series(chart);
+
+    let mut charts = reloaded.model().definitions().charts(sheet).to_vec();
+    charts[index].plots[0].series[0].filtered = true;
+    charts[index].plots[0].series[1].filtered = false;
+    let model = edited(&reloaded, vec![WorkbookOp::SetCharts { sheet, charts }]);
+    let (saved, _) = save_model(&reloaded, &model);
+    let reloaded = load(&saved);
+    let (sheet, index) = find_chart(&reloaded);
+    let series = &reloaded.model().definitions().charts(sheet)[index].plots[0].series;
+    assert_eq!(series.iter().map(|entry| (entry.index, entry.filtered)).collect::<Vec<_>>(),
+        [(7, true), (3, false), (12, false)]);
+    let xml = calc_doc::XmlPart::from_bytes(CHART_PART, part(&saved, CHART_PART).unwrap());
+    let mut reader = xml.reader();
+    let mut preserved = std::collections::BTreeSet::new();
+    while let Some(event) = reader.next_event().unwrap() {
+        if let calc_doc::XmlEvent::Start(element) = event {
+            for (namespace, name) in [
+                ("urn:visible", "visibleStyle"),
+                ("urn:filtered", "filteredStyle"),
+                ("urn:filtered", "otherStyle"),
+            ] {
+                if element.name.is(namespace, name) {
+                    preserved.insert(name);
+                }
+            }
+        }
+    }
+    assert_eq!(preserved, std::collections::BTreeSet::from(["visibleStyle", "filteredStyle", "otherStyle"]));
 }
 
 fn new_shape(id: u32) -> Shape {

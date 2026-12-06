@@ -16,6 +16,7 @@ const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 pub(crate) mod cache;
 mod colour;
 mod create;
+mod filter;
 mod stored;
 mod font;
 pub(crate) fn check_frames(
@@ -765,30 +766,6 @@ pub(super) fn finish(
     structural: Option<&super::structural::StructuralEdits>,
     caches: Option<&cache::CacheSource<'_>>,
 ) -> Result<(), SaveRefusal> {
-    let stored: std::collections::BTreeMap<_, _> = before.definitions().all_charts()
-        .flat_map(|(_, charts)| charts)
-        .map(|chart| (chart.part.as_str(), chart))
-        .collect();
-    for (_, held) in after.definitions().all_charts() {
-        for chart in held {
-            let old = stored.get(chart.part.as_str());
-            let contains_filters = chart.plots.iter().any(has_filtered_series)
-                || old.is_some_and(|old| old.plots.iter().any(has_filtered_series));
-            let retains_filters = old.is_some_and(|old| {
-                old.plots.len() == chart.plots.len()
-                    && old.plots.iter().zip(&chart.plots).all(|(old, new)| {
-                        old == new || !(has_filtered_series(old) || has_filtered_series(new))
-                    })
-            });
-            if contains_filters && !retains_filters {
-                return Err(SaveRefusal::ChartNotModelled {
-                    part: chart.part.clone(),
-                    detail: "Saving changes to filtered chart series is not modelled".into(),
-                    owner: "dc-oxh8w.3",
-                });
-            }
-        }
-    }
     let moves = moved_charts(before, after);
     for (sheet, charts) in before.definitions().all_charts() {
         // A deleted source sheet (a chart sheet whose chart moved onto a sheet) still has its moved charts' content edits
@@ -1023,8 +1000,7 @@ fn plot_series(
                 &retained == old
             });
         if only_filter_changed && !plot_type_changed(before, after) {
-            reader.element_end()?;
-            return Ok(());
+            return filter::rewrite(xml, reader, root, after, patches);
         }
         return Err(SaveRefusal::ChartNotModelled {
             part: xml.name().to_owned(),

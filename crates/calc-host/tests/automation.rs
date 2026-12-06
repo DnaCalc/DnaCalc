@@ -10295,16 +10295,43 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
         AutoError::Status(0x8002_0003_u32 as i32)
     );
     let mut sink = Vec::new();
-    let save_err = fhost
-        .session
-        .borrow_mut()
-        .save(&SavePolicy::default(), &mut sink)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        save_err.contains("dc-oxh8w.3"),
-        "expected dc-oxh8w.3 refusal on filtered-series save, got {save_err}"
-    );
+    fhost.session.borrow_mut().save(&SavePolicy::default(), &mut sink).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(sink)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let charts = reopened.host().model().definitions().charts(sheet);
+    let filtered: Vec<_> = charts[0].plots[0].series.iter().map(|series| series.filtered).collect();
+    assert_eq!(filtered, [false, true, false]);
+
+    let (loaded, model) = setup_session(reopened);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+    for (index, expected, filtered) in [(1, "Series1", true), (2, "Series2", false)] {
+        let series = obj(invoke_kind(
+            &model,
+            &chart,
+            "FullSeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(index)],
+        ).unwrap());
+        assert_eq!(text(&model, &series, "Name"), expected);
+        invoke_kind(&model, &series, "IsFiltered", InvokeKind::Put, vec![AutoValue::Bool(filtered)]).unwrap();
+    }
+    let mut saved = Vec::new();
+    loaded.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(saved)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
+    assert_eq!(series.iter().map(|entry| (entry.index, entry.filtered)).collect::<Vec<_>>(),
+        [(0, true), (1, false), (2, false)]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

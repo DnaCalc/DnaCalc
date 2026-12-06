@@ -80,6 +80,20 @@ pub(crate) fn element_sources(
     xml: &XmlPart,
     mut matches: impl FnMut(&XmlElement) -> bool,
 ) -> Result<Vec<Vec<u8>>, SaveRefusal> {
+    scoped_sources(xml, |element, _| matches(element), false)
+}
+
+pub(super) fn element_source_at(xml: &XmlPart, offset: usize) -> Result<Vec<u8>, SaveRefusal> {
+    scoped_sources(xml, |_, span| span.0 == offset, true)?
+        .pop()
+        .ok_or_else(|| Reader::new(xml).invalid("Missing chart plot while retaining namespace declarations"))
+}
+
+fn scoped_sources(
+    xml: &XmlPart,
+    mut matches: impl FnMut(&XmlElement, (usize, usize)) -> bool,
+    first: bool,
+) -> Result<Vec<Vec<u8>>, SaveRefusal> {
     use super::text::RawTag;
     let mut reader = Reader::new(xml);
     let mut parents: Vec<Vec<u8>> = Vec::new();
@@ -92,11 +106,14 @@ pub(crate) fn element_sources(
                     || tag.rebuilt(&[], tag.is_empty()),
                     |p| tag.with_inherited_namespaces(&RawTag::parse(p)),
                 );
-                if matches(&e) {
+                if matches(&e, span) {
                     let end = reader.element_end()?;
                     let mut bytes = opening;
                     bytes.extend_from_slice(&xml.bytes()[span.1..end]);
                     out.push(bytes);
+                    if first {
+                        break;
+                    }
                 } else {
                     parents.push(opening);
                 }
