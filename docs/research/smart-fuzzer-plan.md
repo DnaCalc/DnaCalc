@@ -59,7 +59,7 @@ data is in, reporting stays per platform class, and the reference is Excel's own
    million: a uniform sample 0, small probabilities sampled 10, a decimal grid of small
    probabilities 78, a batch constructed from the rule the fix teaches 39,614. Excel confirmed
    every detecting row it was asked (426 calls in all). Round 2 measured twelve past fixes
-   (section 9.4): the planned batches see nine of them, and each of the other three needed one
+   (section 9.4): the planned batches see eight of them, and each of the other four needed one
    aimed batch of a few lines. Three of the twelve fixes also lost rows that no bank row showed.
 7. **Our CPU is part of the answer too, and only Excel's CPU vendor can judge the engine.** The
    million rows that gave 12 discrepancies with hard x87 on an Intel host give 0 with hard x87 on
@@ -671,7 +671,7 @@ BINOM.DIST   generator batches   Excel 16.0.20625.20142 on Ryzen 7 4800H   engin
   dyadic-p           3,122,150   exhaustive: p = j/1024, n 1..256, six k, both modes                          2 discrepancies (cluster B)
   uniform-control    1,000,000   sampled: n uniform 1..3,999, k uniform 0..n, p uniform, both modes           0 discrepancies
   ...
-  total: 11.8 million distinct invocations in 6 batches, 307 distinct discrepancies in 3 open clusters; detects 5 of 5 past fixes of this function
+  total: 11.8 million distinct invocations in 6 batches, 307 distinct discrepancies in 3 open clusters; 5 past fixes detected
   other classes at 7c50f128a: software x87 66 in small-exhaustive (native, all chunks); browsers and hard x87 on Intel not yet run
 ```
 
@@ -945,7 +945,8 @@ report, whatever it is.
    and any difference between them is reported first.
 5. **Detection power.** `batch power` reproduces the table of section 9.4 for the twelve fixes:
    every fix changes at least one invocation of the family's batches, with at least one gain
-   confirmed by Excel, and gains, losses and invocations wrong on both sides are listed. A fix no
+   confirmed by Excel (or, for a cost fix, the watch stops the engine from before it), and gains,
+   losses and invocations wrong on both sides are listed. A fix no
    batch detects gets a new generator and the check is run again. The inverse side of dc-j9k.76
    gets its boundary batch (section 9.4, last point).
 6. **A planted difference is found.** One answer flipped by a test hook is reported at its exact
@@ -986,12 +987,13 @@ sides. All of it ran with hard x87 on the AMD host (section 10, rows 36 to 38).
 
 What this says:
 
-- **Nine of the twelve fixes change at least one invocation of the batches section 9.1 planned;
-  three change none.** Each of the three needed a batch aimed at one edge (a probability below
+- **Eight of the twelve fixes change at least one invocation of the batches section 9.1 planned;
+  four change none.** Three of the four needed a batch aimed at one edge (a probability below
   2^-12, a complement that rounds to 1, the 32-bit trial limit), and each such batch was a few
-  lines and found the fix at once. The edge batches of section 9.1 that had no axes yet
+  lines and found the fix at once. The fourth is a cost fix: it changes no value, and the watch
+  on the trial-limit batch of BINOM.INV is what sees it. The edge batches of section 9.1 that had no axes yet
   (`truncation-and-errors`, `edges-and-errors`) are therefore not optional.
-- **A fix is seen through a sibling before it is seen in its own function.** The NEGBINOM.DIST
+- **A fix can show in a sibling and not in its own function.** The NEGBINOM.DIST
   fix changed 75 invocations of BINOM.DIST and none of NEGBINOM.DIST's two batches, because only
   the binomial batch sampled near the mode at large counts. Lessons are designs ("near the mode at
   large counts"), and every sibling gets every design.
@@ -1232,8 +1234,8 @@ the CPU question until the data is in.
 15. **Generators fitted to past fixes.** Detection power is measured against known fixes, and a
     batch written after reading a fix will find it. That is a regression test, and it is worth
     having, but it does not show that the set finds the next defect. *Recommendation:* quote
-    separately how many fixes the batches planned before the check found (9 of 12 here) and how
-    many needed a new batch (3); keep the uniform control and the sibling instances of every
+    separately how many fixes the batches planned before the check found (8 of 12 here) and how
+    many needed a new batch (4); keep the uniform control and the sibling instances of every
     lesson; never tune a kernel constant against a batch count (section 2.6).
 16. **Discrepancies of kind, not of bits.** 78 of the preview's rows are Excel answering
     `#DIV/0!` where we answer a number. A batch finds these as readily as last-bit rows, and they
