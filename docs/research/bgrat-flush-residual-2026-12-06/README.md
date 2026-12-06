@@ -89,7 +89,9 @@ is flat to 1e-3 units, so every row compares the model's own stored-log sawtooth
   (`f8.py`). Added stores make the crossing worse by about 0.1 units each, as noise would.
 - The same runs confirm the model's stored exponent pieces sharply (`f9.py`): an unstored
   `b + 1`, a 64-bit `LN(-ln x)`, both, or `b L + L` move the mean crossing from 0.93 to 2.0 ..
-  4.5 units.
+  4.5 units, and six other formations of `d_1` (`f10.py`: a 64-bit 1/6 on either side, `b / 6`,
+  one store of the difference) move it to 4.4 .. 6.0 units. `d_1 = st(st(b * RN(1/6)) - RN(1/6))`
+  stands.
 
 So near `b` = 0.864 Excel's correction differs from the model's row by row, by up to about 0.7
 units either way. The 25-row runs of the first part could not see it: they hold two or three
