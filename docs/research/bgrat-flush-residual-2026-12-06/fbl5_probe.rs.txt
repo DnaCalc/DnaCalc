@@ -1,0 +1,57 @@
+// fbl5 scratch probe (not committed). stdin lines "NAME hex hex T|F ..." -> one result per line.
+use calc_func::value::{CalcValue, NumericMode};
+use calc_func::{EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke};
+use std::io::{BufRead, Write};
+
+struct SliceArgs<'a>(&'a [CalcValue]);
+impl PreparedArguments for SliceArgs<'_> {
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    fn argument(&mut self, index: usize) -> CalcValue {
+        self.0[index].clone()
+    }
+}
+
+fn h(s: &str) -> f64 {
+    f64::from_bits(u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap())
+}
+
+fn call_fn(name: &str, args: &[&str]) -> String {
+    let vals: Vec<CalcValue> = args
+        .iter()
+        .map(|s| match *s {
+            "T" => CalcValue::logical(true),
+            "F" => CalcValue::logical(false),
+            _ => CalcValue::number(h(s)),
+        })
+        .collect();
+    let target = match catalogue().resolve_surface(Notation::Call, name) {
+        Ok(t) => t,
+        Err(_) => return "E:unknown".to_string(),
+    };
+    let mut prepared = SliceArgs(&vals);
+    let mut services = EvalServices::new(&NumericMode::Fast);
+    let mut scratch = FunctionCallScratch::default();
+    match invoke(target, &mut prepared, &mut services, &mut scratch) {
+        Ok(v) => match v.as_number() {
+            Some(x) => format!("{:016x}", x.to_bits()),
+            None => format!("E:{:?}", v).replace(' ', "_"),
+        },
+        Err(f) => format!("E:{:?}", f).replace(' ', "_"),
+    }
+}
+
+fn main() {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    for line in stdin.lock().lines() {
+        let line = line.unwrap();
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        writeln!(out, "{}", call_fn(parts[0], &parts[1..])).unwrap();
+    }
+}

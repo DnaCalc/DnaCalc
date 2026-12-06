@@ -57,10 +57,14 @@ impl ScrollScale {
         }
     }
     pub fn logical(self, physical: f64) -> f64 {
-        if self.physical_max <= 0.0 {
+        if physical <= 0.0 || self.physical_max <= 0.0 {
             0.0
+        } else if physical >= self.physical_max - 0.5 {
+            // The browser can stop a fraction of a CSS pixel short of the end.
+            // Align the final worksheet band with the viewport at that endpoint.
+            self.logical_max
         } else {
-            physical.clamp(0.0, self.physical_max) * self.logical_max / self.physical_max
+            physical * self.logical_max / self.physical_max
         }
     }
     pub fn physical(self, logical: f64) -> f64 {
@@ -190,6 +194,22 @@ mod tests {
         let small = ScrollScale::new(1000.0, 500.0);
         assert_eq!(small.logical(123.0), 123.0);
         assert_eq!(small.physical(123.0), 123.0);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn fractional_browser_offset_reaches_the_final_worksheet_band() {
+        let viewport = 1280.0;
+        // The horizontal extent at 400%, and a larger extent with a capped scroll surface.
+        for content in [4_194_526.0, 80_000_000.0] {
+            let scale = ScrollScale::new(content, viewport);
+            let physical_end = scale.surface - viewport;
+            let logical_end = content - viewport;
+            assert_eq!(scale.logical(physical_end - 0.25), logical_end);
+            assert!(scale.logical(physical_end - 1.0) < logical_end);
+        }
+        let short = ScrollScale::new(viewport + 0.25, viewport);
+        assert_eq!(short.logical(0.0), 0.0);
     }
 
     /// `clamp_zoom` holds the factor to `[ZOOM_MIN, ZOOM_MAX]` and resets a

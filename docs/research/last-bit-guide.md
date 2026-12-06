@@ -481,6 +481,19 @@ better program to protect a count.
     the kernel's other output and its mirrored arm; a cluster at exactly a typed constant means
     the engine holds two versions of one test; and when a set of odd arguments looks arbitrary,
     compute where the first two terms of the series land on a rounding midpoint.
+77. **Read a hidden value's error as an interval per run, then ask what kind of noise fills the
+    intervals.** At a flush edge each of 25 adjacent arguments is one comparison of the hidden
+    value with DBL_MIN; with the engine's own unstored value printed per row, the constant offsets
+    that reproduce Excel's zero/non-zero pattern form an interval per run. Simulating noise on the
+    engine's margins then separates kinds of fault without a formula: noise independent per row
+    empties intervals (24 of 873 at +-0.25 units; observed 5), a per-run constant does not, and
+    its size is read from the share of runs outside (sd 0.55 units here). Designs that freeze one
+    thing each (`nu` an exact power of two; groups sharing x; groups sharing `nu`) turn "which
+    rounding is it" into yes/no questions, and planting known store errors in the engine's own
+    margins says what score a true candidate would get (16 to 30 runs above zero, where sixty
+    candidates scored at most one). Open result, dc-ua443: the residual of the `bgrat` correction
+    is constant along `b`, not `nu` arithmetic, not a function of x or of `nu` alone, and no
+    single store (docs/research/bgrat-flush-residual-2026-12-06).
 
 ## Traps we fell into
 
@@ -535,7 +548,11 @@ better program to protect a count.
   and it ran until stopped; a piped generator killed by `timeout` loses its buffered output.
 - A per-function call budget on the answer service ("excel-deadline-budget: 6 calls ran past their
   deadline within 60 min") stops a function for every lane for the hour. The legacy name of the
-  same kernel (BETADIST for BETA.DIST, GAMMADIST for GAMMA.DIST) is budgeted separately.
+  same kernel (BETADIST for BETA.DIST, GAMMADIST for GAMMA.DIST) is budgeted separately. fbl5
+  spent both on 2026-12-06: a broad BETA.DIST sample (shapes log-uniform in 1e-3 .. 3e3, x to
+  within 1e-8 of 0 and 1) holds calls that run past the deadline, and a later BETADIST batch of
+  10,000 flush-edge rows hit the same wall. Ask 50 rows of a new region first, keep batches of
+  slow functions small, and stop at the first refusal.
 - A rule read in the limit of one argument. "First step at most 1/4 answers the start" was
   `2^(a - 2)` at `a = 1e-12`; it was kept for `a < 1/2` only and a second rule invented above.
   Measure a threshold at three or more values of every argument before it becomes code.
@@ -589,6 +606,7 @@ better program to protect a count.
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
 | Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
 | Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
+| Flush-edge runs and per-run offset intervals (`d1.py`, `d4.py`, `d2.py`), noise simulation (`d8.py`), frozen-argument designs (`d9.py`, `d11.py`, `d14.py`), store candidates and planted-store power check (`d5.py`, `d6.py`, `d13.py`, `d15.py`, `d16.py`), input tie tables (`a5.py`, `a7.py`) | docs/research/bgrat-flush-residual-2026-12-06/ | size and kind of a hidden value's error from one-bit comparisons; which arguments it depends on |
 | Phase-and-count grid for a thirding loop (`p = b * r * 3^n`), iterate trace, old-readings re-score | ~/codex-runs/fbl2/w (ask.py, score.py, tr.py, oldscore.py), test `dc_j9k_676_scaled_residual_flush_and_trial_budget_match_excel` | separate a flush window from a trial budget; read where an iteration spends its trials |
 | To build next | fable-r2 review section 3 | additive-lattice (gcd) reader, equality-at-boundary scorer for `bisect_edge` switch points, preimage-chain tester for iterative solvers |
 
