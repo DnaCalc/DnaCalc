@@ -5671,7 +5671,10 @@ fn mod_reports_a_subnormal_remainder_as_num() {
         Num,
     );
     error(call("MOD", vec![n(f64::from_bits(1)), n(0.0)]), Div0);
-    exact(call("MOD", vec![n(f64::from_bits(1)), n(0.1)]), 0.0);
+    // A computed least subnormal of the divisor's sign is its own subnormal remainder, #NUM!
+    // (Excel 16.0.20625.20142, na5 rounding2: divisors 1, 7, 0.5, 2^-1000 and 1E300); W111's 0
+    // wrote it to a cell, which holds +0.
+    error(call("MOD", vec![n(f64::from_bits(1)), n(0.1)]), Num);
     // W111 tiny-00005 and refinement-00006/01014 separate both binary boundaries: a remainder
     // below 2^-1026 is added to the divisor, and one above it is taken from it.
     exact(
@@ -5772,16 +5775,20 @@ fn kurt_stores_the_leading_coefficient_before_the_fourth_moment() {
     exact(call_on(&mut sheet, "KURT", vec![range]), expected);
 }
 
-/// Recorded subnormal inputs reach the measured policies of these functions. GAMMALN of a computed
-/// negative subnormal is #NUM! (Excel 16.0.20625.20142, na5 sweep1); a positive one gives -ln x
-/// there, which the kernel does not yet produce, so it stays a refusal (dc-vs2xl.5).
+/// A computed subnormal reaches the measured policies of these functions (Excel 16.0.20625.20142,
+/// na5 rounding1 and sweep1): ROUNDUP, ROUNDDOWN and TRUNC return it, ROUND keeps the positive
+/// least subnormal and gives +0 for the negative one. GAMMALN of a negative subnormal is #NUM!; a
+/// positive one gives -ln x there, which the kernel does not yet produce, so it stays a refusal
+/// (dc-0nrwp). (The recorded bank rows these replace wrote the subnormal to a cell, which holds +0.)
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
     for bits in [1, 0x8000_0000_0000_0001] {
-        for function in ["ROUND", "ROUNDUP", "ROUNDDOWN", "TRUNC"] {
-            exact(call(function, vec![n(f64::from_bits(bits)), n(0.0)]), 0.0);
+        let x = f64::from_bits(bits);
+        for function in ["ROUNDUP", "ROUNDDOWN", "TRUNC"] {
+            exact(call(function, vec![n(x), n(0.0)]), x);
         }
+        exact(call("ROUND", vec![n(x), n(0.0)]), if bits == 1 { x } else { 0.0 });
     }
     for bits in [0x8000_0000_0000_0001, 0x800f_ffff_ffff_ffff] {
         for function in ["GAMMALN", "GAMMALN.PRECISE"] {

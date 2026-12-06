@@ -153,7 +153,13 @@ pub(crate) fn time(hour: f64, minute: f64, second: f64) -> Result<f64, W> {
     if !hour.is_finite() || !minute.is_finite() || !second.is_finite() {
         return Err(W::Num);
     }
-    let (hour, minute, second) = (hour.floor(), minute.floor(), second.floor());
+    // Excel (live, dc-wzxr3): each argument is floored after the x87 sum x + 2^31 is stored as a
+    // binary64, so a value within about 2^-22 below a whole number counts as that number.
+    let whole = |x: f64| {
+        const OFFSET: f64 = 2_147_483_648.0;
+        crate::ported::excel_numeric::excel_x87_add(x, OFFSET).floor() - OFFSET
+    };
+    let (hour, minute, second) = (whole(hour), whole(minute), whole(second));
     if !(-32768.0..=32767.0).contains(&hour)
         || !(-32768.0..=32767.0).contains(&minute)
         || !(-32768.0..=32767.0).contains(&second)
@@ -811,6 +817,32 @@ mod tests {
         assert_eq!(time(0.0, -32768.5, 0.0), Err(W::Num));
         assert_eq!(time(32768.0, 0.0, 0.0), Err(W::Num));
         assert_eq!(time(32767.9, 0.0, 0.0).map(f64::to_bits), Ok(0x3fd2aaaaaaaab000));
+    }
+
+    /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-wzxr3): an argument just below a whole
+    /// number counts as that number. The floor is of RN53(RN64(x + 2^31)), so the snap reaches
+    /// 2^-22 + 2^-33 below a positive whole number and 2^-23 + 2^-34 below zero or a negative one.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn time_floors_each_argument_after_the_x87_offset_sum() {
+        let f = f64::from_bits;
+        let cases: [([f64; 3], Result<u64, W>); 12] = [
+            ([1.0, -2.4e-240, -599.55], Ok(0x3fa1c71c71c71c72)),
+            ([-2.8e-73, 0.2815, 3.9e-7], Ok(0)),
+            ([78.00000000000006, 214.99999999999994, 186.0000019], Ok(0x3fd9b17e4b17e4b0)),
+            ([f(0xbe80020000000000), 40.0, 3.0], Ok(0x3f9c7ae147ae147b)),
+            ([f(0xbe80020000000001), 40.0, 3.0], Err(W::Num)),
+            ([1.0, 2.0, f(0xbe80020000000000)], Ok(0x3fa60b60b60b60b6)),
+            ([1.0, 2.0, f(0xbe80020000000001)], Ok(0x3fa609dc598153d1)),
+            ([f(0x3fefffff7ff00000), 40.0, 3.0], Ok(0x3fb1c962fc962fc9)),
+            ([30000.0, f(0x3fefffff7ff00000), 7.0], Ok(0x3f49690e08600000)),
+            ([30000.0, f(0xc0e0000000004008), 7.0], Ok(0x3fcf4c9c413b8000)),
+            ([1.0, 2.0, f(0xc0e0000000004008)], Err(W::Num)),
+            ([f(0x40dffffffffeffe0), 40.0, 3.0], Err(W::Num)),
+        ];
+        for ([h, m, s], want) in cases {
+            assert_eq!(time(h, m, s).map(f64::to_bits), want, "TIME({h:e}, {m:e}, {s:e})");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

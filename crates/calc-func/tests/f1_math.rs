@@ -879,8 +879,10 @@ fn dc_j9k_88_cb17_round_q64_and_complex_text() {
         (0x40f0_0000_0000_0671, 0x41df_ffff_fe80_0000, 0x40f0_0000_0000_0671),
         // Pinned ROUND-00970 preserved (truncating shift into Q0.64).
         (0x02d6_c926_0001_5d5b, 0x4073_5000_0000_0000, 0x02d6_c926_0001_5d55),
-        // Subnormal guard returns +0 regardless of num_digits.
-        (0x0000_0000_0000_0001, 0x4074_4000_0000_0000, 0x0000_0000_0000_0000),
+        // A computed least subnormal is kept at any num_digits (Excel 16.0.20625.20142, na5
+        // rounding1: ROUND(x,0), (x,2), (x,-1), (x,310) and (x,-308)); the cb17 reading of 0 wrote
+        // the subnormal to a cell, which holds +0.
+        (0x0000_0000_0000_0001, 0x4074_4000_0000_0000, 0x0000_0000_0000_0001),
     ];
     for &(x_bits, digits_bits, expected) in round_rows {
         let got = number(call(

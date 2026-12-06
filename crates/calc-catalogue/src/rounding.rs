@@ -78,11 +78,12 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     call(ABS, "ABS", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(SIGN, "SIGN", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(INT, "INT", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    // A computed subnormal argument reaches these entries as it is (Excel 16.0.20625.20142, na5
+    // rounding1-3): TRUNC, ROUNDUP and ROUNDDOWN return it, ROUND below 2^-1026 too.
     call(TRUNC, "TRUNC", 1, DIGITS)
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(
             super::EntryTraits::NONE
-                .flush_subnormal_inputs()
                 .retain_overflow_number()
                 .retain_subnormal_output(),
         ),
@@ -90,8 +91,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(
             super::EntryTraits::NONE
-                .flush_subnormal_inputs()
-                .retain_overflow_number(),
+                .retain_overflow_number()
+                .retain_subnormal_output(),
         ),
     // W111 directed-rounding padding and multi-cell reference controls.
     call(ROUNDUP, "ROUNDUP", 2, DIGITS)
@@ -99,7 +100,6 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         .with_traits(
             super::EntryTraits::NONE
                 .padding_precedes_call()
-                .flush_subnormal_inputs()
                 .retain_subnormal_output(),
         ),
     call(ROUNDDOWN, "ROUNDDOWN", 2, DIGITS)
@@ -107,7 +107,6 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         .with_traits(
             super::EntryTraits::NONE
                 .padding_precedes_call()
-                .flush_subnormal_inputs()
                 .retain_overflow_number()
                 .retain_subnormal_output(),
         ),
@@ -124,9 +123,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         Some(&[]),
     )),
     call(FLOOR, "FLOOR", 2, SIGNIFICANCE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    call(MOD, "MOD", 2, DIVISOR)
-        .with_three_d(super::ThreeD::new(None, None, Some(&[])))
-        .with_traits(super::EntryTraits::NONE.flush_subnormal_inputs()),
+    call(MOD, "MOD", 2, DIVISOR).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(QUOTIENT, "QUOTIENT", 2, FRACTION)
         .with_three_d(super::ThreeD::new(None, Some(&[]), None))
         .with_traits(
