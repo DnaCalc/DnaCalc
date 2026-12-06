@@ -203,6 +203,8 @@ pub struct TargetStats {
     pub typed_refusals: usize,
     pub panics: usize,
     pub hangs: usize,
+    /// Cases that took over an eighth of the hang limit (each in `slow.jsonl`).
+    pub slow: usize,
     pub empty_refusals: usize,
     pub max_case_ms: f64,
     pub elapsed_seconds: f64,
@@ -231,6 +233,7 @@ impl TargetStats {
             "typed_refusals": self.typed_refusals,
             "panics": self.panics,
             "hangs": self.hangs,
+            "slow": self.slow,
             "empty_refusals": self.empty_refusals,
             "max_case_ms": self.max_case_ms,
             "elapsed_seconds": self.elapsed_seconds,
@@ -1288,6 +1291,23 @@ struct CaseOutcome {
     loaded_ok: bool,
     typed_refusal: bool,
     empty_refusal: bool,
+    /// Each route the case ran and its milliseconds, in order.
+    phases: Vec<(&'static str, f64)>,
+}
+
+/// The route the running case is in, for the watchdog's report of a hang.
+static PHASE: Mutex<&'static str> = Mutex::new("");
+
+/// Runs one route of a case, recording its time and naming it as the running one.
+fn timed<T>(out: &mut CaseOutcome, phase: &'static str, route: impl FnOnce() -> T) -> T {
+    if let Ok(mut running) = PHASE.lock() {
+        *running = phase;
+    }
+    let started = Instant::now();
+    let result = route();
+    out.phases
+        .push((phase, started.elapsed().as_secs_f64() * 1000.0));
+    result
 }
 
 fn check_err_display(err: &dyn std::fmt::Display, outcome: &mut CaseOutcome) {
@@ -1304,21 +1324,21 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
     match target {
         ReaderTarget::Xlsx => {
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match calc_doc::open(source, &OpenPolicy::default()) {
+            match timed(&mut out, "open", || calc_doc::open(source, &OpenPolicy::default())) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
-                    match calc_doc::load(&doc, &mut ids) {
+                    match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
-                            if let Err(e) = loaded.vba_project(&Default::default()) {
+                            if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
                                 check_err_display(&e, &mut out);
                             }
-                            if let Err(e) = loaded.vba_document_names() {
+                            if let Err(e) = timed(&mut out, "vba_document_names", || loaded.vba_document_names()) {
                                 check_err_display(&e, &mut out);
                             }
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = loaded.pivot_records(cache_id, 64) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1334,25 +1354,25 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                 Err(e) => check_err_display(&e, &mut out),
             }
             if case_index % 4 == 0
-                && let Err(e) = read_session(bytes.to_vec(), ONECALC_SESSION_NS)
+                && let Err(e) = timed(&mut out, "read_session", || read_session(bytes.to_vec(), ONECALC_SESSION_NS))
             {
                 check_err_display(&e, &mut out);
             }
         }
         ReaderTarget::Xlsb => {
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match calc_doc::open(source, &OpenPolicy::default()) {
+            match timed(&mut out, "open", || calc_doc::open(source, &OpenPolicy::default())) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
-                    match calc_doc::load(&doc, &mut ids) {
+                    match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
-                            if let Err(e) = loaded.vba_project(&Default::default()) {
+                            if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
                                 check_err_display(&e, &mut out);
                             }
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = loaded.pivot_records(cache_id, 64) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1379,15 +1399,15 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
             ];
             let pw = PASSWORDS[case_index % PASSWORDS.len()];
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match calc_doc::open_with_password(source, &OpenPolicy::default(), pw) {
+            match timed(&mut out, "open", || calc_doc::open_with_password(source, &OpenPolicy::default(), pw)) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
-                    match calc_doc::load(&doc, &mut ids) {
+                    match timed(&mut out, "load", || calc_doc::load(&doc, &mut ids)) {
                         Ok(loaded) => {
                             out.loaded_ok = true;
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = loaded.pivot_records(cache_id, 64) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1404,14 +1424,14 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
             }
             if case_index % 4 == 0 {
                 let report_src: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-                if let Err(e) = calc_doc::legacy_workbook_report(report_src, &OpenPolicy::default())
+                if let Err(e) = timed(&mut out, "legacy_report", || calc_doc::legacy_workbook_report(report_src, &OpenPolicy::default()))
                 {
                     check_err_display(&e, &mut out);
                 }
             }
         }
         ReaderTarget::Vba => {
-            match Compound::open(bytes) {
+            match timed(&mut out, "cfb", || Compound::open(bytes)) {
                 Ok(cfb) => {
                     for entry in cfb.entries().iter().take(32) {
                         if entry.kind == EntryKind::Stream
@@ -1433,7 +1453,7 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                     }
                 }
             }
-            match calcvba_ovba::read_project(bytes) {
+            match timed(&mut out, "ovba", || calcvba_ovba::read_project(bytes)) {
                 Ok(ovba) => {
                     for m in ovba.modules().iter().take(16) {
                         if let Err(e) = ovba.source(m) {
@@ -1443,11 +1463,11 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                 }
                 Err(e) => check_err_display(&e, &mut out),
             }
-            match calc_vba::read_office_project(bytes) {
+            match timed(&mut out, "office_project", || calc_vba::read_office_project(bytes)) {
                 Ok(project) => {
                     out.opened_ok = true;
                     if case_index % 4 == 0 {
-                        match project.portability_report(PortabilityHost::Windows) {
+                        match timed(&mut out, "portability_report", || project.portability_report(PortabilityHost::Windows)) {
                             Ok(_) => out.loaded_ok = true,
                             Err(e) => {
                                 if e.trim().is_empty() {
@@ -1461,7 +1481,7 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                         out.loaded_ok = true;
                     }
                     if case_index % 8 == 0
-                        && let Err(e) = project.to_blob()
+                        && let Err(e) = timed(&mut out, "to_blob", || project.to_blob())
                         && e.trim().is_empty()
                     {
                         out.empty_refusal = true;
@@ -1618,6 +1638,7 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
                 && let Ok(guard) = watchdog_case.lock()
                 && let Some(active) = guard.as_ref()
             {
+                let phase = PHASE.lock().map(|p| *p).unwrap_or("");
                 let rec = save_crash(
                     &watchdog_out,
                     &active.target,
@@ -1625,7 +1646,7 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
                     active.case_index,
                     &active.seed_label,
                     &active.bytes,
-                    &format!("exceeded {hang_ms} ms watchdog timeout"),
+                    &format!("exceeded {hang_ms} ms watchdog timeout in {phase}"),
                 );
                 eprintln!(
                     "READER FUZZ HANG: target={} case={} sha256={} saved={}",
@@ -1723,6 +1744,21 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
 
             match caught {
                 Ok(outcome) => {
+                    // A case taking an eighth of the hang limit is logged with its routes' times.
+                    if elapsed_ms * 8.0 > cfg.hang_ms as f64 {
+                        stats.slow += 1;
+                        let line = json!({
+                            "target": target.name(),
+                            "case_index": case_index,
+                            "seed_label": seed_label,
+                            "ms": elapsed_ms,
+                            "phases": outcome.phases.iter().map(|(p, ms)| json!([p, ms])).collect::<Vec<_>>(),
+                        });
+                        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(cfg.out_dir.join("slow.jsonl")) {
+                            use std::io::Write as _;
+                            let _ = writeln!(file, "{line}");
+                        }
+                    }
                     if outcome.opened_ok {
                         stats.opened_ok += 1;
                     }
