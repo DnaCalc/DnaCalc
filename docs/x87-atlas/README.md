@@ -54,6 +54,13 @@ Two Intel generations and two AMD generations (three AMD parts). More generation
 newer cloud instance types, need the owner's yes before any new host is used. Each probe run
 records CPUID family, model and stepping and the microcode revision.
 
+## How CalcFunc uses the models (owner, 2026-12-06)
+
+On x86-64 the engine always runs the processor's own instructions: DNA Calc on a machine calculates
+the way Excel would on that machine. The software models are optional compatibility modes (answer
+as Intel, answer as AMD, or Hybrid), slower than the hardware, and the only route on wasm, ARM or a
+pure C build. They are wired into CalcFunc early (dc-gj1cr.9) and improve in place.
+
 ## How evidence is kept
 
 As in [the semantics atlas](../semantics/README.md): each finding is a claim with a stable id

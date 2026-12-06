@@ -108,9 +108,13 @@ Not allowed, whoever asks:
    algorithms of a vendor's floating-point unit, even when they are published.
 3. **Side channels** (timing, power, cache or electromagnetic) used to learn internal tables or
    constants.
-4. **Remembered internals:** as for Excel, an agent's recollection of how a vendor's x87 works inside
+4. **Other people's reconstructions:** emulators or projects that claim bit-exact vendor
+   transcendentals (for example Bochs's recent x87 work or github.com/xsleonard/x87-transcendental)
+   are not opened: no code, constants or tables from them. That they exist may be cited. Our models
+   come from our own probes.
+5. **Remembered internals:** as for Excel, an agent's recollection of how a vendor's x87 works inside
    is not a source; every fact cites a public document or a recorded result.
-5. **Changing the processor:** loading our own microcode, writing model-specific registers, changing
+6. **Changing the processor:** loading our own microcode, writing model-specific registers, changing
    firmware settings. Hosts keep the microcode their vendor and operating system supply, and each
    run records its revision.
 
