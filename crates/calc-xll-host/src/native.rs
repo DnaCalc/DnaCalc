@@ -123,6 +123,7 @@ pub(crate) struct State {
     pub thread: u32,
     pub closed: bool,
     pub status: Option<Rc<dyn crate::StatusSink>>,
+    pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -174,6 +175,7 @@ impl XllHost {
                 thread: crate::sys::current_thread_id(),
                 closed: false,
                 status: None,
+                xl_set: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -505,6 +507,15 @@ impl XllHost {
             return Err("dc-58e8s: status sink already set or host closed".into());
         }
         state.status = Some(sink);
+        Ok(())
+    }
+    /// Connect registered macro xlSet calls to their owning workbook profile.
+    pub fn set_xl_set_handler(&self, handler: Rc<crate::XlSetHandler>) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        if state.closed || state.xl_set.is_some() {
+            return Err("dc-17spk.17: xlSet handler already set or host closed".into());
+        }
+        state.xl_set = Some(handler);
         Ok(())
     }
     pub fn live_callback_allocations(&self) -> usize {

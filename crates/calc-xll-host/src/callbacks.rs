@@ -22,6 +22,8 @@ const XL_STACK_RESERVE: usize = 85_000;
 pub(crate) enum FrameKind {
     /// A registered function or command entered from a cell, a command or `Application.Run`.
     Entry,
+    /// An entry registered as a macro command (macro_type 2).
+    Macro,
     /// xlAutoOpen, xlAutoClose and the other lifecycle exports.
     Lifecycle,
     /// xlAutoFree12 releasing a DLLFree result: only xlFree is served.
@@ -766,9 +768,14 @@ fn run(
     }
     let values = {
         let state = frame.state.borrow();
+        let sheet = if function == XL_SET && frame.kind == FrameKind::Macro {
+            state.active_sheet
+        } else {
+            current_sheet(&frame.context)
+        };
         args.iter()
             .map(|p| {
-                unsafe { from_oper(*p, &state.sheets, current_sheet(&frame.context)) }.map_err(err)
+                unsafe { from_oper(*p, &state.sheets, sheet) }.map_err(err)
             })
             .collect::<Result<Vec<_>, _>>()?
     };
@@ -783,6 +790,19 @@ fn run(
         }
     };
     let value = match function {
+        XL_SET if frame.kind == FrameKind::Macro => {
+            if !(1..=2).contains(&values.len()) {
+                return Err((INVALID_COUNT, "xlSet expects a destination and optional value".into()));
+            }
+            let Some(destination) = values[0].as_reference() else {
+                return Err((INVALID_OPER, "xlSet requires a reference destination".into()));
+            };
+            let handler = frame.state.borrow().xl_set.clone().ok_or_else(|| {
+                (INVALID_FUNCTION, "dc-17spk.17: xlSet has no workbook binding".into())
+            })?;
+            handler(destination, values.get(1)).map_err(|message| (FAILED, message))?;
+            CalcValue::logical(true)
+        }
         XLC_MESSAGE => {
             if !(1..=2).contains(&args.len()) {
                 return Err((INVALID_COUNT, "MESSAGE expects one or two arguments".into()));
@@ -1551,6 +1571,83 @@ mod tests {
             assert_eq!(unsafe { result.value.integer }, i32::from(expected));
         }
         assert!(host.diagnostics().is_empty());
+    }
+
+    /// Native-only: a registered macro frame supplies the active sheet for an xlSet SRef.
+    #[test]
+    fn xl_set_passes_the_typed_operands_and_publishes_the_callback_result() {
+        let host = crate::XllHost::new(0);
+        let mut ids = calc_value::IdAllocator::<calc_value::SheetId>::new();
+        let sheet = ids.issue().unwrap();
+        host.set_sheet(sheet, "[Book1]Sheet1".into(), true);
+        let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = calls.clone();
+        host.set_xl_set_handler(Rc::new(move |destination, source| {
+            observed
+                .borrow_mut()
+                .push((destination.clone(), source.cloned()));
+            if source.and_then(CalcValue::as_number) == Some(5.0) {
+                return Err("write refused by workbook".into());
+            }
+            Ok(())
+        }))
+        .unwrap();
+        let module = Module::loaded(std::env::current_exe().unwrap().to_str().unwrap()).unwrap();
+        let mut frame = Frame::lifecycle(host.state.clone(), module);
+        frame.kind = FrameKind::Macro;
+        let _guard = unsafe { enter(&mut frame) };
+        let mut target = XlOper12 {
+            xltype: XL_SREF,
+            value: XlValue12 {
+                single_reference: XlSRef12 {
+                    count: 1,
+                    rectangle: XlRef12 {
+                        row_first: 1,
+                        row_last: 1,
+                        col_first: 1,
+                        col_last: 1,
+                    },
+                },
+            },
+        };
+        let mut value = XlOper12::number(3.75);
+        let mut args = [&mut target as *mut XlOper12, &mut value];
+        let mut result = XlOper12::default();
+        assert_eq!(
+            unsafe { dispatch(XL_SET, 2, args.as_mut_ptr(), &mut result) },
+            SUCCESS
+        );
+        assert_eq!(
+            (result.xltype, unsafe { result.value.integer }),
+            (XL_BOOL, 1)
+        );
+        assert_eq!(
+            unsafe { dispatch(XL_SET, 1, args.as_mut_ptr(), &mut result) },
+            SUCCESS
+        );
+        assert_eq!(
+            (result.xltype, unsafe { result.value.integer }),
+            (XL_BOOL, 1)
+        );
+        value = XlOper12::number(5.0);
+        args[1] = &mut value;
+        assert_eq!(
+            unsafe { dispatch(XL_SET, 2, args.as_mut_ptr(), &mut result) },
+            FAILED
+        );
+        assert_eq!(
+            (result.xltype, unsafe { result.value.integer }),
+            (XL_ERR, 15)
+        );
+        let address = ReferenceLike::cell(calc_value::CellKey::new(sheet, 2, 2).unwrap());
+        assert_eq!(
+            *calls.borrow(),
+            [
+                (address.clone(), Some(CalcValue::number(3.75))),
+                (address.clone(), None),
+                (address, Some(CalcValue::number(5.0))),
+            ],
+        );
     }
 
     /// Native-only (shares the module's native tests): the documentation arguments of xlfRegister

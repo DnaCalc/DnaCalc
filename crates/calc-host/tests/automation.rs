@@ -443,6 +443,126 @@ fn dc_17spk_12_formula2_shows_intersection_in_legacy_readback() {
     );
 }
 
+// All legacy-entry rows in the ww36 COM readback, repeated through Touchstone FormulaLocal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_reads_the_ww36_legacy_entries() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    invoke_kind(
+        &model,
+        &names,
+        "Add",
+        InvokeKind::Method,
+        vec![
+            AutoValue::text("SampleRange"),
+            AutoValue::text("=Sheet1!$A$1:$A$4"),
+        ],
+    )
+    .unwrap();
+    let cases = [
+        ("=A1:A1", "=A1:A1", "=@A1:A1"),
+        ("=Sheet1!A1:A4", "=Sheet1!A1:A4", "=@Sheet1!A1:A4"),
+        ("=SampleRange", "=SampleRange", "=@SampleRange"),
+        ("=SUM(A1:A3)+A1", "=SUM(A1:A3)+A1", "=SUM(A1:A3)+A1"),
+        (
+            "=SQRT(ABS(A1:A4))",
+            "=SQRT(ABS(A1:A4))",
+            "=SQRT(ABS(@A1:A4))",
+        ),
+        ("=INDEX(A1:A4,0)", "=INDEX(A1:A4,0)", "=@INDEX(A1:A4,0)"),
+        ("=A1:A4", "=A1:A4", "=@A1:A4"),
+        (
+            "=ABS(A1)+SUM(A1:A4)",
+            "=ABS(A1)+SUM(A1:A4)",
+            "=ABS(A1)+SUM(A1:A4)",
+        ),
+        ("=IF(A1:A4>1,1,0)", "=IF(A1:A4>1,1,0)", "=IF(@A1:A4>1,1,0)"),
+        (
+            "=SUM(INDEX(A1:A4,0))",
+            "=SUM(INDEX(A1:A4,0))",
+            "=SUM(INDEX(A1:A4,0))",
+        ),
+        ("=B1#", "=B1#", "=@B1#"),
+        ("=@A1:A4", "=A1:A4", "=@A1:A4"),
+        ("=Sheet1!A1", "=Sheet1!A1", "=Sheet1!A1"),
+        (
+            "=TRANSPOSE(A1:A4)",
+            "=TRANSPOSE(A1:A4)",
+            "=@TRANSPOSE(@A1:A4)",
+        ),
+        (
+            "=MAX(SQRT(A1:A4))",
+            "=MAX(SQRT(A1:A4))",
+            "=MAX(SQRT(@A1:A4))",
+        ),
+        ("=SampleRange*2", "=SampleRange*2", "=@SampleRange*2"),
+        ("=ROW(A1:A4)", "=ROW(A1:A4)", "=@ROW(A1:A4)"),
+    ];
+    let mut failures = Vec::new();
+    for (i, (source, legacy, modern)) in cases.iter().copied().enumerate() {
+        let target = range(&model, &format!("F{}", i + 1));
+        invoke_kind(
+            &model,
+            &target,
+            "Formula",
+            InvokeKind::Put,
+            vec![AutoValue::text(source)],
+        )
+        .unwrap();
+        for (getter, expected) in [("Formula", legacy), ("Formula2", modern)] {
+            let actual = invoke(&model, &target, getter, vec![]).map(|value| value.as_text());
+            if actual.as_ref().ok().and_then(|value| value.as_deref()) != Some(expected) {
+                failures.push(format!(
+                    "{getter} for {source}: {actual:?}, expected {expected}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Five saved Formula2 inputs and their direct COM readbacks from ww36, after reopening.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_12_formula2_reads_the_ww36_saved_operators() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["4"], &["9"], &["16"]]);
+    let cases = [
+        ("F30", "=@A1:A4", "=A1:A4"),
+        ("F31", "=B1#", "=B1#"),
+        ("F32", "=@Sheet1!A1:A4", "=Sheet1!A1:A4"),
+        ("F33", "=SUM(@A1:A4)", "=SUM(@A1:A4)"),
+        ("F34", "=A1:A4", "=A1:A4"),
+    ];
+    for (address, entry) in std::iter::once(("B1", "=A1:A4"))
+        .chain(cases.iter().map(|&(address, entry, _)| (address, entry)))
+    {
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Formula2",
+            InvokeKind::Put,
+            vec![AutoValue::text(entry)],
+        )
+        .unwrap();
+    }
+    let reopened = reopen_formatting(&host);
+    let mut failures = Vec::new();
+    for (address, modern, legacy) in cases {
+        let target = range(&reopened, address);
+        for (getter, expected) in [("Formula2", modern), ("Formula", legacy)] {
+            let actual = invoke(&reopened, &target, getter, vec![]).map(|value| value.as_text());
+            if actual.as_ref().ok().and_then(|value| value.as_deref()) != Some(expected) {
+                failures.push(format!("{getter} at {address}: {actual:?}, expected {expected}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {
@@ -6979,6 +7099,7 @@ fn dc_oxh8w_8_page_setup_accepts_the_user_defined_paper_code() {
 mod xlc {
     use super::*;
     use calc_host::c_api_commands::{self as xlc, XlcError};
+    use calc_value::{CalcArray, ExcelText, GridArea, ReferenceLike, WorksheetErrorCode};
 
     /// Wraps a model and records every member call the commands make.
     struct Spy<'a> {
@@ -7050,6 +7171,206 @@ mod xlc {
             vec![value],
         )
         .unwrap();
+    }
+
+    fn xl_set_target(host: &Host, first: (u32, u32), last: (u32, u32)) -> ReferenceLike {
+        ReferenceLike::area(
+            GridArea::new(at(host, first.0, first.1), at(host, last.0, last.1)).unwrap(),
+        )
+    }
+
+    // The ww36 C1 trials observe the stored types, retained format and calculation mode.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xl_set_writes_constants_and_honors_calculation_mode() {
+        for (mode, after_write) in [(-4105, 15.0_f64), (-4135, 44.0)] {
+            let (host, model, _) = blank_report();
+            enter(&host, at(&host, 2, 2), "22");
+            enter(&host, at(&host, 2, 5), "=B2*2");
+            let cell = range(&model, "B2");
+            invoke_kind(
+                &model,
+                &cell,
+                "NumberFormat",
+                InvokeKind::Put,
+                vec![AutoValue::text("0.00")],
+            )
+            .unwrap();
+            invoke_kind(
+                &model,
+                &model.application(),
+                "Calculation",
+                InvokeKind::Put,
+                vec![AutoValue::I4(mode)],
+            )
+            .unwrap();
+            let area = xl_set_target(&host, (2, 2), (3, 3));
+            assert!(host.session.borrow().history_depth().0 > 0);
+            model.xl_set(&area, Some(&CalcValue::number(7.5))).unwrap();
+            assert_eq!(host.session.borrow().history_depth(), (0, 0));
+            for address in ["B2", "C2", "B3", "C3"] {
+                assert_eq!(
+                    number(&model, address).to_bits(),
+                    7.5_f64.to_bits(),
+                    "{address}"
+                );
+            }
+            assert_eq!(number(&model, "E2").to_bits(), after_write.to_bits());
+            invoke_kind(
+                &model,
+                &model.application(),
+                "Calculate",
+                InvokeKind::Method,
+                vec![],
+            )
+            .unwrap();
+            assert_eq!(number(&model, "E2").to_bits(), 15.0_f64.to_bits());
+
+            let target = xl_set_target(&host, (2, 2), (2, 2));
+            let get = || invoke(&model, &cell, "Value2", vec![]).unwrap();
+            for source in ["=1+1", "hello"] {
+                let value = CalcValue::text(ExcelText::from_interop_assignment(source));
+                model.xl_set(&target, Some(&value)).unwrap();
+                assert_eq!(get().as_text().as_deref(), Some(source));
+            }
+            model
+                .xl_set(&target, Some(&CalcValue::logical(true)))
+                .unwrap();
+            assert!(matches!(get(), AutoValue::Bool(true)));
+            model
+                .xl_set(&target, Some(&CalcValue::error(WorksheetErrorCode::NA)))
+                .unwrap();
+            assert!(matches!(get(), AutoValue::Error(2042)));
+            for clear in [None, Some(&CalcValue::missing())] {
+                model
+                    .xl_set(&target, Some(&CalcValue::number(22.0)))
+                    .unwrap();
+                model.xl_set(&target, clear).unwrap();
+                assert!(matches!(get(), AutoValue::Empty));
+                assert_eq!(text(&model, &cell, "NumberFormat"), "0.00");
+            }
+            let formula_cell = xl_set_target(&host, (2, 5), (2, 5));
+            model
+                .xl_set(&formula_cell, Some(&CalcValue::number(5.0)))
+                .unwrap();
+            assert_eq!(text(&model, &range(&model, "E2"), "Formula"), "5");
+            let text_formatted = range(&model, "A1");
+            invoke_kind(
+                &model,
+                &text_formatted,
+                "NumberFormat",
+                InvokeKind::Put,
+                vec![AutoValue::text("@")],
+            )
+            .unwrap();
+            let area = xl_set_target(&host, (1, 1), (1, 1));
+            model.xl_set(&area, Some(&CalcValue::number(5.0))).unwrap();
+            assert_eq!(number(&model, "A1").to_bits(), 5.0_f64.to_bits());
+            assert_eq!(text(&model, &text_formatted, "NumberFormat"), "@");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xl_set_pads_clips_and_clears_array_elements() {
+        let (host, model, _) = blank_report();
+        let array = |rows| CalcValue::array(CalcArray::from_rows(rows).unwrap());
+        let n = CalcValue::number;
+        let get = |address| invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
+        let small = array(vec![vec![n(1.0), n(2.0)], vec![n(3.0), n(4.0)]]);
+        model
+            .xl_set(&xl_set_target(&host, (4, 1), (6, 3)), Some(&small))
+            .unwrap();
+        for (address, expected) in [("A4", 1.0_f64), ("B4", 2.0), ("A5", 3.0), ("B5", 4.0)] {
+            assert_eq!(number(&model, address).to_bits(), expected.to_bits());
+        }
+        for address in ["C4", "C5", "A6", "B6", "C6"] {
+            assert!(matches!(get(address), AutoValue::Error(2042)), "{address}");
+        }
+        let big = array(vec![
+            vec![n(1.0), n(2.0), n(3.0)],
+            vec![n(4.0), n(5.0), n(6.0)],
+            vec![n(7.0), n(8.0), n(9.0)],
+        ]);
+        model
+            .xl_set(&xl_set_target(&host, (1, 1), (1, 2)), Some(&big))
+            .unwrap();
+        assert!(matches!(get("A1"), AutoValue::R8(1.0)));
+        assert!(matches!(get("B1"), AutoValue::R8(2.0)));
+        assert!(matches!(get("C1"), AutoValue::Empty));
+        assert!(matches!(get("A2"), AutoValue::Empty));
+
+        enter(&host, at(&host, 2, 1), "21");
+        let with_nil = array(vec![
+            vec![n(1.0), CalcValue::empty()],
+            vec![CalcValue::empty(), n(4.0)],
+        ]);
+        model
+            .xl_set(&xl_set_target(&host, (1, 1), (2, 2)), Some(&with_nil))
+            .unwrap();
+        assert!(matches!(get("A1"), AutoValue::R8(1.0)));
+        assert!(matches!(get("B1"), AutoValue::Empty));
+        assert!(matches!(get("A2"), AutoValue::Empty));
+        assert!(matches!(get("B2"), AutoValue::R8(4.0)));
+
+        let elements = [
+            n(1.5),
+            CalcValue::text(ExcelText::from_interop_assignment("x")),
+            CalcValue::logical(true),
+        ];
+        let row = array(vec![elements.to_vec()]);
+        model
+            .xl_set(&xl_set_target(&host, (6, 1), (6, 3)), Some(&row))
+            .unwrap();
+        assert!(matches!(get("A6"), AutoValue::R8(1.5)));
+        assert_eq!(get("B6").as_text().as_deref(), Some("x"));
+        assert!(matches!(get("C6"), AutoValue::Bool(true)));
+        let column = array(elements.into_iter().map(|value| vec![value]).collect());
+        model
+            .xl_set(&xl_set_target(&host, (5, 1), (7, 1)), Some(&column))
+            .unwrap();
+        assert!(matches!(get("A5"), AutoValue::R8(1.5)));
+        assert_eq!(get("A6").as_text().as_deref(), Some("x"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xl_set_rejects_disjoint_and_array_child_targets_and_protection() {
+        let (host, model, sheet) = blank_report();
+        for (address, member, formula) in [
+            ("G1:G3", "FormulaArray", "=ROW(A1:A3)"),
+            ("I1", "Formula2", "=SEQUENCE(3)"),
+        ] {
+            invoke_kind(
+                &model,
+                &range(&model, address),
+                member,
+                InvokeKind::Put,
+                vec![AutoValue::text(formula)],
+            )
+            .unwrap();
+        }
+        let disjoint = ReferenceLike::from_areas(vec![
+            GridArea::cell(at(&host, 1, 1)),
+            GridArea::cell(at(&host, 3, 3)),
+        ])
+        .unwrap();
+        let reject = |target: &ReferenceLike| {
+            let revision = host.session.borrow().host().revision();
+            let undo = host.session.borrow().history_depth();
+            let result = model.xl_set(target, Some(&CalcValue::number(5.0)));
+            assert!(
+                matches!(result, Err(AutoError::Excel { number: 1004, .. })),
+                "{result:?}"
+            );
+            assert_eq!(host.session.borrow().host().revision(), revision);
+            assert_eq!(host.session.borrow().history_depth(), undo);
+        };
+        reject(&disjoint);
+        reject(&xl_set_target(&host, (2, 7), (2, 7)));
+        reject(&xl_set_target(&host, (2, 9), (2, 9)));
+        invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
+        reject(&xl_set_target(&host, (2, 2), (2, 2)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

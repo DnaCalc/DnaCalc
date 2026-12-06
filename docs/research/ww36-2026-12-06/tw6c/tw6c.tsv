@@ -1,0 +1,5 @@
+meta	16.0 20625
+ThisWorkbook module unqualified Range, active=S1	err=0  tw2=[Book1]S1!$A$1 S1!A1=42 S2!A1=
+ThisWorkbook module unqualified Range, active=S2	err=0  tw2=[Book1]S2!$A$1 S1!A1= S2!A1=42
+open workbook with sheet History	opened sheetname=History A1=hello
+open then Save	saved name=History

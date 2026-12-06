@@ -816,7 +816,7 @@ fn offset(
 
 /// A value as the input a cell holds for it (a spilled cell copied as its value); `None` for a
 /// value no cell holds as an input (an array, a reference, an empty value).
-fn value_input(value: &CalcValue) -> Option<CellInput> {
+pub(crate) fn value_input(value: &CalcValue) -> Option<CellInput> {
     Some(match value.core_ref() {
         CoreRef::Number(number) => CellInput::Number(FiniteNumber::new(number)?),
         CoreRef::Text(text) => CellInput::Text(CellText::new(text.clone())?),

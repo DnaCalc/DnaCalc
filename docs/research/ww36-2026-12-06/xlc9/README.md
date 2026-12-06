@@ -7,3 +7,5 @@ Rows: 19 cases x automatic/manual. Codes: Excel12 return `code kind payload` (co
 - WORKBOOK.INSERT (with 1 or omitted), CALCULATE.DOCUMENT, FORMULA/SELECT/CLEAR with XL_INTL, XL_PROMPT and both flags: TRUE.
 - ECHO with XL_PROMPT and TRUE: TRUE. DEFINE.NAME with XL_INTL and RUN of a missing name: the COM Application.Run call itself was rejected by Excel (0x80010001) in both trials after ECHO; those two cases are inconclusive (harness), to be rerun on a fresh Excel (owner dc-oxh8w.9).
 Not done: xlcFormulaArray (ordinal not known), ALERT with XL_PROMPT (dialog on a private desktop), RUN with authored Function / macro-sheet reference / second operand (ww18 controls exist), Undo/event order.
+
+Follow-up (followup-defname-run.jsonl, one trial, jobb.ps1): on a fresh Excel DEFINE.NAME("N9","=R1C1") with or without XL_INTL and RUN("NoSuchMacro") each return xlretFailed with error 15 (#VALUE!) and change no cell. RUN of the missing name with XL_PROMPT never returned: Excel showed a dialog on the private desktop (stopped by PID after 200 s), so prompt-flag command trials need the dialog monitor (owner dc-oxh8w.9, dc-17spk.15).

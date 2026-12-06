@@ -1,0 +1,3 @@
+meta	16.0 20625	args=fault
+fault	auto	before[A1=R8:3ff0000000000000 B1=R8:4000000000000000 calc=auto events=True]	setter=ok	after-set[A1=R8:4014000000000000 B1=R8:4024000000000000]	after-calc[A1=R8:4014000000000000 B1=R8:4024000000000000]	log=change-enter;handled=5;change-enter;handled=5;change-enter;handled=5;
+fault	manual	before[A1=R8:3ff0000000000000 B1=R8:4000000000000000 calc=manual events=True]	setter=ok	after-set[A1=R8:4014000000000000 B1=R8:4000000000000000]	after-calc[A1=R8:4014000000000000 B1=R8:4024000000000000]	log=change-enter;handled=5;change-enter;handled=5;change-enter;handled=5;
