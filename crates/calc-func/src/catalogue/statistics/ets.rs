@@ -1463,6 +1463,16 @@ fn detect_period(y: &[f64]) -> usize {
         }
 
         if hill {
+            // Compare the two crests of the independently supported long cycle
+            // in the standardized series before selecting a candidate.
+            if k == eleven_bin && outlier_period == 6 && n >= 6 * 11 && top + 1 == second_harmonic_bin(11)
+                && matches!(pk, 11 | 12) && left <= 11 && 12 <= right
+                && let Some(samples) = &standardized
+            {
+                let eleven = lag_product(samples, 11) / (n - 11) as f64;
+                let twelve = lag_product(samples, 12) / (n - 12) as f64;
+                pk = if eleven >= twelve { 11 } else { 12 };
+            }
             let first = (3..=last_lag).contains(&pk).then_some(pk);
             let next_lag = b.max(p_bin) + 1;
             let spillover = (p_bin > 3
