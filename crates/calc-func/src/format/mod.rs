@@ -1548,20 +1548,31 @@ struct FractionLayout {
     separator: String,
     numerator: Vec<Item>,
     numerator_suffix: String,
-    denominator: Denominator,
+    denominator: DenominatorCalculation,
     denominator_prefix: String,
+    denominator_field: Vec<char>,
+    denominator_tail: Vec<FractionToken>,
     suffix: String,
     percents: i32,
     denominator_commas: i32,
 }
 
-enum Denominator {
-    /// A number written in the code (`8`, `100`).
+#[derive(Clone, Copy)]
+enum DenominatorCalculation {
     Fixed(u64),
-    /// Placeholders `?` and `#`: left-aligned, `?` pads with a space.
-    Places(Vec<char>),
-    /// Zeros: pads with zeros on the left.
-    Zeros(usize),
+    Approximate(usize),
+}
+
+fn numeric_denominator(digits: impl Iterator<Item = u8>) -> DenominatorCalculation {
+    // Excel 20625 stores the negative denominator in a signed 16-bit field.
+    // A nonnegative encoding selects the number of continued-fraction places.
+    let value = digits.fold(0u16, |n, digit| n.wrapping_mul(10).wrapping_add(u16::from(digit)));
+    let encoded = value.wrapping_neg() as i16;
+    if encoded < 0 {
+        DenominatorCalculation::Fixed(u64::from(encoded.unsigned_abs()))
+    } else {
+        DenominatorCalculation::Approximate(if encoded == 0 { 7 } else { encoded as usize })
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -1699,7 +1710,9 @@ fn fraction_layout(
                             if tokens.get(at).is_some_and(digit) {
                                 return Err(Failure::Value);
                             }
-                            denominator_commas += (at - start) as i32;
+                            if !tokens[at..].iter().any(digit) {
+                                denominator_commas += (at - start) as i32;
+                            }
                         } else if tokens.get(at).is_some_and(digit) {
                             out.push(FractionToken::Group);
                         }
@@ -1754,39 +1767,55 @@ fn fraction_layout(
         .filter_map(placeholder)
         .collect();
     let mut denominator_from = slash + 1;
-    while comma_format && matches!(tokens.get(denominator_from), Some(FractionToken::Literal(_))) {
+    while comma_format && matches!(tokens.get(denominator_from), Some(FractionToken::Literal(_) | FractionToken::Percent)) {
         denominator_from += 1;
     }
     let mut denominator_to = denominator_from;
-    let mut denominator: Vec<char> = Vec::new();
+    let mut denominator_field = Vec::new();
     while let Some(token) = tokens.get(denominator_to) {
         match token {
-            FractionToken::Placeholder(c) | FractionToken::Digit(c) => denominator.push(*c),
+            FractionToken::Placeholder(c) | FractionToken::Digit(c) => denominator_field.push(*c),
             _ => break,
         }
         denominator_to += 1;
     }
-    if numerator.is_empty() || denominator.is_empty() {
+    if numerator.is_empty() || denominator_field.is_empty() {
         return Err(Failure::NotModelled);
     }
-    let denominator = if denominator.iter().all(|c| matches!(c, '?' | '#')) {
-        Denominator::Places(denominator)
-    } else if denominator.iter().all(|c| *c == '0') {
-        Denominator::Zeros(denominator.len())
-    } else if denominator.len() <= 9
-        && denominator.iter().all(|c| c.is_ascii_digit())
-        && denominator[0] != '0'
-    {
-        Denominator::Fixed(
-            denominator
-                .iter()
-                .collect::<String>()
-                .parse()
-                .map_err(|_| Failure::NotModelled)?,
-        )
+    let later = &tokens[denominator_to..];
+    let denominator = if denominator_field.iter().all(|c| matches!(c, '0' | '?' | '#')) {
+        DenominatorCalculation::Approximate(denominator_field.len())
+    } else if denominator_field.iter().all(char::is_ascii_digit) {
+        if denominator_field.len() > 5 {
+            return Err(Failure::Value);
+        }
+        match later.rsplit(|token| !digit(token)).find(|field| !field.is_empty()) {
+            Some(field) if comma_format => {
+                if field.iter().any(|token| matches!(token, FractionToken::Digit(_))) {
+                    numeric_denominator(field.iter().filter_map(|token| match token {
+                        FractionToken::Digit(n) => Some(*n as u8 - b'0'),
+                        FractionToken::Placeholder('0') => Some(0),
+                        _ => None,
+                    }))
+                } else {
+                    DenominatorCalculation::Approximate(7)
+                }
+            }
+            _ => numeric_denominator(denominator_field.iter().map(|digit| *digit as u8 - b'0')),
+        }
+    } else if comma_format {
+        return Err(Failure::Value);
     } else {
         return Err(Failure::NotModelled);
     };
+    // When the fraction is hidden, the display field includes later placeholders
+    // and intervening punctuation. Literal text after the field stays visible.
+    let tail_width = if comma_format {
+        later.iter().rposition(|token| matches!(token, FractionToken::Placeholder(_))).map_or(0, |i| i + 1)
+    } else {
+        0
+    };
+    let (denominator_tail, suffix) = later.split_at(tail_width);
     // The integer part: the placeholders (and group separators) before the literal text that
     // precedes the numerator. Without that text the placeholders beside the numerator are its own.
     let head = &tokens[..numerator_from];
@@ -1832,8 +1861,9 @@ fn fraction_layout(
     let (prefix, p1) = text(&head[..prefix_to])?;
     let (separator, p2) = text(&head[separator_range])?;
     let (numerator_suffix, _) = text(&tokens[numerator_to..slash])?;
-    let (denominator_prefix, _) = text(&tokens[slash + 1..denominator_from])?;
-    let (suffix, p3) = text(&tokens[denominator_to..])?;
+    let (denominator_prefix, p3) = text(&tokens[slash + 1..denominator_from])?;
+    let (suffix, p4) = text(suffix)?;
+    let p5 = denominator_tail.iter().filter(|token| **token == FractionToken::Percent).count() as i32;
     let integer: Vec<_> = head[integer_range.clone()]
         .iter()
         .filter_map(placeholder)
@@ -1849,31 +1879,100 @@ fn fraction_layout(
         numerator_suffix,
         denominator,
         denominator_prefix,
+        denominator_field,
+        denominator_tail: denominator_tail.to_vec(),
         suffix,
-        percents: p1 + p2 + p3,
+        percents: p1 + p2 + p3 + p4 + p5,
         denominator_commas,
     }))
 }
 
+fn denominator_placeholders(out: &mut String, places: &[char], digits: &mut std::str::Bytes<'_>) -> bool {
+    let mut optional = false;
+    let mut padded = false;
+    for (i, &place) in places.iter().enumerate() {
+        optional |= place == '#';
+        if !optional && place == '0' && digits.len() < places.len() - i {
+            out.push('0');
+            padded = true;
+        } else if let Some(digit) = digits.next() {
+            out.push(char::from(digit));
+        } else if !optional && place == '?' {
+            out.push(' ');
+            padded = true;
+        }
+    }
+    padded
+}
+
 impl FractionLayout {
-    fn denominator_text(&self, denominator: u64) -> String {
-        let bottom = denominator.to_string();
-        match &self.denominator {
-            Denominator::Fixed(_) => bottom,
-            Denominator::Zeros(width) => {
-                format!("{}{bottom}", "0".repeat(width.saturating_sub(bottom.len())))
+    fn denominator_text(&self, denominator: u64, pad_fraction: bool) -> String {
+        let digits = denominator.to_string();
+        let mut remaining = digits.bytes();
+        let mut out = String::new();
+        let mut padded = if self.denominator_field.iter().any(|c| matches!(c, '1'..='9')) {
+            let used = remaining.len().min(self.denominator_field.len());
+            out.extend(self.denominator_field[..used].iter().copied());
+            let missing = self.denominator_field.len() - used;
+            remaining = digits[used..].bytes();
+            if pad_fraction {
+                out.push_str(&" ".repeat(missing));
+            } else {
+                out.extend(remaining.by_ref().map(char::from));
             }
-            Denominator::Places(places) => {
-                let missing = places.len().saturating_sub(bottom.len());
-                let mut out = bottom;
-                for c in &places[places.len() - missing..] {
-                    if *c == '?' {
-                        out.push(' ');
+            pad_fraction && missing != 0
+        } else {
+            denominator_placeholders(&mut out, &self.denominator_field, &mut remaining)
+        };
+        let mut tail = self.denominator_tail.iter().peekable();
+        let mut later_field = false;
+        while let Some(token) = tail.next() {
+            match token {
+                FractionToken::Literal(text) => out.push_str(text),
+                FractionToken::Percent => out.push('%'),
+                FractionToken::Digit(digit) => out.push(*digit),
+                FractionToken::Placeholder(first) => {
+                    let mut places = vec![*first];
+                    while let Some(FractionToken::Placeholder(place)) = tail.peek() {
+                        places.push(*place);
+                        tail.next();
                     }
+                    // Question marks continue the denominator digits. A new zero or
+                    // optional digit field writes any digits still pending before padding.
+                    if *first != '?' {
+                        out.extend(remaining.by_ref().map(char::from));
+                        if *first == '0' || later_field || !padded {
+                            denominator_placeholders(&mut out, &places, &mut "0".bytes());
+                        }
+                        padded = true;
+                    } else if remaining.len() == 0 && padded {
+                        padded = denominator_placeholders(&mut out, &places, &mut "0".bytes());
+                    } else {
+                        padded = denominator_placeholders(&mut out, &places, &mut remaining);
+                    }
+                    later_field = true;
                 }
-                out
+                FractionToken::Group | FractionToken::Slash => unreachable!("parsed denominator field"),
             }
         }
+        out
+    }
+
+    fn trailing_denominator_spaces(&self) -> usize {
+        if let Some(question) = self.denominator_field.iter().position(|place| *place == '?') {
+            return self.denominator_field.len() - question;
+        }
+        let Some(question) = self.denominator_tail.iter().position(|token| *token == FractionToken::Placeholder('?')) else {
+            return 0;
+        };
+        let start = self.denominator_tail[..question]
+            .iter()
+            .rposition(|token| matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_)))
+            .map_or(0, |i| i + 1);
+        self.denominator_tail[start..].iter().map(|token| match token {
+            FractionToken::Literal(text) => text.chars().count(),
+            _ => 1,
+        }).sum()
     }
 
     fn render(&self, profile: &FormatProfile, value: f64, show_minus: bool) -> Rendered {
@@ -1897,20 +1996,20 @@ impl FractionLayout {
         let mixed = !self.integer.is_empty();
         let whole = if !mixed {
             0.0
-        } else if matches!(self.denominator, Denominator::Fixed(1)) {
+        } else if matches!(self.denominator, DenominatorCalculation::Fixed(1)) {
             x
         } else {
             x.floor()
         };
         let rest = x - whole;
-        let (mut numerator, denominator) = match &self.denominator {
-            Denominator::Fixed(d) => {
+        let (mut numerator, denominator) = match self.denominator {
+            DenominatorCalculation::Fixed(d) => {
                 // At the two inputs below 0.75, an exact epsilon leaves the second input
                 // below the midpoint for d=2. The relative correction is just above epsilon,
                 // and is added to the magnitude before multiplying by the denominator.
                 let bias = f64::EPSILON.next_up().next_up();
                 let magnitude = rest + rest * bias;
-                let product = magnitude * *d as f64;
+                let product = magnitude * d as f64;
                 let n = if !product.is_finite() {
                     if !trailing_scale {
                         return Err(Failure::Value);
@@ -1922,10 +2021,9 @@ impl FractionLayout {
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);
                 }
-                (n, *d)
+                (n, d)
             }
-            Denominator::Places(places) => self.approximate(rest, places.len(), mixed)?,
-            Denominator::Zeros(width) => self.approximate(rest, *width, mixed)?,
+            DenominatorCalculation::Approximate(width) => self.approximate(rest, width, mixed)?,
         };
         let mut whole_text = if whole > 0.0 {
             digits(whole, 0).0
@@ -1943,6 +2041,8 @@ impl FractionLayout {
             ""
         };
         let numerator_pattern: Vec<_> = self.numerator.iter().collect();
+        let pad_fraction = self.integer.iter().chain(&self.numerator).any(|item| *item == Item::Digit('?'));
+        let denominator_text = self.denominator_text(denominator, pad_fraction);
         let numerator_text = |n: u64| {
             let digits = n.to_string();
             if !mixed && self.grouping && self.numerator.iter().any(|item| matches!(item, Item::Digit(_))) {
@@ -1957,7 +2057,7 @@ impl FractionLayout {
                 numerator_text(n)?,
                 self.numerator_suffix,
                 self.denominator_prefix,
-                self.denominator_text(denominator),
+                denominator_text,
             ))
         };
         if !mixed {
@@ -1985,35 +2085,26 @@ impl FractionLayout {
             String::new()
         };
         let body = if blank {
-            let anywhere = self
-                .integer
-                .iter()
-                .chain(&self.numerator)
-                .any(|item| *item == Item::Digit('?'))
-                || matches!(&self.denominator, Denominator::Places(p) if p.contains(&'?'));
-            let one = match &self.denominator {
-                Denominator::Fixed(d) => *d,
-                _ => 1,
-            };
             let width = self.separator.chars().count()
                 + numerator_text(0)?.chars().count()
                 + self.numerator_suffix.chars().count()
                 + 1
                 + self.denominator_prefix.chars().count()
-                + self.denominator_text(one).chars().count();
+                + denominator_text.chars().count();
+            let spaces = if pad_fraction || self.denominator_field.first() == Some(&'?') {
+                width
+            } else {
+                self.trailing_denominator_spaces()
+            };
             // The scaled fraction's width is checked before a missing optional
             // fraction is dropped. Its suffix is subject to the final text limit.
-            if trailing_scale && !anywhere
+            if trailing_scale && spaces == 0
                 && minus.len() + self.prefix.encode_utf16().count() + integer_text.encode_utf16().count() + width
                     > TEXT_OUTPUT_LIMIT
             {
                 return Err(Failure::Value);
             }
-            if anywhere {
-                " ".repeat(width)
-            } else {
-                String::new()
-            }
+            " ".repeat(spaces)
         } else {
             format!("{separator}{}", fraction_text(numerator)?)
         };
@@ -2028,7 +2119,8 @@ impl FractionLayout {
         if !mixed && rest >= 2_147_483_647.0 {
             return Err(Failure::Value);
         }
-        convergent(rest, 10u64.pow(width as u32) - 1).ok_or(Failure::NotModelled)
+        // The approximation uses at most seven digits, even when the display has more slots.
+        convergent(rest, 10u64.pow(width.min(7) as u32) - 1).ok_or(Failure::NotModelled)
     }
 }
 
@@ -2082,10 +2174,14 @@ fn convergent(x: f64, largest: u64) -> Option<(u64, u64)> {
     let mut y = x;
     for _ in 0..64 {
         let a = y.floor();
-        let (h2, k2) = (a * h1 + h0, a * k1 + k0);
-        if k2 > largest as f64 || !h2.is_finite() || h2 >= 1e15 {
+        let numerator_product = a * h1;
+        let k2 = a * k1 + k0;
+        // The limit applies before adding the previous numerator. Published
+        // convergents can therefore have a numerator above i32::MAX.
+        if k2 > largest as f64 || numerator_product >= 2_147_483_648.0 {
             break;
         }
+        let h2 = numerator_product + h0;
         (h0, h1, k0, k1) = (h1, h2, k1, k2);
         best = Some((h1 as u64, k1 as u64));
         let rest = y - a;
@@ -2290,8 +2386,16 @@ pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatC
 /// A declared date-name locale supplies all profile fields used by these date-only
 /// sections. Host separators and designators remain unavailable; admit only fields
 /// that never read them, then use the same formatter with the locale the code names.
-pub(crate) fn text_declared_date_locale(system: DateSystem, value: f64, code: &str) -> Rendered {
+pub(crate) fn text_declared_date_locale(
+    system: DateSystem,
+    value: f64,
+    code: &str,
+    separators: Option<(&str, &str)>,
+) -> Rendered {
     let sections = sections(code);
+    if invalid_datetime_sections(&sections, '.') && invalid_datetime_sections(&sections, ',') {
+        return Err(Failure::Value);
+    }
     if sections
         .iter()
         .any(|section| condition_of(section).is_some())
@@ -2299,7 +2403,32 @@ pub(crate) fn text_declared_date_locale(system: DateSystem, value: f64, code: &s
         return Err(Failure::NotModelled);
     }
     let (section, _) = choose(&sections, value).map_err(|_| Failure::NotModelled)?;
-    let (stripped, name_locale, _, _) = strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
+    let (stripped, name_locale, name_lcid, locale_declared) =
+        strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
+    let (calendar, body) = calendar_and_body(&section, &stripped);
+    let hijri = calendar == Some(datetime::Calendar::Hijri);
+    let lone_elapsed = lone_elapsed_code(if hijri { body.trim() } else { body });
+    if value < 0.0 && !lone_elapsed && ['.', ','].into_iter().all(|decimal| {
+        datetime::classify_datetime_format(&stripped, decimal) != datetime::DateTimeFormat::Other
+    }) {
+        return Err(Failure::Value);
+    }
+    let body_lower = body.to_ascii_lowercase();
+    let names_available = hijri
+        || names::tagged_designator(name_lcid, true).is_some()
+        || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
+    let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
+    let numeric_calendar = body_lower.bytes().all(|byte| {
+        matches!(byte, b'y' | b'm' | b'd' | b'a' | b'h' | b's' | b'b' | b'e' | b'g' | b'-' | b'/' | b':' | b',' | b' ')
+            || (known_dot && matches!(byte, b'.' | b'0'))
+    });
+    if (calendar.is_some() || locale_declared) && names_available && (numeric_calendar || lone_elapsed) {
+        let mut profile = crate::locale::format_profile(crate::locale::LocaleId::EnZa);
+        if let Some((decimal, group)) = separators {
+            profile = profile.with_separators(decimal, group).ok_or(Failure::NotModelled)?;
+        }
+        return text(&profile, system, value, code);
+    }
     let locale = name_locale.ok_or(Failure::NotModelled)?;
     if stripped.trim().is_empty()
         || !stripped.chars().all(|c| {
@@ -2355,7 +2484,7 @@ fn has_general_keyword(section: &str) -> bool {
 }
 
 fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime};
+    use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
     if !value.is_nan() {
         return Err(Failure::Value);
     }
@@ -2388,7 +2517,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
         .next()
         .unwrap_or('.');
     let date_format = datetime::classify_datetime_format(&stripped, code_decimal);
-    if matches!(date_format, DateTime | NamedDateTime | MixedNameAndNumber) {
+    if matches!(date_format, DateTime | NamedDateTime | InvalidDateTime) {
         return Err(Failure::Value);
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
@@ -2469,16 +2598,35 @@ fn localized_code_profile(profile: &FormatProfile) -> FormatProfile {
     }
 }
 
-fn has_calendar_prefix(section: &str) -> bool {
-    // A b run followed by a digit may be a calendar prefix (B1, B2).
-    section
-        .chars()
-        .zip(section.chars().skip(1))
-        .any(|(b, next)| matches!(b, 'b' | 'B') && next.is_ascii_digit())
+fn invalid_datetime_sections(sections: &[String], decimal: char) -> bool {
+    use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
+    sections.iter().enumerate().any(|(index, section)| {
+        strip_tokens(section).is_ok_and(|(section, _, _, _)| {
+            let kind = datetime::classify_datetime_format(&section, decimal);
+            kind == InvalidDateTime || (index == 3 && matches!(kind, DateTime | NamedDateTime))
+        })
+    })
+}
+
+fn lone_elapsed_code(section: &str) -> bool {
+    bracket(section).is_some_and(|(token, rest)| rest.is_empty() && is_elapsed(token))
+}
+
+fn calendar_and_body<'a>(mut section: &str, stripped: &'a str) -> (Option<datetime::Calendar>, &'a str) {
+    let (calendar, body) = datetime::calendar_prefix(stripped);
+    if calendar == Some(datetime::Calendar::Hijri) {
+        while let Some((token, rest)) = bracket(section) {
+            if token.strip_prefix('$').and_then(|tag| tag.split_once('-')).is_some_and(|(_, locale)| !locale.is_empty()) {
+                return (Some(datetime::Calendar::Gregorian), body);
+            }
+            section = rest;
+        }
+    }
+    (calendar, body)
 }
 
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime, Other};
+    use datetime::DateTimeFormat::{DateTime, NamedDateTime, Other};
     if !value.is_finite() {
         return Err(Failure::Value);
     }
@@ -2500,47 +2648,33 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     {
         date_format = Other;
     }
-    // Excel 20527 en-ZA validates date names even in sections the current value does not use.
-    if measured_host(profile) {
-        if date_format == MixedNameAndNumber && !has_calendar_prefix(&stripped) {
-            return Err(Failure::Value);
-        }
-        for (index, other) in sections.iter().enumerate() {
-            if index < 3 && *other == section {
-                continue;
-            }
-            if let Ok((other, _, _, _)) = strip_tokens(other) {
-                let kind = datetime::classify_datetime_format(&other, code_decimal);
-                if (kind == MixedNameAndNumber || (index == 3 && kind == NamedDateTime))
-                    && !has_calendar_prefix(&other)
-                {
-                    return Err(Failure::Value);
-                }
-            }
-        }
+    // Excel validates all sections even when the value uses only one of them.
+    if measured_host(profile) && invalid_datetime_sections(&sections, code_decimal) {
+        return Err(Failure::Value);
     }
+    let (calendar, body) = calendar_and_body(&section, &stripped);
+    if calendar.is_some() && body.is_empty() {
+        return Ok(if value < 0.0 && !signed_section { "-" } else { "" }.to_owned());
+    }
+    let stripped = body;
     if stripped.trim().eq_ignore_ascii_case("general") {
         let shown = general(profile, if signed_section { value.abs() } else { value });
         return Ok(shown);
     }
     let magnitude_only = signed_section;
-    if !locale_declared && measured_host(profile) && datetime::has_invalid_exponent(&stripped) {
+    if measured_host(profile)
+        && (calendar == Some(datetime::Calendar::Hijri)
+            || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
+        && datetime::has_invalid_exponent(&stripped)
+    {
         return Err(Failure::Value);
     }
     if matches!(date_format, DateTime | NamedDateTime) {
         // Excel 20527 en-ZA: a code that is one elapsed token alone (`[h]`, `[mm]`, `[ss]`)
         // writes negative and large values (`TEXT(-0.25,"[ss]")` is `-21600`); with any other
         // token (`[h]:mm:ss`, `[s].00`) they are #VALUE!.
-        let lone_elapsed = stripped
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-            .is_some_and(|run| {
-                let mut chars = run.chars();
-                chars.next().is_some_and(|first| {
-                    matches!(first.to_ascii_lowercase(), 'h' | 'm' | 's')
-                        && run.chars().all(|c| c.eq_ignore_ascii_case(&first))
-                })
-            });
+        let hijri_elapsed = calendar == Some(datetime::Calendar::Hijri) && lone_elapsed_code(stripped.trim());
+        let lone_elapsed = hijri_elapsed || lone_elapsed_code(stripped);
         if !lone_elapsed && value < 0.0 {
             return Err(Failure::Value);
         }
@@ -2557,28 +2691,18 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         {
             return Err(Failure::Value);
         }
-        let untagged_host = !locale_declared && measured_host(profile);
-        if has_calendar_prefix(&stripped)
-            || stripped.chars().any(|c| {
-                c == 'B'
-                    || (c == 'b' && !untagged_host)
-                    || (matches!(c, 'e' | 'g' | 'G')
-                        && name_locale != Some(crate::locale::LocaleId::JaJp)
-                        && !untagged_host)
-            })
-        {
-            return Err(Failure::NotModelled);
-        }
-        return datetime::render_with_datetime_tokens(
+        let negative_hijri_elapsed = hijri_elapsed && value < 0.0;
+        let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
-            value,
+            if negative_hijri_elapsed { value.abs() } else { value },
             &stripped,
             name_locale,
             name_lcid,
             !locale_declared,
-        )
-        .ok_or(Failure::NotModelled);
+            calendar,
+        )?;
+        return Ok(if negative_hijri_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
         return Err(Failure::Value);
@@ -3000,8 +3124,9 @@ mod tests {
         assert_eq!(t(0x3f21e6629d179000, "abc def").unwrap(), "a43c 01900f");
         assert_eq!(t(0x40c1458000000000, "abc def").unwrap(), "a67c 171924f");
         assert_eq!(t(0x40c1458000000000, "bbbb").unwrap(), "2467");
-        assert!(matches!(t(0x40c1458000000000, "B2yyyy"), Err(Failure::NotModelled)));
-        assert!(matches!(t(0x40c1458000000000, "bbb"), Err(Failure::NotModelled)));
+        assert_eq!(t(0x40c1458000000000, "B2yyyy").unwrap(), "1342");
+        // Excel 16.0.20625.20142 writes the full year with three b letters.
+        assert_eq!(t(0x40c1458000000000, "bbb").unwrap(), "2467");
         let v = |value: f64, code: &str| text(&za, DateSystem::System1900, value, code);
         assert_eq!(v(2958465.99999, "b").unwrap(), "54");
         assert_eq!(v(2958465.99999, "bbbb").unwrap(), "10542");

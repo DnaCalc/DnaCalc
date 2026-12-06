@@ -21,6 +21,8 @@ edited model, in the same commit. "Plan" is `docs/research/smart-fuzzer-plan.md`
    refusal stands (it applies to call arguments only; intermediate values are not checked; NaN and infinities are
    refused too), and a recipe is admitted only after every index has been expanded once (`batch expand --check`;
    the run does this anyway). Both zero signs remain distinct in the keys used to compute product lengths.
+   For portable intermediate identities, NaN from arithmetic (+, −, ×, /, sqrt, powi and random-range arithmetic)
+   has bits 7ff8000000000000. Literal NaN payloads, selected operands and non-finite floor/trunc inputs retain their bits.
 6. **`mantissa` has no definition** (3.2 lists the word only). Chosen: a double in [1, 2) with 52 random mantissa
    bits, `from_bits(0x3FF0000000000000 | (u >> 12))`.
 7. **Log-uniform.** Select the binade with mulhi on the ordinary stream. For the low 52 mantissa bits use a second stream at the same index, with LF and the literal word `mantissa` appended to the key bytes. The range is half-open, −1022 ≤ A < B ≤ 1024.

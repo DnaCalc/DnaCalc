@@ -232,7 +232,7 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
 
 Use the reviewed Python model, six recipe files and both regenerated golden files in `tools/calc-verdict/tests/fixtures/generator/` as test data. Exercise all 39 batches, including appendix examples whose inputs expand correctly but whose exhaustive claims fail the distinct check. The 26-batch run in section 10 describes the earlier prototype. The corrected model supplies canonical text, full SHA-256 identities, golden arguments at specified indices and full-stream and first-chunk input hashes. Fixture digests are of generator inputs only. The 32 counter outputs include indices beyond wasm32 address space.
 
-Both random access and sequential expansion use unsigned 64-bit indices and lengths, checked for overflow. Tables use bitwise numeric keys, so derived sizes distinguish both signed zeros. Scan each call separately for `--check`, streaming length-framed typed argument identities into a set of 128-bit hashes. Keep the hashes only. A repeat invalidates an exhaustive claim, and any sample term forbids that claim at parse time.
+Both random access and sequential expansion use unsigned 64-bit indices and lengths, checked for overflow. Tables use bitwise numeric keys, so derived sizes distinguish both signed zeros. Arithmetic that yields NaN uses the fixed quiet-NaN bits 7ff8000000000000. Literal payloads and selected operands keep their bits. This keeps intermediate ragged lengths portable even when only finite values reach a call. Scan each call separately for `--check`, streaming length-framed typed argument identities into a set of 128-bit hashes. Keep the hashes only. A repeat invalidates an exhaustive claim, and any sample term forbids that claim at parse time.
 
 | Point | Rule now |
 |---|---|
@@ -350,7 +350,7 @@ listed <chunk_number> <arg_digest> <zero_based_offset> <reasked:0|1> <excel_toke
 
 **Excel key.** Hash a canonical UTF-8 JSON object with sorted field names, typed values and no insignificant whitespace. Include every field for every function: `file_version`, `machine`, `cpu_id`, `os`, `compatibility_version`, `precision_as_displayed`, `calculation`, `iteration`, `max_iterations`, `max_change`, `date1904`, `use_system_separators`, `decimal_separator`, `thousands_separator`, `addins_open` and `addins_installed`. Sort set-valued add-in names deterministically and distinguish null, empty and missing. Refuse a capture missing a required observation. Include `user_culture` and the documented `Application.International` settings unconditionally as an explicit unavailable marker until GB.W supplies them; afterwards their values produce a new key. Record effective date order, currency and international separators independently of Application's separator properties. Defer text/date-dependent calls, including numeric inputs returning formatted text, until these fields are available. Worker environment ids identify provenance separately.
 
-**Values.** Encode numbers by all 64 bits, logicals by value, blank and Missing by distinct tags, text by four lowercase hex digits per UTF-16 code unit (including lone surrogates, CR and LF). Preserve all 14 worksheet error identities and raw transport errors including #UNKNOWN! and #CODE<n>. Arrays carry shape and row-major, recursively framed elements. References carry their complete typed identity. Engine-only `fault:<kind>` values occupy a disjoint namespace and always fail against Excel. Unread transport data stops capture. Preserve UTF-16 through the client and the shared direct CalcValue witness invocation path. Property-test equality of tokens iff `calc_verdict::compare` finds no mismatch on typed values, plus distinct transport errors, shape, signed zeros, NaN payloads and faults. Today the comparator falls through to a kind mismatch even for Missing/Missing or the same Reference. GB.2 must define identity for those two pairs on the shared typed path before asserting the equivalence. Worksheet result admission continues to enforce its own representability rules.
+**Values.** Encode numbers by all 64 bits, logicals by value, blank and Missing by distinct tags, text by four lowercase hex digits per UTF-16 code unit (including lone surrogates, CR and LF). Preserve all 14 worksheet error identities and raw transport errors including `#UNKNOWN!` and `#CODE<n>`. Arrays carry shape and row-major, recursively framed elements. References carry their complete typed identity. Engine-only `fault:<kind>` values occupy a disjoint namespace and always fail against Excel. Unread transport data stops capture. Preserve UTF-16 through the client and the shared direct CalcValue witness invocation path. Property-test equality of tokens iff `calc_verdict::compare` finds no mismatch on typed values, plus distinct transport errors, shape, signed zeros, NaN payloads and faults. Today the comparator falls through to a kind mismatch even for Missing/Missing or the same Reference. GB.2 must define identity for those two pairs on the shared typed path before asserting the equivalence. Worksheet result admission continues to enforce its own representability rules.
 
 **Digest framing.** For each invocation encode its arity and each argument's Touchstone kind and length-framed value token in order. Hash the stream prefixed by `dnacalc-batch-args/1` and LF. Hash `dnacalc-batch-answers/1`, LF, the argument digest as hex, LF and the length-framed answer tokens in row order. Use unsigned 64-bit big-endian byte lengths/counts for framing. Scope the file to its function; equal inputs and results of aliases can share digest values.
 
@@ -367,7 +367,7 @@ The append-only `runs.jsonl` lives outside main git at the capture runner, with 
 
 ### 5.3 Platform classes
 
-Key each class by **(numeric backend, CPU family/model, OS C runtime)**. Record stepping, OS/runtime version, browser/wasm engine, flags, profile and source commit with the run. Hard x87 on Family 23 Model 1/glibc (EPYC) and Family 23 Model 96/UCRT (Ryzen) are separate observations. GB.W compares both binomial runs, x87 trig and OS-libm paths on frozen identical inputs before crediting any equivalence, limited to the probed domain. Intel lanes compare parent and candidate on their own machine by `batch diff`; reference counts come from AMD/Windows. Defer non-reference CPU policy.
+Key each class by **(numeric backend, CPU family/model, OS C runtime)**. Record stepping, OS/runtime version, browser/wasm engine, flags, profile and source commit with the run. Hard x87 on Family 23 Model 1/glibc (EPYC) and Family 23 Model 96/UCRT (Ryzen) are separate observations. GB.W compares both binomial runs, x87 trig and OS-libm paths on frozen identical inputs before crediting any equivalence, limited to the probed domain. Intel lanes compare parent and candidate on their own machine by `batch diff`; reference counts come from AMD/Windows. Defer non-reference CPU policy. [The test portfolio design](../design/function-test-portfolio.md), section 7, proposes that policy: evidence per class, and Intel rows that differ shown as awaiting an Intel Excel reading.
 
 At the historical EPYC build, software x87 added 57 differences beyond the nine shared in small-exhaustive. Locate against verified substituted streams, re-ask, then separate arithmetic/flush behaviour from transcendental instruction differences before attributing anything to dc-d24r4. Retain an unresolved category when a cause has not been isolated.
 
@@ -526,6 +526,8 @@ Recipe authors run `expand --check`. Fix lanes use same-host `batch diff` and of
 Apply [the witness bank tiers](../design/witness-bank-tiers.md). Active protects signed zeros, subnormals, infinities and NaN payloads, DBL_MAX and neighbours, the ±2^53 edges, typed input routes (including literal, omitted, array, range and reference cases), spill selections, function-specific boundaries, conflicts and historical discrepancies. Preserve unresolved obligations. Keep monthly and pre-release full-bank replay and replay after relevant kernel, environment or transport changes.
 
 Before considering ordinary rows for Archive, freeze the eligible function, historical/held-out fixes, recipes, baseline, detection criterion and threshold in writing. Measure that pre-declared detection power, record missed cases and losses, and require zero open clusters plus the tier policy's two exact full replays at least 30 days apart with no intervening loss. Check immutable restoration and owner adoption. A retrospectively aimed recipe is a regression test. Every former mismatch remains protected. Section 9.4 measures historical sensitivity only.
+
+Owner direction 2026-12-06 (dc-fxtnv): rows leave routine replay only through [the per-function test portfolio](../design/function-test-portfolio.md), section 5, which adds a curated canary file per function, a range condition and a replay over the function's own history to the conditions above.
 
 ### 8.3 Using the results
 
@@ -815,14 +817,27 @@ The epic covers millions of invocations per function and the path from discovery
 
 ## 12. Next language extensions and limits
 
-Seventeen of the top twenty functions need more than scalar Value2 batches for their important usage. In the usage × complexity order of [the catalogue](../fuzz/order.tsv), extend the language and transport for the following calls:
+Seventeen of the top twenty functions by usage × complexity need more than scalar Value2 batches for their important uses. The language-extension queue below orders those functions by usage score. [Catalogue scores](../fuzz/order.tsv)
 
-| Priority order | Capability needed |
-|---|---|
-| TEXT, SUM, VALUE, CELL | Locale/format codes; typed arrays and ranges; locale-sensitive parsing; reference position and host facts |
-| MAX, MIN, DATEVALUE, VLOOKUP, INDEX | Typed ranges and mixed coercions; date order/clock context; shaped lookup tables and reference result selection |
-| XIRR, AVERAGE, MATCH, COUNTIF, SUMIF | Paired dated cash flows and solver frontiers; mixed ranges; lookup vectors and match modes; criteria and paired ranges |
-| OFFSET, SUBTOTAL, AND | Reference windows and selection; filtered/hidden row context; logical ranges and omitted/literal arguments |
+| Function | Usage score | Next batch capability |
+|---|---:|---|
+| SUM | 12.9488 | Typed ranges and arrays containing mixed cell kinds. |
+| INDEX | 11.5188 | Shaped arrays and references, with the selected cell or reference recorded. |
+| VLOOKUP | 11.2044 | Shaped lookup tables, search values, match modes and selected columns. |
+| AVERAGE | 10.8141 | Range cells and literal arguments with their distinct coercions. |
+| MATCH | 10.4936 | Lookup vectors, duplicates, missing keys and match modes. |
+| MAX | 10.3786 | Mixed ranges and literal arguments at maximum-value boundaries. |
+| MIN | 10.3771 | Mixed ranges and literal arguments at minimum-value boundaries. |
+| AND | 10.2616 | Logical ranges with blank, text and error cells, plus literal arguments. |
+| OFFSET | 9.7850 | Base references, offsets, window dimensions and reference identity. |
+| SUMIF | 9.6777 | Criteria with paired, shaped criteria and sum ranges. |
+| TEXT | 9.4679 | Format codes and locale-sensitive output under the recorded Excel key. |
+| COUNTIF | 9.4265 | Criteria, wildcard text and typed ranges. |
+| SUBTOTAL | 9.2216 | Referenced regions with recorded hidden and filtered row state. |
+| VALUE | 8.6967 | Locale-sensitive numeric and date text, including effective separators. |
+| CELL | 8.6637 | Reference position and the workbook or host facts requested by the information type. |
+| DATEVALUE | 7.6749 | Locale date order and an explicit clock context for partial dates. |
+| XIRR | 6.8906 | Paired dated cash-flow arrays and solver guesses near convergence boundaries. |
 
 Add small array/range shapes and selected result cells using the existing transport, respecting its 1,000-row spill limit. Expose literal S/B and omitted arguments distinctly. Locale/date admission waits for GB.W. Keep subnormals and signed zero in protected sheet-case probes. Bound solver work by the measured ramp. A new language version needs exact typed inputs, reproducible index addressing and input vectors on native and wasm before any wider claim.
 

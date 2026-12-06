@@ -106,7 +106,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     };
     let calc_mode = view! {
         <label class="fx-mode">
-            <span>"Calculate"</span>
+            <span class="fx-mode-label">"Calculate"</span>
             <select data-skin0="calc-mode" prop:value=move || mode.get().key()
                 on:change=move |event| {
                     let chosen = CalcMode::from_key(&event_target_value(&event)).unwrap_or_default();
@@ -142,7 +142,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             <button type="button" class="fx-more-toggle" data-skin0="more"
                 aria-expanded=move || more_open.get().to_string() aria-controls="fx-more"
                 on:click=move |_| more_open.update(|open| *open = !*open)>
-                <span aria-hidden="true">"⋯ "</span>"Add-ins and tools"
+                <span aria-hidden="true">"⋯ "</span><span class="fx-more-label">"Add-ins and tools"</span>
                 <small>{move || match provider_catalogue.with(|c| c.functions.len()) { 0 => String::new(), n => format!(" · {n}") }}</small>
             </button>
         </div>
@@ -180,6 +180,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             </div>
             {keybar}
             {answer::line(bench, page, auto_waiting)}
+            {toolbar}
         </section>
     };
     let display_toggle = view! {
@@ -384,7 +385,6 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                 <div class="fx-main">
                     {crate::rail::context_bar(bench, open)}
                     {caption}
-                    {toolbar}
                     {card}
                     {display_toggle}
                     {tabs}

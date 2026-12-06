@@ -1177,21 +1177,19 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
     if sxx == 0.0 { 0.0 } else { sxy / sxx }
 }
 
-/// Fundamental harmonic power on the trailing whole cycles of the raw series `y`,
-/// used by Excel 20527 to break ties among validated AUTOPERIOD candidates.
-fn fundamental_power(y: &[f64], period: usize) -> f64 {
+/// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
+/// Excel 20625's near ties distinguish the unwrapped angles and normalization after
+/// the magnitude is formed.
+fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let m = (y.len() / period) * period;
     let seg = &y[y.len() - m..];
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
-        let angle = 2.0 * std::f64::consts::PI * (t % period) as f64 / period as f64;
+        let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
         re += v * angle.cos();
         im += v * angle.sin();
     }
-    let mf = m as f64;
-    re /= mf;
-    im /= mf;
-    re * re + im * im
+    (re * re + im * im).sqrt() / m as f64
 }
 
 fn argmax_slice(u: &[f64], lo: usize, hi: usize) -> usize {
@@ -1222,21 +1220,22 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   ACF core `[a, b]` and hill window `[max(1, a), min(n-1, b+2)]`, validated
 ///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
 ///   whose left/right slopes bracket the flanking slope (0 when the left flank
-///   is empty), peak unbiased ACF `>= 0.45`, short-window `p_bin` checks,
+///   is empty), peak unbiased ACF `> 0.45`, short-window `p_bin` checks,
 ///   `right - 1` trim for `p_bin in {4, 5}`, unified doubled-window tail
 ///   confirmation (`a >= 2 && 2*right < n`, searching
 ///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
 ///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
 ///   window can also confirm the first window's interior peak when the
-///   strongest spectral bin is its second harmonic.
+///   strongest spectral bin is its second harmonic and the first peak
+///   correlation is strictly above 0.45.
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
-///   fundamental power on trailing whole cycles of raw `y` (strict `>`, keeping
+///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
 /// - If no ACF candidate remains, a longer bin can supply a short interior peak
 ///   when the next four lags have a declining fitted slope. Such peaks compete
-///   with the spectral period on fundamental power.
+///   with the spectral period on fundamental amplitude.
 fn detect_period(y: &[f64]) -> usize {
     const MIN_PEAK_CORRELATION: f64 = 0.45;
     const MAX_SHORT_PERIOD: usize = 5;
@@ -1368,6 +1367,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let adjacent_to_short = dominant_period + 1;
+    let mut dominant_bin_confirms_three = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     for k in 2..=half {
@@ -1423,7 +1423,7 @@ fn detect_period(y: &[f64]) -> usize {
                 && argmax_slice(&u, left, right) == next_lag)
                 .then_some(next_lag);
             for cand in first.into_iter().chain(spillover) {
-                if u[cand] < MIN_PEAK_CORRELATION {
+                if u[cand] <= MIN_PEAK_CORRELATION {
                     continue;
                 }
                 if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
@@ -1449,6 +1449,7 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 if t_ok {
                     push_unique(&mut candidates, cand);
+                    dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
                         wide_window_confirms_adjacent |= right >= left + 4;
@@ -1479,7 +1480,7 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
                 let period = peak / 2;
-                if !(6..=last_lag).contains(&period) || u[period] < MIN_PEAK_CORRELATION {
+                if !(6..=last_lag).contains(&period) || u[period] <= MIN_PEAK_CORRELATION {
                     continue;
                 }
                 // Map the two adjacent lags at the midpoint directly to the second harmonic.
@@ -1513,9 +1514,9 @@ fn detect_period(y: &[f64]) -> usize {
     };
     let mut best_p = first;
     if candidates.len() > 1 {
-        let mut best_score = fundamental_power(y, first);
+        let mut best_score = fundamental_amplitude(y, first);
         for &p in &candidates[1..] {
-            let s = fundamental_power(y, p);
+            let s = fundamental_amplitude(y, p);
             if s > best_score {
                 (best_p, best_score) = (p, s);
             }
@@ -1531,7 +1532,9 @@ fn detect_period(y: &[f64]) -> usize {
                 && top == second_harmonic_bin(peak)
                 && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
         };
-        if supports_short_cycle(best_p) {
+        // A direct period-three candidate has already competed with this peak.
+        // The odd-cycle recovery still applies when the dominant bin rounded to four.
+        if supports_short_cycle(best_p) && !dominant_bin_confirms_three {
             return dominant_period;
         }
         // A narrow window can nominate a peak without testing a full hill.

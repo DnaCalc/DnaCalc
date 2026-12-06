@@ -9,6 +9,10 @@ description = "The package for the one verdict path: CaptureRecord, result-set a
 [package.metadata.dnacalc]
 portability = "portable"
 
+[features]
+# Explicit milestone replay of the full, 35-million-row generator input fixtures.
+generator-conformance = []
+
 # calc-value supplies the value model (numbers, text, logicals, worksheet errors, arrays and their
 # shapes) the comparisons are typed over, and the numeric mode that names an Exact target.
 # serde_json parses the canonical records; serde's visitor traits read them into a tree that keeps

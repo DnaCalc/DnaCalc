@@ -112,7 +112,11 @@ impl<'a> Cursor<'a> {
         let b = self.bytes(8, what)?;
         let mut a = [0u8; 8];
         a.copy_from_slice(b);
-        Ok(f64::from_le_bytes(a))
+        let value = f64::from_le_bytes(a);
+        if !value.is_finite() {
+            return Err(Malformed(format!("{what} is not a finite number")));
+        }
+        Ok(value)
     }
 
     /// An RK number (2.5.122): a 30-bit integer or the high 30 bits of a double, divided by 100
@@ -125,7 +129,11 @@ impl<'a> Cursor<'a> {
         } else {
             f64::from_bits(u64::from(raw & 0xFFFF_FFFC) << 32)
         };
-        Ok(if divided { value / 100.0 } else { value })
+        let out = if divided { value / 100.0 } else { value };
+        if !out.is_finite() {
+            return Err(Malformed(format!("{what} is not a finite number")));
+        }
+        Ok(out)
     }
 
     /// An XLWideString (2.5.166): a 32-bit count of UTF-16 code units, then the units.
@@ -153,12 +161,22 @@ impl<'a> Cursor<'a> {
 
     /// An RfX (2.5.124): first row, last row, first column, last column, 0-based.
     pub(crate) fn rfx(&mut self, what: &str) -> Read<Area0> {
-        Ok(Area0 {
+        let area = Area0 {
             first_row: self.u32(what)?,
             last_row: self.u32(what)?,
             first_column: self.u32(what)?,
             last_column: self.u32(what)?,
-        })
+        };
+        if area.first_row >= 1_048_576
+            || area.last_row >= 1_048_576
+            || area.first_row > area.last_row
+            || area.first_column >= 16_384
+            || area.last_column >= 16_384
+            || area.first_column > area.last_column
+        {
+            return Err(Malformed(format!("{what} lies outside the worksheet grid")));
+        }
+        Ok(area)
     }
 }
 

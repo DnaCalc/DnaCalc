@@ -642,6 +642,72 @@ fn text_fixed_fraction_rounds_at_the_improper_or_whole_field() {
     }
 }
 
+/// Excel 16.0.20625.20142 reads numeric denominator fields through a signed 16-bit value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_numeric_fraction_denominator_limits() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let render = |number, code| call_in(&env, None, None, "TEXT", vec![n(number), t(code)]);
+    for (number, code, expected) in [
+        (0.5, "?/32768", "16384/32768"),
+        (0.1, "?/32769", "1/32   "),
+        (0.1, "?/65535", "0/6    "),
+        (0.1, "?/65536", "1/65   "),
+        (1.5, "0 ?/65537", "2        "),
+        (0.1, "?/66000", "46/660  "),
+        (0.5, "?/98304", "16384/98304"),
+        (0.5, "0 ?/00002", "0 1/0    "),
+        (1e-8, "?/????????????????????", "0/1                   "),
+        (f64::from_bits(0x4070_1000_0020_1fff), "?/???????", "257/1      "),
+        (f64::from_bits(0x4070_1000_0020_2000), "?/???????", "2147483777/8355968"),
+        (f64::from_bits(0x40e0_0000_0020_0000), "?/???????", "32768/1      "),
+        (f64::from_bits(0x40e0_0000_0020_0001), "?/???????", "2147483649/65536  "),
+        (f64::from_bits(0x0d3d_7f46_03d6_749f), "?/52664,,,", "675/5    "),
+    ] {
+        text(render(number, code), expected);
+    }
+    error(render(0.5, "?/100000"), Value);
+    error(render(0.5, "?/000002"), Value);
+}
+
+/// Excel 16.0.20625.20142 uses separate rules for calculation and display across denominator fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_split_fraction_denominator_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (0.5, "0 ?/2x4", "0 2/2x4"),
+        (0.5, "0 ?/12x5", "0 3/1 x5"),
+        (0.0, "0 ?/12x05", "0       5"),
+        (0.0625, "0 ?/#x?", "0      "),
+        (0.0625, "0 ?/??x?", "0 1/16x "),
+        (0.5, "0 ?/??x?", "0 1/2 x0"),
+        (0.5, "0 ?/?x?z?", "0 1/2x z0"),
+        (0.0625, "0 ?/2x?", "0 1/2x6"),
+        (0.5, "0 ?/?x2", "0 1/2x2"),
+        (0.0625, "0 ?/%2", "6 1/%2"),
+        (0.5, "0 ?/2,x4", "0 2/2x4"),
+        (0.5, "0 0/65536", "0 1/6"),
+        (0.0625, "0 0/2x?", "0 1/26x "),
+        (0.0, "0 #/2x?", "0  "),
+        (0.5, "0 ?/###xx#", "0 1/2xx0"),
+        (0.5, "0 ?/?x?z#", "0 1/2x z0"),
+        (0.5, "0 ?/?x0z?", "0 1/2x0z0"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1368,6 +1434,74 @@ fn text_distinguishes_date_names_and_numeric_placeholders() {
         cases.len(),
         mismatches.join("\n")
     );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_rejects_numeric_digits_with_active_calendar_and_time_tokens() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for code in ["0 ?/2x??z4y", "dd 0", "yyyy1", "0 h", "0;0 bb", "0;0;0;yyyy", "[$-407]0 m"] {
+        error(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), Value);
+    }
+    error(call_in(&plain, None, None, "TEXT", vec![n(1.25), t("0 ?/2x??z4y")]), Value);
+    for (code, expected) in [(r#"0 ?/2x??z4"y""#, "1 1/2x  z4y"), ("hh:mm.0", "06:00.0")] {
+        text(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), expected);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_gregorian_switches_and_buddhist_year_widths() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "B1yyyy-mm-dd", "2023-03-15"),
+        (60.0, "b1B1yyyy-mm-dd", "1900-02-29"),
+        (-1.25, r#"B1"word""#, "-word"),
+        (45000.5, "[$-9999]b.00", "23.00"),
+        (45000.5, "bbbbb", "2566"),
+        (45000.5, "[$-41E]B1bbbb", "2023"),
+        (45000.5, r#"B1yyyy "B2""#, "2023 B2"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("b1yyyy-mm-dd")]), "2023-03-15");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_the_hijri_calendar_switch() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (0.0, "B2yyyy-mm-dd dddd", "1317-08-29 السبت"),
+        (0.0, "B2 dddd", " الإثنين"),
+        (251167.0, "b2yyyy-mm-dd", "2026-06-07"),
+        (45000.5, "B2dddd, d mmmm yyyy", "الأربعاء, 23 الأربعاء 1444"),
+        (45000.5, "B2dd ddd mmmm", "23 الأربعاء شعبان"),
+        (45000.5, "B2mmm ddd", "شعبان السبت"),
+        (45000.5, "[$-411]B2yyyy-mm-dd", "2023-03-15"),
+        (45000.5, "B2[$-411]e", "1444"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for code in ["B2yyyy-mm-dd", "B2bb.0", "B2hh:mm", "B2G"] {
+        error(call_in(&env, None, None, "TEXT", vec![n(60.0), t(code)]), Value);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("B2yyyy-mm-dd")]), "1444-08-23");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

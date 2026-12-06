@@ -6,7 +6,7 @@
    "batch": "binom.dist/large-n-sampled",
    "axis": "p",
    "seed": 1,
-   "key_text_utf8": "dnacalc-gen/1\\nbinom.dist/large-n-sampled\\np\\n1",
+   "key_text_utf8": "dnacalc-gen/1\nbinom.dist/large-n-sampled\np\n1",
    "key": "548e34a56999ae3a",
    "mix": [
     {
@@ -79,7 +79,7 @@
    "batch": "kinds/random",
    "axis": "l",
    "seed": 7,
-   "key_text_utf8": "dnacalc-gen/1\\nkinds/random\\nl\\n7",
+   "key_text_utf8": "dnacalc-gen/1\nkinds/random\nl\n7",
    "key": "3d2d76271db43675",
    "mix": [
     {

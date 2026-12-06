@@ -73,6 +73,11 @@ def cache_key(values):
     return tuple(f2b(v) if isnum(v) else v for v in values)
 
 
+def arithmetic(x):
+    # Only arithmetic NaNs are canonical. Literal bits and operations that select an operand retain it.
+    return math.nan if math.isnan(x) else x
+
+
 def ffloor(x):
     if x != x or x in (math.inf, -math.inf): return x
     r = float(math.floor(x)); return math.copysign(r, x) if r == 0 else r
@@ -83,7 +88,7 @@ def fdiv(a, b):
     if b == 0:
         if a == 0 or a != a: return math.nan
         return math.copysign(math.inf, a) * math.copysign(1.0, b)
-    return a / b
+    return arithmetic(a / b)
 def fsqrt(x): return math.sqrt(x) if x >= 0 else (x if x == 0 else math.nan)
 def fmin(a, b): return b if b < a else a      # defined by comparison: ties and NaN return the first argument
 def fmax(a, b): return b if b > a else a
@@ -103,7 +108,7 @@ def powi(x, i):                      # rng.rs pow_u64: binary exponentiation, th
         if e & 1: acc *= x
         e >>= 1
         if e > 0: x *= x
-    return acc
+    return arithmetic(acc)
 def toint(v, what):
     if not isnum(v) or v != v or abs(v) > 2.0 ** 53 or v != math.floor(v): raise GenError(f"{what}: {v!r} is not an integer")
     return int(v)
@@ -209,13 +214,13 @@ class P:                             # recursive-descent parser over one line's 
         f, d = self.term()
         while self.peek()[1] in ("+", "-"):
             op = self.next()[1]; g, d2 = self.term(); d = d | d2
-            f = (lambda f, g: lambda e: f(e) + g(e))(f, g) if op == "+" else (lambda f, g: lambda e: f(e) - g(e))(f, g)
+            f = (lambda f, g: lambda e: arithmetic(f(e) + g(e)))(f, g) if op == "+" else (lambda f, g: lambda e: arithmetic(f(e) - g(e)))(f, g)
         return f, d
     def term(self):
         f, d = self.unary()
         while self.peek()[1] in ("*", "/"):
             op = self.next()[1]; g, d2 = self.unary(); d = d | d2
-            f = (lambda f, g: lambda e: f(e) * g(e))(f, g) if op == "*" else (lambda f, g: lambda e: fdiv(f(e), g(e)))(f, g)
+            f = (lambda f, g: lambda e: arithmetic(f(e) * g(e)))(f, g) if op == "*" else (lambda f, g: lambda e: fdiv(f(e), g(e)))(f, g)
         return f, d
     def unary(self):
         if self.eat("-"):
@@ -301,7 +306,7 @@ class P:                             # recursive-descent parser over one line's 
             return Axis("enum", d, (), lambda e: max(0, hi - lo + 1), nth)
         if t == "uniform":           # lo + (hi - lo) * (top 53 bits * 2^-53), in binary64 in this order
             lo = self.number(); self.expect(".."); hi = self.number()
-            return Axis("rand", draw=lambda u, v, i: lo + (hi - lo) * ((u >> 11) * 2.0 ** -53))
+            return Axis("rand", draw=lambda u, v, i: arithmetic(lo + (hi - lo) * ((u >> 11) * 2.0 ** -53)))
         if t == "loguniform":        # binade from u, mantissa from a domain-separated stream: [2^A, 2^B)
             self.expect("2"); self.expect("^"); a = self.sint(); self.expect(".."); self.expect("2"); self.expect("^"); b = self.sint()
             if not -1022 <= a < b <= 1024: self.fail("loguniform needs -1022 <= A < B <= 1024")
@@ -315,7 +320,7 @@ class P:                             # recursive-descent parser over one line's 
         if t == "strat":             # stratum i mod K, jitter from the counter generator
             lo = self.number(); self.expect(".."); hi = self.number(); self.expect("in"); kk = self.sint()
             if kk < 1: self.fail("strat needs at least one stratum")
-            return Axis("rand", draw=lambda u, v, i: lo + (hi - lo) * ((float(i % kk) + (u >> 11) * 2.0 ** -53) / float(kk)))
+            return Axis("rand", draw=lambda u, v, i: arithmetic(lo + (hi - lo) * ((float(i % kk) + (u >> 11) * 2.0 ** -53) / float(kk))))
         if t == "distinct":          # the expressions in the order written, a value kept at its first occurrence only
             self.expect("("); fs, d = [], set()
             while True:
@@ -612,7 +617,7 @@ if __name__ == "__main__":           # gen2.py <recipe file> [batch] [a..b]: pri
     import sys
     bs = load(sys.argv[1])
     if len(sys.argv) < 4:
-        for b in bs: print(f"{b.name:40s} {len(b):>12,d}  batch {b.batch_id}  " + "  ".join(f"{f} {r}" for (f, _), r in zip(b.calls, b.run_ids)))
+        for b in bs: print(f"{b.name:40s} {b.length():>12,d}  batch {b.batch_id}  " + "  ".join(f"{f} {r}" for (f, _), r in zip(b.calls, b.run_ids)))
     else:
         b = next(x for x in bs if x.name == sys.argv[2]); lo, _, hi = sys.argv[3].partition("..")
         for i in range(int(lo), int(hi or lo) + 1):

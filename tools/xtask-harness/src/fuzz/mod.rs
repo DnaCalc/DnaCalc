@@ -4,6 +4,7 @@
 //! `calc_func::trace`, `calc_verdict::Severity` and `WitnessSet`, and `touchstone-client`)
 //! rather than duplicating any evaluator, verdict path or format.
 
+mod batch;
 pub mod boundary;
 pub mod cluster;
 pub mod coverage;
@@ -33,7 +34,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use steer::{CoverageTracker, FuzzCase, generate_steered_round, touchstone_bulk_context};
 
-pub const USAGE: &str = "cargo xtask fuzz (sweep ... | coverage ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
+pub const USAGE: &str = "cargo xtask fuzz (batch expand <recipe> ... | sweep ... | coverage ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
 
 #[derive(Clone, Debug)]
 pub struct FuzzConfig {
@@ -941,6 +942,9 @@ pub fn write_outputs(
 
 pub fn run(raw: &[String]) -> ExitCode {
     if let Some((mode, args)) = raw.split_first() {
+        if mode == "batch" {
+            return batch::run(args);
+        }
         if mode == "sweep" {
             return sweep::run(args);
         }

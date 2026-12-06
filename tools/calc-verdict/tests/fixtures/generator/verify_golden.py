@@ -19,7 +19,10 @@ for r in g["batches"]:
     if not ok: print("MISMATCH", r["name"])
 m = json.load(open("golden-mix.json"))
 for s in m["streams"]:
-    k = key_of(s["batch"], s["axis"], s["seed"]); ok = f"{k:016x}" == s["key"] and all(f"{mix(k, x['i']):016x}" == x["u"] for x in s["mix"]); bad += not ok
+    k = key_of(s["batch"], s["axis"], s["seed"])
+    ok = hashlib.sha256(s["key_text_utf8"].encode()).hexdigest()[:16] == s["key"] == f"{k:016x}"
+    ok &= all(f"{mix(k, x['i']):016x}" == x["u"] for x in s["mix"])
+    bad += not ok
 print(f"{len(g['batches'])} batches, {nvec} vectors, {sum(r['chunk0_rows'] for r in g['batches']):,d} chunk-0 rows rehashed by at(i), "
       f"{sum(len(s['mix']) for s in m['streams'])} mix outputs; failures: {bad}")
 
