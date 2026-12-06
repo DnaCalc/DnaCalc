@@ -31410,6 +31410,55 @@ fn saved_and_reopened(book: &mut HostSession) -> HostSession {
     session(&saved)
 }
 
+/// The ww36 workbook still holds the rounded constant after switching back to full precision.
+/// The dependent formulas recalculate immediately (pad-matrix.tsv, row 12).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_64__disabling_precision_as_displayed_recalculates_an_automatic_workbook() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace(
+            "<sheetData/>",
+            concat!(
+                r#"<sheetData><row r="12"><c r="A12"><v>1</v></c>"#,
+                r#"<c r="B12"><f>A12/3</f><v>0.3</v></c>"#,
+                r#"<c r="C12"><f>B12*3</f><v>0.9</v></c></row></sheetData>"#,
+            ),
+        )
+    });
+    let bytes = package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+        xml.replace("<calcPr ", "<calcPr fullPrecision=\"0\" ")
+    });
+    let mut book = session(&bytes);
+    assert!(book.host().precision_as_displayed());
+    assert_eq!(book.host().calc_mode(), CalcMode::Automatic);
+    let sheet = book.host().sheets()[0].id();
+    let constant = at(sheet, "A12");
+    let quotient = at(sheet, "B12");
+    let dependent = at(sheet, "C12");
+    for (cell, expected) in [(quotient, 0.3), (dependent, 0.9)] {
+        let ProjectedValue::FileCached(cache) = session_value(&book, cell) else {
+            panic!("expected the workbook's captured cache at {cell:?}");
+        };
+        assert_eq!(cache.value(), &cached_of(&CalcValue::number(expected)));
+    }
+
+    let receipt = book.dispatch(SkinIntent::SetFullPrecision);
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert!(!book.host().precision_as_displayed());
+    assert_eq!(
+        session_value(&book, constant),
+        ProjectedValue::Literal(CalcValue::number(1.0))
+    );
+    assert_eq!(
+        session_calculated(&book, quotient),
+        Some(CalcValue::number(f64::from_bits(0x3fd5_5555_5555_5555)))
+    );
+    assert_eq!(
+        session_calculated(&book, dependent),
+        Some(CalcValue::number(1.0))
+    );
+}
+
 /// PrecisionAsDisplayed put back to False (SetFullPrecision) and CalculateBeforeSave puts reach `calcPr` on save in
 /// Automatic mode, where no cache state is written (rw12 finding 6, dc-iq8o8).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
