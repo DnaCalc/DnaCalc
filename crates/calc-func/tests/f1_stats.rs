@@ -713,6 +713,29 @@ fn confidence_norm_complement_is_the_stored_x87_difference() {
     }
 }
 
+/// The Student t density below the normal range: at 2 degrees of freedom it is a stored power
+/// and Excel 16.0.20625.20142 publishes it subnormal; from 3 degrees up Excel answers 0 (40 rows
+/// at each of 2, 3, 5, 30, 1000 and 100,000 degrees; the engine refused them). dc-7me49, lane
+/// fbl5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn student_t_density_below_the_normal_range() {
+    for (x, df) in [(2.0e77, 3.0), (5.0e51, 5.0), (5.0e10, 30.0), (60.0, 1000.0)] {
+        exact(call("T.DIST", vec![n(x), n(df), b(false)]), 0.0);
+    }
+    // POWER(2 + x^2, -1.5) at x = 4e102 is 1.5625e-308, published.
+    exact(call("T.DIST", vec![n(4.0e102), n(2.0), b(false)]), f64::from_bits(0x000b_3c4f_1ba8_7ca5));
+    // One degree of freedom, 1 / (PI() * (1 + x^2)): a subnormal quotient is 0, an overflowing
+    // denominator is #DIV/0!, and a normal quotient next to them is kept.
+    exact(call("T.DIST", vec![n(3.7e153), n(1.0), b(false)]), f64::from_bits(0x0010_b82e_7d5b_b33b));
+    for x in [3.8e153, 5.0e153, 7.56e153] {
+        exact(call("T.DIST", vec![n(x), n(1.0), b(false)]), 0.0);
+    }
+    for x in [7.57e153, 9.9e153, 1.3407e154] {
+        error(call("T.DIST", vec![n(x), n(1.0), b(false)]), Div0);
+    }
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
