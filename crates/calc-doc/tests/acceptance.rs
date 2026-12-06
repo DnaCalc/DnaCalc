@@ -6367,10 +6367,11 @@ fn cdoc_m1_2__authored_vs_cache() {
     // Excel's formula-length limit, counted on the decoded text and, for a shared formula's
     // member, on the master's text moved to it.
     assert_eq!(FORMULA_MAX_UTF16_CODE_UNITS, 8192);
-    // Keep the literal in Excel's readable range so loader repair leaves the shared formula to translate.
-    let padding = |count: usize| " ".repeat(count);
-    let longest = format!("A9+{}1", padding(FORMULA_MAX_UTF16_CODE_UNITS - 4));
-    let too_long = format!("A9+{}1", padding(FORMULA_MAX_UTF16_CODE_UNITS - 3));
+    // The padding is one number Excel reads, 1.000...: a literal of thousands of digits is past
+    // the scale Excel reads (dc-g6j42), which refuses a shared group before its length is counted.
+    let ones = |count: usize| format!("1.{}", "0".repeat(count - 2));
+    let longest = format!("A9+{}", ones(FORMULA_MAX_UTF16_CODE_UNITS - 3));
+    let too_long = format!("A9+{}", ones(FORMULA_MAX_UTF16_CODE_UNITS - 2));
     let refusal = |sheet_data: &str, ids: &mut IdAllocator<SheetId>| -> LoadError {
         match m1_2_load(&m1_2_one_sheet(sheet_data), ids) {
             Ok(_) => panic!("the package is refused, but it loaded"),
@@ -6410,7 +6411,7 @@ fn cdoc_m1_2__authored_vs_cache() {
         },
         "a shared formula's master at the limit whose member's text (A10 for A9) is past it"
     );
-    let escaped = format!("A9+{}_x0031_", padding(FORMULA_MAX_UTF16_CODE_UNITS - 4));
+    let escaped = format!("A9+{}_x0030_", ones(FORMULA_MAX_UTF16_CODE_UNITS - 4));
     let within = m1_2_load(
         &m1_2_one_sheet(&format!(
             r#"<row r="1"><c r="A1"><f>{escaped}</f><v>1</v></c><c r="B1"><f>LEN("_x0041_")&amp;"_x005F_x0041_"</f></c></row>"#
@@ -6426,7 +6427,7 @@ fn cdoc_m1_2__authored_vs_cache() {
     assert_eq!(
         first_sheet_cell(&within, 1, 1),
         Some(Held::Formula(units(&longest))),
-        "the _x0031_ escape decodes to one code unit, so the text is exactly at the limit"
+        "the _x0030_ escape decodes to one code unit, so the text is exactly at the limit"
     );
     assert_eq!(
         first_sheet_cell(&within, 1, 2),

@@ -1361,15 +1361,37 @@ impl LoadedWorkbook {
                 .read_xml(part)
                 .map_err(crate::VbaReadError::Part)?;
             let mut reader = xml.reader();
+            let mut depth = 0u32;
             while let Some(event) = reader
                 .next_event()
                 .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?
             {
-                if let crate::xml::XmlEvent::Start(e) = event
-                    && e.name.is(MAIN_NAMESPACE, element)
-                    && let Some(name) = e.attribute("codeName")
-                {
-                    names.push((name.to_owned(), sheet));
+                match event {
+                    crate::xml::XmlEvent::Start(e) => {
+                        depth += 1;
+                        if depth == 2 && e.name.is(MAIN_NAMESPACE, element) {
+                            if let Some(name) = e.attribute("codeName") {
+                                names.push((name.to_owned(), sheet));
+                            }
+                            break;
+                        }
+                        if depth == 2
+                            && (e.name.is(MAIN_NAMESPACE, "sheetData")
+                                || e.name.is(MAIN_NAMESPACE, "sheets"))
+                        {
+                            break;
+                        }
+                        if depth == 2 {
+                            reader
+                                .skip_element()
+                                .map_err(|e| crate::VbaReadError::CodeName(e.to_string()))?;
+                            depth -= 1;
+                        }
+                    }
+                    crate::xml::XmlEvent::End(_) => {
+                        depth = depth.saturating_sub(1);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1719,16 +1741,13 @@ impl<'a> Events<'a> {
 
     /// Reads past the end of the element whose start tag was just read.
     pub(crate) fn skip(&mut self) -> Result<(), LoadError> {
-        let mut depth = 1u32;
-        while depth > 0 {
-            match self.next()? {
-                Some(XmlEvent::Start(_)) => depth += 1,
-                Some(XmlEvent::End(_)) => depth -= 1,
-                Some(XmlEvent::Text(_)) => {}
-                None => return Err(self.invalid("the part ends inside an element")),
-            }
-        }
-        Ok(())
+        self.reader
+            .skip_element()
+            .map(|_| ())
+            .map_err(|error| LoadError::Xml {
+                part: self.part.to_owned(),
+                error,
+            })
     }
 
     /// The text of the element whose start tag was just read, which holds no element.
@@ -2382,6 +2401,8 @@ pub fn load_preserving_sheet_ids(
     let mut data_tables = Vec::new();
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
+    // Per loaded sheet, in `sheets` order: whether a text cell carries markup, and a value.
+    let mut sheet_text_flags: Vec<(bool, bool)> = Vec::new();
     for (index, (declared, &id)) in declared.iter().zip(&issued).enumerate() {
         if let Some(was) = declared.repeated_key {
             repairs.push(LoadRepair::DuplicateSheetId {
@@ -2436,6 +2457,10 @@ pub fn load_preserving_sheet_ids(
                     }
                     tables.push(table);
                 }
+                sheet_text_flags.push((
+                    loaded.text_cell_markup,
+                    loaded.text_cell_values,
+                ));
                 sheets.push(LoadedSheet {
                     id,
                     relationship: declared.relationship.clone(),
@@ -2631,8 +2656,16 @@ pub fn load_preserving_sheet_ids(
         None => Default::default(),
     };
     let mut text_sources = BTreeMap::new();
-    for (sheet, declaration) in sheets.iter().zip(&declared) {
-        if declaration.no_part.is_some() || sheet.is_macro_sheet() || sheet.preserved_kind().is_some() {
+    for ((sheet, declaration), &(markup, values)) in
+        sheets.iter().zip(&declared).zip(&sheet_text_flags)
+    {
+        // A sheet none of whose text cells could be kept is not read again for them (dc-pun36).
+        let candidates = markup || (values && !decorated.is_empty());
+        if declaration.no_part.is_some()
+            || sheet.is_macro_sheet()
+            || sheet.preserved_kind().is_some()
+            || !candidates
+        {
             continue;
         }
         let xml = read_xml(package, sheet.part().name())?;

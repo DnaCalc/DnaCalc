@@ -74,6 +74,11 @@ pub(super) struct SheetLoad {
     /// The sheet's sparkline groups (dc-zjsg.7).
     pub(super) sparklines: Vec<calc_doc_model::SparklineGroup>,
     pub(super) repairs: Vec<super::LoadRepair>,
+    /// A text cell (`t="s"` or `t="inlineStr"`) carries an inline string, an extension list or a
+    /// phonetic flag: the save reads the sheet again for its text sources (dc-pun36).
+    pub(super) text_cell_markup: bool,
+    /// A text cell carries a value, which may name a decorated shared string.
+    pub(super) text_cell_values: bool,
 }
 
 /// An area some of whose cells are still to be read, whose cells are not inputs: what an array
@@ -483,6 +488,7 @@ impl Sheet<'_> {
             }));
         }
         let (mut formula, mut value, mut inline) = (None, None, None);
+        let mut extension = false;
         loop {
             let child = match events.next()? {
                 Some(XmlEvent::Start(child)) => child,
@@ -524,6 +530,7 @@ impl Sheet<'_> {
                     return Err(twice("a cell with two inline strings"));
                 }
             } else if child.name.is(MAIN_NAMESPACE, "extLst") {
+                extension = true;
                 events.skip()?;
             } else {
                 return Err(twice("an element a cell does not hold"));
@@ -533,6 +540,17 @@ impl Sheet<'_> {
             self.styles.push(((row, column), style));
         }
         let kind = kind.as_deref();
+        // What the save's text sources keep of a text cell (`save::sheet::text_sources`): its
+        // phonetic flag, a run or phonetic element anywhere in it, or a value naming a decorated
+        // shared string. A sheet with no such candidate is not read again for them (dc-pun36).
+        if matches!(kind, Some("s" | "inlineStr")) {
+            if inline.is_some() || extension || element.attribute("ph").is_some() {
+                self.load.text_cell_markup = true;
+            }
+            if value.is_some() {
+                self.load.text_cell_values = true;
+            }
+        }
         if self.macro_sheet && formula.is_some() {
             // A macro sheet's formula is not read: the cell is unloaded, with what the file
             // cached for it.
@@ -1132,6 +1150,8 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         scenarios: None,
         sparklines: Vec::new(),
         repairs: Vec::new(),
+        text_cell_markup: false,
+        text_cell_values: false,
     }
 }
 
@@ -1203,6 +1223,8 @@ pub(super) fn load_sheet(
             scenarios: None,
             sparklines: Vec::new(),
             repairs: Vec::new(),
+            text_cell_markup: false,
+            text_cell_values: false,
         },
         groups: BTreeMap::new(),
         members: Vec::new(),
