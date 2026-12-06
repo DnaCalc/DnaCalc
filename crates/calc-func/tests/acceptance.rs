@@ -2568,10 +2568,16 @@ fn assert_workbook_sheet_with_sources(
             "the sheet's dynamic-array formulas are {dynamic:?}, the source formulas {sources:?}"
         ));
     }
+    // Excel opens a <v> of -0 or a subnormal as +0 (wh1, Excel 16.0.20625 on 2026-12-06, the
+    // dc-vs2xl.1 handmade files), so the workbook's cell holds what the test sheet holds.
+    let opened = |value: &CalcValue| match value.as_number() {
+        Some(n) if n == 0.0 || n.is_subnormal() => CalcValue::number(0.0),
+        _ => value.clone(),
+    };
     for (place, value) in &sheet.cells {
         match constants.get(place) {
             _ if sources.contains_key(place) => {}
-            Some(found) if identical(found, value) => {}
+            Some(found) if identical(&opened(found), value) => {}
             found => differences.push(format!(
                 "{}: the test sheet holds {value:?}, the workbook {found:?}",
                 at(*place)
@@ -3781,10 +3787,23 @@ fn cfunc_m1_2__mixed_operands() {
     );
 
     // Values that no Excel formula writes, each refused naming its argument: an IF condition that
-    // is NaN, an infinity or subnormal (IF then asks for no branch), and an element of an array
-    // given to SUM that is itself an array or a reference.
+    // is NaN or an infinity (IF then asks for no branch), and an element of an array given to SUM
+    // that is itself an array or a reference. A computed subnormal condition is read by its top 16
+    // bits (Excel 16.0.20625.20142, na5 logical1): 5e-324 is FALSE, -5e-324 TRUE.
     let if_call = surface(IF.0, IF.1);
-    for condition in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 5e-324] {
+    for (condition, branch) in [(5e-324, 2.0), (-5e-324, 1.0)] {
+        let mut given = Recorded::new(vec![
+            CalcValue::number(condition),
+            CalcValue::number(1.0),
+            CalcValue::number(2.0),
+        ]);
+        assert_eq!(
+            run(if_call, &mut given, &fast),
+            Ok(CalcValue::number(branch)),
+            "IF({condition:?},1,2)"
+        );
+    }
+    for condition in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let mut given = Recorded::new(vec![
             CalcValue::number(condition),
             CalcValue::number(1.0),
@@ -3826,7 +3845,7 @@ fn cfunc_m1_2__mixed_operands() {
         "SUM(1, an array holding 1 and a reference)"
     );
     note!(
-        "ACCEPT-NOTE: {CASE}: IF with a NaN, +inf, -inf or 5e-324 condition is refused naming the condition and asks for no branch; SUM(1, an array holding 1 and a nested array) is 3 (dc-h9u) and SUM(1, an array holding 1 and a reference) reads the reference's first cell (dc-b1l), unreadable without a cell reader"
+        "ACCEPT-NOTE: {CASE}: IF with a NaN, +inf or -inf condition is refused naming the condition and asks for no branch, and IF(5e-324,1,2) is 2; SUM(1, an array holding 1 and a nested array) is 3 (dc-h9u) and SUM(1, an array holding 1 and a reference) reads the reference's first cell (dc-b1l), unreadable without a cell reader"
     );
 
     // NumericMode reaches every arithmetic site. Under Exact each call that rounds is refused:
@@ -11600,13 +11619,16 @@ const NUMBER_TEXT_CELLS: [(&str, &str); 58] = [
 ];
 
 /// The test sheet of the dc-q9rb rows: [`NUMBER_TEXT_CELLS`], each read as Rust reads the decimal,
-/// which is the binary64 nearest it.
+/// which is the binary64 nearest it, and held as Excel holds a written cell: -0 and a subnormal
+/// as +0 (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL; the package Excel saved during the
+/// capture holds these cells as 0).
 fn number_text_sheet() -> TestSheet {
     let cells: Vec<(&str, &str, CalcValue)> = NUMBER_TEXT_CELLS
         .iter()
         .map(|&(address, written)| {
             let value: f64 = written.parse().expect("a decimal");
-            (address, written, CalcValue::number(value))
+            let held = if value == 0.0 || value.is_subnormal() { 0.0 } else { value };
+            (address, written, CalcValue::number(held))
         })
         .collect();
     TestSheet::new(&cells)
@@ -11696,7 +11718,7 @@ macro_rules! nt {
 }
 
 /// The note of a row whose operand is a cell written as -0 or as a subnormal number.
-const READS_BACK_AS_ZERO: &str = "Excel's operand was +0: the package Excel saved during the capture (sha256:744760a3..., the output package the capture's session records) holds this cell as 0, while calc_func is given the number as written";
+const READS_BACK_AS_ZERO: &str = "Excel's operand was +0: the package Excel saved during the capture (sha256:744760a3..., the output package the capture's session records) holds this cell as 0, and the test sheet holds it as +0 too (NUM.SUBNORMAL.CELL-WRITE)";
 /// The note of the row of the literal -0.
 const STORED_AS_ZERO: &str = "Excel's operand was +0: Excel stores the literal -0 as 0, and the capture records this formula as =0&\"\", while calc_func is given -0; that -0's text is 0 rests on Excel holding no -0, not on a measured -0 operand";
 /// The note of a row whose number operand the formula computes.
@@ -11982,15 +12004,15 @@ fn number_text_rows(s: &mut TestSheet, quiet: bool) -> TextRows {
 fn dc_q9rb__number_text_for_concatenation() {
     const CASE: &str = "dc_q9rb__number_text_for_concatenation";
     let mut sheet = number_text_sheet();
-    // The cells hold what the rows name them for.
+    // The cells hold what the rows name them for; those written as -0 or a subnormal hold +0.
     for (address, bits) in [
         ("A47", (-f64::MAX).to_bits()),
-        ("A49", (-0.0f64).to_bits()),
+        ("A49", 0),
         ("A50", f64::MAX.to_bits()),
         ("A51", f64::MIN_POSITIVE.to_bits()),
-        ("A52", 0x000f_ffff_ffff_ffff),
-        ("A53", 0x0000_0000_0000_0001),
-        ("A54", 0x8000_0000_0000_0001),
+        ("A52", 0),
+        ("A53", 0),
+        ("A54", 0),
     ] {
         assert_eq!(
             sheet.value(address).as_number().map(f64::to_bits),
@@ -18670,7 +18692,6 @@ fn dc_fwpz__logical_functions() {
         ("AND", vec![held_lambda.clone()], 0),
         ("XOR", vec![CalcValue::number(f64::NAN)], 0),
         ("AND", vec![CalcValue::number(f64::INFINITY)], 0),
-        ("OR", vec![CalcValue::number(f64::from_bits(1))], 0),
         ("XOR", vec![CalcValue::logical(true), held_nan.clone()], 1),
         ("AND", vec![nested.clone()], 0),
         ("OR", vec![reference_held.clone()], 0),
@@ -18686,6 +18707,23 @@ fn dc_fwpz__logical_functions() {
             "{spelling} on {values:?}"
         );
         refused_calls += 1;
+    }
+    // A computed subnormal is a logical by its top 16 bits (Excel 16.0.20625.20142, na5 logical1
+    // and logical2): the least positive one is FALSE, the least negative one TRUE.
+    for (bits, expected) in [(1u64, false), (0x8000_0000_0000_0001, true)] {
+        let value = vec![CalcValue::number(f64::from_bits(bits))];
+        for spelling in ["AND", "OR", "XOR"] {
+            assert_eq!(
+                logical_call(spelling, value.clone(), &fast, s),
+                Ok(CalcValue::logical(expected)),
+                "{spelling} on {bits:#018x}"
+            );
+        }
+        assert_eq!(
+            logical_call("NOT", value, &fast, s),
+            Ok(CalcValue::logical(!expected)),
+            "NOT on {bits:#018x}"
+        );
     }
     let not = surface(Notation::Call, "NOT");
     assert_eq!(
@@ -18727,7 +18765,7 @@ fn dc_fwpz__logical_functions() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: through the call interface alone: {refused_calls} calls refused a callable (directly to AND, OR, XOR and NOT, and held in an array), NaN, an infinity or a subnormal (directly or in an array), and an array or a reference inside an array (NotImplemented naming the argument); NOT refused a reference at admission (ReferenceArgument); {unreadable} calls of AND, OR and XOR without a reader or over a refusing one ended in ReferenceUnreadable naming the reference, and each gave a direct #N/A without reading its reference"
+        "ACCEPT-NOTE: {CASE}: through the call interface alone: {refused_calls} calls refused a callable (directly to AND, OR, XOR and NOT, and held in an array), NaN or an infinity (directly or in an array), and an array or a reference inside an array (NotImplemented naming the argument); NOT refused a reference at admission (ReferenceArgument); {unreadable} calls of AND, OR and XOR without a reader or over a refusing one ended in ReferenceUnreadable naming the reference, and each gave a direct #N/A without reading its reference"
     );
 
     // A whole column costs what the reader visits: AND(C:C) asks for column C once and is given

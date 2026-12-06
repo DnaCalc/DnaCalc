@@ -450,6 +450,32 @@ rounding-boundary rows are listed in
 `hosts/dna-firehorse/f2xm1-lattice-map-remaining.tsv`. The remaining normal
 differences, most at magnitudes from 0.5 to 1, stay with dc-gj1cr.4.
 
+Threshold probes of the 68-bit Horner sums constrain the linear coefficient
+of each polynomial to its existing value. Each intersection used 176
+thresholds. Holding those coefficients fixed and searching the four higher
+coefficients resolves all 248 disagreeing pairs in the fit and all four
+disagreeing pairs in a separate sample used to choose the fit.
+
+On seed `3819204520`, drawn after freezing the coefficients, 37,748,736
+stratified RN/RD/RU observations have 10 mismatches, down from 632. The ten
+lost results are one extended ulp from hardware at magnitudes above 0.5.
+They are listed in `hosts/dna-firehorse/f2xm1-first-terms-lost.tsv` and stay
+with dc-gj1cr.4. The deep walks retain all 1,048,576 RN matches and canary
+counts are unchanged. Held-out seed `3154864581` matches all 6,291,456
+EXP and signed-power map results, up from 6,291,454. Touchstone returned
+the same 12 EXP answers before and after the refit.
+
+Fixing the denominator's cubic coefficient at exactly 1 and refining the
+two higher numerator coefficients resolves the remaining observed AMD normal
+differences. After the freeze, seed `2476953405` matches all 75,497,472
+stratified observations under RN, RD and RU, with 15 gains and zero losses.
+The 262,144 adjacent magnitudes immediately below 1 match on both signs
+under all three modes, 1,572,864 results with 26 gains and zero losses.
+Thirty additional binades from -16,381 to -13 match all 1,474,560 results.
+Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
+were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
+exceptions and encodings remain with dc-r8tc9.
+
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
 On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
@@ -477,6 +503,24 @@ rounding boundary on two gains and two losses. The lost inputs and exact
 answers are in `hosts/dna-firehorse/fpatan-quotient-worksheet-lost.tsv`.
 The reduced-angle approximation, the normal-operand losses and the ATAN
 differences belong to dc-gj1cr.6. Extended exceptions belong to dc-r8tc9.
+
+The measured core-angle error for ratios in [2^-10, 1/2) has a smooth
+component. A degree-10 Chebyshev fit in `8q^2 - 1`, scaled by `q^3 * 2^-64`,
+approximates that component across the interval. With the fit frozen, paired
+normal operands on seed `3963170431` improve from 3,603 to 3,130 mismatches
+in 3,735,552 observations. For a positive divisor and a smaller numerator,
+mismatches fall from 1,166 to 706. Map seed `1051302306` improves from
+9,433,709 to 9,435,231 matches in 9,437,184 observations. The fit shifts
+results across an extended rounding boundary on 80 raw and 114 map losses.
+Both sets of losses are in `hosts/dna-firehorse/fpatan-angle-lost.tsv`.
+
+All 24 worksheet observations agree with the native chain and were stable
+across two Touchstone batches on Excel 16.0.20625.20142. The software model
+improves from 3 to 17 matches, including 1 to 7 of the nine disagreements
+found on fresh seed `2837923213`. The fit moves the result for
+`3fdad83f26dbb4cb` across the binary64 rounding boundary, from Excel's
+`3fd96b0e858427a1` to `3fd96b0e858427a2`. This row and the remaining
+normal-angle discrepancies belong to dc-gj1cr.6.
 
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
@@ -541,6 +585,29 @@ losses. All 40 selected worksheet TAN differences from the baseline were
 confirmed by Touchstone Excel 16.0.20625.20142 and remained after the change.
 They belong to dc-gj1cr.7's remaining reduced-angle calculation.
 
+The small-angle model extends this ratio to `r P(r²) / Q(r²)` for
+`|r| < 1/8`. Both fourth-degree polynomials have the same constant
+`C`. A change in directed rounding at exponent -34 isolates the first
+denominator term, near `-0.47062227941221746 C`. The remaining fitted
+terms and the 68-bit Horner evaluation model the measured small-angle
+results. The larger angles still use the exact tangent as an approximation.
+
+With the model frozen, raw seed `3825309157` gives 114,686 to 29,666
+mismatches in 4,325,376 observations, across signs, operands through
+binade 62, and RN/RD/RU. Map seed `1266510307` gives
+1,033,700 / 1,032,108 / 1,032,108 to
+1,046,772 / 1,046,676 / 1,046,676 matches of 1,048,576 per mode.
+The numerator and denominator move the quotient across the extended
+rounding boundary on the 1,591 raw and 602 map losses, listed in
+`hosts/dna-firehorse/fptan-small-lost.tsv`.
+
+Live Excel 16.0.20625.20142 agrees with native AMD on all 87 worksheet
+inputs. The software model goes from 1 to 51 matches. Of the 47
+discriminating rows on fresh seed `3710404729`, it goes from 1 to 42.
+For input `3fbf8efebfd0a532`, the change moves the stored result from the
+Excel value `3fbfb82baefd8a72` to `3fbfb82baefd8a71`. That loss and
+the ordinary reduced-angle residuals belong to dc-gj1cr.7.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
@@ -575,3 +642,4 @@ magnitude the exact rounding.
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-table-minimax` | Seed 0x5890d64c (the id of 5890d64c1, which froze the minimax polynomials), drawn after the freeze: 200,000 random operands of [1/4, pi/4) (both signs) RN 199,946 -> 199,987 (against ae70a9c4e's cubic fit); `map-tan` 1,048,563; 1,048,555; 1,048,555 -> 1,048,567; 1,048,570; 1,048,570 of 1,048,576 under RN; RD; RU (exact rounding 1,015,739; 525,814; 525,814; `holdout-5890d64c.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
 | `X87.FPTAN.INTEL-6-60.VALUE-small-minimax` | Below 1/4 the two series of `VALUE-small-evaluation` are minimax polynomials too: `(1 - cos x)/x^2` and `(x - sin x)/x^3` are quintics in `z = x^2` on `abs(x)` up to 65/256 (1/4 widened by 65/64, as the table path's 1/16), H of least absolute error in cos x, G of least relative error in sin x (`soft87::FPTAN_SMALL_H`, `FPTAN_SMALL_G`), with the same roundings (z cut to 67 bits, H and G rounded to 64 bits as multiplier operands). On 1,000,000 random operands of [2^-7, 1/4), RN, RD and RU together (lane scripts): the series 999,860; minimax on 65/256 999,964, on 1/4 999,952; quintic H alone 999,958; sextics no better than the series; the established roundings stay best (774,523 of 774,558 rows from 1/16, other z, W and D forms 772,666 at most). The constants are carried at 128 bits: rounding G's to 67, 70 or 72 bits loses 58, 39 or 1 rows, H's to 67 bits 10 (the hardware's constants are wider than 67 bits); the table path's P and Q are carried the same way (`VALUE-table-minimax`). Before -> after (5890d64c1 -> this), Soft-Intel equal to the hardware under RN: the 1,000,000 operands of [2^-7, 1/4) 999,925 -> 999,974; 300,000 of [0.0001, pi/4) 299,979 -> 299,988; 200,000 of [1/4, pi/4) 199,988 -> 199,988 and the 0x5890d64c holdout's 200,000 199,987 -> 199,986; deep walks 1,048,551 -> 1,048,568 of 1,048,576 (gains 17, loses 0); `map-tan` 4,194,280; 4,194,270; 4,194,270 -> 4,194,297; 4,194,291; 4,194,291 of 4,194,304 (gains 67, loses 8: `fptan-small-minimax-lost.tsv`); canary every `random` and `walk` row under every control word before and after | measured | `intervals`, deep, map, canary (lane x87d: remez3.py, small_eval.py, small_bits.py) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-small-minimax` | Seed 0x2e2b7f94 (the id of 2e2b7f942, which froze the small path's minimax polynomials), drawn after the freeze: 300,000 random operands of [2^-7, 1/4) (both signs) RN 299,983 -> 299,997 (against 5890d64c1); `map-tan` 1,048,569; 1,048,569; 1,048,569 -> 1,048,574; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (exact rounding 1,015,702; 525,086; 525,086; `holdout-2e2b7f94.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
+| `X87.FPTAN.INTEL-6-60.VALUE-reduction-minimax` | Above pi/4 (the 66-bit pi reduction of `VALUE-reduction`, then the paths below pi/4) the minimax polynomials carry over: fresh random operands (both signs), Soft-Intel equal to the hardware under RN, the model before lane x87d -> after 2e2b7f942: 100,000 with `abs(x)` from 1 to 2^12 99,313 -> 99,991; 50,000 from 2^12 to 2^62 49,650 -> 49,998 | measured | `intervals` (lane x87d) |

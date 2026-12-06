@@ -1703,8 +1703,7 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
 }
 
 /// A 68-bit floating-point value `(-1)^neg * m * 2^(e - 67)` (`m` in `[2^67, 2^68)` when nonzero),
-/// with round-to-nearest-even arithmetic: the internal width of AMD's `F2XM1` and `FYL2X`
-/// evaluation on family 23 (`dc-gj1cr.4`, `dc-gj1cr.5`).
+/// with round-to-nearest-even arithmetic, as used in the AMD family 23 transcendental models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Fp68 {
     neg: bool,
@@ -1868,12 +1867,12 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60d47a553a7495,
+        m: 0x9be60d47a553a74bd,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971a0ec1c96bdda,
+        m: 0xca971a0ec1c941429,
     },
 ];
 
@@ -1891,12 +1890,12 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0005e3c9b59bb,
+        m: 0xea5c0005e3c9b59aa,
     },
     Fp68 {
         neg: false,
-        e: -1,
-        m: 0xfffffffffffff6de3,
+        e: 0,
+        m: 0x80000000000000000,
     },
 ];
 
@@ -2168,9 +2167,25 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
+/// Chebyshev coefficients for the measured AMD reduced-angle residual. For 2^-10 <= q < 1/2
+/// the fit adds 2^-64 * q^3 * P(8q^2 - 1) to atan(q). The tuples hold sign, exponent and
+/// a 68-bit significand. The reduced-angle evaluation still has residuals (dc-gj1cr.6).
+const FPATAN_AMD_ANGLE_CORRECTION: [(bool, i32, u128); 11] = [
+    (false, -2, 0xa_da74_533a_8e57_0000),
+    (true, -1, 0xb_b81c_445e_7605_0000),
+    (false, -1, 0xa_f196_3c8b_2338_8000),
+    (true, -1, 0xa_ce09_55f2_7db5_0000),
+    (false, -1, 0x9_95d5_c589_da8b_8000),
+    (true, -1, 0x8_6e64_1665_2b56_0000),
+    (false, -2, 0xf_2949_28ac_2478_0000),
+    (true, -2, 0xb_0e82_49e6_651d_0000),
+    (false, -3, 0xb_9f4d_0686_e393_0000),
+    (true, -4, 0x8_ad38_2bee_6a7a_0000),
+    (false, -6, 0xa_10be_f257_9314_0000),
+];
+
 /// AMD-23-1 reduces the smaller magnitude divided by the larger to 68 bits, nearest-even.
-/// The quadrant uses pi rounded to the same width. The exact arctangent models the reduced
-/// angle where its own approximation still has residual differences (dc-gj1cr.6).
+/// The quadrant uses pi rounded to the same width.
 fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite {
@@ -2184,6 +2199,21 @@ fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         // For tiny q, atan(q) lies between q and the next lower point on its 68-bit grid.
         // Keep the side of the rounding boundary even if Big cannot represent the cubic term.
         Big::norm(false, q.e, q.m - 1)
+    } else if (-10..-1).contains(&q.e) {
+        let w = q.mul(q);
+        let t = w.scale2(3).sub(Big::from_u64(1));
+        // Clenshaw evaluation of P in the Chebyshev basis.
+        let mut current = BIG_ZERO;
+        let mut previous = BIG_ZERO;
+        for &(neg, e, m) in FPATAN_AMD_ANGLE_CORRECTION[1..].iter().rev() {
+            let coefficient = Big { neg, e, m: m << 60 };
+            let next = t.mul(current).scale2(1).sub(previous).add(coefficient);
+            previous = current;
+            current = next;
+        }
+        let (neg, e, m) = FPATAN_AMD_ANGLE_CORRECTION[0];
+        let polynomial = t.mul(current).sub(previous).add(Big { neg, e, m: m << 60 });
+        big_atan_unit(q).add(q.mul(w).mul(polynomial).scale2(-64))
     } else {
         big_atan_unit(q)
     };
@@ -2410,16 +2440,41 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
-/// Common numerator and denominator factor inferred from AMD's tiny-angle rounding cycles.
-const FPTAN_AMD_TINY_FACTOR: Fp68 = Fp68 {
+/// Common constant term inferred from AMD's tiny-angle rounding cycles.
+const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
     neg: false,
     e: 0,
     m: 0xb_9f25_a5ee_f7c7_9a2c,
 };
 
-/// AMD-23-1 FPTAN uses pi66/2 for large arguments. At tiny reduced magnitudes the numerator is
-/// RN68(r * C) and the denominator is C. The larger reduced angles still use the exact tangent
-/// as an approximation to the hardware calculation (dc-gj1cr.7).
+/// Nonconstant coefficients of the small-angle ratio r P(r²) / Q(r²), fitted from hardware
+/// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
+const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
+    (true, -3, 0xc_c3a3_70aa_4a78_9310),
+    (false, -8, 0xb_ae23_c0c0_df88_d5df),
+    (true, -15, 0xa_fa1f_16e4_a5f7_c1c1),
+    (false, -25, 0xb_6a50_3e20_f453_14f9),
+];
+const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
+    (true, -1, 0xa_f057_4ac9_e278_8b8c),
+    (false, -5, 0xa_36f5_651e_07ed_2c02),
+    (true, -11, 0x9_978e_ffe4_652c_0cc7),
+    (false, -19, 0x8_0000_0000_0000_0000),
+];
+
+fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
+    coefficients
+        .iter()
+        .rev()
+        .fold(Fp68::ZERO, |v, &(neg, e, m)| v.mul_rn(z).add_rn(Fp68 { neg, e, m }))
+        .mul_rn(z)
+        .add_rn(FPTAN_AMD_CONSTANT)
+}
+
+/// AMD-23-1 FPTAN uses pi66/2 for large arguments. At reduced magnitudes below 2^-34,
+/// P and Q collapse to their common constant. Below 1/8 the fitted polynomials use
+/// nearest-even rounding at 68 bits. The larger reduced angles use the exact tangent
+/// to approximate the hardware calculation (dc-gj1cr.7).
 fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     if u.class != Class::Finite {
@@ -2429,14 +2484,20 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
         return *x;
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    if r.e < -34 {
+    if r.e < -3 {
         let arg = Fp68 { neg: r.neg ^ u.neg, e: r.e, m: r.m >> 60 };
-        let c = FPTAN_AMD_TINY_FACTOR;
-        let num = arg.mul_rn(c);
-        if odd {
-            return c.div_to_ext(Fp68 { neg: !num.neg, ..num }, cw);
-        }
-        return num.div_to_ext(c, cw);
+        let (p, denominator) = if r.e < -34 {
+            (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)
+        } else {
+            let z = arg.mul_rn(arg);
+            (fptan_amd_poly(z, &FPTAN_AMD_P), fptan_amd_poly(z, &FPTAN_AMD_Q))
+        };
+        let numerator = arg.mul_rn(p);
+        return if odd {
+            denominator.div_to_ext(Fp68 { neg: !numerator.neg, ..numerator }, cw)
+        } else {
+            numerator.div_to_ext(denominator, cw)
+        };
     }
     let (s, c) = (big_sin(r), big_cos(r));
     let v = if odd { c.div(s).neg() } else { s.div(c) };
@@ -3535,7 +3596,31 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 15] = [
+        let edges: [[u128; 4]; 19] = [
+            [
+                0x3ffe_b32b_7b0a_22d8_6412,
+                0x3ffe_9fd6_dab1_7933_0b65,
+                0x3ffe_9fd6_dab1_7933_0b64,
+                0x3ffe_9fd6_dab1_7933_0b65,
+            ],
+            [
+                0x3ffc_ef6f_87db_fb55_8c6b,
+                0x3ffc_b42b_a203_2aaf_da59,
+                0x3ffc_b42b_a203_2aaf_da58,
+                0x3ffc_b42b_a203_2aaf_da59,
+            ],
+            [
+                0x3ffd_c588_60e4_0772_c396,
+                0x3ffd_9cf9_515d_4bbb_b211,
+                0x3ffd_9cf9_515d_4bbb_b211,
+                0x3ffd_9cf9_515d_4bbb_b212,
+            ],
+            [
+                0xbffd_abb5_06d7_0e00_7b43,
+                0xbffc_d465_0a26_7457_fd40,
+                0xbffc_d465_0a26_7457_fd41,
+                0xbffc_d465_0a26_7457_fd40,
+            ],
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
