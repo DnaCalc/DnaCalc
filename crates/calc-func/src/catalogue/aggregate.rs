@@ -169,11 +169,28 @@ fn product(
         .collect();
     let arguments = given.as_slice();
     let mut running: Option<f64> = None;
-    let read = each_number(&site, arguments, services, Held::Numbers, &mut |n| {
-        running = Some(times(&site, running.unwrap_or(1.0), n)?);
-        Ok(())
-    });
-    Site::finish(read.and_then(|()| site.number(running.unwrap_or(0.0))))
+    let read = each_number(
+        &site,
+        arguments,
+        services,
+        Held::NumbersWithSubnormal,
+        &mut |n| {
+            // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
+            // flush; flush each subsequent multiplication whose product lands in the subnormal
+            // range (dc-87edr; Excel 16.0.20625.20142, NUM.SUBNORMAL.PRODUCT-ORDER).
+            running = Some(match running {
+                None => {
+                    site.binary64()?;
+                    n
+                }
+                Some(acc) => times(&site, acc, n)?,
+            });
+            Ok(())
+        },
+    );
+    Site::finish(read.and_then(|()| {
+        super::kit::out_with_subnormal(&site, Ok(running.unwrap_or(0.0)))
+    }))
 }
 
 /// SUMSQ: each number squared, the squares added from 0.
