@@ -1282,6 +1282,68 @@ fn the_host_reads_date_text_under_its_other_group_separators() {
     error(numbervalue(&nbsp, &["12\u{2009}34", "abc"]), Value);
 }
 
+/// dc-5q9br (Touchstone, Excel 16.0.20625.20142, 2026-12-06): two colon fields with a decimal
+/// fraction read as minutes:seconds.fraction, every seconds fraction rounds to milliseconds,
+/// and two overflowing fields are #VALUE! (one reads).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_minutes_seconds_fraction_milliseconds_and_two_overflows() {
+    let env = host();
+    for (input, bits) in [
+        ("12:30.5", 0x3f81_ca25_2adb_363c),
+        ("0:0.5", 0x3ed8_45c8_a0ce_5129),
+        ("100:30.5", 0x3fb1_de3e_f500_6117),
+        ("9999:59.5", 0x401b_c71a_ed6a_9265),
+        ("1:300.5", 0x3f71_1722_8339_44a5),
+        ("25:61.5", 0x3f92_81b4_e81b_4e82),
+        ("1:30.5 pm", 0x3fe0_0894_ab6c_d8f0),
+        ("12:30.5 am", 0x3f81_ca25_2adb_363c),
+        ("12:30 .5", 0x3f81_ca25_2adb_363c),
+        ("12:30. 5", 0x3f81_ca25_2adb_363c),
+        ("12:30.", 0x3fe0_aaaa_aaaa_aaab),
+        ("1:30.0", 0x3f51_1111_1111_1111),
+        ("10:59.9999", 0x3f7f_49f4_9f49_f49f),
+        ("0:59.99949", 0x3f46_c153_3bd7_4e98),
+        ("1:2:3.123456", 0x3fa6_101d_9063_7816),
+        ("1:2:3.4567", 0x3fa6_109f_46d9_4206),
+        ("0:0:0.0005", 0x3e48_daea_1d7f_4cf7),
+        ("0:0:0.0004999", 0),
+        ("23:59:59.9995", 0x3ff0_0000_0000_0000),
+        ("24:59", 0x3ff0_a7d2_7d27_d27d),
+        ("23:99", 0x3ff0_6eee_eeee_eeef),
+        ("1-3 12:30.5", 0x40e6_7920_4728_94ab),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "TIMEVALUE", vec![t("1-3 12:30.5")]), f64::from_bits(0x3f81_ca25_2ac0_0000));
+    // A dot at the end, alone or after a space, closes a time without a fraction.
+    for (input, bits) in [
+        ("28:0 .", 0x3ff2_aaaa_aaaa_aaab),
+        ("12:30 .", 0x3fe0_aaaa_aaaa_aaab),
+        ("1:2:3.", 0x3fa6_0fed_cba9_8765),
+        ("1:2:3 .", 0x3fa6_0fed_cba9_8765),
+        ("12:30 pm.", 0x3fe0_aaaa_aaaa_aaab),
+        ("123:45.", 0x4014_a000_0000_0000),
+        ("1-3 12:30.", 0x40e6_7930_aaaa_aaab),
+        ("1-3 12:30 .", 0x40e6_7930_aaaa_aaab),
+        ("12 am.", 0),
+        ("1:2:3 .5", 0x3fa6_10af_f9ee_8dd8),
+        ("12:30 .5 pm", 0x3fe0_4728_94ab_6cd9),
+        ("1:59.5 pm", 0x3fe0_0b54_9327_104f),
+        ("11:59:59.9995 pm", 0x3ff0_0000_0000_0000),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [
+        "10000:00.5", "1:005.5", "60:60.5", "99:99.5", "100:100.5", "24:60", "100:60", "99:99",
+        "24:60:00", "23:60:60", "0:60:60", "25:00:60", "24:59:60", "24:60:00.5", "12:30.5.5", "-12:30.5",
+        "12:30.5 .", "12:30.5.", "24:60 .", "12:30 ..", "1:60 pm", "0:60 am", "1:30:60 pm", "1:60:00 am",
+        "1:60.0 am", "60:00.0 am", "12:0:60 am",
+    ] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
 /// dc-ukqev (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a TEXT code longer than 255
 /// characters is #VALUE! whatever it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
