@@ -85,8 +85,8 @@ pub(crate) fn power_kernel_with_pos_overflow(
 ) -> Result<(f64, bool), WorksheetErrorCode> {
     // 1. zero exponent
     if power == 0.0 {
-        return if number == 0.0 {
-            Err(WorksheetErrorCode::Num) // POWER(0, 0)
+        return if number == 0.0 || crate::catalogue::excel_hi16_zero(number) {
+            Err(WorksheetErrorCode::Num) // POWER(0, 0) and positive subnormal < 2^-1026
         } else {
             Ok((1.0, false))
         };
@@ -145,6 +145,18 @@ pub(crate) fn power_kernel_with_pos_overflow(
     }
 
     // 4. fractional exponent.
+    // For positive subnormals below 2^-1026 (excel_hi16_zero), half powers (±0.5) still use the
+    // direct sqrt path, while all other fractional powers take the zero-base branch: #DIV/0! for
+    // y < 0 and the base unchanged for y > 0 (dc-qxb8i; Excel 16.0.20625.20142).
+    let magnitude = power.abs();
+    if magnitude != 0.5 && crate::catalogue::excel_hi16_zero(number) {
+        return if power < 0.0 {
+            Err(WorksheetErrorCode::Div0)
+        } else {
+            Ok((number, false))
+        };
+    }
+
     let mut sign = 1.0;
     let mut base = number;
     if number < 0.0 {
@@ -158,7 +170,6 @@ pub(crate) fn power_kernel_with_pos_overflow(
     // Half powers store the PC64 square root before the usual reciprocal stage.
     // Excel 16.0.20625.20108 places midpoint ties on this route in POWER,
     // FV and RATE. Other fractional exponents share the stored log/exp chain.
-    let magnitude = power.abs();
     let p = if magnitude == 0.5 {
         excel_sqrt_staged(base)
     } else {

@@ -65,7 +65,9 @@ ported_shared_family! {
         raw(s, a, ExcelRealPolicy::PASS, k::atan::atan_kernel)
     }
     8 atan2 |s, a, sv| {
-        binary(s, a, k::atan2::atan2_kernel)
+        let x = num_with_subnormal(s, a, 0)?;
+        let y = num_with_subnormal(s, a, 1)?;
+        out(s, k::atan2::atan2_kernel(x, y))
     }
     9 atanh |s, a, sv| {
         out(s, k::atanh::atanh_kernel(num_with_subnormal(s, a, 0)?))
@@ -126,8 +128,8 @@ ported_shared_family! {
         unary(s, a, k::sqrtpi::sqrtpi_kernel)
     }
     31 power |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let y = num(s, a, 1)?;
+        let x = num_with_subnormal(s, a, 0)?;
+        let y = num_with_subnormal(s, a, 1)?;
         super::arithmetic::power_value(s, x, y)
     }
     32 fact |s, a, sv| { unary(s, a, k::fact::fact_kernel) }

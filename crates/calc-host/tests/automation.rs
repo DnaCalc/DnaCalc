@@ -8063,7 +8063,7 @@ mod xlc {
         assert_eq!(text(&model, &selected, "NumberFormat"), "0.00");
         assert!(matches!(
             run(&*model, "xlcClear", vec![AutoValue::R8(9.0)]),
-            Err(XlcError::Operand(_))
+            Err(XlcError::Model(AutoError::Excel { number: 1004, .. }))
         ));
     }
 
@@ -8120,14 +8120,16 @@ mod xlc {
         done(run(&*model, "xlcCopy", vec![AutoValue::text("R2C2")]));
         select_cells(&host, (2, 2), (2, 2));
         model.context_changed(&host.session.borrow());
-        assert!(matches!(
-            run(&*model, "xlcInsert", vec![]),
-            Err(XlcError::NotModelled {
-                owner: "dc-oxh8w.9",
-                ..
-            })
-        ));
-        assert_eq!(number(&model, "B2"), 22.0);
+        for args in [vec![], vec![AutoValue::R8(1.0)]] {
+            assert!(matches!(
+                run(&*model, "xlcInsert", args),
+                Err(XlcError::NotModelled {
+                    owner: "dc-oxh8w.9",
+                    ..
+                })
+            ));
+            assert_eq!(number(&model, "B2"), 22.0);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8195,7 +8197,7 @@ mod xlc {
                     i4(1),
                 ],
             ),
-            ("xlcSelect", vec![text("R1C1:R3C3"), text("R2C2")]),
+            ("xlcSelect", vec![text("R1C1:R3C3"), text("R4C4")]),
             ("xlcRowHeight", vec![i4(20), text("R2C1"), i4(0), i4(3)]),
         ] {
             let result = run(&spy, symbol, operands.clone());
@@ -8254,20 +8256,32 @@ mod xlc {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn clear_and_shift_require_exact_enum_values() {
+    fn clear_and_shift_truncate_fractional_codes_and_reject_out_of_range_as_in_ww18() {
         let (_, model) = setup();
         let spy = spy(&model);
         let mut wrong = Vec::new();
         value2(&model, "A1", AutoValue::R8(5.0));
         for (symbol, operand) in [
-            ("xlcClear", AutoValue::R8(3.9)),
-            ("xlcInsert", AutoValue::R4(3.9)),
-            ("xlcEditDelete", AutoValue::R8(2.1)),
             ("xlcInsert", AutoValue::R8(f64::NAN)),
             ("xlcClear", AutoValue::R8(f64::INFINITY)),
         ] {
             let result = run(&spy, symbol, vec![operand]);
             if !matches!(result, Err(XlcError::Operand("type_num" | "shift_num"))) {
+                wrong.push(format!("{symbol}: {result:?}"));
+            }
+        }
+        for (symbol, operand) in [
+            ("xlcClear", AutoValue::R8(0.5)),
+            ("xlcEditDelete", AutoValue::R8(0.5)),
+            ("xlcInsert", AutoValue::R8(0.5)),
+            ("xlcInsert", AutoValue::R8(-1.5)),
+            ("xlcClear", AutoValue::R8(5.0)),
+        ] {
+            let result = run(&spy, symbol, vec![operand]);
+            if !matches!(
+                result,
+                Err(XlcError::Model(AutoError::Excel { number: 1004, .. }))
+            ) {
                 wrong.push(format!("{symbol}: {result:?}"));
             }
         }
@@ -8411,6 +8425,7 @@ mod xlc {
                 "xlcInsert",
                 vec![AutoValue::R8(1.0)],
                 &[
+                    "_Application.CutCopyMode Get()",
                     "_Application.Selection Get()",
                     "Range.Insert Method(I4(-4161))",
                 ],
@@ -8420,6 +8435,7 @@ mod xlc {
                 "xlcInsert",
                 vec![AutoValue::R8(2.0)],
                 &[
+                    "_Application.CutCopyMode Get()",
                     "_Application.Selection Get()",
                     "Range.Insert Method(I4(-4121))",
                 ],
@@ -8429,6 +8445,7 @@ mod xlc {
                 "xlcInsert",
                 vec![AutoValue::R8(3.0)],
                 &[
+                    "_Application.CutCopyMode Get()",
                     "_Application.Selection Get()",
                     "Range.EntireRow Get()",
                     "Range.Insert Method()",
@@ -8439,6 +8456,7 @@ mod xlc {
                 "xlcInsert",
                 vec![AutoValue::R8(4.0)],
                 &[
+                    "_Application.CutCopyMode Get()",
                     "_Application.Selection Get()",
                     "Range.EntireColumn Get()",
                     "Range.Insert Method()",
@@ -8598,7 +8616,7 @@ mod xlc {
         assert!(run(&spy, "xlcCalculateNow", vec![AutoValue::Missing]).is_ok());
         for (symbol, operands) in [
             ("xlcSelect", vec![AutoValue::text("R1C1[1]")]),
-            ("xlcSelect", vec![AutoValue::text("Sheet1!R1C1")]),
+            ("xlcSelect", vec![AutoValue::text("[Book1]Sheet1!R1C1")]),
             ("xlcSelect", vec![AutoValue::text("A1")]),
             ("xlcSelect", vec![AutoValue::text("R0C1")]),
             ("xlcInsert", vec![AutoValue::R8(7.0)]),
@@ -8614,7 +8632,11 @@ mod xlc {
             assert!(
                 matches!(
                     result,
-                    Err(XlcError::Operand(_) | XlcError::NotModelled { .. })
+                    Err(
+                        XlcError::Operand(_)
+                            | XlcError::NotModelled { .. }
+                            | XlcError::Model(AutoError::Excel { number: 1004, .. })
+                    )
                 ),
                 "{symbol} {operands:?}: {result:?}"
             );
@@ -8635,6 +8657,139 @@ mod xlc {
             run(&spy, "xlcDefineName", vec![AutoValue::text("N")]),
             Err(XlcError::NotModelled { .. })
         ));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oxh8w_9_select_qualification_fractional_codes_paste_special_and_workbook_name() {
+        let (host, model, _) = blank_report();
+        let first_sheet = sheet_names(&host)[0].clone();
+        assert!(
+            host.session
+                .borrow_mut()
+                .dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
+                    sheet: None,
+                    change: SheetChange::Add {
+                        name: "O'Brien ! data".into()
+                    },
+                }))
+                .accepted()
+        );
+        select_cells(&host, (5, 4), (5, 4));
+        model.context_changed(&host.session.borrow());
+        let app = model.application();
+
+        // ww18 rows 55-57 & ww36 rows 5-8: same-sheet qualified and active-cell SELECT succeed;
+        // cross-sheet and 3-D SELECT fail without changing the active sheet or selection.
+        done(run(
+            &*model,
+            "xlcSelect",
+            vec![
+                AutoValue::text(&format!("{first_sheet}!R1C1:R3C3")),
+                AutoValue::text("R2C2"),
+            ],
+        ));
+        let selected = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+        let active = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+        assert_eq!(text(&model, &selected, "Address"), "$A$1:$C$3");
+        assert_eq!(text(&model, &active, "Address"), "$B$2");
+
+        for cross_or_3d in [
+            vec![
+                AutoValue::text("'O''Brien ! data'!R1C1:R3C3"),
+                AutoValue::text("R2C2"),
+            ],
+            vec![AutoValue::text("'O''Brien ! data'!R1C1")],
+            vec![AutoValue::text(&format!(
+                "{first_sheet}:'O''Brien ! data'!R1C1"
+            ))],
+        ] {
+            let err = run(&*model, "xlcSelect", cross_or_3d.clone()).unwrap_err();
+            assert!(
+                matches!(err, XlcError::Model(AutoError::Excel { number: 1004, .. })),
+                "{cross_or_3d:?}: {err:?}"
+            );
+            let active_sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+            assert_eq!(text(&model, &active_sheet, "Name"), first_sheet);
+            let selected = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+            let active = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+            assert_eq!(text(&model, &selected, "Address"), "$A$1:$C$3");
+            assert_eq!(text(&model, &active, "Address"), "$B$2");
+        }
+
+        done(run(
+            &*model,
+            "xlcSelect",
+            vec![AutoValue::text("R2C2:R3C3"), AutoValue::text("R[1]C[1]")],
+        ));
+        let selected = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+        let active = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+        assert_eq!(text(&model, &selected, "Address"), "$B$2:$C$3");
+        assert_eq!(text(&model, &active, "Address"), "$C$3");
+
+        // ww18 rows 1-15: fractional enum codes 1.5..4.5 truncate toward zero.
+        value2(&model, "B2", AutoValue::R8(22.0));
+        value2(&model, "C2", AutoValue::R8(23.0));
+        select_cells(&host, (2, 2), (2, 2));
+        model.context_changed(&host.session.borrow());
+        done(run(&*model, "xlcFormatNumber", vec![AutoValue::text("0.00")]));
+        done(run(&*model, "xlcInsert", vec![AutoValue::R8(1.5)]));
+        assert_eq!(number(&model, "C2"), 22.0);
+        assert_eq!(number(&model, "D2"), 23.0);
+        done(run(&*model, "xlcEditDelete", vec![AutoValue::R8(1.5)]));
+        assert_eq!(number(&model, "B2"), 22.0);
+        assert_eq!(text(&model, &range(&model, "B2"), "NumberFormat"), "0.00");
+        done(run(&*model, "xlcClear", vec![AutoValue::R8(3.5)]));
+        assert!(matches!(
+            invoke(&model, &range(&model, "B2"), "Value2", vec![]),
+            Ok(AutoValue::Empty)
+        ));
+        assert_eq!(text(&model, &range(&model, "B2"), "NumberFormat"), "0.00");
+
+        // ww18 row 67: PASTE.SPECIAL arithmetic operation (2 = Add) and codes 5/6.
+        value2(&model, "A1", AutoValue::R8(11.0));
+        value2(&model, "B1", AutoValue::R8(12.0));
+        enter(&host, at(&host, 2, 1), "=B1+12");
+        done(run(&*model, "xlcCalculateNow", vec![]));
+        value2(&model, "D5", AutoValue::R8(100.0));
+        done(run(&*model, "xlcCopy", vec![AutoValue::text("R1C1:R2C1")]));
+        select_cells(&host, (5, 4), (5, 4));
+        model.context_changed(&host.session.borrow());
+        done(run(
+            &*model,
+            "xlcPasteSpecial",
+            vec![AutoValue::R8(3.0), AutoValue::R8(2.0)],
+        ));
+        assert_eq!(number(&model, "D5"), 111.0);
+        assert_eq!(number(&model, "D6"), 24.0);
+
+        let spy = spy(&model);
+        let _ = run(&spy, "xlcPasteSpecial", vec![AutoValue::R8(5.0)]);
+        assert!(
+            spy.calls
+                .borrow()
+                .contains(&"Range.PasteSpecial Method(I4(-4144),_,_,_)".to_owned()),
+            "{:?}",
+            spy.calls.borrow()
+        );
+        spy.calls.borrow_mut().clear();
+        let _ = run(&spy, "xlcPasteSpecial", vec![AutoValue::R8(6.0)]);
+        assert!(
+            spy.calls
+                .borrow()
+                .contains(&"Range.PasteSpecial Method(I4(7),_,_,_)".to_owned()),
+            "{:?}",
+            spy.calls.borrow()
+        );
+
+        // ww18 row 84: WORKBOOK.NAME with one string leaves the existing sheet unchanged and returns TRUE.
+        let before_names = sheet_names(&host);
+        done(run(
+            &*model,
+            "xlcWorkbookName",
+            vec![AutoValue::text(&first_sheet)],
+        ));
+        assert_eq!(sheet_names(&host), before_names);
     }
 }
 
