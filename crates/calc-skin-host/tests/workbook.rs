@@ -3540,6 +3540,31 @@ fn insert_and_delete_shift_cells_rows_and_columns_and_rewrite_references() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn go_to_special_blanks_excludes_live_spill_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |first: (u32, u32), last: (u32, u32)| Area(key(first.0, first.1), key(last.0, last.1));
+    operator.commit(batch(1, vec![
+        enter(key(1, 1), "7"), enter(key(2, 1), "=\"\""), enter(key(4, 1), "label"),
+        enter(key(2, 2), "=SEQUENCE(2)"), enter(key(1, 3), "=9"),
+    ])).unwrap();
+    while host.advance() {}
+    let blanks = query::SpecialCellsOf {
+        areas: vec![area((1, 1), (4, 2))],
+        active: key(1, 1),
+        kind: SpecialCells::Blanks,
+    };
+    let find = || query::SpecialCellsOf::decode(operator.ask(blanks.request(), BUDGET).unwrap()).unwrap().body;
+    assert_eq!(find().areas, vec![area((1, 2), (1, 2)), area((3, 1), (3, 1)), area((4, 2), (4, 2))]);
+
+    operator.commit(batch(2, vec![enter(key(4, 2), "block"), enter(key(2, 2), "=SEQUENCE(3)")])).unwrap();
+    while host.advance() {}
+    assert_eq!(find().areas, vec![area((1, 2), (1, 2)), area((3, 1), (3, 2))]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
     let (host, sheet) = workbook();
     let operator = port(&host);

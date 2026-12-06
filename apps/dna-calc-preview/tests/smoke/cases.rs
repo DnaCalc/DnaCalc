@@ -11119,10 +11119,91 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button=>button.textContent.trim()).join(',') === '$A$1,$B$2'"),
         ],
     },
+    Case {
+        name: "Classic Go To Special Formulas selects the authored anchors in the selected rectangle",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "=\"\""),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "data-provenance", "calculated")),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "label"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "label")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=SEQUENCE(2)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "2")),
+            Action::Click("[data-cell=C1]"),
+            Action::Into("formula-bar", "=9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "9")),
+            Action::Into("name-box", "A1:B4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='formulas']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            Action::Wait(Check::Value("name-box", "A2")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Js("the constant, spill child and formula outside the rectangle stay unselected",
+                "['A1','B3','C1'].every(a => document.querySelector(`[data-cell=${a}]`).getAttribute('aria-selected') !== 'true')"),
+            Check::Js("selecting formulas authored nothing", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special Constants searches the worksheet from a single active cell",
+        actions: &[
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='constants']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A4]", "aria-selected", "true"),
+            Check::Js("none of the formula results are selected",
+                "['A2','B2','B3','C1'].every(a => document.querySelector(`[data-cell=${a}]`).getAttribute('aria-selected') !== 'true')"),
+            Check::Js("selecting constants authored nothing", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special Blanks skips an empty-string formula and a spill child",
+        actions: &[
+            Action::Into("name-box", "A1:B4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='blanks']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            Action::Wait(Check::Value("name-box", "B1")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A3]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B4]", "aria-selected", "true"),
+            Check::Js("the empty formula, the spill and constants are outside the selection",
+                "['A1','A2','A4','B2','B3'].every(a => document.querySelector(`[data-cell=${a}]`).getAttribute('aria-selected') !== 'true')"),
+            Check::Js("selecting blanks authored nothing", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 140;
+const DIALOG_CASES: usize = 143;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -14066,8 +14147,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-paste-special-entry-comments",
         start: DIALOGS + 139,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 140,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to-special-authored-cells",
+        start: DIALOGS + 140,
+        end: PREVIEW_CASES.len(),
+        core: 3,
         setup: &[],
     },
 ];
