@@ -1518,7 +1518,7 @@ fn scientific(
 ///   as there are placeholders and takes the last convergent of the number's continued fraction,
 ///   computed in binary64 (`TEXT(0.7,"?/?")` is `2/3`, `TEXT(0.9,"?/?")` is `8/9` since
 ///   1/(1/0.9-1) is 8.999..., and `TEXT(0.1,"?/?")` is `0/1`). A fixed denominator `d` takes the
-///   numerator from the rounded product. With dot decimal and comma grouping, a mixed fraction
+///   numerator from the rounded product. After a trailing denominator scale, a mixed fraction
 ///   with a positive whole number and a denominator above one rounds its fractional product directly.
 /// - Without an integer part the fraction is improper (`1234.5678` under `??/??` is `100000/81`);
 ///   a value from 2147483647 up, or a numerator above 32767 over a fixed denominator, shows as a
@@ -1907,7 +1907,7 @@ impl FractionLayout {
                         return Err(Failure::Value);
                     }
                     0
-                } else if dot_comma_code(profile) && whole > 0.0 && *d > 1 {
+                } else if trailing_scale && whole > 0.0 && *d > 1 {
                     product.round() as u64
                 } else {
                     let (digits, _) = digits(product, 0);

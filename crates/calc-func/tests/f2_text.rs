@@ -537,8 +537,9 @@ fn text_fractions_keep_their_literal_punctuation() {
         (0.5, "#1/2", "11/2"),
         (1.5, "?/?", "3/2"),
         (-0.1, r#""1E-7""#, "-1E-7"),
-        (f64::from_bits(0x3ff3_ffff_ffff_ffff), "0 ?/2", "1    "),
+        (f64::from_bits(0x0b6d_5384_4ee4_7dd1), "0 ?/2,", "1    "),
         (1.25, "0 ?/2", "1 1/2"),
+        (2.675, "# ?/100", "2 68/100"),
     ] {
         text(
             invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
