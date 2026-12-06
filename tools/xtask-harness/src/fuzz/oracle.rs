@@ -3305,8 +3305,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(tmp);
     }
 
+    /// The newest attempt's `active-case.json` under `run`: the worker writes it before it submits,
+    /// and the sweep removes it before the next attempt starts.
+    fn newest_active_case(run: &Path) -> Option<PathBuf> {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(run)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path().join("active-case.json"))
+            .filter(|path| path.is_file())
+            .collect();
+        found.sort();
+        found.pop()
+    }
+
+    /// One worker connection of the corrupting broker: answers the hello and, once the worker has
+    /// submitted, keeps the attempt's `active-case.json` corrupt until the sweep removes it. Frames
+    /// are assembled from whatever bytes have arrived, so a slow peer cannot split one, and a
+    /// write to a closed peer is not an error.
+    fn corrupt_active_case_after_submit(mut stream: TcpStream, run: &Path, stop: &std::sync::atomic::AtomicBool) {
+        use std::sync::atomic::Ordering;
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(20)));
+        let (mut buffer, mut chunk) = (Vec::new(), [0u8; 4096]);
+        let mut active: Option<PathBuf> = None;
+        let mut open = true;
+        while !stop.load(Ordering::Relaxed) {
+            if open {
+                match stream.read(&mut chunk) {
+                    Ok(0) => open = false,
+                    Ok(n) => buffer.extend_from_slice(&chunk[..n]),
+                    Err(_) => {}
+                }
+            } else {
+                thread::sleep(Duration::from_millis(20));
+            }
+            while buffer.len() >= 5 {
+                let size = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]) as usize;
+                if size == 0 || buffer.len() < 4 + size {
+                    break;
+                }
+                let kind = buffer[4];
+                buffer.drain(..4 + size);
+                if kind == b'H' {
+                    let hello = serde_json::to_vec(&json!({
+                        "v": "touchstone/1",
+                        "server": "fake-fuzzer-broker",
+                        "sweep": true,
+                        "envs": {"e-bulk": {"engine": "excel", "version": "16.0", "build": "20625"}}
+                    }))
+                    .unwrap();
+                    let mut frame = ((hello.len() + 1) as u32).to_be_bytes().to_vec();
+                    frame.push(b'H');
+                    frame.extend_from_slice(&hello);
+                    let _ = stream.write_all(&frame);
+                } else if kind == b'S' && active.is_none() {
+                    active = newest_active_case(run);
+                }
+            }
+            if let Some(active) = &active {
+                // Opening without create: the sweep removes the file after its interruption
+                // snapshot, and this connection is done then.
+                let Ok(mut file) = std::fs::OpenOptions::new().write(true).truncate(true).open(active) else {
+                    return;
+                };
+                let _ = file.write_all(b"{corrupt-truncated");
+            } else if !open {
+                return;
+            }
+        }
+    }
+
+    /// dc-f44zh: the broker serves each worker connection on its own thread and finds the attempt
+    /// from the files on disk, so a slow or missed connection cannot shift the attempts it corrupts
+    /// or leave it waiting in `accept` after the sweep has finished; the 4 s deadline leaves a
+    /// loaded host time to start the worker before it submits.
     #[test]
     fn sweep_timeout_writes_interrupted_and_gives_up_when_active_case_is_corrupt() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let tmp = std::env::temp_dir().join(format!("dnacalc-sweep-corrupt-active-{port}"));
@@ -3317,57 +3393,33 @@ mod tests {
         std::fs::write(&endpoint, json!({"host": "127.0.0.1", "port": port}).to_string()).unwrap();
         let order = tmp.join("order.tsv");
         std::fs::write(&order, "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n").unwrap();
-        let out_for_broker = out.clone();
-        let broker = std::thread::spawn(move || {
-            for attempt in 1..=3usize {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-                let mut saw_submit = false;
-                let started = Instant::now();
-                let active = out_for_broker.join(format!("00000001/{attempt:08}/active-case.json"));
-                while started.elapsed() < Duration::from_secs(5) {
-                    if let Some((kind, _)) = read_frame(&mut stream) {
-                        match kind {
-                            b'H' => {
-                                write_frame(
-                                    &mut stream,
-                                    b'H',
-                                    &json!({
-                                        "v": "touchstone/1",
-                                        "server": "fake-fuzzer-broker",
-                                        "sweep": true,
-                                        "envs": {"e-bulk": {"engine": "excel", "version": "16.0", "build": "20625"}}
-                                    }),
-                                );
-                            }
-                            b'S' => saw_submit = true,
-                            _ => {}
-                        }
+        let run_dir = out.join("00000001");
+        let stop = Arc::new(AtomicBool::new(false));
+        let broker_stop = Arc::clone(&stop);
+        listener.set_nonblocking(true).unwrap();
+        let broker = thread::spawn(move || {
+            let mut connections = Vec::new();
+            while !broker_stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let (run, stop) = (run_dir.clone(), Arc::clone(&broker_stop));
+                        connections.push(thread::spawn(move || corrupt_active_case_after_submit(stream, &run, &stop)));
                     }
-                    if saw_submit {
-                        // Sweep removes the file after taking the interruption snapshot.
-                        // Opening without create prevents recreating it after that cleanup.
-                        let Ok(mut file) = std::fs::OpenOptions::new()
-                            .write(true)
-                            .truncate(true)
-                            .open(&active)
-                        else {
-                            break;
-                        };
-                        let _ = file.write_all(b"{corrupt-truncated");
-                    }
+                    Err(_) => thread::sleep(Duration::from_millis(20)),
                 }
+            }
+            for connection in connections {
+                let _ = connection.join();
             }
         });
         let command = [
             "sweep", "--runs", "1", "--order", order.to_str().unwrap(), "--out",
             out.to_str().unwrap(), "--endpoint", endpoint.to_str().unwrap(),
-            "--function-timeout-seconds", "1",
+            "--function-timeout-seconds", "4",
         ].map(str::to_owned);
         let exit = super::super::run(&command);
-        let _ = broker.join();
+        stop.store(true, Ordering::Relaxed);
+        broker.join().unwrap();
         assert_eq!(exit, std::process::ExitCode::SUCCESS, "corrupt active-case.json must not skip interrupted.json or loop retries");
         let run = out.join("00000001");
         assert!(run.join("gave_up.json").is_file());
