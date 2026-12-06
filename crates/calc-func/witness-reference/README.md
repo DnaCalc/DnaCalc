@@ -41,7 +41,7 @@ dc-n4kx5, after which the judge trace carries these rows.
 | ERF.PRECISE (fbl4 boundary rows): ours-wrong 1,039, excel-quirk 2,958 | 3,997 | dc-j9k.6 |
 | FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 886 | dc-9ikqp |
 | FORECAST.ETS, .STAT, .CONFINT | 138 | dc-mw0yz |
-| BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 472 | dc-ua443 |
+| BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 471 | dc-ua443 |
 | TIME | 493 | dc-wzxr3 |
 | NUMBERVALUE and IM* date or time text | 272 | dc-rw9wi |
 | TEXT | 227 | dc-ukqev, dc-j9k.824 |
@@ -50,7 +50,7 @@ dc-n4kx5, after which the judge trace carries these rows.
 | Arguments flattened from arrays, formula probes | 149 | dc-n4kx5 |
 | ACOT, ATAN2 | 21 | dc-j9k.826 |
 | IMCOT, IMTAN, COMPLEX | 15 | dc-j9k.78 |
-| ODDLPRICE, BESSELI, FTEST/TTEST | 37 | dc-9m78u, dc-j9k.825, dc-sz62k |
+| ODDLPRICE, BESSELI, FTEST, TTEST, T.TEST | 39 | dc-9m78u, dc-j9k.825, dc-sz62k |
 | Small error-kind and no-reference groups | the rest | dc-6hlvj |
 
 The fuzz sweep files no bead for a cluster whose bead is closed (dc-32e1u), which is why
