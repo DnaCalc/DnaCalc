@@ -234,6 +234,16 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
         }
         return n.map(Reading::Number);
     }
+    // A mixed fraction takes one trailing percent sign (dc-5q9br: "1 1/2%" is 0.015, "1 1/2 %"
+    // too, "1 1/2%%" #VALUE!).
+    if let Some(base) = text.strip_suffix('%')
+        && let Some(n) = fraction(base.trim_end_matches(' '))
+    {
+        if translated_digits {
+            return Err(Unread::NotModelled);
+        }
+        return n.map(|n| Reading::Number(n / 100.0));
+    }
     date_time(text, context, !translated_digits).map(Reading::DateTime)
 }
 
@@ -631,13 +641,27 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                     _ => None,
                 };
                 if let Some((f, len, taken, consumed)) = fraction {
-                    second = minute as f64;
-                    minute = hour;
-                    hour = 0;
+                    if taken == 2
+                        && let [Token::Sep(':'), Token::Number(..), ..] = &tokens[at + 2..]
+                    {
+                        // A further colon field makes it hours:minutes again, the fraction's
+                        // digits counting as whole seconds and as the fraction, the last field
+                        // ignored ("1:2.30:4" is 1:02:30.3, "1:30.5:60" 1:30:05.5).
+                        second = f as f64;
+                        at += 4;
+                    } else {
+                        second = minute as f64;
+                        minute = hour;
+                        hour = 0;
+                        consumed_date_field = consumed;
+                        at += taken;
+                        // A final colon closes it ("1:2.3:" is 62.3 s).
+                        if tokens[at..] == [Token::Sep(':')] {
+                            at += 1;
+                        }
+                    }
                     separated_fraction = milliseconds(f, len);
                     fractioned = true;
-                    consumed_date_field = consumed;
-                    at += taken;
                 }
             }
         }

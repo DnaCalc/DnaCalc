@@ -77,26 +77,47 @@ def explorer_link(p):
     return f"{EXPLORER}#f={formula}&from=daily:{urllib.parse.quote(p['id'], safe='-_.~')}&guess=1"
 
 
+LEVELS = {
+    "newcomer": "Newcomer level (1 of 3, the gentlest)",
+    "practitioner": "Practitioner level (2 of 3)",
+    "expert": "Expert level (3 of 3, the trickiest)",
+}
+UNSUBSCRIBE = f"mailto:{TO}?subject=Unsubscribe%20me%20from%20What%20does%20Excel%20say"
+
+
 def compose(date):
+    """Plain text laid out for mail readers with proportional fonts: no column alignment, one
+    URL per line (mail clients turn them into links), blank lines between the parts."""
     p = puzzle_for(date)
     choices = order(p)
+    level = LEVELS.get(p["tier"], p["tier"].capitalize() + " level")
     lines = [
-        f"What does Excel say? {date.isoformat()}",
+        f"WHAT DOES EXCEL SAY?  ·  {date.strftime('%A')} {date.day} {date.strftime('%B %Y')}",
+        f"{level}  ·  {p['topic'].capitalize()}",
         "",
-        f"{p['tier'].capitalize()} · {p['topic']}",
+        "Today's formula:",
         "",
-        p["formula"],
+        f"        {p['formula']}",
         "",
         p["question"],
         "",
-        "Click your guess to see whether Excel agrees:",
+        "Your guess? Tap one to see whether Excel agrees:",
+        "",
     ]
     for n, text in enumerate(choices):
-        lines.append(f"  {text}  ->  {PAGE}#p={p['id']}&g={n}")
+        lines += [f"  {'ABCD'[n] if n < 4 else n + 1}.  {text}", f"      {PAGE}#p={p['id']}&g={n}", ""]
     lines += [
+        "Rather poke at it first?",
+        f"  The puzzle page: {PAGE}#p={p['id']}",
+        "  Or the Formula Explorer, which keeps the answer hidden until you guess:",
+        f"  {explorer_link(p)}",
         "",
-        f"Or open the puzzle and experiment first: {PAGE}#p={p['id']}",
-        f"Or try the formula in the Formula Explorer, answer held back until you guess: {explorer_link(p)}",
+        "A new formula arrives tomorrow morning.",
+        "",
+        "--",
+        "DNA Calc · https://dnacalc.com",
+        f"Unsubscribe: {UNSUBSCRIBE}",
+        "(or just reply with the word stop)",
         "",
     ]
     return "\n".join(lines)
