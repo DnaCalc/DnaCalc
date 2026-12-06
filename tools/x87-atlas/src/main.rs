@@ -13,6 +13,12 @@
 //!   x87-atlas diff <rows-a.tsv> <rows-b.tsv>  the rows on which two hosts differ
 //!   x87-atlas selftest                        the runner against facts IEEE 754 fixes
 //!   x87-atlas bench                           nanoseconds per call of the four: hardware and models
+//!   x87-atlas deep [--only <INST>] [--walks <n>] [--rows <dir>]
+//!                                             the interval probe: 256 walks of 4,096 operands
+//!                                             per instruction of the four under RN, RD and RU,
+//!                                             one line per walk (deep.rs)
+//!   x87-atlas intervals <rows.tsv>            the interval probe on listed argument rows
+//!   x87-atlas exact < lines                   the software x87's exact values with tail bits
 //!
 //! A value is 20 lowercase hex digits: 4 of sign and exponent, 16 of significand (the `fstp tbyte`
 //! image read from its high byte down). A control word and a status word are 4 hex digits.
@@ -32,6 +38,7 @@ mod sha256;
 #[path = "../../calc-verdict/src/generator/counter.rs"]
 mod counter;
 
+mod deep;
 mod hw;
 mod sets;
 mod settle;
@@ -559,8 +566,11 @@ fn main() {
         Some("diff") => diff(&args[1], &args[2]),
         Some("selftest") => selftest(),
         Some("bench") => bench(),
+        Some("deep") => deep::run(&args[1..]),
+        Some("intervals") => deep::intervals(&args[1]),
+        Some("exact") => deep::exact_cmd(),
         _ => eprintln!(
-            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench"
+            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines"
         ),
     }
 }
