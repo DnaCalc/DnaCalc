@@ -106,6 +106,9 @@ pub fn probe(i: &Inst, a: &Ext80, b: &Ext80) -> Option<Probe> {
     let (rn, rd, ru) = (on.r[0], od.r[0], ou.r[0]);
     // By magnitude: the end nearer zero and the end farther from it.
     let (near, away) = if e.neg { (ru, rd) } else { (rd, ru) };
+    // The internal values (offset units) the three results allow, ends exact: strictly
+    // between the two 64-bit values (where RD and RU differ), and the midpoint itself only on
+    // the side ties-to-even takes.
     let interval = (|| {
         let (lo, n, hi) = (offset(&near, &e)?, offset(&rn, &e)?, offset(&away, &e)?);
         if near == away {
@@ -115,10 +118,11 @@ pub fn probe(i: &Inst, a: &Ext80, b: &Ext80) -> Option<Probe> {
             return None;
         }
         let mid = (lo + hi) / 2;
+        let even = |r: &Ext80| parts(r).1 & 1 == 0;
         if rn == near {
-            Some((lo, mid))
+            Some((lo + 1, if even(&near) { mid } else { mid - 1 }))
         } else if rn == away {
-            Some((mid, hi))
+            Some((if even(&away) { mid } else { mid + 1 }, hi - 1))
         } else {
             None
         }
@@ -166,8 +170,8 @@ pub fn read_as(p: &Probe, form: Form) -> Option<(i128, i128)> {
         return None;
     }
     let (g_lo, g_hi) = (-r + k_min * step, -r + k_max * step);
-    // |E| + delta is cut (or rounded) to grid point g when delta lies in [g, g + step) (or
-    // [g - step/2, g + step/2)); the ends are taken closed.
+    // |E| + delta is cut to grid point g when delta lies in [g, g + step), rounded to it (ties
+    // aside) when it lies in [g - step/2, g + step/2).
     Some(if near {
         (g_lo - step / 2, g_hi + step / 2)
     } else {
