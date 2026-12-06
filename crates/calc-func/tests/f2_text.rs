@@ -1534,6 +1534,37 @@ fn text_uses_the_packed_hijri_calendar() {
     error(call_in(&env, None, None, "TEXT", vec![n(60.0), t("[$-60401]yyyy-mm-dd")]), Value);
 }
 
+/// Excel 16.0.20625.20142 checks the currency and locale tags in every section.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_rejects_repeated_currency_tags_in_a_section() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for env in [&known, &plain] {
+        for code in [
+            "[$-60401][$-409]yyyy-mm-dd",
+            "0.0;[$-60401][$-409]0.0",
+            "0.0;0.0;0.0;[$R][$€]@",
+            "[>0][$-60401][$-409]0.0;0.0",
+        ] {
+            for value in [n(45000.5), t("not a number"), b(true)] {
+                error(call_in(env, None, None, "TEXT", vec![value, t(code)]), Value);
+            }
+        }
+    }
+    for (code, expected) in [
+        ("[$-60401]0.0;[$-409]0.0", "45000.5"),
+        ("[$-60401]0.0\"[$-409]\"", "45000.5[$-409]"),
+    ] {
+        text(call_in(&known, None, None, "TEXT", vec![n(45000.5), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 readbacks with the en-ZA host profile, alongside
 /// the same formats evaluated without the host's date and time settings.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
