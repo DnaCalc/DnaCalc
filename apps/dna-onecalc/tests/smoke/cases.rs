@@ -1845,7 +1845,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "explorer array: a link without hdr opens plain; Copy puts the array on the clipboard as tab-separated rows",
         actions: &[
-            Action::FormulaLink("#f=%3D%7B1%2C%22a%22%3BTRUE%2C0.1%2B0.2%7D"),
+            // An array constant takes literals only, so CHOOSE makes the 2 x 2 with 0.1+0.2 in it.
+            Action::FormulaLink("#f=%3DCHOOSE%28%7B1%2C2%3B3%2C4%7D%2C1%2C%22a%22%2CTRUE%2C0.1%2B0.2%29"),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 2 × 2")),
             Action::Click("[data-skin0=copy]"),
         ],
