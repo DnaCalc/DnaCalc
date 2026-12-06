@@ -254,7 +254,8 @@ fn unary_plus(
     }))
 }
 
-/// `x%` is `x / 100`.
+/// `x%` is `x / 100`. Computed subnormal operands are accepted and subnormal results flush to +0
+/// (dc-2lipd; Excel 16.0.20625.20142, NUM.SUBNORMAL.PRODUCT-ORDER).
 fn percent(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -264,7 +265,7 @@ fn percent(
     let site = Site::new(PERCENT, services);
     Site::finish(
         site.scalar_operands(arguments)
-            .and_then(|()| site.number_argument(0, &arguments[0]))
+            .and_then(|()| super::kit::num_with_subnormal(&site, arguments, 0))
             .and_then(|x| site.divide(x, 100.0))
             .and_then(|x| site.number(flushed(x))),
     )

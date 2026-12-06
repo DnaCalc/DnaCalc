@@ -322,3 +322,37 @@ fn dc_ftgsr_subnormal_divisor_is_div0() {
         0x0000_0000_0000_0000,
     );
 }
+
+/// dc-2lipd: percent operator accepts computed subnormal operands and flushes subnormal results
+/// to +0 (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.PRODUCT-ORDER).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_2lipd_percent_accepts_subnormals() {
+    assert_bits(
+        "=((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))%",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))%",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52))))%",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52))))%",
+        0x0000_0000_0000_0000,
+    );
+    // Boundary around 100 * 2^-1022.
+    assert_bits("=(100*POWER(2,-1022))%", 0x0010_0000_0000_0000);
+    assert_bits("=(-100*POWER(2,-1022))%", 0x8010_0000_0000_0000);
+    assert_bits(
+        "=(100*POWER(2,-1022)*(1-POWER(2,-52)))%",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=(-100*POWER(2,-1022)*(1-POWER(2,-52)))%",
+        0x0000_0000_0000_0000,
+    );
+}
