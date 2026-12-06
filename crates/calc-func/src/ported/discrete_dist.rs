@@ -530,7 +530,14 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
                     .map(flush_subnormal)
             }
         };
-        return up(s - 1.0).and_then(|a| Ok(excel_x87_sub(a, up(s2)?))).and_then(finite);
+        let difference = excel_x87_sub(up(s - 1.0)?, up(s2)?);
+        if difference < 0.0 {
+            // The nearer tail flushed to zero and the farther one did not: Excel sums the
+            // requested masses upward instead (24 of 24 far-tail rows, dc-7me49).
+            let total = (s as i64..=s2 as i64).fold(0.0, |sum, k| excel_x87_add(sum, mass(k as f64)));
+            return finite(total);
+        }
+        return finite(difference);
     }
     let upper = flush_subnormal(binom_cumulative(s2, n, p, q));
     if s == 1.0 && upper == 0.0 && lower > 0.0 {
@@ -1157,6 +1164,39 @@ mod tests {
                 f64::from_bits(s),
                 f64::from_bits(s2)
             );
+        }
+    }
+
+    /// Far in the upper tail the incomplete beta flushes small values to zero unevenly (at n = 396
+    /// the tail beyond 392 is 2.4e-307 and the tails beyond 388 to 391 are 0), so the difference
+    /// of upper tails can come out negative. Excel then answers the sum of the masses, added
+    /// upward from `s`, the mirror of what it does when the upper cumulative is zero at the low
+    /// end (dc-j9k.763). When both tails are zero it answers 0.
+    ///
+    /// Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane fbl5, 2026-12-06): 250,000
+    /// engine-screened far-tail rows held 24 where the difference was negative; Excel is the
+    /// ascending sum of the engine's own masses on 24 of 24 (the descending sum on 21). The first
+    /// row is the smart fuzzer's (docs/research/smart-fuzzer-plan.md appendix D, cluster E).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_negative_tail_difference_sums_the_masses() {
+        let rows: &[(u64, u64, u64, u64, u64)] = &[
+            (0x4078c00000000000, 0x3fc467a38da6b62c, 0x4078700000000000, 0x4078800000000000, 0x0161899fcf5c882d), // (396, p, 391, 392)
+            (0x4073b00000000000, 0x3fb7ac2384ee1b67, 0x4072f00000000000, 0x4073400000000000, 0x03301f3ff101ef37), // n=315 s=303 s2=308
+            (0x40a67e0000000000, 0x3fe90eaca909461e, 0x40a6740000000000, 0x40a67c0000000000, 0x03062a2a09db8ff2), // n=2879 s=2874 s2=2878
+            (0x40a6920000000000, 0x3fe9165cbe1ad4bb, 0x40a6880000000000, 0x40a6900000000000, 0x031e415f254c7114), // n=2889 s=2884 s2=2888
+            (0x40a0200000000000, 0x3fe6c02981afd51a, 0x40a0160000000000, 0x40a01e0000000000, 0x030c6eef4cbc90d4), // n=2064 s=2059 s2=2063
+            (0x409f540000000000, 0x3fe67b3068da0aed, 0x409f400000000000, 0x409f500000000000, 0x02b67a96708b56d1), // n=2005 s=2000 s2=2004
+            (0x4071500000000000, 0x3fb081660d7a62fd, 0x4070800000000000, 0x4070c00000000000, 0x03218650cf4eb41d), // n=277 s=264 s2=268
+            (0x4073a00000000000, 0x3fb7993e66b38f51, 0x4072f00000000000, 0x4073300000000000, 0x02d0de06eafe2ed2), // n=314 s=303 s2=307
+            // Both tails zero: 0, though the masses are positive (396, p, 390, 391).
+            (0x4078c00000000000, 0x3fc467a38da6b62c, 0x4078600000000000, 0x4078700000000000, 0),
+        ];
+        for &(n, p, s, s2, expected) in rows {
+            let got = binom_dist_range_kernel(f64::from_bits(n), f64::from_bits(p), f64::from_bits(s), Some(f64::from_bits(s2)))
+                .unwrap()
+                .to_bits();
+            assert_eq!(got, expected, "BINOM.DIST.RANGE({}, {p:#018x}, {}, {})", f64::from_bits(n), f64::from_bits(s), f64::from_bits(s2));
         }
     }
 
