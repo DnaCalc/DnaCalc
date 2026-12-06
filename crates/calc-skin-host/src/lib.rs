@@ -1611,19 +1611,54 @@ impl Connection {
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
-                self.open(name, bytes).map(WorkbookReply::Stamp)
+                self.open(name, bytes).map(|stamp| (WorkbookReply::Stamp(stamp), None))
             }
-            (Message::WorkbookRequest(message), None) => self.request(message),
+            (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
+                self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
+            }
+            (Message::WorkbookRequest(message), None) => self.request(message).map(|reply| (reply, None)),
             _ => Err(invalid("Unexpected workbook packet")),
         };
-        let message = match result {
-            Ok(reply) => Message::WorkbookReply(reply),
-            Err(reason) => Message::Failure(reason),
+        let (message, bytes) = match result {
+            Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
+            Err(reason) => (Message::Failure(reason), None),
         };
         Packet {
             envelope: Envelope::new(request, message),
-            bytes: None,
+            bytes,
         }
+    }
+
+    fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
+        use calc_host::{SaveFailed, SaveFormat, SavePolicy, SaveRefusal};
+        if !matches!(self.origin, Origin::User { .. }) {
+            return Err(Refusal::PolicyRefused);
+        }
+        let state = self.host.borrow();
+        if state.stamp().workbook != workbook {
+            return Err(Refusal::StaleSelection);
+        }
+        let mut book = state.session_mut();
+        let format = book.host().loaded().spreadsheet_format();
+        let source = book.host().model().definitions().workbook_name().unwrap_or("Book1");
+        let stem = source.rsplit_once('.').map_or(source, |(stem, _)| stem);
+        let name = format!("{stem} (copy).{}", format.extension());
+        let policy = SavePolicy { format: SaveFormat::Spreadsheet(format), ..SavePolicy::default() };
+        let mut bytes = Vec::new();
+        book.save_copy(&policy, &mut bytes).map_err(|error| match &error {
+            SaveFailed::Refused(
+                SaveRefusal::PivotNotModelled { owner, .. }
+                | SaveRefusal::ChartNotModelled { owner, .. }
+                | SaveRefusal::TemplateNotModelled { owner, .. }
+                | SaveRefusal::MacroLoss { owner }
+                | SaveRefusal::OutlineNotModelled { owner, .. }
+                | SaveRefusal::WindowView { owner, .. }
+                | SaveRefusal::StyleExpansionNotModelled { owner, .. }
+                | SaveRefusal::BinaryChangesNotModelled { owner },
+            ) | SaveFailed::Operation { owner, .. } => unavailable(owner, &error.to_string()),
+            _ => Refusal::Excel { reason: error.to_string() },
+        })?;
+        Ok((name, bytes))
     }
 
     /// Whether a carrier tick can publish a change without advancing calculation.
@@ -1780,6 +1815,7 @@ impl Connection {
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
         Ok(match message {
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
+            WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)
             }
