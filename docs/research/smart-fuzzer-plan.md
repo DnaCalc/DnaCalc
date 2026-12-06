@@ -947,8 +947,8 @@ report, whatever it is.
    every fix changes at least one invocation of the family's batches, with at least one gain
    confirmed by Excel (or, for a cost fix, the watch stops the engine from before it), and gains,
    losses and invocations wrong on both sides are listed. A fix no
-   batch detects gets a new generator and the check is run again. The inverse side of dc-j9k.76
-   gets its boundary batch (section 9.4, last point).
+   batch detects gets a new generator and the check is run again. The inverse functions get
+   boundary batches from the drafting tool (section 9.4, last point).
 6. **A planted difference is found.** One answer flipped by a test hook is reported at its exact
    index, and the chunk digest fails on every platform.
 7. **Diamonds are handled.** Every discrepancy is re-asked, classified, banked and clustered;
@@ -972,7 +972,7 @@ sides. All of it ran with hard x87 on the AMD host (section 10, rows 36 to 38).
 
 | Fix | What it changed | Differing invocations in the plan's batches | Excel on the sample | Generator written in round 2 |
 |---|---|---|---|---|
-| `db99120f6` dc-j9k.76 | The stored x87 complement in the distribution and the inverse | 116, all in BINOM.DIST `small-p-decimal` | 116 gains | `binom.dist/complement-midpoint`, the constructed lesson as a recipe: 33,816 in 1,000,000; 200 of 200 asked are gains. The inverse side stays unseen: 0 differing invocations in five BINOM.INV batches (4.7 million invocations) |
+| `db99120f6` dc-j9k.76 | The stored x87 complement in the distribution and the inverse | 116, all in BINOM.DIST `small-p-decimal` | 116 gains | `binom.dist/complement-midpoint`, the constructed lesson as a recipe: 33,816 in 1,000,000; 200 of 200 asked are gains. The inverse side: 0 differing invocations in five BINOM.INV batches written as recipes (4.7 million invocations), and 134 of 402 in a boundary batch drafted from our own forward answers, all 134 gains (last point below) |
 | `27e45e320` dc-j9k.763 | BINOM.DIST.RANGE's complement through x87 | **0** | | `binom.dist.range/small-p-decimal` 154 of 274,744 and its three-argument form 247 of 1,046,272: 354 of 354 asked are gains |
 | `ea5d387d9` dc-j9k.763 | The tail underflow rules | 5,045 in five batches (`dyadic-p` 1,815, `small-p-decimal` 2,107, `p-edges` 915, RANGE `sampled` 194, `uniform-control` 14) | 806 gains, 2 wrong on both sides, of 808 | |
 | `48540c9ee` dc-j9k.763 | BINOM.DIST.RANGE from 1 as -EXPM1 | 40 (RANGE `sampled` 10, `small-exhaustive` 30) | 40 gains | RANGE `small-p-decimal`: 24,229 |
@@ -1006,14 +1006,21 @@ What this says:
 - **The acceptance sentence changes.** "Excel agrees with the fixed engine on the differing rows"
   is false for honest fixes. A batch set detects a fix when at least one differing invocation is
   a gain, and the report lists gains, losses and invocations wrong on both sides.
-- **An integer-valued inverse needs boundaries the language cannot compute.** No BINOM.INV batch
+- **An integer-valued inverse needs boundaries the language cannot compute.** No BINOM.INV recipe
   saw dc-j9k.76's inverse side, including `alpha` within one double of `1 - p` at `n = 1`. To see
   a one-ulp change of the cumulative, `alpha` must sit on the cumulative's own steps, and a recipe
-  may not call the engine. The route is a drafting tool: it takes a verified forward batch, writes
-  our engine's answers for it as an explicit list of centres with `around ... -1..1`, and names
-  the commit and the forward manifest in the recipe's claim. The values are ours, shown equal to
-  Excel's by the forward batch's digests; they are not stored readings. Milestone 7 does this for
-  BINOM.INV and CRITBINOM.
+  may not call the engine. The route is a drafting tool: it takes a verified forward batch and
+  writes our engine's answers for it as an explicit list of centres with `around ... -1..1`,
+  naming the commit and the forward manifest in the recipe's claim. The values are ours, shown
+  equal to Excel's by the forward batch's digests; they are not stored readings. Round 2 tried it
+  by hand (section 10, row 43). Of 1,000,000 cumulative BINOM.DIST invocations with `p` on the
+  complement midpoints, the engines before and after dc-j9k.76 differ on 134. The boundary batch
+  drafted from those 134 (402 BINOM.INV invocations) differs on 134, and Excel agrees with the
+  engine after the fix on all 134. A control drafted from 20,000 forward rows drawn at random
+  (53,355 BINOM.INV invocations, every `alpha` on a step of the cumulative or one double beside
+  it) has one differing invocation, also a gain, and no discrepancy at today's master. So every
+  one of the twelve fixes now has a batch that sees it, and milestone 7 writes the boundary
+  batches for BINOM.INV and CRITBINOM with the drafting tool.
 
 ### 9.5 A preview of the pilot
 
@@ -1131,6 +1138,7 @@ in its own target folder. Only digests, counts and discrepancy rows were kept.
 | 40 | The round-2 generators, live | `preview2.sh` | 4,583,938 invocations in 10 runs, 41 discrepancies: 24 NEGBINOM.DIST masses at `p = 0.000222` and 17 NEGBINOM.DIST rows near the mode at large counts |
 | 41 | A third run, and a restart | `python3 se_run.py se3 ...`, 41 minutes after the first | 66 of 66 digests equal. The worker's batch counter (`++Batches` in `Program.cs`) was 1,687 for w1 twenty minutes earlier and 557 to 678 in this run: its Excel had been replaced. `broker.py` does that after 5,000,000 calls, 10,000 batches or four hours, so this round's own volume caused it; nobody restarted a worker by hand |
 | 42 | Do the legacy names answer as the newer ones | `python3 se_run.py legacy-binomdist ...` and `legacy-critbinom ...` with the newer names' digest tags | BINOMDIST: 66 of 66 digests equal to BINOM.DIST's, the same 9 discrepancies. CRITBINOM: 49 of 49 equal to BINOM.INV's, 0 discrepancies. 83 s and 62 s |
+| 43 | Can a boundary batch see the inverse side of dc-j9k.76 | inline script: 1,000,000 forward cumulative rows on the complement midpoints (`n` 1..2,000, `k` 0..8) through both engines; `alpha` = the fixed engine's answer and its two neighbours; BINOM.INV through both engines and Excel | 134 forward rows differ; 134 of the 402 boundary invocations differ, Excel equals the engine after the fix on 134 of 134. Control from 20,000 random forward rows: 1 of 53,355 differs (a gain); 0 discrepancies against the fixed engine in 53,757 live calls |
 
 ## 11. Rollout
 
@@ -1217,7 +1225,8 @@ the CPU question until the data is in.
 11. **The language could grow without end, and it cannot compute a boundary.** *Recommendation:*
     keep the algebra closed and exact. A set it cannot express, such as the steps of a cumulative
     for an inverse function (section 9.4), is written by a drafting tool as an explicit list of
-    centres, with the tool, the commit and the forward manifest named in the claim. A new axis
+    centres, with the tool, the commit and the forward manifest named in the claim (tried by
+    hand in round 2: section 10, row 43). A new axis
     kind needs two recipes that want it; `strat` and `mantissa` have none yet.
 12. **Repeats.** A sampled batch can repeat an invocation, and so can a product: `p-edges` as
     drafted has 972,918 rows and 865,654 distinct invocations, because two of its ulp walks
