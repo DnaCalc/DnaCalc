@@ -23,6 +23,8 @@ pub enum VbaWriteError {
     NoSheets,
     /// The source project exceeds a size limit.
     Limit(&'static str),
+    /// The VBA project codec could not encode the project.
+    Codec(String),
     /// A stream's final chunk is shorter than 4096 bytes and does not compress below one chunk, which
     /// MS-OVBA cannot store without padding it with NULs. Add or remove a comment line in the source.
     Incompressible,
@@ -41,6 +43,7 @@ impl fmt::Display for VbaWriteError {
             Self::SheetName(name) => write!(f, "invalid or duplicate worksheet name {name:?}"),
             Self::NoSheets => f.write_str("a macro-enabled workbook needs at least one sheet"),
             Self::Limit(limit) => write!(f, "VBA project exceeds {limit} limit"),
+            Self::Codec(error) => write!(f, "cannot encode the VBA project: {error}"),
             Self::Incompressible => f.write_str(
                 "a VBA stream's final chunk does not compress to fit MS-OVBA; change the source length",
             ),
@@ -56,7 +59,7 @@ impl From<calcvba_ovba::WriteError> for VbaWriteError {
             calcvba_ovba::WriteError::ModuleName(name) => Self::ModuleName(name),
             calcvba_ovba::WriteError::Source(name) => Self::Source(name),
             calcvba_ovba::WriteError::Limit(limit) => Self::Limit(limit),
-            calcvba_ovba::WriteError::Incompressible => Self::Incompressible,
+            other => Self::Codec(other.to_string()),
         }
     }
 }
@@ -70,7 +73,10 @@ pub fn write_vba_project(modules: &[SourceModule<'_>]) -> Result<Vec<u8>, VbaWri
 /// Compress `input` as an MS-OVBA container; `None` for an incompressible final chunk shorter than
 /// 4096 bytes, which the format cannot store.
 pub fn compress_vba_stream(input: &[u8]) -> Option<Vec<u8>> {
-    calcvba_ovba::compress::compress(input)
+    let compressed = calcvba_ovba::compress::compress(input);
+    calcvba_ovba::compress::decompress(&compressed, input.len())
+        .ok()
+        .map(|_| compressed)
 }
 
 /// Write a blank .xlsm whose single worksheet is `Sheet1`, with the supplied VBA modules.

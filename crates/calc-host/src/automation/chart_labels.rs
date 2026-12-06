@@ -215,10 +215,7 @@ impl WorkbookAutomation {
     fn point_count(&self, target: &ObjectRef, place: usize) -> Result<usize, AutoError> {
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
-            let (views, _) = s.host().charts(sheet);
-            let view = views
-                .into_iter()
-                .find(|c| c.part == part)
+            let view = s.host().chart_view_by_part(sheet, &part, true)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
             view.plots
                 .iter()

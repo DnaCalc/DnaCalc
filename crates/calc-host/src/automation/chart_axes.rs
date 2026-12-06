@@ -13,6 +13,25 @@ use calc_object_model::ReportItem;
 
 const AXES: &str = "dc-oxh8w.3";
 
+fn has_axis_indices(args: &[AutoValue]) -> Result<(u8, usize), AutoError> {
+    let failed = AutoError::Status(0x8000_4005_u32 as i32);
+    if args.len() > 2 {
+        return Err(geometry::bad_count());
+    }
+    let kind = match args.first() {
+        None | Some(AutoValue::Missing) => return Err(failed),
+        Some(kind) => geometry::integer(kind)?,
+    };
+    let group = match args.get(1) {
+        None | Some(AutoValue::Missing) => 1,
+        Some(group) => geometry::integer(group)?,
+    };
+    if !(1..=3).contains(&kind) || !(1..=2).contains(&group) {
+        return Err(failed);
+    }
+    Ok((kind as u8, group as usize))
+}
+
 #[derive(Clone, Copy)]
 enum Scale {
     Minimum,
@@ -67,9 +86,13 @@ fn combination_axis_groups(chart: &Chart) -> Option<[[&ChartAxis; 2]; 2]> {
         let value = chart.axes.iter().find(|axis| {
             axis.kind == "valAx" && axis.position.as_deref() == Some(side)
         })?;
+        let cat_positions: &[&str] = if side == "r" { &["b", "t"] } else { &["b"] };
         let category = chart.axes.iter().find(|axis| {
             matches!(axis.kind.as_str(), "catAx" | "dateAx")
-                && axis.position.as_deref() == Some("b")
+                && axis
+                    .position
+                    .as_deref()
+                    .is_some_and(|p| cat_positions.contains(&p))
                 && axis.id != value.id
                 && value.cross_axis == Some(axis.id)
                 && axis.cross_axis == Some(value.id)
@@ -107,51 +130,81 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn chart_has_axis(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if call.args.len() > 2 {
-            return Err(geometry::bad_count());
-        }
-        if call.arg(0).is_missing() {
-            return Err(AutoError::not_modelled(
-                "Chart.HasAxis without AxisType",
-                AXES,
-            ));
-        }
-        let kind = geometry::integer(call.arg(0))?;
-        if !(1..=3).contains(&kind) {
-            return Err(AutoError::not_modelled(
-                "Chart.HasAxis with an unknown AxisType",
-                AXES,
-            ));
-        }
-        let group = if call.arg(1).is_missing() { 1 } else { geometry::integer(call.arg(1))? };
+        let (kind, group) = has_axis_indices(&call.args)?;
         let in_combination = |chart: &Chart| {
             if kind > 2 {
                 return None;
             }
             let groups = combination_axis_groups(chart)?;
-            Some(!groups[group as usize - 1][kind as usize - 1].deleted)
+            Some(!groups[group - 1][kind as usize - 1].deleted)
         };
         if group == 1 {
             return self.real_chart(target, |chart| {
                 AutoValue::Bool(in_combination(chart).unwrap_or_else(|| {
-                    axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted)
+                    axis_of(chart, kind).is_some_and(|axis| !axis.deleted)
                 }))
             });
         }
-        if group == 2 && kind <= 2 {
-            let present = self.real_chart(target, |chart| {
-                in_combination(chart).or_else(|| {
-                    (chart.drawing_id.is_some()
-                        || chart.part.is_empty()
-                        || chart.axes.iter().all(|axis| axis.deleted))
-                        .then_some(false)
-                })
-            })?;
-            if let Some(present) = present {
-                return Ok(AutoValue::Bool(present));
+        let present = self.real_chart(target, |chart| {
+            if kind == 3 {
+                return (!chart.plots.iter().any(|p| p.kind.contains("3D"))).then_some(false);
             }
+            in_combination(chart).or_else(|| {
+                (chart.drawing_id.is_some()
+                    || chart.part.is_empty()
+                    || chart.axes.iter().all(|axis| axis.deleted)
+                    || chart.axes.len() <= 2)
+                    .then_some(false)
+            })
+        })?;
+        if let Some(present) = present {
+            return Ok(AutoValue::Bool(present));
         }
-        Err(AutoError::not_modelled("Chart.HasAxis outside the primary axis group", AXES))
+        Err(AutoError::not_modelled(
+            "Chart.HasAxis outside the primary axis group",
+            AXES,
+        ))
+    }
+
+    pub(super) fn chart_put_has_axis(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (rhs, index_args) = call.args.split_last().ok_or_else(geometry::bad_count)?;
+        let (kind, group) = has_axis_indices(index_args)?;
+        let visible = geometry::boolean(rhs)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        let part = Self::chart_token(target)?;
+        let edit = self.real_chart(target, |chart| {
+            if kind <= 2
+                && let Some(groups) = combination_axis_groups(chart)
+            {
+                let axis = groups[group - 1][kind as usize - 1];
+                let position = (group == 2
+                    && kind == 1
+                    && visible
+                    && axis.position.as_deref() == Some("b"))
+                .then(|| "t".to_owned());
+                return Some((axis.id, position));
+            }
+            if group == 1 {
+                return axis_of(chart, kind).map(|axis| (axis.id, None));
+            }
+            None
+        })?;
+        let Some((axis, position)) = edit else {
+            return Err(AutoError::not_modelled(
+                "Chart.HasAxis put on an unmodelled axis or group",
+                AXES,
+            ));
+        };
+        self.command(call, |s| {
+            Ok(WorkbookCommand::ChartAxisVisible {
+                sheet,
+                revision: s.host().revision().get(),
+                part: part.clone(),
+                axis,
+                visible,
+                position: position.clone(),
+            })
+        })
     }
 
     /// `Chart.Axes(Type, AxisGroup)`: the primary category (1) or value (2) axis. Excel's error for a
@@ -556,12 +609,7 @@ impl WorkbookAutomation {
         // Excel refuses a code it cannot use: the number format engine must be able to apply it.
         let part = Self::chart_token(target)?;
         let usable = self.read_host(target, |s, sheet, _| {
-            let view = s
-                .host()
-                .charts(sheet)
-                .0
-                .into_iter()
-                .find(|c| c.part == part);
+            let view = s.host().chart_view_by_part(sheet, &part, false);
             Ok(view.is_some_and(|c| {
                 !code.is_empty()
                     && code.chars().count() <= 255

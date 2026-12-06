@@ -152,6 +152,16 @@ pub trait ObjectModel {
     /// releases it when its wrapper dies, or immediately if the result is discarded or cannot
     /// be wrapped; a borrowed object argument is not a new acquisition.
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError>;
+    /// Invoke a member for a VBA caller that can retain scalar observation tags.
+    fn invoke_with_observation(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+    ) -> Result<(AutoValue, Option<std::num::NonZeroU32>), AutoError> {
+        self.invoke(target, call).map(|value| (value, None))
+    }
+    /// Record a tagged value when it returns from VBA to the workbook host.
+    fn record_observation_tag(&self, _tag: std::num::NonZeroU32) {}
     /// The projection released its last wrapper of `target` (a Range releases its tracker slot).
     fn released(&self, _target: &ObjectRef) {}
     /// Record a refusal the projection is about to return, so a worksheet invocation that

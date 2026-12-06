@@ -1,7 +1,10 @@
 //! New chart parts and frames, composed with the existing retained-package writer.
 use super::super::parts;
 use super::*;
-use crate::load::{LoadedSheet, MAIN_NAMESPACE};
+use crate::load::{
+    LoadedSheet, MAIN_NAMESPACE,
+    chart::filtered_series_element,
+};
 use crate::opc::TargetMode;
 use calc_doc_model::{ChartAnchor, ChartAxis, DrawingPoint};
 use std::borrow::Cow;
@@ -162,9 +165,14 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             }
             let horizontal = p.kind == "barChart" && p.bar_direction.as_deref() == Some("bar");
             // The secondary pair of a combination is the one whose value axis sits on the right;
-            // Excel keeps its category axis, deleted, at the bottom (UI28 combos-created.xlsx).
+            // Excel keeps its category axis deleted at the bottom until HasAxis turns it on at the top.
             let secondary = combo && b.position.as_deref() == Some("r");
-            if a.position.as_deref() != Some(if horizontal { "l" } else { "b" })
+            let cat_ok = if secondary && !scatter {
+                matches!(a.position.as_deref(), Some("b" | "t"))
+            } else {
+                a.position.as_deref() == Some(if horizontal { "l" } else { "b" })
+            };
+            if !cat_ok
                 || b.position.as_deref()
                     != Some(if secondary {
                         "r"
@@ -254,50 +262,72 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             "varyColors",
             if p.vary_colors { "1" } else { "0" },
         ));
+        let has_filters = has_filtered_series(p);
+        let mut filter_extensions = Vec::new();
         for (position, s) in p.series.iter().enumerate() {
-            bytes.extend(b"<c:ser>");
-            bytes.extend(fresh_number("idx", &s.index.to_string()));
-            bytes.extend(fresh_number("order", &s.index.to_string()));
-            bytes.extend(data_xml_with("tx", s.name.as_ref(), excel));
-            bytes.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
+            let (series, wrapper) = if s.filtered {
+                let wrapper = filtered_series_element(&p.kind).ok_or_else(|| {
+                    SaveRefusal::ChartNotModelled {
+                        part: chart.part.clone(),
+                        detail: "Saving filtered series in this chart family is not modelled".into(),
+                        owner: "dc-oxh8w.3",
+                    }
+                })?;
+                filter::open_extension(&mut filter_extensions, wrapper);
+                filter_extensions.extend_from_slice(b"<c15:ser>");
+                (&mut filter_extensions, Some(wrapper))
+            } else {
+                bytes.extend_from_slice(b"<c:ser>");
+                (&mut bytes, None)
+            };
+            series.extend(fresh_number("idx", &s.index.to_string()));
+            let order = if has_filters { position } else { s.index as usize };
+            series.extend(fresh_number("order", &order.to_string()));
+            series.extend(data_xml_with("tx", s.name.as_ref(), excel));
+            series.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
             // Excel writes `invertIfNegative` (off) on every bar series, after the fill and before
             // the data (Q0, ~/codex-runs/eng1 excel-report chart1.xml). Its other chart types write
             // (dc-piw0.10 Q17): a line series `marker` (none) before the data and `smooth` (0) after
             // it; a scatter series an `spPr` with the line off before the data and `smooth` (0)
             // after it; area (but its second series, below), pie and doughnut series nothing more.
             if excel && p.kind == "barChart" {
-                bytes.extend(fresh_number("invertIfNegative", "0"));
+                series.extend(fresh_number("invertIfNegative", "0"));
             }
             if excel && scatter && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
-                bytes.extend(b"<c:spPr><a:ln w=\"38100\"><a:noFill/></a:ln></c:spPr>");
+                series.extend(b"<c:spPr><a:ln w=\"38100\"><a:noFill/></a:ln></c:spPr>");
             }
             // An area chart's second series carries the line off at 25400 (Q17 chart6, two series; a third
             // series was not recorded).
             if excel && p.kind == "areaChart" && position == 1 && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
-                bytes.extend(b"<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
+                series.extend(b"<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
             }
             if excel && p.kind == "lineChart" {
-                bytes.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
+                series.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
             }
             if let Some(labels) = s.labels.as_ref() {
-                bytes.extend(super::labels_xml(labels));
+                series.extend(super::labels_xml(labels));
             }
             for (slot, data) in [
                 (if scatter { "xVal" } else { "cat" }, s.categories.as_ref()),
                 (if scatter { "yVal" } else { "val" }, s.values.as_ref()),
             ] {
-                bytes.extend(data_xml_with(slot, data, excel));
+                series.extend(data_xml_with(slot, data, excel));
             }
             if excel && (scatter || p.kind == "lineChart") {
-                bytes.extend(fresh_number("smooth", "0"));
+                series.extend(fresh_number("smooth", "0"));
             }
             // Excel gives every series a `c16:uniqueId`: a counter and the chart's GUID. The GUID
             // is fixed by the part name (a save is reproducible); Excel's is random. The counter
             // is the series' idx + 2 in the one recording (Q0: 2, 3), the rule is asked as Q17.
             if excel {
-                bytes.extend(series_unique_id(&chart.part, chart.drawing_id, s.unique_id.unwrap_or(s.index + 2)));
+                series.extend(series_unique_id(&chart.part, chart.drawing_id, s.unique_id.unwrap_or(s.index + 2)));
             }
-            bytes.extend(b"</c:ser>");
+            if let Some(wrapper) = wrapper {
+                series.extend_from_slice(b"</c15:ser>");
+                filter::close_extension(series, wrapper);
+            } else {
+                series.extend_from_slice(b"</c:ser>");
+            }
         }
         let round = matches!(p.kind.as_str(), "pieChart" | "doughnutChart");
         if excel {
@@ -325,6 +355,11 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         }
         for id in &p.axis_ids {
             bytes.extend(fresh_number("axId", &id.to_string()));
+        }
+        if !filter_extensions.is_empty() {
+            bytes.extend(b"<c:extLst>");
+            bytes.extend(filter_extensions);
+            bytes.extend(b"</c:extLst>");
         }
         bytes.extend(format!("</c:{}>", p.kind).as_bytes());
     }
@@ -357,19 +392,12 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(fresh_number("axId", &a.id.to_string()));
         bytes.extend(fresh_scaling(a));
         let secondary = is_secondary(a);
-        if a.deleted || (secondary && a.kind == "catAx") {
+        if a.deleted {
             bytes.extend(fresh_number("delete", "1"));
         } else if excel {
             bytes.extend(fresh_number("delete", "0"));
         }
-        bytes.extend(fresh_number(
-            "axPos",
-            if secondary && a.kind == "catAx" {
-                "b"
-            } else {
-                a.position.as_deref().unwrap()
-            },
-        ));
+        bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
         if a.kind == "valAx" && !secondary {
             bytes.extend(b"<c:majorGridlines/>");
         }
@@ -512,6 +540,9 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     let (width, height) = ext;
     let mut bytes=format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
+    if chart.hidden {
+        bytes.extend(b" hidden=\"1\"");
+    }
     // Excel gives a frame it creates a `creationId` (a GUID of its own choosing); the engine's is
     // fixed by the part name and identity, so a save is reproducible.
     let creation = if tag == "twoCellAnchor" {
@@ -589,7 +620,7 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden)
             .collect();
         let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
@@ -723,6 +754,7 @@ pub(crate) fn add_with(
                 super::stored::FrameEdit {
                     anchor: (old.anchor != now.anchor).then_some(now.anchor),
                     name: (old.name != now.name).then(|| now.name.clone()),
+                    hidden: (old.hidden != now.hidden).then_some(now.hidden),
                 },
             );
         }

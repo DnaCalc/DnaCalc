@@ -22,6 +22,10 @@ pub trait BookRunner {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
     fn knows(&self, request: &str) -> bool;
+    /// Save the public function's argument descriptions in this workbook.
+    fn set_vba_argument_help(&self, _request: &str, _arguments: Vec<calc_value::ExcelText>) -> Reply {
+        Err(AutoError::not_modelled("Application.MacroOptions argument help", "dc-oxh8w.41"))
+    }
     /// One call on an object of this workbook (a sheet, a range, a name), made from another
     /// workbook's macro: run against this workbook's own session.
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply;
@@ -519,6 +523,8 @@ impl WorkbookAutomation {
             Self::workbook_read_only,
         );
         handlers.on("Workbooks", "Close", InvokeKind::Method, Self::books_close);
+        handlers.on("Application", "MacroOptions", InvokeKind::Method, Self::macro_options);
+        handlers.on("Application", "_MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on(
             "Workbook",
             "Close",
@@ -529,6 +535,93 @@ impl WorkbookAutomation {
     fn book_object(id: u64) -> AutoValue {
         AutoValue::Object(object("Workbook", ObjectKey::Workbook(id)))
     }
+    fn macro_options(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        const OWNER: &str = "dc-oxh8w.41";
+        let invalid = || {
+            AutoError::excel(
+                1004,
+                "Unable to get the MacroOptions property of the Application class",
+            )
+        };
+        let (runner, request) = self.with_app_target(target, |meta| {
+            if call.args.len() > call.member.params.len() {
+                return Err(geometry::bad_count());
+            }
+            let Some(name) = call.arg(0).as_text() else {
+                return Err(AutoError::not_modelled("Application.MacroOptions Macro argument", OWNER));
+            };
+            if matches!(call.arg(1), AutoValue::Text(text) if text.utf16_code_units().len() > 255) {
+                return Err(invalid());
+            }
+            let category = match call.arg(6) {
+                AutoValue::I2(value) => Some(i32::from(*value)),
+                AutoValue::I4(value) => Some(*value),
+                _ => None,
+            };
+            if category.is_some_and(|value| value > 32) {
+                return Err(invalid());
+            }
+            let books = self.open_books()?;
+            let (book, request) = match name.rsplit_once('!') {
+                Some((qualifier, request)) => {
+                    let qualifier = qualifier.trim();
+                    let qualifier = qualifier
+                        .strip_prefix('\'')
+                        .and_then(|quoted| quoted.strip_suffix('\''))
+                        .unwrap_or(qualifier)
+                        .replace("''", "'");
+                    let book = books.iter().find(|b| {
+                        calc_value::workbook_names_equal(&b.full_name, &qualifier)
+                            || calc_value::workbook_names_equal(book_name(&b.full_name), &qualifier)
+                    });
+                    (book, request)
+                }
+                None => {
+                    let active = self.active_book_id(meta.ok_or_else(invalid)?.workbook)?;
+                    (books.iter().find(|book| book.id == active), name.as_str())
+                }
+            };
+            let book = book.ok_or_else(invalid)?;
+            let request = request.trim().trim_matches('\'');
+            let runner = book.runner.as_ref().filter(|runner| runner.knows(request)).ok_or_else(invalid)?;
+            Ok((runner.clone(), request.to_owned()))
+        })?;
+        let AutoValue::Array(array) = call.arg(10) else {
+            return Err(AutoError::not_modelled("Application.MacroOptions metadata update", OWNER));
+        };
+        if (1..10).any(|i| !matches!(i, 2 | 3) && !call.arg(i).is_missing()) {
+            return Err(AutoError::not_modelled("Application.MacroOptions metadata update", OWNER));
+        }
+        let invalid_help = || AutoError::not_modelled("Application.MacroOptions ArgumentDescriptions", OWNER);
+        if !matches!(array.shape, calc_object_model::AutoArrayShape::Vector { .. })
+            || array.values.is_empty() || array.values.len() > 60
+        {
+            return Err(invalid_help());
+        }
+        let arguments = array.values.iter().map(|value| match value {
+            AutoValue::Text(text) if text.utf16_code_units().len() <= 255 => Ok(text.clone()),
+            _ => Err(invalid_help()),
+        }).collect::<Result<Vec<_>, _>>()?;
+        runner.set_vba_argument_help(&request, arguments)
+    }
+
+    /// Commit the help through this workbook's loan and authored revision.
+    pub fn set_vba_argument_help(&self, procedure: String, arguments: Vec<calc_value::ExcelText>) -> Reply {
+        self.with_write(|session| {
+            let receipt = session.dispatch_from(crate::CommandIngress::Automation, crate::SkinIntent::Edit {
+                edits: vec![crate::CellEdit::VbaArgumentHelp {
+                    procedure: procedure.clone(),
+                    arguments: arguments.clone(),
+                }],
+            });
+            if let Some(error) = receipt.error {
+                return Err(AutoError::not_modelled(format!("Application.MacroOptions: {error:?}"), "dc-oxh8w.41"));
+            }
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
+    }
+
     pub(super) fn active_book_id(&self, fallback: u64) -> Result<u64, AutoError> {
         let books = self.open_books()?;
         let active = self.runtime().with_books(|books| books.borrow().active);

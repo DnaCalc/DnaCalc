@@ -136,6 +136,7 @@ impl WorkbookAutomation {
                     | ReportItem::ChartTitle(part)
                     | ReportItem::ChartShape(part)
                     | ReportItem::SeriesCollection(part)
+                    | ReportItem::FullSeriesCollection(part)
                     | ReportItem::Series(part, _)
                     | ReportItem::DataLabels(part, _)
                     | ReportItem::DataLabel(part, ..)
@@ -166,7 +167,10 @@ impl WorkbookAutomation {
     ) -> Result<T, AutoError> {
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
-            Self::charts_of(s, sheet)
+            s.host()
+                .model()
+                .definitions()
+                .charts(sheet)
                 .iter()
                 .find(|c| c.part == part)
                 .map(&read)
@@ -385,6 +389,120 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         Ok(report(workbook, sheet, "Chart", ReportItem::Chart(part)))
+    }
+    pub(super) fn chart_object_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::Bool(self.real_chart(target, |c| !c.hidden)?))
+    }
+    pub(super) fn chart_object_put_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let visible = geometry::boolean(value)?;
+        let part = Self::chart_token(target)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let was_selected = !visible
+                && session.selected_chart().is_some_and(|(s, p)| s == sheet && p == part);
+            let receipt = session.execute(crate::SessionCommand::Command(
+                WorkbookCommand::ChartFrameVisible {
+                    sheet,
+                    revision: session.host().revision().get(),
+                    part: part.clone(),
+                    visible,
+                },
+            ));
+            if let Some(error) = receipt.error {
+                return Err(AutoError::not_modelled(
+                    format!("{}: {error:?}", call.label()),
+                    "dc-oxh8w.3",
+                ));
+            }
+            if was_selected && session.set_selected_chart(None) {
+                self.runtime().announce_selection(self.actor(), meta.workbook);
+            }
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
+    }
+    pub(super) fn chart_object_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        if !call.arg(0).is_missing() && !geometry::boolean(call.arg(0))? {
+            return Err(AutoError::not_modelled("ChartObject.Select Replace:=False", "dc-oxh8w.3"));
+        }
+        self.select_embedded_chart(target, false)
+    }
+
+    pub(super) fn chart_object_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.select_embedded_chart(target, true)
+    }
+
+    fn select_embedded_chart(&self, target: &ObjectRef, activate: bool) -> Reply {
+        let part = Self::chart_token(target)?;
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let chart = session
+                .host()
+                .model()
+                .definitions()
+                .charts(sheet)
+                .iter()
+                .find(|chart| chart.part == part)
+                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            if chart.hidden {
+                return Err(AutoError::Status(0x8007_0057_u32 as i32));
+            }
+            if Self::session_active_sheet(session) != Some(sheet) {
+                if !activate {
+                    return Ok(AutoValue::Bool(true));
+                }
+                self.activate_in_session(session, sheet, "ChartObject", "Activate")?;
+            }
+            if session.set_selected_chart(Some((sheet, part.clone()))) {
+                self.runtime().announce_selection(self.actor(), workbook);
+                self.context_changed(session);
+            }
+            Ok(if activate { AutoValue::Empty } else { AutoValue::Bool(true) })
+        })
+    }
+
+    pub(super) fn chart_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            if !meta.chart_sheets.contains(&sheet) {
+                return Err(AutoError::excel(1004, "Select method of Chart class failed"));
+            }
+            self.activate_in_session(session, sheet, "Chart", "Select")?;
+            Ok(AutoValue::Empty)
+        })
+    }
+    pub(super) fn chart_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            if !meta.chart_sheets.contains(&sheet) {
+                return Err(AutoError::excel(
+                    1004,
+                    "Activate method of Chart class failed",
+                ));
+            }
+            self.activate_in_session(session, sheet, "Chart", "Activate")?;
+            Ok(AutoValue::Empty)
+        })
     }
 
     /// How the chart's series run, when it has any that name cells: true along rows (Q22).
@@ -730,39 +848,102 @@ impl WorkbookAutomation {
             c.plots.iter().flat_map(|p| p.series.clone()).collect()
         })
     }
+    fn collection_series(
+        &self,
+        target: &ObjectRef,
+        full: bool,
+    ) -> Result<Vec<(usize, calc_doc_model::ChartSeries)>, AutoError> {
+        Ok(self.series_of(target)?.into_iter().enumerate()
+            .filter(|(_, series)| full || !series.filtered)
+            .collect())
+    }
+
     pub(super) fn series_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.collection_series(target, false)?.len() as i32))
+    }
+
+    /// `SeriesCollection(Index or Name)`: out of range is 1004 "Parameter not valid" (Q3).
+    pub(super) fn series_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.series_collection_item(target, call, false)
+    }
+
+    pub(super) fn chart_full_series_collection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        if !call.arg(0).is_missing() {
+            return self.full_series_item(target, call);
+        }
+        self.real_chart(target, |_| ())?;
+        let part = Self::chart_token(target)?;
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        if Descriptor::get().id("FullSeriesCollection").is_none() {
+            return Err(AutoError::not_modelled(
+                "Chart.FullSeriesCollection without Index (awaiting FullSeriesCollection descriptor)",
+                "dc-oxh8w.3",
+            ));
+        }
+        Ok(report(workbook, sheet, "FullSeriesCollection", ReportItem::FullSeriesCollection(part)))
+    }
+
+    pub(super) fn full_series_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         Ok(AutoValue::I4(self.series_of(target)?.len() as i32))
     }
-    /// `SeriesCollection(Index or Name)`: out of range is 1004 "Parameter not valid" (Q3).
-    pub(super) fn series_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if call.args.len() != 1 {
+
+    pub(super) fn full_series_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.series_collection_item(target, call, true)
+    }
+
+    fn series_collection_item(&self, target: &ObjectRef, call: &Call<'_>, full: bool) -> Reply {
+        let [index] = call.args.as_slice() else {
             return Err(geometry::bad_count());
-        }
+        };
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
-        let series = self.series_of(target)?;
-        let place = match call.arg(0) {
+        let series = self.collection_series(target, full)?;
+        let place = match index {
             AutoValue::Text(name) => {
                 let name = name.to_string_lossy();
-                self.read_host(target, |s, _, _| {
-                    Ok(series
-                        .iter()
-                        .enumerate()
-                        .position(|(i, x)| s.host().series_display_name(sheet, x, i) == name))
-                })?
+                let place = self.read_host(target, |s, _, _| {
+                    Ok(series.iter().find(|(place, series)| {
+                        s.host().series_display_name(sheet, series, *place) == name
+                    }).map(|(place, _)| *place))
+                })?;
+                if full && place.is_none() {
+                    return Err(AutoError::Status(0x8002_0003_u32 as i32));
+                }
+                place
             }
-            other => usize::try_from(geometry::integer(other)? - 1)
-                .ok()
-                .filter(|n| *n < series.len()),
-        }
-        .ok_or_else(|| AutoError::excel(1004, "Parameter not valid"))?;
-        Ok(report(
-            workbook,
-            sheet,
-            "Series",
-            ReportItem::Series(part, place as u32),
-        ))
+            value => usize::try_from(geometry::integer(value)?).ok()
+                .and_then(|index| index.checked_sub(1))
+                .and_then(|index| series.get(index).map(|(place, _)| *place)),
+        }.ok_or_else(|| AutoError::excel(1004, "Parameter not valid"))?;
+        Ok(report(workbook, sheet, "Series", ReportItem::Series(part, place as u32)))
+    }
+    pub(super) fn series_is_filtered(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, series) = self.series_at(target)?;
+        Ok(AutoValue::Bool(series.filtered))
+    }
+    pub(super) fn series_put_is_filtered(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let filtered = geometry::boolean(value)?;
+        let (place, _) = self.series_at(target)?;
+        let part = Self::chart_token(target)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.command(call, |s| {
+            Ok(WorkbookCommand::ChartSeriesFiltered {
+                sheet,
+                revision: s.host().revision().get(),
+                part: part.clone(),
+                series_place: place as u32,
+                filtered,
+            })
+        })
     }
     /// A sheet name as Excel writes it in a formula: quoted only when it has to be.
     fn excel_reference(canonical: &str) -> String {

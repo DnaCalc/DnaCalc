@@ -95,3 +95,5 @@ Toolbars
 Toolbar
 # Worksheet.Protection and its Allow* members (dc-ml3k0); the JSON is regenerated on Windows (RUN-ON-WINDOWS item of lane cl1).
 Protection
+# Chart.FullSeriesCollection collection object (dc-oxh8w.3); regenerate excel.json on Windows.
+FullSeriesCollection

@@ -561,6 +561,8 @@ pub(super) fn plan(
     let mut out = Changes::default();
     // A defined name's formula an edit changed (rows or columns inserted or deleted, cells moved).
     let names_changed = base.definitions().names() != model.definitions().names();
+    let argument_help = model.definitions().vba_argument_help_edits();
+    let argument_help_changed = argument_help != base.definitions().vba_argument_help_edits();
     let validation_changed = base
         .definitions()
         .all_validations()
@@ -623,6 +625,7 @@ pub(super) fn plan(
         && !cells_changed
         && layout.is_none()
         && !names_changed
+        && !argument_help_changed
         && !conditional_changed
         && !review_changed
         && !charts_changed
@@ -1129,6 +1132,7 @@ pub(super) fn plan(
     let repaired_sheets = super::sheets::with_parts(package, workbook_part, sheets, &dangling);
     let sheets = &repaired_sheets;
     if full_calc
+        || argument_help_changed
         || cache_state.is_some()
         || iteration.is_some()
         || *calc_overrides != (None, None)
@@ -1141,17 +1145,18 @@ pub(super) fn plan(
         } else {
             original
         };
-        out.rewritten.insert(
-            workbook_part.clone(),
-            parts::workbook(
-                &workbook,
-                full_calc,
-                iteration,
-                &names,
-                cache_state.as_ref(),
-                *calc_overrides,
-            )?,
-        );
+        let mut content = parts::workbook(
+            &workbook,
+            full_calc,
+            iteration,
+            &names,
+            cache_state.as_ref(),
+            *calc_overrides,
+        )?;
+        if argument_help_changed {
+            content = super::vba_argument_help::rewrite(&workbook.with_bytes(content), argument_help)?;
+        }
+        out.rewritten.insert(workbook_part.clone(), content);
     }
 
     // Relationships the workbook part gains, as (type, target), and content type overrides the

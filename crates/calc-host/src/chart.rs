@@ -271,10 +271,21 @@ impl HostState {
                 .unwrap_or_else(|| (*fallback).to_owned()),
         )
     }
-    /// The charts on `sheet`, in the drawing's order, with their series as the workbook holds
-    /// them now; and how many charts the file holds that could not be read.
+    /// Visible charts and series on `sheet` in drawing order, and the count of unread charts.
     pub fn charts(&self, sheet: SheetId) -> (Vec<ChartView>, usize) {
-        self.charts_matching(sheet, |_| true)
+        self.charts_matching(sheet, |chart| !chart.hidden, false)
+    }
+
+    pub(crate) fn chart_view_by_part(
+        &self,
+        sheet: SheetId,
+        part: &str,
+        include_filtered: bool,
+    ) -> Option<ChartView> {
+        self.charts_matching(sheet, |chart| chart.part == part, include_filtered)
+            .0
+            .into_iter()
+            .next()
     }
 
     /// Projects the uniquely named chart on a worksheet without reading unrelated series.
@@ -282,7 +293,7 @@ impl HostState {
         if !self.has_named_chart(sheet, name) {
             return None;
         }
-        self.charts_matching(sheet, |chart| chart.name == name)
+        self.charts_matching(sheet, |chart| chart.name == name, false)
             .0
             .into_iter()
             .next()
@@ -304,6 +315,7 @@ impl HostState {
         &self,
         sheet: SheetId,
         include: impl Fn(&calc_doc_model::Chart) -> bool,
+        include_filtered: bool,
     ) -> (Vec<ChartView>, usize) {
         // A chart sheet a macro made has no loaded part and nothing unread (dc-oxh8w.23).
         let no_charts = calc_doc_model::SheetCharts::default();
@@ -412,6 +424,7 @@ impl HostState {
                         series: plot
                             .series
                             .iter()
+                            .filter(|series| include_filtered || !series.filtered)
                             .map(|series| {
                                 let (values, cached) =
                                     self.series_values(series.values.as_ref(), origin);
@@ -664,7 +677,7 @@ impl HostState {
     }
 
     /// The name a series shows: the text of the cell it names, else `Series<n>` (dc-piw0 Q6).
-    pub(crate) fn series_display_name(
+    pub fn series_display_name(
         &self,
         sheet: SheetId,
         series: &calc_doc_model::ChartSeries,
@@ -1654,10 +1667,7 @@ pub fn axes_associated(chart: &ChartView) -> bool {
 }
 fn check_axes_for_edit(host: &HostState, sheet: SheetId, part: &str) -> Result<(), String> {
     let view = host
-        .charts(sheet)
-        .0
-        .into_iter()
-        .find(|c| c.part == part)
+        .chart_view_by_part(sheet, part, false)
         .ok_or("The chart is unavailable")?;
     if !axes_associated(&view) || (view.plots.len() != 1 && !combination_supported(&view)) {
         return Err(
@@ -1806,10 +1816,7 @@ pub fn axis_scale(
     axis_id: u32,
 ) -> Result<ChartScale, String> {
     let view = host
-        .charts(sheet)
-        .0
-        .into_iter()
-        .find(|v| v.part == part)
+        .chart_view_by_part(sheet, part, false)
         .ok_or("The chart cannot be read")?;
     let axis = view
         .axes
@@ -2358,6 +2365,7 @@ fn make_series(
             fill: None,
             line: Default::default(),
             unique_id: None,
+            filtered: false,
             bubble_sizes: None,
             trendlines: Vec::new(),
             error_bars: Vec::new(),
@@ -2777,6 +2785,7 @@ fn assemble(
         edit_as: None,
         part,
         name,
+        hidden: false,
         anchor: new.anchor,
         drawing_id: new.drawing_id,
         lang: Some(host.run_language()),
@@ -2857,6 +2866,97 @@ pub(crate) fn prepare_frame(
     }
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))
+        .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_frame_visible(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    part: &str,
+    visible: bool,
+) -> Result<Vec<crate::CellEdit>, String> {
+    let fail = |s: &str| format!("{s} (dc-oxh8w.3)");
+    if revision != host.revision().get() {
+        return Err(fail("The workbook changed; read the chart again"));
+    }
+    editable(host, sheet, &fail)?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or_else(|| fail("The chart no longer exists"))?;
+    let hidden = !visible;
+    if chart.hidden == hidden {
+        return Ok(Vec::new());
+    }
+    chart.hidden = hidden;
+    host.loaded()
+        .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))
+        .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_axis_visible(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    part: &str,
+    axis_id: u32,
+    visible: bool,
+    position: Option<String>,
+) -> Result<Vec<crate::CellEdit>, String> {
+    prepare_properties(host, sheet, revision, part, None, false, None)?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable (dc-oxh8w.3)")?;
+    let axis = chart
+        .axes
+        .iter_mut()
+        .find(|a| a.id == axis_id)
+        .ok_or("The axis is unavailable (dc-oxh8w.3)")?;
+    let deleted = !visible;
+    let next_pos = position.or_else(|| axis.position.clone());
+    if axis.deleted == deleted && axis.position == next_pos {
+        return Ok(Vec::new());
+    }
+    axis.deleted = deleted;
+    axis.position = next_pos;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
+        .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_series_filtered(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    part: &str,
+    series_place: u32,
+    filtered: bool,
+) -> Result<Vec<crate::CellEdit>, String> {
+    prepare_properties(host, sheet, revision, part, None, false, None)?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable (dc-oxh8w.3)")?;
+    let series = chart
+        .plots
+        .iter_mut()
+        .flat_map(|p| p.series.iter_mut())
+        .nth(series_place as usize)
+        .ok_or("The series is unavailable (dc-oxh8w.3)")?;
+    if series.filtered == filtered {
+        return Ok(Vec::new());
+    }
+    series.filtered = filtered;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
         .map_err(|e| e.to_string())?;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }

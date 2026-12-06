@@ -16,6 +16,8 @@ const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 const SPREADSHEET_DRAWING: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const CHART_NAMESPACE: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+pub(crate) const FILTER_CHART_NAMESPACE: &str = "http://schemas.microsoft.com/office/drawing/2012/chart";
+pub(crate) const FILTER_EXTENSION: &str = "{02D57815-91ED-43cb-92C2-25804820EDAC}";
 const RELATIONSHIP_ATTRIBUTES: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -102,11 +104,12 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for (name, anchor, id, edit_as) in frames {
+    for (name, anchor, id, edit_as, hidden) in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
+                chart.hidden = hidden;
                 chart
             });
         match chart {
@@ -115,11 +118,12 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for (name, anchor, id, edit_as) in super::chartex::frames(package, &drawing) {
+    for (name, anchor, id, edit_as, hidden) in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
+                chart.hidden = hidden;
                 chart
             })
         {
@@ -145,7 +149,7 @@ pub(super) fn unprinted_objects(package: &Package, part: &str) -> Result<usize, 
 fn read_drawing(
     package: &Package,
     part: &str,
-) -> Result<(Vec<(String, ChartAnchor, String, Option<String>)>, usize), LoadError> {
+) -> Result<(Vec<(String, ChartAnchor, String, Option<String>, bool)>, usize), LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
     events.root(
@@ -178,6 +182,7 @@ fn read_drawing(
         let (mut from, mut to) = (DrawingPoint::default(), DrawingPoint::default());
         let (mut x, mut y, mut width, mut height) = (0i64, 0i64, 0i64, 0i64);
         let mut name = String::new();
+        let mut hidden = false;
         let mut chart: Option<String> = None;
         let mut path: Vec<String> = Vec::new();
         let mut frame = false;
@@ -202,6 +207,7 @@ fn read_drawing(
                         "graphicFrame" => frame = true,
                         "cNvPr" if frame => {
                             name = child.attribute("name").unwrap_or_default().to_owned();
+                            hidden = matches!(child.attribute("hidden"), Some("1" | "true"));
                         }
                         "chart" if child.name.is(CHART_NAMESPACE, "chart") => {
                             chart = relationship_id(&child).map(str::to_owned);
@@ -260,7 +266,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push((name, anchor, chart, edit_as));
+        frames.push((name, anchor, chart, edit_as, hidden));
     }
     Ok((frames, other_objects))
 }
@@ -313,6 +319,7 @@ fn read_chart_xml_within(
         edit_as: None,
         part: part.to_owned(),
         name,
+        hidden: false,
         anchor,
         drawing_id: None,
         lang: None,
@@ -333,6 +340,11 @@ fn read_chart_xml_within(
     };
     // The path of local names below chartSpace, and where in a series the reading is.
     let mut path: Vec<String> = Vec::new();
+    let mut filter_list = false;
+    let mut filter_extension = false;
+    let mut filter_wrapper = false;
+    let mut series_depth = None;
+    let mut series_orders = Vec::<Option<u32>>::new();
     let mut slot: Option<Slot> = None;
     let mut point: Option<usize> = None;
     let (mut title_default, mut title_run, mut title_end) = (
@@ -358,7 +370,34 @@ fn read_chart_xml_within(
         let element = match events.next()? {
             Some(XmlEvent::Start(element)) => element,
             Some(XmlEvent::End(_)) => {
+                if series_depth == Some(path.len()) {
+                    series_depth = None;
+                }
                 match path.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                    ["chart", "plotArea", _, "extLst", "ext", _] => {
+                        filter_wrapper = false;
+                    }
+                    ["chart", "plotArea", kind, "extLst", "ext"] if kind.ends_with("Chart") => {
+                        filter_extension = false;
+                    }
+                    ["chart", "plotArea", kind, "extLst"] if kind.ends_with("Chart") => {
+                        filter_list = false;
+                    }
+                    ["chart", "plotArea", kind] if kind.ends_with("Chart") => {
+                        if let Some(plot) = chart.plots.last_mut()
+                            && plot.series.iter().any(|series| series.filtered)
+                        {
+                            // Filtered records occur after the visible series in the XML.
+                            // c:idx is a colour identity, while c:order gives the collection order.
+                            let mut series: Vec<_> = std::mem::take(&mut plot.series)
+                                .into_iter()
+                                .zip(series_orders.drain(..))
+                                .collect();
+                            series.sort_by_key(|(series, order)| (order.unwrap_or(series.index), series.index));
+                            plot.series = series.into_iter().map(|(series, _)| series).collect();
+                        }
+                        series_orders.clear();
+                    }
                     ["chart", "plotArea", axis] if matches!(*axis, "valAx" | "catAx" | "dateAx" | "serAx") => {
                         axis_scope = false;
                         (axis_shape_seen, axis_line_seen, axis_line_invalid, axis_no_fill_seen) = (false, false, false, false);
@@ -396,6 +435,42 @@ fn read_chart_xml_within(
             && path[3..6] == ["title", "tx", "rich"];
         let val = element.attribute("val").map(str::to_owned);
         let names = path.iter().map(String::as_str).collect::<Vec<_>>();
+        if matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"))
+            && local == "extLst"
+        {
+            filter_list = element.name.is(CHART_NAMESPACE, "extLst");
+        }
+        if filter_list
+            && matches!(names.as_slice(), ["chart", "plotArea", _, "extLst"])
+            && local == "ext"
+        {
+            filter_extension = element.name.is(CHART_NAMESPACE, "ext")
+                && element.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case(FILTER_EXTENSION));
+        }
+        if filter_extension
+            && let ["chart", "plotArea", kind, "extLst", "ext"] = names.as_slice()
+        {
+            filter_wrapper = element.name.namespace.as_deref() == Some(FILTER_CHART_NAMESPACE)
+                && filtered_series_element(kind) == Some(local.as_str());
+        }
+        if local == "ser" {
+            let visible = matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"))
+                && element.name.is(CHART_NAMESPACE, "ser");
+            let filtered = filter_wrapper
+                && matches!(names.as_slice(), ["chart", "plotArea", _, "extLst", "ext", _])
+                && element.name.is(FILTER_CHART_NAMESPACE, "ser");
+            if let Some(plot) = chart.plots.last_mut()
+                && (visible || filtered)
+            {
+                plot.series.push(ChartSeries { filtered, ..ChartSeries::default() });
+                series_orders.push(None);
+                path.push(local);
+                series_depth = Some(path.len());
+            } else {
+                events.skip()?;
+            }
+            continue;
+        }
         if names.is_empty() && local == "chart" { grid_chart = element.name.is(CHART_NAMESPACE, "chart"); }
         if names.as_slice() == ["chart"] && local == "plotArea" { grid_plot_area = grid_chart && element.name.is(CHART_NAMESPACE, "plotArea"); }
         if names.as_slice() == ["chart", "plotArea"] && matches!(local.as_str(), "valAx" | "catAx" | "dateAx" | "serAx") {
@@ -507,7 +582,7 @@ fn read_chart_xml_within(
         }
         if element.name.is(CHART_NAMESPACE, "dLbls") {
             let names = path.iter().map(String::as_str).collect::<Vec<_>>();
-            let series_scope = matches!(names.as_slice(), ["chart", "plotArea", kind, "ser"] if kind.ends_with("Chart"));
+            let series_scope = series_depth == Some(path.len());
             let plot_scope = matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"));
             if series_scope || plot_scope {
                 let (simple, linked, shown) = read_simple_value_labels(&mut events)?;
@@ -776,11 +851,6 @@ fn read_chart_xml_within(
                     plot.vary_colors = matches!(val.as_deref(), Some("1" | "true") | None);
                 }
             }
-            (Some(p), "ser") if p.ends_with("Chart") => {
-                if let Some(plot) = plot {
-                    plot.series.push(ChartSeries::default());
-                }
-            }
             (Some("ser"), "errBars") => {
                 if let Some(series) = plot.and_then(|plot| plot.series.last_mut()) {
                     series.error_bars.push(calc_doc_model::ChartErrorBars::default());
@@ -830,9 +900,17 @@ fn read_chart_xml_within(
                     line.colour = val;
                 }
             }
-            (Some("ser"), "idx") => {
-                if let Some(series) = plot.and_then(|plot| plot.series.last_mut()) {
-                    series.index = val.and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+            (Some("ser"), "idx" | "order")
+                if element.name.namespace.as_deref() == Some(CHART_NAMESPACE)
+                    && series_depth == Some(path.len()) =>
+            {
+                let value = val.and_then(|v| v.trim().parse().ok());
+                if local == "idx" {
+                    if let Some(series) = plot.and_then(|plot| plot.series.last_mut()) {
+                        series.index = value.unwrap_or(0);
+                    }
+                } else if let Some(order) = series_orders.last_mut() {
+                    *order = value;
                 }
             }
             (Some("ser"), "tx" | "cat" | "val" | "xVal" | "yVal" | "bubbleSize") => {
@@ -989,6 +1067,20 @@ fn read_chart_xml_within(
         .element_text
         .retain(|_, style| *style != Default::default());
     Ok(chart)
+}
+
+/// The plot/filter pairs from MS-ODRAWXML 2.2.1.1.
+pub(crate) fn filtered_series_element(plot: &str) -> Option<&'static str> {
+    Some(match plot {
+        "lineChart" | "line3DChart" => "filteredLineSeries",
+        "barChart" | "bar3DChart" => "filteredBarSeries",
+        "areaChart" | "area3DChart" => "filteredAreaSeries",
+        "surfaceChart" | "surface3DChart" => "filteredSurfaceSeries",
+        "scatterChart" => "filteredScatterSeries",
+        "radarChart" => "filteredRadarSeries",
+        "bubbleChart" => "filteredBubbleSeries",
+        _ => return None,
+    })
 }
 
 /// The data of the last series of the last plot that `slot` names, made when missing.
@@ -1155,6 +1247,49 @@ mod tests {
         // The default budget holds eight full columns of slots.
         assert_eq!(CHART_POINT_SLOTS, 8 * 1_048_576);
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reads_filtered_series_in_plot_order() {
+        let text = format!(r#"
+            <c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:c15="{FILTER_CHART_NAMESPACE}" xmlns:other="urn:other">
+              <c:chart><c:plotArea><c:barChart>
+                <c:ser><c:idx val="7"/><c:order val="0"/><c:tx><c:v>First</c:v></c:tx></c:ser>
+                <c:ser><c:idx val="12"/><c:order val="3"/><c:tx><c:v>Last</c:v></c:tx></c:ser>
+                <c:extLst>
+                  <c:ext uri="unrelated">
+                    <c15:filteredBarSeries><c15:ser><c:idx val="999"/></c15:ser></c15:filteredBarSeries>
+                  </c:ext>
+                  <c:ext uri="{FILTER_EXTENSION}">
+                    <c15:filteredBarSeries>
+                      <c15:ser><c:idx val="1"/><c:order val="2"/><c:tx><c:v>Third</c:v></c:tx></c15:ser>
+                    </c15:filteredBarSeries>
+                    <other:filteredBarSeries><c15:ser><c:idx val="999"/></c15:ser></other:filteredBarSeries>
+                    <c15:filteredBarSeries>
+                      <c15:ser><c:idx val="15"/><c:order val="1"/><c:tx><c:v>Second</c:v></c:tx></c15:ser>
+                    </c15:filteredBarSeries>
+                  </c:ext>
+                </c:extLst>
+              </c:barChart><c:lineChart>
+                <c:ser><c:idx val="25"/><c:order val="0"/><c:tx><c:v>Line</c:v></c:tx></c:ser>
+              </c:lineChart></c:plotArea></c:chart>
+            </c:chartSpace>
+        "#);
+        let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), Default::default());
+        let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 };
+        let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), anchor).unwrap();
+        let series: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| {
+            (series.index, series.filtered, series.name.as_ref().unwrap().cache[0].as_deref().unwrap())
+        }).collect();
+        assert_eq!(series, [
+            (7, false, "First"),
+            (15, true, "Second"),
+            (1, true, "Third"),
+            (12, false, "Last"),
+            (25, false, "Line"),
+        ]);
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn category_and_value_axis_line_colors_require_one_simple_rgb_line() {
