@@ -367,7 +367,7 @@ The append-only `runs.jsonl` lives outside main git at the capture runner, with 
 
 ### 5.3 Platform classes
 
-Key each class by **(numeric backend, CPU family/model, OS C runtime)**. Record stepping, OS/runtime version, browser/wasm engine, flags, profile and source commit with the run. Hard x87 on Family 23 Model 1/glibc (EPYC) and Family 23 Model 96/UCRT (Ryzen) are separate observations. GB.W compares both binomial runs, x87 trig and OS-libm paths on frozen identical inputs before crediting any equivalence, limited to the probed domain. Intel lanes compare parent and candidate on their own machine by `batch diff`; reference counts come from AMD/Windows. Defer non-reference CPU policy.
+Key each class by **(numeric backend, CPU family/model, OS C runtime)**. Record stepping, OS/runtime version, browser/wasm engine, flags, profile and source commit with the run. Hard x87 on Family 23 Model 1/glibc (EPYC) and Family 23 Model 96/UCRT (Ryzen) are separate observations. GB.W compares both binomial runs, x87 trig and OS-libm paths on frozen identical inputs before crediting any equivalence, limited to the probed domain. Intel lanes compare parent and candidate on their own machine by `batch diff`; reference counts come from AMD/Windows. Defer non-reference CPU policy. [The test portfolio design](../design/function-test-portfolio.md), section 7, proposes that policy: evidence per class, and Intel rows that differ shown as awaiting an Intel Excel reading.
 
 At the historical EPYC build, software x87 added 57 differences beyond the nine shared in small-exhaustive. Locate against verified substituted streams, re-ask, then separate arithmetic/flush behaviour from transcendental instruction differences before attributing anything to dc-d24r4. Retain an unresolved category when a cause has not been isolated.
 
@@ -526,6 +526,8 @@ Recipe authors run `expand --check`. Fix lanes use same-host `batch diff` and of
 Apply [the witness bank tiers](../design/witness-bank-tiers.md). Active protects signed zeros, subnormals, infinities and NaN payloads, DBL_MAX and neighbours, the ±2^53 edges, typed input routes (including literal, omitted, array, range and reference cases), spill selections, function-specific boundaries, conflicts and historical discrepancies. Preserve unresolved obligations. Keep monthly and pre-release full-bank replay and replay after relevant kernel, environment or transport changes.
 
 Before considering ordinary rows for Archive, freeze the eligible function, historical/held-out fixes, recipes, baseline, detection criterion and threshold in writing. Measure that pre-declared detection power, record missed cases and losses, and require zero open clusters plus the tier policy's two exact full replays at least 30 days apart with no intervening loss. Check immutable restoration and owner adoption. A retrospectively aimed recipe is a regression test. Every former mismatch remains protected. Section 9.4 measures historical sensitivity only.
+
+Owner direction 2026-12-06 (dc-fxtnv): rows leave routine replay only through [the per-function test portfolio](../design/function-test-portfolio.md), section 5, which adds a curated canary file per function, a range condition and a replay over the function's own history to the conditions above.
 
 ### 8.3 Using the results
 
