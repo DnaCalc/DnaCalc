@@ -1639,7 +1639,7 @@ fn text_renders_packed_japanese_era_fields() {
     text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("[$-30000]mmmm dddd")]), "March Wednesday");
 }
 
-/// Excel 16.0.20625.20142 switches the b field at packed date tags and
+/// Excel 16.0.20625.20142 switches year fields at packed date tags and
 /// uses the B2 weekday fallback when the Japanese tag has an unnamed LCID.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1651,6 +1651,10 @@ fn text_uses_buddhist_fields_and_weekdays_around_packed_tags() {
         ..CalcEnvironment::dates(DateSystem::System1900)
     };
     for (number, code, expected) in [
+        (45000.5, "y[$-50412]yy yyyy", "2356 4356"),
+        (45000.5, "B2y[$-50412]yy yyyy", "5689 6689"),
+        (45000.5, "yyyy-mm[$-7041e]-dd yyyy", "2023-03-15 2566"),
+        (45000.5, "B2yy yyy[$-7041e] y yy yyyy", "66 2566 09 09 3109"),
         (45000.5, "B2bb[$-50412]bbb", "994356"),
         (45000.5, "B1b[$-50412] b bb bbb bbbb", "66 23 23 2023 2023"),
         (45000.0, "B2bbb[$-30411] bbb", "05 05"),
@@ -2545,4 +2549,134 @@ fn text_format_literal_supplementary_character() {
         ..CalcEnvironment::dates(DateSystem::System1900)
     };
     text(call_in(&env, None, None, "TEXT", vec![n(1.5), t("\u{1F600}0")]), "\u{1F600}2");
+}
+
+/// Excel 16.0.20625.20142 uses Taiwanese names with packed calendar ID 04.
+/// A preceding B2 switches years to the calendar starting in 1912.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_taiwan_years_and_names() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-40409]y yy yyyy e", "2023 2023 2023 2023"),
+        (45000.5, "[$-40409]mmmm dddd", "三月 星期三"),
+        (45000.5, "[$-40000]mmmm dddd", "March Wednesday"),
+        (45000.5, "[$-40ceb]mmmm dddd", "March Wednesday"),
+        (45000.75, "bbb[$-40404]bbb", "25662023"),
+        (45000.75, "B2bbb[$-40404]bbb", "0601"),
+        (45000.75, "B2[$-40404]yyyy-mm-dd", "01-03-15"),
+        (45000.75, "B2mmm [$-40404]mmmm dddd", "三月 三月 星期二"),
+        (45000.75, "B2mmm [$-40000]mmmm dddd", "三月 三月 الأربعاء"),
+        (45000.75, "m[$-40404]m", "33"),
+        (60.0, "[$-40404]B2yyyy-mm-dd", "1900-02-29"),
+        (4384.0, "B2[$-40404]yyyy-mm-dd", "01-01-01"),
+        (2958465.0, "B2[$-40404]yyyy-mm-dd", "8088-12-31"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(45000.75), t("[$-40404]h:mm AM/PM")]), "6:00 下午");
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-40404]yyyy-mm-dd")]), Value);
+}
+
+/// Excel 16.0.20625.20142 uses the low locale for Gregorian calendar ID 01
+/// and English date names for ID 02. Only ID 01 preserves serial 60 under B2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_gregorian_dates_and_names() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-010407]mmm mmmm ddd dddd", "Mrz März Mi Mittwoch"),
+        (45000.5, "[$-020407]mmm mmmm ddd dddd", "Mar March Wed Wednesday"),
+        (45000.5, "[$-010411]g e yyyy", " 2023 2023"),
+        (85721.75, "[$-010400]mmm mmmm ddd dddd", "Sept September Fri Friday"),
+        (85721.75, "[$-010ceb]mmm mmmm ddd dddd", "Sept September Fri Friday"),
+        (60.0, "B2[$-010409]yyyy-mm-dd", "1900-02-29"),
+        (45000.75, "B2[$-010409]mmm ddd mmmm dddd", "مارس الثلاثاء مارس الثلاثاء"),
+        (45000.75, "B2[$-010000]mmmm dddd", "مارس الأربعاء"),
+        (45000.75, "B2[$-020409]mmm ddd mmmm dddd", "Mar Tue March Tuesday"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(45000.5), t("[$-020411]h:mm AM/PM")]), "12:00 午後");
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-020409]yyyy-mm-dd")]), Value);
+}
+
+/// Excel 16.0.20625.20142 selects fixed regional names for Gregorian IDs 09
+/// through 0C. IDs 0D and 15 retain host names and reject a leading B2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_regional_packed_gregorian_dates() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-090000]mmmm dddd", "mars mercredi"),
+        (45000.5, "[$-0a0409]mmmm dddd", "آذار الأربعاء"),
+        (45000.5, "[$-0b0409]mmmm dddd", "مارس الأربعاء"),
+        (45000.5, "B2[$-090409]ddd mmm dddd", "mer. mars mardi"),
+        (45000.5, "[$-090409]B2ddd mmm dddd", "mer. mars mercredi"),
+        (44938.75, "B2[$-0c0409]mmm mmmm mmmmm ddd dddd", "جانفييه جانفييه ج الأحد الأحد"),
+        (0.0, "[$-090000]yyyy-mm-dd", "1900-01-01"),
+        (60.0, "[$-0d0401]yyyy-mm-dd", "1900-02-29"),
+        (60.0, "[$-150409]B2yyyy-mm-dd", "1900-02-29"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for (number, code) in [
+        (60.0, "[$-090409]yyyy-mm-dd"),
+        (45000.5, "B2[$-0d0409]yyyy-mm-dd"),
+        (45000.5, "B2[$-150409]hhhh:mm"),
+    ] {
+        error(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), Value);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-150409][h]")]), "1440");
+}
+
+/// Excel 16.0.20625.20142 converts packed calendar ID 10 to the Saka
+/// calendar, using the start of the corresponding Gregorian spring.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_saka_dates_and_era_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-100409]yyyy-mm-dd", "1944-12-24"),
+        (0.0, "[$-100409]yyyy-mm-dd", "1821-10-11"),
+        (45372.0, "[$-100409]yyyy-mm-dd", "1946-01-01"),
+        (45000.5, "[$-100439]mmmm dddd", "फल्गुण बुधवार"),
+        (45000.5, "[$-100409]mmmm dddd", "Phalguna Budhavara"),
+        (45000.5, "B2[$-100409]mmm mmmm ddd dddd", "फल्गुण फल्गुण शनिवार शनिवार"),
+        (45000.5, "B2[$-100000]mmmm dddd", "फल्गुण الأربعاء"),
+        (45000.5, "[$-100411]yy g yy", "44  1944"),
+        (45000.5, "[$-090411]yy g yy", "23  2023"),
+        (45000.5, "[$-050411]yy g yy", "56  2023"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("[$-100409]yyyy-mm-dd")]), Value);
 }

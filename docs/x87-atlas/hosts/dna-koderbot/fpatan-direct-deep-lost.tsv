@@ -1,0 +1,5 @@
+# FPATAN deep-walk rows (x87-deep/2, RN) the exact arctangent of the cut quotient matched and the direct-path series form (lane x87c, dc-gj1cr.6) misses: the series evaluation, open (dc-gj1cr.6).
+walk	a	b	rn	rd	ru
+107	bff9b8fa99ac51457883	3fff8000000000000000	bff9b8f28deea8447189	bff9b8f28deea8447189	bff9b8f28deea8447188
+202	3ff9eabe31f508567eb7	3fff8000000000000000	3ff9eaadc14f3a7779f1	3ff9eaadc14f3a7779f0	3ff9eaadc14f3a7779f1
+203	bff9e8d5f4f1cb776eaa	3fff8000000000000000	bff9e8c5ea0358808837	bff9e8c5ea0358808838	bff9e8c5ea0358808837

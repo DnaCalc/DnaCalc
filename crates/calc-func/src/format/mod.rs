@@ -748,7 +748,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                         // and the name locale in its low word.
                         let packed_locale = u32::from_str_radix(locale, 16)
                             .ok()
-                            .filter(|value| matches!((value >> 16) & 0xff, 3 | 5..=7));
+                            .filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21));
                         packed_calendar = packed_locale
                             .map(|value| ((value >> 16) as u8, out.chars().count()));
                         name_lcid = packed_locale
@@ -2535,7 +2535,10 @@ pub(crate) fn text_declared_date_locale(
     }
     let body_lower = body.to_ascii_lowercase();
     let names_available = hijri
-        || matches!(calendar, Some(datetime::Calendar::JapaneseEra(_)))
+        || matches!(calendar, Some(
+            datetime::Calendar::PackedGregorian { .. }
+            | datetime::Calendar::JapaneseEra(_) | datetime::Calendar::Taiwan(_) | datetime::Calendar::Saka(_)
+        ))
         || names::tagged_designator(stripped.name_lcid, true).is_some()
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
     let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
@@ -2741,7 +2744,8 @@ fn calendar_and_body<'a>(
     stripped: &'a Stripped,
     date_format: &datetime::DateTimeFormat,
 ) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
-    use datetime::Calendar::{Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedHijri, ThaiBuddhist};
+    use datetime::Calendar::{Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist};
+    use datetime::GregorianNames;
 
     let (calendar, body) = datetime::calendar_prefix(&stripped.code);
     if let Some((id, position)) = stripped.packed_calendar
@@ -2757,10 +2761,19 @@ fn calendar_and_body<'a>(
             preceded_by_b2,
         };
         let packed = match id {
+            1 => PackedGregorian { tag, names: GregorianNames::Localized },
+            2 => PackedGregorian { tag, names: GregorianNames::English },
             3 => JapaneseEra(tag),
+            4 => Taiwan(tag),
             5 => KoreanDangi(tag),
             6 => PackedHijri,
             7 => ThaiBuddhist(tag),
+            9 => PackedGregorian { tag, names: GregorianNames::French },
+            10 => PackedGregorian { tag, names: GregorianNames::LevantineArabic },
+            11 => PackedGregorian { tag, names: GregorianNames::Arabic },
+            12 => PackedGregorian { tag, names: GregorianNames::ArabicFrench },
+            13 | 21 => PackedGregorian { tag, names: GregorianNames::Host },
+            16 => Saka(tag),
             _ => unreachable!("unsupported packed calendar"),
         };
         return Ok((Some(packed), body));

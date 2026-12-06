@@ -1,0 +1,9 @@
+# FPTAN deep-walk rows (x87-deep/2) the model before dc-gj1cr.7 x87c (small-path evaluation) matched and the new model misses: the series approximation error, open (dc-gj1cr.7).
+walk	x	rn	rd	ru
+104	3ffab0759e8efe44b4cc	3ffab0919647830ff966	3ffab0919647830ff966	3ffab0919647830ff967
+105	bffabd7c1cb0c8ae0024	bffabd9ebed137b62408	bffabd9ebed137b62409	bffabd9ebed137b62408
+134	3ffbc9d662e92ab9d310	3ffbca7e539a9502019d	3ffbca7e539a9502019c	3ffbca7e539a9502019d
+168	3ffad5a72de10f6a17fe	3ffad5d8d69ce358fe1e	3ffad5d8d69ce358fe1e	3ffad5d8d69ce358fe1f
+198	3ffbe513e66c6ae31f9d	3ffbe609b3e41604febc	3ffbe609b3e41604febc	3ffbe609b3e41604febd
+229	bffcfbff8f41ee23d4e6	bffd809b19c997f0a22b	bffd809b19c997f0a22b	bffd809b19c997f0a22a
+229	bffcfbff8f41f103d4e6	bffd809b19c99977da0a	bffd809b19c99977da0a	bffd809b19c99977da09

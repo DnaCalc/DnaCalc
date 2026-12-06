@@ -1601,6 +1601,31 @@ fn ets_seasonality_keeps_a_separately_supported_lower_lag() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 4.0);
 }
 
+/// Excel 16.0.20625.20142 keeps period eleven when its own spectral
+/// bin exceeds half the runner-up power and the later crest supports it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_keeps_a_confirmed_eleven_lag_cycle() {
+    let history = [
+        0x3fee_ba26_cb31_f02e, 0xbfd1_2542_f451_d6fd, 0xbff1_0b22_26fa_a892, 0xbfd1_eef5_3920_052a,
+        0x3fc6_d406_a6d2_7c93, 0x3fe3_4d06_8117_5b6e, 0x3fb3_bf4b_0301_4328, 0xbfeb_44d7_6adb_2192,
+        0xbfe4_2bf3_49e9_209a, 0x3fce_9dc5_b0b2_8682, 0x3ff7_d55e_3d7d_c56a, 0x3ff4_073a_c22e_7cd8,
+        0x3fcc_1209_21b0_63ff, 0xbff1_3667_6a94_4826, 0xbfed_5e33_0e6d_bd1f, 0x3fcb_4150_f0bb_cbba,
+        0x3fdb_87dc_b121_e734, 0xbfb9_9662_31ef_8d00, 0xbfe8_a339_3dbd_5cf5, 0xbfe7_16d2_0452_cfc8,
+        0x3fc6_61ce_eb6e_e5c4, 0x3ff1_5001_5a6f_c344, 0x3ff4_8e49_4979_e16a, 0xbf9b_07af_3d94_c040,
+        0xbfe8_cd29_06fe_d365, 0xbfeb_98e0_3d5c_d8cd, 0x3fa5_f708_5cab_b3f8, 0x3fbd_b149_0a88_b604,
+        0x3fd5_2ce1_e203_2ea4, 0xbfe1_7a07_4130_7aa6, 0xbff1_7425_5f55_b55f, 0xbfcf_f212_da05_a7f3,
+        0x3ff2_bf70_61a9_dcff, 0x3ff9_b628_c233_d5ec, 0x3fdd_a602_06b0_d4ac, 0xbfe4_4507_7f06_1fd3,
+        0xbff0_0a98_c608_55bd, 0xbfd6_eb1e_fedc_9100, 0x3fda_477a_e278_febc, 0x3fc7_c10f_a5e2_4e30,
+        0xbfe7_e468_22c6_4334, 0xbfe1_bb5e_1348_8428, 0xbfd2_71c1_614d_c001, 0x3fe7_44e0_53fb_8a15,
+        0x3ff3_775e_3135_42cc, 0x3fe9_eaa3_41c3_bc4f, 0xbfe2_d920_37e4_92b5, 0xbfee_f362_cd6e_611a,
+        0xbfd8_93af_3949_3c1f, 0x3fc6_685f_3dd5_a2bd, 0x3fd3_f416_44e5_e789, 0xbfca_47e9_2817_3cbe,
+        0xbfe4_7fa5_4f5e_f9d0, 0xbfe0_487d_76be_453b,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+}
+
 /// Excel 16.0.20625.20142 discards displaced short cycles whose full
 /// crest lies outside the permitted lag or whose doubled window fails.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1689,6 +1714,24 @@ fn ets_seasonality_checks_doubled_peak_with_combined_normalization() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+}
+
+/// Excel 16.0.20625.20142 rejects this near-cutoff six-lag candidate.
+/// The accumulated energy of the standardized values changes the comparison.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_checks_the_standardized_energy_at_the_peak_cutoff() {
+    let history = [
+        0x4058_028b_c55f_676e, 0xc051_8000_0000_0000, 0xc038_0000_0000_0000, 0x4054_0000_0000_0000,
+        0x4042_0000_0000_0000, 0xc03e_0000_0000_0000, 0x4024_0000_0000_0000, 0xc044_0000_0000_0000,
+        0xc040_0000_0000_0000, 0x4051_8000_0000_0000, 0xc032_0000_0000_0000, 0xc068_028b_c55f_676e,
+        0x4048_0000_0000_0000, 0xc000_0000_0000_0000, 0xc034_0000_0000_0000, 0x4045_0000_0000_0000,
+        0x4047_0000_0000_0000, 0xc04e_0000_0000_0000, 0xc018_0000_0000_0000, 0xc02c_0000_0000_0000,
+        0xc030_0000_0000_0000, 0xc028_0000_0000_0000, 0x4058_028b_c55f_676e, 0x4048_0000_0000_0000,
+        0xc042_0000_0000_0000,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
 }
 
 /// Excel 16.0.20625.20142 keeps period four at this adjacent-input
@@ -10597,4 +10640,50 @@ fn growth_subnormal_power_term_flushes_to_zero_dc_j9k_804() {
             assert_eq!(got.to_bits(), *w, "GROWTH at x = {}", k + 1);
         }
     }
+}
+
+/// Excel 16.0.20625.20142 chooses eleven when the dominant bin lies
+/// nearer its half-cycle and an independent bin confirms the full cycle.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_prefers_the_confirmed_cycle_when_the_spectrum_supports_its_half() {
+    let history = [
+        0x3fdd_94e9_0d29_540a, 0x3ff1_f6e4_76f8_f00f, 0x3fe1_1109_65fd_b818, 0xbfe4_8d00_8c85_4ad2,
+        0xbff2_a06a_6be2_1b61, 0xbfe3_aa51_eaee_6d03, 0x3fdb_ea8f_461a_a5f3, 0x3ff0_0b89_8f2c_76ce,
+        0x3fe1_68de_3bbd_de10, 0xbfd6_de6f_418c_de21, 0xbfe4_c650_5463_8e62, 0x3fc4_6b12_f847_688f,
+        0x3ff2_1da3_0b04_6c9e, 0x3ff0_6032_2d64_f6f9, 0xbfa1_40cc_0dfe_1472, 0xbfef_4b1e_d739_585f,
+        0xbfea_48e0_c44d_7aa6, 0x3fc2_9142_392a_2482, 0x3fef_70c7_3438_5647, 0x3fee_0892_9042_c347,
+        0x3fb8_f288_1ffd_c7ac, 0xbfe1_072d_18f5_da70, 0xbfc0_dc88_8868_c95e, 0x3fed_51f3_a806_babb,
+        0x3ff5_bdf7_44b7_0693, 0x3fe2_4b32_a61a_cca5, 0xbfe2_6ac7_a2da_9911, 0xbfed_12ff_9056_02e7,
+        0xbfc6_a27d_1293_734b, 0x3feb_a3d2_0fa6_166c, 0x3ff3_6fb7_b972_e341, 0x3fe3_d255_7c3a_6522,
+        0xbfd2_bea7_e41b_2587, 0xbfd5_2ec8_a8e5_ae49, 0x3fe3_bae1_3b24_c32e, 0x3ff7_76b5_1622_4cf3,
+        0x3ff1_6824_1a65_a32b, 0xbfaf_409a_a85f_5b1e, 0xbfe9_c672_d51e_d1bc, 0xbfdd_5b13_74dd_84e6,
+        0x3fe3_df82_6ec1_c4d4, 0x3ff4_c2b3_a83b_747d, 0x3ff1_166d_5891_9014, 0x3fc0_c82f_4dcf_daec,
+        0xbfd5_0c47_4c3a_6b23,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+}
+
+/// Excel 16.0.20625.20142 keeps six when the eleven-lag crest falls below it,
+/// even while the independent spectral bin for eleven still qualifies.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_retains_six_when_the_confirmed_eleven_lag_crest_is_lower() {
+    let history = [
+        0x3fd9_2824_4bd6_fb42, 0x3ff1_862a_592a_8a1d, 0x3fe1_c907_7e41_ecaf, 0xbfe2_737a_a1e6_7ab1,
+        0xbff1_3491_0887_914a, 0xbfe0_f198_c20c_eb65, 0x3fdf_7695_16cc_9db8, 0x3ff0_3032_fcb5_9432,
+        0x3fe0_1f38_80b2_0e09, 0xbfdb_cf4f_2b50_8a12, 0xbfe7_ad57_4883_6f55, 0x3fb5_37ae_b952_9874,
+        0x3ff1_7cbd_2937_ee3c, 0x3ff0_8933_a051_427b, 0x3f97_1b0c_0faf_d8f6, 0xbfec_8f68_d2e8_e40b,
+        0xbfe7_72fe_f127_9733, 0x3fca_df14_0d26_dda8, 0x3ff0_1025_b77c_aafc, 0x3fed_1ecf_7d68_c09e,
+        0x3f9c_4a25_a829_ede8, 0xbfe3_e794_8216_9825, 0xbfcb_7095_6555_b114, 0x3feb_b613_ca1d_48fc,
+        0x3ff5_b32e_cc46_d86b, 0x3fe3_c27e_7804_074e, 0xbfdf_b159_b9c2_09de, 0xbfea_2e15_f653_c20f,
+        0xbfba_908a_f1b9_63bf, 0x3fec_b61d_1c12_90aa, 0x3ff3_2d0d_e79f_3f4a, 0x3fe1_dde7_e4b1_4d95,
+        0xbfd8_558c_fea1_eb48, 0xbfda_c0dc_f3a5_4dee, 0x3fe1_ccf1_8749_b1aa, 0x3ff7_3858_6d10_c0e7,
+        0x3ff1_f556_5ac9_8414, 0x3f89_e9ac_68c2_5cd8, 0xbfe6_e0ed_3c29_8ff6, 0xbfd8_3f11_a959_2054,
+        0x3fe5_4f3d_90f8_6b1e, 0x3ff4_b38d_b8b2_6df7, 0x3ff0_44de_6d5c_ee0a, 0x3fa8_97b0_72da_f5b2,
+        0xbfda_caa7_a7ce_1fbe,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
 }

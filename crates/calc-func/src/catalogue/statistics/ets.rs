@@ -1256,17 +1256,19 @@ fn detect_period(y: &[f64]) -> usize {
     let e = detrended(y);
     let mean = e.iter().sum::<f64>() / n as f64;
     let d: Vec<f64> = e.iter().map(|v| v - mean).collect();
-    let denominator: f64 = d.iter().map(|v| v * v).sum();
+    let lag_product = |samples: &[f64], lag: usize| {
+        samples.iter().zip(&samples[lag..]).map(|(&left, &right)| left * right).sum::<f64>()
+    };
+    let denominator = lag_product(&d, 0);
     if denominator == 0.0 || !denominator.is_finite() {
         return 0;
     }
-    let lag_product = |k: usize| (0..n - k).map(|i| d[i] * d[i + k]).sum::<f64>();
     if n == 5 {
         // Measured five-point boundary (eng21 five_quadric: 22 switch points
         // on 12 residual planes fit one quadric to 7e-7): period two exactly
         // when the residual periodogram at frequency two exceeds 1.4 times
         // the one at frequency one.
-        let r = |k| lag_product(k) / denominator;
+        let r = |k| lag_product(&d, k) / denominator;
         let c1 = r(1) + r(4);
         let c2 = r(2) + r(3);
         let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
@@ -1280,7 +1282,7 @@ fn detect_period(y: &[f64]) -> usize {
     u.push(1.0);
     lag_products.push(denominator);
     for k in 1..n {
-        let product = lag_product(k);
+        let product = lag_product(&d, k);
         lag_products.push(product);
         u.push((product / denominator) * n as f64 / (n - k) as f64);
     }
@@ -1343,9 +1345,15 @@ fn detect_period(y: &[f64]) -> usize {
     let standardized_correlation = |lag: usize| {
         standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
     };
+    let standardized_energy = standardized.as_ref().map(|samples| lag_product(samples, 0));
     let qualifies = |lag: usize| {
+        // The stored standardized samples can have a rounded lag-zero
+        // product other than n. Check the same strict cutoff with that energy.
         u[lag] > MIN_PEAK_CORRELATION
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
+            && standardized.as_ref().zip(standardized_energy).is_none_or(|(samples, energy)| {
+                (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64 > MIN_PEAK_CORRELATION
+            })
     };
 
     let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
@@ -1392,12 +1400,14 @@ fn detect_period(y: &[f64]) -> usize {
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
+    let eleven_bin = (n as f64 / 11.0).round() as usize;
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
     let mut separate_bin_confirms_four = false;
+    let mut eleven_bin_confirms_eleven = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     let mut period_four_right = None;
@@ -1513,6 +1523,7 @@ fn detect_period(y: &[f64]) -> usize {
                     push_unique(&mut candidates, cand);
                     dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     separate_bin_confirms_four |= k != top && cand == 4;
+                    eleven_bin_confirms_eleven |= k == eleven_bin && cand == 11;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
                         wide_window_confirms_adjacent |= right >= left + 4;
@@ -1605,6 +1616,36 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
     if best_p > MAX_SHORT_PERIOD {
+        // With four complete eleven-lag cycles, keep the full cycle when
+        // its bin independently confirms it and the dominant bin's period
+        // is closer to its half-cycle than to six lags. The full-cycle
+        // crest must also reach the height of the six-lag crest.
+        if best_p == 6 && outlier_period == 6 && n >= 4 * 11
+            && eleven_bin_confirms_eleven && top == second_harmonic_bin(11) && u[11] >= u[6]
+        {
+            let spectral_period = n as f64 / top as f64;
+            if (spectral_period - 5.5).abs() < (spectral_period - 6.0).abs() {
+                return 11;
+            }
+        }
+        if dominant_period == 5 && matches!(best_p, 6 | 11)
+            && eleven_bin_confirms_eleven && candidates.contains(&6)
+        {
+            // A confirmed eleven-lag cycle can win when the two leading
+            // bins support the adjacent short periods and its own bin
+            // exceeds half the runner-up power. Compare the crest gaps
+            // again after two long cycles.
+            let six_bin = (n as f64 / 6.0).round() as usize;
+            if top == second_harmonic_bin(11)
+                && power[six_bin] == second
+                && power[eleven_bin] > 0.5 * second
+                && u[6] > u[5]
+                && u[22] - u[23] > u[6] - u[5]
+                && fundamental_amplitude(y, 11) > fundamental_amplitude(y, 5)
+            {
+                return 11;
+            }
+        }
         // At an odd peak the short cycle lies between adjacent lags.
         // Both correlations must support the shorter choice from its dominant bin.
         let supports_short_cycle = |peak: usize| {

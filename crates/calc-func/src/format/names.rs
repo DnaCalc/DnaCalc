@@ -2,6 +2,30 @@
 
 use crate::locale::{FormatProfile, LocaleId};
 
+/// Excel 16.0.20625.20142 month names after `mmm` under `B2[$-0c....]`.
+pub(super) const ARABIC_FRENCH_B2_MONTHS: [&str; 12] = [
+    "جانفييه", "فيفرييه", "مارس", "أفريل", "مي", "جوان", "جوييه", "أوت", "سبتمبر", "اكتوبر", "نوفمبر", "ديسمبر",
+];
+
+/// Excel 16.0.20625.20142 names for packed Saka calendar ID 10.
+pub(super) fn saka_month_name(index: usize, devanagari: bool) -> &'static str {
+    const LATIN: [&str; 12] = [
+        "Chaitra", "Vaisakha", "Jyaistha", "Asadha", "Sravana", "Bhadra", "Asvina",
+        "Karthika", "Agrahayana", "Pausa", "Magha", "Phalguna",
+    ];
+    const DEVANAGARI: [&str; 12] = [
+        "चैत्र", "वैशाख", "ज्येष्ट", "आषाढ़", "श्रावण", "भाद्र", "आश्वीन", "क़ार्तीक", "अग्रहायन", "पौसा", "माघ", "फल्गुण",
+    ];
+    if devanagari { DEVANAGARI[index] } else { LATIN[index] }
+}
+
+pub(super) fn saka_weekday_name(index: usize, short: bool, devanagari: bool) -> &'static str {
+    const LATIN: [&str; 7] = ["Ravivara", "Somavara", "Mangalvara", "Budhavara", "Guruvara", "Sukravara", "Sanivara"];
+    const LATIN_SHORT: [&str; 7] = ["Ravi", "Som", "Mangal", "Budh", "Guru", "Sukra", "Sani"];
+    const DEVANAGARI: [&str; 7] = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
+    if devanagari { DEVANAGARI[index] } else if short { LATIN_SHORT[index] } else { LATIN[index] }
+}
+
 #[derive(Clone, Copy)]
 struct LocaleNames {
     months_short: [&'static str; 12],

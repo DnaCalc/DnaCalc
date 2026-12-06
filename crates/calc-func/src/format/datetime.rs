@@ -7,7 +7,10 @@ use crate::locale::{
     DateSystem as WorkbookDateSystem, FormatProfile, LocaleId, ymd_from_excel_serial,
 };
 
-use super::names::{Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name};
+use super::names::{
+    ARABIC_FRENCH_B2_MONTHS, Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name,
+    saka_month_name, saka_weekday_name,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateTimeTokenKind {
@@ -54,17 +57,37 @@ pub(crate) enum DateTimeFormat {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Calendar {
     Gregorian,
+    PackedGregorian { tag: SolarTag, names: GregorianNames },
     Hijri,
     PackedHijri,
     JapaneseEra(SolarTag),
+    Taiwan(SolarTag),
     KoreanDangi(SolarTag),
     ThaiBuddhist(SolarTag),
+    Saka(SolarTag),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SolarTag {
     pub(super) position: usize,
     pub(super) preceded_by_b2: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GregorianNames {
+    Localized,
+    English,
+    French,
+    LevantineArabic,
+    Arabic,
+    ArabicFrench,
+    Host,
+}
+
+impl GregorianNames {
+    fn skips_fictitious_day(self) -> bool {
+        matches!(self, Self::French | Self::LevantineArabic | Self::Arabic | Self::ArabicFrench)
+    }
 }
 
 impl Calendar {
@@ -74,7 +97,11 @@ impl Calendar {
 
     pub(super) fn has_b2_bounds(self) -> bool {
         match self {
-            Self::JapaneseEra(tag) | Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => tag.preceded_by_b2,
+            Self::PackedGregorian { tag, names } => tag.preceded_by_b2 || names.skips_fictitious_day(),
+            Self::Saka(_) => true,
+            Self::JapaneseEra(tag) | Self::Taiwan(tag) | Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => {
+                tag.preceded_by_b2
+            }
             _ => self.is_hijri(),
         }
     }
@@ -179,13 +206,25 @@ pub(crate) fn render_with_datetime_tokens(
     }
 
     let packed_japanese = matches!(calendar, Some(Calendar::JapaneseEra(_)));
+    let packed_taiwan = matches!(calendar, Some(Calendar::Taiwan(_)));
+    let packed_saka = matches!(calendar, Some(Calendar::Saka(_)));
+    let packed_gregorian = match calendar {
+        Some(Calendar::PackedGregorian { names, .. }) => Some(names),
+        _ => None,
+    };
+    let localized_gregorian = packed_gregorian == Some(GregorianNames::Localized);
     let (year_offset, buddhist_offset, solar_tag) = match calendar {
-        Some(Calendar::JapaneseEra(tag)) => (0, 0, Some(tag)),
+        Some(Calendar::PackedGregorian { tag, .. } | Calendar::JapaneseEra(tag) | Calendar::Taiwan(tag) | Calendar::Saka(tag)) => {
+            (0, 0, Some(tag))
+        }
         Some(Calendar::KoreanDangi(tag)) => (2333, 0, Some(tag)),
         Some(Calendar::ThaiBuddhist(tag)) => (543, 543, Some(tag)),
         _ => (0, 0, None),
     };
     let preceded_by_b2 = solar_tag.is_some_and(|tag| tag.preceded_by_b2);
+    let gregorian_b2 = packed_gregorian.is_some() && preceded_by_b2;
+    let taiwan_b2 = packed_taiwan && preceded_by_b2;
+    let saka_b2 = packed_saka && preceded_by_b2;
     let base_year_offset = if preceded_by_b2 { year_offset } else { 0 };
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
     let parts = classify_minute_tokens(
@@ -247,7 +286,11 @@ pub(crate) fn render_with_datetime_tokens(
     };
     let hijri = calendar.is_some_and(Calendar::is_hijri);
     let packed_hijri = calendar == Some(Calendar::PackedHijri);
-    let b2_valid_date = (0..=2_958_465).contains(&serial_1900) && serial_1900 != 60;
+    // With B2 before ID 04 the first supported date is 1912-01-01.
+    let minimum_serial = if taiwan_b2 { 4_384 } else { 0 };
+    let b2_valid_date = (minimum_serial..=2_958_465).contains(&serial_1900)
+        && (serial_1900 != 60 || localized_gregorian)
+        && !(gregorian_b2 && packed_gregorian == Some(GregorianNames::Host));
     let hijri_ordinal = if hijri && b2_valid_date {
         // The Hijri conversion begins at Gregorian 1900-01-01 on either serial zero or one.
         Some(693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60))
@@ -267,8 +310,15 @@ pub(crate) fn render_with_datetime_tokens(
     let date = if hijri {
         hijri_ordinal.map(hijri_date)
     } else if has_date_tokens {
-        let day = if preceded_by_b2 && serial_1900 == 0 { 1 } else { serial };
+        let day = if serial_1900 == 0 && (preceded_by_b2 || packed_saka
+            || packed_gregorian.is_some_and(GregorianNames::skips_fictitious_day))
+        {
+            1
+        } else {
+            serial
+        };
         ymd_from_excel_serial(date_system, day as f64)
+            .map(|date| if packed_saka { saka_date(date) } else { date })
     } else {
         None
     };
@@ -286,18 +336,52 @@ pub(crate) fn render_with_datetime_tokens(
     // A locale tag selects names, while separators and other formatting fields remain those
     // of the workbook profile. Fn1 measured German, French, Japanese and Russian names.
     let names_profile = FormatProfile {
-        id: name_locale.unwrap_or(profile.id),
+        id: if packed_gregorian == Some(GregorianNames::Host) || packed_saka {
+            profile.id
+        } else {
+            name_locale.unwrap_or(profile.id)
+        },
         ..*profile
     };
 
     let japanese_names = matches!(name_lcid, Some(0x0011 | 0x0411));
+    let calendar_lcid = packed_designator_lcid(name_lcid);
+    let gregorian_lcid = if name_lcid == Some(0x0400) {
+        Some(0x0409)
+    } else {
+        calendar_lcid
+    };
+    let gregorian_lcid = gregorian_lcid.filter(|&lcid| localized_gregorian
+        && super::names::tagged_designator(Some(lcid), true).is_some());
+    let gregorian_b2_arabic = gregorian_b2 && localized_gregorian && gregorian_lcid.is_none();
+    let calendar_locale_has_names = name_lcid == Some(0x0400)
+        || super::names::tagged_designator(calendar_lcid, true).is_some();
+    let taiwan_names = packed_taiwan && calendar_locale_has_names;
+    let saka_names = packed_saka && calendar_locale_has_names;
+    let saka_devanagari = packed_saka && name_lcid.is_some_and(saka_uses_devanagari);
     let date_name_lcid = if packed_japanese {
         Some(if japanese_names { 0x0411 } else { 0x0409 })
+    } else if packed_taiwan {
+        Some(if taiwan_names { 0x0404 } else { 0x0409 })
+    } else if let Some(names) = packed_gregorian {
+        match names {
+            // The default locale and unknown tags read the host's Gregorian names.
+            GregorianNames::Localized => gregorian_lcid.filter(|_| name_lcid != Some(0x0400)),
+            GregorianNames::English => Some(0x0409),
+            GregorianNames::French => Some(0x040c),
+            GregorianNames::LevantineArabic => Some(0x0801),
+            GregorianNames::Arabic | GregorianNames::ArabicFrench => Some(0x0401),
+            GregorianNames::Host => None,
+        }
+    } else if packed_saka {
+        None
     } else {
         name_lcid
     };
     let month_name_lcid = if packed_japanese && preceded_by_b2 {
         Some(0x0409)
+    } else if taiwan_b2 {
+        Some(0x0404)
     } else {
         date_name_lcid
     };
@@ -313,6 +397,7 @@ pub(crate) fn render_with_datetime_tokens(
     };
     let hijri_names = hijri.then(|| hijri_tagged_names(name_lcid)).flatten();
     let mut b2_name_selection = B2NameSelection::FirstField;
+    let mut era_field_seen = false;
     let mut rendered = String::new();
     for part in parts {
         match part {
@@ -320,6 +405,7 @@ pub(crate) fn render_with_datetime_tokens(
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
             DateTimePart::Token { kind, width, position } => {
+                era_field_seen |= kind == DateTimeTokenKind::Era;
                 if hijri && !packed_hijri && b2_name_selection == B2NameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
                 {
@@ -334,10 +420,23 @@ pub(crate) fn render_with_datetime_tokens(
                             continue;
                         }
                         let (year, _, _) = date;
-                        // B2 applies one shift, then y fields after the packed tag apply it again.
-                        let year = year + year_offset
+                        if packed_taiwan {
+                            rendered.push_str(&if taiwan_b2 {
+                                taiwan_era_year(year - 1911)
+                            } else {
+                                year.to_string()
+                            });
+                            continue;
+                        }
+                        if era_field_seen && japanese_names && solar_tag.is_some() {
+                            rendered.push_str(&(year + base_year_offset).to_string());
+                            continue;
+                        }
+                        // B2 applies one shift to the date. A y field then applies the
+                        // packed calendar's shift only after the tag.
+                        let year = year + base_year_offset
                             + if solar_tag.is_some_and(|tag| position >= tag.position) {
-                                base_year_offset
+                                year_offset
                             } else {
                                 0
                             };
@@ -349,8 +448,21 @@ pub(crate) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Month => {
                         let (_, month, _) = date.ok_or(NotModelled)?;
-                        if packed_japanese && preceded_by_b2 && width >= 3 {
+                        if (packed_japanese && preceded_by_b2 && width >= 3)
+                            || ((taiwan_b2 || gregorian_b2 || saka_b2) && width == 3)
+                        {
                             b2_name_selection = B2NameSelection::Month;
+                        }
+                        if (saka_names || saka_b2) && width >= 3 {
+                            let devanagari = saka_devanagari
+                                || (saka_b2 && (!saka_names || b2_name_selection == B2NameSelection::Month));
+                            let name = saka_month_name((month - 1) as usize, devanagari);
+                            if width == 5 {
+                                rendered.extend(name.chars().take(1));
+                            } else {
+                                rendered.push_str(name);
+                            }
+                            continue;
                         }
                         if hijri && width >= 3 {
                             let index = (month - 1) as usize;
@@ -376,6 +488,26 @@ pub(crate) fn render_with_datetime_tokens(
                             }
                             continue;
                         }
+                        if gregorian_b2 && packed_gregorian == Some(GregorianNames::ArabicFrench)
+                            && b2_name_selection == B2NameSelection::Month && width >= 3
+                        {
+                            let name = ARABIC_FRENCH_B2_MONTHS[(month - 1) as usize];
+                            if width == 5 {
+                                rendered.extend(name.chars().take(1));
+                            } else {
+                                rendered.push_str(name);
+                            }
+                            continue;
+                        }
+                        let month_name_lcid = if gregorian_b2 && localized_gregorian
+                            && (gregorian_b2_arabic || b2_name_selection == B2NameSelection::Month)
+                        {
+                            Some(0x0401)
+                        } else if localized_gregorian && name_lcid == Some(0x0004) && width == 3 {
+                            Some(0x0804)
+                        } else {
+                            month_name_lcid
+                        };
                         match width {
                             1 => month.to_string(),
                             2 => format!("{month:02}"),
@@ -424,11 +556,14 @@ pub(crate) fn render_with_datetime_tokens(
                             }
                             continue;
                         }
-                        if packed_japanese && preceded_by_b2 && width >= 3 {
+                        if (packed_japanese && preceded_by_b2 || taiwan_b2) && width >= 3 {
                             let after_month = b2_name_selection == B2NameSelection::Month;
-                            let arabic_fallback = !japanese_names
-                                && name_lcid != Some(0x007f)
-                                && super::names::tagged_designator(name_lcid, true).is_none();
+                            let arabic_fallback = if taiwan_b2 {
+                                !taiwan_names
+                            } else {
+                                !japanese_names && name_lcid != Some(0x007f)
+                                    && super::names::tagged_designator(name_lcid, true).is_none()
+                            };
                             let weekday = if after_month && !arabic_fallback {
                                 (month - 1).min(6) as usize
                             } else if arabic_fallback && serial_1900 == 0 {
@@ -436,12 +571,40 @@ pub(crate) fn render_with_datetime_tokens(
                             } else {
                                 weekday_index.ok_or(NotModelled)?
                             };
-                            let lcid = if after_month { Some(0x0409) } else { date_name_lcid };
+                            let lcid = if after_month && packed_japanese { Some(0x0409) } else { date_name_lcid };
                             if arabic_fallback {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
                             } else {
                                 rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
                             }
+                            continue;
+                        }
+                        if packed_saka && width >= 3 && (saka_names || saka_b2) {
+                            let weekday = weekday_index.ok_or(NotModelled)?;
+                            if !saka_names {
+                                let weekday = actual_gregorian_weekday(serial_1900, weekday).ok_or(Value)?;
+                                rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
+                            } else if saka_b2 && b2_name_selection == B2NameSelection::Month {
+                                rendered.push_str(saka_weekday_name((month - 1).min(6) as usize, width == 3, true));
+                            } else {
+                                rendered.push_str(saka_weekday_name(weekday, width == 3, saka_devanagari));
+                            }
+                            continue;
+                        }
+                        if gregorian_b2 && width >= 3 {
+                            let mut weekday = weekday_index.ok_or(NotModelled)?;
+                            let mut lcid = date_name_lcid;
+                            if gregorian_b2_arabic {
+                                // The Arabic fallback uses the actual Gregorian weekday.
+                                weekday = actual_gregorian_weekday(serial_1900, weekday).ok_or(Value)?;
+                                lcid = Some(0x0401);
+                            } else if b2_name_selection == B2NameSelection::Month {
+                                weekday = (month - 1).min(6) as usize;
+                                if localized_gregorian {
+                                    lcid = Some(0x0401);
+                                }
+                            }
+                            rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
                             continue;
                         }
                         match width {
@@ -496,9 +659,16 @@ pub(crate) fn render_with_datetime_tokens(
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
                     }
                     DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower => {
-                        let lcid = if packed_japanese && japanese_names { Some(0x0411) } else { name_lcid };
-                        super::names::tagged_designator(lcid, time.hour < 12)
-                            .unwrap_or_else(|| super::designator(profile, time.hour < 12))
+                        let am = time.hour < 12;
+                        let lcid = if packed_japanese && japanese_names {
+                            Some(0x0411)
+                        } else if packed_taiwan || packed_gregorian.is_some() || packed_saka {
+                            calendar_lcid
+                        } else {
+                            name_lcid
+                        };
+                        super::names::tagged_designator(lcid, am)
+                            .unwrap_or_else(|| super::designator(profile, am))
                             .to_string()
                     }
                     DateTimeTokenKind::BuddhistYear => {
@@ -507,7 +677,19 @@ pub(crate) fn render_with_datetime_tokens(
                             return Err(NotModelled);
                         }
                         let before_tag = solar_tag.is_some_and(|tag| position < tag.position);
-                        let year = if packed_japanese && preceded_by_b2 {
+                        let year = if taiwan_b2 {
+                            let era_year = year - 1911 + if before_tag { 543 } else { 0 };
+                            if width > 2 {
+                                rendered.push_str(&taiwan_era_year(era_year));
+                                continue;
+                            }
+                            // Repeated Excel calls return differing short b fields for
+                            // the same format and era year when it has fewer than four digits.
+                            if era_year < 1000 {
+                                return Err(NotModelled);
+                            }
+                            era_year
+                        } else if packed_japanese && preceded_by_b2 {
                             // The b field uses the first era conversion under B2. With
                             // fewer than four digits, the wide field shows its first digit.
                             let year_for_b = japanese_era(year, month, day).0 + if before_tag { 543 } else { 0 };
@@ -521,7 +703,8 @@ pub(crate) fn render_with_datetime_tokens(
                             year + 543
                         } else {
                             let field_offset = if before_tag
-                                && (packed_japanese || matches!(calendar, Some(Calendar::KoreanDangi(_))))
+                                && (packed_japanese || packed_taiwan || packed_gregorian.is_some() || packed_saka
+                                    || matches!(calendar, Some(Calendar::KoreanDangi(_))))
                             {
                                 543
                             } else {
@@ -553,7 +736,11 @@ pub(crate) fn render_with_datetime_tokens(
                         {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
-                                    rendered.push_str(&(date.0 + base_year_offset).to_string());
+                                    rendered.push_str(&if taiwan_b2 {
+                                        taiwan_era_year(date.0 - 1911)
+                                    } else {
+                                        (date.0 + base_year_offset).to_string()
+                                    });
                                     continue;
                                 }
                                 DateTimeTokenKind::Era => continue,
@@ -591,6 +778,63 @@ pub(crate) fn render_with_datetime_tokens(
     }
 
     Ok(rendered)
+}
+
+fn actual_gregorian_weekday(serial: i64, weekday: usize) -> Option<usize> {
+    match serial {
+        0 => Some(1),
+        1..=59 => Some((weekday + 1) % 7),
+        60 => None,
+        _ => Some(weekday),
+    }
+}
+
+fn saka_date((mut year, month, day): (i64, i64, i64)) -> (i64, i64, i64) {
+    use crate::ported::date_kernels::{days_in_month, is_leap};
+
+    let ordinal = (1..month).map(|m| days_in_month(year, m)).sum::<i64>() + day - 1;
+    // March 21 in a leap year and March 22 otherwise are both day 81.
+    let mut days = ordinal - 80;
+    if days < 0 {
+        year -= 1;
+        days += 365 + i64::from(is_leap(year));
+    }
+    let first_month = 30 + i64::from(is_leap(year));
+    let (month, day) = if days < first_month {
+        (1, days + 1)
+    } else if days < first_month + 5 * 31 {
+        let remaining = days - first_month;
+        (2 + remaining / 31, remaining % 31 + 1)
+    } else {
+        let remaining = days - first_month - 5 * 31;
+        (7 + remaining / 30, remaining % 30 + 1)
+    };
+    (year - 78, month, day)
+}
+
+fn saka_uses_devanagari(lcid: u16) -> bool {
+    ((0x0401..=0x4001).contains(&lcid) && (lcid & 0x03ff) == 1)
+        || matches!(lcid, 0x0439 | 0x0462 | 0x0861 | 0x180c | 0x1c0c | 0x200c | 0x280c | 0x340c)
+}
+
+fn packed_designator_lcid(lcid: Option<u16>) -> Option<u16> {
+    match lcid {
+        Some(0x0004 | 0x7c04) => Some(0x0404),
+        Some(0x0009 | 0x007f) => Some(0x0409),
+        Some(0x0011) => Some(0x0411),
+        Some(0x0012) => Some(0x0412),
+        Some(0x0ceb) => None,
+        _ => lcid,
+    }
+}
+
+fn taiwan_era_year(year: i64) -> String {
+    let mut digits = year.to_string();
+    if digits.len() < 4 {
+        digits.truncate(1);
+        digits.insert(0, '0');
+    }
+    digits
 }
 
 fn japanese_era(year: i64, month: i64, day: i64) -> (i64, &'static str, &'static str, &'static str) {

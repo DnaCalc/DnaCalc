@@ -1,0 +1,4 @@
+set	cw	x	hardware	model	lost
+map-pow2	133f	3ffde82de79ca983a313	3ffdbd197367a0e9fe09	3ffdbd197367a0e9fe08	yes
+map-pow2	173f	bffdd81719ecd734d83b	bffd81dcc04439e09b26	bffd81dcc04439e09b25	no
+map-pow2	1b3f	bffdd81719ecd734d83b	bffd81dcc04439e09b25	bffd81dcc04439e09b24	no
