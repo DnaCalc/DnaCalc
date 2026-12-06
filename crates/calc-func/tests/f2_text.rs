@@ -2580,3 +2580,33 @@ fn text_renders_packed_taiwan_years_and_names() {
     text(call_in(&known, None, None, "TEXT", vec![n(45000.75), t("[$-40404]h:mm AM/PM")]), "6:00 下午");
     error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-40404]yyyy-mm-dd")]), Value);
 }
+
+/// Excel 16.0.20625.20142 uses the low locale for Gregorian calendar ID 01
+/// and English date names for ID 02. Only ID 01 preserves serial 60 under B2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_gregorian_dates_and_names() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-010407]mmm mmmm ddd dddd", "Mrz März Mi Mittwoch"),
+        (45000.5, "[$-020407]mmm mmmm ddd dddd", "Mar March Wed Wednesday"),
+        (45000.5, "[$-010411]g e yyyy", " 2023 2023"),
+        (85721.75, "[$-010400]mmm mmmm ddd dddd", "Sept September Fri Friday"),
+        (85721.75, "[$-010ceb]mmm mmmm ddd dddd", "Sept September Fri Friday"),
+        (60.0, "B2[$-010409]yyyy-mm-dd", "1900-02-29"),
+        (45000.75, "B2[$-010409]mmm ddd mmmm dddd", "مارس الثلاثاء مارس الثلاثاء"),
+        (45000.75, "B2[$-010000]mmmm dddd", "مارس الأربعاء"),
+        (45000.75, "B2[$-020409]mmm ddd mmmm dddd", "Mar Tue March Tuesday"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(45000.5), t("[$-020411]h:mm AM/PM")]), "12:00 午後");
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-020409]yyyy-mm-dd")]), Value);
+}

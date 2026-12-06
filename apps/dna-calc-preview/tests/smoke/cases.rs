@@ -8922,6 +8922,95 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("one Redo restored the range", "__dnaProbe().stamp.model === 3"),
         ],
     },
+    Case {
+        name: "Classic Shift+F10 opens Format Cells for the entire selected range",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Into("name-box", "A1:A2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e03a}\u{e000}"),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.format-cells']"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='number.category']", "Number"),
+            Action::Click("dialog-ok"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1.00"),
+            Check::Text("[data-cell=A2]", "2.00"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Js("the two formats are one edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic right-click inside a selection keeps the rectangle",
+        actions: &[
+            Action::ContextClick("[data-cell=A2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.format-cells']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Value("name-box", "A1"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Focused("grid"),
+        ],
+    },
+    Case {
+        name: "Classic right-click outside a selection selects that cell",
+        actions: &[
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.format-cells']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Value("name-box", "B3"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "false"),
+            Check::Attr("[data-cell=B3]", "aria-selected", "true"),
+            Check::Js("the context menu did not add an edit", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic Undo removes the context-menu format from both cells",
+        actions: &[Action::KeyChord("\u{e009}", "z")],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "2"),
+            Check::Js("Undo removed one format edit", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic worksheet context menu copies by keyboard and pastes through the workbook",
+        actions: &[
+            Action::ContextClick("[data-cell=A1]", false),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']", "\u{e015}"),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.copy-cells']")),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.copy-cells']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Wait(Check::Rendered("[data-dnacalc=copy-outline]", true)),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.paste-all']"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Text("[data-cell=B3]", "1"),
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Js("Paste is the only edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -10235,6 +10324,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    CELL_CONTEXT: 5,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -12300,8 +12390,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-range-entry",
         start: RANGE_ENTRY,
-        end: DIALOGS,
+        end: CELL_CONTEXT,
         core: 3,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-cell-context",
+        start: CELL_CONTEXT,
+        end: DIALOGS,
+        core: 5,
         setup: &[],
     },
     CaseGroup {

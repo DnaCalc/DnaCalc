@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 mod autofit;
 mod autosum;
 mod axis_resize;
+mod cell_menu;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1577,6 +1578,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
     commands.extend(paging::commands(view, session));
     commands.extend(selection_pane::commands(view, session));
     commands.extend(object_menu::commands(view, session));
+    commands.extend(cell_menu::commands(view, session));
     commands
 }
 
@@ -1585,6 +1587,7 @@ pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
         || range_drop::cancel(session) || range_drag::cancel_active(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
+        || cell_menu::cancel(session)
     {
         return true;
     }
@@ -2163,6 +2166,7 @@ fn worksheet(
             range_drop::cancel(session);
             column_entries::cancel(session);
             object_menu::cancel(session);
+            cell_menu::cancel(session);
             point_marks::clear_drag(session);
         });
     }
@@ -2318,12 +2322,14 @@ fn worksheet(
                     range_drop::outside(session, &event);
                     column_entries::outside(session, &event);
                     object_menu::outside(session, &event);
+                    cell_menu::outside(session, &event);
                 }
             }
             on:contextmenu=move |event| {
                 if editable {
                     fill_handle::suppress_context_menu(session, &event);
                     range_drag::suppress_context_menu(session, &event);
+                    cell_menu::on_context(session, &event);
                 }
             }
             on:pointermove=move |event| {
@@ -2862,6 +2868,7 @@ fn worksheet(
             {editable.then(|| range_drop::view(session))}
             {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
+            {editable.then(|| cell_menu::view(session))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
                     (Some(_), _) => "Insert before",

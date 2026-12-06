@@ -1333,11 +1333,116 @@ pub fn exact_fpatan(y: &Ext80, x: &Ext80) -> Option<Exact128> {
     ))
 }
 
-/// `FPTAN`'s exact value (the tangent) for a finite nonzero operand.
+/// `FPTAN`'s exact value (the tangent) for a finite nonzero operand: from 1 in magnitude the
+/// operand is reduced by pi/2 (`reduce_half_pi`), and the tangent of the remainder, or minus
+/// its cotangent for an odd multiple, is taken.
 #[allow(dead_code)] // read by tools/x87-atlas
 pub fn exact_tan(x: &Ext80) -> Option<Exact128> {
-    let r = Big::from_unpacked(&finite_operand(x)?);
-    Some(Exact128::from_big(big_sin(r).div(big_cos(r)), false))
+    let u = finite_operand(x)?;
+    if u.exp < 0 {
+        let r = Big::from_unpacked(&u);
+        return Some(Exact128::from_big(big_sin(r).div(big_cos(r)), false));
+    }
+    let (r, odd) = reduce_half_pi(&u);
+    let (s, c) = (big_sin(r), big_cos(r));
+    let t = if odd { c.div(s).neg() } else { s.div(c) };
+    Some(Exact128::from_big(if u.neg { t.neg() } else { t }, false))
+}
+
+/// pi/2 times 2^320, rounded down, as six 64-bit words (least significant first); pi from
+/// Machin's formula at 460 bits (its top 128 bits are `PI_M`).
+const HALF_PI_320: [u64; 6] = [
+    0xa294_10f3_1c68_09bb,
+    0x0417_7d4c_7627_3644,
+    0x5204_9c11_14cf_98e8,
+    0x898c_c517_01b8_39a2,
+    0x921f_b544_42d1_8469,
+    0x1,
+];
+
+/// `|x|` (exponent 0 to 62) reduced by pi/2 in 384-bit integer arithmetic at scale 2^-320: the
+/// remainder `r = |x| - k pi/2` with `|r| <= pi/4` (to about 126 bits, absolute error below
+/// 2^-250) and whether `k` is odd.
+fn reduce_half_pi(u: &Unpacked) -> (Big, bool) {
+    type W = [u64; 6];
+    let shl = |v: u64, sh: u32| -> W {
+        let mut w = [0u64; 6];
+        let (i, b) = ((sh / 64) as usize, sh % 64);
+        w[i] |= v << b;
+        if b > 0 && i + 1 < 6 {
+            w[i + 1] |= v >> (64 - b);
+        }
+        w
+    };
+    let mul = |a: &W, k: u64| -> W {
+        let mut w = [0u64; 6];
+        let mut carry = 0u128;
+        for i in 0..6 {
+            let p = a[i] as u128 * k as u128 + carry;
+            w[i] = p as u64;
+            carry = p >> 64;
+        }
+        debug_assert!(carry == 0);
+        w
+    };
+    let less = |a: &W, b: &W| -> bool {
+        for i in (0..6).rev() {
+            if a[i] != b[i] {
+                return a[i] < b[i];
+            }
+        }
+        false
+    };
+    let sub = |a: &W, b: &W| -> W {
+        let mut w = [0u64; 6];
+        let mut borrow = 0u64;
+        for i in 0..6 {
+            let (d1, b1) = a[i].overflowing_sub(b[i]);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            w[i] = d2;
+            borrow = (b1 || b2) as u64;
+        }
+        w
+    };
+    let x = shl(u.sig, (u.exp + 257) as u32);
+    let mut half = [0u64; 6];
+    for i in 0..6 {
+        half[i] = (HALF_PI_320[i] >> 1) | if i + 1 < 6 { HALF_PI_320[i + 1] << 63 } else { 0 };
+    }
+    // k from the 128-bit quotient |x| / (pi/2), then corrected to the nearest multiple.
+    let q = Big::from_unpacked(&Unpacked { neg: false, ..*u }).div(Big::pi().scale2(-1));
+    let mut k: u64 = if q.e < 0 {
+        0
+    } else {
+        let int = q.m >> (127 - q.e);
+        let frac_half = (q.m >> (126 - q.e)) & 1;
+        (int + frac_half) as u64
+    };
+    let (neg, r) = loop {
+        let kp = mul(&HALF_PI_320, k);
+        let (neg, r) = if less(&x, &kp) { (true, sub(&kp, &x)) } else { (false, sub(&x, &kp)) };
+        if !less(&half, &r) {
+            break (neg, r);
+        }
+        if neg { k -= 1 } else { k += 1 }
+    };
+    // The remainder's top 128 bits as a Big: value r * 2^-320.
+    let top = (0..6).rev().find(|&i| r[i] != 0);
+    let Some(top) = top else {
+        return (BIG_ZERO, k & 1 == 1);
+    };
+    let lz = r[top].leading_zeros();
+    let p = top as i32 * 64 + 63 - lz as i32; // bit index of the leading one
+    let mut m: u128 = 0;
+    for i in (0..6).rev() {
+        let bit_lo = i as i32 * 64;
+        let sh = 127 - (p - bit_lo); // where limb i's bit 0 lands in m
+        if sh >= 128 || sh <= -64 {
+            continue;
+        }
+        m |= if sh >= 0 { (r[i] as u128) << sh } else { (r[i] as u128) >> -sh };
+    }
+    (Big { neg, e: p - 320, m }, k & 1 == 1)
 }
 
 /// `FSIN`'s exact value for a finite nonzero operand.
@@ -3148,6 +3253,27 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         assert_eq!(amd::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
+    }
+
+    /// The exact tangent reduces by pi/2 from 1 in magnitude: tangents of operands up to 2^63 and
+    /// near a multiple of pi/2, against an independent evaluation (Python integers, pi from
+    /// Machin's formula at 700 bits; lane x87c, 2026-12-06: 5,000 operands, the 64-bit floor
+    /// equal on all, tails within 9 units).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn exact_tan_reduces_large_operands() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // (x, negative, exponent, floor)
+        let rows: [(u128, bool, i32, u64); 4] = [
+            (0xc02c_89c4_28d8_89eb_3061, true, 3, 0x9d55_0c5c_e227_f1bc),
+            (0xc03d_deae_71b3_b517_da60, false, 0, 0x8833_da93_cef1_96d1),
+            (0x4013_f4f9_f8af_50a4_b220, false, 0, 0x8ed3_1c86_9d46_0b90),
+            (0x4013_b9dc_4de7_5ca0_5fbb, false, -47, 0xb27d_8588_a7cc_bba8),
+        ];
+        for (x, neg, exp, floor) in rows {
+            let e = exact_tan(&value(x)).unwrap();
+            assert_eq!((e.neg, e.exp, e.floor), (neg, exp, floor), "{x:x}");
+        }
     }
 
     /// The exported exact values (dc-r5jsp) against values computed independently at 90 decimal
