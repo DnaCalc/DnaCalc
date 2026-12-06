@@ -132,6 +132,13 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if matches!(a[1].core_ref(), CoreRef::Logical(_)) {
         return fail(WorksheetErrorCode::Value);
     }
+    // Excel 16.0.20625.20142 (dc-ukqev): a code longer than 255 characters is #VALUE! whatever
+    // it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
+    if let CoreRef::Text(code) = a[1].core_ref()
+        && code.len_utf16_code_units() > format::TEXT_OUTPUT_LIMIT
+    {
+        return fail(WorksheetErrorCode::Value);
+    }
     if let CoreRef::Text(code) = a[1].core_ref()
         && code.utf16_code_units().windows(2)
             .filter(|pair| *pair == [u16::from(b'['), u16::from(b'$')])

@@ -83,6 +83,44 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-df5cy): where IMPOWER squares the modulus
+/// (every operand but a positive real or a pure imaginary one), a square below the binary64
+/// normal range is dropped. A part that small stops counting in the modulus (the angle keeps
+/// it), and with both dropped the modulus is zero: "0" for a positive exponent, #NUM! for a
+/// zero or negative one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_drops_squares_below_the_normal_range() {
+    let f = f64::from_bits;
+    for (base, exponent, expected) in [
+        ("-1E-151+1E-154i", 1.0, "-9.99999500000375E-152+9.99999500000604E-155i"),
+        ("-1E-151+1E-154i", 2.0, "9.99998000002E-303-1.99999800000246E-305i"),
+        ("-1E-151+1E-154i", -1.0, "-9.99999500000375E+150-9.99999500000604E+147i"),
+        ("-1E-151+1E-154i", f(0x1ec0_c22a_08a6_324a), "1+4.67948305434546E-160i"),
+        ("3.1622776601683795E-154-1.0540925533894598E-154i", 1.0, "2.99999999999999E-154-9.99999999999991E-155i"),
+        ("3.1622776601683795E-154-1.0540925533894598E-154i", 0.5, "1.75531730182443E-77-2.84848784593139E-78i"),
+        ("-1E-154", 1.0, "0"),
+        ("1E-154+1E-154i", 0.5, "0"),
+        ("1E-155-1E-200i", 1.0, "0"),
+        ("-1.68E-164", f(0x1ec0_c22a_08a6_324a), "0"),
+        ("-2.2250738585072014E-308", 1.0, "0"),
+    ] {
+        text(call("IMPOWER", vec![t(base), n(exponent)]), expected);
+    }
+    for (base, exponent) in [
+        ("-1E-154", -1.0),
+        ("1E-154+1E-154i", -1.0),
+        ("-1E-160", 0.0),
+        ("1E-155-1E-200i", 0.0),
+        ("-2.6E-233", f(0xbb3b_525c_790a_e319)),
+    ] {
+        error(call("IMPOWER", vec![t(base), n(exponent)]), Num);
+    }
+    // A positive real or pure imaginary operand squares nothing.
+    text(call("IMPOWER", vec![t("1E-160"), n(1.0)]), "1E-160");
+    text(call("IMPOWER", vec![t("1E-160i"), n(1.0)]), "6.1257422745431E-177+1E-160i");
+}
+
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Value};
 use f1_support::*;
 
