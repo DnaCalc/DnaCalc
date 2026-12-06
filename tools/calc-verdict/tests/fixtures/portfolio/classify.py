@@ -104,7 +104,7 @@ def v1_result(text):
     if text.startswith("text:"):
         return ("text", text[5:])
     if text.startswith("array:"):
-        return ("array", 0, 0, [])
+        return typed(json.loads(text[6:]))
     raise ValueError("not a version 1 result: %r" % text)
 
 
