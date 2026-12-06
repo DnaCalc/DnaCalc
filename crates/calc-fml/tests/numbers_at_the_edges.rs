@@ -992,3 +992,82 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
         );
     }
 }
+
+/// dc-vs2xl.5, Excel 16.0.20625.20142 (AMD Ryzen 7 4800H, na5 rounding1-3): the rounding family on
+/// a computed subnormal. TRUNC, ROUNDUP and ROUNDDOWN return it at any num_digits; ROUND keeps it
+/// below 2^-1026 and gives +0 otherwise; INT of a negative one is 0 below 2^-1026 and -1 from
+/// there. As a divisor, multiple or significance it is #DIV/0! or #NUM! by function.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_vs2xl5_rounding_family_on_subnormals() {
+    const PU: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022))";
+    const NU: &str = "(POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const PX: &str = "(2*POWER(2,-1022)-POWER(2,-1022)*(1+POWER(2,-52)))";
+    const NX: &str = "(POWER(2,-1022)*(1+POWER(2,-52))-2*POWER(2,-1022))";
+    const PH: &str = "((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))";
+    const PL: &str = "((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022))";
+    const NH: &str = "(POWER(2,-1022)-(POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52))))";
+    const NL: &str = "(POWER(2,-1022)-(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52))))";
+    let words = [
+        (PU, 0x0000_0000_0000_0001u64),
+        (NU, 0x8000_0000_0000_0001),
+        (PX, 0x000f_ffff_ffff_ffff),
+        (NX, 0x800f_ffff_ffff_ffff),
+        (PH, 0x0001_0000_0000_0000),
+        (PL, 0x0000_ffff_ffff_ffff),
+    ];
+    for (x, bits) in words {
+        for digits in ["0", "2", "-1", "310", "-308"] {
+            for f in ["ROUNDUP", "ROUNDDOWN", "TRUNC"] {
+                assert_bits(&format!("={f}({x},{digits})"), bits);
+            }
+            let round = if bits >> 48 == 0 { bits } else { 0 };
+            assert_bits(&format!("=ROUND({x},{digits})"), round);
+        }
+        assert_bits(&format!("=TRUNC({x})"), bits);
+        assert_bits(&format!("=ROUND(1,{x})"), 0x3ff0_0000_0000_0000);
+        assert_bits(&format!("=TRUNC(1.5,{x})"), 0x3ff0_0000_0000_0000);
+        assert_error(&format!("=QUOTIENT(1,{x})"), WorksheetErrorCode::Num);
+        assert_error(&format!("=QUOTIENT(0,{x})"), WorksheetErrorCode::Num);
+        assert_error(&format!("=MROUND(1.5,{x})"), WorksheetErrorCode::Num);
+        assert_error(&format!("=MROUND(0,{x})"), WorksheetErrorCode::Num);
+        assert_bits(&format!("=CEILING(0,{x})"), 0);
+        assert_error(&format!("=CEILING(-1.5,{x})"), WorksheetErrorCode::Div0);
+        assert_error(&format!("=FLOOR(0,{x})"), WorksheetErrorCode::Div0);
+        assert_error(&format!("=FLOOR(-1.5,{x})"), WorksheetErrorCode::Div0);
+        let positive = bits >> 63 == 0;
+        let (ceiling, floor) = if positive {
+            (WorksheetErrorCode::Div0, WorksheetErrorCode::Div0)
+        } else {
+            (WorksheetErrorCode::Num, WorksheetErrorCode::Num)
+        };
+        assert_error(&format!("=CEILING(1.5,{x})"), ceiling);
+        assert_error(&format!("=FLOOR(1.5,{x})"), floor);
+        // MOD with the subnormal as the number: same sign as the divisor #NUM!, else 0.
+        for (divisor, same) in [("1", positive), ("-1", !positive), ("7", positive), ("-7", !positive)] {
+            if same {
+                assert_error(&format!("=MOD({x},{divisor})"), WorksheetErrorCode::Num);
+            } else {
+                assert_bits(&format!("=MOD({x},{divisor})"), 0);
+            }
+        }
+        // MOD with the subnormal as the divisor: zero below 2^-1026, otherwise #NUM!.
+        let low = bits >> 48 == 0;
+        let by = if low { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num };
+        assert_error(&format!("=MOD(1,{x})"), by);
+        if low {
+            assert_error(&format!("=MOD(0,{x})"), WorksheetErrorCode::Div0);
+        } else {
+            assert_bits(&format!("=MOD(0,{x})"), 0);
+        }
+    }
+    for (x, int) in [(PU, 0u64), (PX, 0), (PH, 0), (NU, 0), (NL, 0), (NH, 0xbff0_0000_0000_0000), (NX, 0xbff0_0000_0000_0000)] {
+        assert_bits(&format!("=INT({x})"), int);
+    }
+    // MOD(-x, 2^-1000): from 2^-1026 up the divisor less |x|, below it the divisor plus |x|, and 0
+    // where that rounds to the divisor (rounding2).
+    assert_bits(&format!("=MOD({NX},2^-1000)"), 0x016f_ffff_8000_0000);
+    assert_bits(&format!("=MOD({NH},2^-1000)"), 0x016f_ffff_f800_0000);
+    assert_bits(&format!("=MOD({NL},2^-1000)"), 0x0170_0000_0400_0000);
+    assert_bits(&format!("=MOD({NU},2^-1000)"), 0);
+}

@@ -1345,6 +1345,8 @@ mod tests {
             (0x3fa4_57ed_c0e0_2768, 0x3fa4_5530_cf69_397c),
             (0x3fc4_244c_1b9f_fc88, 0x3fc3_fa5c_07a2_12e2),
             (0x3fd5_a931_0269_b5e1, 0x3fd4_e2ea_c9c9_055d),
+            (0x3fe6_7223_f1ee_6c2c, 0x3fe3_92f0_f6d2_f5c6),
+            (0x3ff8_b6cc_59e7_9c26, 0x3fef_e142_ad32_27b9),
         ] {
             assert_eq!(
                 atan_reduced_with::<SoftAmd>(f64::from_bits(input)).to_bits(),

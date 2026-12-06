@@ -351,6 +351,75 @@ macro_rules! fill_series_case {
     };
 }
 
+const CONDITIONAL_RULE_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Into("formula-bar", "0"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A2")),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A3")),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A4")),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A5")),
+    Action::Into("formula-bar", "4"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A5]", "4")),
+    Action::Click("[data-cell=F1]"),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "F2")),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=F2]", "3")),
+];
+
+macro_rules! conditional_rule_case {
+    ($name:literal, $kind:literal, $first:literal, $pattern:literal, $($configure:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Conditional Formatting ", $name),
+            actions: &[
+                Action::Into("name-box", "A1:A5"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+                Action::Wait(Check::Js(
+                    "record the workbook revision before adding the rule",
+                    "(window.conditionalModelStamp = __dnaProbe().stamp.model) >= 7",
+                )),
+                Action::Keys("grid", "\u{e03a}hln"),
+                Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[data-field='conditional.kind'] [value='", $kind, "']")),
+                $($configure,)*
+                Action::Into("[data-field='conditional.formula']", $first),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
+                Action::Wait(Check::Js("adding the rule is one edit", "__dnaProbe().stamp.model === window.conditionalModelStamp + 1")),
+                Action::Click("[data-cell=F2]"),
+                Action::Wait(Check::Js(
+                    "the rule colors exactly the cells that match in Excel",
+                    concat!(
+                        "['A1','A2','A3','A4','A5'].map(at => ",
+                        "getComputedStyle(document.querySelector('[data-cell='+at+']')).backgroundColor",
+                        " === 'rgb(255, 199, 206)').join() === '", $pattern, "'",
+                    ),
+                )),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Js(
+                    "one Undo removes the fill from the entire range",
+                    "['A1','A2','A3','A4','A5'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).backgroundColor !== 'rgb(255, 199, 206)')",
+                ),
+                Check::Text("[data-cell=A5]", "4"),
+                Check::Js("Undo is a single edit", "__dnaProbe().stamp.model === window.conditionalModelStamp + 2"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -11838,10 +11907,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         "B2:B6", "B6", "-2", [("B3", "44620"), ("B4", "43889"), ("B5", "43159"), ("B6", "42428")],
         Action::Click("[name='series.date-unit'][value='year']"),
     ),
+    conditional_rule_case!("compares a cell value with between", "value", "1", "false,true,true,true,false",
+        Action::Choose("[data-field='conditional.operator']", "Between"),
+        Action::Into("[data-field='conditional.second']", "3"),
+    ),
+    conditional_rule_case!("compares a cell value with not between", "value", "1", "true,false,false,false,true",
+        Action::Choose("[data-field='conditional.operator']", "Not between"),
+        Action::Into("[data-field='conditional.second']", "3"),
+    ),
+    conditional_rule_case!("compares a cell value with equal to", "value", "2", "false,false,true,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with not equal to", "value", "2", "true,true,false,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Not equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with greater than", "value", "2", "false,false,false,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Greater than"),
+    ),
+    conditional_rule_case!("compares a cell value with less than", "value", "2", "true,true,false,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Less than"),
+    ),
+    conditional_rule_case!("compares a cell value with greater than or equal to", "value", "2", "false,false,true,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Greater than or equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with less than or equal to", "value", "2", "true,true,true,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Less than or equal to"),
+    ),
+    conditional_rule_case!("uses cell references for both bounds of Between", "value", "=$F$1", "false,true,true,true,false",
+        Action::Choose("[data-field='conditional.operator']", "Between"),
+        Action::Into("[data-field='conditional.second']", "=$F$2"),
+    ),
+    conditional_rule_case!("uses an absolute column and a relative row", "formula", "=$A1>2", "false,false,false,true,true",),
+    conditional_rule_case!("uses an absolute threshold cell", "formula", "=A1>$F$1", "false,false,true,true,true",),
+    conditional_rule_case!("uses an absolute row to give every cell the same result", "formula", "=A$1=0", "true,true,true,true,true",),
+    conditional_rule_case!("uses the row number in a zebra-stripe rule", "formula", "=MOD(ROW(),2)=1", "true,false,true,false,true",),
+    conditional_rule_case!("uses a lookup against a distinct range", "formula", "=COUNTIF($F$1:$F$2,A1)>0", "false,true,false,true,false",),
+    conditional_rule_case!("uses a running sum whose starting cell is fixed", "formula", "=SUM($A$1:A1)>3", "false,false,false,true,true",),
+    conditional_rule_case!("uses a numeric function on the relative cell", "formula", "=ISODD(A1)", "false,true,false,true,false",),
+    conditional_rule_case!("uses a fractional threshold from another column", "formula", "=A1>$F$2/2", "false,false,true,true,true",),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 244;
+const DIALOG_CASES: usize = 261;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -14935,4 +15042,18 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dialog-fill-series-month-columns-stop-at-the-exact-month", 241),
     dialog_single_case("dialog-fill-series-year-rows-retain-the-calendar-month-and-day", 242),
     dialog_single_case("dialog-fill-series-year-columns-skip-two-years-back-through-a-leap-year", 243),
+    CaseGroup {
+        name: "dialog-conditional-rule-comparisons",
+        start: DIALOGS + 244,
+        end: DIALOGS + 253,
+        core: 9,
+        setup: CONDITIONAL_RULE_SETUP,
+    },
+    CaseGroup {
+        name: "dialog-conditional-rule-formulas",
+        start: DIALOGS + 253,
+        end: DIALOGS + 261,
+        core: 8,
+        setup: CONDITIONAL_RULE_SETUP,
+    },
 ];
