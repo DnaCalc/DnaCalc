@@ -1,10 +1,10 @@
-//! Alt+= AutoSum for one cell: the run of numbers directly above, else directly to the left.
-//! A selection of several cells is refused until its fill-below/right form is compared with Excel.
+//! Alt+= drafts one total or commits totals for a selected line of blank cells.
 
 use calc_skin::address::address;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Interest, Provenance, RawValue, query};
+use calc_skin::{Batch, Budget, Change, Coverage, Interest, ModelChange, Provenance, RawValue, WorkbookCell, query};
 use dna_kit::Session;
+use std::collections::BTreeMap;
 
 /// The farthest cells examined in one direction.
 const WINDOW: u32 = 512;
@@ -22,38 +22,54 @@ pub(crate) fn formula(at: (u32, u32), above: u32, left: u32) -> String {
     }
 }
 
-fn is_number(cell: &calc_skin::WorkbookCell) -> bool {
+fn is_number(cell: &WorkbookCell) -> bool {
     matches!(cell.shown.provenance, Provenance::Literal | Provenance::Calculated { .. })
         && matches!(cell.shown.value, RawValue::Number { .. })
 }
 
 /// The length of the unbroken run of numbers that starts next to `at` and walks away from it.
-fn run(at: Key, cells: &[calc_skin::WorkbookCell], vertical: bool, limit: u32) -> u32 {
+fn run(at: Key, vertical: bool, limit: u32, cells: &BTreeMap<Key, &WorkbookCell>) -> u32 {
     (1..=limit)
-        .take_while(|distance| {
-            let (row, column) = if vertical { (at.2 - distance, at.3) } else { (at.2, at.3 - distance) };
-            cells.iter().find(|cell| (cell.at.2, cell.at.3) == (row, column)).is_some_and(is_number)
-        })
+        .take_while(|&distance| cells.get(&previous(at, vertical, distance)).copied().is_some_and(is_number))
         .count() as u32
+}
+
+fn indexed(cells: &[WorkbookCell]) -> BTreeMap<Key, &WorkbookCell> {
+    cells.iter().map(|cell| (cell.at, cell)).collect()
+}
+
+fn previous(at: Key, vertical: bool, distance: u32) -> Key {
+    if vertical {
+        Key(at.0, at.1, at.2 - distance, at.3)
+    } else {
+        Key(at.0, at.1, at.2, at.3 - distance)
+    }
 }
 
 pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
     let Some(at) = session.active() else { return Err("Select a worksheet cell.".into()) };
+    if let [Area(first, last)] = areas
+        && first != last && (first.2 == last.2 || first.3 == last.3)
+    {
+        return total_line(session, *first, *last);
+    }
     if areas.iter().any(|area| area.area().is_some_and(|area| area.first() != area.last())) {
-        return Err("AutoSum over a selection of several cells is not modelled yet (dc-s2xup).".into());
+        super::refuse_selection(session, "AutoSum over this selection of cells");
+        return Ok(());
     }
     let (above, left) = (at.2 - 1, at.3 - 1);
-    let window = move |vertical: bool| {
-        let (rows, columns) = if vertical { (above.min(WINDOW), 0) } else { (0, left.min(WINDOW)) };
-        Area(Key(at.0, at.1, at.2 - rows, at.3 - columns), Key(at.0, at.1, at.2 - u32::from(vertical), at.3 - u32::from(!vertical)))
-    };
+    let window = move |vertical, limit| Area(previous(at, vertical, limit), previous(at, vertical, 1));
     let enter = move |text: String| session.begin_edit(at, Some(text));
     let ask_left = move || {
         if left == 0 {
             return enter(formula((at.2, at.3), 0, 0));
         }
-        session.ask_once(query::Cells { interest: Interest::Area(window(false)) }, move |result| match result {
-            Ok(answer) => enter(formula((at.2, at.3), 0, run(at, &answer.body.cells, false, left.min(WINDOW)))),
+        let length = left.min(WINDOW);
+        session.ask_once(query::Cells { interest: Interest::Area(window(false, length)) }, move |result| match result {
+            Ok(answer) => {
+                let count = run(at, false, length, &indexed(&answer.body.cells));
+                enter(formula((at.2, at.3), 0, count));
+            }
             Err(reason) => session.refuse(reason),
         });
     };
@@ -61,12 +77,83 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
         ask_left();
         return Ok(());
     }
-    session.ask_once(query::Cells { interest: Interest::Area(window(true)) }, move |result| match result {
-        Ok(answer) => match run(at, &answer.body.cells, true, above.min(WINDOW)) {
-            0 => ask_left(),
-            above => enter(formula((at.2, at.3), above, 0)),
-        },
+    let length = above.min(WINDOW);
+    session.ask_once(query::Cells { interest: Interest::Area(window(true, length)) }, move |result| match result {
+        Ok(answer) => {
+            let count = run(at, true, length, &indexed(&answer.body.cells));
+            if count == 0 {
+                ask_left();
+            } else {
+                enter(formula((at.2, at.3), count, 0));
+            }
+        }
         Err(reason) => session.refuse(reason),
+    });
+    Ok(())
+}
+
+fn total_line(session: Session, first: Key, last: Key) -> Result<(), String> {
+    let (Some(stamp), Some(selection)) = (session.stamp(), session.selection()) else {
+        return Err("Select worksheet cells for AutoSum.".into());
+    };
+    // A row of destinations totals the columns above it. A column totals the rows to its left.
+    let vertical = first.2 == last.2;
+    let (start, end, available) = if vertical {
+        (first.3, last.3, first.2 - 1)
+    } else {
+        (first.2, last.2, first.3 - 1)
+    };
+    let limit = available.min(WINDOW);
+    if limit == 0 {
+        super::refuse_selection(session, "AutoSum without adjacent source cells");
+        return Ok(());
+    }
+    let area = Area(previous(first, vertical, limit), last);
+    let count = u64::from(end - start + 1) * u64::from(limit + 1);
+    let budget = Budget { cells: count, nodes: count, edges: count, bytes: 4 * 1024 * 1024, millis: 2_000 };
+    let sequence = selection.seq;
+    session.ask_once_with_budget(query::Cells { interest: Interest::Area(area) }, budget, move |result| {
+        let Some(current) = session.stamp() else { return };
+        if current.workbook != stamp.workbook || current.model != stamp.model
+            || session.selection().is_none_or(|selected| selected.seq != sequence)
+        {
+            return;
+        }
+        let answer = match result {
+            Ok(answer) => answer,
+            Err(reason) => return session.refuse(reason),
+        };
+        if answer.stamp.workbook != current.workbook || answer.stamp.model != current.model
+            || answer.stamp.calc != current.calc
+        {
+            return;
+        }
+        if answer.coverage != Coverage::Complete {
+            return super::refuse_selection(session, "AutoSum over a partly available worksheet window");
+        }
+        let cells = indexed(&answer.body.cells);
+        let mut changes = Vec::new();
+        for line in start..=end {
+            let at = if vertical { Key(first.0, first.1, first.2, line) } else { Key(first.0, first.1, line, first.3) };
+            if cells.get(&at).is_some_and(|cell| !cell.input.is_empty() || cell.shown.value != RawValue::Blank) {
+                return super::refuse_selection(session, "AutoSum over destination cells that already have contents");
+            }
+            let count = run(at, vertical, limit, &cells);
+            if count == 0 || (count == limit && limit < available) {
+                return super::refuse_selection(session, "AutoSum without a complete adjacent run of numbers");
+            }
+            let (above, left) = if vertical { (count, 0) } else { (0, count) };
+            changes.push(Change::Model(ModelChange::Enter { at, text: formula((at.2, at.3), above, left) }));
+        }
+        session.submit(Batch {
+            id: String::new(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: Some(sequence),
+            label: Some("AutoSum".into()),
+            changes,
+        });
     });
     Ok(())
 }
