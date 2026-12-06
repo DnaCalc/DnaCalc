@@ -585,6 +585,29 @@ losses. All 40 selected worksheet TAN differences from the baseline were
 confirmed by Touchstone Excel 16.0.20625.20142 and remained after the change.
 They belong to dc-gj1cr.7's remaining reduced-angle calculation.
 
+The small-angle model extends this ratio to `r P(r²) / Q(r²)` for
+`|r| < 1/8`. Both fourth-degree polynomials have the same constant
+`C`. A change in directed rounding at exponent -34 isolates the first
+denominator term, near `-0.47062227941221746 C`. The remaining fitted
+terms and the 68-bit Horner evaluation model the measured small-angle
+results. The larger angles still use the exact tangent as an approximation.
+
+With the model frozen, raw seed `3825309157` gives 114,686 to 29,666
+mismatches in 4,325,376 observations, across signs, operands through
+binade 62, and RN/RD/RU. Map seed `1266510307` gives
+1,033,700 / 1,032,108 / 1,032,108 to
+1,046,772 / 1,046,676 / 1,046,676 matches of 1,048,576 per mode.
+The numerator and denominator move the quotient across the extended
+rounding boundary on the 1,591 raw and 602 map losses, listed in
+`hosts/dna-firehorse/fptan-small-lost.tsv`.
+
+Live Excel 16.0.20625.20142 agrees with native AMD on all 87 worksheet
+inputs. The software model goes from 1 to 51 matches. Of the 47
+discriminating rows on fresh seed `3710404729`, it goes from 1 to 42.
+For input `3fbf8efebfd0a532`, the change moves the stored result from the
+Excel value `3fbfb82baefd8a72` to `3fbfb82baefd8a71`. That loss and
+the ordinary reduced-angle residuals belong to dc-gj1cr.7.
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
