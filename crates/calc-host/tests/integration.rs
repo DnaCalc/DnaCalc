@@ -67,6 +67,9 @@ mod manual_spill_collapse;
 #[path = "names.rs"]
 mod names;
 
+#[path = "numbers_at_the_edges.rs"]
+mod numbers_at_the_edges;
+
 #[path = "pivot_m5.rs"]
 mod pivot_m5;
 

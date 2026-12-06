@@ -3734,7 +3734,7 @@ fn controller_part() -> usize {
         c1,
         "a refused formula cell leaves it in place"
     );
-    for refused in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e-310] {
+    for refused in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(
             matches!(
                 InputValue::number(refused),
@@ -3743,12 +3743,14 @@ fn controller_part() -> usize {
             "{refused} is refused"
         );
     }
-    let zero = InputValue::number(-0.0).expect("zero is held");
-    assert_eq!(
-        zero.value().as_number().map(f64::to_bits),
-        Some(0.0f64.to_bits()),
-        "-0 is held as +0"
-    );
+    for flushed in [-0.0_f64, 1e-310, -1e-310] {
+        let zero = InputValue::number(flushed).expect("zero or subnormal is flushed to +0");
+        assert_eq!(
+            zero.value().as_number().map(f64::to_bits),
+            Some(0.0f64.to_bits()),
+            "{flushed} is held as +0"
+        );
+    }
     assert!(InputValue::text(&"a".repeat(32_767)).is_ok());
     assert_eq!(
         InputValue::text(&"a".repeat(32_768)),
