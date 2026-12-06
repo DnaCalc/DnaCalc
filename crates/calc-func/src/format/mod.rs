@@ -2174,10 +2174,14 @@ fn convergent(x: f64, largest: u64) -> Option<(u64, u64)> {
     let mut y = x;
     for _ in 0..64 {
         let a = y.floor();
-        let (h2, k2) = (a * h1 + h0, a * k1 + k0);
-        if k2 > largest as f64 || !h2.is_finite() || h2 >= 1e15 {
+        let numerator_product = a * h1;
+        let k2 = a * k1 + k0;
+        // The limit applies before adding the previous numerator. Published
+        // convergents can therefore have a numerator above i32::MAX.
+        if k2 > largest as f64 || numerator_product >= 2_147_483_648.0 {
             break;
         }
+        let h2 = numerator_product + h0;
         (h0, h1, k0, k1) = (h1, h2, k1, k2);
         best = Some((h1 as u64, k1 as u64));
         let rest = y - a;
