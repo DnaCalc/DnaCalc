@@ -3,6 +3,8 @@ use calc_skin::{Batch, Change, ModelChange, Stamp};
 use dna_kit::{InputMode, Session};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
+pub(super) const COMMAND: &str = "sheet.rename";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Target {
     sheet: Sheet,
