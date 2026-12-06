@@ -195,7 +195,10 @@ fn power_algorithm(site: &Site<'_>, x: f64, y: f64) -> Step<f64> {
     crate::ported::power_fn::power_kernel(x, y).map_err(Exit::Error)
 }
 
-/// `-x`: the sign changes exactly, so no rounding takes place.
+/// `-x`: changes the sign bit, except positive subnormals below `2^-1026`
+/// (`0x0000_0000_0000_0001..=0x0000_ffff_ffff_ffff`), which Excel preserves with their positive
+/// bits unchanged (dc-ddpgx; Excel 16.0.20625.20142, NUM.SUBNORMAL.NEGATE). Positive subnormals at
+/// or above `2^-1026` and all negative subnormals negate normally; zero of either sign publishes +0.
 fn negate(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -209,8 +212,17 @@ fn negate(
     let site = Site::new(NEGATE, services);
     Site::finish(
         site.scalar_operands(arguments)
-            .and_then(|()| site.number_argument(0, &arguments[0]))
-            .and_then(|x| site.number(-x)),
+            .and_then(|()| super::kit::num_with_subnormal(&site, arguments, 0))
+            .and_then(|x| {
+                let result = if x == 0.0 {
+                    0.0
+                } else if super::kit::excel_hi16_zero(x) {
+                    x
+                } else {
+                    -x
+                };
+                super::kit::out_with_subnormal(&site, Ok(result))
+            }),
     )
 }
 

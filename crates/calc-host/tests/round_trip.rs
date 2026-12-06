@@ -31919,12 +31919,8 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
     assert!(tag.contains(r#"zoomScaleNormal="100""#) && !tag.contains("zoomScale="), "{tag}");
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_s2xup__view_modes_restore_and_round_trip_independent_zoom() {
-    use calc_host::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
-    let part = "xl/worksheets/sheet1.xml";
-    let fixture = package_with_part(part, |xml| {
+fn workbook_with_custom_view_zooms() -> Vec<u8> {
+    package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace(
             "<sheetData",
             concat!(
@@ -31933,7 +31929,15 @@ fn dc_s2xup__view_modes_restore_and_round_trip_independent_zoom() {
                 r#"zoomScaleSheetLayoutView="80"/></sheetViews><sheetData"#,
             ),
         )
-    });
+    })
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__view_modes_restore_and_round_trip_independent_zoom() {
+    use calc_host::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    let part = "xl/worksheets/sheet1.xml";
+    let fixture = workbook_with_custom_view_zooms();
     let mut book = session(&fixture);
     let sheet = book.host().sheets()[0].id();
     let revision = book.host().revision();
@@ -31962,6 +31966,47 @@ fn dc_s2xup__view_modes_restore_and_round_trip_independent_zoom() {
     let mut reopened = session(&saved);
     let sheet = reopened.host().sheets()[0].id();
     for (mode, percent) in [(Normal, 100), (PageLayout, 140), (PageBreakPreview, 100)] {
+        reopened.set_sheet_view_mode(sheet, mode).unwrap();
+        assert_eq!(reopened.host().sheet_view(sheet).unwrap().display_zoom(), percent, "{mode:?}");
+    }
+}
+
+/// Excel 16.0.20625, ww36: resetting Page Break Preview to 60% and saving in Normal omits the
+/// stored Page Break Preview scale. The custom Normal and Page Layout scales still round trip.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s2xup__normal_save_omits_the_default_page_break_preview_scale() {
+    use calc_host::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+    use calc_host::automation::{Actor, HostRuntime, ViewCommand};
+
+    let mut book = session(&workbook_with_custom_view_zooms());
+    let sheet = book.host().sheets()[0].id();
+    let before = book.host().skin_stamp();
+    HostRuntime::apply_view(
+        Actor::User,
+        &mut book,
+        &ViewCommand::Zoom { workbook: before.workbook.0, window: 1, sheet, percent: 60 },
+    ).unwrap();
+    book.set_sheet_view_mode(sheet, Normal).unwrap();
+    assert_eq!(book.host().sheet_view(sheet).unwrap().display_zoom(), 125);
+
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    let view = xml.split_once("<sheetView ").unwrap().1.split_once('>').unwrap().0;
+    for attribute in [r#"zoomScale="125""#, r#"zoomScaleNormal="125""#, r#"zoomScalePageLayoutView="140""#] {
+        assert!(view.contains(attribute), "missing {attribute}: {view}");
+    }
+    assert!(!view.contains("zoomScaleSheetLayoutView="), "{view}");
+    assert!(!view.contains(r#"view="normal""#), "{view}");
+    assert_eq!(book.host().skin_stamp().model, before.model);
+    book.set_sheet_view_mode(sheet, PageBreakPreview).unwrap();
+    assert_eq!(book.host().sheet_view(sheet).unwrap().display_zoom(), 60);
+
+    let mut reopened = session(&saved);
+    let sheet = reopened.host().sheets()[0].id();
+    assert_eq!(reopened.host().sheet_view(sheet).unwrap().active_mode(), Normal);
+    for (mode, percent) in [(Normal, 125), (PageLayout, 140), (PageBreakPreview, 60)] {
         reopened.set_sheet_view_mode(sheet, mode).unwrap();
         assert_eq!(reopened.host().sheet_view(sheet).unwrap().display_zoom(), percent, "{mode:?}");
     }
