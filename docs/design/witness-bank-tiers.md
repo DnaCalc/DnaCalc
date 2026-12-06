@@ -10,7 +10,8 @@ Owner direction 2026-12-06 (dc-fxtnv): archive moves go through
 [the per-function test portfolio](function-test-portfolio.md), section 5. It keeps every protection
 here, makes the active tier's ordinary sample a canary file chosen by cell coverage, and adds two
 conditions: the canaries hold every cell the leaving rows hold, and a replay over the function's own
-history shows that nothing the full bank saw goes unseen.
+history shows that nothing the full bank saw goes unseen. Moves apply only to the 41 functions
+whose full bank is over 20,000 rows; the rest keep full replay.
 
 ## What runs when
 

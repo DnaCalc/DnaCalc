@@ -15,6 +15,7 @@ pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
+pub mod zoom;
 
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
@@ -49,6 +50,7 @@ pub const FAMILIES: &[&Family] = &[
     &name_manager::FAMILY,
     &scenario_manager::FAMILY,
     &fill_series::FAMILY,
+    &zoom::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
