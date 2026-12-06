@@ -2230,11 +2230,13 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
         if fraction.percents != 0 || fraction.denominator_commas != 0 {
             return None;
         }
-        let width = match &fraction.denominator {
-            Denominator::Places(places) => places.len(),
-            Denominator::Zeros(width) => *width,
-            Denominator::Fixed(_) => return None,
+        let DenominatorCalculation::Approximate(width) = fraction.denominator else {
+            return None;
         };
+        let field = &fraction.denominator_field;
+        if !field.iter().all(|c| matches!(c, '?' | '#')) && !field.iter().all(|c| *c == '0') {
+            return None;
+        }
         let mixed = !fraction.integer.is_empty();
         let magnitude = value.abs();
         let whole = if mixed { magnitude.floor() } else { 0.0 };
