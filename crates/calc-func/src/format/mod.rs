@@ -1557,7 +1557,9 @@ struct FractionLayout {
 
 enum Denominator {
     /// A number written in the code (`8`, `100`).
-    Fixed(u64),
+    Fixed { value: u64, digits: String },
+    /// A numeric field whose signed value selects continued-fraction approximation.
+    NumericPlaces { width: usize, digits: String },
     /// Placeholders `?` and `#`: left-aligned, `?` pads with a space.
     Places(Vec<char>),
     /// Zeros: pads with zeros on the left.
@@ -1773,17 +1775,21 @@ fn fraction_layout(
         Denominator::Places(denominator)
     } else if denominator.iter().all(|c| *c == '0') {
         Denominator::Zeros(denominator.len())
-    } else if denominator.len() <= 9
-        && denominator.iter().all(|c| c.is_ascii_digit())
-        && denominator[0] != '0'
-    {
-        Denominator::Fixed(
-            denominator
-                .iter()
-                .collect::<String>()
-                .parse()
-                .map_err(|_| Failure::NotModelled)?,
-        )
+    } else if denominator.iter().all(char::is_ascii_digit) {
+        if denominator.len() > 5 {
+            return Err(Failure::Value);
+        }
+        let digits: String = denominator.iter().collect();
+        let value: u32 = digits.parse().expect("at most five ASCII digits");
+        // Excel 20625 stores the negative denominator in a signed 16-bit field.
+        // A nonnegative encoding selects the number of continued-fraction places.
+        let encoded = (value as u16).wrapping_neg() as i16;
+        if encoded < 0 {
+            Denominator::Fixed { value: u64::from(encoded.unsigned_abs()), digits }
+        } else {
+            let width = if encoded == 0 { 7 } else { encoded as usize };
+            Denominator::NumericPlaces { width, digits }
+        }
     } else {
         return Err(Failure::NotModelled);
     };
@@ -1859,7 +1865,10 @@ impl FractionLayout {
     fn denominator_text(&self, denominator: u64) -> String {
         let bottom = denominator.to_string();
         match &self.denominator {
-            Denominator::Fixed(_) => bottom,
+            Denominator::Fixed { digits, .. } | Denominator::NumericPlaces { digits, .. } => {
+                let used = bottom.len().min(digits.len());
+                format!("{}{}", &digits[..used], " ".repeat(digits.len() - used))
+            }
             Denominator::Zeros(width) => {
                 format!("{}{bottom}", "0".repeat(width.saturating_sub(bottom.len())))
             }
@@ -1897,14 +1906,14 @@ impl FractionLayout {
         let mixed = !self.integer.is_empty();
         let whole = if !mixed {
             0.0
-        } else if matches!(self.denominator, Denominator::Fixed(1)) {
+        } else if matches!(self.denominator, Denominator::Fixed { value: 1, .. }) {
             x
         } else {
             x.floor()
         };
         let rest = x - whole;
         let (mut numerator, denominator) = match &self.denominator {
-            Denominator::Fixed(d) => {
+            Denominator::Fixed { value: d, .. } => {
                 // At the two inputs below 0.75, an exact epsilon leaves the second input
                 // below the midpoint for d=2. The relative correction is just above epsilon,
                 // and is added to the magnitude before multiplying by the denominator.
@@ -1926,6 +1935,7 @@ impl FractionLayout {
             }
             Denominator::Places(places) => self.approximate(rest, places.len(), mixed)?,
             Denominator::Zeros(width) => self.approximate(rest, *width, mixed)?,
+            Denominator::NumericPlaces { width, .. } => self.approximate(rest, *width, mixed)?,
         };
         let mut whole_text = if whole > 0.0 {
             digits(whole, 0).0
@@ -1991,16 +2001,12 @@ impl FractionLayout {
                 .chain(&self.numerator)
                 .any(|item| *item == Item::Digit('?'))
                 || matches!(&self.denominator, Denominator::Places(p) if p.contains(&'?'));
-            let one = match &self.denominator {
-                Denominator::Fixed(d) => *d,
-                _ => 1,
-            };
             let width = self.separator.chars().count()
                 + numerator_text(0)?.chars().count()
                 + self.numerator_suffix.chars().count()
                 + 1
                 + self.denominator_prefix.chars().count()
-                + self.denominator_text(one).chars().count();
+                + self.denominator_text(denominator).chars().count();
             // The scaled fraction's width is checked before a missing optional
             // fraction is dropped. Its suffix is subject to the final text limit.
             if trailing_scale && !anywhere
@@ -2028,7 +2034,8 @@ impl FractionLayout {
         if !mixed && rest >= 2_147_483_647.0 {
             return Err(Failure::Value);
         }
-        convergent(rest, 10u64.pow(width as u32) - 1).ok_or(Failure::NotModelled)
+        // The approximation uses at most seven digits, even when the display has more slots.
+        convergent(rest, 10u64.pow(width.min(7) as u32) - 1).ok_or(Failure::NotModelled)
     }
 }
 

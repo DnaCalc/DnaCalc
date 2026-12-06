@@ -642,6 +642,34 @@ fn text_fixed_fraction_rounds_at_the_improper_or_whole_field() {
     }
 }
 
+/// Excel 16.0.20625.20142 reads numeric denominator fields through a signed 16-bit value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_numeric_fraction_denominator_limits() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let render = |number, code| call_in(&env, None, None, "TEXT", vec![n(number), t(code)]);
+    for (number, code, expected) in [
+        (0.5, "?/32768", "16384/32768"),
+        (0.1, "?/32769", "1/32   "),
+        (0.1, "?/65535", "0/6    "),
+        (0.1, "?/65536", "1/65   "),
+        (1.5, "0 ?/65537", "2        "),
+        (0.1, "?/66000", "46/660  "),
+        (0.5, "?/98304", "16384/98304"),
+        (0.5, "0 ?/00002", "0 1/0    "),
+        (1e-8, "?/????????????????????", "0/1                   "),
+    ] {
+        text(render(number, code), expected);
+    }
+    error(render(0.5, "?/100000"), Value);
+    error(render(0.5, "?/000002"), Value);
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
