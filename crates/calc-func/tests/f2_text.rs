@@ -580,6 +580,8 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
         (1.0, "0 ?/2,%%", "10    %%"),
         (-1.8e55, "0 ?/2,", "-0    "),
         (1e55, "?/2,", "0/2"),
+        (f64::from_bits(0x0c04_9eb9_0778_a878), "?/?,,", "8/9"),
+        (f64::from_bits(0x0df6_e93f_5d74_afcd), "?/?,,", "2147483647/1"),
     ] {
         text(render(number, code), expected);
     }
@@ -587,6 +589,9 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
     text(render(0.001, "0 ?/2,"), &long_value);
     error(render(0.01, "0 ?/2,"), Value);
     error(render(1e-250, "?/2,3"), Value);
+    error(render(0.01, "# #/2,"), Value);
+    error(render(0.001, "# #/20,"), Value);
+    text(render(0.001, r#"# #/2,"xyz""#), &format!("1{}xyz", "0".repeat(250)));
     text(render(1.0, &format!("0 ?/2{}", ",".repeat(85))), "10    ");
     text(render(1e-250, &format!("0 ?/2{}", ",".repeat(86))), "10000    ");
 }

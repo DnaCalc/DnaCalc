@@ -109,7 +109,7 @@ fn rendered(site: &Site<'_>, result: Result<String, Failure>) -> Step<CalcValue>
         Ok(text) => {
             // Excel TEXT, FIXED, and DOLLAR reject formatted outputs exceeding
             // 255 UTF-16 code units with `#VALUE!` (dc-ztvv.26.14 / cb28 S1f/S2d/S3c).
-            if text.encode_utf16().count() > 255 {
+            if text.encode_utf16().count() > format::TEXT_OUTPUT_LIMIT {
                 return fail(WorksheetErrorCode::Value);
             }
             Ok(crate::catalogue::kit::text_value(&text))

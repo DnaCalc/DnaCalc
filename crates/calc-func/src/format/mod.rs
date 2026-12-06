@@ -47,6 +47,8 @@ pub(crate) enum Failure {
 
 type Rendered = Result<String, Failure>;
 
+pub(crate) const TEXT_OUTPUT_LIMIT: usize = 255;
+
 /// The host profiles measured by the scalar formatting questions.
 fn measured_host(profile: &FormatProfile) -> bool {
     matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost)
@@ -1875,7 +1877,10 @@ impl FractionLayout {
         let trailing_scale = self.denominator_commas != 0;
         let x = if trailing_scale {
             let shift = (2 * self.percents - 3 * self.denominator_commas).rem_euclid(256);
-            let scaled = value.abs() * 10f64.powi(shift);
+            // Read the power into binary64 once before multiplying. Repeated
+            // multiplication can move the input across a convergent or range limit.
+            let factor = format!("1e{shift}").parse::<f64>().expect("a bounded decimal power");
+            let scaled = value.abs() * factor;
             if scaled.is_finite() { scaled } else { 0.0 }
         } else {
             value.abs() * 100f64.powi(self.percents)
@@ -1970,17 +1975,25 @@ impl FractionLayout {
                 .chain(&self.numerator)
                 .any(|item| *item == Item::Digit('?'))
                 || matches!(&self.denominator, Denominator::Places(p) if p.contains(&'?'));
+            let one = match &self.denominator {
+                Denominator::Fixed(d) => *d,
+                _ => 1,
+            };
+            let width = self.separator.chars().count()
+                + numerator_text(0)?.chars().count()
+                + self.numerator_suffix.chars().count()
+                + 1
+                + self.denominator_prefix.chars().count()
+                + self.denominator_text(one).chars().count();
+            // The scaled fraction's width is checked before a missing optional
+            // fraction is dropped. Its suffix is subject to the final text limit.
+            if trailing_scale && !anywhere
+                && minus.len() + self.prefix.encode_utf16().count() + integer_text.encode_utf16().count() + width
+                    > TEXT_OUTPUT_LIMIT
+            {
+                return Err(Failure::Value);
+            }
             if anywhere {
-                let one = match &self.denominator {
-                    Denominator::Fixed(d) => *d,
-                    _ => 1,
-                };
-                let width = self.separator.chars().count()
-                    + numerator_text(0)?.chars().count()
-                    + self.numerator_suffix.chars().count()
-                    + 1
-                    + self.denominator_prefix.chars().count()
-                    + self.denominator_text(one).chars().count();
                 " ".repeat(width)
             } else {
                 String::new()
