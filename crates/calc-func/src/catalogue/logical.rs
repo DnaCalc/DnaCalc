@@ -181,7 +181,7 @@ fn direct(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step
     match value.core_ref() {
         CoreRef::Number(n) => site
             .argument(index, coerce::operand(n))
-            .map(|n| Some(n != 0.0)),
+            .map(|n| Some(coerce::number_is_true(n))),
         CoreRef::Logical(b) => Ok(Some(b)),
         CoreRef::Text(text) => Ok(coerce::spelled_logical(text).or(lotus.then_some(false))),
         CoreRef::Missing | CoreRef::Empty => Ok(Some(false)),
@@ -200,7 +200,7 @@ fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<O
     match value.core_ref() {
         CoreRef::Number(n) => site
             .argument(index, coerce::operand(n))
-            .map(|n| Some(n != 0.0)),
+            .map(|n| Some(coerce::number_is_true(n))),
         CoreRef::Logical(b) => Ok(Some(b)),
         CoreRef::Text(_) if lotus => Ok(Some(false)),
         CoreRef::Text(_) | CoreRef::Empty | CoreRef::Missing => Ok(None),

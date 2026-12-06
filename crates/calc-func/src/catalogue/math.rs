@@ -83,8 +83,9 @@ ported_shared_family! {
         let y = num_with_subnormal(s, a, 1)?;
         out(s, k::atan2::atan2_kernel(x, y))
     }
+    // A computed subnormal is returned as it is (Excel 16.0.20625, na5 sweep1).
     9 atanh |s, a, sv| {
-        out(s, k::atanh::atanh_kernel(num_with_subnormal(s, a, 0)?))
+        out_with_subnormal(s, k::atanh::atanh_kernel(num_with_subnormal(s, a, 0)?))
     }
     10 cos |s, a, sv| {
         raw(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::cos::cos_kernel)

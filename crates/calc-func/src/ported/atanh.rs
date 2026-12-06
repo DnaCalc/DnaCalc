@@ -10,11 +10,9 @@ pub fn atanh_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     if a >= 1.0 {
         return Err(WorksheetErrorCode::Num);
     }
-    // Current-reference Excel observes DAZ inputs in this legacy body. Both
-    // signs of every subnormal input publish positive zero.
-    if a < f64::MIN_POSITIVE {
-        return Ok(0.0);
-    }
+    // A subnormal input is no special case: the cubic body below returns it unchanged, as Excel
+    // 16.0.20625 does for a computed subnormal of either sign (na5 sweep1, dc-vs2xl.5). The
+    // earlier "both signs publish +0" readings wrote the input to a cell, which stores +0.
     // W109 G4-02 (build 20228/CV2, NoCache): the old apparent x87-ln1p pair
     // was observationally equivalent only on the sparse small-input corpus.
     // Dense disagreement mapping identifies the actual body as the ordinary
@@ -116,8 +114,8 @@ mod tests {
 
     /// W109 (2026-08-09): the normal-input small body is ordinary binary64
     /// `x + x^3/3`, not the formerly inferred x87 `fyl2xp1` pair. Pins span the
-    /// exact-input regime and the top of the cubic lane; subnormal DAZ is pinned
-    /// separately by `atanh_exact_three_regime_w109_pins`.
+    /// exact-input regime and the top of the cubic lane; a computed subnormal input passes through
+    /// the same body unchanged (`atanh_kernel_returns_a_subnormal_input`).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn atanh_cubic_body_matches_live_excel_pinned_witnesses() {
@@ -146,11 +144,27 @@ mod tests {
         );
     }
 
+    /// Excel 16.0.20625.20142 (na5 sweep1): ATANH of a computed subnormal is that subnormal, for
+    /// the least and largest of either sign.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn atanh_kernel_returns_a_subnormal_input() {
+        for bits in [
+            1,
+            0x8000_0000_0000_0001,
+            0x000f_ffff_ffff_ffff,
+            0x800f_ffff_ffff_ffff,
+        ] {
+            assert_eq!(atanh_kernel(f64::from_bits(bits)).unwrap().to_bits(), bits);
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn atanh_exact_three_regime_w109_pins() {
         // Fresh Excel 16.0 build 20228 x64, CV2, Value2/Formula2, NoCache.
-        // The subnormal pair pins DAZ/+0 publication; the six seam rows pin
+        // The subnormal pair was written by Value2, which stores +0 (NUM.SUBNORMAL.CELL-WRITE),
+        // so Excel's ATANH read +0 there; the six seam rows pin
         // the sign-sensitive representative threshold; the final three rows
         // independently require x87 double rounding at the ratio wrapper.
         for (input_bits, expected_bits) in [
@@ -166,7 +180,9 @@ mod tests {
             (0x3f24_358b_30f8_d001, 0x3f24_358b_33a8_99ac),
             (0xbf24_358b_30f8_d001, 0xbf24_358b_33a8_9164),
         ] {
-            let actual = atanh_kernel(f64::from_bits(input_bits)).expect("valid ATANH witness");
+            let written = f64::from_bits(input_bits);
+            let cell = if written.is_subnormal() { 0.0 } else { written };
+            let actual = atanh_kernel(cell).expect("valid ATANH witness");
             assert_eq!(actual.to_bits(), expected_bits, "input=0x{input_bits:016x}");
         }
     }

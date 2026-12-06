@@ -5772,7 +5772,9 @@ fn kurt_stores_the_leading_coefficient_before_the_fourth_moment() {
     exact(call_on(&mut sheet, "KURT", vec![range]), expected);
 }
 
-/// Recorded subnormal inputs reach the measured policies of these functions.
+/// Recorded subnormal inputs reach the measured policies of these functions. GAMMALN of a computed
+/// negative subnormal is #NUM! (Excel 16.0.20625.20142, na5 sweep1); a positive one gives -ln x
+/// there, which the kernel does not yet produce, so it stays a refusal (dc-vs2xl.5).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
@@ -5780,6 +5782,8 @@ fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
         for function in ["ROUND", "ROUNDUP", "ROUNDDOWN", "TRUNC"] {
             exact(call(function, vec![n(f64::from_bits(bits)), n(0.0)]), 0.0);
         }
+    }
+    for bits in [0x8000_0000_0000_0001, 0x800f_ffff_ffff_ffff] {
         for function in ["GAMMALN", "GAMMALN.PRECISE"] {
             error(call(function, vec![n(f64::from_bits(bits))]), Num);
         }
@@ -10714,6 +10718,29 @@ fn ets_recovers_eleven_when_the_sixth_cycle_completes() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     for (count, period) in [(65, 6.0), (66, 11.0)] {
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history[..count]), col(&timeline[..count])]), period);
+    }
+}
+
+/// Excel 16.0.20625.20142 chooses eleven at 39 observations and six
+/// when one more observation moves the spectral band beyond lag six.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_recovers_eleven_when_the_short_bin_ends_at_lag_six() {
+    let history = [
+        0x3fe6_e897_7a1a_1aff, 0xbfe0_6cca_27a4_5e96, 0xbfe7_9f5d_96af_fab5, 0x3f91_ba0a_c0cd_1b3f,
+        0x3fe5_de05_47fc_fa17, 0x3fde_c986_5188_cea2, 0xbfd0_b429_7abd_0402, 0xbfeb_6408_bf12_6dea,
+        0xbfe7_3701_d673_4ad4, 0x3fdc_0734_665e_4da3, 0x3ff9_cc4a_a5c3_4c74, 0x3ff5_c2f4_a9fc_b6b8,
+        0x3fb4_9615_cd35_f90b, 0xbfe2_ba7b_3b69_109b, 0x3f93_8a71_1a50_f764, 0x3fec_51de_8e06_7960,
+        0x3feb_9c79_2069_8f2a, 0x3fc9_9b5e_4784_1982, 0xbfda_8d7e_74fe_5d33, 0xbfe3_70fd_0eb0_14da,
+        0x3fcf_a310_c7de_8a48, 0x3ffa_ea47_0c26_9983, 0x3ffe_3c77_8d60_b266, 0x3fe5_73f4_1fd2_1041,
+        0xbfd0_31b3_1835_6ab1, 0x3fb0_8e3b_7782_7e98, 0x3fed_9c4c_9a94_6c6d, 0x3ff3_818a_402f_d1e9,
+        0x3fe7_3971_683f_0348, 0xbf86_6de0_f008_b552, 0xbfda_0e3b_8a98_650a, 0x3fc8_9998_8a38_3550,
+        0x3ff9_955f_718d_2212, 0x4001_e4f8_bd56_3e8b, 0x3ff5_d0b4_ec1b_2fcb, 0x3fc9_104c_5b49_3581,
+        0x3fb5_ce24_2c2f_fab6, 0x3fee_a6a0_cd02_057b, 0x3ff8_bf77_eb73_02fb, 0x3ff2_8ac9_0d8f_ff36,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    for (count, period) in [(39, 11.0), (40, 6.0)] {
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history[..count]), col(&timeline[..count])]), period);
     }
 }

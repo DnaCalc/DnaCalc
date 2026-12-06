@@ -303,6 +303,21 @@ fn flush_value2_array(array: &CalcArray) -> Option<CalcArray> {
     changed.then(|| CalcArray::from_rows(rows).expect("same shape"))
 }
 
+/// Whether the reading's plain numeric arguments reached Excel through a cell write, which stores
+/// a subnormal or -0 as +0 (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL; every write route on
+/// Windows, wh1 2026-12-06). A reading that records no route is one of the older banks, which
+/// wrote their arguments to cells too: no route gives a worksheet function a plain subnormal
+/// argument (a literal is rewritten or refused), and their answers show it (ATANH of a written
+/// subnormal is 0, while ATANH keeps a computed one; docs/semantics/numbers-at-the-edges.md).
+fn value2_written(context: Option<&WitnessInvocation>) -> bool {
+    context.is_none_or(|c| {
+        matches!(
+            c.input_transport.as_deref(),
+            None | Some("cell_value2_bulk" | "cell_value2")
+        )
+    })
+}
+
 fn flush_value2(value: &mut CalcValue) {
     match value.core_ref() {
         CoreRef::Number(number)
@@ -445,12 +460,7 @@ fn invoke_resolved_general(
     reference_text: Option<&mut dyn ReferenceText>,
     scratch: &mut FunctionCallScratch,
 ) -> WitnessOutcome {
-    let value2_transport = context.is_some_and(|c| {
-        matches!(
-            c.input_transport.as_deref(),
-            Some("cell_value2_bulk" | "cell_value2")
-        )
-    });
+    let value2_transport = value2_written(context);
     let mut values = Vec::with_capacity(inputs.len());
     let mut is_range = Vec::with_capacity(inputs.len());
     for item in inputs {
@@ -684,12 +694,7 @@ impl DirectCaller {
         let cell_transport_requested = effective
             .as_ref()
             .is_some_and(|c| c.input_transport.as_deref() == Some("cell_value2_bulk"));
-        let value2_transport = effective.as_ref().is_some_and(|c| {
-            matches!(
-                c.input_transport.as_deref(),
-                Some("cell_value2_bulk" | "cell_value2")
-            )
-        });
+        let value2_transport = value2_written(effective.as_ref());
         let (state, env) = match resolve_target(function, context, apply_context) {
             Err(early) => (
                 CallerState::Early(early),
@@ -996,8 +1001,10 @@ mod tests {
                 "0x0000000000000000"
             );
         }
+        // A reading that records no route wrote its arguments to cells as well: the cell holds +0
+        // (NUM.SUBNORMAL.CELL-WRITE), so SQRT is 0, not the #NUM! of a negative subnormal.
         let negative = [json!("0x8000000000000001")];
-        assert_ne!(
+        assert_eq!(
             calculate("SQRT", &negative, None, None, true),
             "0x0000000000000000"
         );
@@ -1520,10 +1527,10 @@ mod tests {
                 "Value2 transport must flush -0.0 inside ranges to +0.0"
             );
         }
-        // Without Value2 transport, exact bits are preserved.
+        // A reading that records no route wrote its cells too: the subnormal is +0 there as well.
         assert_eq!(
             calculate("INDEX", &[arr_sub, json!(n(1.0)), json!(n(1.0))], None, None, true),
-            subnormal
+            pos_zero
         );
 
         // 3. SUMIF and AVERAGEIF extending a smaller sum_range/average_range on sheet Q read

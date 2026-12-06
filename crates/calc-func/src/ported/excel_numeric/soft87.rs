@@ -1868,12 +1868,12 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60d47a553a7495,
+        m: 0x9be60d47a553a74bd,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971a0ec1c96bdda,
+        m: 0xca971a0ec1c941429,
     },
 ];
 
@@ -1891,12 +1891,12 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0005e3c9b59bb,
+        m: 0xea5c0005e3c9b59aa,
     },
     Fp68 {
         neg: false,
-        e: -1,
-        m: 0xfffffffffffff6de3,
+        e: 0,
+        m: 0x80000000000000000,
     },
 ];
 
@@ -3535,7 +3535,31 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 15] = [
+        let edges: [[u128; 4]; 19] = [
+            [
+                0x3ffe_b32b_7b0a_22d8_6412,
+                0x3ffe_9fd6_dab1_7933_0b65,
+                0x3ffe_9fd6_dab1_7933_0b64,
+                0x3ffe_9fd6_dab1_7933_0b65,
+            ],
+            [
+                0x3ffc_ef6f_87db_fb55_8c6b,
+                0x3ffc_b42b_a203_2aaf_da59,
+                0x3ffc_b42b_a203_2aaf_da58,
+                0x3ffc_b42b_a203_2aaf_da59,
+            ],
+            [
+                0x3ffd_c588_60e4_0772_c396,
+                0x3ffd_9cf9_515d_4bbb_b211,
+                0x3ffd_9cf9_515d_4bbb_b211,
+                0x3ffd_9cf9_515d_4bbb_b212,
+            ],
+            [
+                0xbffd_abb5_06d7_0e00_7b43,
+                0xbffc_d465_0a26_7457_fd40,
+                0xbffc_d465_0a26_7457_fd41,
+                0xbffc_d465_0a26_7457_fd40,
+            ],
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,

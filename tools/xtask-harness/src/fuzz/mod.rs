@@ -5,6 +5,8 @@
 //! rather than duplicating any evaluator, verdict path or format.
 
 mod batch;
+/// `crates/calc-func/batch-status.tsv`, written from verified captures (GB.8).
+pub(crate) mod batch_status;
 mod batch_worker;
 pub mod canary;
 use crate::witness::witness_call;
