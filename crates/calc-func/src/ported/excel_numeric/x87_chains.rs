@@ -1555,7 +1555,7 @@ pub(crate) fn excel_beta_bgrat(
 fn beta_bgrat<F: Fpu>(
     a: f64,
     b: f64,
-    bm1: f64,
+    _bm1: f64,
     nu: f64,
     lnx: f64,
     z: f64,
@@ -1578,7 +1578,6 @@ fn beta_bgrat<F: Fpu>(
     let zero = load(0.0);
     let la = load(a);
     let lb = load(b);
-    let lbm1 = load(bm1);
     let lnu = load(nu);
     let llnx = load(lnx);
     let lz = load(z);
@@ -1645,7 +1644,8 @@ fn beta_bgrat<F: Fpu>(
         j_no = F::mul(&F::add(&F::mul(&fac, &j_no, CW), &rhs, CW), &v, CW);
         n2 = F::add(&n2, &two, CW);
         t = F::mul(&t, &t2, CW);
-        // The next coefficient starts from the preceding stored quotient (dc-7me49).
+        // Excel stages the series arrays `c[k]` and `d[k]` as binary64 doubles, forming
+        // `(b - 1) * cn` as `st(st(b * cn) - cn)` with stored inner Cauchy sums (dc-ua443).
         let divisor = F::mul(&n2, &F::add(&n2, &one, CW), CW);
         cn = load(F::store(&F::div(&cn, &divisor, CW), CW));
         c[k] = cn;
@@ -1654,11 +1654,14 @@ fn beta_bgrat<F: Fpu>(
         if k != 1 {
             let mut coef = F::sub(&lb, &lk, CW);
             for i in 1..k {
-                s = F::add(&s, &F::mul(&F::mul(&coef, &c[i], CW), &d[k - i], CW), CW);
+                let prod = F::mul(&F::mul(&coef, &c[i], CW), &d[k - i], CW);
+                s = load(F::store(&F::add(&s, &prod, CW), CW));
                 coef = F::add(&coef, &lb, CW);
             }
         }
-        d[k] = F::add(&F::mul(&lbm1, &cn, CW), &F::div(&s, &lk, CW), CW);
+        let b_cn = load(F::store(&F::mul(&lb, &cn, CW), CW));
+        let lead_dk = load(F::store(&F::sub(&b_cn, &cn, CW), CW));
+        d[k] = load(F::store(&F::add(&lead_dk, &F::div(&s, &lk, CW), CW), CW));
         let dj = F::mul(&d[k], &j, CW);
         let dj_no = F::mul(&d[k], &j_no, CW);
         summ = F::add(&summ, &dj, CW);
