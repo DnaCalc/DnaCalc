@@ -904,9 +904,10 @@ fn admit_argument(
 /// answer for the least or largest subnormal). A subnormal there is refused as not
 /// modelled until the kernel follows Excel's arithmetic, so the call never publishes a value
 /// Excel does not give. Everywhere else a computed subnormal reaches the kernel as it is
-/// (NUM.SUBNORMAL.ARGUMENT). Owner: dc-vs2xl.5 and the beads it links, by cause:
+/// (NUM.SUBNORMAL.ARGUMENT). Owners: dc-hlpbw (division and product) and dc-0nrwp (the rest):
 /// - a kernel division by the subnormal, which Excel answers #DIV/0! (ACOT, COT, COTH, CSC,
-///   CSCH, RRI, the significance of CEILING.MATH, FLOOR.MATH, FLOOR.PRECISE and ISO.CEILING,
+///   CSCH, RRI, the significance of CEILING.MATH, CEILING.PRECISE, FLOOR.MATH, FLOOR.PRECISE and
+///   ISO.CEILING (na5 rounding3),
 ///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
 ///   LOGNORM.DIST, STANDARDIZE and WEIBULL);
 /// - domain checks and flushed products on the least subnormal (#NUM! in BETA.INV, BINOM.INV,
@@ -928,6 +929,7 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("BINOM.INV", &[(1, Positive), (2, Positive)]),
         ("BINOMDIST", &[(2, Positive)]),
         ("CEILING.MATH", &[(1, Any)]),
+        ("CEILING.PRECISE", &[(1, Any)]),
         ("COMBIN", &[(1, Negative)]),
         ("COMBINA", &[(1, Negative)]),
         ("CONFIDENCE", &[(1, Positive)]),

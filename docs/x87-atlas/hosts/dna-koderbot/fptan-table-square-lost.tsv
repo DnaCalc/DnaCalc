@@ -1,0 +1,2 @@
+# FPTAN rows the model before x87e's table-square step matched and the model with the table path's z = d^2 cut to 67 bits misses: map-tan (x87-map/2) under each control word (x, rn, rd, ru); sin d lies 0.0000 of a unit from its 64-bit rounding midpoint (the sine polynomial's evaluation, open in dc-gj1cr.7). Deep walks and canary lose none.
+FPTAN	133f	-	3ffdbb9655783533ee5d	3ffdc4751a5f2a3952f0	3ffdc4751a5f2a3952f0	3ffdc4751a5f2a3952f1
