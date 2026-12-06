@@ -106,11 +106,15 @@ pub(super) fn hijri_tagged_names(lcid: Option<u16>) -> Option<&'static HijriName
     }
 }
 
-pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize) -> &'static str {
-    use super::tagged_hijri_names::{BY_LCID, FALLBACK, LISTS};
-
+pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize, um_al_qura: bool) -> &'static str {
+    use super::tagged_hijri_names::{BY_LCID, FALLBACK, LISTS, UM_AL_QURA_BY_LCID};
+    let lcid = lcid.unwrap_or(0);
+    if um_al_qura && let Ok(position) = UM_AL_QURA_BY_LCID.binary_search_by_key(&lcid, |&(id, _)| id) {
+        let lists = UM_AL_QURA_BY_LCID[position].1;
+        return LISTS[usize::from(lists[field as usize])][index];
+    }
     let lists = BY_LCID
-        .binary_search_by_key(&lcid.unwrap_or(0), |&(lcid, _)| lcid)
+        .binary_search_by_key(&lcid, |&(id, _)| id)
         .map_or(FALLBACK, |position| BY_LCID[position].1);
     LISTS[usize::from(lists[field as usize])][index]
 }

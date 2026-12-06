@@ -484,7 +484,7 @@ pub(crate) fn render_with_datetime_tokens(
                                     HIJRI_ARABIC.months[index]
                                 } else {
                                     let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
-                                    packed_hijri_name(name_lcid, field, index)
+                                    packed_hijri_name(name_lcid, field, index, um_al_qura)
                                 }
                             } else if width == 3 {
                                 b2_name_selection = B2NameSelection::Month;
@@ -554,7 +554,7 @@ pub(crate) fn render_with_datetime_tokens(
                             } else if packed_hijri {
                                 let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
                                 let weekday = weekday_index.ok_or(NotModelled)?;
-                                rendered.push_str(packed_hijri_name(name_lcid, field, weekday));
+                                rendered.push_str(packed_hijri_name(name_lcid, field, weekday, um_al_qura));
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()
                                     || b2_name_selection == B2NameSelection::NumericField;
