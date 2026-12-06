@@ -1920,7 +1920,7 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     } else {
         // From 1/4 to pi/4: c = |x| cut to 3 significant bits plus half its last place (the
         // centre of a 1/16 or 1/8 interval), sin c and cos c rounded to nearest at 67 bits, and
-        // the addition formulas with the exact sin r and cos r of r = |x| - c.
+        // the addition formulas in r = |x| - c.
         let ax = Big::from_unpacked(&Unpacked { neg: false, ..u });
         if !ax.sub(Big::pi().scale2(-2)).neg {
             return ext_tan(x, cw);
@@ -1934,10 +1934,15 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
             big_round_nearest(big_sin(centre), 67),
             big_round_nearest(big_cos(centre), 67),
         );
+        // sin r rounded to 64 bits enters the products; the corrections to sin c and cos c are
+        // each cut toward zero to 67 bits before they are added.
         let r = ax.sub(centre);
-        let (sr, cr) = (big_sin(r), big_cos(r));
-        let s = sk.mul(cr).add(ck.mul(sr));
-        let c = ck.mul(cr).sub(sk.mul(sr));
+        let sr = big_round_nearest(big_sin(r), 64);
+        let omc = Big::from_u64(1).sub(big_cos(r)); // 1 - cos r
+        let ds = cut67(ck.mul(sr).sub(sk.mul(omc)));
+        let dc = cut67(sk.mul(sr).add(ck.mul(omc)));
+        let s = sk.add(ds);
+        let c = ck.sub(dc);
         (if u.neg { s.neg() } else { s }, c)
     };
     let v = cut67(s).div(cut67(c));
@@ -2252,7 +2257,30 @@ mod tests {
                 0xbffe_d76f_863c_a706_aff9,
             ],
         ];
-        for [x, rn, rd, ru] in rows.into_iter().chain(table) {
+        // In the table path, sin r rounded to 64 bits enters the products and the two
+        // corrections are cut to 67 bits: three operands the table form without those two steps
+        // misses under RN (same host and day).
+        let corrections: [[u128; 4]; 3] = [
+            [
+                0x3ffd_bb50_96aa_7eeb_d337,
+                0x3ffd_c425_1afb_0d6e_2923,
+                0x3ffd_c425_1afb_0d6e_2923,
+                0x3ffd_c425_1afb_0d6e_2924,
+            ],
+            [
+                0xbffd_e282_b9d1_0744_485d,
+                0xbffd_f28b_73ec_a2b1_bb29,
+                0xbffd_f28b_73ec_a2b1_bb2a,
+                0xbffd_f28b_73ec_a2b1_bb29,
+            ],
+            [
+                0x3ffe_bfe9_823b_2d7e_fa7e,
+                0x3ffe_ee53_1bb1_fce8_51aa,
+                0x3ffe_ee53_1bb1_fce8_51a9,
+                0x3ffe_ee53_1bb1_fce8_51aa,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows.into_iter().chain(table).chain(corrections) {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
             assert_ne!(exact, [value(rn), value(rd), value(ru)], "{x:?}");
