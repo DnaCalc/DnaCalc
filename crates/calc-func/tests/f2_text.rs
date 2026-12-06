@@ -670,6 +670,39 @@ fn text_numeric_fraction_denominator_limits() {
     error(render(0.5, "?/000002"), Value);
 }
 
+/// Excel 16.0.20625.20142 uses separate rules for calculation and display across denominator fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_split_fraction_denominator_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (0.5, "0 ?/2x4", "0 2/2x4"),
+        (0.5, "0 ?/12x5", "0 3/1 x5"),
+        (0.0, "0 ?/12x05", "0       5"),
+        (0.0625, "0 ?/#x?", "0      "),
+        (0.0625, "0 ?/??x?", "0 1/16x "),
+        (0.5, "0 ?/??x?", "0 1/2 x0"),
+        (0.5, "0 ?/?x?z?", "0 1/2x z0"),
+        (0.0625, "0 ?/2x?", "0 1/2x6"),
+        (0.5, "0 ?/?x2", "0 1/2x2"),
+        (0.0625, "0 ?/%2", "6 1/%2"),
+        (0.5, "0 ?/2,x4", "0 2/2x4"),
+        (0.5, "0 0/65536", "0 1/6"),
+        (0.0625, "0 0/2x?", "0 1/26x "),
+        (0.0, "0 #/2x?", "0  "),
+        (0.5, "0 ?/###xx#", "0 1/2xx0"),
+        (0.5, "0 ?/?x?z#", "0 1/2x z0"),
+        (0.5, "0 ?/?x0z?", "0 1/2x0z0"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20527 readings with a blank format, plain numeric text and
 /// decimal separators supplied without a full locale profile.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
