@@ -2485,6 +2485,53 @@ fn textbefore_after_long_array_delimiters_are_value() {
     );
 }
 
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 1,512 probes over one to three delimiters, both
+/// functions, both signs and match_end): with several delimiters an explicit instance beyond
+/// len(text) - len(shortest delimiter) + 1 is #VALUE!, whatever the order of the delimiters. An
+/// empty member, also a one-cell {""}, removes the bound: BEFORE answers "" for a positive instance
+/// and the whole text for a negative one, AFTER the reverse.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textbefore_after_several_delimiters_bound_instance_by_the_shortest() {
+    let set = |items: &[&str]| arr_values(vec![items.iter().map(|s| t(s)).collect()]);
+    let text_ = || t("abcdefghij");
+    for function in ["TEXTBEFORE", "TEXTAFTER"] {
+        for (items, last) in [
+            (&["zzz", "yyyyy"][..], 8.0),
+            (&["yyyyy", "zzz"][..], 8.0),
+            (&["yyyy", "zzzzzzz", "xx"][..], 9.0),
+            (&["d", "zzzz"][..], 10.0),
+        ] {
+            for sign in [1.0, -1.0] {
+                for match_end in [0.0, 1.0] {
+                    let args = |instance: f64| vec![text_(), set(items), n(sign * instance), n(0.0), n(match_end), t("NF")];
+                    let inside = call(function, args(last));
+                    assert!(matches!(&inside, Ok(v) if v.as_error().is_none()), "{function} {items:?} {}", sign * last);
+                    error(call(function, args(last + 1.0)), Value);
+                }
+            }
+        }
+        for items in [&["zz", "", "yyyyy"][..], &[""][..]] {
+            for instance in [11.0, 12.0, -11.0] {
+                let found = call(function, vec![text_(), set(items), n(instance), n(0.0), n(0.0), t("NF")]);
+                let whole = (function == "TEXTAFTER") == (instance > 0.0);
+                text(found, if whole { "abcdefghij" } else { "" });
+            }
+        }
+    }
+    // The lane intake's sweep row: three numeric delimiters, shortest 17 units, in a 22-unit text.
+    let numbers = arr_values(vec![vec![
+        n(f64::from_bits(0xbf89_fe62_f81e_243e)),
+        n(f64::from_bits(0xbf67_b3f8_b7ae_4d3c)),
+        n(f64::from_bits(0xc058_a043_7e20_3fe2)),
+    ]]);
+    let sweep = |instance: f64| {
+        call("TEXTBEFORE", vec![t("Red riding hood's hood"), numbers.clone(), n(instance), n(0.0), n(0.1), b(false)])
+    };
+    text(sweep(5.0), "FALSE");
+    error(sweep(10.0), Value);
+}
+
 /// Excel 20527 (standing fuzz sweep, dc-j9k.166): SEARCH of empty text in empty text is #VALUE!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
