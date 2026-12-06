@@ -182,18 +182,29 @@ impl WorkbookAutomation {
                     && visible
                     && axis.position.as_deref() == Some("b"))
                 .then(|| "t".to_owned());
-                return Some((axis.id, position));
+                return Ok(Some((axis.id, position)));
             }
-            if group == 1 {
-                return axis_of(chart, kind).map(|axis| (axis.id, None));
+            if group == 1
+                && let Some(axis) = axis_of(chart, kind)
+            {
+                return Ok(Some((axis.id, None)));
             }
-            None
-        })?;
-        let Some((axis, position)) = edit else {
-            return Err(AutoError::not_modelled(
+            // Excel acknowledges the put when a two-dimensional bar/column plot has only its
+            // primary axes. The secondary group stays absent (wh1, Excel 16.0.20625).
+            if group == 2
+                && kind <= 2
+                && chart.axes.len() == 2
+                && matches!(chart.plots.as_slice(), [plot] if plot.kind == "barChart" && plot.axis_ids.len() == 2)
+            {
+                return Ok(None);
+            }
+            Err(AutoError::not_modelled(
                 "Chart.HasAxis put on an unmodelled axis or group",
                 AXES,
-            ));
+            ))
+        })??;
+        let Some((axis, position)) = edit else {
+            return Ok(AutoValue::Empty);
         };
         self.command(call, |s| {
             Ok(WorkbookCommand::ChartAxisVisible {

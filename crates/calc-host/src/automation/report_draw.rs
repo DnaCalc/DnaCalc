@@ -949,10 +949,7 @@ impl WorkbookAutomation {
     fn excel_reference(canonical: &str) -> String {
         crate::chart::excel_reference(canonical)
     }
-    pub(super) fn series_at(
-        &self,
-        target: &ObjectRef,
-    ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
+    fn series_place(target: &ObjectRef) -> Result<usize, AutoError> {
         let ObjectKey::Report {
             item:
                 ReportItem::Series(_, place)
@@ -966,12 +963,31 @@ impl WorkbookAutomation {
         else {
             return Err(geometry::type_mismatch());
         };
-        let place = *place as usize;
-        self.series_of(target)?
-            .into_iter()
-            .nth(place)
-            .map(|s| (place, s))
-            .ok_or_else(|| AutoError::excel(424, "Object required"))
+        Ok(*place as usize)
+    }
+
+    fn series_location(
+        chart: &calc_doc_model::Chart,
+        mut place: usize,
+    ) -> Result<(usize, usize), AutoError> {
+        for (index, plot) in chart.plots.iter().enumerate() {
+            if place < plot.series.len() {
+                return Ok((index, place));
+            }
+            place -= plot.series.len();
+        }
+        Err(AutoError::excel(424, "Object required"))
+    }
+
+    pub(super) fn series_at(
+        &self,
+        target: &ObjectRef,
+    ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
+        let place = Self::series_place(target)?;
+        self.real_chart(target, |chart| {
+            let (plot, index) = Self::series_location(chart, place)?;
+            Ok((place, chart.plots[plot].series[index].clone()))
+        })?
     }
     pub(super) fn series_name_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -1108,16 +1124,8 @@ impl WorkbookAutomation {
                 .into_iter()
                 .find(|c| c.part == part)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let mut at = place;
-            let mut found = None;
-            for (plot_index, plot) in chart.plots.iter().enumerate() {
-                if at < plot.series.len() {
-                    found = Some((plot_index as u32, plot.series[at].index));
-                    break;
-                }
-                at -= plot.series.len();
-            }
-            let (plot, index) = found.ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let (plot, index) = Self::series_location(&chart, place)?;
+            let series_index = chart.plots[plot].series[index].index;
             let (categories, values) = if values {
                 (None, Some(source))
             } else {
@@ -1127,8 +1135,8 @@ impl WorkbookAutomation {
                 sheet,
                 revision: s.host().revision().get(),
                 part: part.clone(),
-                plot,
-                series: Some(index),
+                plot: plot as u32,
+                series: Some(series_index),
                 name: None,
                 categories,
                 values,
@@ -1144,8 +1152,18 @@ impl WorkbookAutomation {
     }
     pub(super) fn series_plot_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (place, _) = self.series_at(target)?;
-        Ok(AutoValue::I4(place as i32 + 1))
+        let place = Self::series_place(target)?;
+        self.real_chart(target, |chart| {
+            let (plot, index) = Self::series_location(chart, place)?;
+            let series = &chart.plots[plot].series;
+            // Excel numbers visible series within each chart group and gives filtered series zero.
+            let order = if series[index].filtered {
+                0
+            } else {
+                series[..=index].iter().filter(|entry| !entry.filtered).count()
+            };
+            Ok(AutoValue::I4(order as i32))
+        })?
     }
 
     // --- shapes ---------------------------------------------------------------------------------
