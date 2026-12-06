@@ -103,9 +103,14 @@ cancellation. "Constant along `b`" was a statement about what those runs could r
 Not `nu` arithmetic; not a function of x, of `nu` (with `a`), or of the stored `z` alone; no
 single store; not the stop rule; and at `b` near 0.864 not constant along `b`. The flat-top runs
 are the instrument for the next step: a candidate program is right when it makes all 25 runs
-consistent (`f7.py` prints the count). First candidates: the formation of `d_1` and of the first
-correction `d_1 j_1` where `1 - b` is small (the amplification is 1 / (1 - b) = 7.4 there), and
-`ln B(a, b)` taken before its last store.
+consistent (`f7.py` prints the count). Already excluded on them: other formations of `d_1`
+(`f10.py`), `ln B(a, b)` taken before its last store (`f11.py`: the bounds cross by 3.3 units),
+an unstored power or a 64-bit logarithm in the stored exponent (`f9.py`). Every per-row rounding
+of the model that was varied is confirmed, and every single added store makes the crossing
+slightly worse, so what Excel has in addition is not one more store of the present formula's
+intermediates. Next: the same correction in TOMS 708's normalisation (`r` stored, times
+`exp(-u)`) as a full second model scored on these runs, and whether the tested quantity is the
+value that is added to `q` or a separately formed product.
 
 ## Service notes
 
