@@ -556,6 +556,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     let mut minute = 0i64;
     let mut second = 0f64;
     let mut separated_fraction = 0.0;
+    let mut fractioned = false;
     let mut colon = false;
     let mut extended = false;
     let mut consumed_date_field = false;
@@ -580,19 +581,28 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                     at += 1;
                     if tokens.get(at) == Some(&Token::Sep('.')) {
                         if let Some(Token::Number(f, len)) = tokens.get(at + 1) {
-                            second += *f as f64 / 10f64.powi(*len as i32);
+                            // Excel rounds every seconds fraction to milliseconds (dc-5q9br:
+                            // "1:2:3.123456" is 3723.123 s, "0:0:0.0004999" is 0).
+                            separated_fraction = milliseconds(*f, *len);
+                            fractioned = true;
                             at += 2;
                         } else if from == 0
                             && let [Token::Sep(' '), Token::Number(f, len), ..] = &tokens[at + 1..]
                         {
                             // Excel rounds the digits after the space to milliseconds.
-                            let divisor = 10_i64.pow(*len as u32);
-                            separated_fraction = ((*f * 1000 + divisor / 2) / divisor) as f64 / 1000.0;
+                            separated_fraction = milliseconds(*f, *len);
+                            fractioned = true;
                             consumed_date_field = true;
                             at += 3;
-                        } else if extended && at + 1 == tokens.len() {
-                            at += 1;
                         }
+                    } else if from == 0
+                        && let [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] =
+                            &tokens[at..]
+                    {
+                        // "1:2:3 .5" is 3723.5 s (dc-5q9br).
+                        separated_fraction = milliseconds(*f, *len);
+                        fractioned = true;
+                        at += 3;
                     }
                 } else if from == 0 && tokens.get(at) == Some(&Token::Sep(' ')) {
                     let Token::Number(s, len) = tokens.get(at + 1)? else {
@@ -606,10 +616,41 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                     consumed_date_field = true;
                     at += 2;
                 }
+            } else {
+                // Excel 16.0.20625 (dc-5q9br): two colon fields with a decimal fraction are
+                // minutes:seconds.fraction ("12:30.5" is 750.5 s, "12:30 .5" and "12:30. 5" too
+                // when the time starts the text).
+                let fraction = match &tokens[at.min(tokens.len())..] {
+                    [Token::Sep('.'), Token::Number(f, len), ..] => Some((*f, *len, 2, false)),
+                    [Token::Sep('.'), Token::Sep(' '), Token::Number(f, len), ..] if from == 0 => {
+                        Some((*f, *len, 3, true))
+                    }
+                    [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] if from == 0 => {
+                        Some((*f, *len, 3, false))
+                    }
+                    _ => None,
+                };
+                if let Some((f, len, taken, consumed)) = fraction {
+                    second = minute as f64;
+                    minute = hour;
+                    hour = 0;
+                    separated_fraction = milliseconds(f, len);
+                    fractioned = true;
+                    consumed_date_field = consumed;
+                    at += taken;
+                }
             }
         }
     }
     if hour_len > 4 {
+        return None;
+    }
+    // Excel 16.0.20625 (dc-5q9br): outside the extended forms too, two fields beyond their
+    // range are #VALUE! ("24:60", "0:60:60", "60:60.5"); one reads ("24:59", "23:99").
+    if colon
+        && !extended
+        && [hour >= 24, minute >= 60, second >= 60.0].iter().filter(|&&over| over).count() >= 2
+    {
         return None;
     }
     // Excel 20527, dc-4oy5: extended times overflow only one component.
@@ -627,7 +668,9 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
         && let Some(Token::Word(word)) = tokens.get(at + 1)
         && matches!(word.as_str(), "a" | "am" | "p" | "pm")
     {
-        if extended || hour > 12 {
+        // With a marker no field may overflow (dc-5q9br: "1:60 pm", "1:30:60 pm" and
+        // "60:00.0 am" are #VALUE!).
+        if extended || hour > 12 || minute >= 60 || second >= 60.0 {
             return None;
         }
         let pm = word.starts_with('p');
@@ -643,8 +686,21 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     if !colon && !marked {
         return None;
     }
+    // Excel 16.0.20625 (dc-5q9br): a dot at the end, alone or after a space, closes a time
+    // without a fraction ("12:30.", "1:2:3 .", "12:30 pm.", "12 am ."); after one it is #VALUE!.
+    if !fractioned
+        && matches!(&tokens[at.min(tokens.len())..], [Token::Sep('.')] | [Token::Sep(' '), Token::Sep('.')])
+    {
+        at = tokens.len();
+    }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);
     Some((seconds / 86_400.0, at - from, consumed_date_field))
+}
+
+/// A seconds fraction's digits rounded half up to milliseconds, in seconds.
+fn milliseconds(digits: i64, len: usize) -> f64 {
+    let divisor = 10_i64.pow(len as u32);
+    ((digits * 1000 + divisor / 2) / divisor) as f64 / 1000.0
 }
 
 fn time_field(value: i64, digits: usize) -> bool {

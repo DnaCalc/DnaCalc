@@ -1,0 +1,6 @@
+# F2XM1 canary rows the model before x87e's 1/32 table matched (the exact rounding from 1/2 up) and the model with the 1/32 table from 1/2 to 1 misses (INST cw a x, then the hardware, exact, Intel and AMD answers under that control word); the table path's remaining error, open in dc-gj1cr.4. Deep walks and maps unchanged.
+F2XM1	133f	-	3ffeb333333333333473	3ffe9fdf8bcce533d888	3ffe9fdf8bcce533d888	3ffe9fdf8bcce533d887	3ffe9fdf8bcce533d888
+F2XM1	173f	-	3ffeb333333333333379	3ffe9fdf8bcce533d76e	3ffe9fdf8bcce533d76e	3ffe9fdf8bcce533d76d	3ffe9fdf8bcce533d76e
+F2XM1	173f	-	3ffeb333333333333565	3ffe9fdf8bcce533d998	3ffe9fdf8bcce533d998	3ffe9fdf8bcce533d997	3ffe9fdf8bcce533d998
+F2XM1	1b3f	-	3ffeb333333333333379	3ffe9fdf8bcce533d76f	3ffe9fdf8bcce533d76f	3ffe9fdf8bcce533d76e	3ffe9fdf8bcce533d76f
+F2XM1	1b3f	-	3ffeb333333333333565	3ffe9fdf8bcce533d999	3ffe9fdf8bcce533d999	3ffe9fdf8bcce533d998	3ffe9fdf8bcce533d999
