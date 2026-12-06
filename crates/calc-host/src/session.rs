@@ -1158,6 +1158,10 @@ impl HostSession {
         (self.history.undo_depth(), self.history.redo_depth())
     }
 
+    pub(crate) fn discard_undo_history(&mut self) {
+        self.history.clear();
+    }
+
     /// The latest intents dispatched, with their outcomes, in order: every one while fewer than
     /// twice [`INTENT_LOG_LIMIT`] have been dispatched, and never fewer than the last
     /// [`INTENT_LOG_LIMIT`]. A record's `seq` counts every intent the session dispatched.

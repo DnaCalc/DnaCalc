@@ -1367,6 +1367,9 @@ fn detect_period(y: &[f64]) -> usize {
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
+    let adjacent_to_short = dominant_period + 1;
+    let mut narrow_spectral_peak = false;
+    let mut wide_window_confirms_adjacent = false;
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -1446,6 +1449,10 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 if t_ok {
                     push_unique(&mut candidates, cand);
+                    if cand == adjacent_to_short {
+                        narrow_spectral_peak |= k == top && right < left + 4;
+                        wide_window_confirms_adjacent |= right >= left + 4;
+                    }
                 }
             }
         }
@@ -1485,6 +1492,7 @@ fn detect_period(y: &[f64]) -> usize {
                     && (is_peak(period) || is_peak(upper_period));
                 if (period >= b && is_peak(period)) || harmonic {
                     push_unique(&mut candidates, period);
+                    wide_window_confirms_adjacent |= period == adjacent_to_short;
                     break;
                 }
             }
@@ -1513,15 +1521,32 @@ fn detect_period(y: &[f64]) -> usize {
             }
         }
     }
-    // At an odd long period the short cycle lies between two adjacent lags.
-    // Both correlations must support the shorter choice from its dominant bin.
-    if best_p > MAX_SHORT_PERIOD && best_p % 2 == 1 {
-        let (lower, upper) = (best_p / 2, best_p.div_ceil(2));
-        if (lower..=upper).contains(&dominant_period)
-            && top == second_harmonic_bin(best_p)
-            && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
-        {
+    if best_p > MAX_SHORT_PERIOD {
+        // At an odd peak the short cycle lies between adjacent lags.
+        // Both correlations must support the shorter choice from its dominant bin.
+        let supports_short_cycle = |peak: usize| {
+            let (lower, upper) = (peak / 2, peak.div_ceil(2));
+            lower < upper
+                && (lower..=upper).contains(&dominant_period)
+                && top == second_harmonic_bin(peak)
+                && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
+        };
+        if supports_short_cycle(best_p) {
             return dominant_period;
+        }
+        // A narrow window can nominate a peak without testing a full hill.
+        // If a wider window did not confirm that peak, compare its odd second
+        // cycle against the unrounded dominant spectral period.
+        if best_p == adjacent_to_short && narrow_spectral_peak && !wide_window_confirms_adjacent {
+            let second_peak = best_p + dominant_period;
+            let spectral_period = n as f64 / top as f64;
+            let midpoint = second_peak as f64 / 2.0;
+            if is_peak(second_peak)
+                && supports_short_cycle(second_peak)
+                && (spectral_period - midpoint).abs() < (spectral_period - dominant_period as f64).abs()
+            {
+                return dominant_period;
+            }
         }
     }
     best_p

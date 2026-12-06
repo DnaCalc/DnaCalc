@@ -205,6 +205,12 @@ pub(crate) fn bind_automation(
     })
     .map_err(|error| error.description())?;
     projection.bind_model(model.clone())?;
+    let workbook = Rc::downgrade(&model);
+    addins.native().set_xl_set_handler(Rc::new(move |destination, source| {
+        let model = workbook.upgrade()
+            .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
+        model.xl_set(destination, source).map_err(|error| error.description())
+    }))?;
     let observer = model.observer(projection);
     Ok((model, observer))
 }
