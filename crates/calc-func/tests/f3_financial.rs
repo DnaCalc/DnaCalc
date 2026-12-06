@@ -4274,6 +4274,30 @@ fn xirr_expansion_toward_minus_one_ends_at_sqrt_epsilon() {
     error(xirr(&[-100.0, 200.0, -50.0], 0.1), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 42 probes and the lane intake's sweep row): VDB with
+/// start = end at an exhausted book (cost 0, life 1) divides 0 / 0 exactly when the stored declining
+/// amount book x rate flushes below DBL_MIN, not only when the rate itself does: salvage 0.5 with a
+/// factor below 2 DBL_MIN, salvage 0.25 below 4 DBL_MIN, never for salvage 1 or 2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_exhausted_book_divides_when_the_declining_amount_flushes() {
+    let tiny = f64::MIN_POSITIVE;
+    let vdb = |salvage: f64, factor: f64| call("VDB", vec![n(0.0), n(salvage), n(1.0), n(1.0), n(1.0), n(factor)]);
+    for (salvage, below, at) in [(0.5, 1.5 * tiny, 2.0 * tiny), (0.25, 2.0 * tiny, 4.0 * tiny)] {
+        error(vdb(salvage, tiny), Div0);
+        error(vdb(salvage, below), Div0);
+        exact(vdb(salvage, at), 0.0);
+        exact(vdb(salvage, 1e-300), 0.0);
+    }
+    error(vdb(0.5, f64::from_bits(0x0010_0000_0000_00b5)), Div0);
+    for salvage in [1.0, 2.0] {
+        exact(vdb(salvage, tiny), 0.0);
+    }
+    // Other windows answer normally at a factor of DBL_MIN.
+    exact(call("VDB", vec![n(0.0), n(0.5), n(1.0), n(0.0), n(1.0), n(tiny)]), -0.5);
+    exact(call("VDB", vec![n(0.0), n(0.5), n(2.0), n(1.0), n(2.0), n(tiny)]), 0.0);
+}
+
 /// Native Excel20527 distinguishes held nonnumeric cells from literal values.
 /// An empty collected stream still validates the discount base and cell errors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
