@@ -491,9 +491,13 @@ better program to protect a count.
     thing each (`nu` an exact power of two; groups sharing x; groups sharing `nu`) turn "which
     rounding is it" into yes/no questions, and planting known store errors in the engine's own
     margins says what score a true candidate would get (16 to 30 runs above zero, where sixty
-    candidates scored at most one). Open result, dc-ua443: the residual of the `bgrat` correction
-    is constant along `b`, not `nu` arithmetic, not a function of x or of `nu` alone, and no
-    single store (docs/research/bgrat-flush-residual-2026-12-06).
+    candidates scored at most one). Then make the instrument sharper before believing a "no":
+    25 rows per run had read the residual as constant along `b`; runs tuned so that the hidden
+    value's maximum in `b` sits on the threshold put 401 rows within a few units of it, and none
+    of 25 such runs fits one constant (the two bounds cross by 0.24 to 1.42 units). Open result,
+    dc-ua443: the residual of the `bgrat` correction is not `nu` arithmetic, not a function of x,
+    `nu` or `z` alone, no single store, and near `b` = 0.864 it varies row by row
+    (docs/research/bgrat-flush-residual-2026-12-06).
 78. **Scan the edge of the normal range for every function: a refusal is cheaper to find than a
     last bit.** Where a kernel returns a subnormal the function call refuses it (a typed
     not-modelled result) unless its wrapper publishes subnormals, and Excel does one of three
