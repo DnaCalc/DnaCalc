@@ -2610,3 +2610,39 @@ fn text_renders_packed_gregorian_dates_and_names() {
     text(call_in(&known, None, None, "TEXT", vec![n(45000.5), t("[$-020411]h:mm AM/PM")]), "12:00 午後");
     error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-020409]yyyy-mm-dd")]), Value);
 }
+
+/// Excel 16.0.20625.20142 selects fixed regional names for Gregorian IDs 09
+/// through 0C. IDs 0D and 15 retain host names and reject a leading B2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_regional_packed_gregorian_dates() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-090000]mmmm dddd", "mars mercredi"),
+        (45000.5, "[$-0a0409]mmmm dddd", "آذار الأربعاء"),
+        (45000.5, "[$-0b0409]mmmm dddd", "مارس الأربعاء"),
+        (45000.5, "B2[$-090409]ddd mmm dddd", "mer. mars mardi"),
+        (45000.5, "[$-090409]B2ddd mmm dddd", "mer. mars mercredi"),
+        (44938.75, "B2[$-0c0409]mmm mmmm mmmmm ddd dddd", "جانفييه جانفييه ج الأحد الأحد"),
+        (0.0, "[$-090000]yyyy-mm-dd", "1900-01-01"),
+        (60.0, "[$-0d0401]yyyy-mm-dd", "1900-02-29"),
+        (60.0, "[$-150409]B2yyyy-mm-dd", "1900-02-29"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for (number, code) in [
+        (60.0, "[$-090409]yyyy-mm-dd"),
+        (45000.5, "B2[$-0d0409]yyyy-mm-dd"),
+        (45000.5, "B2[$-150409]hhhh:mm"),
+    ] {
+        error(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), Value);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-150409][h]")]), "1440");
+}
