@@ -79,8 +79,8 @@ value the three results bound, `E` the exact value (good to 2^-58 ulp).
 
 Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
 under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X and F2XM1, `Soft-Intel` (dc-gj1cr.9). The Intel models of FYL2X and F2XM1
-follow the table.
+every instruction but FYL2X, F2XM1, FPATAN and FPTAN, `Soft-Intel` (dc-gj1cr.9). The Intel models of
+those four follow in their own sections.
 
 | Id | Set | Equal of rows |
 |---|---|---|
@@ -169,7 +169,7 @@ for the plain cut).
 |---|---|---|---|
 | `X87.FYL2X.INTEL-6-60.EDGE-near-one` | With y = 1, FYL2X has a separate path for 7/8 <= x < 9/8: there the error windows of 256-operand walks are about [-0.35, -0.02] ulp below 1 and [-0.31, -0.05] above, and the cut-67 model equals 87 to 89% of rows; just outside, the windows are the cut-67 signature [-0.13, 0] and the model equals 98 to 99.8%. 2,048 operands on each side of 7/8 and of 9/8: from 7/8 up and below 9/8 the windows are [-0.331, -0.046] and [-0.334, -0.057] (model 1,784 and 1,805 of 2,048), below 7/8 and from 9/8 up [-0.193, 0.059] and [-0.216, 0.098] (1,992 and 1,958) | measured | `intervals` on 1,024 walks of 256 across [1, 2), 512 across [3/4, 1), and the two edges |
 | `X87.FYL2X.INTEL-6-60.VALUE-near-one-tiny` | With y = 1 and abs(x - 1) below 2^-37, the 67-bit value is `f * L68` cut toward zero to 67 bits (on its own binade) plus the exact `Q = log2(x) - f log2(e)`, cut to 67 bits: 45,022 of 45,024 random operands under RN, RD and RU together (the two misses at 2^-38). `L68` is log2(e) rounded to nearest at 66, 67, 68, 69 or 70 bits (one value, `0xB8AA3B295C17F0BBC * 2^-67`, the same rule as F2XM1's ln 2); exact log2(e) gives 43,176, at 72 bits 43,348 | measured | `intervals` on 100,000 operands with abs(x - 1) log-uniform from 2^-63 to 2^-4 (lane x87b) |
-| `X87.FYL2X.INTEL-6-60.VALUE-near-one-noise` | Above 2^-37 a further error joins that form: rows it misses per binade of abs(x - 1) (about 1,650 each) 2, 0, 3, 11, 46, 146, 333 from 2^-38 to 2^-32 (growing about as the square of x - 1 in 67-bit units, so about as its cube in value), then about 19% everywhere up to 1/8 (81% of the band's rows under all three control words). Relative to that form the missing error is about one unit at 67 bits, one-sided (the value lower), and independent of the 67-bit fractions of `f * L68`, of Q and of their sum (300,000 band rows). Not it: a cubic-term correction (best coefficient 0); Q from x - 1 cut or rounded to 24 to 40 bits; `f * L` cut at 64 to 68 bits on its own, the result's or the exponent sum's grid; the two terms cut on the result's grid (65 to 77%); f times `log2(1 + f)/f` cut at 63 to 69 bits (79%); an intermediate cut after the second-order term (`cut67(cut68(cut67(f L) - L f^2/2) + rest)`, 87.8%). `ln x` times log2(e) cut to 67 bits (log2(e) - 0.95 units of its 67th bit), cut to 67 bits, does best from 2^-32 up (86.3%) and is the model there | measured | same; 400,000 random operands of [7/8, 9/8) (scripts in lane x87b's run folder) |
+| `X87.FYL2X.INTEL-6-60.VALUE-near-one-noise` | Above 2^-37 a further error joins that form: rows it misses per binade of abs(x - 1) (about 1,650 each) 2, 0, 3, 11, 46, 146, 333 from 2^-38 to 2^-32 (growing about as the square of x - 1 in 67-bit units, so about as its cube in value), then about 19% everywhere up to 1/8 (81% of the band's rows under all three control words). Relative to that form the missing error is about one unit at 67 bits, one-sided (the value lower), and independent of the 67-bit fractions of `f * L68`, of Q and of their sum (300,000 band rows). Not it: a cubic-term correction (best coefficient 0); Q from x - 1 cut or rounded to 24 to 40 bits; `f * L` cut at 64 to 68 bits on its own, the result's or the exponent sum's grid; the two terms cut on the result's grid (65 to 77%); f times `log2(1 + f)/f` cut at 63 to 69 bits (79%); an intermediate cut after the second-order term (`cut67(cut68(cut67(f L) - L f^2/2) + rest)`, 87.8%). `ln x` times log2(e) cut to 67 bits (log2(e) - 0.95 units of its 67th bit), cut to 67 bits, does best from 2^-32 up (86.3%) and is the model there. Tried later and not landed: from 2^-32, `f * L68` cut to 67 bits plus the second-order term `-log2(e) f^2/2`, that sum cut to 67 bits, then the rest added and cut (the higher-order part cut on the result's grid gives the same counts): about 1.5 points better than `ln x` times the cut log2(e) on 29,687 rows from 2^-32 (26,023 against 25,585 under the three control words; 383,232 against 381,769 of the 400,000 band rows under RN), but the deep walks churn (gains 5,564, loses 5,071) and the map moves by a few rows either way: a second fit, not the structure. It does not explain the growth from 2^-36, where it is worse than the exact sum | measured | same; 400,000 random operands of [7/8, 9/8) (scripts in lane x87b's run folder) |
 | `X87.FYL2X.INTEL-6-60.VALUE-near-one-model` | The model with the near-1 path: 400,000 random operands of [7/8, 9/8), y = 1: 381,769 under RN (cut-67 form 351,503), 345,236 under the three together (262,470); 100,000 with abs(x - 1) log-uniform from 2^-63: 97,697 under RN (91,538); 100,000 just outside the band unchanged (98,406). Deep walks 999,432 -> 1,035,263 of 1,048,576 (gains 41,375, loses 5,544, listed per walk in `fyl2x-near1-deep-lost.tsv`); canary `walk` 4,000 -> 4,057 (133f), 4,009 -> 4,066, 3,991 -> 4,053; `random` 4,092 -> 4,093 under 133f and 4,096 -> 4,095 under 173f, 1b3f and 1f3f (one row: x = 0.9923, y = -0.116); `special` unchanged; test `fyl2x_models_against_this_processor` 19,990 -> 19,994 to nearest, 19,996 -> 19,998 toward zero; the map (table above) gains 94, 75, 75 / 69, 77, 77 / 78, 87, 87 rows and loses 12, 17, 17 / 20, 13, 13 / 14, 11, 11 (`fyl2x-near1-map-lost.tsv`) | measured | `intervals`, deep, canary (lane x87b) |
 | `X87.FYL2X.INTEL-6-60.VALUE-table-hint` | From 9/8 to 2 the windows widen at the start of many 1/64 intervals of x (to about [-0.2, +0.1] at 1.125, 1.156, 1.188, 1.25, 1.313, 1.406): a table-based reduction is likely there; its spacing is not yet fixed (mean error per 1/32, 1/64 or 1/128 interval shows no step beyond noise) | inferred | same scan |
 | `X87.FYL2X.INTEL-6-60.VALUE-absolute-error` | From 9/8 to 2 (y = 1) the error beyond the 67-bit cut has a fixed absolute size: on rows whose RD and RU agree, the internal value minus log2 x averages -0.054, -0.059 and -0.062 ulp in the result binades 2^-3, 2^-2 and 2^-1 (the cut's own -1/16) and reaches +1.16, +1.20 and +0.68 units of 2^-69 above it (+0.145, +0.075, +0.021 ulp: halving per binade). So log2 x passes through a fixed-point stage before the cut. Rounding or cutting log2 x on an absolute grid of 2^-66 to 2^-70 before the cut fits fewer rows than the plain cut when all three results are scored (12,000 rows; plain cut 1,440 of 1,560, 3,324 of 3,460, 6,886 of 6,980 per binade); only the RD = RU rows alone seemed to favour 2^-66, a bias of that subset | measured | 48,000 random operands in [9/8, 2) (`intervals`) |
@@ -211,13 +211,52 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | `X87.F2XM1.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each (map.tsv): `map-exp` (EXP's fraction, [0, 1/2)) 4,193,543; 4,193,498; 4,193,526 under RN; RD; RU (exact rounding 3,771,584; 3,774,114; 3,765,393; the cut form alone 4,187,450 under RN; before the table 4,191,514; 4,191,465; 4,191,499); `map-pow2` ((-1/2, 1/2)) 4,193,539; 4,193,566; 4,193,533 (exact rounding 3,771,420; 3,770,851; 3,771,160; before the table 4,191,610; 4,191,598; 4,191,591). The model's misses lie from 2^-10 to 1/2 (`VALUE-r-near-ties`, and the table's remaining noise from 1/4 up) | measured | map.tsv; the missed rows by `map --listed` |
 
 
+## The AMD model of F2XM1 (dc-gj1cr.4)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`, microcode `0x1000065`),
+the 68-bit rational model in `soft87::amd::ext_f2xm1` evaluates `u = x P(x²)` and
+`v = Q(x²)` with nearest-even Horner steps, then rounds `2u/(v-u)` under the
+instruction's rounding control. It was fitted from normal instruction probes in
+`d75d0dc52`. In canary/4's random set under RN it matches 4,090 of 4,096, compared
+with 3,695 for the current Intel model. Across 48 positive boundaries `j/64`,
+`16 <= j < 64`, each side sampled at 1,024 offsets, the largest difference between
+mean error-interval midpoints was 0.01862 extended ulp (2.70 standard errors).
+The edge sweep supplies no evidence of the repeated jumps seen on Intel.
+
+| Set | Rows | Exact rounding RN/RD/RU | Rational model RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,017,394 (RN) | 1,047,069 (RN) |
+| Map EXP | 4,194,304 | 4,085,006 / 4,084,335 / 4,084,335 | 4,192,695 / 4,192,686 / 4,192,686 |
+| Map signed pow2 | 4,194,304 | 4,085,079 / 4,084,818 / 4,084,818 | 4,192,876 / 4,192,813 / 4,192,813 |
+| Canary random | 4,096 | 3,987 (RN) | 4,090 (RN) |
+| Canary walk | 4,096 | 3,972 (RN) | 4,030 (RN) |
+| Holdout EXP | 1,048,576 | 1,021,199 / 1,021,027 / 1,021,027 | 1,048,210 / 1,048,176 / 1,048,176 |
+| Holdout signed pow2 | 1,048,576 | 1,021,261 / 1,021,299 / 1,021,299 | 1,048,207 / 1,048,198 / 1,048,198 |
+
+The holdout seed `579549655` was drawn after the rational model was frozen. The
+rows exact rounding matched and the rational model missed are listed in the
+`f2xm1-*-lost.tsv` files under `hosts/dna-firehorse` (791 deep, 4,920 map, and
+96 canary observations). Normal-operand differences remain with dc-gj1cr.4.
+The full extended exception and encoding cases are owned by dc-r8tc9.
+
+A refit that let the cubic coefficient of `Q` vary reduced disagreements from
+1,129 to 727 among 129,024 RN/RD/RU observations of independent signed operands
+with `1/128 <= |x| < 1`. It improved the RN canary walk to 4,066, while the deep
+walks dropped to 1,046,887 and the EXP map RN dropped to 4,192,440. The inherited
+fit remains the model. Fusing Horner steps at the inherited coefficients improved
+at most 4 of 196,608 observations. Narrowing the final numerator or denominator
+to 66 or 67 bits increased the disagreements on that sample.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
-`Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) with x > 0 from the angle of the ratio
-`q = abs(y)/x` (or `x/abs(y)` when `abs(y) > x`): below 3/64 the arctangent of q cut to 67 bits,
-below 2^-40 that cut q itself; from 3/64 a table of atan(j/32); for `abs(y) > x` pi/2 less that
-angle cut to 67 bits (calc-func `soft87::fpatan_table32`, `fpatan_angle_intel`). A negative
-divisor keeps the exact rounding.
+`Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
+the smaller of `abs(y)`, `abs(x)` over the larger: below 3/64 the arctangent of that quotient cut
+to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32). For x > 0 and
+`abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
+(`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
+`abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
+`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros, infinities and NaNs keep the exact
+rounding's handling.
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -231,14 +270,18 @@ divisor keeps the exact rounding.
 | `X87.FPATAN.INTEL-6-60.VALUE-direct` | Below 3/64 the ratio is formed as a quotient cut toward zero to 67 bits and its arctangent rounded once: 19,999 of 20,000 random pairs with ratios log-uniform from 2^-38 to 3/64 and divisors from 2^-10 to 2^10 under RN, RD and RU together (exact rounding 17,249); below 2^-40 the result is that cut quotient itself, exact: 17,983 of 17,983 pairs with ratios from 2^-62 to 2^-40 (the quotient rounded once 14,597), and the arctangent of the cut quotient from 2^-40 up, 2,017 of 2,017. As ATAN calls it (q = x exactly) the threshold is sharp: 1,000 of 1,000 rows per binade return x under RD for 2^-46 to 2^-41, none from 2^-40 up; this is `RC-chain-atan` | measured | `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-model-direct` | With the direct path modelled: canary `chain-atan` 4,093, 4,096, 4,094 of 4,096 under RN, RD, RU (4,093, 3,418, 3,416), `chain-atan-reduced` (Excel's FPATAN(1, abs(x))) 4,093, 4,094, 4,095 (3,822, 3,922, 3,737), `random` 4,065 under 133f (4,014), `special` 1,286 (1,269); no canary row lost; 20,000 tiny-ratio pairs 20,000 under RN (18,581); 20,000 direct-path pairs 20,000 (18,611); deep walks unchanged | measured | canary, `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-direct` | Seed 0xbad383a1 (the id of bad383a1a, which froze the direct path), drawn after the freeze: 60,000 random pairs with ratios from 2^-62 to 3/64, 60,000 under RN (the model before it 55,780) | measured | `intervals` (lane x87b) |
-| `X87.FPATAN.INTEL-6-60.EDGE-open` | Not yet measured as a shape: a negative divisor (pi minus the angle) | open | dc-gj1cr.6 |
+| `X87.FPATAN.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each under RN; RD; RU (map.tsv, `x87-map/2`): `map-atan` (FPATAN(x, 1), x a binary64 with exponent -60 to 60) 4,193,698; 4,193,729; 4,193,768 (exact rounding, the model before dc-gj1cr.6's steps, 4,149,481; 3,804,008; 3,802,341); `map-atan-reduced` (FPATAN(1, m), m from 1 to 2^61) 4,193,381; 4,193,139; 4,193,563 (3,914,640; 4,005,093; 3,824,616); `map-atan2` (FPATAN(q, 1), an 80-bit q below 2^-26) every row under all three (4,194,304; 2,639,996; 2,640,655) | measured | map.tsv; the missed rows by `map --listed` |
+| `X87.FPATAN.INTEL-6-60.VALUE-map-holdout` | The map shapes with seed 0xbad383a1 (fixed after bad383a1a froze the model), 1,048,576 rows each under RN; RD; RU (`holdout-bad383a1.tsv`): `map-atan` 1,048,418; 1,048,444; 1,048,408 (exact rounding 1,037,412; 950,526; 950,855); `map-atan-reduced` 1,048,342; 1,048,307; 1,048,416 (978,499; 1,000,855; 955,494); `map-atan2` every row (1,048,576; 660,165; 659,506) | measured | `map --seed` (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.VALUE-negative` | With x < 0: for `abs(y) <= abs(x)` pi rounded to nearest at 67 bits less the angle of `abs(y)/abs(x)` cut to 67 bits, for `abs(y) > abs(x)` pi/2 at 67 bits plus the angle of `abs(x)/abs(y)` cut to 67 bits, the sign y's, rounded once: 24,866 of 24,868 and 5,131 of 5,132 random pairs under RN, RD and RU together (magnitudes 2^-20 to 2^20, ratios 2^-50 to 2^10); without the cut 24,816 and 5,065. Soft-Intel before this: 29,429 of 30,000 under RN, after 29,998; canary `random` 4,096 of 4,096 under 133f (4,065), 4,096, 4,095, 4,095 under 173f, 1b3f, 1f3f (4,060, 4,057, 4,059); `special` 1,287 (1,286); no canary row lost. Excel's chains never pass a negative divisor (ATAN2 divides first) | measured | `intervals`, canary (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.VALUE-holdout-negative` | Seed 0xfaf82568 (the id of faf82568d, which froze the negative-divisor form), drawn after the freeze: 60,000 random pairs with x < 0, 59,999 under RN (the model before it 58,820) | measured | `intervals` (lane x87b) |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
-`Soft-Intel` and `Hybrid-Intel` answer FPTAN up to pi/4 in magnitude as sin x and cos x each cut
-toward zero to 67 bits, their quotient rounded once, from 1/4 with sin x and cos x from a table
-(`VALUE-table-centred`); above pi/4 as the exact value rounded once (calc-func
-`soft87::fptan_intel`).
+`Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi
+(exactly), then sin r and cos r each cut toward zero to 67 bits (from 1/4 through a table,
+`VALUE-table-centred`, `VALUE-table-corrections`) and their quotient, `S/C` or `-C/S` for an odd
+quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`); from 2^62 in
+magnitude the exact rounding.
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -247,6 +290,11 @@ toward zero to 67 bits, their quotient rounded once, from 1/4 with sin x and cos
 | `X87.FPTAN.INTEL-6-60.EDGE-table-quarter` | From 1/4 up another path: the error jumps every 1/16 of x in [1/4, 1/2) (a table), and the sin/cos form scores 91% there and 85% in [1/2, pi/4), against 89% for the exact rounding: found in the next line | measured | `intervals`, 40,000 operands per binade |
 | `X87.FPTAN.INTEL-6-60.VALUE-table-centred` | From 1/4 to pi/4 the error jumps at multiples of 1/16 in [1/4, 1/2) and of 1/8 in [1/2, pi/4): four intervals per binade. With `c` the centre of x's interval (x cut to 3 significant bits plus half its last place), `sin c` and `cos c` rounded to nearest at 67 bits and `r = x - c`, the sine and cosine are `S = sin c cos r + cos c sin r`, `C = cos c cos r - sin c sin r` (with exact sin r, cos r), and the result is `cut67(S) / cut67(C)` rounded once, as below 1/4: 76,994 of 80,000 random operands of [1/4, pi/4) (both signs) under RN, RD and RU together (exact rounding 71,510), 78,563 under RN (75,791). The interval starts instead of centres, table values at 64, 66 or 68 bits or cut, sin r and cos r cut or rounded at 64, 67 or 68 bits, or the four products cut at 67 or 68 bits all score lower (3,861 of 4,000 for the form, the best variant 3,677). The 3.8% left is open | measured | `intervals` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout` | Seed 0xc6d7ca64 (the id of c6d7ca642, which froze the form), drawn after the freeze: 950,000 random operands from 2^-40 to 1/4, both signs, 949,767 under RN (exact rounding 904,098) and 949,548 under RN, RD and RU together | measured | `intervals` (lane x87b) |
+| `X87.FPTAN.INTEL-6-60.VALUE-table-corrections` | In the table path sin r enters the products rounded to nearest at 64 bits (a multiplier operand, as F2XM1's t64), and the corrections `cos c sin r - sin c (1 - cos r)` and `sin c sin r + cos c (1 - cos r)` are each cut toward zero to 67 bits before they are added to sin c and cos c (then both cut to 67 bits and divided, as before): 39,200 of 40,000 random operands of [1/4, pi/4) under RN, RD and RU together, against 38,506 for the form without those two steps (the corrections cut alone 38,595, sin r rounded alone 38,980; ties away 39,200 as well) | measured | `intervals` (lane x87b) |
+| `X87.FPTAN.INTEL-6-60.VALUE-reduction` | Above pi/4 the operand is reduced by pi/2 with pi rounded to nearest at 66 bits (`0x3243F6A8885A308D3 * 2^-64`; at 67 and 68 bits the same value, cut at 66 bits as well), exactly: k the nearest integer to `abs(x) / (pi66/2)`, `r = abs(x) - k pi66/2`; then sin r and cos r as below pi/4, and `-C/S` for an odd k. On 30,000 random operands with `abs(x)` from 1 to 2^12 (both signs) under RN, RD and RU together: r below 1/4, 4,475 of 4,509 (even k) and 5,311 of 5,349 (odd); r from 1/4, 9,466 of 9,669 and 10,285 of 10,473; with the exact pi 717 of 9,858 rows with r below 1/4; the exact tangent rounded once 4,246 of 30,000. Soft-Intel (soft87) on the same operands: 29,776 under RN | measured | `intervals` (lane x87b); SDM vol. 1 8.3.8 documents the 66-bit pi |
+| `X87.FPTAN.INTEL-6-60.VALUE-holdout-reduction` | Seed 0x8762b3b7 (the id of 8762b3b79, which froze the reduction), drawn after the freeze: 50,000 random operands with `abs(x)` from 1 to 2^12, Soft-Intel equal to the hardware on 49,608 under RN. From 2^12 to 2^62 the model applies the same reduction (the SDM's 66-bit pi) without a measurement: the probe's exact value (`exact_tan`, no reduction) does not converge there, so `intervals` cannot score those rows yet | measured to 2^12; above, documented, not measured | `intervals` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-table` | Seed 0x5335b75a (the id of 5335b75ae, which froze the table path), drawn after the freeze: 200,000 random operands of [1/4, pi/4), both signs, 196,200 under RN (exact rounding 189,402) | measured | `intervals` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-model-table` | With the table from 1/4: deep walks 1,045,076 of 1,048,576 (gains 5,374 and loses 1,278 rows against the model below 1/4 alone); 480,000 random operands from 2^-12 to pi/4, 478,156 under RN; canary `random` 4,089 under 133f and 4,091 under 173f, 1b3f, 1f3f, `walk` 4,048 (133f). Lost rows (deep steps and 73 canary rows) in `fptan-table-lost.tsv` | measured | deep, canary, `intervals` (lane x87b) |
+| `X87.FPTAN.INTEL-6-60.VALUE-map` | As TAN calls it (`map-tan`: the FPREM1 remainder, a 64-bit significand with exponent -62 to -1, below FLDPI / 4 in magnitude), 4,194,304 rows under RN; RD; RU: 4,192,295; 4,192,229; 4,192,229 with the table corrections (4,191,082; 4,191,050; 4,191,050 before them, which lose 422, 404, 404 rows to them and gain 1,635, 1,583, 1,583; exact rounding, the model before dc-gj1cr.7's steps, 4,063,402; 2,098,838; 2,098,838). Deep walks 1,045,076 -> 1,046,337 (gains 1,739, loses 478); lost rows in `fptan-corrections-lost.tsv` | measured | map.tsv (`x87-map/2`) |
+| `X87.FPTAN.INTEL-6-60.VALUE-map-holdout` | `map-tan` with seed 0x5335b75a (fixed after 5335b75ae froze the model), 1,048,576 rows under RN; RD; RU: 1,047,750; 1,047,822; 1,047,822 (exact rounding 1,015,757; 524,507; 524,507; `holdout-5335b75a.tsv`) | measured | `map --seed` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-model` | The model below 1/4 (c6d7ca642): deep walks 1,040,980 of 1,048,576 (exact rounding 1,004,773; gains 36,486 and loses 279 rows, listed per walk in `fptan-small-deep-lost.tsv`); 480,000 random operands from 2^-12 to pi/4 (both signs), 475,384 under RN (459,830); canary `random` 4,090 of 4,096 under 133f (3,883) and 4,089 under 173f, 1b3f and 1f3f (3,154), `walk` 3,963 (3,943), `special` unchanged; no canary row lost | measured | deep, canary, `intervals` (lane x87b) |

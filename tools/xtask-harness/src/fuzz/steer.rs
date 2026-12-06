@@ -24,23 +24,7 @@ pub struct FuzzCase {
     pub outcome_class: String,
 }
 
-/// Touchstone bulk invocation context matching GOVERT-OMEN (`1900`, `compat=2`, `cell_value2_bulk`).
-pub fn touchstone_bulk_context() -> WitnessInvocation {
-    WitnessInvocation {
-        input_transport: Some("cell_value2_bulk".to_owned()),
-        input_sheet_state: None,
-        locale: None,
-        decimal_separator: Some(".".to_owned()),
-        thousands_separator: Some("\u{00a0}".to_owned()),
-        date_system: Some("1900".to_owned()),
-        compatibility_version: Some("2".to_owned()),
-        calculation_clock: None,
-        capture_date: None,
-        addins_open: None,
-        defined_names: None,
-        cell_layout: Some("touchstone/1-bulk".to_owned()),
-    }
-}
+pub use crate::witness::witness_call::touchstone_bulk_context;
 
 pub(super) fn touchstone_separators(env: &Value) -> Option<(&str, &str)> {
     Some((

@@ -1,6 +1,12 @@
 //! Classic preview cases driven through the real worker exchange.
 use super::*;
 
+// Navigation can finish before the new worker has published the blank workbook.
+const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
+    "the new workbook worker has published revision zero",
+    "window.__dnaProbe?.().stamp?.model === 0",
+));
+
 const CLASSIC_VIEWPORT_POINT: &str = r#"
     (() => {
         window.pagePoint = () => {
@@ -6640,6 +6646,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic downloads and reopens a workbook copy on its active chart tab",
+        actions: &[
+            Action::WriteDownload("ChartCopySource.xlsx", include_bytes!(
+                "../../../../crates/calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+            )),
+            Action::UploadDownloadTo("ChartCopySource.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartCopySource.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "15")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-dnacalc=chart-tab]"),
+            Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
+            Action::Click("download-file"),
+            Action::UploadDownloadTo("ChartCopySource (copy).xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ChartCopySource (copy).xlsx")),
+            Action::Wait(Check::Js(
+                "the downloaded workbook opens on its chart",
+                "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
+            )),
+            Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
+            Action::Click("[aria-label='Worksheets'] button:first-of-type"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=chart-sheet]"),
+            Check::Text("[data-cell=B2]", "15"),
+            Check::Js("opening the downloaded copy starts at model revision zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic renders every series on a saved chart tab with 5344 points",
         actions: &[
             Action::WriteDownload("ClassicLargeChartTab.xlsx", include_bytes!("../fixtures/large-chart-tab.xlsx")),
@@ -8847,6 +8881,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "=SUM(B2:"),
             Action::Wait(Check::Js("the draft is open", "window.__dnaProbe().draft === '=SUM(B2:'")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Text(
                 "recovery-summary",
@@ -8881,7 +8916,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::Wait(Check::Text("[data-cell=B2]", "5")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Text(
                 "recovery-summary",
@@ -8890,12 +8927,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='recovery.discard']"),
             Action::Wait(Check::Absent("[data-dnacalc='recovery-bar']")),
             Action::Reload,
+            RECOVERY_WORKBOOK_READY,
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            Action::Wait(Check::Js("the page has started", "window.__dnaProbe().stamp !== null")),
         ],
         checks: &[
             Check::Absent("[data-dnacalc='recovery-bar']"),
             Check::Text("[data-cell=B2]", ""),
+            Check::Text("[data-cell=B3]", ""),
             Check::Js("nothing is offered", "window.__dnaProbe().recovery.offer === null"),
         ],
     },
@@ -9754,6 +9792,7 @@ classic_group_starts!(DIALOGS;
     OBJECT_TAB: 1,
     SELECT_CHART: 1,
     LARGE_CHART_TAB: 1,
+    DOWNLOAD_CHART_TAB: 1,
     SAVED_CHART_TAB: 1,
     CHART_SHEET: 1,
     HIDE_DRAWINGS: 1,
@@ -11267,6 +11306,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-saved-chart-tab",
         start: SAVED_CHART_TAB,
+        end: DOWNLOAD_CHART_TAB,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-save-copy",
+        start: DOWNLOAD_CHART_TAB,
         end: LARGE_CHART_TAB,
         core: 1,
         setup: &[],

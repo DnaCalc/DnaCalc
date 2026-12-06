@@ -1539,6 +1539,230 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
+/// A 68-bit floating-point value `(-1)^neg * m * 2^(e - 67)` (`m` in `[2^67, 2^68)` when nonzero),
+/// with round-to-nearest-even arithmetic: the internal width of AMD's `F2XM1` and `FYL2X`
+/// evaluation on family 23 (`dc-gj1cr.4`, `dc-gj1cr.5`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fp68 {
+    neg: bool,
+    e: i32,
+    m: u128,
+}
+
+impl Fp68 {
+    const ZERO: Self = Self {
+        neg: false,
+        e: 0,
+        m: 0,
+    };
+
+    fn from_unpacked(u: &Unpacked) -> Self {
+        Self {
+            neg: u.neg,
+            e: u.exp,
+            m: (u.sig as u128) << 4,
+        }
+    }
+
+    fn mul_rn(self, rhs: Self) -> Self {
+        if self.m == 0 || rhs.m == 0 {
+            return Self::ZERO;
+        }
+        let (a1, a0) = (self.m >> 34, self.m & ((1 << 34) - 1));
+        let (b1, b0) = (rhs.m >> 34, rhs.m & ((1 << 34) - 1));
+        let p0 = a0 * b0;
+        let p1 = a0 * b1 + a1 * b0 + (p0 >> 34);
+        let p2 = a1 * b1 + (p1 >> 34);
+        let lo68 = ((p1 & ((1 << 34) - 1)) << 34) | (p0 & ((1 << 34) - 1));
+        let (mut m, guard, sticky, mut e) = if p2 >= (1u128 << 67) {
+            (
+                p2,
+                (lo68 >> 67) & 1 != 0,
+                (lo68 & ((1u128 << 67) - 1)) != 0,
+                self.e + rhs.e + 1,
+            )
+        } else {
+            (
+                (p2 << 1) | (lo68 >> 67),
+                (lo68 >> 66) & 1 != 0,
+                (lo68 & ((1u128 << 66) - 1)) != 0,
+                self.e + rhs.e,
+            )
+        };
+        if guard && (sticky || (m & 1 != 0)) {
+            m += 1;
+            if m == (1u128 << 68) {
+                m >>= 1;
+                e += 1;
+            }
+        }
+        Self {
+            neg: self.neg ^ rhs.neg,
+            e,
+            m,
+        }
+    }
+
+    fn add_rn(self, rhs: Self) -> Self {
+        if self.m == 0 {
+            return rhs;
+        }
+        if rhs.m == 0 {
+            return self;
+        }
+        if self.e == rhs.e && self.m == rhs.m && self.neg != rhs.neg {
+            return Self::ZERO;
+        }
+        let (a, b) = if (self.e, self.m) >= (rhs.e, rhs.m) {
+            (self, rhs)
+        } else {
+            (rhs, self)
+        };
+        let de = (a.e - b.e) as u32;
+        let a_ext = a.m << 3;
+        let b_ext = if de >= 71 {
+            1u128
+        } else if de <= 3 {
+            b.m << (3 - de)
+        } else {
+            (b.m >> (de - 3)) | (((b.m & ((1u128 << (de - 3)) - 1)) != 0) as u128)
+        };
+        let mut e = a.e;
+        let raw_sum = if a.neg == b.neg {
+            a_ext + b_ext
+        } else {
+            a_ext - b_ext
+        };
+        let lz = raw_sum.leading_zeros();
+        let norm = if lz < 57 {
+            let sh = 57 - lz;
+            e += sh as i32;
+            (raw_sum >> sh) | (((raw_sum & ((1u128 << sh) - 1)) != 0) as u128)
+        } else if lz > 57 {
+            let sh = lz - 57;
+            e -= sh as i32;
+            raw_sum << sh
+        } else {
+            raw_sum
+        };
+        let mut m = norm >> 3;
+        let guard = (norm & 4) != 0;
+        let sticky = (norm & 3) != 0;
+        if guard && (sticky || (m & 1 != 0)) {
+            m += 1;
+            if m == (1u128 << 68) {
+                m >>= 1;
+                e += 1;
+            }
+        }
+        Self { neg: a.neg, e, m }
+    }
+
+    fn sub_rn(self, rhs: Self) -> Self {
+        self.add_rn(Self {
+            neg: !rhs.neg,
+            ..rhs
+        })
+    }
+}
+
+/// AMD `F2XM1` rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` in 68-bit
+/// round-to-nearest arithmetic, reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once
+/// under `cw` (`dc-gj1cr.4`).
+const F2XM1_AMD_P: [Fp68; 4] = [
+    Fp68 {
+        neg: false,
+        e: 19,
+        m: 0xebed9_07fcb_b85b9_d8,
+    },
+    Fp68 {
+        neg: false,
+        e: 13,
+        m: 0xe87d6_bda43_7afe2_9e,
+    },
+    Fp68 {
+        neg: false,
+        e: 5,
+        m: 0x9be60_d47a5_53952_32,
+    },
+    Fp68 {
+        neg: false,
+        e: -7,
+        m: 0xca971_a0ec0_84e3c_e5,
+    },
+];
+
+const F2XM1_AMD_Q: [Fp68; 4] = [
+    Fp68 {
+        neg: false,
+        e: 21,
+        m: 0xaa2fa_223ad_82d2d_2d,
+    },
+    Fp68 {
+        neg: false,
+        e: 17,
+        m: 0x96f2c_97ddd_f7901_d5,
+    },
+    Fp68 {
+        neg: false,
+        e: 9,
+        m: 0xea5c0_005e3_c9ad3_1d,
+    },
+    Fp68 {
+        neg: false,
+        e: 0,
+        m: 0x80000_00000_00000_00,
+    },
+];
+
+fn f2xm1_amd_rat68(x: &Ext80, cw: u16) -> Ext80 {
+    let u = unpack(x);
+    if u.class != Class::Finite || u.exp > 0 || (u.exp == 0 && u.sig > 1 << 63) {
+        return ext_f2xm1(x, cw);
+    }
+    // At x = -1 the hardware returns exact -0.5 under RN, RD and RU alike (whereas at x = +1 it
+    // returns 1 - 2^-64 under RD, matching the rational quotient below).
+    if u.neg && u.exp == 0 && u.sig == 1 << 63 {
+        return pack(true, -1, 1 << 63);
+    }
+    let xf = Fp68::from_unpacked(&u);
+    let w = xf.mul_rn(xf);
+    let pw = F2XM1_AMD_P[3]
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_P[2])
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_P[1])
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_P[0]);
+    let num = xf.mul_rn(pw);
+    let qw = F2XM1_AMD_Q[3]
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_Q[2])
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_Q[1])
+        .mul_rn(w)
+        .add_rn(F2XM1_AMD_Q[0]);
+    let den = qw.sub_rn(num);
+    let neg = num.neg ^ den.neg;
+    let (sh, re) = if num.m >= den.m {
+        (64u32, num.e - den.e + 1)
+    } else {
+        (65u32, num.e - den.e)
+    };
+    let num_hi = num.m >> (128 - sh);
+    let num_lo = num.m << sh;
+    let top = (num_hi << 64) | (num_lo >> 64);
+    let q_top = top / den.m;
+    let r_top = top % den.m;
+    let r1 = (r_top << 32) | ((num_lo >> 32) & 0xffff_ffff);
+    let q_mid = r1 / den.m;
+    let r2 = ((r1 % den.m) << 32) | (num_lo & 0xffff_ffff);
+    let q_bot = r2 / den.m;
+    let rem = r2 % den.m;
+    let q65 = (q_top << 64) | (q_mid << 32) | q_bot;
+    round_pack(neg, re, q65 << 63, rem != 0, precision_of(cw), rc_of(cw))
+}
+
 /// `b` rounded to nearest (ties to even) at `bits` significant bits, `bits` below 128.
 fn big_round_nearest(b: Big, bits: u32) -> Big {
     if b.is_zero() {
@@ -1640,26 +1864,33 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     (table.add(atan_r), false)
 }
 
-/// `FPATAN` for a positive divisor, the Intel paths measured so far: for `|y| <= x` the angle of
-/// `|y| / x`; for `|y| > x`, pi/2 rounded to nearest at 67 bits less the angle of `x / |y|` cut
-/// toward zero to 67 bits. The sign is y's, and the result is rounded once. A negative divisor is
-/// not yet measured (`None`).
+/// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
+/// smaller of `|y|` and `|x|` over the larger (`fpatan_angle_intel`), the result is `a` itself for
+/// `x > 0`, `|y| <= x`; and pi/2 less `a`, pi less `a`, or pi/2 plus `a` (a cut toward zero to 67
+/// bits, pi and pi/2 rounded to nearest at 67 bits) for `|y| > x > 0`, `x < 0` with
+/// `|y| <= |x|`, and `x < 0` with `|y| > |x|`. The sign is y's; the result is rounded once.
+/// Zeros, infinities and NaNs return `None` (the exact rounding's handling).
 fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
-    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg {
+    if yu.class != Class::Finite || xu.class != Class::Finite {
         return None;
     }
+    let cut67 = |b: Big| Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    };
+    // pi or pi/2 rounded to nearest at 67 bits (66 and 68 bits give the same values).
+    let pi67 = |k: i32| big_round_nearest(Big::pi().scale2(k), 67);
     // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
-    // pi/2 less a 67-bit angle is exact.
-    let (v, inexact) = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
-        let (angle, exact) = fpatan_angle_intel(yu, xu);
-        (angle, !exact)
-    } else {
-        let (angle, _) = fpatan_angle_intel(xu, yu);
-        let angle = Big {
-            m: angle.m & !((1u128 << 61) - 1),
-            ..angle
-        };
-        (big_round_nearest(Big::pi().scale2(-1), 67).sub(angle), false)
+    // pi or pi/2 plus or less a 67-bit angle is exact.
+    let below = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
+    let (v, inexact) = match (xu.neg, below) {
+        (false, true) => {
+            let (angle, exact) = fpatan_angle_intel(yu, xu);
+            (angle, !exact)
+        }
+        (false, false) => (pi67(-1).sub(cut67(fpatan_angle_intel(xu, yu).0)), false),
+        (true, true) => (pi67(0).sub(cut67(fpatan_angle_intel(yu, xu).0)), false),
+        (true, false) => (pi67(-1).add(cut67(fpatan_angle_intel(xu, yu).0)), false),
     };
     Some(round_pack(
         yu.neg,
@@ -1676,47 +1907,67 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
-/// The Intel FPTAN up to pi/4 in magnitude: sin x and cos x each cut toward zero to 67 bits, their
-/// quotient rounded once (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7; it also
-/// gives the hardware's one unit less than the operand toward zero below 2^-32). From 1/4 the
-/// sine and cosine come from a table of 1/16 and 1/8 intervals by the addition formulas. Above
-/// pi/4 (the reduction, not yet measured as a shape): the exact rounding.
-fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
-    let u = unpack(x);
-    if u.class != Class::Finite || u.exp >= 0 {
-        return ext_tan(x, cw);
-    }
+/// pi rounded to nearest at 66 bits, as an integer times 2^-64: the pi FPTAN reduces by (SDM
+/// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
+const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
+
+/// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
+/// toward zero to 67 bits: below 1/4 the exact values; from 1/4 a table of quarter-binade
+/// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
+/// place), sin c and cos c rounded to nearest at 67 bits, sin(r - c) rounded to nearest at 64
+/// bits in the products, the corrections cut to 67 bits before they are added.
+fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
         ..b
     };
-    let (s, c) = if u.exp < -2 {
-        let r = Big::from_unpacked(&u);
-        (big_sin(r), big_cos(r))
+    let ar = Big { neg: false, ..r };
+    let (s, c) = if ar.e < -2 {
+        (big_sin(ar), big_cos(ar))
     } else {
-        // From 1/4 to pi/4: c = |x| cut to 3 significant bits plus half its last place (the
-        // centre of a 1/16 or 1/8 interval), sin c and cos c rounded to nearest at 67 bits, and
-        // the addition formulas with the exact sin r and cos r of r = |x| - c.
-        let ax = Big::from_unpacked(&Unpacked { neg: false, ..u });
-        if !ax.sub(Big::pi().scale2(-2)).neg {
-            return ext_tan(x, cw);
-        }
-        let centre = Big::from_unpacked(&Unpacked {
-            neg: false,
-            sig: (u.sig >> 61 << 61) | 1 << 60,
-            ..u
-        });
+        let centre = Big {
+            m: (ar.m >> 125 << 125) | 1 << 124,
+            ..ar
+        };
         let (sk, ck) = (
             big_round_nearest(big_sin(centre), 67),
             big_round_nearest(big_cos(centre), 67),
         );
-        let r = ax.sub(centre);
-        let (sr, cr) = (big_sin(r), big_cos(r));
-        let s = sk.mul(cr).add(ck.mul(sr));
-        let c = ck.mul(cr).sub(sk.mul(sr));
-        (if u.neg { s.neg() } else { s }, c)
+        let d = ar.sub(centre);
+        let sd = big_round_nearest(big_sin(d), 64);
+        let omc = Big::from_u64(1).sub(big_cos(d)); // 1 - cos d
+        let ds = cut67(ck.mul(sd).sub(sk.mul(omc)));
+        let dc = cut67(sk.mul(sd).add(ck.mul(omc)));
+        (sk.add(ds), ck.sub(dc))
     };
-    let v = cut67(s).div(cut67(c));
+    (cut67(if r.neg { s.neg() } else { s }), cut67(c))
+}
+
+/// The Intel FPTAN (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7): `|x|` reduced
+/// by pi/2 with the 66-bit pi, exactly (k the nearest integer to `|x| / (pi66/2)`, `r = |x| - k
+/// pi66/2`); sin r and cos r as `fptan_sincos_intel` forms them; `S / C` for an even k and
+/// `-C / S` for an odd one, x's sign, rounded once. Below 2^-32 this gives the hardware's one unit
+/// less than the operand toward zero. From 2^62 in magnitude (and for special operands) the exact
+/// rounding.
+fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
+    let u = unpack(x);
+    if u.class != Class::Finite || u.exp >= 62 {
+        return ext_tan(x, cw);
+    }
+    let ax = Unpacked { neg: false, ..u };
+    let (r, odd) = if u.exp < -1 {
+        (Big::from_unpacked(&ax), false)
+    } else {
+        // |x| in units of 2^-65: sig << (exp + 2), below 2^128 for exp up to 61.
+        let xx = (u.sig as u128) << (u.exp + 2);
+        let k = (xx + PI66 / 2) / PI66;
+        let kp = k * PI66;
+        let (neg, m) = if xx >= kp { (false, xx - kp) } else { (true, kp - xx) };
+        (Big::norm(neg, 62, m), k & 1 == 1)
+    };
+    let (s, c) = fptan_sincos_intel(r);
+    let v = if odd { c.div(s).neg() } else { s.div(c) };
+    let v = if u.neg { v.neg() } else { v };
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
@@ -1744,16 +1995,15 @@ pub(crate) mod intel {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
-    /// For a positive divisor: below 3/64 the arctangent of the quotient cut to 67 bits (below
-    /// 2^-40 the cut quotient itself), a table of atan(j/32) from 3/64 to 1, and for `|y| > x`
-    /// pi/2 less the angle of `x / |y|` cut to 67 bits (`fpatan_table32`, dc-gj1cr.6); for a
-    /// negative divisor the exact value rounded once.
+    /// The angle of the smaller ratio (below 3/64 the arctangent of the quotient cut to 67 bits,
+    /// below 2^-40 that quotient itself; a table of atan(j/32) from 3/64 to 1), and outside the
+    /// first octant pi/2 or pi with that angle cut to 67 bits (`fpatan_table32`, dc-gj1cr.6).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fpatan_intel(y, x, transcendental_cw(cw))
     }
 
-    /// Up to pi/4 in magnitude sin x and cos x each cut to 67 bits, the quotient rounded once,
-    /// from 1/4 with a table (`fptan_intel`, dc-gj1cr.7); above pi/4 the exact value rounded once.
+    /// The operand reduced by pi/2 with the 66-bit pi, sin r and cos r each cut to 67 bits (from
+    /// 1/4 through a table), their quotient rounded once (`fptan_intel`, dc-gj1cr.7).
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
         super::fptan_intel(x, transcendental_cw(cw))
     }
@@ -1763,11 +2013,13 @@ pub(crate) mod intel {
 pub(crate) mod amd {
     use super::{Ext80, transcendental_cw};
 
-    /// First guess: the exact value rounded once. Not yet run by the atlas on an AMD host; lane
-    /// fsp1's probe (dc-as2q1) found the AMD hardware differing from this on 2.6% of random
-    /// operands.
+    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` with monic
+    /// cubic `Q`, reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
+    /// rounding control (dc-gj1cr.4): the shape the x87 atlas's interval probe found on AMD-23-1
+    /// (dna-firehorse; identical canary digests to Excel's Ryzen 7 4800H). Exact on every probed
+    /// row below 2^-6 and >99.97% on `[-1/2, 1/2]` (`map-exp`, `map-pow2`, `deep`).
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_f2xm1(x, transcendental_cw(cw))
+        super::f2xm1_amd_rat68(x, transcendental_cw(cw))
     }
 
     /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 2.1% of random
@@ -2026,7 +2278,64 @@ mod tests {
                 0xbffe_d76f_863c_a706_aff9,
             ],
         ];
-        for [x, rn, rd, ru] in rows.into_iter().chain(table) {
+        // In the table path, sin r rounded to 64 bits enters the products and the two
+        // corrections are cut to 67 bits: three operands the table form without those two steps
+        // misses under RN (same host and day).
+        let corrections: [[u128; 4]; 3] = [
+            [
+                0x3ffd_bb50_96aa_7eeb_d337,
+                0x3ffd_c425_1afb_0d6e_2923,
+                0x3ffd_c425_1afb_0d6e_2923,
+                0x3ffd_c425_1afb_0d6e_2924,
+            ],
+            [
+                0xbffd_e282_b9d1_0744_485d,
+                0xbffd_f28b_73ec_a2b1_bb29,
+                0xbffd_f28b_73ec_a2b1_bb2a,
+                0xbffd_f28b_73ec_a2b1_bb29,
+            ],
+            [
+                0x3ffe_bfe9_823b_2d7e_fa7e,
+                0x3ffe_ee53_1bb1_fce8_51aa,
+                0x3ffe_ee53_1bb1_fce8_51a9,
+                0x3ffe_ee53_1bb1_fce8_51aa,
+            ],
+        ];
+        // Above pi/4 the operand is reduced by pi/2 with the 66-bit pi, exactly, and an odd
+        // quotient returns -cos r / sin r with the same cuts: four operands from 1 to 2^12 (an
+        // even and an odd quotient with r below 1/4 and in the table; same host and day).
+        let reduced: [[u128; 4]; 4] = [
+            [
+                0x4005_e267_f77f_7dc2_6a4f,
+                0x3ffb_d955_98c2_919e_5dbb,
+                0x3ffb_d955_98c2_919e_5dba,
+                0x3ffb_d955_98c2_919e_5dbb,
+            ],
+            [
+                0xc001_9796_7bc4_f616_7e59,
+                0x4004_a1b5_c714_8490_9343,
+                0x4004_a1b5_c714_8490_9342,
+                0x4004_a1b5_c714_8490_9343,
+            ],
+            [
+                0x4003_e6f6_db47_67e4_2675,
+                0x3ffe_adb7_165d_07ca_229c,
+                0x3ffe_adb7_165d_07ca_229b,
+                0x3ffe_adb7_165d_07ca_229c,
+            ],
+            [
+                0x4003_c230_193f_ba1b_3f96,
+                0xbfff_9474_9b3c_c11c_db3d,
+                0xbfff_9474_9b3c_c11c_db3e,
+                0xbfff_9474_9b3c_c11c_db3d,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows
+            .into_iter()
+            .chain(table)
+            .chain(corrections)
+            .chain(reduced)
+        {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
             assert_ne!(exact, [value(rn), value(rd), value(ru)], "{x:?}");
@@ -2148,7 +2457,30 @@ mod tests {
                 0xbfdd_b66d_03c4_1826_f0b3,
             ],
         ];
-        for [y, x, rn, rd, ru] in rows.into_iter().chain(above).chain(direct) {
+        // A negative divisor: pi less the cut angle for |y| <= |x|, pi/2 plus it above (same
+        // host and day).
+        let negative: [[u128; 5]; 2] = [
+            [
+                0x4010_ffd7_fef2_e17e_2b25,
+                0xc00c_ce20_1562_95c8_233f,
+                0x3fff_cf80_78ad_05e6_efad,
+                0x3fff_cf80_78ad_05e6_efad,
+                0x3fff_cf80_78ad_05e6_efae,
+            ],
+            [
+                0xbfcd_8e87_2c57_c744_086d,
+                0xbff8_d291_f7db_2874_3267,
+                0xc000_c90f_daa2_2163_57fb,
+                0xc000_c90f_daa2_2163_57fc,
+                0xc000_c90f_daa2_2163_57fb,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows
+            .into_iter()
+            .chain(above)
+            .chain(direct)
+            .chain(negative)
+        {
             let (y, x) = (value(y), value(x));
             let exact = [
                 ext_fpatan(&y, &x, CW_PC64_RN),
@@ -2338,6 +2670,123 @@ mod tests {
         }
         // The exact values stay: zeros keep their sign.
         assert_eq!(intel::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
+    }
+
+    /// `F2XM1` on operands where the AMD hardware's result is not the exact rounding, plus the
+    /// carry-doubling edge near `0x8ae3_cc7c_6d35_2aa3` and the `-1` / `+1` endpoints: results
+    /// under RN, RD and RU read on AuthenticAMD family 23 model 1 (dna-firehorse, CPUID 00800f12,
+    /// microcode 0x1000065, 2026-12-06, `x87-atlas canary --listed` and `intervals`). The AMD
+    /// model (68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2)`, dc-gj1cr.4) returns
+    /// the hardware's bits under all three.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_f2xm1_returns_the_measured_amd_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // Eight canary operands where AMD hardware differs from the exact rounding: (x, RN, RD, RU).
+        let rows: [[u128; 4]; 8] = [
+            [
+                0x3fe0_a44e_e9fe_2327_1f51,
+                0x3fdf_e3c7_949e_e945_55e6,
+                0x3fdf_e3c7_949e_e945_55e6,
+                0x3fdf_e3c7_949e_e945_55e7,
+            ],
+            [
+                0x3fe7_af5c_9b59_da4b_eba3,
+                0x3fe6_f31a_5e96_317b_a35a,
+                0x3fe6_f31a_5e96_317b_a359,
+                0x3fe6_f31a_5e96_317b_a35a,
+            ],
+            [
+                0xbff9_8f0c_ca2b_7f20_04cf,
+                0xbff8_c51d_30eb_3073_c0fa,
+                0xbff8_c51d_30eb_3073_c0fb,
+                0xbff8_c51d_30eb_3073_c0fa,
+            ],
+            [
+                0xbffd_9579_40b0_2a84_785d,
+                0xbffc_bb98_1c2f_319a_0e54,
+                0xbffc_bb98_1c2f_319a_0e54,
+                0xbffc_bb98_1c2f_319a_0e53,
+            ],
+            [
+                0x3ff2_91b0_52b4_1177_2a9d,
+                0x3ff1_c9fa_2c0f_251e_4271,
+                0x3ff1_c9fa_2c0f_251e_4270,
+                0x3ff1_c9fa_2c0f_251e_4271,
+            ],
+            [
+                0xbff5_953d_5628_66cb_67c0,
+                0xbff4_cece_f2af_9617_a9ce,
+                0xbff4_cece_f2af_9617_a9ce,
+                0xbff4_cece_f2af_9617_a9cd,
+            ],
+            [
+                0x3ffd_c505_65a4_869d_0c55,
+                0x3ffd_9c82_bc01_595c_0034,
+                0x3ffd_9c82_bc01_595c_0034,
+                0x3ffd_9c82_bc01_595c_0035,
+            ],
+            [
+                0xbfb9_a541_b8a0_f5f6_138d,
+                0xbfb8_e518_2ec8_c659_b5d4,
+                0xbfb8_e518_2ec8_c659_b5d5,
+                0xbfb8_e518_2ec8_c659_b5d4,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows {
+            let x = value(x);
+            assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(amd::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(amd::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
+        // witness `log2(e)/2`, and ±1.0.
+        let edges: [[u128; 4]; 6] = [
+            [
+                0x3fe6_8ae3_cc7c_6d35_2aa2,
+                0x3fe5_c08a_cdcc_37f0_c479,
+                0x3fe5_c08a_cdcc_37f0_c478,
+                0x3fe5_c08a_cdcc_37f0_c479,
+            ],
+            [
+                0x3fe6_8ae3_cc7c_6d35_2aa3,
+                0x3fe5_c08a_cdcc_37f0_c47a,
+                0x3fe5_c08a_cdcc_37f0_c47a,
+                0x3fe5_c08a_cdcc_37f0_c47b,
+            ],
+            [
+                0xbfaf_a217_bead_dbc4_96cb,
+                0xbfae_e0b5_512c_5484_4669,
+                0xbfae_e0b5_512c_5484_4669,
+                0xbfae_e0b5_512c_5484_4668,
+            ],
+            [
+                0x3ffe_b8aa_3b29_5c17_f0bc,
+                0x3ffe_a612_98e1_e069_bc97,
+                0x3ffe_a612_98e1_e069_bc97,
+                0x3ffe_a612_98e1_e069_bc98,
+            ],
+            [
+                0x3fff_8000_0000_0000_0000,
+                0x3fff_8000_0000_0000_0000,
+                0x3ffe_ffff_ffff_ffff_ffff,
+                0x3fff_8000_0000_0000_0000,
+            ],
+            [
+                0xbfff_8000_0000_0000_0000,
+                0xbffe_8000_0000_0000_0000,
+                0xbffe_8000_0000_0000_0000,
+                0xbffe_8000_0000_0000_0000,
+            ],
+        ];
+        for [x, rn, rd, ru] in edges {
+            let x = value(x);
+            assert_eq!(amd::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(amd::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        assert_eq!(amd::ext_f2xm1(&zero(true), CW_PC64_RN), zero(true));
     }
 
     /// The exported exact values (dc-r5jsp) against values computed independently at 90 decimal
@@ -2838,13 +3287,12 @@ mod hardware {
             assert!(equal[1][0] >= n * 99 / 100);
             assert!(equal[0][0] > equal[0][1]);
         } else if vendor == *b"AuthenticAMD" {
-            // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
-            // 2.6% of random operands and from Intel on 9.9%. AMD-23-1 (dna-firehorse,
-            // 2026-12-06): the AMD model (still the exact rounding) equals 19,470 to nearest and
-            // 19,494 toward zero, the Intel model 18,057 and 18,130.
+            // AMD-23-1 (dna-firehorse, 2026-12-06): the 68-bit rational model equals 19,993 to
+            // nearest and 19,991 toward zero (exact rounding 19,470 and 19,494; Intel model
+            // 18,057 and 18,130).
             for k in 0..2 {
                 assert!(
-                    equal[k][1] >= n * 96 / 100,
+                    equal[k][1] >= n * 995 / 1000,
                     "AMD model, control word {k}: {}",
                     equal[k][1]
                 );

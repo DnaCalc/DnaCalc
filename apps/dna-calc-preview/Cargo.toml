@@ -23,6 +23,7 @@ dna-view-map = { path = "../dna-view-map" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+dna-formula-ui = { path = "../dna-formula-ui" }
 wasm-bindgen = "=0.2.117"
 wasm-bindgen-futures = "=0.4.67"
 js-sys = "=0.3.94"

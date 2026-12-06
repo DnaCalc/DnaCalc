@@ -28,6 +28,7 @@
 pub(crate) mod cell_info;
 mod datetime;
 mod names;
+mod tagged_hijri_names;
 mod tagged_names;
 
 use crate::decimal::{Direction, ExactDecimal};
@@ -112,16 +113,16 @@ pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
     dot_comma_code(profile)
         && code.contains(',')
         && sections(code).iter().all(|section| {
-            let Ok((section, _, _, locale_declared)) = strip_tokens(section) else {
+            let Ok(section) = strip_tokens(section) else {
                 return false;
             };
-            if locale_declared {
+            if section.locale_declared {
                 return false;
             }
-            match items(&section, profile) {
+            match items(&section.code, profile) {
                 Ok(tokens) => !tokens.iter().any(|item| matches!(item, Item::General | Item::TextPlaceholder)),
                 Err(Failure::Value) => true,
-                Err(Failure::NotModelled) => matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value)),
+                Err(Failure::NotModelled) => matches!(fraction_layout(&section.code, profile), Ok(Some(_)) | Err(Failure::Value)),
             }
         })
 }
@@ -130,8 +131,9 @@ pub(crate) fn active_fraction_code(code: &str, profile: &FormatProfile) -> bool 
     dot_comma_code(profile)
         && code.contains('/')
         && sections(code).iter().all(|section| {
-            strip_tokens(section).is_ok_and(|(section, _, _, locale_declared)| {
-                !locale_declared && matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value))
+            strip_tokens(section).is_ok_and(|section| {
+                !section.locale_declared
+                    && matches!(fraction_layout(&section.code, profile), Ok(Some(_)) | Err(Failure::Value))
             })
         })
 }
@@ -689,13 +691,21 @@ fn condition_of(section: &str) -> Option<String> {
 /// `[$sym-xxxx]` written as its symbol (quoted), conditions dropped, elapsed-time tokens kept.
 /// The locale tag's LCID (`[$-407]`), when it is written as one, travels with its locale: names
 /// under a tag are measured per LCID (names.rs).
-type Stripped = (String, Option<crate::locale::LocaleId>, Option<u16>, bool);
+struct Stripped {
+    code: String,
+    name_locale: Option<crate::locale::LocaleId>,
+    name_lcid: Option<u16>,
+    locale_declared: bool,
+    packed_calendar: Option<(u8, usize)>,
+}
 
 fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
     let mut out = String::new();
     let mut name_locale = None;
     let mut name_lcid = None;
     let mut locale_declared = false;
+    let mut currency_tag_seen = false;
+    let mut packed_calendar = None;
     let mut chars = section.chars().peekable();
     let (mut quoted, mut escaped) = (false, false);
     while let Some(ch) = chars.next() {
@@ -726,16 +736,30 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                     out.push_str(&token);
                     out.push(']');
                 } else if let Some(body) = token.strip_prefix('$') {
+                    if currency_tag_seen {
+                        return Err(Failure::Value);
+                    }
+                    currency_tag_seen = true;
                     let (symbol, locale) = body.split_once('-').unwrap_or((body, ""));
                     if !locale.is_empty() {
                         locale_declared = true;
                         use crate::locale::LocaleId;
-                        name_lcid = u16::from_str_radix(locale, 16).ok().or_else(|| {
-                            tagged_names::BY_TAG
-                                .iter()
-                                .find(|(tag, _)| tag.eq_ignore_ascii_case(locale))
-                                .map(|&(_, lcid)| lcid)
-                        });
+                        // The packed locale tag carries the calendar in the third byte
+                        // and the name locale in its low word.
+                        let packed_locale = u32::from_str_radix(locale, 16)
+                            .ok()
+                            .filter(|value| matches!((value >> 16) & 0xff, 5..=7));
+                        packed_calendar = packed_locale
+                            .map(|value| ((value >> 16) as u8, out.chars().count()));
+                        name_lcid = packed_locale
+                            .map(|value| value as u16)
+                            .or_else(|| u16::from_str_radix(locale, 16).ok())
+                            .or_else(|| {
+                                tagged_names::BY_TAG
+                                    .iter()
+                                    .find(|(tag, _)| tag.eq_ignore_ascii_case(locale))
+                                    .map(|&(_, lcid)| lcid)
+                            });
                         name_locale = name_lcid
                             .and_then(LocaleId::from_excel_lcid)
                             .or_else(|| LocaleId::from_bcp47_language_tag(locale));
@@ -754,7 +778,13 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
             _ => out.push(ch),
         }
     }
-    Ok((out, name_locale, name_lcid, locale_declared))
+    Ok(Stripped { code: out, name_locale, name_lcid, locale_declared, packed_calendar })
+}
+
+/// Excel allows one currency or locale tag per section, including inactive sections.
+pub(crate) fn has_repeated_currency_tag(code: &str) -> bool {
+    code.match_indices("[$").nth(1).is_some()
+        && sections(code).iter().any(|section| matches!(strip_tokens(section), Err(Failure::Value)))
 }
 
 /// The section a number is rendered with, and whether that section shows the number's sign
@@ -2225,7 +2255,7 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
         return None;
     }
     let (section, _) = choose(&sections, value).ok()?;
-    let (code, _, _, _) = strip_tokens(&section).ok()?;
+    let code = strip_tokens(&section).ok()?.code;
     let code = code.trim();
     let decimal = crate::number_text::decimal(value);
     if code.eq_ignore_ascii_case("General") {
@@ -2332,7 +2362,11 @@ fn render_cell_text(
         Failure::Value => CellFormatError::Unshowable,
         Failure::NotModelled => CellFormatError::NotModelled,
     };
-    match value.core_ref() {
+    let core = value.core_ref();
+    if matches!(core, CoreRef::Number(_) | CoreRef::Text(_)) && has_repeated_currency_tag(code) {
+        return Err(CellFormatError::Unshowable);
+    }
+    match core {
         CoreRef::Number(number) if value.is_excel_overflow() => {
             render_text_overflow(profile, number, code).map_err(failure)
         }
@@ -2488,19 +2522,20 @@ pub(crate) fn text_declared_date_locale(
         return Err(Failure::NotModelled);
     }
     let (section, _) = choose(&sections, value).map_err(|_| Failure::NotModelled)?;
-    let (stripped, name_locale, name_lcid, locale_declared) =
-        strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
-    let (calendar, body) = calendar_and_body(&section, &stripped);
-    let hijri = calendar == Some(datetime::Calendar::Hijri);
-    let lone_elapsed = lone_elapsed_code(if hijri { body.trim() } else { body });
+    let stripped = strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
+    let dot_date_format = datetime::classify_datetime_format(&stripped.code, '.');
+    let (calendar, body) = calendar_and_body(&section, &stripped, &dot_date_format)?;
+    let hijri = calendar.is_some_and(datetime::Calendar::is_hijri);
+    let b2_bounds = calendar.is_some_and(datetime::Calendar::has_b2_bounds);
+    let lone_elapsed = lone_elapsed_code(if b2_bounds { body.trim() } else { body });
     if value < 0.0 && !lone_elapsed && ['.', ','].into_iter().all(|decimal| {
-        datetime::classify_datetime_format(&stripped, decimal) != datetime::DateTimeFormat::Other
+        datetime::classify_datetime_format(&stripped.code, decimal) != datetime::DateTimeFormat::Other
     }) {
         return Err(Failure::Value);
     }
     let body_lower = body.to_ascii_lowercase();
     let names_available = hijri
-        || names::tagged_designator(name_lcid, true).is_some()
+        || names::tagged_designator(stripped.name_lcid, true).is_some()
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
     let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
     let numeric_calendar = body_lower.bytes().all(|byte| {
@@ -2509,8 +2544,7 @@ pub(crate) fn text_declared_date_locale(
     });
     // Number separators do not supply the host date and time separators.
     // A locale tag alone also leaves literal-only formats to the host profile.
-    let tagged_date = locale_declared
-        && datetime::classify_datetime_format(&stripped, '.') != datetime::DateTimeFormat::Other;
+    let tagged_date = stripped.locale_declared && dot_date_format != datetime::DateTimeFormat::Other;
     if (calendar.is_some() || tagged_date) && names_available && (numeric_calendar || lone_elapsed) {
         let mut profile = crate::locale::format_profile(crate::locale::LocaleId::EnZa);
         if let Some((decimal, group)) = separators {
@@ -2518,9 +2552,9 @@ pub(crate) fn text_declared_date_locale(
         }
         return text(&profile, system, value, code);
     }
-    let locale = name_locale.ok_or(Failure::NotModelled)?;
-    if stripped.trim().is_empty()
-        || !stripped.chars().all(|c| {
+    let locale = stripped.name_locale.ok_or(Failure::NotModelled)?;
+    if stripped.code.trim().is_empty()
+        || !stripped.code.chars().all(|c| {
             matches!(
                 c,
                 'y' | 'Y' | 'm' | 'M' | 'd' | 'D' | 'g' | 'G' | 'e' | 'E' | ' '
@@ -2582,7 +2616,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
     }
     let sections = sections(code);
     let (section, _) = choose(&sections, 0.0)?;
-    let (stripped, _, _, _) = strip_tokens(&section)?;
+    let stripped = strip_tokens(&section)?.code;
     if stripped.trim().eq_ignore_ascii_case("general") {
         return Ok(general(profile, value));
     }
@@ -2690,8 +2724,8 @@ fn localized_code_profile(profile: &FormatProfile) -> FormatProfile {
 fn invalid_datetime_sections(sections: &[String], decimal: char) -> bool {
     use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
     sections.iter().enumerate().any(|(index, section)| {
-        strip_tokens(section).is_ok_and(|(section, _, _, _)| {
-            let kind = datetime::classify_datetime_format(&section, decimal);
+        strip_tokens(section).is_ok_and(|section| {
+            let kind = datetime::classify_datetime_format(&section.code, decimal);
             kind == InvalidDateTime || (index == 3 && matches!(kind, DateTime | NamedDateTime))
         })
     })
@@ -2701,17 +2735,43 @@ fn lone_elapsed_code(section: &str) -> bool {
     bracket(section).is_some_and(|(token, rest)| rest.is_empty() && is_elapsed(token))
 }
 
-fn calendar_and_body<'a>(mut section: &str, stripped: &'a str) -> (Option<datetime::Calendar>, &'a str) {
-    let (calendar, body) = datetime::calendar_prefix(stripped);
-    if calendar == Some(datetime::Calendar::Hijri) {
+fn calendar_and_body<'a>(
+    mut section: &str,
+    stripped: &'a Stripped,
+    date_format: &datetime::DateTimeFormat,
+) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
+    use datetime::Calendar::{Gregorian, Hijri, KoreanDangi, PackedHijri, ThaiBuddhist};
+
+    let (calendar, body) = datetime::calendar_prefix(&stripped.code);
+    if let Some((id, position)) = stripped.packed_calendar
+        && matches!(date_format, datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
+    {
+        let prefix_length = stripped.code.len() - body.len();
+        let preceded_by_b2 = calendar == Some(Hijri) && position >= 2;
+        if id != 6 && preceded_by_b2 && position < prefix_length {
+            return Err(Failure::Value);
+        }
+        let tag = datetime::SolarTag {
+            position: position.saturating_sub(prefix_length),
+            preceded_by_b2,
+        };
+        let packed = match id {
+            5 => KoreanDangi(tag),
+            6 => PackedHijri,
+            7 => ThaiBuddhist(tag),
+            _ => unreachable!("unsupported packed calendar"),
+        };
+        return Ok((Some(packed), body));
+    }
+    if calendar == Some(Hijri) {
         while let Some((token, rest)) = bracket(section) {
             if token.strip_prefix('$').and_then(|tag| tag.split_once('-')).is_some_and(|(_, locale)| !locale.is_empty()) {
-                return (Some(datetime::Calendar::Gregorian), body);
+                return Ok((Some(Gregorian), body));
             }
             section = rest;
         }
     }
-    (calendar, body)
+    Ok((calendar, body))
 }
 
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
@@ -2721,19 +2781,20 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     }
     let sections = sections(code);
     let (section, signed_section) = choose(&sections, value)?;
-    let (stripped, name_locale, name_lcid, locale_declared) = strip_tokens(&section)?;
+    let stripped = strip_tokens(&section)?;
+    let Stripped { name_locale, name_lcid, locale_declared, .. } = stripped;
     let code_decimal = profile
         .format_code_decimal_token
         .chars()
         .next()
         .unwrap_or('.');
-    let mut date_format = datetime::classify_datetime_format(&stripped, code_decimal);
+    let mut date_format = datetime::classify_datetime_format(&stripped.code, code_decimal);
     // An exponent made entirely of literal digits can leave no placeholders for the
     // date classifier. Use the numeric lexer to distinguish its E token from an era.
     if date_format == DateTime
         && dot_comma_code(profile)
-        && (stripped.contains("E+") || stripped.contains("E-"))
-        && items(&stripped, profile).is_ok_and(|tokens| tokens.iter().any(|token| matches!(token, Item::Exponent(_))))
+        && (stripped.code.contains("E+") || stripped.code.contains("E-"))
+        && items(&stripped.code, profile).is_ok_and(|tokens| tokens.iter().any(|token| matches!(token, Item::Exponent(_))))
     {
         date_format = Other;
     }
@@ -2741,7 +2802,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     if measured_host(profile) && invalid_datetime_sections(&sections, code_decimal) {
         return Err(Failure::Value);
     }
-    let (calendar, body) = calendar_and_body(&section, &stripped);
+    let (calendar, body) = calendar_and_body(&section, &stripped, &date_format)?;
     if calendar.is_some() && body.is_empty() {
         return Ok(if value < 0.0 && !signed_section { "-" } else { "" }.to_owned());
     }
@@ -2752,7 +2813,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     }
     let magnitude_only = signed_section;
     if measured_host(profile)
-        && (calendar == Some(datetime::Calendar::Hijri)
+        && (calendar.is_some_and(datetime::Calendar::is_hijri)
             || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
         && datetime::has_invalid_exponent(&stripped)
     {
@@ -2762,8 +2823,8 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         // Excel 20527 en-ZA: a code that is one elapsed token alone (`[h]`, `[mm]`, `[ss]`)
         // writes negative and large values (`TEXT(-0.25,"[ss]")` is `-21600`); with any other
         // token (`[h]:mm:ss`, `[s].00`) they are #VALUE!.
-        let hijri_elapsed = calendar == Some(datetime::Calendar::Hijri) && lone_elapsed_code(stripped.trim());
-        let lone_elapsed = hijri_elapsed || lone_elapsed_code(stripped);
+        let b2_elapsed = calendar.is_some_and(datetime::Calendar::has_b2_bounds) && lone_elapsed_code(stripped.trim());
+        let lone_elapsed = b2_elapsed || lone_elapsed_code(stripped);
         if !lone_elapsed && value < 0.0 {
             return Err(Failure::Value);
         }
@@ -2780,18 +2841,18 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         {
             return Err(Failure::Value);
         }
-        let negative_hijri_elapsed = hijri_elapsed && value < 0.0;
+        let negative_b2_elapsed = b2_elapsed && value < 0.0;
         let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
-            if negative_hijri_elapsed { value.abs() } else { value },
+            if negative_b2_elapsed { value.abs() } else { value },
             &stripped,
             name_locale,
             name_lcid,
             !locale_declared,
             calendar,
         )?;
-        return Ok(if negative_hijri_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
+        return Ok(if negative_b2_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
         return Err(Failure::Value);
@@ -2896,7 +2957,7 @@ fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rende
     let Some(index) = text_section_index(&sections) else {
         return Ok(text.to_owned());
     };
-    let (stripped, _, _, _) = strip_tokens(&sections[index])?;
+    let stripped = strip_tokens(&sections[index])?.code;
     let mut out = String::new();
     for part in stripped.split('@').enumerate() {
         if part.0 > 0 {
