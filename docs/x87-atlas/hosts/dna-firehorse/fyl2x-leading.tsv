@@ -1,0 +1,26 @@
+# AuthenticAMD family 23 model 1 stepping 2, CPUID 00800f12, microcode 0x1000065
+# y is selected to distinguish projected logarithms at the final RN store.
+set	precision	rows	equal
+rounded-z	66	5208	1351
+rounded-z	67	5208	3043
+rounded-z	68	5208	5208
+rounded-z	69	5208	4091
+rounded-z	70	5208	4066
+rounded-z	72	5208	4076
+rounded-z	96	5208	4076
+rounded-k-plus-lead	66	6374	1089
+rounded-k-plus-lead	67	6374	3169
+rounded-k-plus-lead	68	6374	6374
+rounded-k-plus-lead	69	6374	4785
+rounded-k-plus-lead	70	6374	5572
+rounded-k-plus-lead	72	6374	6188
+rounded-k-plus-lead	96	6374	6374
+k_zero	linear_round	sum_round	rows	equal	different_from_split	split_equal	variant_equal
+True	False	False	38803	18532	19190	17836	1354
+True	False	True	38803	35014	0	0	0
+True	True	False	38803	35014	0	0	0
+True	True	True	38803	35014	0	0	0
+False	False	False	9197	4622	4584	4531	53
+False	False	True	9197	8867	246	235	2
+False	True	False	9197	4832	4356	4312	44
+False	True	True	9197	9100	0	0	0
