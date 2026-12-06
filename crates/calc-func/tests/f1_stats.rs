@@ -736,6 +736,26 @@ fn student_t_density_below_the_normal_range() {
     }
 }
 
+/// The Weibull cumulative at tiny x is published when subnormal, sign included (the kernel
+/// already forms Excel's values there, negative below 2^-1026; the function call refused them).
+/// Excel 16.0.20625.20142, WEIBULL.DIST(x, 3, 1, TRUE): 26 of 26 subnormal answers, 13 of them
+/// negative (dc-7me49, lane fbl5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn weibull_cumulative_publishes_subnormal_results() {
+    for (x, expected) in [
+        (0x2a84_7408_9877_c9a3_u64, 0x8000_42d8_a769_6227_u64),
+        (0x2a92_4cf7_a997_5584, 0x0001_7f12_4e43_4467),
+        (0x2a43_31d3_c36b_2d8e, 0x8000_0003_73fe_b176),
+        (0x2a88_9652_9ff9_4e28, 0x8000_741f_69df_5adb),
+        (0x2a98_f434_e625_5a88, 0x0003_cb2c_82a7_ce94),
+    ] {
+        for name in ["WEIBULL.DIST", "WEIBULL"] {
+            exact(call(name, vec![n(f64::from_bits(x)), n(3.0), n(1.0), b(true)]), f64::from_bits(expected));
+        }
+    }
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

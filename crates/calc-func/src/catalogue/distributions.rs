@@ -272,11 +272,16 @@ ported_shared_family! {
     }
     61 weibull_dist |s, a, sv| {
         let [x, alpha, beta] = nums::<3>(s, a)?;
-        out(s, sd::weibull_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let cumulative = flag(s, a, 3)?;
+        let result = sd::weibull_dist_kernel(x, alpha, beta, cumulative);
+        // The cumulative's subnormal results are Excel's own, negative ones included (dc-7me49).
+        if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     62 weibull |s, a, sv| {
         let [x, alpha, beta] = nums::<3>(s, a)?;
-        out(s, sd::weibull_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let cumulative = flag(s, a, 3)?;
+        let result = sd::weibull_kernel(x, alpha, beta, cumulative);
+        if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     63 expon_dist |s, a, sv| {
         let [x, lambda] = nums::<2>(s, a)?;
