@@ -297,6 +297,30 @@ struct EngineSpec {
 }
 
 impl EngineSpec {
+    /// The engine's x87 backend: this process's CalcFunc, or a standalone build with or without
+    /// `soft-x87` (no other x87 feature); `None` for a prebuilt engine, whose features are not
+    /// known here.
+    fn backend(&self) -> Option<&'static str> {
+        if self.bin.is_some() {
+            None
+        } else if !self.needs_standalone_build() {
+            Some(calc_func::x87_backend_name())
+        } else if self.soft_x87 || !cfg!(target_arch = "x86_64") {
+            Some("soft-amd")
+        } else {
+            Some("hard")
+        }
+    }
+
+    /// The platform class the engine runs on here (PF.3; design section 7), `unknown` for a
+    /// prebuilt engine.
+    fn platform_class(&self, host: Option<&crate::platform::Fingerprint>) -> String {
+        self.backend().map_or_else(
+            || "unknown".to_owned(),
+            |backend| crate::platform::class(backend, host),
+        )
+    }
+
     fn needs_standalone_build(&self) -> bool {
         self.bin.is_none()
             && (self.rev.is_some()
@@ -688,6 +712,8 @@ fn eval_command(
     let recipe = scratch.0.join("recipe.gen");
     fs::write(&recipe, recipe_text).map_err(|e| e.to_string())?;
     let engine_bin = resolve_engine_binary(&root, &opts.engine, &scratch.0)?;
+    let host = crate::platform::Fingerprint::of_host();
+    let class = opts.engine.platform_class(host.as_ref());
     let runner = ChunkRunner {
         scratch: &scratch.0,
         recipe: &recipe,
@@ -732,6 +758,12 @@ fn eval_command(
             if let Some(w) = file_out.as_mut() {
                 writeln!(w, "# {} {} run_id={}", b.name, call.function, call.run_id)
                     .map_err(|e| e.to_string())?;
+                writeln!(
+                    w,
+                    "# class {class} host_key {}",
+                    host.as_ref().map_or("-".to_owned(), |h| h.host_key())
+                )
+                .map_err(|e| e.to_string())?;
             }
 
             for (chunk_num, range) in ranges {
@@ -756,7 +788,7 @@ fn eval_command(
             let rps_per_thread = rps / (opts.threads as f64);
             writeln!(
                 out,
-                "{} {} rows={total_rows} chunks={chunks} threads={} seconds={elapsed:.3} rows_per_second={rps:.0} per_thread={rps_per_thread:.0} numbers={numbers} errors={errors} other={other} faults={faults}",
+                "{} {} class={class} rows={total_rows} chunks={chunks} threads={} seconds={elapsed:.3} rows_per_second={rps:.0} per_thread={rps_per_thread:.0} numbers={numbers} errors={errors} other={other} faults={faults}",
                 b.name,
                 call.function,
                 opts.threads
@@ -920,6 +952,9 @@ fn diff_command(
     fs::write(&recipe, recipe_text).map_err(|e| e.to_string())?;
     let before_bin = resolve_engine_binary(&root, &opts.before, &scratch.0)?;
     let after_bin = resolve_engine_binary(&root, &opts.after, &scratch.0)?;
+    let host = crate::platform::Fingerprint::of_host();
+    let before_class = opts.before.platform_class(host.as_ref());
+    let after_class = opts.after.platform_class(host.as_ref());
     let runner = ChunkRunner {
         scratch: &scratch.0,
         recipe: &recipe,
@@ -1055,7 +1090,7 @@ fn diff_command(
             let elapsed = started.elapsed().as_secs_f64();
             writeln!(
                 out,
-                "{} {} rows={total_rows} chunks={chunks} changed_chunks={changed_chunks} differ={differ} classes={by_severity:?} seconds={elapsed:.3}",
+                "{} {} before_class={before_class} after_class={after_class} rows={total_rows} chunks={chunks} changed_chunks={changed_chunks} differ={differ} classes={by_severity:?} seconds={elapsed:.3}",
                 b.name,
                 call.function,
             )
@@ -1141,6 +1176,43 @@ mod tests {
                 .unwrap()
                 .contains("distinct=2 rows=3")
         );
+    }
+
+    /// PF.3: each engine of a batch report names its platform class: the harness's own CalcFunc,
+    /// a standalone build (with `soft-x87` the software AMD model), or unknown when prebuilt.
+    #[test]
+    fn engines_name_their_platform_class() {
+        let host = crate::platform::Fingerprint::from_parts(
+            "GenuineIntel",
+            0x000306c1,
+            "b",
+            "-",
+            "0x1",
+            "linux",
+        );
+        let current = EngineSpec::default();
+        let soft = EngineSpec {
+            soft_x87: true,
+            ..EngineSpec::default()
+        };
+        let old = EngineSpec {
+            rev: Some("HEAD~1".into()),
+            ..EngineSpec::default()
+        };
+        let prebuilt = EngineSpec {
+            bin: Some(PathBuf::from("engine")),
+            ..EngineSpec::default()
+        };
+        assert_eq!(current.backend(), Some(calc_func::x87_backend_name()));
+        assert_eq!(soft.platform_class(Some(&host)), "soft-amd");
+        assert_eq!(prebuilt.platform_class(Some(&host)), "unknown");
+        #[cfg(target_arch = "x86_64")]
+        {
+            assert_eq!(current.platform_class(Some(&host)), "hard/INTEL-6-60");
+            assert_eq!(old.platform_class(Some(&host)), "hard/INTEL-6-60");
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        assert_eq!(old.platform_class(Some(&host)), "soft-amd");
     }
 
     #[test]
