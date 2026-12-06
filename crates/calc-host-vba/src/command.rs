@@ -401,6 +401,24 @@ impl WorkbookEvents {
         self.resolve(request).is_ok()
     }
 
+    pub(crate) fn set_vba_argument_help(
+        &self,
+        request: &str,
+        arguments: Vec<calc_value::ExcelText>,
+    ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+        use calc_object_model::AutoError;
+        let refusal = || AutoError::not_modelled("Application.MacroOptions ArgumentDescriptions", "dc-oxh8w.41");
+        let procedure = self.resolve(request).map_err(|_| refusal())?;
+        if procedure.kind != ProcedureKind::Function
+            || procedure.parameters.len() != arguments.len()
+            || procedure.parameters.iter().any(|parameter| parameter.param_array)
+            || self.resolve(&procedure.name).is_err()
+        {
+            return Err(refusal());
+        }
+        self.automation.set_vba_argument_help(procedure.name, arguments)
+    }
+
     /// Run `request` (no workbook qualifier) in this project; `name` is the caller's text for messages.
     pub(crate) fn run_here(
         &self,
@@ -530,6 +548,65 @@ mod tests {
                 assert!(matches!(result, Err(AutoError::NotModelled { owner: "dc-oxh8w.41", .. })), "{result:?}");
             }
         });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn macro_options_saves_argument_help_without_rewriting_the_project() {
+        let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Module1",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: r#"
+Public Function SampleFn(ByVal inputValue As Double) As Double
+    SampleFn = inputValue
+End Function
+Public Sub AddHelp()
+    Application.MacroOptions Macro:="SampleFn", ArgumentDescriptions:=Array("old help")
+    Application.MacroOptions Macro:="'Help Book.xlsm'!Module1.SampleFn", ArgumentDescriptions:=Array("input & units")
+End Sub
+"#,
+        }]).unwrap();
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(bytes.clone()).named("Help Book.xlsm")),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        let grant = crate::ProjectGrant::person_enabled(crate::FileOrigin::Local).unwrap();
+        let owner = crate::prepare_file_project_with_events(
+            &crate::Placement::thread_default(),
+            &grant,
+            session.host(),
+            "Help Book.xlsm",
+            100_000,
+            Some(calc_vba::Backend::Interpreter),
+            true,
+        ).unwrap().unwrap();
+        owner.clone().install(&mut session);
+        let update = owner.run_procedure(&mut session, "AddHelp", &[]);
+        assert_eq!(update.outcome, Outcome::Success(ProcedureResult::Empty));
+        assert_eq!(
+            session.host().model().definitions().vba_argument_help_edits()["SampleFn"][0].to_string_lossy(),
+            "input & units",
+        );
+
+        let open = |bytes| {
+            calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap()
+        };
+        let original = open(bytes);
+        let mut saved = Vec::new();
+        session.save(&Default::default(), &mut saved).unwrap();
+        let saved = open(saved);
+        assert_eq!(
+            saved.package().read_part("xl/vbaProject.bin").unwrap(),
+            original.package().read_part("xl/vbaProject.bin").unwrap(),
+        );
+        let workbook = String::from_utf8(saved.package().read_part("xl/workbook.xml").unwrap()).unwrap();
+        assert!(workbook.contains("{8193D73E-4604-4355-AFF4-8A2333D13BE4}"));
+        assert_eq!(workbook.matches("name=\"SampleFn\"").count(), 1, "{workbook}");
+        assert!(workbook.contains("index=\"0\">input &amp; units</x14:argumentDescription>"), "{workbook}");
+        assert!(!workbook.contains("old help"));
+        let reopened = calc_doc::load(&saved, &mut Default::default()).unwrap();
+        assert!(!reopened.model().definitions().names().iter().any(|name| name.name == "SampleFn"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
