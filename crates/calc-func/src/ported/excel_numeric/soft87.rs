@@ -1869,12 +1869,83 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
+/// `G1 .. G4` of the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` the Intel FPATAN takes
+/// the arctangent of its table remainder with (`|r| < 1/64`). Fitted on INTEL-6-60 to 48,042
+/// interval constraints from 6.5 million probe rows (lane x87c, 2026-12-06; the max-margin
+/// centre): known to about 60, 45, 32 and 21 bits; the error against atan r is up to about
+/// 2^-72 relative, oscillating with |r| (docs/x87-atlas/CLAIMS.md, `VALUE-table-polynomial`).
+const FPATAN_G: [Big; 4] = [
+    Big {
+        neg: true,
+        e: -2,
+        m: 0xaaaa_aaaa_aaaa_a6b4_47c1_210e_b516_3e77,
+    },
+    Big {
+        neg: false,
+        e: -3,
+        m: 0xcccc_cccc_c83a_09d0_7421_3a0c_6b48_4d77,
+    },
+    Big {
+        neg: true,
+        e: -3,
+        m: 0x9249_23c0_02ec_5db9_d0cc_cf32_5de3_c238,
+    },
+    Big {
+        neg: false,
+        e: -4,
+        m: 0xe370_7129_0aeb_bc93_f916_ef8f_3fbb_6064,
+    },
+];
+
+/// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
+fn fpatan_poly9(r: Big) -> Big {
+    if r.is_zero() {
+        return r;
+    }
+    let s = r.mul(r);
+    let mut acc = FPATAN_G[3];
+    for g in FPATAN_G[..3].iter().rev() {
+        acc = acc.mul(s).add(*g);
+    }
+    r.add(r.mul(s).mul(acc))
+}
+
+/// `a + b` and whether the sum is exact. When bits of the smaller operand fall below the 128-bit
+/// significand the sum returned lies strictly below the true one, so that a sticky bit rounds it
+/// the right way.
+fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
+    if a.is_zero() || b.is_zero() {
+        return (a.add(b), true);
+    }
+    let (big, small) = if (a.e, a.m) >= (b.e, b.m) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let d = (big.e - small.e) as u32;
+    let sum = a.add(b);
+    if d < 128 && small.m.trailing_zeros() >= d {
+        // No bit of the smaller operand is lost; a carry drops the sum's lowest bit.
+        let (s, carry) = big.m.overflowing_add(small.m >> d);
+        let exact = big.neg != small.neg || !carry || s & 1 == 0;
+        return (sum, exact);
+    }
+    if big.neg == small.neg {
+        (sum, false)
+    } else {
+        // The truncated subtrahend leaves the difference above the true value: one unit less.
+        (Big::norm(sum.neg, sum.e, sum.m - 1), false)
+    }
+}
+
 /// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it, and
 /// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
-/// 32), `c = j/32`, the angle is `T + atan(r)` with `T = atan(c)` rounded to nearest at 67 bits and
-/// `r = (num - c den) / (den + c num)` cut toward zero to 67 bits; below 3/64 the arctangent of
-/// the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient itself (exact).
-/// Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// 32), `c = j/32`, the angle is `T + A` with `T = atan(c)` rounded to nearest at 67 bits, `r =
+/// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
+/// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
+/// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
+/// arctangent of the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient
+/// itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
@@ -1900,19 +1971,14 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
             (big_atan_unit(q), false)
         };
     }
+    let cut67 = |b: Big| Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    };
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
-    let r = a.sub(c.mul(b)).div(b.add(c.mul(a)));
-    let r = Big {
-        m: r.m & !((1u128 << 61) - 1),
-        ..r
-    };
-    let atan_r = if r.neg {
-        big_atan_unit(r.neg()).neg()
-    } else {
-        big_atan_unit(r)
-    };
-    (table.add(atan_r), false)
+    let r = cut67(a.sub(c.mul(b)).div(cut67(b.add(c.mul(a)))));
+    big_add_exact(table, cut67(fpatan_poly9(r)))
 }
 
 /// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
@@ -2568,11 +2634,59 @@ mod tests {
                 0xc000_c90f_daa2_2163_57fb,
             ],
         ];
+        // The table path's arctangent of r: a degree-9 polynomial cut to 67 bits, the denominator
+        // cut to 67 bits, the sum T + cut67(atan r) rounded as an exact value (RN = RD = RU on four
+        // rows); as ATAN calls it, read on INTEL-6-60 2026-12-06 (lane x87c, `intervals`).
+        let polynomial: [[u128; 5]; 6] = [
+            [
+                0x3ffb_9486_969d_0b18_8000,
+                ONE,
+                0x3ffb_9444_235b_768d_85cc,
+                0x3ffb_9444_235b_768d_85cb,
+                0x3ffb_9444_235b_768d_85cc,
+            ],
+            [
+                0xbffb_b55f_69de_dc14_8800,
+                ONE,
+                0xbffb_b4e6_980b_2862_eb01,
+                0xbffb_b4e6_980b_2862_eb01,
+                0xbffb_b4e6_980b_2862_eb01,
+            ],
+            [
+                0x3ffc_a890_7eff_b2ec_f000,
+                ONE,
+                0x3ffc_a710_ef8f_7d56_a123,
+                0x3ffc_a710_ef8f_7d56_a123,
+                0x3ffc_a710_ef8f_7d56_a123,
+            ],
+            [
+                0xbffe_a3ba_951e_cafb_8800,
+                ONE,
+                0xbffe_91aa_5124_5d82_8bd8,
+                0xbffe_91aa_5124_5d82_8bd8,
+                0xbffe_91aa_5124_5d82_8bd8,
+            ],
+            [
+                0xbffd_b7ba_afa4_3f48_8000,
+                ONE,
+                0xbffd_b066_baa9_ca9e_6d02,
+                0xbffd_b066_baa9_ca9e_6d02,
+                0xbffd_b066_baa9_ca9e_6d01,
+            ],
+            [
+                0x3ffb_e0b4_2903_8d6e_6000,
+                ONE,
+                0x3ffb_dfce_fc0d_634b_a29c,
+                0x3ffb_dfce_fc0d_634b_a29c,
+                0x3ffb_dfce_fc0d_634b_a29c,
+            ],
+        ];
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
             .chain(direct)
             .chain(negative)
+            .chain(polynomial)
         {
             let (y, x) = (value(y), value(x));
             let exact = [
