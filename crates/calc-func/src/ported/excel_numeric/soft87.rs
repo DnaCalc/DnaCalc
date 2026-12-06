@@ -1729,17 +1729,17 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_9e,
+        m: 0xe87d6_bda43_7afe2_6a,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_53952_32,
+        m: 0x9be60_d47a5_5398b_78,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec0_84e3c_e5,
+        m: 0xca971_a0ec2_cb9cd_ba,
     },
 ];
 
@@ -1752,17 +1752,17 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_d5,
+        m: 0x96f2c_97ddd_f7901_bd,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9ad3_1d,
+        m: 0xea5c0_005e3_c9b03_56,
     },
     Fp68 {
         neg: false,
         e: 0,
-        m: 0x80000_00000_00000_00,
+        m: 0x80000_00000_0b571_14,
     },
 ];
 
@@ -2064,8 +2064,8 @@ pub(crate) mod intel {
 pub(crate) mod amd {
     use super::{Ext80, transcendental_cw};
 
-    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` with monic
-    /// cubic `Q`, reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
+    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)`,
+    /// reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
     /// rounding control (dc-gj1cr.4): the shape the x87 atlas's interval probe found on AMD-23-1
     /// (dna-firehorse; identical canary digests to Excel's Ryzen 7 4800H). Exact on every probed
     /// row below 2^-6 and >99.97% on `[-1/2, 1/2]` (`map-exp`, `map-pow2`, `deep`).
@@ -2834,8 +2834,8 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
-        // witness `log2(e)/2`, and ±1.0.
-        let edges: [[u128; 4]; 6] = [
+        // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
+        let edges: [[u128; 4]; 9] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -2871,6 +2871,24 @@ mod tests {
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
+            ],
+            [
+                0x3ffd_cf30_6a98_6eee_cc52,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+                0x3ffd_a5c6_d6c3_abc0_7be5,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+            ],
+            [
+                0xbffd_85e9_2e50_12cf_28d0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6bf,
+            ],
+            [
+                0x3ffc_e100_0e80_7473_050b,
+                0x3ffc_a876_1a5b_54b9_39d1,
+                0x3ffc_a876_1a5b_54b9_39d0,
+                0x3ffc_a876_1a5b_54b9_39d1,
             ],
         ];
         for [x, rn, rd, ru] in edges {

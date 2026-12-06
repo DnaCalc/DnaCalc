@@ -693,6 +693,16 @@ impl Axes {
     }
 
     /// The function the file declares.
+    /// The arity the file declares.
+    pub fn arity(&self) -> usize {
+        self.arity
+    }
+
+    /// Whether the file declares the literal form beside the cell form.
+    pub fn literal_forms(&self) -> bool {
+        self.forms > 1
+    }
+
     pub fn function(&self) -> &str {
         &self.function
     }
@@ -785,6 +795,77 @@ pub struct Row<'a> {
     pub result: &'a CalcValue,
 }
 
+/// The typed range items a row holds: `kind <i> <kind>` per argument, `error <i> <wire name>`
+/// per error argument, and `pair <i> <kind> <j> <kind>` for every two positions `i < j`.
+pub fn typed_items(args: &[CalcValue], forms: Option<&[Form]>) -> Vec<String> {
+    let kinds: Vec<String> = args
+        .iter()
+        .enumerate()
+        .map(|(i, v)| kind(v, forms.map_or(Form::Cell, |f| f[i])))
+        .collect();
+    let mut items = Vec::new();
+    for (i, k) in kinds.iter().enumerate() {
+        items.push(format!("kind {i} {k}"));
+        for (j, other) in kinds.iter().enumerate().skip(i + 1) {
+            items.push(format!("pair {i} {k} {j} {other}"));
+        }
+        if let CoreValue::Error(code) = args[i].core() {
+            items.push(format!("error {i} {}", error_name(*code)));
+        }
+    }
+    items
+}
+
+/// The numeric strata items a row holds: `stratum <i> <stratum>` for each argument that is a
+/// number in one of the 18 strata.
+pub fn strata_items(args: &[CalcValue]) -> Vec<String> {
+    args.iter()
+        .enumerate()
+        .filter_map(|(i, v)| match v.core() {
+            CoreValue::Number(x) if STRATA.contains(&stratum(*x)) => {
+                Some(format!("stratum {i} {}", stratum(*x)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every typed item declared at `arity`, with the literal form's kinds when `literal`.
+pub fn declared_typed(arity: usize, literal: bool) -> Vec<String> {
+    let kinds: Vec<String> = KINDS
+        .iter()
+        .map(|k| (*k).to_owned())
+        .chain(
+            KINDS
+                .iter()
+                .filter(|_| literal)
+                .map(|k| format!("{k}@literal")),
+        )
+        .collect();
+    let mut items = Vec::new();
+    for i in 0..arity {
+        items.extend(kinds.iter().map(|k| format!("kind {i} {k}")));
+        items.extend(
+            WorksheetErrorCode::all()
+                .into_iter()
+                .map(|c| format!("error {i} {}", error_name(c))),
+        );
+        for j in i + 1..arity {
+            for a in &kinds {
+                items.extend(kinds.iter().map(|b| format!("pair {i} {a} {j} {b}")));
+            }
+        }
+    }
+    items
+}
+
+/// Every strata item declared at `arity`.
+pub fn declared_strata(arity: usize) -> Vec<String> {
+    (0..arity)
+        .flat_map(|i| STRATA.iter().map(move |s| format!("stratum {i} {s}")))
+        .collect()
+}
+
 /// The range of `rows` under classifier version 1, with `axes` when the function has a file.
 pub fn measure<'a>(
     rows: impl IntoIterator<Item = Row<'a>>,
@@ -807,24 +888,9 @@ pub fn measure<'a>(
             .enumerate()
             .map(|(i, v)| kind(v, row.forms.map_or(Form::Cell, |f| f[i])))
             .collect();
-        signatures.insert(kinds.clone());
-        for (i, k) in kinds.iter().enumerate() {
-            typed.insert(format!("kind {i} {k}"));
-            for (j, other) in kinds.iter().enumerate().skip(i + 1) {
-                typed.insert(format!("pair {i} {k} {j} {other}"));
-            }
-        }
-        for (i, v) in row.args.iter().enumerate() {
-            match v.core() {
-                CoreValue::Error(code) => {
-                    typed.insert(format!("error {i} {}", error_name(*code)));
-                }
-                CoreValue::Number(x) if STRATA.contains(&stratum(*x)) => {
-                    strata.insert((i, stratum(*x)));
-                }
-                _ => {}
-            }
-        }
+        signatures.insert(kinds);
+        typed.extend(typed_items(row.args, row.forms));
+        strata.extend(strata_items(row.args));
         range.results.insert(result_class(row.result));
         if let Some(axes) = axes
             && let Some(cell) = axes.cell(row.args)?
