@@ -1554,6 +1554,48 @@ fn text_renders_packed_um_al_qura_dates() {
     }
 }
 
+/// Excel 16.0.20625.20142 rounds the serial before extracting date and
+/// time fields. The neighboring inputs straddle midnight.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_rounds_the_serial_before_splitting_date_and_time() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (bits, code, expected) in [
+        (0x40ef_b93f_fff3_dd1b, "[$-170401]yyyy-mm-dd hh:mm:ss", "1500-12-29 23:59:59"),
+        (0x40ef_b93f_fff3_dd1c, "[$-170401]yyyy-mm-dd hh:mm:ss", "1501-01-01 00:00:00"),
+        (0x405e_3fff_fff9_c945, "[$-170401]yyyy-mm-dd hh:mm:ss.000", "1318-01-01 00:00:00.000"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(f64::from_bits(bits)), t(code)]), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 switches to Arabic names after a short month
+/// field when B2 is before the packed Hijri tag.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_switches_packed_hijri_b2_names_at_the_short_month() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45000.5, "B2[$-060409]mmm ddd mmmm", "شعبان السبت شعبان"),
+        (45000.5, "B2[$-170409]ddd mmm dddd", "AlArbia'a شعبان السبت"),
+        (45000.5, "B2mmm [$-170409]ddd mmmm", "شعبان السبت شعبان"),
+        (45000.5, "[$-170409]B2mmm ddd mmmm", "Sha'ban AlArbia'a Sha'ban"),
+        (44783.75, "B2[$-170409]mmm AM/PM h:mm ddd", "محرم PM 6:00 الأحد"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 reads packed Hijri month and weekday names
 /// from the locale's calendar lists.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

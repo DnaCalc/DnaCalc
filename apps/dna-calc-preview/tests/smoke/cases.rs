@@ -108,7 +108,7 @@ macro_rules! fill_handle_trend_case {
 }
 
 macro_rules! number_format_case {
-    ($name:literal, $category:literal, $input:literal, $output:literal $(, $configure:expr)?) => {
+    ($name:literal, $category:literal, $input:literal, $output:literal $(, $configure:expr)* $(; $code:literal)? $(,)?) => {
         Case {
             name: concat!("Classic Format Cells applies ", $name, " and undoes it once"),
             actions: &[
@@ -121,7 +121,11 @@ macro_rules! number_format_case {
                 Action::KeyChord("\u{e009}", "1"),
                 Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
                 Action::Choose("[data-field='number.category']", $category),
-                $($configure,)?
+                $($configure,)*
+                $(Action::Wait(Check::Js(
+                    "the dialog composes the Excel format code",
+                    concat!("__dnaProbe().dialog.fields['number.code'] === ", stringify!($code)),
+                )),)?
                 Action::Wait(Check::Text("format-sample", $output)),
                 Action::Click("dialog-ok"),
                 Action::Wait(Check::Absent("[data-dialog='format-cells']")),
@@ -272,6 +276,40 @@ macro_rules! paste_blank_case {
                 Check::Text("[data-cell=B2]", "10"),
                 Check::Text("[data-cell=B3]", "20"),
                 Check::Js("one Undo restores the padded destination", "__dnaProbe().stamp.model === 5"),
+            ],
+        }
+    };
+}
+
+macro_rules! go_to_value_kind_case {
+    ($group:literal, $kind:literal, $numbers:literal, $text:literal, $logicals:literal,
+     $errors:literal, $selected:literal, $($setup:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Go To Special ", $group, " selects only ", $kind),
+            actions: &[
+                $($setup,)*
+                Action::Into("name-box", "A1:C4"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr("[data-cell=C4]", "aria-selected", "true")),
+                Action::Keys("grid", "\u{e03a}hfds"),
+                Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[data-field='special.select'] [value='", $group, "']")),
+                Action::SetChecked("[data-field='special.numbers']", $numbers),
+                Action::SetChecked("[data-field='special.text']", $text),
+                Action::SetChecked("[data-field='special.logicals']", $logicals),
+                Action::SetChecked("[data-field='special.errors']", $errors),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            ],
+            checks: &[
+                Check::Js(
+                    "the selection contains exactly the matching cells",
+                    concat!(
+                        "[...document.querySelectorAll('[data-cell][aria-selected=true]')]",
+                        ".map(cell => cell.dataset.cell).join(',') === '", $selected, "'",
+                    ),
+                ),
+                Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
             ],
         }
     };
@@ -11323,10 +11361,195 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    go_to_value_kind_case!(
+        "formulas", "numbers", true, false, false, false, "B1,C1",
+        Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+        Action::Into("formula-bar", "7"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A2")),
+        Action::Into("formula-bar", "label"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "A3")),
+        Action::Into("formula-bar", "TRUE"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Attr("[data-cell=A3]", "data-provenance", "literal")),
+        Action::Click("[data-cell=B1]"),
+        Action::Into("formula-bar", "=9"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B2")),
+        Action::Into("formula-bar", "=\"\""),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B3")),
+        Action::Into("formula-bar", "=1<2"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Value("name-box", "B4")),
+        Action::Into("formula-bar", "=1/0"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=B4]", "#DIV/0!")),
+        Action::Click("[data-cell=C1]"),
+        Action::Into("formula-bar", "=SEQUENCE(2)"),
+        Action::Keys("formula-bar", "\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=C2]", "2")),
+    ),
+    go_to_value_kind_case!("formulas", "text", false, true, false, false, "B2",),
+    go_to_value_kind_case!("formulas", "logical values", false, false, true, false, "B3",),
+    go_to_value_kind_case!("formulas", "errors", false, false, false, true, "B4",),
+    go_to_value_kind_case!("constants", "numbers", true, false, false, false, "A1",),
+    go_to_value_kind_case!("constants", "text", false, true, false, false, "A2",),
+    go_to_value_kind_case!("constants", "logical values", false, false, true, false, "A3",),
+    Case {
+        name: "Classic Go To Special preserves a multi-cell selection when its requested value kind is absent",
+        actions: &[
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='formulas']"),
+            Action::SetChecked("[data-field='special.numbers']", false),
+            Action::SetChecked("[data-field='special.text']", false),
+            Action::SetChecked("[data-field='special.logicals']", false),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("strip", "No cells were found.")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A3]", "aria-selected", "true"),
+            Check::Js("selecting cells authored nothing", "__dnaProbe().stamp.model === 8"),
+        ],
+    },
+    number_format_case!("an integer rounded away from zero", "Number", "-1234.5", "-1235",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0",
+    ),
+    number_format_case!("an ungrouped number with trailing zeros", "Number", "1234.5", "1234.5000",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000",
+    ),
+    number_format_case!("a grouped number with the minus sign", "Number", "-9876.25", "-9,876.250",
+        Action::Into("[data-field='number.decimals']", "3"),
+        Action::SetChecked("[data-field='number.separator']", true);
+        "#,##0.000",
+    ),
+    number_format_case!("a red negative number", "Number", "-1234.5", "1234.50",
+        Action::Choose("[data-field='number.negative']", "red");
+        "0.00;[Red]0.00",
+    ),
+    number_format_case!("a negative number with parentheses", "Number", "-9876.25", "(9876.25)",
+        Action::Choose("[data-field='number.negative']", "parentheses");
+        "0.00_);(0.00)",
+    ),
+    number_format_case!("a grouped negative number with red parentheses", "Number", "-9876.25", "(9,876.25)",
+        Action::SetChecked("[data-field='number.separator']", true),
+        Action::Choose("[data-field='number.negative']", "red-parentheses");
+        "#,##0.00_);[Red](#,##0.00)",
+    ),
+    number_format_case!("a currency amount with zero decimal places", "Currency", "1234.75", "$1,235",
+        Action::Into("[data-field='number.decimals']", "0");
+        "$#,##0",
+    ),
+    number_format_case!("currency without a symbol", "Currency", "1234.75", "1,234.75",
+        Action::Choose("[data-field='number.symbol']", "none");
+        "#,##0.00",
+    ),
+    number_format_case!("negative currency with a minus sign", "Currency", "-1234.5", "-$1,234.50";
+        "$#,##0.00",
+    ),
+    number_format_case!("negative currency in red", "Currency", "-1234.5", "$1,234.50",
+        Action::Choose("[data-field='number.negative']", "red");
+        "$#,##0.00;[Red]$#,##0.00",
+    ),
+    number_format_case!("negative currency with parentheses", "Currency", "-1234.5", "($1,234.50)",
+        Action::Choose("[data-field='number.negative']", "parentheses");
+        "$#,##0.00_);($#,##0.00)",
+    ),
+    number_format_case!("negative currency with red parentheses and no symbol", "Currency", "-1234.5", "(1,234.50)",
+        Action::Choose("[data-field='number.symbol']", "none"),
+        Action::Choose("[data-field='number.negative']", "red-parentheses");
+        "#,##0.00_);[Red](#,##0.00)",
+    ),
+    number_format_case!("a percentage rounded to whole units", "Percentage", "0.125", "13%",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0%",
+    ),
+    number_format_case!("a negative percentage with one decimal place", "Percentage", "-0.125", "-12.5%",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0%",
+    ),
+    number_format_case!("a percentage with four decimal places", "Percentage", "0.5", "50.0000%",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000%",
+    ),
+    number_format_case!("a percentage greater than one hundred", "Percentage", "2.5", "250.0%",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0%",
+    ),
+    number_format_case!("zero as a percentage", "Percentage", "0", "0.000%",
+        Action::Into("[data-field='number.decimals']", "3");
+        "0.000%",
+    ),
+    number_format_case!("scientific notation that rounds into the next exponent", "Scientific", "999", "1E+03",
+        Action::Into("[data-field='number.decimals']", "0");
+        "0E+00",
+    ),
+    number_format_case!("scientific notation with a negative exponent", "Scientific", "0.125", "1.250E-01",
+        Action::Into("[data-field='number.decimals']", "3");
+        "0.000E+00",
+    ),
+    number_format_case!("scientific notation with a negative mantissa", "Scientific", "-1234.5", "-1.2345E+03",
+        Action::Into("[data-field='number.decimals']", "4");
+        "0.0000E+00",
+    ),
+    number_format_case!("zero in scientific notation", "Scientific", "0", "0.0E+00",
+        Action::Into("[data-field='number.decimals']", "1");
+        "0.0E+00",
+    ),
+    number_format_case!("a custom thousands scaler", "Custom", "1234567", "1234.6k",
+        Action::Into("[data-field='number.code']", "0.0,\"k\"");
+        "0.0,\"k\"",
+    ),
+    number_format_case!("a custom millions scaler", "Custom", "1234567", "1.23M",
+        Action::Into("[data-field='number.code']", "0.00,,\"M\"");
+        "0.00,,\"M\"",
+    ),
+    number_format_case!("a custom zero section", "Custom", "0", "n/a",
+        Action::Into("[data-field='number.code']", "0.00;(0.00);\"n/a\"");
+        "0.00;(0.00);\"n/a\"",
+    ),
+    number_format_case!("a custom negative section", "Custom", "-1.25", "loss 1.25",
+        Action::Into("[data-field='number.code']", "0.00;\"loss \"0.00;0");
+        "0.00;\"loss \"0.00;0",
+    ),
+    number_format_case!("a custom conditional format above the cutoff", "Custom", "100", "large 100",
+        Action::Into("[data-field='number.code']", "[>=100]\"large \"0;0");
+        "[>=100]\"large \"0;0",
+    ),
+    number_format_case!("a custom conditional format below the cutoff", "Custom", "99", "99",
+        Action::Into("[data-field='number.code']", "[>=100]\"large \"0;0");
+        "[>=100]\"large \"0;0",
+    ),
+    number_format_case!("a custom escaped percent literal", "Custom", "7", "7%",
+        Action::Into("[data-field='number.code']", "0\\%");
+        "0\\%",
+    ),
+    number_format_case!("a custom four-digit identifier", "Custom", "73", "ID-0073",
+        Action::Into("[data-field='number.code']", "\"ID-\"0000");
+        "\"ID-\"0000",
+    ),
+    number_format_case!("a localised month in a custom format", "Custom", "45351", "Februar",
+        Action::Into("[data-field='number.code']", "[$-407]mmmm");
+        "[$-407]mmmm",
+    ),
+    number_format_case!("a localised weekday in a custom format", "Custom", "45351", "jeudi",
+        Action::Into("[data-field='number.code']", "[$-40C]dddd");
+        "[$-40C]dddd",
+    ),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 145;
+const DIALOG_CASES: usize = 184;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11670,6 +11893,10 @@ pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
     core: 0,
     setup: &[],
 }];
+
+const fn number_option_group(name: &'static str, offset: usize) -> CaseGroup {
+    CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
+}
 
 pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
@@ -14314,8 +14541,46 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-go-to-special-used-range",
         start: DIALOGS + 143,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 145,
         core: 2,
         setup: &[],
     },
+    CaseGroup {
+        name: "dialog-go-to-special-value-kinds",
+        start: DIALOGS + 145,
+        end: DIALOGS + 153,
+        core: 8,
+        setup: &[],
+    },
+    number_option_group("dialog-format-integer-rounded-away-from-zero", 153),
+    number_option_group("dialog-format-ungrouped-number-with-trailing-zeros", 154),
+    number_option_group("dialog-format-grouped-number-with-the-minus-sign", 155),
+    number_option_group("dialog-format-red-negative-number", 156),
+    number_option_group("dialog-format-negative-number-with-parentheses", 157),
+    number_option_group("dialog-format-grouped-negative-number-with-red-parentheses", 158),
+    number_option_group("dialog-format-currency-amount-with-zero-decimal-places", 159),
+    number_option_group("dialog-format-currency-without-a-symbol", 160),
+    number_option_group("dialog-format-negative-currency-with-a-minus-sign", 161),
+    number_option_group("dialog-format-negative-currency-in-red", 162),
+    number_option_group("dialog-format-negative-currency-with-parentheses", 163),
+    number_option_group("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
+    number_option_group("dialog-format-percentage-rounded-to-whole-units", 165),
+    number_option_group("dialog-format-negative-percentage-with-one-decimal-place", 166),
+    number_option_group("dialog-format-percentage-with-four-decimal-places", 167),
+    number_option_group("dialog-format-percentage-greater-than-one-hundred", 168),
+    number_option_group("dialog-format-zero-as-a-percentage", 169),
+    number_option_group("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
+    number_option_group("dialog-format-scientific-notation-with-a-negative-exponent", 171),
+    number_option_group("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
+    number_option_group("dialog-format-zero-in-scientific-notation", 173),
+    number_option_group("dialog-format-custom-thousands-scaler", 174),
+    number_option_group("dialog-format-custom-millions-scaler", 175),
+    number_option_group("dialog-format-custom-zero-section", 176),
+    number_option_group("dialog-format-custom-negative-section", 177),
+    number_option_group("dialog-format-custom-conditional-format-above-the-cutoff", 178),
+    number_option_group("dialog-format-custom-conditional-format-below-the-cutoff", 179),
+    number_option_group("dialog-format-custom-escaped-percent-literal", 180),
+    number_option_group("dialog-format-custom-four-digit-identifier", 181),
+    number_option_group("dialog-format-localised-month-in-a-custom-format", 182),
+    number_option_group("dialog-format-localised-weekday-in-a-custom-format", 183),
 ];

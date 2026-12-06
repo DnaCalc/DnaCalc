@@ -95,6 +95,8 @@ pub struct OfficeProject {
     project: office::Project,
     modules: Vec<OfficeModule>,
     references: Vec<OfficeReference>,
+    /// Whether the compound file read can be written back (see [`mini_chains`]).
+    writable: Result<(), String>,
 }
 
 pub use crate::portability::ObjectModelNeed;
@@ -125,7 +127,104 @@ pub fn read_office_project_with(
     limits: &OfficeReadLimits,
 ) -> Result<OfficeProject, String> {
     let project = office::Project::read_bin_with_limits(blob, limits).map_err(|e| e.to_string())?;
-    OfficeProject::of(project)
+    let mut read = OfficeProject::of(project)?;
+    read.writable = mini_chains(blob);
+    Ok(read)
+}
+
+/// Whether every stream's chain of mini sectors in the compound file `blob` ends inside the mini
+/// FAT: writing a project back opens the file it was read from and frees the chains of the streams
+/// it removes or replaces, and the `cfb` crate follows a mini chain with no bounds check (dc-pun36:
+/// a `__SRP_0` stream starting at mini sector 1078 of 173 panicked). The mini FAT is the one `cfb`
+/// keeps, its trailing free entries dropped; a read the reader did not need never touches the
+/// chains, so only the write is refused.
+fn mini_chains(blob: &[u8]) -> Result<(), String> {
+    const END_OF_CHAIN: u32 = 0xFFFF_FFFE;
+    const FREE: u32 = 0xFFFF_FFFF;
+    const MAX_REGULAR: u32 = 0xFFFF_FFFA;
+    let refuse = |what: &str| Err(format!("the VBA project's compound file {what}, so it is not written back"));
+    let u32_at = |at: usize| blob.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Some(shift), Some(cutoff), Some(first_minifat), Some(first_directory)) =
+        (blob.get(30..32), u32_at(56), u32_at(60), u32_at(48))
+    else {
+        return refuse("has no header");
+    };
+    let shift = u16::from_le_bytes([shift[0], shift[1]]);
+    let version = blob.get(26).copied().unwrap_or(3);
+    if !(9..=12).contains(&shift) {
+        return refuse("has an unreadable sector size");
+    }
+    let sector_len = 1usize << shift;
+    let sector = |index: u32| -> Option<&[u8]> {
+        let start = (index as usize).checked_add(1)?.checked_mul(sector_len)?;
+        blob.get(start..start.checked_add(sector_len)?)
+    };
+    let words = |bytes: &[u8]| -> Vec<u32> {
+        bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+    };
+    // The FAT: the header's 109 DIFAT entries, then the DIFAT sectors' (each ends with the next).
+    let num_fat = u32_at(44).unwrap_or(0) as usize;
+    let mut fat_sectors: Vec<u32> = (0..109).filter_map(|i| u32_at(76 + 4 * i)).filter(|&s| s < MAX_REGULAR).collect();
+    let (mut difat, mut difat_read) = (u32_at(68).unwrap_or(END_OF_CHAIN), 0usize);
+    while difat < MAX_REGULAR && fat_sectors.len() < num_fat {
+        let Some(bytes) = sector(difat) else { return refuse("has a DIFAT sector past its end") };
+        let entries = words(bytes);
+        let (next, held) = entries.split_last().expect("a sector holds words");
+        fat_sectors.extend(held.iter().copied().filter(|&s| s < MAX_REGULAR));
+        difat = *next;
+        difat_read += 1;
+        if difat_read > blob.len() / sector_len {
+            return refuse("has a DIFAT chain that does not end");
+        }
+    }
+    fat_sectors.truncate(num_fat);
+    let mut fat = Vec::new();
+    for &index in &fat_sectors {
+        let Some(bytes) = sector(index) else { return refuse("has a FAT sector past its end") };
+        fat.extend(words(bytes));
+    }
+    // A chain's entries, each inside `table`, each once, to its end.
+    let chain = |start: u32, table: &[u32]| -> Option<Vec<u32>> {
+        let mut out = Vec::new();
+        let mut at = start;
+        while at != END_OF_CHAIN {
+            if at as usize >= table.len() || out.len() >= table.len() {
+                return None;
+            }
+            out.push(at);
+            at = table[at as usize];
+        }
+        let mut seen = out.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        (seen.len() == out.len()).then_some(out)
+    };
+    let Some(minifat_sectors) = chain(first_minifat, &fat) else { return refuse("has a broken mini FAT chain") };
+    let mut minifat = Vec::new();
+    for index in minifat_sectors {
+        let Some(bytes) = sector(index) else { return refuse("has a mini FAT sector past its end") };
+        minifat.extend(words(bytes));
+    }
+    while minifat.last() == Some(&FREE) {
+        minifat.pop();
+    }
+    let Some(directory) = chain(first_directory, &fat) else { return refuse("has a broken directory chain") };
+    for index in directory {
+        let Some(bytes) = sector(index) else { return refuse("has a directory sector past its end") };
+        for entry in bytes.chunks_exact(128) {
+            // A stream (type 2) under the cutoff lives in the mini stream; a version 3 file's
+            // size is its low 32 bits.
+            let mut size = u64::from_le_bytes(entry[120..128].try_into().expect("8 bytes"));
+            if version == 3 {
+                size &= 0xFFFF_FFFF;
+            }
+            let start = u32::from_le_bytes([entry[116], entry[117], entry[118], entry[119]]);
+            if entry[66] == 2 && size < u64::from(cutoff) && chain(start, &minifat).is_none() {
+                return refuse("has a stream whose mini sector chain leaves the mini FAT");
+            }
+        }
+    }
+    Ok(())
 }
 
 impl OfficeProject {
@@ -171,6 +270,7 @@ impl OfficeProject {
             project,
             modules,
             references,
+            writable: Ok(()),
         })
     }
 
@@ -295,6 +395,7 @@ impl OfficeProject {
             .put_module(name, kind, code)
             .map_err(|e| e.to_string())?;
         let mut changed = Self::of(project)?;
+        changed.writable = self.writable.clone();
         // `to_blob` writes every module's source from offset 0 (the compiled cache is dropped), so
         // the offsets this project reports are the written blob's, not the blob it was read from.
         for module in &mut changed.modules {
@@ -306,6 +407,7 @@ impl OfficeProject {
     /// The blob of this project, as calc-doc puts it back into the file. A project read and not
     /// changed is written by its owner as the bytes it was read from, never through here.
     pub fn to_blob(&self) -> Result<Vec<u8>, String> {
+        self.writable.clone()?;
         self.project.to_bin().map_err(|e| e.to_string())
     }
 
