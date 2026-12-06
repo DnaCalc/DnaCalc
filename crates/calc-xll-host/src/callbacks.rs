@@ -819,6 +819,12 @@ fn run(
             // during xlw's xlAutoOpen (X3).
             CalcValue::logical(frame.kind == FrameKind::Lifecycle)
         }
+        command if command & XL_COMMAND != 0 && frame.kind == FrameKind::Macro => {
+            let handler = frame.state.borrow().xlc.clone().ok_or_else(|| {
+                (INVALID_FUNCTION, "dc-17spk.17: xlc has no workbook binding".into())
+            })?;
+            return handler(command, &values);
+        }
         XL_GET_NAME => {
             require(0)?;
             CalcValue::text(ExcelText::from_interop_assignment(
@@ -1648,6 +1654,51 @@ mod tests {
                 (address, Some(CalcValue::number(5.0))),
             ],
         );
+    }
+
+    /// Native-only: C2 recorded ECHO's optional Boolean or numeric operand through Excel12.
+    #[test]
+    fn macro_xlc_preserves_the_callback_word_and_result_operand() {
+        const ECHO: i32 = XL_COMMAND | 141;
+        let host = crate::XllHost::new(0);
+        let updating = Rc::new(std::cell::Cell::new(true));
+        let observed = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = updating.clone();
+        let calls = observed.clone();
+        host.set_xlc_handler(Rc::new(move |function, operands| {
+            let on = match operands {
+                [] => !recorded.get(),
+                [value] => value.as_logical().unwrap_or_else(|| value.as_number().unwrap() != 0.0),
+                _ => panic!("ECHO takes at most one operand"),
+            };
+            calls.borrow_mut().push(function);
+            recorded.set(on);
+            Ok(Some(CalcValue::logical(true)))
+        }))
+        .unwrap();
+        let module = Module::loaded(std::env::current_exe().unwrap().to_str().unwrap()).unwrap();
+        let mut frame = Frame::lifecycle(host.state.clone(), module);
+        frame.kind = FrameKind::Macro;
+        let _guard = unsafe { enter(&mut frame) };
+        let cases = [
+            (ECHO, None, false),
+            (ECHO, None, true),
+            (ECHO, Some(XlOper12::number(0.0)), false),
+            (ECHO, Some(XlOper12::number(1.0)), true),
+            (ECHO | XL_PROMPT, Some(XlOper12::boolean(true)), true),
+        ];
+        let mut actual = Vec::new();
+        for (function, operand, _) in cases {
+            let mut arg = operand.unwrap_or_default();
+            let mut arguments = [&mut arg as *mut XlOper12];
+            let mut result = XlOper12::default();
+            let status = unsafe {
+                dispatch(function, i32::from(operand.is_some()), arguments.as_mut_ptr(), &mut result)
+            };
+            actual.push((status, result.xltype, unsafe { result.value.integer }, updating.get()));
+        }
+        assert_eq!(actual, cases.map(|(_, _, after)| (SUCCESS, XL_BOOL, 1, after)));
+        assert_eq!(*observed.borrow(), cases.map(|(function, _, _)| function));
     }
 
     /// Native-only (shares the module's native tests): the documentation arguments of xlfRegister

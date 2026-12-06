@@ -124,6 +124,7 @@ pub(crate) struct State {
     pub closed: bool,
     pub status: Option<Rc<dyn crate::StatusSink>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
+    pub xlc: Option<Rc<crate::XlcHandler>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -176,6 +177,7 @@ impl XllHost {
                 closed: false,
                 status: None,
                 xl_set: None,
+                xlc: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -516,6 +518,15 @@ impl XllHost {
             return Err("dc-17spk.17: xlSet handler already set or host closed".into());
         }
         state.xl_set = Some(handler);
+        Ok(())
+    }
+    /// Connect registered macro command callbacks to their owning workbook.
+    pub fn set_xlc_handler(&self, handler: Rc<crate::XlcHandler>) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        if state.closed || state.xlc.is_some() {
+            return Err("dc-17spk.17: xlc handler already set or host closed".into());
+        }
+        state.xlc = Some(handler);
         Ok(())
     }
     pub fn live_callback_allocations(&self) -> usize {
