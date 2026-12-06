@@ -256,6 +256,59 @@ fn put(value: f64) -> Op {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn tracked_range_fails_after_workbook_replacement() {
+    let (executor, host) = executor_for_session(blank_session());
+    let workbook = executor.model().workbook_identity().unwrap();
+    let mut ops = range();
+    ops.extend([put(11.0), Op::Track { target: 4 }]);
+    assert!(batch(&executor, 1, ops).error.is_none());
+    executor.release(1);
+    assert_eq!(executor.live_handles(), 1);
+
+    let values = |value| vec![("values".into(), WireValue::r8(value))];
+    let original = batch(&executor, 2, vec![load("values")]);
+    assert!(original.error.is_none());
+    assert_eq!(original.results[0].loaded, values(11.0));
+
+    let mut reopened = blank_session();
+    let at = calc_value::CellKey::new(reopened.host().sheets()[0].id(), 1, 1).unwrap();
+    assert!(
+        reopened
+            .dispatch(SkinIntent::EnterCell {
+                at,
+                text: "22".into()
+            })
+            .accepted()
+    );
+    {
+        let mut session = host.0.borrow_mut();
+        *session = reopened;
+        executor.model().context_changed(&session);
+    }
+    assert_ne!(executor.model().workbook_identity().unwrap(), workbook);
+    let old = batch(&executor, 3, vec![load("values")]);
+    assert_eq!(old.error.unwrap().code, "InvalidObjectPath");
+
+    let mut ops = range();
+    ops.push(load("values"));
+    let Reply::AutomationBatch(new) = request_through_wire(
+        &executor,
+        4,
+        Request::AutomationBatch(BatchRequest {
+            batch_id: 4,
+            context: 2,
+            ops,
+            final_release: true,
+        }),
+    ) else {
+        panic!("expected a batch reply");
+    };
+    assert!(new.error.is_none());
+    assert_eq!(new.results.last().unwrap().loaded, values(22.0));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_17spk_12_failed_batch_edit_reports_its_committed_revision() {
     let mut session = blank_session();
     let before = session.host().revision().get();
