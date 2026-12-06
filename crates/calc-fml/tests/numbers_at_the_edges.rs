@@ -551,3 +551,89 @@ fn dc_scgtl_atan2_subnormal_coordinates() {
         0xc002_d97c_7f33_21d2,
     );
 }
+
+/// dc-60yms: comparison operators order computed subnormals against zero, each other, blanks,
+/// and the normal boundary per Excel 16.0.20625.20142 / AMD Ryzen 7 4800H (NUM.SUBNORMAL.COMPARE).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_60yms_compare_subnormals() {
+    // Against worksheet zero: least subnormals of either sign are nonzero and order by sign,
+    // even for positive subnormals < 2^-1026 where SIGN returns 0.
+    assert_logical(
+        "=((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))=0",
+        false,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))>0",
+        true,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))<0",
+        false,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022))<>0",
+        true,
+    );
+    assert_logical(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52))))<0",
+        true,
+    );
+    assert_logical(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52))))=0",
+        false,
+    );
+    // Two subnormals compare directly (no 15-digit rounding).
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))=((POWER(2,-1022)*(1+(67108863*2^26+67108862)*2^(-52)))-POWER(2,-1022))",
+        false,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108862)*2^(-52)))-POWER(2,-1022))<((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))",
+        true,
+    );
+    // Across the 2^-1022 boundary: normal 0x0010_0000_0000_0000..=0x0010_0000_0000_0007 compares
+    // as its 15-digit rounded value 0x000f_ffff_ffff_fffa against raw subnormals.
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))>POWER(2,-1022)",
+        true,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108858)*2^(-52)))-POWER(2,-1022))=POWER(2,-1022)",
+        true,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108853)*2^(-52)))-POWER(2,-1022))<POWER(2,-1022)",
+        true,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022))<(POWER(2,-1022)*(1+8*POWER(2,-52)))",
+        true,
+    );
+    assert_logical(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52))))<(-POWER(2,-1022))",
+        true,
+    );
+    // Against a blank cell (A99): hi16-zero subnormals compare equal to blank; >= 2^-1026 compare
+    // greater; negative subnormals compare less.
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022))=A99",
+        true,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))=A99",
+        false,
+    );
+    assert_logical(
+        "=((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022))>A99",
+        true,
+    );
+    assert_logical(
+        "=(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52))))<A99",
+        true,
+    );
+    assert_logical(
+        "=A99=((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022))",
+        true,
+    );
+}

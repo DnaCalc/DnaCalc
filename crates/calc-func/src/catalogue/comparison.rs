@@ -238,6 +238,7 @@ pub(super) fn order(site: &Site<'_>, arguments: &[CalcValue], want: Want) -> Ste
     for (index, argument) in arguments.iter().enumerate() {
         operands[index] = match argument.core_ref() {
             CoreRef::Number(n) if argument.is_excel_overflow() => Operand::Overflow(n),
+            CoreRef::Number(n) if n.is_subnormal() => Operand::Number(n),
             CoreRef::Number(n) => Operand::Number(site.argument(index, coerce::operand(n))?),
             CoreRef::Text(text) => Operand::Text(text.utf16_code_units()),
             CoreRef::Logical(b) => Operand::Logical(b),
@@ -250,6 +251,29 @@ pub(super) fn order(site: &Site<'_>, arguments: &[CalcValue], want: Want) -> Ste
     }
     let (left, right) = match (operands[0], operands[1]) {
         (Operand::Blank, Operand::Blank) => return Ok(Ordering::Equal),
+        (Operand::Blank, Operand::Number(n)) if n.is_subnormal() => {
+            // Comparing a subnormal against a blank cell tests the high 16 bits: positive
+            // subnormals below 2^-1026 equal blank, >= 2^-1026 exceed blank, and negatives are
+            // below blank (dc-60yms; Excel 16.0.20625.20142).
+            site.binary64()?;
+            return Ok(if n < 0.0 {
+                Ordering::Greater
+            } else if super::kit::excel_hi16_zero(n) {
+                Ordering::Equal
+            } else {
+                Ordering::Less
+            });
+        }
+        (Operand::Number(n), Operand::Blank) if n.is_subnormal() => {
+            site.binary64()?;
+            return Ok(if n < 0.0 {
+                Ordering::Less
+            } else if super::kit::excel_hi16_zero(n) {
+                Ordering::Equal
+            } else {
+                Ordering::Greater
+            });
+        }
         (Operand::Blank, other) => (other.blank(), other),
         (other, Operand::Blank) => (other, other.blank()),
         pair => pair,
@@ -364,6 +388,23 @@ pub(super) fn numbers(site: &Site<'_>, a: f64, b: f64) -> Step<Ordering> {
     }
     if b.abs() >= TOP_BINADE {
         return Ok(a.total_cmp(&b));
+    }
+    if a.is_subnormal() || b.is_subnormal() {
+        // Subnormals skip 15-digit rounding in Excel's comparator (dc-60yms; Excel 16.0.20625.20142,
+        // NUM.SUBNORMAL.COMPARE). Within APART of the normal boundary, the 8 normal magnitudes
+        // 0x0010_0000_0000_0000..=0x0010_0000_0000_0007 round to 0x000f_ffff_ffff_fffa (same sign),
+        // while subnormals keep their raw binary64 bits.
+        const MIN_NORMAL_ROUNDED_BITS: u64 = 0x000f_ffff_ffff_fffa;
+        const ROUNDED_TO_20_MAX_BITS: u64 = 0x0010_0000_0000_0007;
+        let effective = |x: f64| -> f64 {
+            let mag = x.abs().to_bits();
+            if x.is_normal() && mag <= ROUNDED_TO_20_MAX_BITS {
+                f64::from_bits(MIN_NORMAL_ROUNDED_BITS).copysign(x)
+            } else {
+                x
+            }
+        };
+        return Ok(effective(a).total_cmp(&effective(b)));
     }
     let (Some(x), Some(y)) = (Roundings::of(a.abs()), Roundings::of(b.abs())) else {
         return Err(in_band(site));
