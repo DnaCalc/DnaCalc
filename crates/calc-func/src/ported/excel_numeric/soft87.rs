@@ -1381,7 +1381,61 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
         return ext_fyl2x(y, x, cw);
     }
-    let log2 = log2_big(&xu);
+    fyl2x_times_cut(&yu, log2_big(&xu), cw, bits)
+}
+
+/// log2(e) cut toward zero to 67 bits, as the Intel FYL2X near-1 path multiplies by it from
+/// |x - 1| = 2^-32 up.
+const LOG2E_CUT67: u128 = 0xB8AA_3B29_5C17_F0BB_A000_0000_0000_0000;
+/// log2(e) rounded to nearest at 66 to 70 bits (the same value), as the Intel FYL2X near-1 path
+/// multiplies `x - 1` by it below 2^-32.
+const LOG2E_NEAR68: u128 = 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000;
+
+/// The Intel FYL2X: `log2(x)` cut toward zero to 67 bits, times `y` exactly, rounded once; from
+/// 7/8 to 9/8 (the near-1 path) the logarithm is `ln x` times log2(e) cut to 67 bits, then cut
+/// to 67 bits. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.5): in the band,
+/// 345,236 of 400,000 random operands with y = 1 under RN, RD and RU together (log2 x cut to 67
+/// bits: 262,470); the band's own shape is still open.
+fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    let near_one = (xu.exp == -1 && xu.sig >= 0xE000_0000_0000_0000)
+        || (xu.exp == 0 && xu.sig < 0x9000_0000_0000_0000);
+    // x = 1 (an exact logarithm), special operands and everything outside the band: the cut.
+    if !near_one
+        || yu.class != Class::Finite
+        || xu.class != Class::Finite
+        || xu.neg
+        || xu.sig == 1 << 63
+    {
+        return fyl2x_log2_chopped(y, x, cw, 67);
+    }
+    let f = Big::from_unpacked(&xu).sub(Big::from_u64(1)); // x - 1, exact
+    let log2 = if f.e < -32 {
+        // Below 2^-32: f times log2(e) rounded to 68 bits, cut to 67 bits, plus the exact
+        // higher-order part log2(x) - f log2(e).
+        let lead = f.mul(Big {
+            neg: false,
+            e: 0,
+            m: LOG2E_NEAR68,
+        });
+        let lead = Big {
+            m: lead.m & !((1u128 << 61) - 1),
+            ..lead
+        };
+        lead.add(log2_big(&xu).sub(f.mul(Big::from_u64(1).div(Big::ln2()))))
+    } else {
+        let l2e = Big {
+            neg: false,
+            e: 0,
+            m: LOG2E_CUT67,
+        };
+        big_ln(Big::from_unpacked(&xu)).mul(l2e)
+    };
+    fyl2x_times_cut(&yu, log2, cw, 67)
+}
+
+/// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
+fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
     let l = log2.m >> (128 - bits);
     // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
@@ -1561,7 +1615,7 @@ pub(crate) mod intel {
     /// probe results on INTEL-6-60 (dc-as2q1). Measured state there: see the test
     /// `fyl2x_models_against_this_processor`.
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
-        super::fyl2x_log2_chopped(y, x, transcendental_cw(cw), 67)
+        super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
     /// First guess: the exact value rounded once. On INTEL-6-60: 3,993 of 4,096 random operands,
@@ -1711,6 +1765,48 @@ mod tests {
             );
             assert_eq!(ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
             assert_eq!(amd::ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
+        }
+        // From 7/8 to 9/8 (the near-1 path), y = 1: four operands where log2 x cut to 67 bits is
+        // one unit off under RN; (x, RN, RD, RU) read on INTEL-6-60 (`x87-atlas intervals` on
+        // 400,000 random operands of the band, 2026-12-06, lane x87b).
+        let near_one: [[u128; 4]; 4] = [
+            [
+                0x3fff_8376_49dc_caff_f72a,
+                0x3ffa_9db5_0bc2_6976_0f11,
+                0x3ffa_9db5_0bc2_6976_0f11,
+                0x3ffa_9db5_0bc2_6976_0f12,
+            ],
+            [
+                0x3fff_8f61_d43c_d2ac_efe9,
+                0x3ffc_a7a6_a065_ecbe_1c63,
+                0x3ffc_a7a6_a065_ecbe_1c63,
+                0x3ffc_a7a6_a065_ecbe_1c64,
+            ],
+            [
+                0x3ffe_fde2_aca2_3de6_d968,
+                0xbff8_c40d_8279_ffdd_2d12,
+                0xbff8_c40d_8279_ffdd_2d13,
+                0xbff8_c40d_8279_ffdd_2d12,
+            ],
+            [
+                0x3ffe_e8f2_5465_bf44_8fe4,
+                0xbffc_8b69_7911_98c9_010d,
+                0xbffc_8b69_7911_98c9_010e,
+                0xbffc_8b69_7911_98c9_010d,
+            ],
+        ];
+        let image = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for [x, rn, rd, ru] in near_one {
+            let x = image(x);
+            let one = ext_one();
+            assert_ne!(
+                fyl2x_log2_chopped(&one, &x, CW_PC64_RN | 0x0300, 67),
+                image(rn),
+                "{x:?}"
+            );
+            assert_eq!(intel::ext_fyl2x(&one, &x, CW_PC64_RN), image(rn), "{x:?}");
+            assert_eq!(intel::ext_fyl2x(&one, &x, 0x173f), image(rd), "{x:?}");
+            assert_eq!(intel::ext_fyl2x(&one, &x, 0x1b3f), image(ru), "{x:?}");
         }
         // Exact cases stay exact: a power of two, and y = 0.
         let eight = ext_from_f64(8.0);
