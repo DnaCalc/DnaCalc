@@ -1954,9 +1954,9 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
 /// `F2XM1` from 1/4 to 1 in magnitude, the Intel table path: `x = s (c + r)` with
 /// `c = (2j + 1)/128`, `j = floor(64 |x|)` from 1/4 to 1/2 and `c = (2j + 1)/64`,
 /// `j = floor(32 |x|)` from 1/2 to 1, so `|r|` is at most half the spacing; `t = s r C` (C the
-/// 68-bit ln 2 of the small path); the result is `T + P * (t64 + Q)` rounded once, with
-/// `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64 bits,
-/// `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
+/// 68-bit ln 2 of the small path); the result is `T + cut67(P * RN64(t64 + Q))` rounded once,
+/// with `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64
+/// bits, `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
 /// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.4): from 1/4 to 1/2 99,044 of 100,000 random operands
 /// under RN, RD and RU together (exact rounding 93,345); from 1/2 to 1 98,966 of 100,000
 /// (exact rounding 93,453; `X87.F2XM1.INTEL-6-60.VALUE-table-half`).
@@ -1978,14 +1978,21 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     let tm1 = big_expm1(sc.mul(Big::ln2())); // 2^(s c) - 1
     let table = big_round_nearest(tm1, 67);
     let p = big_round_nearest(Big::from_u64(1).add(tm1), 64);
+    // The body t64 + Q is a multiplier operand, rounded to nearest at 64 bits; the product is
+    // cut toward zero to 67 bits and added to T exactly (`VALUE-table-operand`).
     let body = if t.is_zero() {
         BIG_ZERO
     } else {
         let q = big_expm1(t).sub(t);
-        big_round_nearest(t, 64).add(q)
+        big_round_nearest(big_round_nearest(t, 64).add(q), 64)
     };
-    let v = table.add(p.mul(body));
-    round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
+    let product = p.mul(body);
+    let product = Big {
+        m: product.m & !((1u128 << 61) - 1),
+        ..product
+    };
+    let (v, exact) = big_add_exact(table, product);
+    round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
 /// `G1 .. G4` of the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` the Intel FPATAN takes
@@ -3595,7 +3602,36 @@ mod tests {
                 0xbffd_b135_811d_3773_9062,
             ],
         ];
-        for [x, rn, rd, ru] in table.into_iter().chain(half) {
+        // In both tables the body t64 + Q enters the product with P rounded to 64 bits (a
+        // multiplier operand) and the product is cut to 67 bits: four operands the exact body
+        // misses (holdout operands 0x87e1b001 and 0x87e1b002, same host, 2026-12-06, lane x87e).
+        let operand: [[u128; 4]; 4] = [
+            [
+                0x3ffd_ddb7_7d9d_af01_24f5,
+                0x3ffd_b33d_26f7_12c4_d43f,
+                0x3ffd_b33d_26f7_12c4_d43e,
+                0x3ffd_b33d_26f7_12c4_d43f,
+            ],
+            [
+                0xbffd_9fd8_226e_cbed_0868,
+                0xbffc_c741_4dec_b108_3a11,
+                0xbffc_c741_4dec_b108_3a12,
+                0xbffc_c741_4dec_b108_3a11,
+            ],
+            [
+                0x3ffe_aed1_e3d9_4385_a8e9,
+                0x3ffe_9af8_629c_b7c3_843d,
+                0x3ffe_9af8_629c_b7c3_843d,
+                0x3ffe_9af8_629c_b7c3_843e,
+            ],
+            [
+                0xbffe_bb77_47b1_3637_aae1,
+                0xbffd_cbcd_72fe_3fec_fcf2,
+                0xbffd_cbcd_72fe_3fec_fcf2,
+                0xbffd_cbcd_72fe_3fec_fcf1,
+            ],
+        ];
+        for [x, rn, rd, ru] in table.into_iter().chain(half).chain(operand) {
             let x = value(x);
             assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
