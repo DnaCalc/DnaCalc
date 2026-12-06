@@ -56,7 +56,7 @@
     "coverage": {"type": "object", "properties": {
      "rows": {"type": "integer"}, "signatures": {"type": "integer"}, "typed": {"type": "integer"}, "typed_declared": {"type": "integer"},
      "strata": {"type": "integer"}, "strata_declared": {"type": "integer"}, "cells": {"type": "integer"}, "cells_declared": {"type": "integer"},
-     "holes": {"type": "array", "items": {"type": "object", "required": ["what", "reason"], "properties": {"what": {"type": "string"}, "reason": {"type": "string"}}}}}}
+     "holes": {"type": "array", "items": {"type": "object", "required": ["reason", "what"], "additionalProperties": false, "properties": {"reason": {"type": "string"}, "what": {"type": "array", "items": {"type": "string"}}}}}}}
    }
   },
   "row": {

@@ -1,0 +1,4 @@
+# FPATAN rows the model before 10ef10169 matched and the polynomial model (10ef10169, dc-gj1cr.6) misses: deep walks none; map (x87-map/2) these 2; canary none. Both are the polynomial's own evaluation residual (open, dc-gj1cr.6).
+inst	cw	a	b	hardware	exact	intel
+FPATAN	133f	bffac6197c8be1c7c800	3fff8000000000000000	bffac5f20031b3d3ea77	bffac5f20031b3d3ea77	bffac5f20031b3d3ea76
+FPATAN	1b3f	c000a801630207569000	3fff8000000000000000	bfff9a7957d39b318028	bfff9a7957d39b318027	bfff9a7957d39b318027

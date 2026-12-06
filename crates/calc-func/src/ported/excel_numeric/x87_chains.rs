@@ -1093,6 +1093,25 @@ mod tests {
         assert_eq!(take_counts().four(), four_calls);
     }
 
+    /// Four EXP inputs where the initial and refitted AMD F2XM1 constants give different stores.
+    /// Read on Excel 16.0.20625.20142 with a Ryzen 7 4800H via Touchstone.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_exp_matches_excel_at_f2xm1_rounding_edges() {
+        for (input, expected) in [
+            (0xbfd0_b9f0_0a41_99ea, 0x3fe8_a3f0_ed08_c787),
+            (0xbfc5_52a4_89c5_e2df, 0x3feb_16f2_9c86_b736),
+            (0xbfd0_aa03_a857_26fc, 0x3fe8_aa13_1f08_fc3c),
+            (0xbfcb_d6db_af60_d52a, 0x3fe9_beba_0a17_700e),
+        ] {
+            assert_eq!(
+                exp_with::<SoftAmd>(f64::from_bits(input), CW).to_bits(),
+                expected,
+                "EXP({input:#018x})"
+            );
+        }
+    }
+
     /// LN on the 13 inputs where Intel and AMD hardware differ (`x87_cpu::ROWS`). Each model
     /// returns its vendor's measured result, and the exact-rounding reference retains its bits.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1124,6 +1143,18 @@ mod tests {
             rows += 1;
         }
         assert_eq!(rows, 13);
+
+        // Excel 16.0.20625.20142 on Ryzen 7 4800H, via Touchstone.
+        for (input, expected) in [
+            (0x3fe4_fa6a_0f59_3480, 0xbfdb_0631_7fdc_c8b1),
+            (0x3ff5_e981_31bc_5653, 0x3fd4_1ff9_5283_dedb),
+        ] {
+            assert_eq!(
+                log_with::<SoftAmd>(f64::from_bits(input), &ext_ln2()).to_bits(),
+                expected,
+                "LN({input:#018x})"
+            );
+        }
     }
 
     /// A vendor's bits do not depend on where the exactly specified operations run: every chain

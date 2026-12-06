@@ -1,7 +1,11 @@
 //! Native entry points for generator batches (`docs/research/smart-fuzzer-plan.md`, sections 3–5):
 //! - `expand`: portable recipe expansion, input hashes, and 128-bit distinct checks (GB.1)
 //! - `eval`: watched chunk evaluation through the shared direct `CalcValue` witness route (GB.2)
+//! - `run`: verify and resume checked Excel captures (GB.3a)
 //! - `diff`: same-host engine comparison across builds, revisions, or numeric backends (GB.2)
+
+#[path = "batch_excel.rs"]
+mod excel;
 
 use super::batch_worker::{ChunkSummary, MAX_THREADS, eval_chunk_worker};
 use crate::corpus_batch::bounded;
@@ -20,7 +24,8 @@ const USAGE: &str = "\
 usage:
   cargo xtask fuzz batch expand <recipe> [--batch NAME] [--func NAME] [--index A..B] [--check] [--hash]
   cargo xtask fuzz batch eval <recipe> [--batch NAME] [--func NAME] [--index A..B] [--threads N] [--chunk-timeout S] [--engine BIN] [--rev REV] [--profile dev|release|perf] [--soft-x87] [--work-dir DIR] [--out PATH]
-  cargo xtask fuzz batch diff <recipe> [--batch NAME] [--func NAME] [--index A..B] [--threads N] [--chunk-timeout S] [--before-rev REV] [--before-bin BIN] [--before-soft-x87] [--after-rev REV] [--after-bin BIN] [--after-soft-x87] [--profile dev|release|perf] [--work-dir DIR] [--out PATH] [--limit K]";
+  cargo xtask fuzz batch run <recipe> --batch NAME --func BINOM.DIST --out-dir DIR [--endpoint PATH] [--engine BIN] [--seconds N] [--max-chunks N] [--verify-only]
+  cargo xtask fuzz batch diff <recipe> [--batch NAME] [--func NAME] [--index A..B] [--threads N] [--chunk-timeout S] [--before-rev REV] [--before-bin BIN] [--before-soft-x87] [--after-rev REV] [--after-bin BIN] [--after-soft-x87] [--profile dev|release|perf] [--work-dir DIR] [--out PATH] [--limit K] [--ask DIR] [--endpoint PATH]";
 
 #[derive(Default)]
 struct ExpandOptions<'a> {
@@ -779,6 +784,8 @@ struct DiffOptions<'a> {
     work_dir: PathBuf,
     out_path: Option<PathBuf>,
     limit: usize,
+    ask_dir: Option<&'a Path>,
+    endpoint: Option<&'a Path>,
 }
 
 impl<'a> DiffOptions<'a> {
@@ -794,6 +801,8 @@ impl<'a> DiffOptions<'a> {
         let mut work_dir = PathBuf::from("target/batch-workers");
         let mut out_path = None;
         let mut limit = 20usize;
+        let mut ask_dir = None;
+        let mut endpoint = None;
 
         let mut it = args.iter().map(String::as_str);
         while let Some(flag) = it.next() {
@@ -845,6 +854,14 @@ impl<'a> DiffOptions<'a> {
                     work_dir = PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)
                 }
                 "--out" => out_path = Some(PathBuf::from(it.next().ok_or("--out needs a path")?)),
+                "--ask" => {
+                    ask_dir = Some(Path::new(
+                        it.next().ok_or("--ask needs an evidence directory")?,
+                    ))
+                }
+                "--endpoint" => {
+                    endpoint = Some(Path::new(it.next().ok_or("--endpoint needs a path")?))
+                }
                 "--limit" => {
                     limit = it
                         .next()
@@ -854,6 +871,15 @@ impl<'a> DiffOptions<'a> {
                 }
                 _ => return Err(format!("unknown option {flag}\n{USAGE}")),
             }
+        }
+        if ask_dir.is_some()
+            && (batch.is_none()
+                || function.is_none_or(|name| !name.eq_ignore_ascii_case("BINOM.DIST")))
+        {
+            return Err("--ask requires --batch and --func BINOM.DIST".into());
+        }
+        if endpoint.is_some() && ask_dir.is_none() {
+            return Err("--endpoint is used with --ask".into());
         }
         let effective_profile = if profile == "current"
             && (before.rev.is_some() || after.rev.is_some() || before.soft_x87 || after.soft_x87)
@@ -876,6 +902,8 @@ impl<'a> DiffOptions<'a> {
             work_dir,
             out_path,
             limit,
+            ask_dir,
+            endpoint,
         })
     }
 }
@@ -932,6 +960,7 @@ fn diff_command(
             let mut differ = 0u64;
             let mut by_severity: BTreeMap<&'static str, u64> = BTreeMap::new();
             let mut printed = 0usize;
+            let mut asker = None;
 
             for (chunk_num, range) in ranges {
                 chunks += 1;
@@ -958,6 +987,7 @@ fn diff_command(
                         b.name, call.function
                     ));
                 }
+                let mut changed = Vec::new();
                 for (offset, (tb, ta)) in tokens_before.iter().zip(tokens_after.iter()).enumerate()
                 {
                     let Some((sev, ulp)) = ValueToken::judge_same_host(tb, ta) else {
@@ -966,6 +996,13 @@ fn diff_command(
                     differ += 1;
                     *by_severity.entry(sev.name()).or_insert(0) += 1;
                     let idx = range.start + offset as u64;
+                    if opts.ask_dir.is_some() {
+                        changed.push(excel::ChangedCall {
+                            index: idx,
+                            before: tb.clone(),
+                            after: ta.clone(),
+                        });
+                    }
                     let args_tokens: Vec<String> = b
                         .at(idx, c)?
                         .iter()
@@ -1001,6 +1038,19 @@ fn diff_command(
                         .map_err(|e| e.to_string())?;
                     }
                 }
+                if let Some(dir) = opts.ask_dir
+                    && !changed.is_empty()
+                {
+                    if asker.is_none() {
+                        asker = Some(excel::AskChanged::new(b, c, dir, opts.endpoint)?);
+                    }
+                    if let Some(asker) = &mut asker {
+                        asker.ask(b, c, &changed)?;
+                    }
+                }
+            }
+            if let Some(asker) = &asker {
+                asker.summarize(differ, out)?;
             }
             let elapsed = started.elapsed().as_secs_f64();
             writeln!(
@@ -1040,6 +1090,7 @@ fn command(args: &[String]) -> Result<(), String> {
             let opts = ExpandOptions::parse(flags)?;
             expand(&batches, &opts, &mut out)
         }
+        "run" => excel::run(&text, &batches, flags, &mut out),
         "eval" => {
             let opts = EvalOptions::parse(flags)?;
             eval_command(&text, &batches, &opts, &mut out)

@@ -944,16 +944,6 @@ fn big_ln(v: Big) -> Big {
     }
     let one = Big::from_u64(1);
     let s = f.sub(one).div(f.add(one));
-    let atanh2 = big_atanh_series(s).scale2(1);
-    if k == 0 {
-        return atanh2;
-    }
-    let kb = Big::from_u64(k.unsigned_abs() as u64);
-    let kb = if k < 0 { kb.neg() } else { kb };
-    kb.mul(Big::ln2()).add(atanh2)
-}
-
-fn big_atanh_series(s: Big) -> Big {
     let mut sum = s;
     if !s.is_zero() {
         let s2 = s.mul(s);
@@ -969,7 +959,13 @@ fn big_atanh_series(s: Big) -> Big {
             j += 2;
         }
     }
-    sum
+    let atanh2 = sum.scale2(1);
+    if k == 0 {
+        return atanh2;
+    }
+    let kb = Big::from_u64(k.unsigned_abs() as u64);
+    let kb = if k < 0 { kb.neg() } else { kb };
+    kb.mul(Big::ln2()).add(atanh2)
 }
 
 /// `atan t` for `0 <= t <= 1`.
@@ -1484,11 +1480,24 @@ fn round_big68(value: Big) -> Big {
     }
 }
 
-/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f * 2^k with f around 1, and let
-/// z = (f - 1) / (f + 1). Round k + 2*z*log2(e) to 68 bits before adding the
-/// higher-order part of log2(f). For k = 0, round z and log2(e) to 68 bits before
-/// forming the leading term. The completed logarithm rounds to 68 bits, then
-/// multiplies y exactly before the instruction's rounding control is applied.
+/// Coefficients of the correction z³ P(z²), in the 68-bit mantissa format.
+const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
+    (-1, 0xf6384ee1d01feb553),
+    (-1, 0x93bb62877ce090d4d),
+    (-2, 0xd30bb153d6250c65f),
+    (-2, 0xa42589ec2182c44e3),
+    (-2, 0x864d4242eb461c301),
+    (-3, 0xe347abb71b8e5616d),
+    (-3, 0xc4fa28c13c90d0b1b),
+    (-3, 0xadc131fe7a008a97f),
+    (-3, 0x9c06eacc88ef83553),
+    (-3, 0x92db5d4e0f5b4c5b8),
+];
+
+/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
+/// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
+/// Add the correction z³ P(z²) formed at 68 bits and round the sum once more at 68 bits.
+/// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
@@ -1499,21 +1508,18 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let k = xu.exp + half;
     let f = Big { e: -half, ..normalized };
     let one = Big::from_u64(1);
-    let z = f.sub(one).div(f.add(one));
-    let correction = big_atanh_series(z).sub(z).scale2(1).div(Big::ln2());
-    let lead = if k == 0 {
-        let l2e = Big {
-            neg: false,
-            e: 0,
-            m: LOG2E_NEAR68,
-        };
-        round_big68(z).mul(l2e).scale2(1)
-    } else {
-        let integer = Big::from_u64(k.unsigned_abs() as u64);
-        let integer = if k < 0 { integer.neg() } else { integer };
-        integer.add(z.scale2(1).div(Big::ln2()))
-    };
-    let log2 = round_big68(round_big68(lead).add(correction));
+    let z = round_big68(f.sub(one).div(f.add(one)));
+    let w = round_big68(z.mul(z));
+    let correction_factor = FYL2X_AMD_CORRECTION.iter().rev().fold(BIG_ZERO, |sum, &(e, m)| {
+        round_big68(round_big68(sum.mul(w)).add(Big { neg: false, e, m: m << 60 }))
+    });
+    let correction = round_big68(round_big68(correction_factor.mul(w)).mul(z));
+    let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
+    let linear = round_big68(z.mul(l2e).scale2(1));
+    let integer = Big::from_u64(k.unsigned_abs() as u64);
+    let integer = if k < 0 { integer.neg() } else { integer };
+    let lead = round_big68(integer.add(linear));
+    let log2 = round_big68(lead.add(correction));
     fyl2x_times_cut(&yu, log2, cw, 68)
 }
 
@@ -1729,17 +1735,17 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_9e,
+        m: 0xe87d6_bda43_7afe2_6a,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_53952_32,
+        m: 0x9be60_d47a5_5398b_78,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec0_84e3c_e5,
+        m: 0xca971_a0ec2_cb9cd_ba,
     },
 ];
 
@@ -1752,17 +1758,17 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_d5,
+        m: 0x96f2c_97ddd_f7901_bd,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9ad3_1d,
+        m: 0xea5c0_005e3_c9b03_56,
     },
     Fp68 {
         neg: false,
         e: 0,
-        m: 0x80000_00000_00000_00,
+        m: 0x80000_00000_0b571_14,
     },
 ];
 
@@ -1869,12 +1875,83 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
+/// `G1 .. G4` of the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` the Intel FPATAN takes
+/// the arctangent of its table remainder with (`|r| < 1/64`). Fitted on INTEL-6-60 to 48,042
+/// interval constraints from 6.5 million probe rows (lane x87c, 2026-12-06; the max-margin
+/// centre): known to about 60, 45, 32 and 21 bits; the error against atan r is up to about
+/// 2^-72 relative, oscillating with |r| (docs/x87-atlas/CLAIMS.md, `VALUE-table-polynomial`).
+const FPATAN_G: [Big; 4] = [
+    Big {
+        neg: true,
+        e: -2,
+        m: 0xaaaa_aaaa_aaaa_a6b4_47c1_210e_b516_3e77,
+    },
+    Big {
+        neg: false,
+        e: -3,
+        m: 0xcccc_cccc_c83a_09d0_7421_3a0c_6b48_4d77,
+    },
+    Big {
+        neg: true,
+        e: -3,
+        m: 0x9249_23c0_02ec_5db9_d0cc_cf32_5de3_c238,
+    },
+    Big {
+        neg: false,
+        e: -4,
+        m: 0xe370_7129_0aeb_bc93_f916_ef8f_3fbb_6064,
+    },
+];
+
+/// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
+fn fpatan_poly9(r: Big) -> Big {
+    if r.is_zero() {
+        return r;
+    }
+    let s = r.mul(r);
+    let mut acc = FPATAN_G[3];
+    for g in FPATAN_G[..3].iter().rev() {
+        acc = acc.mul(s).add(*g);
+    }
+    r.add(r.mul(s).mul(acc))
+}
+
+/// `a + b` and whether the sum is exact. When bits of the smaller operand fall below the 128-bit
+/// significand the sum returned lies strictly below the true one, so that a sticky bit rounds it
+/// the right way.
+fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
+    if a.is_zero() || b.is_zero() {
+        return (a.add(b), true);
+    }
+    let (big, small) = if (a.e, a.m) >= (b.e, b.m) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let d = (big.e - small.e) as u32;
+    let sum = a.add(b);
+    if d < 128 && small.m.trailing_zeros() >= d {
+        // No bit of the smaller operand is lost; a carry drops the sum's lowest bit.
+        let (s, carry) = big.m.overflowing_add(small.m >> d);
+        let exact = big.neg != small.neg || !carry || s & 1 == 0;
+        return (sum, exact);
+    }
+    if big.neg == small.neg {
+        (sum, false)
+    } else {
+        // The truncated subtrahend leaves the difference above the true value: one unit less.
+        (Big::norm(sum.neg, sum.e, sum.m - 1), false)
+    }
+}
+
 /// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it, and
 /// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
-/// 32), `c = j/32`, the angle is `T + atan(r)` with `T = atan(c)` rounded to nearest at 67 bits and
-/// `r = (num - c den) / (den + c num)` cut toward zero to 67 bits; below 3/64 the arctangent of
-/// the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient itself (exact).
-/// Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// 32), `c = j/32`, the angle is `T + A` with `T = atan(c)` rounded to nearest at 67 bits, `r =
+/// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
+/// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
+/// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
+/// arctangent of the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient
+/// itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
@@ -1900,19 +1977,14 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
             (big_atan_unit(q), false)
         };
     }
+    let cut67 = |b: Big| Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    };
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
-    let r = a.sub(c.mul(b)).div(b.add(c.mul(a)));
-    let r = Big {
-        m: r.m & !((1u128 << 61) - 1),
-        ..r
-    };
-    let atan_r = if r.neg {
-        big_atan_unit(r.neg()).neg()
-    } else {
-        big_atan_unit(r)
-    };
-    (table.add(atan_r), false)
+    let r = cut67(a.sub(c.mul(b)).div(cut67(b.add(c.mul(a)))));
+    big_add_exact(table, cut67(fpatan_poly9(r)))
 }
 
 /// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
@@ -2064,8 +2136,8 @@ pub(crate) mod intel {
 pub(crate) mod amd {
     use super::{Ext80, transcendental_cw};
 
-    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` with monic
-    /// cubic `Q`, reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
+    /// 68-bit rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)`,
+    /// reconstructed by one division `(2 u) / (Q(x^2) - u)` rounded once under the
     /// rounding control (dc-gj1cr.4): the shape the x87 atlas's interval probe found on AMD-23-1
     /// (dna-firehorse; identical canary digests to Excel's Ryzen 7 4800H). Exact on every probed
     /// row below 2^-6 and >99.97% on `[-1/2, 1/2]` (`map-exp`, `map-pow2`, `deep`).
@@ -2073,7 +2145,7 @@ pub(crate) mod amd {
         super::f2xm1_amd_rat68(x, transcendental_cw(cw))
     }
 
-    /// A logarithm formed in two 68-bit additions, times y exactly (dc-gj1cr.5).
+    /// A split 68-bit logarithm with a polynomial correction, times y exactly (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fyl2x_amd(y, x, transcendental_cw(cw))
     }
@@ -2568,11 +2640,59 @@ mod tests {
                 0xc000_c90f_daa2_2163_57fb,
             ],
         ];
+        // The table path's arctangent of r: a degree-9 polynomial cut to 67 bits, the denominator
+        // cut to 67 bits, the sum T + cut67(atan r) rounded as an exact value (RN = RD = RU on four
+        // rows); as ATAN calls it, read on INTEL-6-60 2026-12-06 (lane x87c, `intervals`).
+        let polynomial: [[u128; 5]; 6] = [
+            [
+                0x3ffb_9486_969d_0b18_8000,
+                ONE,
+                0x3ffb_9444_235b_768d_85cc,
+                0x3ffb_9444_235b_768d_85cb,
+                0x3ffb_9444_235b_768d_85cc,
+            ],
+            [
+                0xbffb_b55f_69de_dc14_8800,
+                ONE,
+                0xbffb_b4e6_980b_2862_eb01,
+                0xbffb_b4e6_980b_2862_eb01,
+                0xbffb_b4e6_980b_2862_eb01,
+            ],
+            [
+                0x3ffc_a890_7eff_b2ec_f000,
+                ONE,
+                0x3ffc_a710_ef8f_7d56_a123,
+                0x3ffc_a710_ef8f_7d56_a123,
+                0x3ffc_a710_ef8f_7d56_a123,
+            ],
+            [
+                0xbffe_a3ba_951e_cafb_8800,
+                ONE,
+                0xbffe_91aa_5124_5d82_8bd8,
+                0xbffe_91aa_5124_5d82_8bd8,
+                0xbffe_91aa_5124_5d82_8bd8,
+            ],
+            [
+                0xbffd_b7ba_afa4_3f48_8000,
+                ONE,
+                0xbffd_b066_baa9_ca9e_6d02,
+                0xbffd_b066_baa9_ca9e_6d02,
+                0xbffd_b066_baa9_ca9e_6d01,
+            ],
+            [
+                0x3ffb_e0b4_2903_8d6e_6000,
+                ONE,
+                0x3ffb_dfce_fc0d_634b_a29c,
+                0x3ffb_dfce_fc0d_634b_a29c,
+                0x3ffb_dfce_fc0d_634b_a29c,
+            ],
+        ];
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
             .chain(direct)
             .chain(negative)
+            .chain(polynomial)
         {
             let (y, x) = (value(y), value(x));
             let exact = [
@@ -2834,8 +2954,8 @@ mod tests {
             assert_eq!(amd::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
-        // witness `log2(e)/2`, and ±1.0.
-        let edges: [[u128; 4]; 6] = [
+        // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
+        let edges: [[u128; 4]; 9] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -2871,6 +2991,24 @@ mod tests {
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
                 0xbffe_8000_0000_0000_0000,
+            ],
+            [
+                0x3ffd_cf30_6a98_6eee_cc52,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+                0x3ffd_a5c6_d6c3_abc0_7be5,
+                0x3ffd_a5c6_d6c3_abc0_7be6,
+            ],
+            [
+                0xbffd_85e9_2e50_12cf_28d0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6c0,
+                0xbffc_a9c8_f8b3_d713_a6bf,
+            ],
+            [
+                0x3ffc_e100_0e80_7473_050b,
+                0x3ffc_a876_1a5b_54b9_39d1,
+                0x3ffc_a876_1a5b_54b9_39d0,
+                0x3ffc_a876_1a5b_54b9_39d1,
             ],
         ];
         for [x, rn, rd, ru] in edges {

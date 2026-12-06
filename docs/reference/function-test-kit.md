@@ -190,8 +190,10 @@ canary file). A canary file adds `classifier` (`dnacalc-portfolio-classifier/1`)
 SHA-256 of the axes file's bytes, or absent without one), `selection` (`seed`, `tool`, `evidence`:
 the selection seed, the selector's revision, the evidence revision it read) and `coverage`:
 `rows`, `signatures`, `typed`, `typed_declared`, `strata`, `strata_declared`, `cells` and
-`cells_declared` (with an axes file), each as section 4 defines it, and `holes`: the declared pairs
-and cells no row holds, each `{"what", "reason"}`.
+`cells_declared` (with an axes file), each as section 4 defines it, and `holes`: every declared
+item no row holds (`kind <i> <kind>`, `error <i> <error>`, `pair <i> <kind> <j> <kind>`,
+`stratum <i> <stratum>`, `cell <stratum> | <stratum> | ...`, positions from 0), grouped by why:
+`[{"reason", "what": [items]}]`.
 
 **Readings.** Each is `{"id", "excel_build", "os", "bitness", "cpu": {"vendor", "family", "model",
 "brand"}, "capture_date", "excel_key", "invocation", "provenance"}`; only `id` is required, and a
@@ -232,7 +234,9 @@ from the function, the arguments and their forms. A row holds no engine output e
 3. every row's `reading`, and every `other` reading, is listed in the header; a reading without an
    `excel_key` is reported (the key comes with the smart-fuzzer capture runner, dc-t0kqx);
 4. no protected identity is missing: `crates/calc-func/tests/canaries/protected.tsv` (function,
-   row id, reason; append-only) names the rows a canary file must keep.
+   row id, reason; append-only) names the rows a canary file must keep. DnaCalc's selector
+   (`cargo xtask fuzz canary select`) appends every protected row it keeps when it writes a
+   function's canary file, and keeps every row listed there.
 
 ```
 python3 witness_set.py [--axes <F>.axes.json] [--protected protected.tsv] [--formulas] <file>

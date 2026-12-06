@@ -69,6 +69,75 @@ macro_rules! horizontal_border_case {
     };
 }
 
+macro_rules! fill_handle_trend_case {
+    ($choice:literal, $label:literal, $first:literal, $second:literal) => {
+        Case {
+            name: concat!("Classic right-drag Fill Handle applies ", $label, " and undoes it once"),
+            actions: &[
+                Action::Wait(Check::Rendered("[data-cell=B5]", true)),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", "10"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", "10")),
+                Action::Wait(Check::Value("name-box", "B3")),
+                Action::Into("formula-bar", "20"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B3]", "20")),
+                Action::Drag("[data-cell=B2]", "[data-cell=B3]"),
+                Action::Wait(Check::Rendered("[data-cell=B3] [data-dnacalc=fill-handle]", true)),
+                Action::RightDrag("fill-handle", "[data-cell=B5]"),
+                Action::Wait(Check::Text($choice, $label)),
+                Action::Wait(Check::Js("opening the menu leaves revision two", "__dnaProbe().stamp.model === 2")),
+                Action::Click($choice),
+                Action::Wait(Check::Absent("[data-dnacalc=fill-handle-menu]")),
+                Action::Wait(Check::Text("[data-cell=B4]", $first)),
+                Action::Wait(Check::Text("[data-cell=B5]", $second)),
+                Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+                Action::Wait(Check::Js("the fill authored one edit", "__dnaProbe().stamp.model === 3")),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", "10"),
+                Check::Text("[data-cell=B3]", "20"),
+                Check::Text("[data-cell=B4]", ""),
+                Check::Text("[data-cell=B5]", ""),
+                Check::Js("Undo removed both filled cells", "__dnaProbe().stamp.model === 4"),
+            ],
+        }
+    };
+}
+
+macro_rules! number_format_case {
+    ($name:literal, $category:literal, $input:literal, $output:literal $(, $configure:expr)?) => {
+        Case {
+            name: concat!("Classic Format Cells applies ", $name, " and undoes it once"),
+            actions: &[
+                Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", $input),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", $input)),
+                Action::Click("[data-cell=B2]"),
+                Action::KeyChord("\u{e009}", "1"),
+                Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+                Action::Choose("[data-field='number.category']", $category),
+                $($configure,)?
+                Action::Wait(Check::Text("format-sample", $output)),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+                Action::Wait(Check::Text("[data-cell=B2]", $output)),
+                Action::Wait(Check::Js("the format is one edit", "__dnaProbe().stamp.model === 2")),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", $input),
+                Check::Attr("[data-cell=B2]", "data-provenance", "literal"),
+                Check::Js("Undo removed only the format", "__dnaProbe().stamp.model === 3"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -8482,6 +8551,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-command='grid.fill-handle-copy']", "\u{e013}"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-series-dialog']")),
             Action::Keys("[data-command='grid.fill-handle-series-dialog']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-growth-trend']")),
+            Action::Keys("[data-command='grid.fill-handle-growth-trend']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-command='grid.fill-handle-linear-trend']")),
+            Action::Keys("[data-command='grid.fill-handle-linear-trend']", "\u{e013}"),
             Action::Wait(Check::Focused("[data-command='grid.fill-handle-without-formats']")),
             Action::Keys("[data-command='grid.fill-handle-without-formats']", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B4]", "18")),
@@ -8500,6 +8573,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("both choices undo independently", "__dnaProbe().stamp.model === 10"),
         ],
     },
+    fill_handle_trend_case!("[data-command='grid.fill-handle-linear-trend']", "Linear Trend", "30", "40"),
+    fill_handle_trend_case!("[data-command='grid.fill-handle-growth-trend']", "Growth Trend", "40", "80"),
     Case {
         name: "Classic right-drag Series opens the shared dialog over the proposed range",
         actions: &[
@@ -8742,6 +8817,109 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B2]", "28"),
             Check::Value("name-box", "B1"),
             Check::Js("the upward entry is one edit", "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic Name Box selects all six cells of a rectangle",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "C10:D12"),
+            Action::Keys("name-box", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "C10"),
+            Check::Count("[data-cell][aria-selected=true]", 6),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+            Check::Attr("[data-cell=E12]", "aria-selected", "false"),
+        ],
+    },
+    Case {
+        name: "Classic Enter moves down inside the selected rectangle",
+        actions: &[Action::Keys("grid", "\u{e007}")],
+        checks: &[
+            Check::Value("name-box", "C11"),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Enter wraps to the top of the next selected column",
+        actions: &[Action::Keys("grid", "\u{e007}\u{e007}")],
+        checks: &[
+            Check::Value("name-box", "D10"),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Shift+Enter reverses the selected column walk",
+        actions: &[Action::Keys("grid", "\u{e008}\u{e007}\u{e000}")],
+        checks: &[
+            Check::Value("name-box", "C12"),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Tab wraps to the first row of the selected rectangle",
+        actions: &[Action::Keys("grid", "\u{e004}\u{e004}")],
+        checks: &[
+            Check::Value("name-box", "C10"),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "Classic Shift+Tab wraps to the last cell of the selected rectangle",
+        actions: &[Action::Keys("grid", "\u{e008}\u{e004}\u{e000}")],
+        checks: &[
+            Check::Value("name-box", "D12"),
+            Check::Attr("[data-cell=C10]", "aria-selected", "true"),
+            Check::Attr("[data-cell=D12]", "aria-selected", "true"),
+            Check::Js("range navigation is view only", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Formula Bar Ctrl+Enter authors a selected range in one edit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "B10:B12"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B10")),
+            Action::Wait(Check::Attr("[data-cell=B12]", "aria-selected", "true")),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B10]", "7"),
+            Check::Text("[data-cell=B11]", "7"),
+            Check::Text("[data-cell=B12]", "7"),
+            Check::Text("[data-cell=B13]", ""),
+            Check::Value("name-box", "B10"),
+            Check::Js("the three cells took a single commit", "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic Undo clears all cells authored by Formula Bar Ctrl+Enter",
+        actions: &[Action::Keys("grid", "\u{e009}z\u{e000}")],
+        checks: &[
+            Check::Text("[data-cell=B10]", ""),
+            Check::Text("[data-cell=B11]", ""),
+            Check::Text("[data-cell=B12]", ""),
+            Check::Attr("[data-cell=B12]", "aria-selected", "true"),
+            Check::Js("one Undo cleared the range", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic Redo restores all cells authored by Formula Bar Ctrl+Enter",
+        actions: &[Action::Keys("grid", "\u{e009}y\u{e000}")],
+        checks: &[
+            Check::Text("[data-cell=B10]", "7"),
+            Check::Text("[data-cell=B11]", "7"),
+            Check::Text("[data-cell=B12]", "7"),
+            Check::Attr("[data-cell=B12]", "aria-selected", "true"),
+            Check::Js("one Redo restored the range", "__dnaProbe().stamp.model === 3"),
         ],
     },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
@@ -9848,10 +10026,194 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Replace All applies once", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Find All lists calculated and literal matches by rows",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "Total"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "Total")),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "subtotal"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "subtotal")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "TOTAL"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "TOTAL")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Into("formula-bar", "=LOWER(B1)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "total")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='find.look-in']", "values"),
+            Action::Into("[data-field='find.what']", "total"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Js("results follow row order",
+                "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button => button.textContent.trim()).join(',') === '$A$1,$B$1,$A$2,$B$2'"),
+            Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
+        ],
+    },
+    Case {
+        name: "Classic Find All by columns changes the order without moving the active cell",
+        actions: &[
+            Action::Choose("[data-field='find.search']", "columns"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Js("results follow column order",
+                "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button => button.textContent.trim()).join(',') === '$A$1,$A$2,$B$1,$B$2'"),
+            Check::Value("name-box", "A1"),
+        ],
+    },
+    Case {
+        name: "Classic Find All with Match case keeps only lower-case occurrences",
+        actions: &[
+            Action::Click("[data-field='find.match-case']"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc='find-result']", 2),
+            Check::Js("using case keeps the lower-case substring and the calculated value",
+                "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button => button.textContent.trim()).join(',') === '$A$2,$B$2'"),
+        ],
+    },
+    Case {
+        name: "Classic Find All with Match entire cell contents drops the substring",
+        actions: &[
+            Action::Click("[data-field='find.entire']"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc='find-result']", 1),
+            Check::Text("[data-dnacalc='find-result']", "$B$2"),
+        ],
+    },
+    Case {
+        name: "Classic Find All in formulas finds the authored expression",
+        actions: &[
+            Action::Choose("[data-field='find.look-in']", "formulas"),
+            Action::Into("[data-field='find.what']", "=LOWER(B1)"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc='find-result']", 1),
+            Check::Text("[data-dnacalc='find-result']", "$B$2"),
+            Check::Text("[data-dnacalc='find-results'] tbody td:nth-child(4)", "=LOWER(B1)"),
+        ],
+    },
+    Case {
+        name: "Classic Find All searches the range selected while the bar stays open",
+        actions: &[
+            Action::Choose("[data-field='find.look-in']", "values"),
+            Action::Click("[data-field='find.entire']"),
+            Action::Click("[data-field='find.match-case']"),
+            Action::Into("[data-field='find.what']", "total"),
+            Action::Drag("[data-cell=A1]", "[data-cell=A2]"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Js("only cells in the selected column range are listed",
+                "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button => button.textContent.trim()).join(',') === '$A$1,$A$2'"),
+            Check::Rendered("[data-dialog='find']", true),
+        ],
+    },
+    Case {
+        name: "Classic Find All with no match clears the previous result list",
+        actions: &[
+            Action::Into("[data-field='find.what']", "unlisted"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='find-results']"),
+            Check::TextContains("dialog-message", "We couldn't find"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Js("the searches left all four entries unchanged", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic Zoom accepts the minimum scale and makes it visible",
+        actions: &[
+            Action::Wait(Check::Text("zoom", "100%")),
+            Action::Click("zoom"),
+            Action::Wait(Check::Rendered("[data-dialog='zoom'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='zoom.percent']", "10"),
+            Action::Click("dialog-ok"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='zoom']"),
+            Check::Text("zoom", "10%"),
+            Check::Js("the worksheet is scaled to ten percent",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '0.1'"),
+        ],
+    },
+    Case {
+        name: "Classic Zoom keeps the previous scale and the typed value below the minimum",
+        actions: &[
+            Action::Click("zoom"),
+            Action::Wait(Check::Rendered("[data-dialog='zoom'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='zoom.percent']", "10")),
+            Action::Into("[data-field='zoom.percent']", "9"),
+            Action::Keys("[data-field='zoom.percent']", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("dialog-message", "Zoom must be between 10% and 400%."),
+            Check::Value("[data-field='zoom.percent']", "9"),
+            Check::Text("zoom", "10%"),
+        ],
+    },
+    Case {
+        name: "Classic Zoom accepts the maximum after an invalid entry",
+        actions: &[
+            Action::Into("[data-field='zoom.percent']", "400%"),
+            Action::Keys("[data-field='zoom.percent']", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='zoom']"),
+            Check::Text("zoom", "400%"),
+            Check::Js("the worksheet is scaled to four hundred percent",
+                "document.querySelector('.dna-sheet-content').style.getPropertyValue('--dna-worksheet-scale').trim() === '4'"),
+        ],
+    },
+    Case {
+        name: "Classic Zoom Escape cancels a valid draft and keeps the workbook selection",
+        actions: &[
+            Action::Click("zoom"),
+            Action::Wait(Check::Rendered("[data-dialog='zoom'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='zoom.percent']", "400")),
+            Action::Into("[data-field='zoom.percent']", "120"),
+            Action::Keys("[data-field='zoom.percent']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='zoom']"),
+            Check::Text("zoom", "400%"),
+            Check::Value("name-box", "A1"),
+            Check::Js("the four dialog operations leave the model at zero", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    number_format_case!("Currency", "Currency", "1234.5", "$1,234.50"),
+    number_format_case!("Percentage", "Percentage", "0.125", "12.50%"),
+    number_format_case!("Scientific", "Scientific", "1234", "1.23E+03"),
+    number_format_case!("a four-digit year", "Date", "45351", "2/29/2024"),
+    number_format_case!("a two-digit year", "Date", "45351", "2/29/24",
+        Action::Choose("[data-field='number.type']", "m/d/yy;@")),
+    number_format_case!("24-hour time", "Time", "0.5", "12:00",
+        Action::Choose("[data-field='number.type']", "h:mm;@")),
+    number_format_case!("elapsed time", "Time", "1.5", "36:00:00",
+        Action::Choose("[data-field='number.type']", "[h]:mm:ss;@")),
+    number_format_case!("Fraction", "Fraction", "1.25", "1 1/4"),
+    number_format_case!("ZIP Code", "Special", "42", "00042"),
+    number_format_case!("a custom prefix with leading zeros", "Custom", "7", "week 07",
+        Action::Into("[data-field='number.code']", "\"week \"00")),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 33;
+const DIALOG_CASES: usize = 54;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -9873,6 +10235,8 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    RANGE_ENTRY: 3,
+    RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
     EDIT_ENTRY_LEFT: 1,
     EDIT_UNCHANGED: 1,
@@ -9884,6 +10248,8 @@ classic_group_starts!(DIALOGS;
     INSERT_WORKSHEET: 1,
     FILL_HANDLE_SERIES_CANCEL: 1,
     FILL_HANDLE_SERIES_DIALOG: 1,
+    FILL_HANDLE_GROWTH_TREND: 1,
+    FILL_HANDLE_LINEAR_TREND: 1,
     FILL_HANDLE_FORMAT: 1,
     FILL_HANDLE_RIGHT: 1,
     CELL_DRAGGING_OPTION: 1,
@@ -11829,6 +12195,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-fill-handle-format",
         start: FILL_HANDLE_FORMAT,
+        end: FILL_HANDLE_LINEAR_TREND,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-linear-trend",
+        start: FILL_HANDLE_LINEAR_TREND,
+        end: FILL_HANDLE_GROWTH_TREND,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-fill-handle-growth-trend",
+        start: FILL_HANDLE_GROWTH_TREND,
         end: FILL_HANDLE_SERIES_DIALOG,
         core: 1,
         setup: &[],
@@ -11906,8 +12286,22 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-edit-entry-up",
         start: EDIT_ENTRY_UP,
-        end: DIALOGS,
+        end: RANGE_WALK,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-range-walk",
+        start: RANGE_WALK,
+        end: RANGE_ENTRY,
+        core: 6,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-range-entry",
+        start: RANGE_ENTRY,
+        end: DIALOGS,
+        core: 3,
         setup: &[],
     },
     CaseGroup {
@@ -12102,6 +12496,90 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-replace-wildcard",
         start: DIALOGS + 32,
+        end: DIALOGS + 33,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-find-options",
+        start: DIALOGS + 33,
+        end: DIALOGS + 40,
+        core: 7,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-zoom-bounds",
+        start: DIALOGS + 40,
+        end: DIALOGS + 44,
+        core: 4,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-currency",
+        start: DIALOGS + 44,
+        end: DIALOGS + 45,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-percentage",
+        start: DIALOGS + 45,
+        end: DIALOGS + 46,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-scientific",
+        start: DIALOGS + 46,
+        end: DIALOGS + 47,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-date-year",
+        start: DIALOGS + 47,
+        end: DIALOGS + 48,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-date-short",
+        start: DIALOGS + 48,
+        end: DIALOGS + 49,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-time",
+        start: DIALOGS + 49,
+        end: DIALOGS + 50,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-elapsed-time",
+        start: DIALOGS + 50,
+        end: DIALOGS + 51,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-fraction",
+        start: DIALOGS + 51,
+        end: DIALOGS + 52,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-zip",
+        start: DIALOGS + 52,
+        end: DIALOGS + 53,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-format-custom-prefix",
+        start: DIALOGS + 53,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],
