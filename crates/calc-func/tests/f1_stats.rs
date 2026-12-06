@@ -1278,6 +1278,50 @@ fn ets_seasonality_confirms_an_interior_peak_in_the_doubled_window() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
 }
 
+/// Adjacent Excel 16.0.20625.20142 readbacks distinguish the period-three
+/// and period-five harmonic amplitudes on trailing whole cycles.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_keeps_the_sample_index_in_whole_cycle_power() {
+    let mut history = [
+        0x3fde_1b36_dfce_6238, 0x3ff0_ccca_4d24_0598, 0xbfef_e9b8_d33c_2b5f, 0x3ff8_144a_bc58_fb2e,
+        0xbfee_970e_ae02_1ae0, 0xbfe2_5d71_8ac8_4970, 0x3ff7_b388_79fa_540b, 0xbff7_f9e0_9219_d804,
+        0x3ff5_9c91_429c_884c, 0x3fdd_295a_5df8_a6f0, 0xbfe1_6080_d084_9d27, 0x3ffe_ce46_02fd_0ae7,
+        0xbff2_fef9_1262_551c, 0xbf9a_e3e3_f7cc_6e80, 0xbff5_ddb5_4f4c_4b86, 0x3fe9_3a6b_97bb_5161,
+        0x3ff9_ea01_38df_6234, 0xbff9_eaf9_6482_318f, 0xbfb8_c0e3_516e_d3a0, 0xbfe2_fdb6_13ca_c95e,
+        0xbfb2_482b_bed0_0328, 0x3ff9_71cd_494a_88b6, 0xbff7_77ca_de57_1321, 0xbfbd_1fd8_88de_1b48,
+        0xbfd2_aa8f_f0e1_6267, 0xbffb_25d9_9ce3_bf42, 0x3ff5_f9f1_71c2_d7ef, 0xbfed_3eb0_faa5_c99e,
+        0x4003_09a7_cd97_c4ee, 0xbfeb_dbcf_a59a_e932, 0x3fd3_7cbc_de45_89e5,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
+    history[1] = f64::from_bits(0x3ff0_ccca_4d24_0599);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
+}
+
+/// Excel 16.0.20625.20142 chooses period three at an exact lag-six correlation of 9/20.
+/// The zero mean and zero linear trend make the lag product sum and variance exact.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_period_six_requires_correlation_above_the_cutoff() {
+    let mut history = [
+        -13.0, -45.0, 43.0, 43.0, 17.0, -24.0, 18.0, -86.0, -17.0, 26.0, 14.0, -15.0, 43.0, 22.0,
+        -51.0, 21.0, 45.0, -6.0, -13.0, 13.0, -41.0, 2.0, 29.0, -9.0, -16.0,
+    ];
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
+    let above_cutoff = f64::from_bits(43.0_f64.to_bits() - 128);
+    history[2] = above_cutoff;
+    history[7] = -2.0 * above_cutoff;
+    history[12] = above_cutoff;
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
+    let doubled = [
+        10.0, 24.0, 1.0, -6.0, -8.0, -7.0, -20.0, -30.0, 23.0, 21.0, -10.0, -1.0, 10.0, -27.0,
+        -8.0, 35.0, -16.0, -20.0, 16.0, -20.0, 18.0, 46.0, -8.0, -35.0, 12.0,
+    ];
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&doubled), col(&timeline)]), 3.0);
+}
+
 /// Excel 20527 automatic periods from twenty points (eng23 probe_B2: history B at 24 points from
 /// its third value, and at 30 points): the dominant-bin test on the periodogram tapered over
 /// floor(n/10) points at each end by 0.5 (1 - cos(pi (j + 1/2) / L)); at 24 points from the first
