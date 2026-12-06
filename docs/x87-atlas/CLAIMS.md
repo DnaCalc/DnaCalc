@@ -79,8 +79,8 @@ value the three results bound, `E` the exact value (good to 2^-58 ulp).
 
 Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
 under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X and F2XM1, `Soft-Intel` (dc-gj1cr.9). The Intel models of FYL2X and F2XM1
-follow the table.
+every instruction but FYL2X, F2XM1, FPATAN and FPTAN, `Soft-Intel` (dc-gj1cr.9). The Intel models of
+those four follow in their own sections.
 
 | Id | Set | Equal of rows |
 |---|---|---|
