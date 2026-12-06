@@ -2469,15 +2469,15 @@ const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
 /// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
 const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
     (true, -3, 0xc_c3a3_70aa_4a78_9270),
-    (false, -8, 0xb_ae23_c0c0_df90_7daa),
-    (true, -15, 0xa_fa1f_16e6_f9e1_c317),
-    (false, -25, 0xb_6a50_3af2_a054_5783),
+    (false, -8, 0xb_ae23_c0c0_df90_b21c),
+    (true, -15, 0xa_fa1f_16e6_fb45_0b35),
+    (false, -25, 0xb_6a50_3b05_2c33_ee4f),
 ];
 const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
     (true, -1, 0xa_f057_4ac9_e278_8b64),
-    (false, -5, 0xa_36f5_651e_07ee_2026),
-    (true, -11, 0x9_978e_ffe4_8a7f_1a87),
-    (false, -20, 0xf_ffff_ffff_5f11_4500),
+    (false, -5, 0xa_36f5_651e_07ee_2691),
+    (true, -11, 0x9_978e_ffe4_8a96_4e85),
+    (false, -19, 0x8_0000_0000_0272_1a8d),
 ];
 
 fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
