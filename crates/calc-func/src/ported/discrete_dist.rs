@@ -814,6 +814,83 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625.20142 (dc-j9k.821, Touchstone frozen SHA-256 `9a260d425b30c3cb` and
+    /// `401d1feb3af60c47`): `bfrac` does not skip the continued fraction when `bf == 0`. Modified
+    /// Lentz checks `|del - 1| <= 10 * EPS` at `iter = 0` (`del_0 = st(st(b0 + 1e30) * st(1 / b0))`):
+    /// when `iter = 0` already converges (`|b0|` above ~`4.385e44`, including `dc-j9k.662` near `2^1022`),
+    /// `bfrac` exits before `iter = 1` and `0 * f = 0`; below that threshold `iter = 1` runs and an
+    /// overflowing `nox` turns `0 * NaN` into `#NUM!`. Across `s = 0x4933a9a79dc59bf8..=c08` at
+    /// `f = 2^600, p = 2^-945` and `0x4933ad3fa84ed0bc..=0c2` at `f = 2^900`, `del_0` oscillates
+    /// between `1 + 10 * EPS` (`0.0`) and `1 + 11 * EPS` (`#NUM!`), matching all 29 boundary points
+    /// and all 16 sweep `00018800` rows.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_821_bfrac_iter0_lentz_stop_and_nox_overflow_match_excel() {
+        let p = f64::from_bits(0x04e0_0000_0000_0000);
+        // Sweep 00018800 representative (cumulative = #NUM!, mass = 0.0) and neighbors.
+        assert_eq!(
+            negbinom_dist_kernel(f64::from_bits(0x7e37_e43c_8800_759e), f64::from_bits(0x4340_0000_0000_0000), p, false),
+            Ok(0.0),
+        );
+        for &(f, s, prob) in &[
+            (0x7e37_e43c_8800_759e_u64, 0x4340_0000_0000_0000_u64, 0x04e0_0000_0000_0000_u64),
+            (0x7e37_e43c_8800_759e, 0x433f_ffff_ffff_ffff, 0x04e0_0000_0000_0000),
+            (0x7e37_e43c_8800_759e, 0x4340_0000_0000_0000, 0x04df_ffff_ffff_fc4e),
+            (0x7e38_2166_18b8_c8b7, 0x4340_0000_0000_0000, 0x04e0_0000_0000_0000),
+        ] {
+            assert_eq!(
+                negbinom_dist_kernel(f64::from_bits(f), f64::from_bits(s), f64::from_bits(prob), true),
+                Err(NUM),
+                "f = {f:#018x}, s = {s:#018x}, p = {prob:#018x}",
+            );
+        }
+
+        // First continued-fraction `nox` overflow 1-ULP edge at `s = 64, p = 2^-945`.
+        assert_eq!(negbinom_dist_kernel(f64::from_bits(0x6020_3fff_ffff_fffe), 64.0, p, true), Ok(0.0));
+        assert_eq!(negbinom_dist_kernel(f64::from_bits(0x6020_3fff_ffff_ffff), 64.0, p, true), Ok(0.0));
+        assert_eq!(negbinom_dist_kernel(f64::from_bits(0x6020_4000_0000_0000), 64.0, p, true), Err(NUM));
+        assert_eq!(negbinom_dist_kernel(f64::from_bits(0x6020_4000_0000_0001), 64.0, p, true), Err(NUM));
+
+        // Nonmonotone period-3 `del_0` sawtooth at `f = 2^600, p = 2^-945`.
+        let f600 = f64::from_bits(0x6570_0000_0000_0000);
+        for su in 0x4933_a9a7_9dc5_9bf8_u64..=0x4933_a9a7_9dc5_9c08 {
+            let expected = if matches!(su & 0xfff, 0xbf9 | 0xbfc | 0xbff | 0xc02 | 0xc05 | 0xc08) {
+                Ok(0.0)
+            } else {
+                Err(NUM)
+            };
+            assert_eq!(
+                negbinom_dist_kernel(f64::from_bits(f600.to_bits()), f64::from_bits(su), p, true),
+                expected,
+                "f600 s = {su:#018x}",
+            );
+        }
+
+        // Double-zero `del_0` window at `f = 2^900, p = 2^-945`.
+        let f900 = f64::from_bits(0x7830_0000_0000_0000);
+        for &(su, ok_zero) in &[
+            (0x4933_ad3f_a84e_d0bc_u64, true),
+            (0x4933_ad3f_a84e_d0bd, false),
+            (0x4933_ad3f_a84e_d0be, false),
+            (0x4933_ad3f_a84e_d0bf, true),
+            (0x4933_ad3f_a84e_d0c0, true),
+            (0x4933_ad3f_a84e_d0c1, false),
+            (0x4933_ad3f_a84e_d0c2, true),
+            (0x4934_0000_0000_0000, false),
+            (0x4934_0000_0000_0001, true),
+            (0x4934_0000_0000_0002, true),
+            (0x4934_0000_0000_0003, false),
+            (0x4934_0000_0000_0004, true),
+        ] {
+            let expected = if ok_zero { Ok(0.0) } else { Err(NUM) };
+            assert_eq!(
+                negbinom_dist_kernel(f900, f64::from_bits(su), p, true),
+                expected,
+                "f900 s = {su:#018x}",
+            );
+        }
+    }
+
     /// Excel 16.0.20625.20142 (dc-7me49, lane fbl1, Touchstone 2026-12-04): BINOMDIST(k, n, p, TRUE)
     /// in the large-shape asymptotic arm (`min(k + 1, n - k) > 10,000`, near the mean). The
     /// expansion's leading term takes the scaled complementary error function as the stored
