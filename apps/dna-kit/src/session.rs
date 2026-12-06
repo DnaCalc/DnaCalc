@@ -1192,6 +1192,11 @@ impl Session {
         self.update(|client| client.open(name, bytes));
     }
 
+    /// Requests the current workbook as a file, with its active view.
+    pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
+        self.update(|client| client.save_copy(complete));
+    }
+
     // Views
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {

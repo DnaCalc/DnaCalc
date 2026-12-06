@@ -1280,6 +1280,18 @@ impl HostSession {
 
     /// Starts an ordinary Save with the session’s active sheet and save settings.
     pub fn begin_save(&mut self, policy: &SavePolicy) -> Result<crate::OrdinarySave, SaveFailed> {
+        self.begin_save_for(policy, crate::SaveOperation::Save)
+    }
+
+    /// Writes a copy of the workbook with the session's active sheet and view settings.
+    pub fn save_copy(&mut self, policy: &SavePolicy, out: &mut dyn PackageWrite) -> Result<SaveReceipt, SaveFailed> {
+        let save = self.begin_save_for(policy, crate::SaveOperation::SaveCopyAs)?;
+        self.finish_save_synchronously(save)?.write(out)
+    }
+
+    fn begin_save_for(
+        &mut self, policy: &SavePolicy, operation: crate::SaveOperation,
+    ) -> Result<crate::OrdinarySave, SaveFailed> {
         let active_sheet = self.selected_sheet()
             .filter(|sheet| self.host.model.sheet_by_id(*sheet).is_some())
             .or_else(|| {
@@ -1293,7 +1305,7 @@ impl HostSession {
         self.begin_save_with_context(
             policy,
             crate::ExcelSaveContext {
-                operation: crate::SaveOperation::Save,
+                operation,
                 calculate_before_save: self.host.calculate_before_save(),
                 active_sheet,
                 disabled_sheets: &[],
@@ -1309,10 +1321,11 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
+        let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
         if let Some(active) = self.selected_sheet()
-            && (self.active_chart().is_some() || self.host.saved_active_chart().is_some())
+            && (save_copy || self.active_chart().is_some() || self.host.saved_active_chart().is_some())
             && self.host.loaded.active_sheet() != Some(active)
             && self.host.model.sheet_by_id(active).is_some_and(|sheet| {
                 sheet.visibility() == calc_doc_model::SheetVisibility::Visible

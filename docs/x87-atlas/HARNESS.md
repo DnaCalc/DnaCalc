@@ -221,13 +221,19 @@ Done (dc-r5jsp, 2026-12-06):
   `|E| + delta` cut toward zero (rounded to nearest) to `64 + c` bits, and the row's interval
   becomes the interval of `delta`; a walk is then smooth when one `delta` explains it.
 
-- **The map sets** (`map`, src/map.rs, version `x87-map/1`; dc-gj1cr.5, dc-gj1cr.4): the call
-  shapes of PLAN.md 5.1 for FYL2X (`map-ln`, `map-log10`, `map-pow`) and F2XM1 (`map-exp` on
-  [0, 1/2), `map-pow2` on (-1/2, 1/2)), 4,194,304 rows each under RN, RD and RU, one line per
-  65,536-row chunk (argument and answer digests, rows equal for the exact rounding and the Intel
-  model); `--listed` writes the rows the Intel model misses; `--seed <s>` draws a holdout (seed 1
-  is the map; a holdout's seed is fixed after the model it tests was frozen). The 15 lines (5 shapes, 3 control
-  words) take about 15 minutes on one core of dna-koderbot; dna-koderbot's are `hosts/dna-koderbot/map.tsv`.
+- **The map sets** (`map`, src/map.rs, version `x87-map/2`; dc-gj1cr.4 to dc-gj1cr.7): the call
+  shapes of PLAN.md 5.1 for FYL2X (`map-ln`, `map-log10`, `map-pow`), F2XM1 (`map-exp` on
+  [0, 1/2), `map-pow2` on (-1/2, 1/2)), FPATAN (`map-atan`: FPATAN(x, 1) of a binary64 with
+  exponent -60 to 60, either sign; `map-atan-reduced`: FPATAN(1, m) of a binary64 magnitude
+  m from 1 to 2^61; `map-atan2`: FPATAN(q, 1) of an 80-bit quotient below 2^-26, exponent -80 to
+  -27) and FPTAN (`map-tan`: a 64-bit significand with exponent -62 to -1, either sign, below
+  FLDPI / 4 in magnitude: the FPREM1 remainder TAN passes), 4,194,304 rows each under RN, RD and
+  RU, one line per 65,536-row chunk (argument and answer digests, rows equal for the exact
+  rounding and the Intel model); `--listed` writes the rows the Intel model misses; `--seed <s>`
+  draws a holdout (seed 1 is the map; a holdout's seed is fixed after the model it tests was
+  frozen). Version 2 is version 1 (the same draws and digests) plus the FPATAN and FPTAN shapes.
+  FYL2X and F2XM1's 15 lines take about 15 minutes on one core of dna-koderbot, FPATAN and
+  FPTAN's 12 about 10; dna-koderbot's are `hosts/dna-koderbot/map.tsv`.
 
 Still open:
 
