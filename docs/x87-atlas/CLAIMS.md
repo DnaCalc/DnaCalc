@@ -211,6 +211,42 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | `X87.F2XM1.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each (map.tsv): `map-exp` (EXP's fraction, [0, 1/2)) 4,193,543; 4,193,498; 4,193,526 under RN; RD; RU (exact rounding 3,771,584; 3,774,114; 3,765,393; the cut form alone 4,187,450 under RN; before the table 4,191,514; 4,191,465; 4,191,499); `map-pow2` ((-1/2, 1/2)) 4,193,539; 4,193,566; 4,193,533 (exact rounding 3,771,420; 3,770,851; 3,771,160; before the table 4,191,610; 4,191,598; 4,191,591). The model's misses lie from 2^-10 to 1/2 (`VALUE-r-near-ties`, and the table's remaining noise from 1/4 up) | measured | map.tsv; the missed rows by `map --listed` |
 
 
+## The AMD model of F2XM1 (dc-gj1cr.4)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`, microcode `0x1000065`),
+the 68-bit rational model in `soft87::amd::ext_f2xm1` evaluates `u = x P(x²)` and
+`v = Q(x²)` with nearest-even Horner steps, then rounds `2u/(v-u)` under the
+instruction's rounding control. It was fitted from normal instruction probes in
+`d75d0dc52`. In canary/4's random set under RN it matches 4,090 of 4,096, compared
+with 3,695 for the current Intel model. Across 48 positive boundaries `j/64`,
+`16 <= j < 64`, each side sampled at 1,024 offsets, the largest difference between
+mean error-interval midpoints was 0.01862 extended ulp (2.70 standard errors).
+The edge sweep supplies no evidence of the repeated jumps seen on Intel.
+
+| Set | Rows | Exact rounding RN/RD/RU | Rational model RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,017,394 (RN) | 1,047,069 (RN) |
+| Map EXP | 4,194,304 | 4,085,006 / 4,084,335 / 4,084,335 | 4,192,695 / 4,192,686 / 4,192,686 |
+| Map signed pow2 | 4,194,304 | 4,085,079 / 4,084,818 / 4,084,818 | 4,192,876 / 4,192,813 / 4,192,813 |
+| Canary random | 4,096 | 3,987 (RN) | 4,090 (RN) |
+| Canary walk | 4,096 | 3,972 (RN) | 4,030 (RN) |
+| Holdout EXP | 1,048,576 | 1,021,199 / 1,021,027 / 1,021,027 | 1,048,210 / 1,048,176 / 1,048,176 |
+| Holdout signed pow2 | 1,048,576 | 1,021,261 / 1,021,299 / 1,021,299 | 1,048,207 / 1,048,198 / 1,048,198 |
+
+The holdout seed `579549655` was drawn after the rational model was frozen. The
+rows exact rounding matched and the rational model missed are listed in the
+`f2xm1-*-lost.tsv` files under `hosts/dna-firehorse` (791 deep, 4,920 map, and
+96 canary observations). Normal-operand differences remain with dc-gj1cr.4.
+The full extended exception and encoding cases are owned by dc-r8tc9.
+
+A refit that let the cubic coefficient of `Q` vary reduced disagreements from
+1,129 to 727 among 129,024 RN/RD/RU observations of independent signed operands
+with `1/128 <= |x| < 1`. It improved the RN canary walk to 4,066, while the deep
+walks dropped to 1,046,887 and the EXP map RN dropped to 4,192,440. The inherited
+fit remains the model. Fusing Horner steps at the inherited coefficients improved
+at most 4 of 196,608 observations. Narrowing the final numerator or denominator
+to 66 or 67 bits increased the disagreements on that sample.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) with x > 0 from the angle of the ratio
