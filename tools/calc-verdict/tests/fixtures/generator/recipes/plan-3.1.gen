@@ -1,0 +1,32 @@
+gen 1
+batch binom.dist/small-exhaustive
+  claim  exhaustive: every n <= 64, every k <= n, every 3-decimal p in [0, 1], both modes
+  call   BINOM.DIST(k, n, p, cum)
+  call   BINOMDIST(k, n, p, cum)
+  n    = ints 0..64
+  k    = ints 0..n
+  p    = dec 0.000..1.000 step 0.001
+  cum  = list FALSE TRUE
+  space  n * k * p * cum
+
+batch binom.dist/small-p-decimal
+  claim  exhaustive: p = j * 10^-6 for j 1..488 (all below 2^-11), n 1..256, six positions of k, both modes
+  call   BINOM.DIST(k, n, p, cum)
+  call   BINOMDIST(k, n, p, cum)
+  p    = dec 0.000001..0.000488 step 0.000001
+  n    = ints 1..256
+  k    = distinct(0, 1, floor(n / 4), floor(n / 2), n - 1, n)
+  cum  = list FALSE TRUE
+  space  p * n * k * cum
+
+batch binom.dist/large-n-sampled
+  claim  sampled: n log-uniform in [2^7, 2^31), k within 64 of the mode, p uniform 53-bit
+  call   BINOM.DIST(k, n, p, cum)
+  call   BINOMDIST(k, n, p, cum)
+  n0   = loguniform 2^7..2^31
+  n    = floor(n0)
+  p    = uniform 0..1
+  d    = randint -64..64
+  k    = clamp(floor(n * p) + d, 0, n)
+  cum  = list FALSE TRUE
+  space  sample 4000000 of (n0, p, d, cum) seed 1

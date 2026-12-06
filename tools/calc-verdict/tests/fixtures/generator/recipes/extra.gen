@@ -1,0 +1,32 @@
+gen 1
+# Sampled pilot batches the plan lists without axes (lane fsf2, written for the detection-power run).
+
+batch binom.dist.range/sampled
+  claim  sampled: n uniform 1..2000, s uniform 0..n, s2 uniform s..n, p uniform 53-bit
+  call   BINOM.DIST.RANGE(n, p, s, s2)
+  n    = randint 1..2000
+  p    = uniform 0..1
+  u1   = uniform 0..1
+  u2   = uniform 0..1
+  s    = min(floor(u1 * (n + 1)), n)
+  s2   = min(s + floor(u2 * (n - s + 1)), n)
+  space  sample 1000000 of (n, p, u1, u2) seed 1
+
+batch negbinom.dist/sampled
+  claim  sampled: f uniform 0..2000, s uniform 1..2000, p uniform 53-bit, both modes
+  call   NEGBINOM.DIST(f, s, p, cum)
+  f    = randint 0..2000
+  s    = randint 1..2000
+  p    = uniform 0..1
+  cum  = list FALSE TRUE
+  space  sample 1000000 of (f, s, p, cum) seed 1
+
+batch binom.inv/sampled
+  claim  sampled: n log-uniform in [2^6, 2^12), p and alpha uniform 53-bit
+  call   BINOM.INV(n, p, alpha)
+  call   CRITBINOM(n, p, alpha)
+  n0   = loguniform 2^6..2^12
+  n    = floor(n0)
+  p    = uniform 0..1
+  alpha = uniform 0..1
+  space  sample 200000 of (n0, p, alpha) seed 1

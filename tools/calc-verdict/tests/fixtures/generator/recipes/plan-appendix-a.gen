@@ -1,0 +1,36 @@
+gen 1
+batch round/decimal-halves
+  claim  sampled: decimal-typed x ending in 5 one place past num_digits, 0..15 digits, with 2 ulps either side
+  call   ROUND(x, d)
+  call   ROUNDUP(x, d)
+  call   ROUNDDOWN(x, d)
+  d    = ints 0..15
+  m    = randint 1..999999
+  x0   = (m * 10 + 5) / pow10(d + 1)
+  x    = around x0 -2..2
+  space  sample 2000000 of (d, m, x) seed 1
+
+batch edate/all-serials
+  claim  exhaustive: every serial 1..73050 (1900 to 2099), months -24..24
+  call   EDATE(s, m)
+  call   EOMONTH(s, m)
+  s    = ints 1..73050
+  m    = ints -24..24
+  space  s * m
+
+batch pmt/typed-loans
+  claim  exhaustive: rate 0.0025..0.2500 step 0.0025 as typed, also divided by 12; nper 1..480; pv 1000 and 250000; both types
+  call   PMT(r, n, pv, 0, t)
+  r0   = dec 0.0025..0.2500 step 0.0025
+  r    = distinct(r0, r0 / 12)
+  n    = ints 1..480
+  pv   = list 1000 250000
+  t    = list 0 1
+  space  r0 * r * n * pv * t
+
+batch text/number-formats
+  claim  exhaustive: 6 format strings, 3-decimal values -2..2 and powers of ten 10^-12..10^12 times 1, 2.5, 9.995
+  call   TEXT(v, f)
+  f    = list "0" "0.00" "#,##0" "0.0E+00" "0%" "# ?/?"
+  v    = cat(dec -2.000..2.000 step 0.001, pow10 -12..12 x 1 2.5 9.995)
+  space  f * v
