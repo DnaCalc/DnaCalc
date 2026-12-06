@@ -1528,14 +1528,13 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 }
 
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and
-/// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). Evaluates `g = -a * rlog1(b/a) + (b - 1/2) * log1p(b/a)
-/// - b * log1p((b - 1)/(2a)) + (s(a + b) - s(a))` in x87 registers (dc-7me49). Keeps
-/// `exp(g)`, `u = r * exp(g)`, `j = q / r`, and the running sum in x87 80-bit extended precision.
-/// It scales the correction starting at zero separately from the leading gamma term and
-/// its contribution to the recurrence. It stores the corrected tail before adding `w`.
-/// When the separately scaled correction stores below `DBL_MIN`, the result keeps the
-/// leading gamma term above 2^-970 and keeps the seed alone below 2^-970.
-/// The unit shape also drops its power term below 2^-970 and applies that cutoff to `w` alone.
+/// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). When `r * exp(g)` underflows to zero, keeps
+/// `q * exp(g)` above `2^-970` and the recurrence seed `w` below `2^-970`. Otherwise, for
+/// `b < 1`, Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
+/// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`: Excel scales the standalone `j_0 = 0`
+/// correction `s_no`, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
+/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). The unit shape
+/// drops its power term below `2^-970` and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1627,9 +1626,7 @@ fn beta_bgrat<F: Fpu>(
     let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
     let mut j = F::div(&lq, &lr, CW);
     let mut summ = j;
-    // The corrections `sum(d_k j_k)` on their own, without the leading `j`.
-    let mut corrections = zero;
-    // The underflow check uses the corrections starting from j = 0 (dc-iuwct.63 / dc-iuwct.66).
+    // The standalone corrections starting from j_0 = 0 (dc-iuwct.63 / dc-iuwct.66 / dc-7me49).
     let mut j_no = zero;
     let mut s_no = zero;
     let mut t = one;
@@ -1663,48 +1660,45 @@ fn beta_bgrat<F: Fpu>(
         }
         d[k] = F::add(&F::mul(&lbm1, &cn, CW), &F::div(&s, &lk, CW), CW);
         let dj = F::mul(&d[k], &j, CW);
+        let dj_no = F::mul(&d[k], &j_no, CW);
         summ = F::add(&summ, &dj, CW);
-        s_no = F::add(&s_no, &F::mul(&d[k], &j_no, CW), CW);
+        s_no = F::add(&s_no, &dj_no, CW);
         if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
             return (w, 1);
         }
-        // Excel 16.0.20625.20142: the sum stops on its own corrections, `|d_k j_k| <= eps *
-        // |sum(d_i j_i)|`, without the leading `j` and without `w / u` (Touchstone Probe 3, frozen
-        // SHA-256 163902752a504020, dc-7me49: `20/20` vs `0/20` on `bup_140` `G1`/`G2` controls
-        // against TOMS's `sum + w / u`; dc-zcdae, lane fbl4: at x >= 0.999 the flush edge in `b`
-        // needs the sixth correction, 5e-14 of the corrections and 1.5e-18 of `j` plus them, 37
-        // edge rows; of 268 near-boundary rows this moves, Excel is on this side on 165).
-        corrections = F::add(&corrections, &dj, CW);
-        let abs_dj = ext_abs(&dj, CW);
-        let bound = F::mul(&leps, &ext_abs(&corrections, CW), CW);
+        // Excel 16.0.20625.20142: the sum stops on its standalone `j_0 = 0` corrections,
+        // `|d_k j_no| <= eps * |s_no|`, without the leading `j` and without `w / u`
+        // (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49).
+        let abs_dj = ext_abs(&dj_no, CW);
+        let bound = F::mul(&leps, &ext_abs(&s_no, CW), CW);
         let gap = F::sub(&bound, &abs_dj, CW);
         if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
             break;
         }
     }
 
-    let prod = F::store(&F::mul(&u, &summ, CW), CW);
-    let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    if b == 1.0 && total >= TWO_TO_MINUS_970 {
-        return (total, 0);
-    }
-    let correction = if b == 1.0 {
-        F::mul(&u, &s_no, CW)
-    } else {
-        beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no)
-    };
-    let flushed = F::store(&correction, CW).abs() < f64::MIN_POSITIVE;
-    if total < TWO_TO_MINUS_970 {
-        return if flushed { (below_two_to_minus_970(total, w, b), 1) } else { (total, 0) };
+    if b == 1.0 {
+        let prod = F::store(&F::mul(&u, &summ, CW), CW);
+        let total = F::store(&F::add(&lw, &load(prod), CW), CW);
+        if total >= TWO_TO_MINUS_970 {
+            return (total, 0);
+        }
+        return (below_two_to_minus_970(total, w, b), 1);
     }
 
-    let leading = F::mul(&lq, &eg, CW);
+    let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no);
+    let corr_stored = F::store(&correction, CW);
+    let flushed = corr_stored.abs() < f64::MIN_POSITIVE;
+    let prod = F::store(&F::add(&lq, &load(corr_stored), CW), CW);
+    let total = F::store(&F::add(&lw, &load(prod), CW), CW);
+    if total < TWO_TO_MINUS_970 && flushed {
+        return (below_two_to_minus_970(total, w, b), 1);
+    }
+
     let tail = if flushed {
-        leading
+        lq
     } else {
-        // Separate the part of the recurrence driven by the leading gamma term.
-        let from_gamma = F::mul(&u, &F::sub(&corrections, &s_no, CW), CW);
-        F::add(&leading, &F::add(&correction, &from_gamma, CW), CW)
+        F::add(&lq, &load(corr_stored), CW)
     };
     // Adding w to the extended tail moves answers in the seeded arm (dc-7me49).
     let stored_tail = F::store(&tail, CW);
