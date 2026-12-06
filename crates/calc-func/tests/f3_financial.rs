@@ -4249,6 +4249,55 @@ fn mirr_final_growth_overflow_precedes_the_finance_divisor() {
     error(mirr(&sweep, f64::from_bits(0xf121_6ecf_5a66_f03a), f64::from_bits(0x5139_172e_c7cf_1225)), Num);
 }
 
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 48 probes and the lane intake's 4 sweep rows): the
+/// expansion toward -1 (b = (b - 1) / 2) ends once 1 + b is at most 2^-26 = sqrt(DBL_EPSILON) and
+/// returns b when the net value there is within the bisection's tolerance, 2e-8 |first flow|. With
+/// every date equal the net value is the constant flow sum: -4e-7 returns b, -50 stays #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xirr_expansion_toward_minus_one_ends_at_sqrt_epsilon() {
+    let xirr = |flows: &[f64], guess: f64| {
+        dated("XIRR", vec![col(flows), col(&vec![44000.0; flows.len()]), n(guess)])
+    };
+    let near = [-100.0000004, 100.0];
+    for (guess, expected) in [
+        (-0.5, 0xbfef_ffff_f800_0000_u64),
+        (-0.25, 0xbfef_ffff_fa00_0000),
+        (0.1, 0xbfef_ffff_f8cc_cccd),
+        (-0.9, 0xbfef_ffff_f999_999a),
+        (-0.99, 0xbfef_ffff_fae1_47ae),
+        (0.0, 0xbfef_ffff_f800_053e),
+    ] {
+        exact(xirr(&near, guess), f64::from_bits(expected));
+    }
+    error(xirr(&[-100.0, 50.0], -0.5), Num);
+    error(xirr(&[-100.0, 200.0, -50.0], 0.1), Num);
+}
+
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 42 probes and the lane intake's sweep row): VDB with
+/// start = end at an exhausted book (cost 0, life 1) divides 0 / 0 exactly when the stored declining
+/// amount book x rate flushes below DBL_MIN, not only when the rate itself does: salvage 0.5 with a
+/// factor below 2 DBL_MIN, salvage 0.25 below 4 DBL_MIN, never for salvage 1 or 2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_exhausted_book_divides_when_the_declining_amount_flushes() {
+    let tiny = f64::MIN_POSITIVE;
+    let vdb = |salvage: f64, factor: f64| call("VDB", vec![n(0.0), n(salvage), n(1.0), n(1.0), n(1.0), n(factor)]);
+    for (salvage, below, at) in [(0.5, 1.5 * tiny, 2.0 * tiny), (0.25, 2.0 * tiny, 4.0 * tiny)] {
+        error(vdb(salvage, tiny), Div0);
+        error(vdb(salvage, below), Div0);
+        exact(vdb(salvage, at), 0.0);
+        exact(vdb(salvage, 1e-300), 0.0);
+    }
+    error(vdb(0.5, f64::from_bits(0x0010_0000_0000_00b5)), Div0);
+    for salvage in [1.0, 2.0] {
+        exact(vdb(salvage, tiny), 0.0);
+    }
+    // Other windows answer normally at a factor of DBL_MIN.
+    exact(call("VDB", vec![n(0.0), n(0.5), n(1.0), n(0.0), n(1.0), n(tiny)]), -0.5);
+    exact(call("VDB", vec![n(0.0), n(0.5), n(2.0), n(1.0), n(2.0), n(tiny)]), 0.0);
+}
+
 /// Native Excel20527 distinguishes held nonnumeric cells from literal values.
 /// An empty collected stream still validates the discount base and cell errors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
