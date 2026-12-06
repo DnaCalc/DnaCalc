@@ -1845,7 +1845,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "explorer array: a link without hdr opens plain; Copy puts the array on the clipboard as tab-separated rows",
         actions: &[
-            Action::FormulaLink("#f=%3D%7B1%2C%22a%22%3BTRUE%2C0.1%2B0.2%7D"),
+            // An array constant takes literals only, so CHOOSE makes the 2 x 2 with 0.1+0.2 in it.
+            Action::FormulaLink("#f=%3DCHOOSE%28%7B1%2C2%3B3%2C4%7D%2C1%2C%22a%22%2CTRUE%2C0.1%2B0.2%29"),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 2 × 2")),
             Action::Click("[data-skin0=copy]"),
         ],
@@ -2429,10 +2430,16 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     // dc-4lz0c: every context bar closes, with its × button or Escape; the address, Share and a
     // reload then carry the formula without the puzzle, Handbook or plate context.
     Case {
-        name: "skin 0 close: the puzzle bar has a close button named for it",
+        name: "skin 0 close: the puzzle bar names its level and has a close button named for it",
         actions: &[Action::FormulaLink("#f=%3D1%2BTRUE&from=daily:newcomer-01&guess=1")],
         checks: &[
             Check::Rendered("[data-skin0=answer-held]", true),
+            // dc-vmsqt: the level in words; 'Puzzle of the day' only on the day daily.js shows it.
+            Check::Js(
+                "the bar says 'Newcomer level · Coercion'",
+                "/^(Puzzle of the day|Puzzle) · Newcomer level · Coercion$/.test(document.querySelector('[data-skin0=daily-meta]').textContent)",
+            ),
+            Check::Text("[data-skin0=daily-question]", "Can you add TRUE to a number?"),
             Check::Name("[data-skin0=close-context]", "Close the puzzle"),
             Check::Text("[data-skin0=close-context]", "×"),
         ],

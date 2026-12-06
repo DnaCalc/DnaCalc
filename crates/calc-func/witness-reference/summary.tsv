@@ -1,11 +1,76 @@
 function	mismatching_rows	ours-wrong	excel-quirk	large-deviation	other_classes	worst_excel_ulp	worst_ours_ulp	both_inexact	text15	unread	excluded_without_trace
-FORECAST.ETS	123	0	0	0	no-reference=123	0	0	0	0	0	0
-FORECAST.ETS.CONFINT	70	0	0	0	no-reference=70	0	0	0	0	0	0
-IMTAN	55	1	54	0		0	0	53	55	0	0
-FORECAST.ETS.STAT	23	0	0	0	no-reference=23	0	0	0	0	0	0
+ERF.PRECISE	3997	1039	2958	0		3.40984686	3.64835252	1123	0	0	0
+FORECAST.ETS.SEASONALITY	1086	0	0	0	no-reference=1026;structural:error:Num/error:NA=58;structural:error:Num/number=1;structural:error:Num/refused=1	0	0	0	0	0	0
+BETADIST	268	9	209	45	structural:error:Div0/error:Num=1;structural:error:Num/number=1;structural:number/error:Num=3	8.95168297E+15	8.87482329E+15	190	0	0	0
+BETA.DIST	260	2	27	179	structural:error:Div0/error:Num=21;structural:error:Num/error:Div0=10;structural:error:Num/number=8;structural:number/error:Num=13	2.59384653E+292	8.8873085E+15	26	0	0	0
+NUMBERVALUE	260	0	0	0	no-reference=18;structural:error:Value/number=101;structural:number/error:Value=141	0	0	0	0	0	0
+TEXT	221	0	0	0	structural:error:Value/refused=6;structural:text/error:Value=118;structural:text/text=97	0	0	0	0	0	0
+SORTBY	163	0	0	0	structural:error:Spill/refused=163	0	0	0	0	0	0
+FORECAST.ETS.STAT	136	0	0	0	no-reference=132;structural:error:Num/number=4	0	0	0	0	0	0
+FORECAST.ETS	108	0	0	0	no-reference=104;structural:error:Num/number=4	0	0	0	0	0	0
+SEQUENCE	97	0	0	0	structural:number/other=97	0	0	0	0	0	0
+FORECAST.ETS.CONFINT	73	0	0	0	no-reference=72;structural:number/refused=1	0	0	0	0	0	0
+INDEX	58	0	0	0	structural:error:Spill/other=52;structural:number/other=6	0	0	0	0	0	0
+IMTAN	57	1	54	0	structural:text/refused=2	0	0	53	55	0	0
+LINEST	54	0	0	0	structural:error:Spill/other=54	0	0	0	0	0	0
+TOROW	49	0	0	0	structural:error:Spill/other=49	0	0	0	0	0	0
+UNIQUE	47	0	0	0	structural:error:Spill/other=44;structural:number/other=3	0	0	0	0	0	0
+TRIMRANGE	45	0	0	0	structural:error:Spill/other=36;structural:number/other=9	0	0	0	0	0	0
+TAKE	37	0	0	0	structural:error:Spill/other=33;structural:number/other=4	0	0	0	0	0	0
+MINVERSE	29	0	0	0	structural:error:Spill/other=29	0	0	0	0	0	0
+RANDBETWEEN	29	0	0	0	structural:number/refused=29	0	0	0	0	0	0
+ISEVEN	25	0	0	0	structural:error:Spill/other=25	0	0	0	0	0	0
+ISODD	24	0	0	0	structural:error:Spill/other=24	0	0	0	0	0	0
+ODDLPRICE	22	0	0	0	no-reference=14;structural:error:Num/number=8	0	0	0	0	0	0
 WEEKNUM	20	0	0	0	structural:error:Num/excluded=17;structural:number/excluded=3	0	0	0	0	0	0
+SORT	18	0	0	0	structural:error:Spill/other=17;structural:number/other=1	0	0	0	0	0	0
+ATAN2	16	2	14	0		0.877166218	0.504216421	0	0	0	0
 IMCOT	14	1	13	0		0	0	13	14	0	0
+PERCENTRANK	14	0	14	0		9.32159966	8.95225828	8	0	0	0
+DB	10	0	0	1	reference-failed:ValueError=9	1.80143985E+13	0.408	0	0	0	0
+GAMMA.DIST	10	0	0	0	structural:error:Div0/error:Num=4;structural:number/error:Num=6	1.36578563E+15	0	0	0	0	0
+PERCENTRANK.EXC	10	0	7	3		17.5243001	5.47956838	7	0	0	0
+F.DIST	8	0	0	8		234.369404	232.369404	0	0	0	0
+BESSELI	7	0	0	7		2077281.58	2077282.58	0	0	0	0
+PRICEDISC	7	0	0	7		1.17926481E+10	230.667362	0	0	0	0
+ACOT	5	5	0	0		0.224234058	0.775765943	0	0	0	0
+GAMMA.INV	5	0	0	0	structural:error:Div0/error:Num=3;structural:number/error:Num=2	0	0	0	0	0	0
+DROP	4	0	0	0	structural:number/other=4	0	0	0	0	0	0
+FTEST	4	0	4	0		1.47572748	3.00794532	4	0	0	0
+TOCOL	4	0	0	0	structural:number/other=4	0	0	0	0	0	0
+TTEST	4	0	3	0	reference-failed:ValueError=1	0.641539443	1.35846056	3	0	0	0
+XIRR	4	0	0	0	structural:number/error:Num=4	0	0	0	0	0	0
+BETA.INV	3	0	0	0	structural:error:Num/number=2;structural:number/error:Num=1	0	3.79991214E+12	0	0	0	0
+GAMMADIST	3	0	0	0	structural:error:Div0/error:Num=1;structural:number/error:Num=2	0	0	0	0	0	0
+PERCENTRANK.INC	3	0	3	0		5.22980333	5.01817325	3	0	0	0
+WRAPCOLS	3	0	0	0	structural:number/other=3	0	0	0	0	0	0
+BETAINV	2	0	0	1	structural:number/error:Num=1	178.970438	113.029562	0	0	0	0
+COMPLEX	2	0	2	0		0	0	0	2	0	0
+ERFC.PRECISE	2	0	2	0		0.85140705	0.302292665	0	0	0	0
+FREQUENCY	2	0	0	0	structural:number/other=2	0	0	0	0	0	0
+GAMMAINV	2	0	0	0	structural:error:Div0/error:Num=2	0	0	0	0	0	0
+IMCOS	2	0	0	0	structural:text/refused=2	0	0	0	0	0	0
+IMREAL	2	0	0	0	structural:number/refused=2	0	0	0	0	0	0
+LEN	2	0	0	0	no-reference=2	0	0	0	0	0	0
+NORM.S.DIST	2	0	2	0		1.02216897	0.334987431	0	0	0	0
+NORMSDIST	2	0	2	0		1.02216897	0.334987431	0	0	0	0
+RANDARRAY	2	0	0	0	structural:number/refused=2	0	0	0	0	0	0
+T.TEST	2	0	1	1		23.989842	18.010158	0	0	0	0
 TEXTSPLIT	2	0	0	0	structural:error:Spill/excluded=2	0	0	0	0	0	0
-BETA.DIST	1	0	1	0		6.58347118	5.58347118	1	0	0	0
-DOLLARFR	1	1	0	0		0.5	0.5	0	0	0	0
-POISSON.DIST	0	0	0	0		0	0	0	0	0	4
+USDOLLAR	2	0	0	0	structural:text/refused=2	0	0	0	0	0	0
+Z.TEST	2	2	0	0		0.146570748	0.964628164	0	0	0	0
+ZTEST	2	2	0	0		0.146570748	0.964628164	0	0	0	0
+CHISQ.TEST	1	0	0	0	structural:error:Num/error:NA=1	0	0	0	0	0	0
+CHITEST	1	0	0	0	structural:error:Num/error:NA=1	0	0	0	0	0	0
+COUPDAYS	1	0	0	0	no-reference=1	0	0	0	0	0	0
+ERFC	1	0	1	0		0.697707335	0.302292665	0	0	0	0
+FILTERXML	1	0	0	0	structural:error:Spill/other=1	0	0	0	0	0	0
+GROWTH	1	0	0	0	structural:number/other=1	0	0	0	0	0	0
+IMARGUMENT	1	0	0	0	structural:number/refused=1	0	0	0	0	0	0
+IMLOG10	1	0	0	0	structural:text/refused=1	0	0	0	0	0	0
+IMSEC	1	0	0	0	structural:text/text=1	0	0	0	0	0	0
+IMSUM	1	0	0	0	structural:text/refused=1	0	0	0	0	0	0
+ODDFYIELD	1	0	0	0	no-reference=1	0	0	0	0	0	0
+RATE	1	0	0	0	structural:number/error:Num=1	0	0	0	0	0	0
+T.DIST.2T	1	0	0	1		44.6703235	45.6703235	0	0	0	0
+VDB	1	0	0	0	structural:error:Div0/number=1	0	0	0	0	0	0

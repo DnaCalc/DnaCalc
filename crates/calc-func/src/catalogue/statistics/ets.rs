@@ -35,19 +35,21 @@ fn vector(
     args: &[CalcValue],
     i: usize,
     sv: &mut EvalServices<'_>,
-) -> Step<Vec<f64>> {
+    paired_with_matrix: bool,
+) -> Step<(Vec<f64>, bool)> {
     let g = grid(site, args, i, sv)?;
-    if g.rows > 1 && g.cols > 1 {
-        return Err(unfinished(site));
-    }
-    g.cells
+    let matrix = g.rows > 1 && g.cols > 1;
+    // Numeric matrices use the grid's row-major order. Cell-error precedence
+    // in mixed-type matrices belongs to the remaining ETS argument work.
+    let values = g.cells
         .iter()
         .map(|v| match v.core_ref() {
             CoreRef::Number(v) => Ok(v),
-            CoreRef::Error(e) => fail(e),
+            CoreRef::Error(e) if !matrix && !paired_with_matrix => fail(e),
             _ => Err(unfinished(site)),
         })
-        .collect()
+        .collect::<Step<Vec<_>>>()?;
+    Ok((values, matrix))
 }
 
 struct Series {
@@ -2000,8 +2002,8 @@ pub(super) fn evaluate(
             return fail(WorksheetErrorCode::NA);
         }
     }
-    let y = vector(site, args, offset, sv)?;
-    let t = vector(site, args, offset + 1, sv)?;
+    let (y, history_matrix) = vector(site, args, offset, sv, false)?;
+    let (t, _) = vector(site, args, offset + 1, sv, history_matrix)?;
     let statistic = if output == Output::Statistic {
         num(site, args, 2)?
     } else {

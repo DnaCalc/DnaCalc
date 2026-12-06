@@ -68,6 +68,10 @@
     });
     return out;
   }
+  // The level and topic in words, as the Formula Explorer's puzzle bar names them
+  // (apps/dna-view-explorer/src/daily.rs level_words and topic_words): "Newcomer level · Coercion".
+  function capital(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+  function level(tier) { return capital(tier) + ' level'; }
   function find(id) {
     for (var i = 0; i < puzzles.length; i++) if (puzzles[i].id === id) return i;
     return -1;
@@ -82,7 +86,7 @@
     var choices = order(p);
     var chosen = -1;
     $('daily-meta').textContent = (index === todayIndex ? 'Puzzle of the day' : 'Puzzle') +
-      ' · ' + p.tier + ' · ' + p.topic;
+      ' · ' + level(p.tier) + ' · ' + capital(p.topic);
     $('daily-formula').textContent = p.formula;
     $('daily-question').textContent = p.question;
     var box = $('daily-choices');
