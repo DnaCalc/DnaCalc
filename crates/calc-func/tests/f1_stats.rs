@@ -690,6 +690,29 @@ fn student_t_upper_complement_is_the_stored_x87_difference() {
     }
 }
 
+/// CONFIDENCE.NORM takes the normal inverse at `1 - alpha / 2` subtracted in the x87 register and
+/// stored once. Where the 64-bit difference is a binary64 midpoint a plain binary64 subtraction
+/// lands one ulp away, and near 1 the inverse turns that into hundreds of ulp. Excel
+/// 16.0.20625.20142 (dc-3o5ce, lane fbl5): at 300 such alpha, CONFIDENCE.NORM(alpha, 1, 1) is
+/// Excel's own NORM.S.INV at the x87 complement on 300 and at the binary64 one on 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn confidence_norm_complement_is_the_stored_x87_difference() {
+    for (alpha, expected) in [
+        (0x3eff_8651_4ec1_7ff0_u64, 0x4010_b121_633d_913e_u64), // before +1893 ulp
+        (0x3f2c_9f90_0261_d001, 0x400d_92f0_f1dc_f8d5),         // before -582 ulp
+        (0x3f0f_bae3_fc20_bff8, 0x4010_0b08_1a94_5d8d),         // before +976 ulp
+        (0x3f04_49f4_5c65_4001, 0x4010_75e1_bf29_428c),         // before -1491 ulp
+        (0x3f17_1d80_9d54_5ffc, 0x400f_5e3b_d897_7828),         // before +1365 ulp
+        (0x3f23_4081_481b_d001, 0x400e_5eca_6fdf_2e0f),         // before -846 ulp
+        (0x3f31_4b61_bb21_97ff, 0x400d_2fe5_38a4_d870),         // before +488 ulp
+    ] {
+        for name in ["CONFIDENCE.NORM", "CONFIDENCE"] {
+            exact(call(name, vec![n(f64::from_bits(alpha)), n(1.0), n(1.0)]), f64::from_bits(expected));
+        }
+    }
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
