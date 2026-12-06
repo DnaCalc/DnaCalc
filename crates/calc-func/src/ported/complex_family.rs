@@ -169,7 +169,17 @@ impl ParsedComplex {
             return 0.0;
         }
         let ratio = re.min(im) / large;
-        large * (1.0 + ratio * ratio).sqrt()
+        // While (y - 1)^2 is below 2^-61 Excel takes the root of y = 1 + ratio^2 as
+        // 1 + (y - 1) / 2 (dc-fwm0u, Touchstone Excel 16.0.20625.20142: 1372 of 1372 rows, the
+        // switch between ratios 2.5659e-5 and 2.5664e-5).
+        let y = 1.0 + ratio * ratio;
+        let excess = y - 1.0;
+        let root = if excess * excess < 2f64.powi(-61) {
+            1.0 + excess / 2.0
+        } else {
+            y.sqrt()
+        };
+        large * root
     }
     pub(crate) fn argument(self) -> Result<f64, WorksheetErrorCode> {
         let re = normalize_zero(self.re);
