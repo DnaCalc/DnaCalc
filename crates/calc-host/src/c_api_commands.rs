@@ -401,6 +401,14 @@ impl Run<'_> {
     // RUN (macro_text): the named procedure. A reference to a macro-sheet cell and the step
     // argument are XLM macro-sheet control flow, not a procedure call.
     fn run_macro(&self) -> Done {
+        // The optional step is logical. C2 recorded xlErrValue for the numeric
+        // argument 601, with the named VBA procedure left uncalled.
+        if let [AutoValue::Text(_), AutoValue::R8(step)] = self.operands
+            && step.is_finite()
+            && !matches!(*step, 0.0 | 1.0)
+        {
+            return Ok(AutoValue::Error(2015)); // xlErrValue in CVErr form
+        }
         self.require_supported_operands(1, "RUN with a second operand")?;
         match self.operand(0) {
             AutoValue::Text(_) => {

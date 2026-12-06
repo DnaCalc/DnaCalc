@@ -7778,6 +7778,21 @@ mod xlc {
         assert!(spy.calls.borrow().is_empty());
     }
 
+    /// The ww18 numeric step operand returns xlErrValue as the result of a successful callback.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xlc_run_returns_value_error_for_nonlogical_step() {
+        let (_, model) = setup();
+        let spy = spy(&model);
+        let result = run(
+            &spy,
+            "xlcRun",
+            vec![AutoValue::text("Ww18RunArg"), AutoValue::R8(601.0)],
+        );
+        assert!(matches!(result, Ok(AutoValue::Error(2015))), "{result:?}");
+        assert!(spy.calls.borrow().is_empty());
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn formula_commands_accept_i2_constants() {
