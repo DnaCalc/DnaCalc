@@ -439,7 +439,8 @@ try {
             if ($case.PSObject.Properties['dependent']) {
                 $dependent=$sheet.Range($dependentCell).Value2
                 Note ('dependent ' + [string]$case.formula) $dependent
-                if ($dependent -ne $case.dependent_value) { throw 'Dependent value differs.' }
+                # A capture case (dc-vs2xl.4) omits dependent_value: its answer is recorded, not checked.
+                if ($case.PSObject.Properties['dependent_value'] -and $dependent -ne $case.dependent_value) { throw 'Dependent value differs.' }
             }
         }
         if (-not $AddInDirectory -and $AddInName -eq 'X0') {
