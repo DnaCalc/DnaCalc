@@ -1323,7 +1323,8 @@ impl WorkbookAutomation {
     fn active_sheet(&self, access: &Access<'_>, meta: &BookView) -> Reply {
         let sheet = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.active_sheet),
-            _ => self.book_active(&meta).map(|at| at.sheet()),
+            Access::Session(session, _) => session.active_chart()
+                .or_else(|| self.book_active(meta).map(|at| at.sheet())),
         }
         .ok_or_else(|| {
             AutoError::not_modelled("_Application.ActiveSheet without a user view", OWNER)
