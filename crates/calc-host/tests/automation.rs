@@ -9156,6 +9156,33 @@ fn dc_oxh8w_3_chart_has_axis_reads_each_chart_type() {
     }
 }
 
+/// The two UI28 combination charts save the secondary category axis with c:delete set.
+/// Bar plots precede line plots in the package, regardless of the group each plot uses.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_chart_has_axis_reads_saved_combination_groups() {
+    for kind in ["combo-line-column", "combo"] {
+        let (bytes, _) = crate::charts_ui28::saved_combination(kind);
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let (_host, model) = setup_session(session);
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let frames = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+        let index = invoke(&model, &frames, "Count", vec![]).unwrap();
+        let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![index]).unwrap());
+        let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+        for (group, axis, want) in [(1, 1, true), (1, 2, true), (2, 1, false), (2, 2, true)] {
+            let actual = invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(axis), AutoValue::I4(group)]);
+            assert!(matches!(actual, Ok(AutoValue::Bool(value)) if value == want),
+                "{kind}: HasAxis({axis}, {group}) should be {want}, got {actual:?}");
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
