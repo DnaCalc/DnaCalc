@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num, scalar_error, text_arg};
+use super::kit::{fail, flag, grid, num, num_with_subnormal, scalar_error, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -202,7 +202,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
                 })
                 && format::invalid_plain_exponent_code(&code.to_string_lossy())
             {
-                site.number_argument(0, &a[0])?;
+                num_with_subnormal(site, a, 0)?;
                 return fail(WorksheetErrorCode::Value);
             }
         }
@@ -239,7 +239,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
                 format::plain_datetime_code(&code, decimal, group)
             })
         {
-            site.number_argument(0, &a[0])?;
+            num_with_subnormal(site, a, 0)?;
             return fail(WorksheetErrorCode::Value);
         }
         let known_literal = !format::integer_code(&code)
@@ -261,7 +261,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             || format::quoted_literal_code(&code)
             || format::literal_scientific_code(&code)
         {
-            let number = site.number_argument(0, &a[0])?;
+            let number = num_with_subnormal(site, a, 0)?;
             let system = site
                 .environment()
                 .map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
@@ -280,7 +280,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         (site.environment(), a[0].core_ref(), a[1].core_ref())
     {
         if environment.profile.is_none() {
-            let number = site.number_argument(0, &a[0])?;
+            let number = num_with_subnormal(site, a, 0)?;
             return rendered(
                 site,
                 format::text_declared_date_locale(
@@ -295,7 +295,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let (environment, profile) = profile(site)?;
     let code = text_arg(site, a, 1)?.to_string_lossy();
     let number = match a[0].core_ref() {
-        CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing => site.number_argument(0, &a[0])?,
+        CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing => num_with_subnormal(site, a, 0)?,
         CoreRef::Error(code) => return fail(code),
         CoreRef::Logical(_) | CoreRef::Text(_) => {
             let as_number = if matches!(a[0].core_ref(), CoreRef::Text(_)) {

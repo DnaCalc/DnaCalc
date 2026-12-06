@@ -637,3 +637,245 @@ fn dc_60yms_compare_subnormals() {
         true,
     );
 }
+
+/// dc-tfoh7: TEXT accepts computed subnormals, selects the zero section for positive subnormals
+/// below 2^-1026 (hi16 == 0), positive section at/above 2^-1026, negative section for negative
+/// subnormals, and formats scientific notation as 0.00E+00 vs [-]0.00E-01
+/// (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.NEGZERO.INTERMEDIATE).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_tfoh7_text_subnormal_formatting() {
+    // 3-section format "0;[Red](0);0.0": zero section below positive 2^-1026, positive at/above,
+    // negative for all negative subnormals.
+    assert_text(r#"=TEXT(EXP(-745),"0;[Red](0);0.0")"#, "0.0");
+    assert_text(r#"=TEXT(-EXP(-745),"0;[Red](0);0.0")"#, "0.0");
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0.0",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0;[Red](0);0.0")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0;[Red](0);0.0")"#,
+        "(0)",
+    );
+    // 2-section format: positive subnormals (including < 2^-1026) pick section 0, negatives pick 1.
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),"""P"";""N""")"#,
+        "P",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"""P"";""N""")"#,
+        "N",
+    );
+    // Scientific notation: hi16 == 0 -> 0.00E+00; positive >= 2^-1026 -> 0.00E-01; negative -> -0.00E-01.
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),"0.00E+00")"#,
+        "0.00E+00",
+    );
+    assert_text(
+        r#"=TEXT(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),"0.00E+00")"#,
+        "0.00E-01",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0.00E+00")"#,
+        "-0.00E-01",
+    );
+    // General and fixed decimal formats render subnormals as 0 / 0.00 without minus sign.
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"General")"#,
+        "0",
+    );
+    assert_text(
+        r#"=TEXT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),"0.00")"#,
+        "0.00",
+    );
+    assert_text(r#"=TEXT(-0,"0;[Red](0);0.0")"#, "0.0");
+}
+
+/// dc-zat2n: SUM retains subnormal inputs (direct and held in references) and subnormal
+/// cancellation results (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.ADD-SUM).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_zat2n_sum_subnormals() {
+    // Cancellation of opposite normals to positive and negative subnormals.
+    assert_bits(
+        "=SUM((POWER(2,-1022)*(1+POWER(2,-52))),-POWER(2,-1022))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM((POWER(2,-1022)*(1+POWER(2,-52))),-(2*POWER(2,-1022)))",
+        0x800f_ffff_ffff_ffff,
+    );
+    // Direct subnormal inputs and sums crossing back into normal range.
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM((POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))",
+        0x8000_0000_0000_0001,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0002,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),(POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=SUM(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0010_0000_0000_0000,
+    );
+    // Held subnormals in a referenced cell range (A1=u1, A2=u1, A3=-u1, A4=u_max).
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().expect("sheet id");
+    let cell = |r, c| CellKey::new(sheet, r, c).expect("cell");
+    let mut map = BTreeMap::new();
+    map.insert(cell(1, 1), CalcValue::number(f64::from_bits(1)));
+    map.insert(cell(2, 1), CalcValue::number(f64::from_bits(1)));
+    map.insert(cell(3, 1), CalcValue::number(f64::from_bits(0x8000_0000_0000_0001)));
+    map.insert(cell(4, 1), CalcValue::number(f64::from_bits(0x000f_ffff_ffff_ffff)));
+    for (formula, expected_bits) in [
+        ("=SUM(A1)", 0x0000_0000_0000_0001u64),
+        ("=SUM(A1:A2)", 0x0000_0000_0000_0002u64),
+        ("=SUM(A1,A3)", 0x0000_0000_0000_0000u64),
+        ("=SUM(A1:A4)", 0x0010_0000_0000_0000u64),
+    ] {
+        let anchor = FormulaAnchor::new(cell(1, 8));
+        let mut cache = PlanCache::new();
+        let plan = compile(
+            &parse_formula(formula),
+            ReferenceNotation::A1,
+            anchor,
+            &EmptyCatalog,
+            &mut cache,
+        )
+        .expect("compiles");
+        let instance = instantiate(&plan, anchor);
+        let mut reader = CellMap { cells: map.clone() };
+        let mut scratch = EvalScratch::new();
+        let mut ctx = FormulaEvaluationContext::new(
+            &NumericMode::Fast,
+            &mut reader,
+            None,
+            None,
+            ReadRequest::DEPENDENCY,
+        );
+        let got = evaluate(EvalFrame::new(&instance, &mut scratch), &mut ctx)
+            .unwrap_or_else(|e| panic!("{formula}: {e:?}"));
+        assert_eq!(got.as_number().map(f64::to_bits), Some(expected_bits), "{formula}");
+    }
+}
+
+/// dc-87edr: PRODUCT preserves an incoming subnormal until multiplied by another factor, then
+/// flushes subnormal intermediate products to +0 while keeping normal products
+/// (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.PRODUCT-ORDER, NUM.SUBNORMAL.ARGUMENT).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_87edr_product_subnormals() {
+    // Single-factor PRODUCT keeps the subnormal untouched (including omitted trailing argument).
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),)",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=PRODUCT((POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))",
+        0x8000_0000_0000_0001,
+    );
+    // Multiplying by 1 produces a subnormal product and flushes to +0.
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),1)",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(1,((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0000,
+    );
+    // Multiplying by 2^100 (or 2 for u_max) produces a normal result in either order.
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),POWER(2,100))",
+        0x0310_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(POWER(2,100),((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)))",
+        0x0310_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),POWER(2,100))",
+        0x8310_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),2)",
+        0x001f_ffff_ffff_fffe,
+    );
+    // Left-to-right intermediate subnormal product flushes before later rescaling.
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),2,POWER(2,100))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(((POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)),POWER(2,100),2)",
+        0x0320_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(POWER(2,-1022),0.5,POWER(2,100))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=PRODUCT(POWER(2,-1022),POWER(2,100),0.5)",
+        0x0640_0000_0000_0000,
+    );
+    // Held subnormals in referenced cells (A1=u1, A2=empty, A3="x", A4=2^100).
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().expect("sheet id");
+    let cell = |r, c| CellKey::new(sheet, r, c).expect("cell");
+    let mut map = BTreeMap::new();
+    map.insert(cell(1, 1), CalcValue::number(f64::from_bits(1)));
+    map.insert(
+        cell(3, 1),
+        CalcValue::text(calc_func::value::ExcelText::from_interop_assignment("x")),
+    );
+    map.insert(cell(4, 1), CalcValue::number(2.0_f64.powi(100)));
+    for (formula, expected_bits) in [
+        ("=PRODUCT(A1)", 0x0000_0000_0000_0001u64),
+        ("=PRODUCT(A1:A3)", 0x0000_0000_0000_0001u64),
+        ("=PRODUCT(A1,A4)", 0x0310_0000_0000_0000u64),
+        ("=PRODUCT(A1,1)", 0x0000_0000_0000_0000u64),
+    ] {
+        let anchor = FormulaAnchor::new(cell(1, 8));
+        let mut cache = PlanCache::new();
+        let plan = compile(
+            &parse_formula(formula),
+            ReferenceNotation::A1,
+            anchor,
+            &EmptyCatalog,
+            &mut cache,
+        )
+        .expect("compiles");
+        let instance = instantiate(&plan, anchor);
+        let mut reader = CellMap { cells: map.clone() };
+        let mut scratch = EvalScratch::new();
+        let mut ctx = FormulaEvaluationContext::new(
+            &NumericMode::Fast,
+            &mut reader,
+            None,
+            None,
+            ReadRequest::DEPENDENCY,
+        );
+        let got = evaluate(EvalFrame::new(&instance, &mut scratch), &mut ctx)
+            .unwrap_or_else(|e| panic!("{formula}: {e:?}"));
+        assert_eq!(got.as_number().map(f64::to_bits), Some(expected_bits), "{formula}");
+    }
+}

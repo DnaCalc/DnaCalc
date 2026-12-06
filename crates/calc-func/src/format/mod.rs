@@ -801,7 +801,7 @@ fn choose_index(sections: &[String], value: f64) -> Result<(usize, bool), Failur
             }
         }
         _ => {
-            if value > 0.0 {
+            if value > 0.0 && !crate::catalogue::excel_hi16_zero(value) {
                 (0, false)
             } else if value < 0.0 {
                 (1, true)
@@ -1135,6 +1135,7 @@ fn numeric(
     let (body, nonzero) = match exponent_at {
         Some(e) => scientific(
             profile,
+            value,
             scaled,
             &integer,
             point_at.map(|_| (fraction.as_slice(), fraction_literals.as_slice())),
@@ -1425,6 +1426,7 @@ fn scientific_exponent(
 /// A scientific mantissa and exponent.
 fn scientific(
     profile: &FormatProfile,
+    raw_value: f64,
     value: f64,
     integer: &[&Item],
     decimal: Option<(&[char], &[(usize, String)])>,
@@ -1452,11 +1454,16 @@ fn scientific(
     let width = whole_places.len().max(if grouped { 4 } else { 0 });
     let engineering = width > 1 && (comma_tokens || whole_places[0] == '#');
     let (fraction, literals) = decimal.unwrap_or_default();
-    let (mantissa, leading, exponent) = if value == 0.0 {
-        ("0".repeat(width + fraction.len()), width, 0)
+    let treat_as_zero = value == 0.0 || crate::catalogue::excel_hi16_zero(raw_value);
+    let (mantissa, leading, exponent, nonzero) = if treat_as_zero {
+        ("0".repeat(width + fraction.len()), width, 0, false)
+    } else if value.is_subnormal() {
+        // Non-hi16-zero subnormals (positive >= 2^-1026 and all negative subnormals) format as
+        // 0.00...E-01 with their sign retained (dc-tfoh7; Excel 16.0.20625.20142).
+        ("0".repeat(width + fraction.len()), width, -1, true)
     } else if width == 0 {
         let (exponent, digits) = literal_significand(value, fraction.len());
-        (digits, 0, exponent)
+        (digits, 0, exponent, true)
     } else {
         let first = fifteen(value);
         let point = first.coefficient.digits().len() as i64 + first.exponent as i64;
@@ -1478,7 +1485,7 @@ fn scientific(
                 digits = format!("1{}", "0".repeat((leading - 1) as usize + fraction.len()));
             }
         }
-        (digits, leading as usize, exponent)
+        (digits, leading as usize, exponent, true)
     };
     let (whole, frac) = mantissa.split_at(leading);
     let mut out = if grouped && !whole_places.is_empty() {
@@ -1506,7 +1513,7 @@ fn scientific(
         }
         out.push_str(&format!("E{sign}{:0width$}", exponent.abs()));
     }
-    Ok((out, value != 0.0))
+    Ok((out, nonzero))
 }
 
 /// A fraction section: an optional integer part, then numerator placeholders, `/` and a
