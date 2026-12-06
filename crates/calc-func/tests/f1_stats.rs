@@ -10687,3 +10687,33 @@ fn ets_retains_six_when_the_confirmed_eleven_lag_crest_is_lower() {
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
 }
+
+/// Excel 16.0.20625.20142 retains the confirmed eleven-lag period after
+/// the sixth complete cycle when the dominant bin is beside its second harmonic.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_recovers_eleven_when_the_sixth_cycle_completes() {
+    let history = [
+        0xbf94_a42e_6083_3f17, 0x3ff1_4980_22f4_7d6b, 0x3ff2_efae_5c9c_8021, 0x3fd4_afba_1ece_6c64,
+        0xbfdd_0f18_8b1e_2229, 0xbfd0_fe0d_5009_eccf, 0x3fe0_8569_3ae6_3fa7, 0x3fea_81a9_cc4f_0c44,
+        0x3fc6_de6b_9f07_2585, 0xbfed_490f_22c5_0b63, 0xbff5_d3bf_6381_9655, 0xbfe1_ec2c_73f3_f69e,
+        0x3fe9_7af4_7e75_487f, 0x3ff6_a063_76dd_6a27, 0x3fec_bbe1_7d7c_583f, 0xbf82_5bad_33ba_a0b2,
+        0xbfd5_a44d_321f_5a0b, 0x3fcb_94ed_0f6f_00c9, 0x3fed_cbaa_11cf_658c, 0x3fe8_7b8a_08f8_41e5,
+        0xbfd3_697f_d3f3_6d30, 0xbff2_b449_b6b7_c3c0, 0xbfed_9152_8da8_b2d7, 0x3fd0_95c3_01c1_73ce,
+        0x3ff5_e70d_c9ec_c036, 0x3ff6_e851_1a0f_c3ec, 0x3fe1_062b_948c_3c9a, 0xbfc9_c522_a8db_fd84,
+        0x3f97_40cb_d79b_d077, 0x3fe8_dfa8_ac27_9af2, 0x3ff1_3ee4_8d79_fdd3, 0x3fda_f403_7ff5_370e,
+        0xbfe6_5236_def9_f60e, 0xbff1_c4d5_314f_5730, 0xbfcf_cfc5_1233_9a3b, 0x3ff1_4e8c_705c_eada,
+        0x3ffa_7e9d_b4c9_862c, 0x3ff2_48f2_c851_ec68, 0x3fcd_491c_a245_bc24, 0xbfb8_1dd9_58db_f939,
+        0x3fe0_2c6b_2795_2706, 0x3ff3_5619_4483_ad61, 0x3fef_7037_33ff_9367, 0xbfb4_3498_bbd0_f510,
+        0xbfed_1119_fd71_1708, 0xbfe5_03d4_9152_8500, 0x3fe1_9781_1248_aa26, 0x3ffa_975e_26eb_559c,
+        0x3ffa_9dd4_7147_a9e2, 0x3fe7_e643_66c6_6234, 0x3fb0_3bdb_ff1f_5285, 0x3fd3_06b9_f341_afb8,
+        0x3ff0_9890_71af_144f, 0x3ff5_7523_5937_9bf2, 0x3fe4_e568_8d26_e3b3, 0xbfdf_2024_7adf_3c58,
+        0xbfea_e3c3_2de0_1c61, 0x3fae_4583_136c_c5f0, 0x3ff5_aaaf_1188_974f, 0x3ffe_8f7b_3398_2303,
+        0x3ff6_3bec_2129_61f4, 0x3fdc_ee07_ff53_8346, 0x3fc4_69b0_9dc3_41ee, 0x3fe9_ba4d_5b35_2e1c,
+        0x3ff7_84a2_987f_1502, 0x3ff3_3a48_dfe6_dbc3,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    for (count, period) in [(65, 6.0), (66, 11.0)] {
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history[..count]), col(&timeline[..count])]), period);
+    }
+}

@@ -1,0 +1,189 @@
+{
+ "function": "LN",
+ "class": "hard/INTEL-6-60",
+ "selection": "the 13 LN inputs where hard x87 on INTEL-6-60 differs from Excel's AMD reading (x87_cpu.rs; docs/x87-atlas/CLAIMS.md X87.FYL2X.INTEL-6-60.VALUE-model-witnesses); awaiting an Intel Excel reading (dc-ymjf.7).",
+ "witnesses": [
+  {
+   "id": "x87-cpu-ln-01",
+   "args": [
+    "0x11f544676cf1bf2f"
+   ],
+   "reference_reading": {
+    "answer": "0xc07fddf2ad7e124d",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-02",
+   "args": [
+    "0x1eb393c13e56f40a"
+   ],
+   "reference_reading": {
+    "answer": "0xc07708d724444078",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-03",
+   "args": [
+    "0x2d20badbb5556728"
+   ],
+   "reference_reading": {
+    "answer": "0xc06a12f75473f581",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-04",
+   "args": [
+    "0x2d3693905c941f14"
+   ],
+   "reference_reading": {
+    "answer": "0xc069f331dcfe7f08",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-05",
+   "args": [
+    "0x2e68258fb8991289"
+   ],
+   "reference_reading": {
+    "answer": "0xc0684b9c09fc3ba6",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-06",
+   "args": [
+    "0x420be30a078fed72"
+   ],
+   "reference_reading": {
+    "answer": "0x40376deebfb7f46e",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-07",
+   "args": [
+    "0x4574658f6970c8b6"
+   ],
+   "reference_reading": {
+    "answer": "0x404e9eafb5cc42c6",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-08",
+   "args": [
+    "0x461d6906690fdadb"
+   ],
+   "reference_reading": {
+    "answer": "0x40512261215c415e",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-09",
+   "args": [
+    "0x4d7d2f67e7585ef8"
+   ],
+   "reference_reading": {
+    "answer": "0x4062ca44831b0c3a",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-10",
+   "args": [
+    "0x4fb4742155e8cc52"
+   ],
+   "reference_reading": {
+    "answer": "0x4065dd65ac726cee",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-11",
+   "args": [
+    "0x501baf60a3904e63"
+   ],
+   "reference_reading": {
+    "answer": "0x40666c2b3ad75615",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-12",
+   "args": [
+    "0x559d2eada7837182"
+   ],
+   "reference_reading": {
+    "answer": "0x406e0dc1bc5d2a56",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  },
+  {
+   "id": "x87-cpu-ln-13",
+   "args": [
+    "0x6fffb3b90594a629"
+   ],
+   "reference_reading": {
+    "answer": "0x4080a82aa75e37f7",
+    "excel_build": "20527",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -1,
+   "source": "crates/calc-func/tests/f1_support/x87_cpu.rs ROWS; LN full bank row judged last_bit on hard/INTEL-6-60"
+  }
+ ]
+}
