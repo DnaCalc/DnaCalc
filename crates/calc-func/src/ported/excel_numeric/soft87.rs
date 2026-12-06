@@ -1415,8 +1415,9 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
 /// ln 2 as the Intel F2XM1 shape multiplies by it: `0xB17217F7D1CF79ABC * 2^-68`.
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
-/// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, `e^t - 1` of that `t`, rounded once; below
-/// 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 up, the exact value rounded once.
+/// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
+/// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 up, the exact value
+/// rounded once.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     // From 1/4 up the hardware is nearer the exact rounding than this form (another path; the
@@ -1441,20 +1442,58 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
         m: t.m & !((1u128 << 61) - 1),
         ..t
     };
-    big_expm1(t).to_ext(cw)
+    // e^t - 1 = t + Q: Q is formed as t64 * R, t64 the cut t rounded to 64 bits with ties away
+    // from zero, R = (e^t - 1 - t) / t cut to 67 bits; the product rounded to nearest at 64 bits
+    // and added to t exactly, then the sum rounded once.
+    let r = big_expm1(t).sub(t).div(t);
+    let r = Big {
+        m: r.m & !((1u128 << 61) - 1),
+        ..r
+    };
+    let t64 = {
+        let keep = t.m >> 64;
+        let up = (t.m as u64) >> 63 == 1;
+        match keep + up as u128 {
+            k if k >> 64 == 1 => Big {
+                m: 1 << 127,
+                e: t.e + 1,
+                ..t
+            },
+            k => Big { m: k << 64, ..t },
+        }
+    };
+    let p = t64.mul(r);
+    let q64 = {
+        let keep = p.m >> 64;
+        let low = p.m as u64;
+        let up = low > 1 << 63 || (low == 1 << 63 && keep & 1 == 1);
+        match keep + up as u128 {
+            k if k >> 64 == 1 => Big {
+                m: 1 << 127,
+                e: p.e + 1,
+                ..p
+            },
+            k => Big { m: k << 64, ..p },
+        }
+    };
+    let v = t.add(q64);
+    // The sum is exact when q64's last bit lies inside v's 128 bits.
+    let exact = q64.e - 63 >= v.e - 127;
+    round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
 /// Intel (`Soft-Intel`, `Hybrid-Intel`).
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
 
-    /// `x * ln 2` cut toward zero to 67 bits, then `e^t - 1` of the cut `t`, rounded once: the
-    /// shape the x87 atlas's interval probe found on INTEL-6-60 (dc-gj1cr.4). `ln 2` is
+    /// `x * ln 2` cut toward zero to 67 bits, then `e^t - 1` of the cut `t` formed as below and
+    /// rounded once: the shape the x87 atlas's interval probe found on INTEL-6-60 (dc-gj1cr.4). `ln 2` is
     /// `0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits: the same value). Below
-    /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. From 1/4 up it is
-    /// nearer the exact rounding (another path), which stays the guess there. Between 2^-68 and
-    /// 2^-12 nearly every probe row follows this; from 2^-12 to 1/4 the share falls as the
-    /// hardware's higher-order terms carry more error than this form (docs/x87-atlas/CLAIMS.md).
+    /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. `e^t - 1` is
+    /// `t + Q`, Q formed as `t64 * R` rounded to 64 bits (t64: t rounded to 64 bits, ties away;
+    /// R = (e^t - 1 - t) / t cut to 67 bits) and added to t exactly. From 1/4 up it is nearer
+    /// the exact rounding (a 1/64 table), which stays the guess there. Deep walks: every row
+    /// from 2^-11 down, 99.6% from 2^-3 (docs/x87-atlas/CLAIMS.md).
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
         super::f2xm1_cut67(x, transcendental_cw(cw))
     }
@@ -1736,6 +1775,42 @@ mod tests {
             ],
         ];
         for [x, rn, rd, ru] in tiny {
+            let x = value(x);
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        // From 2^-12 up the higher-order part is t64 * R rounded to 64 bits, t64 the cut t rounded
+        // to 64 bits with ties away: four operands near 0.14 and -0.13 where e^t - 1 of the cut t
+        // is one unit off under at least one control word (deep walks 2 and 3, same host and day);
+        // on three of them RD equals RU, so the internal value is that 64-bit result.
+        let higher: [[u128; 4]; 4] = [
+            [
+                0x3ffc_8f17_d444_fd20_71e5,
+                0x3ffb_d04b_4251_b77d_e02e,
+                0x3ffb_d04b_4251_b77d_e02d,
+                0x3ffb_d04b_4251_b77d_e02e,
+            ],
+            [
+                0x3ffc_8f17_d444_fd20_71e6,
+                0x3ffb_d04b_4251_b77d_e02f,
+                0x3ffb_d04b_4251_b77d_e02f,
+                0x3ffb_d04b_4251_b77d_e02f,
+            ],
+            [
+                0xbffc_84e8_20f4_1d8f_d15a,
+                0xbffb_b033_f927_1c46_ebd4,
+                0xbffb_b033_f927_1c46_ebd4,
+                0xbffb_b033_f927_1c46_ebd4,
+            ],
+            [
+                0xbffc_84e8_20f4_1d8f_d15e,
+                0xbffb_b033_f927_1c46_ebd9,
+                0xbffb_b033_f927_1c46_ebd9,
+                0xbffb_b033_f927_1c46_ebd9,
+            ],
+        ];
+        for [x, rn, rd, ru] in higher {
             let x = value(x);
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
@@ -2219,8 +2294,8 @@ mod hardware {
             equal[1][1]
         );
         if vendor == *b"GenuineIntel" {
-            // INTEL-6-60 (dna-koderbot): the cut-67 form misses only from 2^-12 up, most of
-            // all just below 1/4; the exact rounding misses about one row in ten.
+            // INTEL-6-60 (dna-koderbot): the model misses about one row in a thousand, from 2^-10
+            // up; the exact rounding misses about one row in ten.
             assert!(
                 equal[0][0] >= n * 99 / 100,
                 "Intel model to nearest: {}",
