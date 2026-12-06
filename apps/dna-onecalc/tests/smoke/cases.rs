@@ -1380,7 +1380,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Formula("=1/3"),
-            Action::Into("[class=dna-fe-format] input", "0.00"),
+            Action::Into("[data-skin0=format]", "0.00"),
             Action::Click("[data-skin0=evaluate]"),
         ],
         checks: &[
@@ -1415,9 +1415,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             // systems' default and the dynamic form.
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", false),
-            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=0.1+0.2"),
             Action::Click("[data-skin0=evaluate]"),
+            Action::Wait(Check::Text("[data-skin0=raw]", "0.30000000000000004")),
+            Action::Click("[data-skin0=look-closer]"),
         ],
         checks: &[
             Check::Text("[data-skin0=scope-shown]", "0.3"),
@@ -1431,8 +1433,9 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", false),
-            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=0.1+0.2"),
+            Action::OpenDetails("[data-skin0=compare-tool]"),
             Action::Into("[data-skin0=compare-formula]", "=0.3"),
             Action::Click("[data-skin0=compare]"),
         ],
@@ -1451,7 +1454,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", false),
-            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=0.5-0.4-0.1"),
             Action::Click("[data-skin0=evaluate]"),
         ],
@@ -1462,7 +1465,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", false),
-            Action::Into("[class=dna-fe-format] input", "General"),
+            Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=(0.5-0.4-0.1)"),
             Action::Click("[data-skin0=evaluate]"),
         ],
@@ -1476,16 +1479,16 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Absent("[data-skin0=raw]"),
-            Check::Js(
-                "the refusal offers a formula-only workbook handoff",
-                "document.querySelector('[data-skin0=workbook-required] a')?.hash === '#f=%3DROW%28%29'",
-            ),
+            Check::Starts("[data-skin0=workbook-required]", "Needs a workbook."),
+            Check::Rendered("[data-skin0=copy-formula]", true),
+            // Never a named input for a cell: the offer is for undefined names only.
+            Check::Absent("[data-skin0=give-value]"),
         ],
     },
     Case {
         name: "skin 0 uses literal named inputs and presents a bounded array",
         actions: &[
-            Action::Into("[class=dna-fe-format] input", "0.00"),
+            Action::Into("[data-skin0=format]", "0.00"),
             // Implicit intersection would reduce the array.
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::SetChecked("[data-skin0=date-1904]", false),
@@ -1534,6 +1537,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 evaluates a relative conditional formula on the visible array page",
         actions: &[
+            Action::Click("[data-skin0=display-toggle]"),
             Action::Choose("[data-skin0=rule]", "formula"),
             Action::Into("[data-skin0=rule-operand]", "=A1>600"),
             Action::Click("[data-skin0=apply-rule]"),
@@ -1554,6 +1558,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 loads a VBA provider and evaluates it on explicit request",
         actions: &[
+            Action::Click("[data-skin0=more]"),
             Action::OpenDetails("[data-skin0=vba]"),
             Action::Into(
                 "[data-skin0=vba-source]",
@@ -1614,11 +1619,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("[data-skin0=raw]", "#NAME?")],
     },
     Case {
-        name: "skin 0 restores the scratchpad without evaluating its draft",
+        name: "skin 0 restores the scratchpad, and Automatic calculation answers it",
         actions: &[Action::Formula("=7+9"), Action::Reload],
         checks: &[
             Check::Value("formula", "=7+9"),
-            Check::Absent("[data-skin0=raw]"),
+            Check::Text("[data-skin0=raw]", "16"),
         ],
     },
     Case {
@@ -1782,11 +1787,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "skin 0 keeps the primary array pageable after Compare and Gallery evaluations",
+        name: "skin 0 keeps the primary array pageable after a Compare evaluation",
         actions: &[
-            Action::SetChecked("[data-skin0=legacy-form]", false),
-            Action::Into("[class=dna-fe-format] input", "General"),
             Action::Formula("=SEQUENCE(33)"),
+            Action::Click("[data-skin0=evaluate]"),
+            Action::OpenDetails("[data-skin0=compare-tool]"),
             Action::Into("[data-skin0=compare-formula]", "=1+2"),
             Action::Click("[data-skin0=compare]"),
             Action::Wait(Check::Text(
@@ -1795,11 +1800,6 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             )),
             Action::Click("[data-skin0=next-rows]"),
             Action::Wait(Check::Text("[data-skin0=array] tbody td span", "33")),
-            Action::Click("[data-gallery-plate=lambda-factorial] [data-gallery=show]"),
-            Action::Wait(Check::Text(
-                "[data-gallery-plate=lambda-factorial] [data-gallery=verdict]",
-                "Matches Excel",
-            )),
             Action::Click("[data-skin0=prev-rows]"),
         ],
         checks: &[Check::Text("[data-skin0=array] tbody td span", "1")],
@@ -1858,10 +1858,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 starts a new scratchpad after adding an empty input row",
         actions: &[
             Action::Reload,
-            Action::Wait(Check::Rendered("[data-skin0=new-draft]", true)),
+            Action::Wait(Check::Rendered("[data-skin0=more]", true)),
+            Action::Click("[data-skin0=more]"),
             Action::Click("[data-skin0=new-draft]"),
             Action::Wait(Check::Value("formula", "")),
-            Action::Click("[aria-labelledby=dna-fe-inputs-heading] button"),
+            Action::Click("[data-skin0=add-input]"),
             Action::Wait(Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 2)),
             Action::Click("[data-skin0=new-draft]"),
         ],
@@ -1870,65 +1871,349 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 1),
         ],
     },
+    // fxi1: the first screen (picks 3-5). On the bundle's own page (the mast, not the site header)
+    // the editor, the answer and Start here are on the first screen at each size.
     Case {
-        name: "skin 0 calculates, restores and reopens a scratch worksheet",
+        name: "skin 0 first screen at 1518x980: the formula, its answer and Start here",
+        actions: &[Action::Window(1518, 980), Action::Wait(Check::Text("[data-skin0=raw]", "1580.1700587324092"))],
+        checks: &[
+            Check::Value("formula", "=PMT(6.5%/12, 30*12, -250000)"),
+            Check::Starts("[data-skin0=caption]", "Monthly payment on a 250,000 loan"),
+            Check::Js(
+                "editor top <= 200, answer bottom <= 420, Start here on the first screen, rail level with the editor",
+                "(function(){var r=function(s){return document.querySelector(s).getBoundingClientRect();};var e=r('[data-onecalc=formula]'),a=r('[data-skin0=answer]'),s=r('[data-skin0=start]'),l=r('.fx-rail');return e.top<=200&&a.bottom<=420&&s.bottom<=innerHeight&&Math.abs(l.top-e.top)<140&&l.left>e.right;})()",
+            ),
+            Check::Fits,
+        ],
+    },
+    Case {
+        name: "skin 0 first screen at 1280x720: Start here is above the fold",
+        actions: &[Action::Window(1280, 720)],
+        checks: &[
+            Check::Js(
+                "editor top <= 200, answer bottom <= 420, Start here bottom within 720",
+                "(function(){var r=function(s){return document.querySelector(s).getBoundingClientRect();};var e=r('[data-onecalc=formula]'),a=r('[data-skin0=answer]'),s=r('[data-skin0=start]');return e.top<=200&&a.bottom<=420&&s.bottom<=innerHeight;})()",
+            ),
+            Check::Fits,
+        ],
+    },
+    Case {
+        name: "skin 0 first screen at 390x844: the rail folds into tabs directly under the answer",
+        actions: &[Action::Window(390, 844)],
+        checks: &[
+            Check::Narrow(400),
+            Check::Fits,
+            Check::Js(
+                "editor top <= 260, answer and the tabs on the first screen, tabs above Steps",
+                "(function(){var r=function(s){return document.querySelector(s).getBoundingClientRect();};var e=r('[data-onecalc=formula]'),a=r('[data-skin0=answer]'),t=r('.fx-tabs'),st=r('[data-skin0=steps]');return e.top<=260&&a.bottom<=innerHeight&&t.height>0&&t.bottom<=innerHeight&&t.top>=a.bottom&&(st.height===0||st.top>=t.bottom);})()",
+            ),
+            Check::Js("the rail is not a column beside the formula", "getComputedStyle(document.querySelector('.fx-rail')).display==='contents'"),
+        ],
+    },
+    Case {
+        name: "skin 0 at 390x844: the Inputs tab shows the inputs, Steps hides",
+        actions: &[Action::Click("[data-skin0=tab-inputs]")],
+        checks: &[
+            Check::Rendered("[placeholder=TaxRate]", true),
+            Check::Rendered("[data-skin0=steps]", false),
+            Check::Attr("[data-skin0=tab-inputs]", "aria-selected", "true"),
+        ],
+    },
+    Case {
+        name: "skin 0 at 390x844: the key bar shows only while editing, with ; and Calculate",
+        actions: &[Action::Click("formula")],
+        checks: &[
+            Check::Rendered("[data-skin0=keybar]", true),
+            Check::Js(
+                "the key bar has ; and its fx and Calculate keys sit inside the screen",
+                "(function(){var k=document.querySelector('[data-skin0=keybar]');var b=Array.prototype.slice.call(k.querySelectorAll('button'));var semi=b.some(function(x){return x.textContent===';';});var fixed=k.querySelectorAll('.fx-keybar-fixed');return semi&&fixed.length===2&&Array.prototype.every.call(fixed,function(f){var r=f.getBoundingClientRect();return r.right<=innerWidth&&r.left>=0;});})()",
+            ),
+        ],
+    },
+    // fxi1 pick 6: Automatic calculation, the slow-formula pause, On Enter, and the Enter keys.
+    Case {
+        name: "skin 0 Automatic: typing =1+2 shows 3 with no key pressed",
+        actions: &[Action::Window(1280, 900), Action::Formula("=1+2")],
+        checks: &[Check::Text("[data-skin0=raw]", "3"), Check::Starts("[data-skin0=answer-state]", "calculated")],
+    },
+    Case {
+        name: "skin 0 Automatic pauses after a slow calculation and keeps the last answer",
         actions: &[
-            Action::Click("[data-skin0=scratch-mode]"),
-            Action::Into("[data-scratch-cell=A1]", "2"),
-            Action::Into("[data-scratch-cell=A2]", "3"),
-            Action::Formula("=SUM(A1:A3)"),
+            Action::Wait(Check::Js("a test's slow calculation", "(window.__onecalcSlowMs=400, true)")),
+            Action::Formula("=2+2"),
+            Action::Wait(Check::Js(
+                "the 400 ms calculation is reported as slow",
+                "/^calculated · 4\\d\\d ms \\(slow\\)$/.test(document.querySelector('[data-skin0=answer-state]').textContent)",
+            )),
+            Action::Keys("formula", "+1"),
+            Action::PauseMillis(700),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=answer-state]", "Slow formula: Automatic calculation paused. Press Calculate."),
+            Check::Text("[data-skin0=raw]", "4"),
+            Check::Count("[data-skin0=answer] .fx-dim", 1),
+        ],
+    },
+    Case {
+        name: "skin 0 Calculate runs the paused formula and Automatic resumes",
+        actions: &[
+            Action::Wait(Check::Js("no slow calculation", "(delete window.__onecalcSlowMs, true)")),
             Action::Click("[data-skin0=evaluate]"),
             Action::Wait(Check::Text("[data-skin0=raw]", "5")),
-            Action::Reload,
-            Action::Wait(Check::Value("[data-scratch-cell=A2]", "3")),
-            Action::Click("[data-skin0=export-workbook]"),
-            Action::Wait(Check::Text("[data-skin0=workbook-status]", "Workbook exported")),
-            Action::Click("[data-skin0=new-draft]"),
-            Action::Wait(Check::Value("formula", "")),
-            Action::UploadDownloadTo("formula-explorer.xlsx", "[data-skin0=open-workbook]"),
-            Action::Wait(Check::Value("[data-scratch-cell=A2]", "3")),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Formula("=3*3"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "9")],
+    },
+    Case {
+        name: "skin 0 On Enter: an edit dims the answer until Enter",
+        actions: &[
+            Action::Choose("[data-skin0=calc-mode]", "enter"),
+            Action::Formula("=5*5"),
+            Action::PauseMillis(600),
         ],
         checks: &[
-            Check::Value("formula", "=SUM(A1:A3)"),
-            Check::Value("[data-scratch-cell=A1]", "2"),
-            Check::Text("[data-skin0=raw]", "5"),
+            Check::Text("[data-skin0=answer-state]", "Formula changed: press Enter or Calculate"),
+            Check::Text("[data-skin0=raw]", "9"),
+            Check::Count("[data-skin0=answer] .fx-dim", 1),
         ],
     },
     Case {
-        name: "skin 0 uses arrows to point from its scratch formula cell",
-        actions: &[
-            Action::Into("[data-skin0=scratch-formula-cell]", "C1"),
-            Action::Formula("="),
-            Action::Keys("formula", "\u{E012}"),
-            Action::Wait(Check::Value("formula", "=B1")),
-            Action::Keys("formula", "\u{E008}\u{E015}\u{E000}"),
-        ],
+        name: "skin 0 On Enter: Enter calculates and writes the link",
+        actions: &[Action::Keys("formula", "\u{E007}")],
         checks: &[
-            Check::Value("formula", "=B1:B2"),
-            Check::Count("[aria-label='Scratch worksheet'] .dna-fe-scratch-pointed", 2),
+            Check::Text("[data-skin0=raw]", "25"),
+            Check::Value("formula", "=5*5"),
+            Check::Js("the address holds the formula and the mode", "location.hash.indexOf('f=%3D5%2A5')===1&&location.hash.indexOf('calc=enter')>0"),
         ],
     },
     Case {
-        name: "skin 0 points to a scratch range by mouse and can still edit cells",
+        name: "skin 0 Alt+Enter and Shift+Enter put a line break in the formula",
         actions: &[
-            Action::Formula("=1"),
-            Action::Into("[data-scratch-cell=A1]", "2"),
-            Action::Into("[data-scratch-cell=A2]", "3"),
-            Action::Formula("=SUM("),
-            Action::Click("[data-scratch-cell=A1]"),
-            Action::Wait(Check::Value("formula", "=SUM(A1")),
-            Action::ShiftClick("[data-scratch-cell=A2]"),
-            Action::Wait(Check::Value("formula", "=SUM(A1:A2")),
-            Action::Wait(Check::Focused("formula")),
-            Action::Keys("formula", ")"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Formula("=1+"),
+            Action::KeyChord("\u{E00A}", "\u{E007}"),
+            Action::Keys("formula", "2"),
+            Action::KeyChord("\u{E008}", "\u{E007}"),
+            Action::Keys("formula", "+3"),
+        ],
+        checks: &[Check::Value("formula", "=1+\n2\n+3")],
+    },
+    Case {
+        name: "skin 0 remembers On Enter in this browser",
+        actions: &[Action::Reload],
+        checks: &[Check::Value("[data-skin0=calc-mode]", "enter")],
+    },
+    Case {
+        name: "skin 0 switches back to Automatic",
+        actions: &[Action::Choose("[data-skin0=calc-mode]", "auto"), Action::Formula("=4+4")],
+        checks: &[Check::Text("[data-skin0=raw]", "8")],
+    },
+    // fxi1 picks 7, 8: the steps come from the pass that gave the answer.
+    Case {
+        name: "skin 0 steps: =IF(TRUE,1,RAND()) answers 1 and RAND is not evaluated",
+        actions: &[
+            Action::Choose("[data-skin0=calc-mode]", "auto"),
+            Action::Formula("=IF(TRUE,1,RAND())"),
+            Action::Click("[data-skin0=steps-toggle]"),
+            Action::Wait(Check::Rendered("[data-skin0=outline]", true)),
         ],
         checks: &[
-            Check::Value("formula", "=SUM(A1:A2)"),
-            Check::Value("[data-scratch-cell=A2]", "3"),
-            Check::Text("[data-skin0=raw]", "5"),
-            Check::Count("[aria-label='Scratch worksheet'] .dna-fe-scratch-pointed", 0),
+            Check::Text("[data-skin0=raw]", "1"),
+            Check::Js(
+                "the RAND() step is marked not evaluated and has no value",
+                "(function(){var s=Array.prototype.filter.call(document.querySelectorAll('[data-skin0=step]'),function(li){return li.querySelector('.fx-step-text').textContent==='RAND()';});return s.length===1&&s[0].getAttribute('data-skipped')==='true'&&s[0].querySelector('[data-skin0=step-value]').textContent==='—';})()",
+            ),
+            Check::Js("the steps say they are the pass that gave the answer", "document.querySelector('[data-skin0=steps-note]').textContent.indexOf('It is the evaluation that gave the result shown')>=0"),
+        ],
+    },
+    Case {
+        name: "skin 0 steps: =IFERROR(1/0,0)+NA() is #N/A and nothing claims where the error came from",
+        actions: &[Action::Formula("=IFERROR(1/0,0)+NA()"), Action::Wait(Check::Text("[data-skin0=raw]", "#N/A"))],
+        checks: &[
+            Check::Js(
+                "no causal arrow or 'came from' line in the answer or the steps",
+                "document.querySelector('[data-skin0=steps]').textContent.indexOf('came from')<0&&document.querySelector('[data-skin0=answer]').textContent.indexOf('came from')<0&&!document.querySelector('[data-origin]')",
+            ),
+            Check::Js(
+                "the 1/0 step shows #DIV/0! and IFERROR's step shows 0",
+                "(function(){var v=function(t){var li=Array.prototype.find.call(document.querySelectorAll('[data-skin0=step]'),function(li){return li.querySelector('.fx-step-text').textContent===t;});return li?li.querySelector('[data-skin0=step-value]').textContent:null;};return v('1/0')==='#DIV/0!'&&v('IFERROR(1/0,0)')==='0'&&v('NA()')==='#N/A';})()",
+            ),
+        ],
+    },
+    Case {
+        name: "skin 0 steps: =IFERROR(1/0,7) is 7, and =IFERROR(NA(),0)+NA() lists both NA() calls",
+        actions: &[
+            Action::Formula("=IFERROR(1/0,7)"),
+            Action::Wait(Check::Text("[data-skin0=raw]", "7")),
+            Action::Formula("=IFERROR(NA(),0)+NA()"),
+            Action::Wait(Check::Text("[data-skin0=raw]", "#N/A")),
+        ],
+        checks: &[
+            Check::Js("two NA() steps, each #N/A", "Array.prototype.filter.call(document.querySelectorAll('[data-skin0=step]'),function(li){return li.querySelector('.fx-step-text').textContent==='NA()'&&li.querySelector('[data-skin0=step-value]').textContent==='#N/A';}).length===2"),
+            Check::Js("no 'came from' line", "document.querySelector('[data-skin0=steps]').textContent.indexOf('came from')<0"),
+        ],
+    },
+    Case {
+        name: "skin 0 steps: Next and the arrow keys move the current step and light it in the formula",
+        actions: &[
+            Action::Formula("=1+2*3"),
+            Action::Wait(Check::Text("[data-skin0=raw]", "7")),
+            Action::Click("[data-skin0=step-next]"),
+            Action::Wait(Check::Text("[data-skin0=step-position]", "2 of 2")),
+            Action::Keys("[data-skin0=step][data-current=true] button", "\u{E013}"),
+        ],
+        checks: &[
+            // 2*3 runs first, then 1+2*3; the arrow went back to 2*3, lit in the formula.
+            Check::Text("[data-skin0=step-position]", "1 of 2"),
+            Check::Count("[data-skin0=step][data-current=true]", 1),
+            Check::Js("the lit part is 2*3", "Array.prototype.map.call(document.querySelectorAll('[data-onecalc=highlight] .oc-focus'),function(e){return e.textContent;}).join('')==='2*3'"),
+            Check::Focused("[data-skin0=step][data-current=true] button"),
+        ],
+    },
+    // fxi1 pick 12: the link grammar round trip.
+    Case {
+        name: "skin 0 link: inputs, format and 1904 dates travel in the link",
+        actions: &[Action::FormulaLink("#f=%3D2%2AX&in.X=21&fmt=0.00&d1904=1")],
+        checks: &[
+            Check::Value("formula", "=2*X"),
+            Check::Text("[data-skin0=formatted]", "42.00"),
+            Check::Value("[placeholder=TaxRate]", "X"),
+            Check::Value("[placeholder='0.065']", "21"),
+            Check::Rendered("[data-skin0=marker-date-1904]", true),
+        ],
+    },
+    Case {
+        name: "skin 0 link: Share writes the visible formula, inputs and changed settings back",
+        actions: &[Action::Keys("formula", "+1"), Action::Click("[data-skin0=share]")],
+        checks: &[Check::Js(
+            "the address holds f, in.X, fmt and d1904, and leaves the default locale out",
+            "(function(){var h=location.hash;return h.indexOf('#f=%3D2%2AX%2B1')===0&&h.indexOf('in.X=21')>0&&h.indexOf('fmt=0.00')>0&&h.indexOf('d1904=1')>0&&h.indexOf('loc=')<0;})()",
+        )],
+    },
+    Case {
+        name: "skin 0 link: a second link in the same tab opens its formula",
+        actions: &[
+            Action::Wait(Check::Js("a later link in the same tab", "(location.hash='#f=%3D6%2A7', true)")),
+            Action::Wait(Check::Value("formula", "=6*7")),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "42")],
+    },
+    // fxi1 pick 13: from the daily puzzle, guess first.
+    Case {
+        name: "skin 0 daily: guess=1 holds the answer back and offers the four choices",
+        actions: &[Action::FormulaLink("#f=%3D1%2BTRUE&from=daily:newcomer-01&guess=1")],
+        checks: &[
+            Check::Rendered("[data-skin0=answer-held]", true),
+            Check::Absent("[data-skin0=raw]"),
+            Check::Count("[data-skin0=daily-choice]", 4),
+            Check::Text("[data-skin0=announce]", ""),
+            Check::Attr("[data-skin0=back-to-puzzle]", "href", "/daily/#p=newcomer-01"),
+        ],
+    },
+    Case {
+        name: "skin 0 daily: an edit is calculated and labelled as such; Restore puzzle holds it back again",
+        actions: &[
+            Action::Formula("=1+FALSE"),
+            Action::Wait(Check::Text("[data-skin0=raw]", "1")),
+        ],
+        checks: &[Check::Rendered("[data-skin0=daily-edited]", true), Check::Rendered("[data-skin0=restore-puzzle]", true)],
+    },
+    Case {
+        name: "skin 0 daily: after Restore puzzle and a guess, Excel's recorded answer sits beside the calculated one",
+        actions: &[
+            Action::Click("[data-skin0=restore-puzzle]"),
+            Action::Wait(Check::Rendered("[data-skin0=answer-held]", true)),
+            Action::Click("[data-skin0=daily-choice]"),
+        ],
+        checks: &[
+            Check::Text("[data-skin0=daily-recorded]", "2"),
+            Check::Text("[data-skin0=raw]", "2"),
+            Check::Js("the address records the choice", "location.hash.indexOf('g=0')>0&&location.hash.indexOf('guess=1')<0"),
+        ],
+    },
+    // fxi1 pick 14: from the Handbook and back.
+    Case {
+        name: "skin 0 Handbook: the link back to the function's Try it, and each function's Handbook page",
+        actions: &[Action::FormulaLink("#f=%3DROUND%28-7.25%2C1%29&from=handbook:ROUND")],
+        checks: &[
+            Check::Text("[data-skin0=raw]", "-7.3"),
+            Check::Attr("[data-skin0=back-to-handbook]", "href", "https://handbook.dnacalc.com/functions/ROUND.html#try-it"),
+            Check::Attr("[data-skin0=used-function][data-function=ROUND] a", "href", "https://handbook.dnacalc.com/functions/ROUND.html"),
+        ],
+    },
+    Case {
+        name: "skin 0 Handbook: the function under the caret links to its page",
+        actions: &[Action::Formula("=PMT(0.05/12,360,"), Action::Wait(Check::Text("active-parameter", "pv"))],
+        checks: &[Check::Attr("[data-skin0=handbook-link]", "href", "https://handbook.dnacalc.com/functions/PMT.html")],
+    },
+    // fxi1 pick 11: a syntax problem, #NAME? and a workbook refusal are three states.
+    Case {
+        name: "skin 0 states: a syntax problem has its own words",
+        actions: &[Action::Formula("=1+"), Action::Click("[data-skin0=evaluate]")],
+        checks: &[Check::Starts("[data-skin0=syntax]", "This formula has a problem."), Check::Absent("[data-skin0=raw]")],
+    },
+    Case {
+        name: "skin 0 states: an unknown name is #NAME? with an offer to give it a value",
+        actions: &[Action::Formula("=TaxRate*100"), Action::Wait(Check::Text("[data-skin0=raw]", "#NAME?"))],
+        checks: &[
+            Check::Text("[data-skin0=give-value]", "Give TaxRate a value"),
+            Check::Text("[data-skin0=error-meaning]", "a name or function Excel does not know"),
+        ],
+    },
+    Case {
+        name: "skin 0 states: an unknown function is #NAME? with no offer",
+        actions: &[Action::Formula("=MISPLED(1)"), Action::Wait(Check::Text("[data-skin0=raw]", "#NAME?"))],
+        checks: &[Check::Absent("[data-skin0=give-value]")],
+    },
+    Case {
+        name: "skin 0 states: a cell reference needs a workbook, with Copy formula and no named input for A1",
+        actions: &[Action::Formula("=A1*2"), Action::Click("[data-skin0=evaluate]")],
+        checks: &[
+            Check::Starts("[data-skin0=workbook-required]", "Needs a workbook."),
+            Check::Absent("[data-skin0=give-value]"),
+            Check::Absent("[data-skin0=raw]"),
+        ],
+    },
+    Case {
+        name: "skin 0 states: an empty formula asks for one",
+        actions: &[Action::Formula("="), Action::Keys("formula", "\u{E003}")],
+        checks: &[Check::Text("[data-skin0=answer-state]", "Type a formula, starting with =")],
+    },
+    Case {
+        name: "skin 0 states: Give a value adds the name to Inputs and the answer follows",
+        actions: &[
+            Action::Formula("=TaxRate*100"),
+            Action::Wait(Check::Text("[data-skin0=give-value]", "Give TaxRate a value")),
+            Action::Click("[data-skin0=give-value]"),
+            Action::Into("[data-skin0=input-row]:last-of-type [placeholder='0.065']", "0.5"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "50")],
+    },
+    // fxi1 pick 22: accessibility.
+    Case {
+        name: "skin 0 accessibility: one h1, one main, the editor is a textbox with an id",
+        actions: &[],
+        checks: &[
+            Check::Js("one h1 and one main landmark", "document.querySelectorAll('h1').length===1&&document.querySelectorAll('main').length===1"),
+            Check::Role("formula", "textbox"),
+            Check::Attr("formula", "id", "formula"),
+        ],
+    },
+    Case {
+        name: "skin 0 accessibility: the completion list is named by aria-controls and its option by aria-activedescendant",
+        actions: &[Action::Formula("=ROU"), Action::Wait(Check::Rendered("[data-onecalc=completions]", true))],
+        checks: &[
+            Check::Attr("formula", "aria-controls", "formula-completions"),
+            Check::Attr("formula", "aria-activedescendant", "formula-completion-0"),
+            Check::Count("#formula-completions #formula-completion-0", 1),
+        ],
+    },
+    Case {
+        name: "skin 0 accessibility: Display opens with its state in its label",
+        actions: &[Action::Keys("formula", ESCAPE), Action::Formula("=1"), Action::Click("[data-skin0=display-toggle]")],
+        checks: &[
+            Check::Starts("[data-skin0=display-toggle]", "Display & settings · General · English (US) · 1900 dates"),
+            Check::Attr("[data-skin0=display-toggle]", "aria-expanded", "true"),
+            Check::Rendered("[data-skin0=locale]", true),
         ],
     },
 ];
@@ -2061,7 +2346,11 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
         start: 121,
         end: 132,
         core: 4,
-        setup: &[Action::FormulaLink("#f=%3D1%2B2")],
+        setup: &[
+            Action::FormulaLink("#f=%3D1%2B2"),
+            Action::Click("[data-skin0=display-toggle]"),
+            Action::Click("[data-skin0=more]"),
+        ],
     },
     CaseGroup {
         name: "skin-0-default",
@@ -2075,7 +2364,7 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
         start: 141,
         end: 143,
         core: 2,
-        setup: &[],
+        setup: &[Action::Click("[data-skin0=more]")],
     },
     CaseGroup {
         name: "format-lab",
@@ -2094,57 +2383,100 @@ pub(crate) const ONECALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "ribbon",
         start: 150,
-        end: ONECALC_CASES.len() - 8,
+        end: ONECALC_CASES.len() - 39,
         core: 0,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-pinned-array",
-        start: ONECALC_CASES.len() - 8,
-        end: ONECALC_CASES.len() - 7,
+        start: ONECALC_CASES.len() - 39,
+        end: ONECALC_CASES.len() - 38,
         core: 1,
-        setup: &[],
+        setup: &[Action::Click("[data-skin0=more]")],
     },
     CaseGroup {
         name: "skin-0-new-draft",
-        start: ONECALC_CASES.len() - 7,
-        end: ONECALC_CASES.len() - 6,
+        start: ONECALC_CASES.len() - 38,
+        end: ONECALC_CASES.len() - 37,
         core: 1,
-        setup: &[],
+        setup: &[Action::Click("[data-skin0=more]")],
     },
     CaseGroup {
         name: "skin-0-replace-workbook-browser",
-        start: ONECALC_CASES.len() - 6,
-        end: ONECALC_CASES.len() - 5,
+        start: ONECALC_CASES.len() - 37,
+        end: ONECALC_CASES.len() - 36,
         core: 1,
-        setup: &[],
+        setup: &[Action::Click("[data-skin0=more]")],
     },
     CaseGroup {
         name: "skin-0-completion",
-        start: ONECALC_CASES.len() - 5,
-        end: ONECALC_CASES.len() - 4,
+        start: ONECALC_CASES.len() - 36,
+        end: ONECALC_CASES.len() - 35,
         core: 1,
         setup: &[],
     },
     CaseGroup {
         name: "skin-0-empty-draft-inputs",
-        start: ONECALC_CASES.len() - 4,
+        start: ONECALC_CASES.len() - 35,
+        end: ONECALC_CASES.len() - 34,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-first-screen",
+        start: ONECALC_CASES.len() - 34,
+        end: ONECALC_CASES.len() - 29,
+        core: 2,
+        // A first visit: no saved draft and no remembered mode from an earlier group.
+        setup: &[Action::Wait(Check::Js("a first visit", "(localStorage.clear(), true)")), Action::Reload],
+    },
+    CaseGroup {
+        name: "skin-0-calc-mode",
+        start: ONECALC_CASES.len() - 29,
+        end: ONECALC_CASES.len() - 21,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-steps",
+        start: ONECALC_CASES.len() - 21,
+        end: ONECALC_CASES.len() - 17,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-link",
+        start: ONECALC_CASES.len() - 17,
+        end: ONECALC_CASES.len() - 14,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-daily",
+        start: ONECALC_CASES.len() - 14,
+        end: ONECALC_CASES.len() - 11,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-handbook",
+        start: ONECALC_CASES.len() - 11,
+        end: ONECALC_CASES.len() - 9,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "skin-0-states",
+        start: ONECALC_CASES.len() - 9,
         end: ONECALC_CASES.len() - 3,
         core: 1,
         setup: &[],
     },
     CaseGroup {
-        name: "skin-0-scratch-worksheet-browser",
+        name: "skin-0-accessibility",
         start: ONECALC_CASES.len() - 3,
-        end: ONECALC_CASES.len() - 2,
+        end: ONECALC_CASES.len(),
         core: 1,
         setup: &[],
-    },
-    CaseGroup {
-        name: "skin-0-scratch-point",
-        start: ONECALC_CASES.len() - 2,
-        end: ONECALC_CASES.len(),
-        core: 2,
-        setup: &[Action::Click("[data-skin0=scratch-mode]")],
     },
 ];

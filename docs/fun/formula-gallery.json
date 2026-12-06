@@ -38,6 +38,39 @@
    "blurb": "What Excel gets wrong, or right in a way nobody expects. DNA Calc reproduces every one of these, because a workbook depends on them."
   }
  ],
+ "start": [
+  {
+   "title": "Add it up",
+   "formula": "=SUM(12, 30, 7.5)",
+   "notice": "The answer appears as you type.",
+   "try": "Add another number to the list."
+  },
+  {
+   "title": "Dates are numbers",
+   "formula": "=DATE(2026,12,6)",
+   "notice": "Excel keeps a date as a count of days, so the answer is a plain number.",
+   "try": "Open Display and choose the format d mmmm yyyy."
+  },
+  {
+   "title": "Arrays spill",
+   "formula": "=SEQUENCE(3,4)",
+   "notice": "One formula, twelve answers.",
+   "try": "Change 4 to 10."
+  },
+  {
+   "title": "Name it with LET",
+   "formula": "=LET(price, 120, vat, 15%, price*(1+vat))",
+   "notice": "Steps shows each part of the formula with its value.",
+   "try": "Change the VAT to 20%."
+  },
+  {
+   "title": "Excel's surprises",
+   "formula": "=0.1+0.2=0.3",
+   "notice": "TRUE: Excel compares numbers to 15 significant digits.",
+   "try": "Look closer at =0.1+0.2, which Excel shows as 0.3.",
+   "opens": "look"
+  }
+ ],
  "plates": [
   {
    "id": "lambda-factorial",

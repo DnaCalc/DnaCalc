@@ -30,6 +30,35 @@ function loading() {
   return document.getElementById("onecalc-loading");
 }
 
+// The cold start (dc-iopjy, fxi1 pick 21): the page shell holds a plain labelled textarea, so a
+// visitor can type before the engine arrives. Here it gets the formula the app will open (a
+// link's, else the saved draft's, else the page's own example); the app adopts the text and the
+// caret on mount if the visitor has typed. A failed load leaves the text in place to copy.
+(function () {
+  var field = document.getElementById("onecalc-cold");
+  if (!field) { return; }
+  var formula = null;
+  var link = document.getElementById("onecalc");
+  var hash = (link && link.getAttribute("data-link")) || window.location.hash || "";
+  if (hash.indexOf("#f=") === 0) {
+    try { formula = decodeURIComponent(hash.slice(3).split("&")[0]); } catch (error) { formula = null; }
+  }
+  if (formula === null && document.body.hasAttribute("data-onecalc-standalone")) {
+    try {
+      var saved = JSON.parse(window.localStorage.getItem("dna-formula-explorer:1") || "null");
+      if (saved && typeof saved.formula === "string" && saved.formula !== "") { formula = saved.formula; }
+    } catch (error) {
+      // No storage, or a draft from another version: the page's example.
+    }
+  }
+  if (formula !== null) {
+    field.value = formula;
+    var caption = document.getElementById("onecalc-cold-caption");
+    if (caption) { caption.hidden = true; }
+  }
+  field.addEventListener("input", function () { field.setAttribute("data-touched", "true"); });
+})();
+
 // The glue is imported only after the listeners are in place, relative to this file, so the page
 // may put both in an asset folder of their own.
 import("./dna-onecalc-web.js")
@@ -44,6 +73,11 @@ import("./dna-onecalc-web.js")
   })
   .catch(function (error) {
     faults.push("load: " + (error && error.stack ? error.stack : String(error)));
-    var element = loading();
-    if (element) { element.textContent = "DNA Calc - Formula Explorer did not load: " + error; }
+    var status = document.getElementById("onecalc-cold-status");
+    if (status) {
+      status.textContent = "The calculation engine did not load (" + error + "). Your formula is still here to copy; reload to try again.";
+    } else {
+      var element = loading();
+      if (element) { element.textContent = "DNA Calc - Formula Explorer did not load: " + error; }
+    }
   });

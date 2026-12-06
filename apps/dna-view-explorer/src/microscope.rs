@@ -1,15 +1,23 @@
-//! The Number Microscope and Compare panel (dc-bl3q2). It shows only what arrived on the wire:
-//! the engine's formatted text, and the stored double's bits.
+//! Look closer (the Number Microscope, dc-bl3q2) and Compare. They show only what arrived on the
+//! wire: the engine's formatted text, and the stored double's bits.
 
-use calc_skin::microscope::{compare, Comparison, Microscope, FAMOUS_CASES};
+use crate::Bench;
+use calc_skin::microscope::{Comparison, Microscope, compare};
 use calc_skin::{FormulaAnswer, RawValue, TrialValue};
 use dna_skin_runtime::{Live, RequestState};
 use leptos::prelude::*;
 
-/// The shown text and stored bits of a scalar number result.
-fn number(answer: &RequestState<FormulaAnswer>) -> Option<(String, u64)> {
-    let Live::Ready(FormulaAnswer::Evaluated(shown)) = answer.live() else {
+/// The shown text and stored bits of a scalar number in an answer (a conditional rule's answer
+/// too: Look closer works with a rule on, fxi1 pick 10).
+fn number_of(live: &Live<FormulaAnswer>) -> Option<(String, u64)> {
+    let Live::Ready(answer) = live else {
         return None;
+    };
+    let shown = match answer {
+        FormulaAnswer::Evaluated(shown)
+        | FormulaAnswer::Conditional { result: shown, .. }
+        | FormulaAnswer::Traced { result: shown, .. } => shown,
+        _ => return None,
     };
     match &shown.value {
         TrialValue::Scalar(cell) => match cell.raw {
@@ -18,6 +26,10 @@ fn number(answer: &RequestState<FormulaAnswer>) -> Option<(String, u64)> {
         },
         _ => None,
     }
+}
+
+fn number(answer: &RequestState<FormulaAnswer>) -> Option<(String, u64)> {
+    number_of(answer.live())
 }
 
 pub fn verdict(a: u64, b: u64, allowance: u64) -> String {
@@ -50,37 +62,28 @@ pub fn compare_line(
     }
 }
 
-#[component]
-pub fn Panel(
-    result: RwSignal<RequestState<FormulaAnswer>>,
-    other_result: RwSignal<RequestState<FormulaAnswer>>,
-    other: RwSignal<String>,
-    allowance: RwSignal<String>,
-    compare: impl Fn(leptos::ev::MouseEvent) + 'static,
-    famous: impl Fn(&'static str) + Copy + 'static,
-) -> impl IntoView {
-    let cases = FAMOUS_CASES
-        .iter()
-        .map(|(label, text)| {
-            view! { <button type="button" data-skin0="famous" on:click=move |_| famous(text)>{*label}</button> }
-        })
-        .collect_view();
+/// Look closer: what a single-number answer holds, past what the format shows (fxi1 pick 10).
+pub(crate) fn look_closer(bench: Bench, open: RwSignal<bool>) -> impl IntoView {
+    let result = bench.result;
+    let format = bench.format;
     let scope = move || {
-        let Some((shown, bits)) = result.with(number) else {
-            return view! { <p data-skin0="scope-none">"Evaluate a formula whose result is a number to look closer."</p> }.into_any();
-        };
+        if bench.guess_held() {
+            return None;
+        }
+        let (shown, bits) = result.with(|state| number_of(state.live()))?;
         let m = Microscope::of(bits);
         let neighbour = |label: &'static str, n: Option<calc_skin::microscope::Neighbour>| {
             n.map(|n| {
                 let note = if n.subnormal { " (a subnormal: Excel cannot store it)" } else { "" };
                 view! {
-                    <div><dt>{label}</dt><dd data-skin0=label>{n.digits17}" ("{format!("{:016X}", n.bits)}")"{note}</dd></div>
+                    <div><dt>{format!("One step {label}")}</dt><dd data-skin0=label>{n.digits17}" ("{format!("{:016X}", n.bits)}")"{note}</dd></div>
                 }
             })
         };
-        view! {
+        let shown_label = format!("Shown ({} format)", format.get());
+        Some(view! {
             <dl class="dna-fe-value" data-skin0="scope">
-                <div><dt>"Shown (General format)"</dt><dd data-skin0="scope-shown">{shown}</dd></div>
+                <div><dt>{shown_label}</dt><dd data-skin0="scope-shown">{shown}</dd></div>
                 <div><dt>"Excel keeps (15 digits)"</dt><dd data-skin0="scope-15">{m.digits15.clone()}</dd></div>
                 <div><dt>"Stored (17 digits)"</dt><dd data-skin0="scope-17">{m.digits17.clone()}</dd></div>
                 <div><dt>"IEEE bits"</dt><dd data-skin0="scope-bits">{m.hex.clone()}</dd></div>
@@ -89,36 +92,50 @@ pub fn Panel(
                 {neighbour("below", m.below)}
                 {neighbour("above", m.above)}
             </dl>
-        }
-        .into_any()
+        })
     };
+    let available = move || result.with(|state| number_of(state.live()).is_some()) && !bench.guess_held();
+    view! {
+        <div class="fx-look" data-skin0="microscope">
+            <h3>
+                <button type="button" class="fx-quiet" data-skin0="look-closer"
+                    aria-expanded=move || open.get().to_string()
+                    disabled=move || !available()
+                    on:click=move |_| open.update(|o| *o = !*o)>"Look closer at the number"</button>
+            </h3>
+            {move || (!available()).then(|| view! { <p class="fx-hint" data-skin0="scope-none">"For an answer that is a single number."</p> })}
+            {move || open.get().then(scope)}
+        </div>
+    }
+}
+
+/// Compare two formulas' numbers, in Tools.
+pub(crate) fn compare_tool(
+    bench: Bench,
+    other: RwSignal<String>,
+    other_result: RwSignal<RequestState<FormulaAnswer>>,
+    allowance: RwSignal<String>,
+    compare: Box<dyn Fn(leptos::ev::MouseEvent) + 'static>,
+) -> impl IntoView {
+    let result = bench.result;
     let compared = move || {
         let first = result.with(number).map(|(_, bits)| bits);
         let line = allowance.with(|text| other_result.with(|second| compare_line(first, second, text)));
-        match line {
-            Some(line) => view! { <p data-skin0="compare-verdict">{line}</p> }.into_any(),
-            None => ().into_any(),
-        }
+        line.map(|line| view! { <p data-skin0="compare-verdict">{line}</p> })
     };
     view! {
-        <section class="dna-fe-section" aria-labelledby="dna-fe-scope-heading" data-skin0="microscope">
-            <h2 id="dna-fe-scope-heading">"Number microscope"</h2>
-            <div class="dna-fe-actions" role="group" aria-label="Famous cases">{cases}</div>
-            {scope}
-            <h3>"Compare with a second formula"</h3>
-            <div class="dna-fe-input-row">
-                <label>"Second formula"
-                    <input data-skin0="compare-formula" placeholder="=0.3" prop:value=other
-                           on:input=move |event| other.set(event_target_value(&event)) />
-                </label>
-                <label>"Allowed ulps"
-                    <input data-skin0="compare-ulps" inputmode="numeric" prop:value=allowance
-                           on:input=move |event| allowance.set(event_target_value(&event)) />
-                </label>
-                <button type="button" data-skin0="compare" on:click=compare>"Compare"</button>
-            </div>
-            {compared}
-        </section>
+        <div class="dna-fe-input-row">
+            <label>"Second formula"
+                <input data-skin0="compare-formula" placeholder="=0.3" prop:value=other
+                       on:input=move |event| other.set(event_target_value(&event)) />
+            </label>
+            <label>"Allowed ulps"
+                <input data-skin0="compare-ulps" inputmode="numeric" prop:value=allowance
+                       on:input=move |event| allowance.set(event_target_value(&event)) />
+            </label>
+            <button type="button" data-skin0="compare" on:click=compare>"Compare"</button>
+        </div>
+        {compared}
     }
 }
 

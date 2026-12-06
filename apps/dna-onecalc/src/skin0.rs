@@ -2,7 +2,7 @@
 
 use crate::port::{Link, Reply, Request};
 use calc_skin::{
-    FormulaLink, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply, Refusal, Trial,
+    ExplorerLink, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply, Refusal, Trial,
 };
 use dna_formula_ui::web::serial_clock;
 use leptos::prelude::*;
@@ -52,12 +52,13 @@ impl FormulaPort for Native {
     }
 }
 
-fn fragment(parent: &HtmlElement) -> Option<FormulaLink> {
+/// The link the page opened with: the host element's `data-link`, else the address's fragment.
+fn fragment(parent: &HtmlElement) -> Option<ExplorerLink> {
     let location = web_sys::window()?.location();
     let fragment = parent
         .get_attribute("data-link")
         .or_else(|| location.hash().ok())?;
-    FormulaLink::from_fragment(&fragment)
+    ExplorerLink::parse(&fragment).filter(|link| link.formula.is_some() || link.function.is_some())
 }
 
 fn storage() -> Option<Storage> {
@@ -80,6 +81,57 @@ fn persist(mut draft: Trial) {
     }
 }
 
+/// What the visitor typed into the page shell's cold-start field before the engine arrived
+/// (`web/index.html`, `web/boot.js`): its text, selection and focus. Only a field the visitor
+/// changed is adopted; an untouched one holds what the app opens anyway.
+struct Cold {
+    text: String,
+    selection: (u32, u32),
+    focused: bool,
+}
+
+/// Takes the cold-start field out of the page, returning what the visitor typed into it.
+fn adopt_cold() -> Option<Cold> {
+    use wasm_bindgen::JsCast;
+    let document = web_sys::window()?.document()?;
+    let field = document
+        .get_element_by_id("onecalc-cold")
+        .and_then(|element| element.dyn_into::<web_sys::HtmlTextAreaElement>().ok());
+    let cold = field.as_ref().and_then(|field| {
+        field.has_attribute("data-touched").then(|| Cold {
+            text: field.value(),
+            selection: (
+                field.selection_start().ok().flatten().unwrap_or(0),
+                field.selection_end().ok().flatten().unwrap_or(0),
+            ),
+            focused: document
+                .active_element()
+                .is_some_and(|active| field.is_same_node(Some(&active))),
+        })
+    });
+    if let Some(loading) = document.get_element_by_id("onecalc-loading") {
+        loading.remove();
+    }
+    cold
+}
+
+/// Puts the caret where it was in the cold-start field, in the mounted editor.
+fn restore_caret(parent: &HtmlElement, cold: &Cold) {
+    use wasm_bindgen::JsCast;
+    if !cold.focused {
+        return;
+    }
+    if let Some(field) = parent
+        .query_selector("[data-onecalc=formula]")
+        .ok()
+        .flatten()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlTextAreaElement>().ok())
+    {
+        let _ = field.focus();
+        let _ = field.set_selection_range(cold.selection.0, cold.selection.1);
+    }
+}
+
 pub fn mount(parent: HtmlElement) {
     let port: Rc<dyn FormulaPort> = match crate::bridge::connect() {
         Some(link) => Rc::new(Native(Box::new(link))),
@@ -90,21 +142,49 @@ pub fn mount(parent: HtmlElement) {
         .and_then(|document| document.body())
         .is_some_and(|body| body.has_attribute("data-onecalc-standalone"));
     let link = fragment(&parent);
-    let auto_preview = link.is_some();
-    let draft = match link {
-        Some(FormulaLink(formula)) => Trial {
-            formula,
+    let linked = link.is_some();
+    let cold = adopt_cold();
+    let restored = match link {
+        None if standalone => restore(),
+        _ => None,
+    };
+    // A first visit opens on a formula with its answer (fxi1 pick 4).
+    let auto_preview = link.is_some() || restored.is_none();
+    let mut draft = match (&link, restored) {
+        (Some(link), _) => link.trial(),
+        (None, Some(restored)) => restored,
+        (None, None) => Trial {
+            formula: dna_view_explorer::COLD_START.to_owned(),
             ..Trial::default()
         },
-        None if standalone => restore().unwrap_or_default(),
-        None => Trial::default(),
     };
+    if let Some(cold) = &cold {
+        draft.formula = cold.text.clone();
+    }
     // A linked example should leave a saved scratchpad available on returning to the bare URL.
-    let save = (standalone && !auto_preview).then_some(persist as fn(Trial));
+    let save = (standalone && !linked).then_some(persist as fn(Trial));
     let mut registry = dna_kit::Registry::default();
     dna_view_explorer::install(&mut registry);
+    let site = parent.has_attribute("data-onecalc-site");
+    let compact = parent.has_attribute("data-onecalc-box");
+    let host = parent.clone();
     let handle = mount_to(parent, move || {
-        dna_shell::formula(&registry, port, draft, auto_preview, save, serial_clock)
+        dna_shell::formula(
+            &registry,
+            port,
+            dna_shell::FormulaStart {
+                draft,
+                auto_preview,
+                persist: save,
+                clock: serial_clock,
+                link,
+                site,
+                compact,
+            },
+        )
     });
+    if let Some(cold) = &cold {
+        restore_caret(&host, cold);
+    }
     std::mem::forget(handle);
 }

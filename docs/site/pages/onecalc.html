@@ -1,16 +1,15 @@
-<article>
-  <p class="site-kicker">Formula workbench</p>
-  <h1>DNA Calc - Formula Explorer</h1>
-  <p class="site-lede">Work through one Excel formula at a time. Edit its inputs, see the result and inspect its steps.</p>
-  <p>The Windows x64 desktop preview has an Add-ins panel. The 2026-11-11/12 cross-build matched all 350 recorded XLL cases and 109 of 109 each on the simple .xlam and .xlsm routes. See the <a href="/developers/addins/">Windows test sets</a>.</p>
-</article>
-<section class="site-section" aria-labelledby="explorer-heading">
-  <h2 id="explorer-heading">Formula Explorer in your browser</h2>
-  {{live}}
-</section>
-<section class="site-section" aria-labelledby="embedding">
-  <h2 id="embedding">Embed Formula Explorer</h2>
-  <p>The Rust/Wasm browser mount is experimental. Pin the source and build together. At <code>539c4234</code>, <a href="https://github.com/DnaCalc/DnaCalc/blob/539c4234acb51e77f4ce3eb9b0a376b5508a694a/apps/dna-onecalc/src/surface.rs"><code>dna_onecalc::surface::mount</code></a> takes an <code>HtmlElement</code>, appends the workbench and returns a <code>Mounted</code> handle. Retain it while the workbench is visible and drop it to unmount. The site uses this path for the workbench above.</p>
-  <p>Use the workbench controls to enter the formula and inputs. Enter <code>=ROUND(A1,2)</code>, set <code>A1</code> to <code>1.234</code> and read <code>1.23</code> in Result. Syntax diagnostics and unavailable-input messages appear in the UI. The <a href="https://github.com/DnaCalc/DnaCalc/blob/539c4234acb51e77f4ce3eb9b0a376b5508a694a/apps/dna-onecalc/tests/acceptance.rs">mounted browser tests</a> exercise this interaction path.</p>
-  <p>The proposed JavaScript component would accept a host element, an optional initial formula and typed cell inputs. It would report each evaluation as a typed value, a formula diagnostic with a source span, or a refusal with a reason. Disposal would unmount and stop notifications. These initialisation and notification hooks are a design proposal. Desktop bridge messages, worker messages and generated asset URLs are internal.</p>
+<div class="fx-page-head">
+  <h1>Formula Explorer</h1>
+  <p>Try an Excel formula and see what DNA Calc calculates, step by step, in your browser.</p>
+</div>
+{{live}}
+<section class="site-section fx-elsewhere" aria-labelledby="elsewhere-heading">
+  <h2 id="elsewhere-heading">Use it elsewhere</h2>
+  <div class="site-grid">
+    <a class="site-card" href="/app/"><b>Whole workbooks: DNA Calc</b><span>Open an .xlsx in your browser and calculate it with the same engine.</span></a>
+    <a class="site-card" href="/developers/calcfunc/"><b>In your own code: CalcFunc</b><span>Excel's worksheet functions as a library. Rust in the repository today; Python, .NET and JavaScript are planned.</span></a>
+    <a class="site-card" href="/developers/calcfunc/#links"><b>Link to any formula</b><span>A link carries the formula after the <code>#</code>, which a browser never sends to a server.</span></a>
+    <a class="site-card" href="/onecalc/gallery/"><b>Go deeper: the Formula Gallery</b><span>Formulas to notice, change and observe, and the Hall of Shame: Excel's own surprises.</span></a>
+  </div>
+  <p id="embedding" class="site-note">Embedding the Explorer in another page: see <a href="/developers/calcfunc/#embedding">Embedding the Explorer</a> on the CalcFunc page.</p>
 </section>
