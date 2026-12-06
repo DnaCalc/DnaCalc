@@ -315,6 +315,111 @@ macro_rules! go_to_value_kind_case {
     };
 }
 
+macro_rules! fill_series_case {
+    ($name:literal, $axis:literal, $kind:literal, $seed:literal, $range:literal,
+     $end:literal, $step:literal, [$(($cell:literal, $value:literal)),+],
+     $($configure:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Fill Series ", $name),
+            actions: &[
+                Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", $seed),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", $seed)),
+                Action::Into("name-box", $range),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr(concat!("[data-cell=", $end, "]"), "aria-selected", "true")),
+                Action::Keys("grid", "\u{e03a}hfis"),
+                Action::Wait(Check::Rendered("[data-dialog='fill-series'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[name='series.axis'][value='", $axis, "']")),
+                Action::Click(concat!("[name='series.type'][value='", $kind, "']")),
+                Action::Into("[data-field='series.step']", $step),
+                $($configure,)*
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='fill-series']")),
+                $(Action::Wait(Check::Text(concat!("[data-cell=", $cell, "]"), $value)),)+
+                Action::Wait(Check::Js("the series is one edit", "__dnaProbe().stamp.model === 2")),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", $seed),
+                $(Check::Text(concat!("[data-cell=", $cell, "]"), ""),)+
+                Check::Js("one Undo removes the fill", "__dnaProbe().stamp.model === 3"),
+            ],
+        }
+    };
+}
+
+const CONDITIONAL_RULE_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Into("formula-bar", "0"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A2")),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A3")),
+    Action::Into("formula-bar", "2"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A4")),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "A5")),
+    Action::Into("formula-bar", "4"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A5]", "4")),
+    Action::Click("[data-cell=F1]"),
+    Action::Into("formula-bar", "1"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Value("name-box", "F2")),
+    Action::Into("formula-bar", "3"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=F2]", "3")),
+];
+
+macro_rules! conditional_rule_case {
+    ($name:literal, $kind:literal, $first:literal, $pattern:literal, $($configure:expr),* $(,)?) => {
+        Case {
+            name: concat!("Classic Conditional Formatting ", $name),
+            actions: &[
+                Action::Into("name-box", "A1:A5"),
+                Action::Keys("name-box", "\u{e007}"),
+                Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+                Action::Wait(Check::Js(
+                    "record the workbook revision before adding the rule",
+                    "(window.conditionalModelStamp = __dnaProbe().stamp.model) >= 7",
+                )),
+                Action::Keys("grid", "\u{e03a}hln"),
+                Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+                Action::Click(concat!("[data-field='conditional.kind'] [value='", $kind, "']")),
+                $($configure,)*
+                Action::Into("[data-field='conditional.formula']", $first),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
+                Action::Wait(Check::Js("adding the rule is one edit", "__dnaProbe().stamp.model === window.conditionalModelStamp + 1")),
+                Action::Click("[data-cell=F2]"),
+                Action::Wait(Check::Js(
+                    "the rule colors exactly the cells that match in Excel",
+                    concat!(
+                        "['A1','A2','A3','A4','A5'].map(at => ",
+                        "getComputedStyle(document.querySelector('[data-cell='+at+']')).backgroundColor",
+                        " === 'rgb(255, 199, 206)').join() === '", $pattern, "'",
+                    ),
+                )),
+                Action::KeyChord("\u{e009}", "z"),
+            ],
+            checks: &[
+                Check::Js(
+                    "one Undo removes the fill from the entire range",
+                    "['A1','A2','A3','A4','A5'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).backgroundColor !== 'rgb(255, 199, 206)')",
+                ),
+                Check::Text("[data-cell=A5]", "4"),
+                Check::Js("Undo is a single edit", "__dnaProbe().stamp.model === window.conditionalModelStamp + 2"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -11546,10 +11651,304 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         Action::Into("[data-field='number.code']", "[$-40C]dddd");
         "[$-40C]dddd",
     ),
+    validation_entry_case!("includes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-3", "-2"),
+    validation_entry_case!("includes the upper bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "3", "2"),
+    validation_entry_case!("excludes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-2", "-3"),
+    validation_entry_case!("includes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.625", "1.5"),
+    validation_entry_case!("excludes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.25", "1.125"),
+    validation_entry_case!("excludes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.5", "1.625"),
+    validation_entry_case!("refuses equality at the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value above the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value below the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.125"),
+    validation_entry_case!("includes equality at the lower decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes equality at the upper decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.375", "1.25"),
+    validation_entry_case!("includes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45349", "45350"),
+    validation_entry_case!("includes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45353", "45352"),
+    validation_entry_case!("excludes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45350", "45349"),
+    validation_entry_case!("excludes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45352", "45353"),
+    validation_entry_case!("accepts equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("refuses equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45351"),
+    validation_entry_case!("requires a value below the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45349"),
+    validation_entry_case!("includes equality at the lower date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45349", "45350"),
+    validation_entry_case!("includes equality at the upper date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("includes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.625", "0.5"),
+    validation_entry_case!("excludes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.25", "0.125"),
+    validation_entry_case!("excludes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.5", "0.625"),
+    validation_entry_case!("accepts equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("refuses equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("requires a value above the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("includes equality at the lower time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes equality at the upper time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("includes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "ab", "abc"),
+    validation_entry_case!("includes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcdef", "abcde"),
+    validation_entry_case!("excludes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abc", "ab"),
+    validation_entry_case!("excludes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcde", "abcdef"),
+    validation_entry_case!("accepts equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abcd", "abc"),
+    validation_entry_case!("refuses equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value above the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value below the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "ab"),
+    validation_entry_case!("includes equality at the lower text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "ab", "abc"),
+    fill_series_case!("linear rows continue a positive step", "rows", "linear", "10",
+        "B2:F2", "F2", "3", [("C2", "13"), ("D2", "16"), ("E2", "19"), ("F2", "22")],
+    ),
+    fill_series_case!("linear columns step backwards", "columns", "linear", "10",
+        "B2:B6", "B6", "-3", [("B3", "7"), ("B4", "4"), ("B5", "1"), ("B6", "-2")],
+    ),
+    fill_series_case!("linear rows reach an exact stop", "rows", "linear", "10",
+        "B2:F2", "F2", "2", [("C2", "12"), ("D2", "14"), ("E2", ""), ("F2", "")],
+        Action::Into("[data-field='series.stop']", "14"),
+    ),
+    fill_series_case!("linear columns stop before passing the limit", "columns", "linear", "10",
+        "B2:B6", "B6", "-2", [("B3", "8"), ("B4", "6"), ("B5", ""), ("B6", "")],
+        Action::Into("[data-field='series.stop']", "5"),
+    ),
+    fill_series_case!("linear columns preserve a binary fraction at each step", "columns", "linear", "0.5",
+        "B2:B6", "B6", "0.25", [("B3", "0.75"), ("B4", "1"), ("B5", "1.25"), ("B6", "1.5")],
+    ),
+    fill_series_case!("linear rows stop at the exact fractional endpoint", "rows", "linear", "0.5",
+        "B2:F2", "F2", "0.125", [("C2", "0.625"), ("D2", "0.75"), ("E2", ""), ("F2", "")],
+        Action::Into("[data-field='series.stop']", "0.75"),
+    ),
+    fill_series_case!("growth columns multiply by a whole factor", "columns", "growth", "3",
+        "B2:B6", "B6", "2", [("B3", "6"), ("B4", "12"), ("B5", "24"), ("B6", "48")],
+    ),
+    fill_series_case!("growth rows multiply by a fraction", "rows", "growth", "16",
+        "B2:F2", "F2", "0.5", [("C2", "8"), ("D2", "4"), ("E2", "2"), ("F2", "1")],
+    ),
+    fill_series_case!("growth columns include the increasing stop", "columns", "growth", "2",
+        "B2:B6", "B6", "2", [("B3", "4"), ("B4", "8"), ("B5", ""), ("B6", "")],
+        Action::Into("[data-field='series.stop']", "8"),
+    ),
+    fill_series_case!("growth rows include the decreasing stop", "rows", "growth", "16",
+        "B2:F2", "F2", "0.5", [("C2", "8"), ("D2", "4"), ("E2", ""), ("F2", "")],
+        Action::Into("[data-field='series.stop']", "4"),
+    ),
+    fill_series_case!("date columns advance two days", "columns", "date", "45349",
+        "B2:B6", "B6", "2", [("B3", "45351"), ("B4", "45353"), ("B5", "45355"), ("B6", "45357")],
+        Action::Click("[name='series.date-unit'][value='day']"),
+    ),
+    fill_series_case!("date rows step back three calendar days", "rows", "date", "45353",
+        "B2:F2", "F2", "-3", [("C2", "45350"), ("D2", "45347"), ("E2", "45344"), ("F2", "45341")],
+        Action::Click("[name='series.date-unit'][value='day']"),
+    ),
+    fill_series_case!("weekday columns skip the weekend", "columns", "date", "45345",
+        "B2:B6", "B6", "1", [("B3", "45348"), ("B4", "45349"), ("B5", "45350"), ("B6", "45351")],
+        Action::Click("[name='series.date-unit'][value='weekday']"),
+    ),
+    fill_series_case!("weekday rows cross a weekend backwards", "rows", "date", "45350",
+        "B2:F2", "F2", "-1", [("C2", "45349"), ("D2", "45348"), ("E2", "45345"), ("F2", "45344")],
+        Action::Click("[name='series.date-unit'][value='weekday']"),
+    ),
+    fill_series_case!("weekday columns stop on the exact business day", "columns", "date", "45345",
+        "B2:B6", "B6", "1", [("B3", "45348"), ("B4", "45349"), ("B5", "45350"), ("B6", "")],
+        Action::Click("[name='series.date-unit'][value='weekday']"),
+        Action::Into("[data-field='series.stop']", "45350"),
+    ),
+    fill_series_case!("weekday rows skip two business days per step", "rows", "date", "45345",
+        "B2:F2", "F2", "2", [("C2", "45349"), ("D2", "45351"), ("E2", "45355"), ("F2", "45357")],
+        Action::Click("[name='series.date-unit'][value='weekday']"),
+    ),
+    fill_series_case!("month columns preserve the day through leap February", "columns", "date", "45319",
+        "B2:B6", "B6", "1", [("B3", "45350"), ("B4", "45379"), ("B5", "45410"), ("B6", "45440")],
+        Action::Click("[name='series.date-unit'][value='month']"),
+    ),
+    fill_series_case!("month rows cross a year boundary backwards", "rows", "date", "45319",
+        "B2:F2", "F2", "-1", [("C2", "45288"), ("D2", "45258"), ("E2", "45227"), ("F2", "45197")],
+        Action::Click("[name='series.date-unit'][value='month']"),
+    ),
+    fill_series_case!("month columns stop at the exact month", "columns", "date", "45319",
+        "B2:B6", "B6", "1", [("B3", "45350"), ("B4", ""), ("B5", ""), ("B6", "")],
+        Action::Click("[name='series.date-unit'][value='month']"),
+        Action::Into("[data-field='series.stop']", "45350"),
+    ),
+    fill_series_case!("year rows retain the calendar month and day", "rows", "date", "45350",
+        "B2:F2", "F2", "1", [("C2", "45716"), ("D2", "46081"), ("E2", "46446"), ("F2", "46811")],
+        Action::Click("[name='series.date-unit'][value='year']"),
+    ),
+    fill_series_case!("year columns skip two years back through a leap year", "columns", "date", "45350",
+        "B2:B6", "B6", "-2", [("B3", "44620"), ("B4", "43889"), ("B5", "43159"), ("B6", "42428")],
+        Action::Click("[name='series.date-unit'][value='year']"),
+    ),
+    conditional_rule_case!("compares a cell value with between", "value", "1", "false,true,true,true,false",
+        Action::Choose("[data-field='conditional.operator']", "Between"),
+        Action::Into("[data-field='conditional.second']", "3"),
+    ),
+    conditional_rule_case!("compares a cell value with not between", "value", "1", "true,false,false,false,true",
+        Action::Choose("[data-field='conditional.operator']", "Not between"),
+        Action::Into("[data-field='conditional.second']", "3"),
+    ),
+    conditional_rule_case!("compares a cell value with equal to", "value", "2", "false,false,true,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with not equal to", "value", "2", "true,true,false,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Not equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with greater than", "value", "2", "false,false,false,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Greater than"),
+    ),
+    conditional_rule_case!("compares a cell value with less than", "value", "2", "true,true,false,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Less than"),
+    ),
+    conditional_rule_case!("compares a cell value with greater than or equal to", "value", "2", "false,false,true,true,true",
+        Action::Choose("[data-field='conditional.operator']", "Greater than or equal to"),
+    ),
+    conditional_rule_case!("compares a cell value with less than or equal to", "value", "2", "true,true,true,false,false",
+        Action::Choose("[data-field='conditional.operator']", "Less than or equal to"),
+    ),
+    conditional_rule_case!("uses cell references for both bounds of Between", "value", "=$F$1", "false,true,true,true,false",
+        Action::Choose("[data-field='conditional.operator']", "Between"),
+        Action::Into("[data-field='conditional.second']", "=$F$2"),
+    ),
+    conditional_rule_case!("uses an absolute column and a relative row", "formula", "=$A1>2", "false,false,false,true,true",),
+    conditional_rule_case!("uses an absolute threshold cell", "formula", "=A1>$F$1", "false,false,true,true,true",),
+    conditional_rule_case!("uses an absolute row to give every cell the same result", "formula", "=A$1=0", "true,true,true,true,true",),
+    conditional_rule_case!("uses the row number in a zebra-stripe rule", "formula", "=MOD(ROW(),2)=1", "true,false,true,false,true",),
+    conditional_rule_case!("uses a lookup against a distinct range", "formula", "=COUNTIF($F$1:$F$2,A1)>0", "false,true,false,true,false",),
+    conditional_rule_case!("uses a running sum whose starting cell is fixed", "formula", "=SUM($A$1:A1)>3", "false,false,false,true,true",),
+    conditional_rule_case!("uses a numeric function on the relative cell", "formula", "=ISODD(A1)", "false,true,false,true,false",),
+    conditional_rule_case!("uses a fractional threshold from another column", "formula", "=A1>$F$2/2", "false,false,true,true,true",),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 184;
+const DIALOG_CASES: usize = 261;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11894,7 +12293,7 @@ pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
     setup: &[],
 }];
 
-const fn number_option_group(name: &'static str, offset: usize) -> CaseGroup {
+const fn dialog_single_case(name: &'static str, offset: usize) -> CaseGroup {
     CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
 }
 
@@ -14552,35 +14951,109 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         core: 8,
         setup: &[],
     },
-    number_option_group("dialog-format-integer-rounded-away-from-zero", 153),
-    number_option_group("dialog-format-ungrouped-number-with-trailing-zeros", 154),
-    number_option_group("dialog-format-grouped-number-with-the-minus-sign", 155),
-    number_option_group("dialog-format-red-negative-number", 156),
-    number_option_group("dialog-format-negative-number-with-parentheses", 157),
-    number_option_group("dialog-format-grouped-negative-number-with-red-parentheses", 158),
-    number_option_group("dialog-format-currency-amount-with-zero-decimal-places", 159),
-    number_option_group("dialog-format-currency-without-a-symbol", 160),
-    number_option_group("dialog-format-negative-currency-with-a-minus-sign", 161),
-    number_option_group("dialog-format-negative-currency-in-red", 162),
-    number_option_group("dialog-format-negative-currency-with-parentheses", 163),
-    number_option_group("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
-    number_option_group("dialog-format-percentage-rounded-to-whole-units", 165),
-    number_option_group("dialog-format-negative-percentage-with-one-decimal-place", 166),
-    number_option_group("dialog-format-percentage-with-four-decimal-places", 167),
-    number_option_group("dialog-format-percentage-greater-than-one-hundred", 168),
-    number_option_group("dialog-format-zero-as-a-percentage", 169),
-    number_option_group("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
-    number_option_group("dialog-format-scientific-notation-with-a-negative-exponent", 171),
-    number_option_group("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
-    number_option_group("dialog-format-zero-in-scientific-notation", 173),
-    number_option_group("dialog-format-custom-thousands-scaler", 174),
-    number_option_group("dialog-format-custom-millions-scaler", 175),
-    number_option_group("dialog-format-custom-zero-section", 176),
-    number_option_group("dialog-format-custom-negative-section", 177),
-    number_option_group("dialog-format-custom-conditional-format-above-the-cutoff", 178),
-    number_option_group("dialog-format-custom-conditional-format-below-the-cutoff", 179),
-    number_option_group("dialog-format-custom-escaped-percent-literal", 180),
-    number_option_group("dialog-format-custom-four-digit-identifier", 181),
-    number_option_group("dialog-format-localised-month-in-a-custom-format", 182),
-    number_option_group("dialog-format-localised-weekday-in-a-custom-format", 183),
+    dialog_single_case("dialog-format-integer-rounded-away-from-zero", 153),
+    dialog_single_case("dialog-format-ungrouped-number-with-trailing-zeros", 154),
+    dialog_single_case("dialog-format-grouped-number-with-the-minus-sign", 155),
+    dialog_single_case("dialog-format-red-negative-number", 156),
+    dialog_single_case("dialog-format-negative-number-with-parentheses", 157),
+    dialog_single_case("dialog-format-grouped-negative-number-with-red-parentheses", 158),
+    dialog_single_case("dialog-format-currency-amount-with-zero-decimal-places", 159),
+    dialog_single_case("dialog-format-currency-without-a-symbol", 160),
+    dialog_single_case("dialog-format-negative-currency-with-a-minus-sign", 161),
+    dialog_single_case("dialog-format-negative-currency-in-red", 162),
+    dialog_single_case("dialog-format-negative-currency-with-parentheses", 163),
+    dialog_single_case("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
+    dialog_single_case("dialog-format-percentage-rounded-to-whole-units", 165),
+    dialog_single_case("dialog-format-negative-percentage-with-one-decimal-place", 166),
+    dialog_single_case("dialog-format-percentage-with-four-decimal-places", 167),
+    dialog_single_case("dialog-format-percentage-greater-than-one-hundred", 168),
+    dialog_single_case("dialog-format-zero-as-a-percentage", 169),
+    dialog_single_case("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-exponent", 171),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
+    dialog_single_case("dialog-format-zero-in-scientific-notation", 173),
+    dialog_single_case("dialog-format-custom-thousands-scaler", 174),
+    dialog_single_case("dialog-format-custom-millions-scaler", 175),
+    dialog_single_case("dialog-format-custom-zero-section", 176),
+    dialog_single_case("dialog-format-custom-negative-section", 177),
+    dialog_single_case("dialog-format-custom-conditional-format-above-the-cutoff", 178),
+    dialog_single_case("dialog-format-custom-conditional-format-below-the-cutoff", 179),
+    dialog_single_case("dialog-format-custom-escaped-percent-literal", 180),
+    dialog_single_case("dialog-format-custom-four-digit-identifier", 181),
+    dialog_single_case("dialog-format-localised-month-in-a-custom-format", 182),
+    dialog_single_case("dialog-format-localised-weekday-in-a-custom-format", 183),
+    dialog_single_case("dialog-validation-whole-between-lower", 184),
+    dialog_single_case("dialog-validation-whole-between-upper", 185),
+    dialog_single_case("dialog-validation-whole-not-between-lower", 186),
+    dialog_single_case("dialog-validation-decimal-between-lower", 187),
+    dialog_single_case("dialog-validation-decimal-between-upper", 188),
+    dialog_single_case("dialog-validation-decimal-not-between-lower", 189),
+    dialog_single_case("dialog-validation-decimal-not-between-upper", 190),
+    dialog_single_case("dialog-validation-decimal-not-equal", 191),
+    dialog_single_case("dialog-validation-decimal-greater", 192),
+    dialog_single_case("dialog-validation-decimal-less", 193),
+    dialog_single_case("dialog-validation-decimal-greater-or-equal", 194),
+    dialog_single_case("dialog-validation-decimal-less-or-equal", 195),
+    dialog_single_case("dialog-validation-date-between-lower", 196),
+    dialog_single_case("dialog-validation-date-between-upper", 197),
+    dialog_single_case("dialog-validation-date-not-between-lower", 198),
+    dialog_single_case("dialog-validation-date-not-between-upper", 199),
+    dialog_single_case("dialog-validation-date-equal", 200),
+    dialog_single_case("dialog-validation-date-not-equal", 201),
+    dialog_single_case("dialog-validation-date-less", 202),
+    dialog_single_case("dialog-validation-date-greater-or-equal", 203),
+    dialog_single_case("dialog-validation-date-less-or-equal", 204),
+    dialog_single_case("dialog-validation-time-between-lower", 205),
+    dialog_single_case("dialog-validation-time-between-upper", 206),
+    dialog_single_case("dialog-validation-time-not-between-lower", 207),
+    dialog_single_case("dialog-validation-time-not-between-upper", 208),
+    dialog_single_case("dialog-validation-time-equal", 209),
+    dialog_single_case("dialog-validation-time-not-equal", 210),
+    dialog_single_case("dialog-validation-time-greater", 211),
+    dialog_single_case("dialog-validation-time-greater-or-equal", 212),
+    dialog_single_case("dialog-validation-time-less-or-equal", 213),
+    dialog_single_case("dialog-validation-text-length-between-lower", 214),
+    dialog_single_case("dialog-validation-text-length-between-upper", 215),
+    dialog_single_case("dialog-validation-text-length-not-between-lower", 216),
+    dialog_single_case("dialog-validation-text-length-not-between-upper", 217),
+    dialog_single_case("dialog-validation-text-length-equal", 218),
+    dialog_single_case("dialog-validation-text-length-not-equal", 219),
+    dialog_single_case("dialog-validation-text-length-greater", 220),
+    dialog_single_case("dialog-validation-text-length-less", 221),
+    dialog_single_case("dialog-validation-text-length-greater-or-equal", 222),
+    dialog_single_case("dialog-fill-series-linear-rows-continue-a-positive-step", 223),
+    dialog_single_case("dialog-fill-series-linear-columns-step-backwards", 224),
+    dialog_single_case("dialog-fill-series-linear-rows-reach-an-exact-stop", 225),
+    dialog_single_case("dialog-fill-series-linear-columns-stop-before-passing-the-limit", 226),
+    dialog_single_case("dialog-fill-series-linear-columns-preserve-a-binary-fraction-at-each-step", 227),
+    dialog_single_case("dialog-fill-series-linear-rows-stop-at-the-exact-fractional-endpoint", 228),
+    dialog_single_case("dialog-fill-series-growth-columns-multiply-by-a-whole-factor", 229),
+    dialog_single_case("dialog-fill-series-growth-rows-multiply-by-a-fraction", 230),
+    dialog_single_case("dialog-fill-series-growth-columns-include-the-increasing-stop", 231),
+    dialog_single_case("dialog-fill-series-growth-rows-include-the-decreasing-stop", 232),
+    dialog_single_case("dialog-fill-series-date-columns-advance-two-days", 233),
+    dialog_single_case("dialog-fill-series-date-rows-step-back-three-calendar-days", 234),
+    dialog_single_case("dialog-fill-series-weekday-columns-skip-the-weekend", 235),
+    dialog_single_case("dialog-fill-series-weekday-rows-cross-a-weekend-backwards", 236),
+    dialog_single_case("dialog-fill-series-weekday-columns-stop-on-the-exact-business-day", 237),
+    dialog_single_case("dialog-fill-series-weekday-rows-skip-two-business-days-per-step", 238),
+    dialog_single_case("dialog-fill-series-month-columns-preserve-the-day-through-leap-ebruary", 239),
+    dialog_single_case("dialog-fill-series-month-rows-cross-a-year-boundary-backwards", 240),
+    dialog_single_case("dialog-fill-series-month-columns-stop-at-the-exact-month", 241),
+    dialog_single_case("dialog-fill-series-year-rows-retain-the-calendar-month-and-day", 242),
+    dialog_single_case("dialog-fill-series-year-columns-skip-two-years-back-through-a-leap-year", 243),
+    CaseGroup {
+        name: "dialog-conditional-rule-comparisons",
+        start: DIALOGS + 244,
+        end: DIALOGS + 253,
+        core: 9,
+        setup: CONDITIONAL_RULE_SETUP,
+    },
+    CaseGroup {
+        name: "dialog-conditional-rule-formulas",
+        start: DIALOGS + 253,
+        end: DIALOGS + 261,
+        core: 8,
+        setup: CONDITIONAL_RULE_SETUP,
+    },
 ];
