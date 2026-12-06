@@ -13,9 +13,9 @@ generator (`tools/calc-verdict/src/sha256.rs`, `generator/counter.rs`).
 ```
 cd tools/x87-atlas && cargo build --release
 target/release/x87-atlas cpu            # the fingerprint
-target/release/x87-atlas selftest       # 15 fixed facts, 72,000 exact rows against the software x87
+target/release/x87-atlas selftest       # 30 fixed facts, 72,000 exact rows against the software x87
 target/release/x87-atlas settle  > settle.txt
-target/release/x87-atlas canary  > canary.tsv         # x87-canary/3: 886 digest lines, 2,040,418 rows, 20 s
+target/release/x87-atlas canary  > canary.tsv         # x87-canary/4: 886 digest lines, 2,040,418 rows, 20 s
 target/release/x87-atlas bench                        # nanoseconds per call of the four
 target/release/x87-atlas deep > deep.tsv              # the interval probe: 4 x 256 walks, 21 s
 target/release/x87-atlas deep --only FYL2X --rows rows/   # with every row and its interval
@@ -148,7 +148,7 @@ batch x87/FADD/special
 Framing follows the smart fuzzer's section 5.1 with two new token kinds, `x` (20 hex digits) and
 `w` (4): the argument digest hashes arity, kinds and length-framed tokens after
 `dnacalc-batch-args/1`; the answer digest binds to it. The text rows of the first version are its
-own identity (`x87-canary/2`); the recipe form starts as `x87-canary/3`.
+own identity (`x87-canary/2` to `/4`); the recipe form takes the next version.
 
 ## 4. Manifests, differing rows, classes
 
@@ -181,8 +181,11 @@ listed <chunk_number> <arg_digest> <zero_based_offset> <reference> <answer_token
 Done (dc-r5jsp, 2026-12-06):
 
 - **RD and RU on the walk and chain sets**: set version `x87-canary/3` is version 2 (862 lines,
-  the same digests) plus those sets under 173f and 1b3f: 886 lines. Only dna-koderbot has run
-  it; the other hosts' files are version 2 until they rerun `canary`.
+  the same digests) plus those sets under 173f and 1b3f: 886 lines. Version `x87-canary/4`
+  (dc-gj1cr.11) keeps those sets and argument digests and records FPTAN and FSINCOS with C2 set
+  as one result: the first runner also stored an empty register there (a stack underflow of the
+  runner). dna-firehorse has version 4; the other hosts rerun `canary` and `settle`
+  (dc-gj1cr.3).
 - **The reference with tail bits.** `soft87::Exact128` and `exact_f2xm1`, `exact_fyl2x`,
   `exact_fyl2xp1`, `exact_fpatan`, `exact_tan`, `exact_sin`, `exact_cos`: the value the software
   x87 rounds, as sign, exponent, the 64-bit floor of the magnitude and the next 64 bits. One unit

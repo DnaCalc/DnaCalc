@@ -1,0 +1,217 @@
+//! The portfolio classifier against its reference (`tests/fixtures/portfolio/golden.json`, written
+//! by `classify.py`): kinds, strata, result classes, BINOM.DIST's regime cells and the measures of
+//! three pinned witness sets; and the axes language's refusals.
+
+use calc_verdict::portfolio::{self, Axes, Form, Row};
+use calc_verdict::value::CalcValue;
+use calc_verdict::{WitnessSet, decode_argument, decode_result};
+use serde_json::Value;
+
+const GOLDEN: &[u8] = include_bytes!("fixtures/portfolio/golden.json");
+const BINOM_DIST_AXES: &[u8] =
+    include_bytes!("../../../crates/calc-func/tests/canaries/BINOM.DIST.axes.json");
+const PINNED: [(&str, &[u8]); 3] = [
+    (
+        "crates/calc-func/tests/witnesses/BINOM.DIST.json",
+        include_bytes!("../../../crates/calc-func/tests/witnesses/BINOM.DIST.json"),
+    ),
+    (
+        "crates/calc-func/tests/witnesses/ISEVEN.json",
+        include_bytes!("../../../crates/calc-func/tests/witnesses/ISEVEN.json"),
+    ),
+    (
+        "crates/calc-func/tests/witnesses/SIN.json",
+        include_bytes!("../../../crates/calc-func/tests/witnesses/SIN.json"),
+    ),
+];
+
+fn golden() -> Value {
+    serde_json::from_slice(GOLDEN).unwrap()
+}
+
+fn value(node: &Value) -> CalcValue {
+    portfolio::typed_value(node).unwrap_or_else(|e| panic!("{node}: {e}"))
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn kinds_strata_and_result_classes_match_the_reference() {
+    let g = golden();
+    assert_eq!(g["classifier"], portfolio::CLASSIFIER);
+    for case in g["kinds"].as_array().unwrap() {
+        assert_eq!(
+            portfolio::kind(&value(&case["value"]), Form::Cell),
+            case["kind"],
+            "{}",
+            case["value"]
+        );
+    }
+    for case in g["strata"].as_array().unwrap() {
+        let bits = u64::from_str_radix(case["number"].as_str().unwrap(), 16).unwrap();
+        assert_eq!(
+            portfolio::stratum(f64::from_bits(bits)),
+            case["stratum"],
+            "{bits:016x}"
+        );
+    }
+    for case in g["results"].as_array().unwrap() {
+        assert_eq!(
+            portfolio::result_class(&value(&case["value"])),
+            case["class"],
+            "{}",
+            case["value"]
+        );
+    }
+    let literal = portfolio::kind(&CalcValue::number(1.0), Form::Literal);
+    assert_eq!(literal, "number@literal");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binom_dist_regime_cells_match_the_reference() {
+    let g = golden();
+    let axes = Axes::decode(BINOM_DIST_AXES).unwrap();
+    assert_eq!(axes.function(), "BINOM.DIST");
+    assert_eq!(
+        axes.declared_cells().len() as u64,
+        g["axes"]["declared"].as_u64().unwrap()
+    );
+    assert_eq!(g["axes"]["cells"], 576);
+    for case in g["cells"].as_array().unwrap() {
+        let args: Vec<CalcValue> = case["args"].as_array().unwrap().iter().map(value).collect();
+        let cell = axes.cell(&args).unwrap();
+        let want: Option<Vec<String>> = case["cell"]
+            .as_array()
+            .map(|c| c.iter().map(|s| s.as_str().unwrap().to_owned()).collect());
+        assert_eq!(cell, want, "{}", case["args"]);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn pinned_set_measures_match_the_reference() {
+    let g = golden();
+    let axes = Axes::decode(BINOM_DIST_AXES).unwrap();
+    for case in g["measures"].as_array().unwrap() {
+        let path = case["path"].as_str().unwrap();
+        let bytes = PINNED.iter().find(|(p, _)| *p == path).unwrap().1;
+        let set = WitnessSet::decode(bytes).unwrap();
+        let rows: Vec<(Vec<CalcValue>, CalcValue)> = set
+            .witnesses
+            .iter()
+            .map(|w| {
+                let args = w
+                    .args
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| decode_argument(a, &format!("{}[{i}]", w.id)).unwrap())
+                    .collect();
+                (args, decode_result(&w.expected).unwrap())
+            })
+            .collect();
+        let use_axes = case["axes"].is_string().then_some(&axes);
+        let range = portfolio::measure(
+            rows.iter().map(|(args, result)| Row {
+                args,
+                forms: None,
+                result,
+            }),
+            use_axes,
+        )
+        .unwrap();
+        let m = &case["measure"];
+        let n = |key: &str| m[key].as_u64().unwrap() as usize;
+        assert_eq!(range.rows, n("rows"), "{path}");
+        assert_eq!(range.signatures, n("signatures"), "{path}");
+        assert_eq!(
+            (range.typed, range.typed_declared),
+            (n("typed"), n("typed_declared")),
+            "{path}"
+        );
+        assert_eq!(
+            (range.strata, range.strata_declared),
+            (n("strata"), n("strata_declared")),
+            "{path}"
+        );
+        let results: Vec<&str> = m["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            range.results.iter().map(String::as_str).collect::<Vec<_>>(),
+            results,
+            "{path}"
+        );
+        let cells = m
+            .get("cells")
+            .map(|_| (n("cells"), n("cells_declared"), n("cells_outside_declared")));
+        assert_eq!(range.cells, cells, "{path}");
+    }
+}
+
+fn axes_with(condition: &str) -> String {
+    format!(
+        r#"{{"format": "dnacalc-axes/1", "function": "F", "arity": 1, "inputs": ["number"],
+            "axes": [{{"name": "x", "strata": [["s", "{condition}"], ["rest", "true"]]}}]}}"#
+    )
+}
+
+fn stratum_of(condition: &str, x: f64) -> Result<String, String> {
+    let axes = Axes::decode(axes_with(condition).as_bytes())?;
+    Ok(axes.cell(&[CalcValue::number(x)])?.unwrap().remove(0))
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_axes_language_holds_its_grammar_and_refuses_the_rest() {
+    // Precedence, short circuit, min and max of several, exact pow2 down to the least subnormal.
+    assert_eq!(
+        stratum_of("not a1 < 2 or 3 >= 3 and -2 * -3 == 6", 1.0).unwrap(),
+        "s"
+    );
+    assert_eq!(stratum_of("true or 1 / 0 == 1", 1.0).unwrap(), "s");
+    assert_eq!(
+        stratum_of(
+            "min(3, 1, 2) == 1 and max(3, 1, 2) == 3 and abs(-2) == 2",
+            1.0
+        )
+        .unwrap(),
+        "s"
+    );
+    assert_eq!(
+        stratum_of("pow2(-1074) * pow2(1023) == pow2(-51)", 1.0).unwrap(),
+        "s"
+    );
+    assert_eq!(
+        stratum_of("floor(a1) == 2 and sqrt(a1) > 1.5", 2.5).unwrap(),
+        "s"
+    );
+    assert_eq!(stratum_of(".5e1 == 5 and 1. == 1", 0.0).unwrap(), "s");
+    // Refusals, at decoding or at evaluation, never a stratum.
+    for bad in [
+        "1 < 2 < 3",
+        "a1 +",
+        "true + 1",
+        "0x10 > 1",
+        "1_0 > 1",
+        "not 1",
+        "floor(1, 2) > 0",
+        "min(1) > 0",
+        "sqrt(-1) > 0",
+        "pow2(0.5) > 0",
+        "pow2(1024) > 0",
+        "1 / 0 > 0",
+        "1 / -0 > 0",
+        "b > 0",
+        "a1 # 1",
+        "a1",
+    ] {
+        assert!(stratum_of(bad, 1.0).is_err(), "{bad} was accepted");
+    }
+    let unknown = r#"{"format": "dnacalc-axes/1", "function": "F", "arity": 1, "inputs": ["number"],
+        "axes": [{"name": "x", "strata": [["rest", "true"]]}],
+        "unreachable": [{"where": {"x": "nowhere"}, "reason": "-"}]}"#;
+    assert!(Axes::decode(unknown.as_bytes()).is_err());
+}

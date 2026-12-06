@@ -36,6 +36,8 @@
 //! - [`workbook_sections`]: an oracle workbook's worksheets as sections, each keyed by what
 //!   decides its results, and [`section_record`] and [`merged_record`], which split a capture into
 //!   section captures and judge several together (`section.rs`).
+//! - [`portfolio`]: the per-function test portfolio's classifier (kinds, numeric strata, result
+//!   classes, the regime cells of a `dnacalc-axes/1` file) and the range of a set of rows.
 //! - [`sha256_hex`]: the content hash a version 2 record names its packages and its capture
 //!   worker by.
 //!
@@ -53,6 +55,7 @@ mod evaluations;
 mod evidence;
 pub mod generator;
 mod json;
+pub mod portfolio;
 mod replay;
 mod result;
 mod section;

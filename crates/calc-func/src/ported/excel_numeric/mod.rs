@@ -1499,12 +1499,12 @@ mod tests {
                             "original Excel reading"
                         );
                         if software {
-                            let model_bits = if intel_model {
-                                row.for_vendor("GenuineIntel").bits
-                            } else {
-                                row.software_bits
-                            };
-                            assert_eq!(got, model_bits, "software LN x={:016x}", x.to_bits());
+                            assert_eq!(
+                                got,
+                                row.expected_bits(),
+                                "software LN x={:016x}",
+                                x.to_bits()
+                            );
                             want // Preserve the software backend's own difference list below.
                         } else {
                             row.expected_bits()
@@ -1567,6 +1567,58 @@ mod tests {
             } else {
                 assert_ne!(hard, soft, "{bits:016x}");
             }
+        }
+    }
+
+    /// `x87_cpu` reads its pins for the vendor the chosen backend answers as: the processor's on
+    /// Hard, the model's on Hybrid and Soft (dc-gj1cr.11). On every listed row the entry point
+    /// gives the bits `x87_cpu` expects for this build.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn x87_cpu_expects_what_the_chosen_backend_answers() {
+        let name = backend_name();
+        let vendor: [u8; 12] = if name == "hard" {
+            #[cfg(target_arch = "x86_64")]
+            {
+                let leaf = core::arch::x86_64::__cpuid(0);
+                let mut vendor = [0; 12];
+                for (k, reg) in [leaf.ebx, leaf.edx, leaf.ecx].into_iter().enumerate() {
+                    vendor[4 * k..4 * k + 4].copy_from_slice(&reg.to_le_bytes());
+                }
+                vendor
+            }
+            #[cfg(not(target_arch = "x86_64"))]
+            unreachable!("Hard exists on x86_64 only")
+        } else if name.ends_with("-intel") {
+            *b"GenuineIntel"
+        } else {
+            *b"AuthenticAMD"
+        };
+        assert_eq!(x87_cpu::answering_vendor(), vendor, "on {name}");
+        assert_eq!(
+            x87_cpu::answers_as_intel(),
+            vendor == *b"GenuineIntel",
+            "answers as Intel on {name}"
+        );
+        assert_eq!(
+            x87_cpu::AMD_RYZEN_7_4800H.compares_on_active_backend(),
+            vendor == *b"AuthenticAMD",
+            "compares with the AMD pins on {name}"
+        );
+        for row in x87_cpu::ROWS {
+            let x = f64::from_bits(row.input);
+            let got = match row.function {
+                "LN" => excel_log(x),
+                "COS" => excel_cos(x),
+                other => panic!("x87_cpu row of {other}"),
+            };
+            assert_eq!(
+                got.to_bits(),
+                row.expected_bits(),
+                "{}({:#018x}) on {name}",
+                row.function,
+                row.input
+            );
         }
     }
 

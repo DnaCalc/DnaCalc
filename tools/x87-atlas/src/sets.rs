@@ -13,8 +13,12 @@ use crate::{CW_PC24, CW_PC53, CW_RD, CW_RN, CW_RU, CW_RZ, ext, raw};
 /// Version 2 is version 1 (454 lines, the same digests) plus the memory and integer forms of the
 /// arithmetic, the narrow loads, FILD, FBLD, FCOMI, FUCOMI and FISTTP m32 and m16. Version 3 is
 /// version 2 (862 lines, the same digests) plus the walk and chain sets under round-down and
-/// round-up (dc-r5jsp): with round-to-nearest they bound each row's internal value.
-pub const VERSION: &str = "x87-canary/3";
+/// round-up (dc-r5jsp): with round-to-nearest they bound each row's internal value. Version 4 is
+/// version 3 (886 lines, the same sets and argument digests) with FPTAN and FSINCOS recorded as
+/// the processor leaves them when they push nothing (C2 set for an operand outside +-2^63): one
+/// result, the operand, where version 3 also stored an empty register (the real indefinite) as
+/// the first result (dc-gj1cr.11). Answer digests of those rows differ from earlier files.
+pub const VERSION: &str = "x87-canary/4";
 
 pub const ALL_CW: &[u16] = &[CW_RN, CW_RD, CW_RU, CW_RZ, CW_PC53, CW_PC24];
 pub const RN_ONLY: &[u16] = &[CW_RN];
@@ -118,7 +122,8 @@ const SPECIAL_F64: &[u64] = &[
 /// Special integers per width: 0, 1, -1, the largest, the smallest, the smallest plus one.
 const SPECIAL_INTS: u64 = 6;
 /// Special packed BCD operands (sign and two digits, then sixteen digits): zeros, 1, the largest
-/// magnitudes, then four that are not valid BCD (the manuals leave their result undefined).
+/// magnitudes, then four the manuals leave undefined: three with a digit above 9 and one whose
+/// ignored bits 72..78 are not zero (its digits are valid, so it is modelled).
 const SPECIAL_BCD: &[(u16, u64)] = &[
     (0x0000, 0x0000_0000_0000_0000),
     (0x8000, 0x0000_0000_0000_0000),

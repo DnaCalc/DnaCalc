@@ -613,6 +613,16 @@ impl HostSession {
         Ok(())
     }
 
+    /// Sets the exact display scale of the worksheet's active view.
+    pub fn set_worksheet_zoom(&mut self, sheet: SheetId, percent: u16) -> Result<(), IntentError> {
+        if !(10..=400).contains(&percent) {
+            return Err(IntentError::Workbook("Zoom must be between 10% and 400%.".into()));
+        }
+        self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host.set_sheet_zoom(sheet, percent);
+        Ok(())
+    }
+
     /// Replaces callable registrations and notifies affected projection subscribers.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.host.set_user_functions(functions);
