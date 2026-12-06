@@ -5,7 +5,7 @@
 
 use super::rng::{canonical_case_key, parse_hex_bits};
 use super::steer::FuzzCase;
-use calc_verdict::{Severity, WITNESS_SET_FORMAT, WitnessInvocation, decode_result};
+use calc_verdict::{Severity, WITNESS_SET_FORMAT, WitnessInvocation, WitnessSet, decode_result};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 
@@ -418,6 +418,24 @@ impl DiscrepancyCluster {
     }
 }
 
+pub(super) type BankInputKey = (String, Option<(String, String)>);
+
+pub(super) fn bank_input_key(
+    function: &str,
+    args: &[Value],
+    separators: Option<(&str, &str)>,
+) -> BankInputKey {
+    (
+        canonical_case_key(function, args),
+        separators.map(|(decimal, thousands)| (decimal.to_owned(), thousands.to_owned())),
+    )
+}
+
+pub(super) fn bank_reading_separators<'a>(set: &'a WitnessSet, reading: &str) -> Option<(&'a str, &'a str)> {
+    let invocation = set.readings.iter().find(|r| r.id == reading)?.invocation.as_ref()?;
+    invocation.decimal_separator.as_deref().zip(invocation.thousands_separator.as_deref())
+}
+
 /// Build a `dnacalc-witness-set/1` JSON document compatible with both
 /// `calc_verdict::WitnessSet::decode` and `CalcFunc-Evidence/harvest-bank-rows.py:lane_discrepancies`.
 ///
@@ -460,8 +478,8 @@ pub fn encode_witness_set_json_from(
     start_index: usize,
 ) -> Result<String, String> {
     // Verify bank rule invariant: every exported row must actually differ!
-    // Also deduplicate by canonical (function, args) key so bank-rows never receives duplicate rows.
-    let mut seen_canonical: HashSet<String> = HashSet::with_capacity(rows.len());
+    // Keep distinct separator invocations when deduplicating the same input.
+    let mut seen_canonical = HashSet::with_capacity(rows.len());
     let mut unique_rows: Vec<&DiscrepancyRow> = Vec::with_capacity(rows.len());
     for &row in rows {
         if is_dna_fault(&row.case.prediction) {
@@ -476,7 +494,8 @@ pub fn encode_witness_set_json_from(
                 row.case.id
             ));
         }
-        if seen_canonical.insert(canonical_case_key(function, &row.case.args)) {
+        let separators = envs.get(&row.env_id).and_then(super::steer::touchstone_separators);
+        if seen_canonical.insert(bank_input_key(function, &row.case.args, separators)) {
             unique_rows.push(row);
         }
     }
@@ -517,7 +536,11 @@ pub fn encode_witness_set_json_from(
             reading.insert("env_id".into(), json!(row.env_id));
             reading.insert("lane".into(), json!(lane));
             reading.insert("timestamp".into(), json!(timestamp_utc));
-            reading.insert("invocation".into(), invocation.to_json());
+            let mut observed = invocation.clone();
+            let separators = env.and_then(super::steer::touchstone_separators);
+            observed.decimal_separator = separators.map(|(decimal, _)| decimal.to_owned());
+            observed.thousands_separator = separators.map(|(_, thousands)| thousands.to_owned());
+            reading.insert("invocation".into(), observed.to_json());
             readings.push(Value::Object(reading));
             env_to_rid.insert(row.env_id.clone(), rid);
         }
@@ -564,7 +587,9 @@ mod tests {
             json!({
                 "file_version": "16.0.20625.20108",
                 "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
-                "machine": "x86-64"
+                "machine": "x86-64",
+                "decimal_separator": ".",
+                "thousands_separator": ","
             }),
         );
         let row = DiscrepancyRow {
@@ -606,6 +631,9 @@ mod tests {
             Some("AMD Ryzen 7 4800H with Radeon Graphics")
         );
         assert_eq!(parsed.readings[0].bitness.as_deref(), Some("64-bit"));
+        let invocation = parsed.readings[0].invocation.as_ref().unwrap();
+        assert_eq!(invocation.decimal_separator.as_deref(), Some("."));
+        assert_eq!(invocation.thousands_separator.as_deref(), Some(","));
 
         // Verify fallback to `build`/`cpu_id` and 32-bit `machine`.
         let mut envs_32 = BTreeMap::new();
@@ -701,5 +729,23 @@ mod tests {
             1,
             "duplicate canonical inputs should collapse to a single bank row"
         );
+
+        dup.env_id = "space-grouping".to_owned();
+        envs.insert(
+            dup.env_id.clone(),
+            json!({"decimal_separator": ".", "thousands_separator": "\u{a0}"}),
+        );
+        let both = encode_witness_set_json(
+            "RATE",
+            "sf1",
+            "sf1/rate-sweep/spec.json",
+            "discrepancies only",
+            "2026-11-23T22:30:00Z",
+            &envs,
+            &touchstone_bulk_context(),
+            &[&row, &dup],
+        ).unwrap();
+        let parsed = calc_verdict::WitnessSet::decode(both.as_bytes()).unwrap();
+        assert_eq!(parsed.witnesses.len(), 2);
     }
 }

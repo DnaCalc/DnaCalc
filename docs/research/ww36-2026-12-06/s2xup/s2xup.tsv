@@ -1,0 +1,27 @@
+meta	16.0 20625
+zoom1 saved in PBP: <sheetViews><sheetView tabSelected="1" view="pageBreakPreview" zoomScale="80" zoomScaleNormal="125" zoomScaleSheetLayoutView="80" zoomScalePageLayoutView="140" workbookViewId="0"/></sheetViews>
+zoom1 reopen: initial View=2 Zoom=80
+zoom1 reopen view 1 Zoom=125
+zoom1 reopen view 3 Zoom=140
+zoom1 reopen view 2 Zoom=80
+zoom1 after PBP=60 then Normal: Zoom=125
+zoom1 saved again (Normal): <sheetViews><sheetView tabSelected="1" zoomScale="125" zoomScaleNormal="125" zoomScalePageLayoutView="140" workbookViewId="0"/></sheetViews>
+zoom1 after resave view 1 Zoom=125
+zoom1 after resave view 3 Zoom=140
+zoom1 after resave view 2 Zoom=60
+replace what=~* with=/ lookat=part ret=True -> A1=slot/code | B1=slotXcode | C1=="slot/code" | A2=slot?code | B2=slot~code | C2=a/b/c
+replace what=~? with=/ lookat=part ret=True -> A1=slot*code | B1=slotXcode | C1=="slot*code" | A2=slot/code | B2=slot~code | C2=a*b*c
+replace what=~~ with=/ lookat=part ret=True -> A1=slot*code | B1=slotXcode | C1=="slot*code" | A2=slot?code | B2=slot/code | C2=a*b*c
+replace-span lookat=1 ('*' a*b over 4 cells): axbxc | [R] | x1y2z | abcabc ; ('?' over 3): x1y2z | qq | a1b ; abab a*: [R]
+replace-span lookat=2 ('*' a*b over 4 cells): [R]xc | [R] | x1y2z | [R]c[R]c ; ('?' over 3): [R][R][R][R][R] | [R][R] | [R][R][R] ; abab a*: [R]
+autofill seed=1 n=1 :: xlFillDefault: ERR Unable to get the AutoFill property of the Range class ;; xlFillCopy: 1,1,1,1,1 ;; xlFillSeries: 1,2,3,4,5 ;; xlLinearTrend: 1,1,1,1,1 ;; xlGrowthTrend: 1,1,1,1,1
+autofill seed=1/2 n=2 :: xlFillDefault: ERR Unable to get the AutoFill property of the Range class ;; xlFillCopy: 1,2,1,2,1,2 ;; xlFillSeries: 1,2,3,4,5,6 ;; xlLinearTrend: 1,2,3,4,5,6 ;; xlGrowthTrend: 1,2,1,2,1,2
+autofill seed=1/2/4 n=3 :: xlFillDefault: ERR Unable to get the AutoFill property of the Range class ;; xlFillCopy: 1,2,4,1,2,4,1 ;; xlFillSeries: 1,2,4,5.333333,6.833333,8.333333,9.833333 ;; xlLinearTrend: 1,2,4,5.333333,6.833333,8.333333,9.833333 ;; xlGrowthTrend: 1,2,4,1,2,4,1
+autofill seed=d n=1 :: xlFillDefault: ERR Unable to get the AutoFill property of the Range class ;; xlFillCopy: ########,########,########,########,######## ;; xlFillSeries: ########,########,########,########,######## ;; xlLinearTrend: ########,46001,46002,46003,46004 ;; xlGrowthTrend: ########,########,########,########,########
+autofill seed=blank n=2 :: xlFillDefault: ERR Unable to get the AutoFill property of the Range class ;; xlFillCopy: ,5,,5,,5 ;; xlFillSeries: ,5,,6,,7 ;; xlLinearTrend: ,5,,6,,7 ;; xlGrowthTrend: ,5,,5,,5
+showobjects set -4104 -> read -4104 chart.Visible=True shape.Visible=-1
+  saved workbookPr: <workbookPr defaultThemeVersion="202300"/>
+showobjects set -4108 -> read 4294963188 chart.Visible=True shape.Visible=-1
+  saved workbookPr: <workbookPr defaultThemeVersion="202300"/>
+showobjects set -4142 -> read 4294963154 chart.Visible=True shape.Visible=-1
+  saved workbookPr: <workbookPr showObjects="placeholders" defaultThemeVersion="202300"/>

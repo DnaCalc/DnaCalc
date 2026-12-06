@@ -432,6 +432,19 @@ fn text_literal_digit_formats_use_the_active_group_token() {
         (42.5, "?,???", ",", "   43"),
         (42.5, "0,##0", ",", "0,43"),
         (1234.5, "0,0 ?/2", ",", "1,234 1/2"),
+        (-499.99, "2,", ",", "2"),
+        (-500.0, "2,", ",", "-2"),
+        (-499_999.99, "2,,", ",", "2"),
+        (-500_000.0, "2,,", ",", "-2"),
+        (-499.5, "2,,%", ",", "2%"),
+        (-500.0, "2,%", ",", "-2%"),
+        (-42.5, r#"2,"2""#, ",", "22"),
+        (42.51, ".0", ",", "42.5"),
+        (0.0, ".00", ",", ".00"),
+        (42.51, ".2", ",", "43.2"),
+        (-42.5, "-.0", ",", "--42.5"),
+        (-42.5, ".", ",", "-43."),
+        (0.1, "0.", ",", "0."),
     ] {
         let mut services = EvalServices::new(&mode)
             .with_environment(&env)
@@ -439,6 +452,59 @@ fn text_literal_digit_formats_use_the_active_group_token() {
         text(
             invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
             expected,
+        );
+    }
+    let mut services = EvalServices::new(&mode)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for code in ["1e2", "1e-7", "1E2", "1e+2", "0e0"] {
+        error(
+            invoke(target, &mut Given(vec![n(0.5), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            Value,
+        );
+    }
+}
+
+/// Excel 16.0.20625.20142 scientific layouts with the recorded decimal and group separators.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_scientific_uses_the_grouped_mantissa_width() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast)
+        .with_environment(&env)
+        .with_number_separators(".", ",");
+    for (number, code, expected) in [
+        (0.0, "0,0E+00", "0,000E+00"),
+        (0.001, "0,0E+00", "10E-04"),
+        (9999.5, "0,0E+00", "01E+04"),
+        (1234567.89, "0,0000E+00", "00,012E+05"),
+        (1234.5, "0,2E+00", "1,2352E+00"),
+        (0.1, "0,0.0,E+00%", "1,000.0E-04%"),
+        (0.1, "0,.0E+00", "1.0E-01"),
+        (1234.5, "0,0.2E+00", "1,235.2E+00"),
+        (0.1, r#"0,0.#"x"0E+00"#, "1,000.x0E-04"),
+        (12.05, r#"0,0.#"x"0E+00"#, "12.0x5E+00"),
+        (0.1, r#"0,0E+0"z"0"#, "1,000E-0z4"),
+        (0.1, "0,0E+,00", "1,000E,-04"),
+        (0.1, "0,0E+20", "1,000E-24"),
+        (0.1, "2,2E+2", "22E-2"),
+        (0.1, "00E+00", "10E-02"),
+        (-0.1, "1E-7", "-1E7"),
+    ] {
+        text(
+            invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            expected,
+        );
+    }
+    for code in ["0,0E+00,2", "0,0E+", "0,0e+00"] {
+        error(
+            invoke(target, &mut Given(vec![n(0.5), t(code)]), &mut services, &mut FunctionCallScratch::new()),
+            Value,
         );
     }
 }

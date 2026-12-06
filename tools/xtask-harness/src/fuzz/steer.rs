@@ -42,6 +42,13 @@ pub fn touchstone_bulk_context() -> WitnessInvocation {
     }
 }
 
+pub(super) fn touchstone_separators(env: &Value) -> Option<(&str, &str)> {
+    Some((
+        env.get("decimal_separator")?.as_str()?,
+        env.get("thousands_separator")?.as_str()?,
+    ))
+}
+
 /// Classify a witness-encoded result string into a coarse outcome class.
 pub fn classify_outcome(encoded: &str) -> String {
     if let Some(rest) = encoded.strip_prefix("error:") {

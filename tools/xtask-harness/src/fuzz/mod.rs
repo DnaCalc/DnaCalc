@@ -66,6 +66,7 @@ pub struct FuzzConfig {
     pub max_siblings: usize,
     pub dry_run: bool,
     sweep: Option<oracle::SweepPolicy>,
+    live_invocation: Option<calc_verdict::WitnessInvocation>,
 }
 
 impl FuzzConfig {
@@ -112,6 +113,7 @@ impl FuzzConfig {
             max_siblings: 6,
             dry_run: false,
             sweep: None,
+            live_invocation: None,
         }
     }
 }
@@ -367,6 +369,15 @@ pub fn parse_args(raw: &[String]) -> Result<FuzzConfig, String> {
 
 /// Write frozen predictions JSONL and return its SHA-256 hex digest BEFORE asking Excel.
 pub fn freeze_predictions(path: &Path, function: &str, cases: &[FuzzCase]) -> Result<String, String> {
+    freeze_predictions_with_invocation(path, function, cases, None)
+}
+
+fn freeze_predictions_with_invocation(
+    path: &Path,
+    function: &str,
+    cases: &[FuzzCase],
+    invocation: Option<&calc_verdict::WitnessInvocation>,
+) -> Result<String, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
@@ -374,7 +385,7 @@ pub fn freeze_predictions(path: &Path, function: &str, cases: &[FuzzCase]) -> Re
     let mut writer = BufWriter::new(file);
     let mut sha = calc_verdict::Sha256::new();
     for c in cases {
-        let line = serde_json::to_string(&json!({
+        let mut row = json!({
             "id": c.id,
             "function": function,
             "region": c.region,
@@ -383,8 +394,11 @@ pub fn freeze_predictions(path: &Path, function: &str, cases: &[FuzzCase]) -> Re
             "prediction": c.prediction,
             "iterations": c.trace.iterations,
             "route_mask": format!("0x{:x}", c.trace.route_mask),
-        }))
-        .map_err(|e| e.to_string())?;
+        });
+        if let Some(invocation) = invocation {
+            row["invocation"] = invocation.to_json();
+        }
+        let line = serde_json::to_string(&row).map_err(|e| e.to_string())?;
         let bytes = format!("{line}\n");
         sha.update(bytes.as_bytes());
         writer
@@ -848,7 +862,7 @@ pub fn write_outputs(
             cfg.function.to_ascii_lowercase(),
             cfg.seed
         );
-        let ctx = touchstone_bulk_context();
+        let ctx = cfg.live_invocation.clone().unwrap_or_else(touchstone_bulk_context);
         if let Some(bank_path) = &cfg.bank_rows_out {
             if let Some(parent) = bank_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;

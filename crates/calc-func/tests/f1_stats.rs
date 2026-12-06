@@ -8011,6 +8011,111 @@ fn forecast_ets_tied_interval_step_dc_j9k_96() {
     );
 }
 
+/// Excel 16.0.20625.20142 resolves these competing bins on the noisy histories (dc-fjnew).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_seasonality_resolves_competing_bins() {
+    let rows: &[(f64, &[u64])] = &[
+        (6.0, &[
+            0x3ff6adb725265b39, 0xbff8942730c4767b, 0xbfee704feb0b6eba, 0x3fb1a0aefb700278,
+            0xbff45c52fd092bee, 0xbfe97ee453bd5bdc, 0x4001d4b149d0e896, 0x3fd37506e1ec792a,
+            0xbff1607f52f31cfc, 0x3fe91e7902eb1799, 0xbff96c4bcc7a543f, 0xbfe1ee12434699e6,
+            0x40006b6d1d68ca5a, 0xbfc3d39f7fde0d5c, 0xbff742e1432e6316, 0x3fe32c175aca86d3,
+            0xbffaa46390f023a0, 0xbfea7f4770aaf583, 0x3ff0087775c5d164, 0xbfb9a1c86cb12c94,
+            0xbfe1a2de696251ca, 0x3fefd9b3b92e77eb, 0xbfdf95b11abd16be, 0xbffbb087f22d7598,
+            0x3ff9b21dc6dfe06a, 0xbfed8cd7b6a3a472, 0x3fde9dbcd222eb58, 0x3ff23da35e8c0d1a,
+            0xbff5a886b1cf3ce9, 0xbfe617acc675725d,
+        ]),
+        (7.0, &[
+            0x3fd624f19ac75ed2, 0x3fd93ad18491a5d0, 0x3fe207a4398a81d1, 0x3ff2d68b03af4b7a,
+            0xbff8b561bc1bf23a, 0x3fc2e081312b7688, 0x3ff43ee0b97a42bc, 0x4000e5dba3f86b78,
+            0xbff494a4fdd2e912, 0x3fb1b22653a55e08, 0x3fc30be364030e98, 0xbffa067376d32204,
+            0xbfe649a009c86160, 0x3fd9f77a137df710, 0x40065b10dc3d55bb, 0x3fd1c3ec17290226,
+            0xc00b081d76555a5e, 0x3fedb7f5a5df3d7c, 0x3fe595aa297d4444, 0xbff19b315cab5169,
+            0xbff6e967a0d9b7d8, 0x400065beb2562192, 0x3febf53274b4bd9c, 0xbff4c9323e32028d,
+            0xbffebe3b3d81c8c9, 0x3fe5ebbe57fcdfcb, 0xbfd2e1b5a308370e, 0xc00141903f827708,
+            0x3ffbf8ba586a70c4, 0x4005945eeea64e35,
+        ]),
+        (10.0, &[
+            0x3fd04636dd306358, 0xbffc7edf53da06cc, 0xc004673dd1e9b1a2, 0x4002a76645d94a5b,
+            0xc0062713af3ca0f2, 0xc011a7793022430f, 0x40024f60418a3be1, 0xbfe57a5164703288,
+            0x4000a3f0e953d32e, 0xbfe0e3e75428d5d8, 0xc00c311bcbf24324, 0xbfd33dc2677cd540,
+            0xbfc00134a31f2eec, 0x3ffcd67728295918, 0xbff798fd6f5783e4, 0xc003ab464e18d298,
+            0x3ff6417c277338f9, 0xbff6384569bf641a, 0x400b0b0bf7554758, 0xc01079394056c930,
+            0x3ff29d3758ddcfbd, 0x400bc3ed971ed5ed, 0x3fe19a473f489644, 0x4003a0489066874f,
+            0xc00321025f65d1ca, 0xc00772fd64c83173, 0x3ff06f99f4ac9dba, 0xbfc57969a91b8578,
+            0x40119a073c99de84, 0x40018ab63333195b,
+        ]),
+        (9.0, &[
+            0xbffb0d5e6a398dc0, 0xbff2cd26d76f67e4, 0xbff3ff92c687cde6, 0xbfe59f83cb6e74b3,
+            0xbffaf78b12d2ebab, 0xbfe0955d8e6ad015, 0xbff1d12667030778, 0x400040b8eff3c811,
+            0x3fce15840f7ece65, 0xc002e781fe94bb43, 0xbff0c44615f02a40, 0xbff9cc1d3bc0357d,
+            0xbfd6773a5e6a2e7a, 0x3ffa2b0995d53a4a, 0xbfe50f4931216dc8, 0x3ffa9e6819788dae,
+            0x4001d5e358c0296d, 0x3ff5da02705ff0f2, 0xc004de5976ed3067, 0xc001c13c5305fa9a,
+            0xbfc98c5ac7d94e24, 0x3ff149162181613d, 0x3fe84d0f70582b28, 0xbff1b12904f908b9,
+            0xbfeeefa400fcff24, 0x3ffd5a7d8b043e58, 0xbfbd58fb5e6ee56c,
+        ]),
+        (0.0, &[
+            0x3fe6_15e6_0d42_f239, 0xbfd6_603d_c1b5_d598, 0xbfc2_3bf0_4b63_ef06, 0x3ff6_8579_cd19_caca,
+            0x3ffb_09ac_aaa7_6fc9, 0x3fd3_a290_d0fa_a32e, 0xbfe6_7ea1_fbbb_bc31, 0x3fe9_f1fd_735f_4979,
+            0xbffc_8f9c_8cd6_3c14, 0xbfd9_cddb_a97d_8d32, 0x3fef_6d5e_aeda_6369, 0xbfba_0513_cad5_f120,
+            0xbffd_8c04_dd9c_bcd7, 0x3faa_3bdd_4bc9_2104, 0xbfe0_c575_97b9_c6e2, 0xbffa_9e68_841b_d283,
+            0xbff7_80dc_62fe_69c8, 0x3ff6_427b_3aa5_c52e, 0x3fe9_900e_714f_6c1e, 0xbff1_c1c4_0bdd_60c5,
+            0xbfe1_8c13_bcdf_4fd7,
+        ]),
+        (5.0, &[
+            0xbfdc_1236_4036_2def, 0x3fdc_75f9_a63b_33da, 0x3ff3_6909_3a5a_07db, 0x3fb7_2fe7_430b_8766,
+            0xbff6_cc93_0650_33dd, 0xbfd6_96db_fb68_a98d, 0x3fd9_e1ae_e529_504b, 0x3ff2_9bd0_1d6b_e372,
+            0xbfa2_4750_6e99_cda6, 0xbfee_b5a7_9063_54d5, 0x3fd4_8034_03ea_d65a, 0x3ff1_157c_4eea_5942,
+            0x3fd3_4fa1_810f_13b9, 0xbff1_6844_8878_8b8c, 0xbfe6_d3d4_ba82_9963, 0x3fdd_2641_08ec_b24a,
+            0x3fe4_19cf_ccfd_0b61, 0xbf14_928f_a953_8000, 0xbfdb_28d1_ab05_bcc7, 0x3fe9_23fb_a7d8_f2ca,
+            0x3ff5_38e0_8832_ee15, 0x3fae_4fcc_339b_fe6c, 0xbfe1_1a60_d031_d823, 0xbfe9_517f_9035_4b3e,
+            0x3ff2_5784_8230_b288, 0x3ff6_a659_e7bc_f864, 0x3fc8_f1a5_aada_935d, 0xbfea_acc9_652b_56fe,
+            0x3fea_dcc7_50bc_cdd7, 0x3ff4_47bd_c2b2_baca, 0x3fe1_c04b_b0e1_d162, 0xbfeb_1306_0199_dabc,
+            0xbfe1_8470_7ea0_18d2, 0x3fe5_77fb_824f_baf5, 0x3fed_6829_17b7_39c8, 0x3fd6_819a_be33_4f82,
+            0xbfd9_7b83_d1bc_93de,
+        ]),
+        (5.0, &[
+            0x3fc6_f1df_2f48_f6b6, 0x3fcc_3e97_2606_dce6, 0xbf9c_9cfd_2647_b116, 0x3fb3_83b6_8ce2_e044,
+            0xbfdb_68e3_822a_ba99, 0xbfb5_7fbe_7f1c_9f85, 0x3fe1_9c77_a2f4_3d75, 0x3fda_0ca0_dc1e_2b1c,
+            0xbfe4_05cd_32f3_ba40, 0xbfea_6d9c_d3ba_0562, 0xbf8e_e631_0f71_1ee0, 0x3fec_1bff_66f5_1761,
+            0x3fc3_760d_ef12_2220, 0xbfe2_1e8e_c9b8_43d7, 0xbfd9_a712_0d09_675c, 0x3fda_c678_5234_b3df,
+            0x3fce_7521_ee24_6354,
+        ]),
+        (6.0, &[
+            0x3ff6_adb7_2526_5b39, 0xbff8_9427_30c4_767b, 0xbfee_704f_eb0b_6eba, 0x3fb1_a0ae_fb70_0278,
+            0xbff4_5c52_fd09_2bee, 0xbfe9_7ee4_53bd_5bdc, 0x4001_d4b1_49d0_e896, 0x3fd3_7506_e1ec_792a,
+            0xbff1_607f_52f3_1cfc, 0x3fe9_1e79_02eb_1799, 0xbff9_6c4b_cc7a_543f, 0xbfe1_ee12_4346_99e6,
+            0x4000_6b6d_1d68_ca5a, 0xbfc3_d39f_7fde_0d5c, 0xbff7_42e1_432e_6316, 0x3fe3_2c17_5aca_86d3,
+            0xbffa_a463_90f0_23a0, 0xbfea_7f47_70aa_f583, 0x3ff0_0877_75c5_d164, 0xbfb9_a1c8_6cb1_2c94,
+            0xbfe1_a2de_6962_51ca, 0x3fef_d9b3_b92e_77eb, 0xbfdf_95b1_1abd_16be, 0xbffb_b087_f22d_7598,
+            0x3ff9_b21d_c6df_e06a, 0xbfed_8cd7_b6a3_a472, 0x3fde_9dbc_d222_eb58,
+        ]),
+        (7.0, &[
+            0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0, 0x3fe2_07a4_398a_81d1, 0x3ff2_d68b_03af_4b7a,
+            0xbff8_b561_bc1b_f23a, 0x3fc2_e081_312b_7688, 0x3ff4_3ee0_b97a_42bc, 0x4000_e5db_a3f8_6b78,
+            0xbff4_94a4_fdd2_e912, 0x3fb1_b226_53a5_5e08, 0x3fc3_0be3_6403_0e98, 0xbffa_0673_76d3_2204,
+            0xbfe6_49a0_09c8_6160, 0x3fd9_f77a_137d_f710, 0x4006_5b10_dc3d_55bb, 0x3fd1_c3ec_1729_0226,
+            0xc00b_081d_7655_5a5e, 0x3fed_b7f5_a5df_3d7c, 0x3fe5_95aa_297d_4444, 0xbff1_9b31_5cab_5169,
+            0xbff6_e967_a0d9_b7d8, 0x4000_65be_b256_2192, 0x3feb_f532_74b4_bd9c, 0xbff4_c932_3e32_028d,
+            0xbffe_be3b_3d81_c8c9, 0x3fe5_ebbe_57fc_dfcb, 0xbfd2_e1b5_a308_370e, 0xc001_4190_3f82_7708,
+            0x3ffb_f8ba_586a_70c4, 0x4005_945e_eea6_4e35, 0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0,
+        ]),
+        (0.0, &[
+            0x3ff4_e234_64d9_f1a1, 0x3ffb_e4db_c5da_0144, 0x3fe2_f291_f05c_4fe0, 0x3f93_d884_3c36_4570,
+            0x3ffb_6768_de0a_e847, 0xbff5_0212_10e8_4c48, 0xbfed_4176_a784_c2d3, 0x3fa7_7fe8_ca07_4160,
+            0x3ff7_1b3f_da3b_d0a8, 0x3fdb_efa9_f9fc_9322, 0xc006_a06d_adeb_8689, 0x3ff0_37c8_36f7_6936,
+            0x3fc9_c2eb_1b70_0d74, 0xbfd0_29eb_460d_516a, 0x3ff6_3220_929b_3900, 0x3ff6_f01c_8af2_23c3,
+            0x4002_97ee_7044_4a58, 0xbffb_c3a7_6980_c761, 0xbfb5_4e68_1b9b_a920, 0x3fe3_23ca_7b9c_bb27,
+        ]),
+    ];
+    for &(expected, bits) in rows {
+        let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
+        let times: Vec<_> = (1..=bits.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

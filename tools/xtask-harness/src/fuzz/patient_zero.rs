@@ -25,16 +25,16 @@ use super::fractal::{
 };
 use super::hints::{HintBank, load_default_hints};
 use super::oracle::{
-    ask_single_priority, connect_client, fractal_refine_coarse_discrepancies_excel,
-    ingest_judged_cases,
+    active_touchstone_invocation, ask_single_priority, connect_client,
+    fractal_refine_coarse_discrepancies_excel, ingest_judged_cases, invocation_for,
 };
 use super::rng::{
     GENERATOR_VERSION, Rng, StreamCaseHasher, canonical_case_key, hex_f64, parse_hex_bits,
     step_ulps,
 };
 use super::steer::{FuzzCase, evaluate_traced, touchstone_bulk_context};
-use super::{FuzzConfig, freeze_predictions, utc_timestamp_now};
-use calc_verdict::WitnessSet;
+use super::{FuzzConfig, freeze_predictions, freeze_predictions_with_invocation, utc_timestamp_now};
+use calc_verdict::{WitnessInvocation, WitnessSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -473,8 +473,8 @@ pub fn build_patient_zero_suite(
     seed: &PatientZeroSeed,
     hints: &HintBank,
     pz_cfg: &PatientZeroConfig,
+    ctx: &WitnessInvocation,
 ) -> Result<PatientZeroSuite, String> {
-    let ctx = touchstone_bulk_context();
     let spec = DomainSpec::for_function_with_hints(&seed.function, hints)?;
     let mut rng = Rng::from_seed_and_tag(pz_cfg.seed, &format!("pz|{}|{}", seed.function, seed.id));
     let mut seen_keys: HashSet<String> = HashSet::new();
@@ -482,7 +482,7 @@ pub fn build_patient_zero_suite(
     let mut next_id = 0usize;
 
     // 0. Evaluate patient zero itself.
-    let (seed_pred, seed_trace, seed_oc) = evaluate_traced(&seed.function, &seed.args, &ctx);
+    let (seed_pred, seed_trace, seed_oc) = evaluate_traced(&seed.function, &seed.args, ctx);
     let target_sig = BoundarySignature::from_eval(&seed_pred, &seed_trace, &seed_oc);
     let seed_key = canonical_case_key(&seed.function, &seed.args);
     seen_keys.insert(seed_key);
@@ -500,14 +500,14 @@ pub fn build_patient_zero_suite(
 
     // 1. Fractal neighbourhood mapping around patient zero.
     let fcfg = FractalConfig::new(pz_cfg.max_frontiers, pz_cfg.fractal_depth);
-    let fres = fractal_discover_local(&spec, std::slice::from_ref(&seed_case), &ctx, &fcfg);
+    let fres = fractal_discover_local(&spec, std::slice::from_ref(&seed_case), ctx, &fcfg);
     let primary_frontiers = fres.frontiers;
     let fractal_stats = fres.stats;
 
     let expanded = expand_frontier_windows_with_refs(
         &primary_frontiers,
         pz_cfg.frontier_window,
-        &ctx,
+        ctx,
         &mut seen_keys,
         0,
         &mut next_id,
@@ -565,7 +565,7 @@ pub fn build_patient_zero_suite(
             if !seen_keys.insert(key) {
                 continue;
             }
-            let (pred, trace, oc) = evaluate_traced(&seed.function, &args, &ctx);
+            let (pred, trace, oc) = evaluate_traced(&seed.function, &args, ctx);
             next_id += 1;
             primary_cases.push(FuzzCase {
                 id: format!("pz-{}-nb-{:06}", seed.function, next_id),
@@ -600,7 +600,7 @@ pub fn build_patient_zero_suite(
         if seen_keys.contains(&key) {
             continue;
         }
-        let (pred, trace, oc) = evaluate_traced(&seed.function, &cand_args, &ctx);
+        let (pred, trace, oc) = evaluate_traced(&seed.function, &cand_args, ctx);
         let sig = BoundarySignature::from_eval(&pred, &trace, &oc);
         let exact_route = if target_mask != 0 {
             trace.route_mask == target_mask
@@ -694,7 +694,7 @@ pub fn build_patient_zero_suite(
             if !sib_seen.insert(key) {
                 continue;
             }
-            let (pred, trace, oc) = evaluate_traced(&sib.function, &args, &ctx);
+            let (pred, trace, oc) = evaluate_traced(&sib.function, &args, ctx);
             let idx = cases.len() + 1;
             cases.push(FuzzCase {
                 id: format!("pz-sib-{}-{:05}", sib.function, idx),
@@ -717,7 +717,7 @@ pub fn build_patient_zero_suite(
             if !sib_seen.insert(key) {
                 continue;
             }
-            let (pred, trace, oc) = evaluate_traced(&sib.function, &args, &ctx);
+            let (pred, trace, oc) = evaluate_traced(&sib.function, &args, ctx);
             let idx = cases.len() + 1;
             cases.push(FuzzCase {
                 id: format!("pz-sib-{}-{:05}", sib.function, idx),
@@ -768,7 +768,7 @@ fn eval_cases_on_touchstone(
     cfg: &FuzzConfig,
     all_envs: &mut BTreeMap<String, Value>,
 ) -> Result<(FunctionSweepCounts, Vec<DiscrepancyRow>, HashMap<String, String>), String> {
-    let pred_sha = freeze_predictions(pred_path, function, cases)?;
+    let pred_sha = freeze_predictions_with_invocation(pred_path, function, cases, cfg.live_invocation.as_ref())?;
     let agg = ask_single_priority(
         client,
         function,
@@ -851,6 +851,15 @@ fn export_discrepancies_bank(
     fs::write(bank_path, encoded).map_err(|e| format!("{}: {e}", bank_path.display()))
 }
 
+fn connect_for_live_predictions(cfg: &mut FuzzConfig) -> Result<Option<touchstone_client::Client>, String> {
+    if cfg.dry_run {
+        return Ok(None);
+    }
+    let client = connect_client(cfg.endpoint.as_deref())?;
+    cfg.live_invocation = active_touchstone_invocation(&client, Priority::Bulk)?;
+    Ok(Some(client))
+}
+
 /// Execute the full patient-zero infestation mapping protocol (dry-run or live Touchstone).
 pub fn execute_patient_zero(
     cfg: &FuzzConfig,
@@ -863,8 +872,11 @@ pub fn execute_patient_zero(
     let func_filter = (cfg.function != "ALL" && !cfg.function.is_empty()).then_some(cfg.function.as_str());
     let seeds = load_patient_zero_seeds(seed_path, func_filter)?;
     let seed = seeds[0].clone();
+    let mut live_cfg = cfg.clone();
+    let client = connect_for_live_predictions(&mut live_cfg)?;
+    let cfg = &live_cfg;
     let pz_cfg = PatientZeroConfig::from_fuzz_config(cfg);
-    let mut suite = build_patient_zero_suite(&seed, &hints, &pz_cfg)?;
+    let mut suite = build_patient_zero_suite(&seed, &hints, &pz_cfg, &invocation_for(cfg))?;
 
     fs::create_dir_all(&cfg.out_dir).map_err(|e| format!("{}: {e}", cfg.out_dir.display()))?;
     let neighbourhood_cases = suite
@@ -927,7 +939,7 @@ pub fn execute_patient_zero(
             sibling_disc_counts.insert(sfunc.clone(), 0);
         }
     } else {
-        let client = connect_client(cfg.endpoint.as_deref())?;
+        let client = client.expect("live patient-zero client");
         let (mut p_counts, mut p_discs, mut excel_answers) = eval_cases_on_touchstone(
             &client,
             &seed.function,
@@ -1267,6 +1279,10 @@ pub fn execute_resweep(cfg: &FuzzConfig, recipe_path: &Path) -> Result<ResweepVe
             recipe.format
         ));
     }
+    let mut live_cfg = cfg.clone();
+    let client = connect_for_live_predictions(&mut live_cfg)?;
+    let cfg = &live_cfg;
+    let ctx = invocation_for(cfg);
     let (primary_cases, sibling_cases, seed_prediction) = if let Some(ref cases_rel) =
         recipe.cases_file
     {
@@ -1317,7 +1333,6 @@ pub fn execute_resweep(cfg: &FuzzConfig, recipe_path: &Path) -> Result<ResweepVe
                 persisted.cases_sha256
             ));
         }
-        let ctx = touchstone_bulk_context();
         let pz_key = canonical_case_key(&recipe.function, &recipe.patient_zero.args);
         let (seed_pred, seed_trace, seed_oc) =
             evaluate_traced(&recipe.function, &recipe.patient_zero.args, &ctx);
@@ -1387,7 +1402,7 @@ pub fn execute_resweep(cfg: &FuzzConfig, recipe_path: &Path) -> Result<ResweepVe
             max_frontiers: recipe.max_frontiers,
             frontier_window: recipe.frontier_window,
         };
-        let suite = build_patient_zero_suite(&recipe.patient_zero, &hints, &pz_cfg)?;
+        let suite = build_patient_zero_suite(&recipe.patient_zero, &hints, &pz_cfg, &ctx)?;
         (
             suite.primary_cases,
             suite.sibling_cases,
@@ -1446,7 +1461,7 @@ pub fn execute_resweep(cfg: &FuzzConfig, recipe_path: &Path) -> Result<ResweepVe
         }
         patient_zero_matched = false;
     } else {
-        let client = connect_client(cfg.endpoint.as_deref())?;
+        let client = client.expect("live resweep client");
         let (p_counts, p_discs, excel_answers) = eval_cases_on_touchstone(
             &client,
             &recipe.function,
@@ -1695,8 +1710,9 @@ mod tests {
             max_frontiers: 6,
             frontier_window: 3,
         };
-        let s1 = build_patient_zero_suite(&seeds[0], &hints, &pz_cfg).unwrap();
-        let s2 = build_patient_zero_suite(&seeds[0], &hints, &pz_cfg).unwrap();
+        let ctx = touchstone_bulk_context();
+        let s1 = build_patient_zero_suite(&seeds[0], &hints, &pz_cfg, &ctx).unwrap();
+        let s2 = build_patient_zero_suite(&seeds[0], &hints, &pz_cfg, &ctx).unwrap();
 
         assert_eq!(s1.suite_sha256, s2.suite_sha256, "patient-zero suite must be deterministic");
         assert!(
