@@ -2163,6 +2163,35 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
+/// AMD-23-1 reduces the smaller magnitude divided by the larger to 68 bits, nearest-even.
+/// The quadrant uses pi rounded to the same width. The exact arctangent models the reduced
+/// angle where its own approximation still has residual differences (dc-gj1cr.6).
+fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    if yu.class != Class::Finite || xu.class != Class::Finite {
+        return ext_fpatan(y, x, cw);
+    }
+    let ay = Big::from_unpacked(&Unpacked { neg: false, ..yu });
+    let ax = Big::from_unpacked(&Unpacked { neg: false, ..xu });
+    let direct = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
+    let q = round_big68(if direct { ay.div(ax) } else { ax.div(ay) });
+    let angle = if q.e < -34 {
+        // For tiny q, atan(q) lies between q and the next lower point on its 68-bit grid.
+        // Keep the side of the rounding boundary even if Big cannot represent the cubic term.
+        Big::norm(false, q.e, q.m - 1)
+    } else {
+        big_atan_unit(q)
+    };
+    let pi = round_big68(Big::pi());
+    let angle = match (xu.neg, direct) {
+        (false, true) => angle,
+        (false, false) => pi.scale2(-1).sub(angle),
+        (true, true) => pi.sub(angle),
+        (true, false) => pi.scale2(-1).add(angle),
+    };
+    Big { neg: yu.neg, ..angle }.to_ext(cw)
+}
+
 /// pi rounded to nearest at 66 bits, as an integer times 2^-64: the pi FPTAN reduces by (SDM
 /// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
 const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
@@ -2374,9 +2403,9 @@ pub(crate) mod amd {
         super::fyl2x_amd(y, x, transcendental_cw(cw))
     }
 
-    /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 1.7%).
+    /// Round the smaller ratio to 68 bits before taking its arctangent (dc-gj1cr.6).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_fpatan(y, x, transcendental_cw(cw))
+        super::fpatan_amd(y, x, transcendental_cw(cw))
     }
 
     /// First guess: the exact value rounded once (dc-as2q1: AMD differs on 2.2%).
@@ -2622,6 +2651,35 @@ mod tests {
             amd::ext_tan(&third, CW_PC64_RN),
             ext_tan(&third, CW_PC64_RN)
         );
+    }
+
+    /// Normal FPATAN operands measured on AMD-23-1 (dc-gj1cr.6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amd_fpatan_returns_the_measured_amd_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (y, x, cw, expected) in [
+            (
+                0xbfc0_d275_e53f_89ce_067f,
+                0x3fff_e58e_b3ec_9d63_55d1,
+                0x173f,
+                0xbfbf_eab4_0de1_d3e6_9cf6,
+            ),
+            (
+                0x3fff_cc62_7e34_d339_7d2e,
+                0x3fc1_e70a_2fef_1040_2a28,
+                CW_PC64_RN,
+                0x3fff_c90f_daa2_2168_c232,
+            ),
+            (
+                0xbfff_f68c_e960_ab14_050a,
+                0xbfca_a15f_d708_1ef7_8030,
+                0x1b3f,
+                0xbfff_c90f_daa2_2168_c4d2,
+            ),
+        ] {
+            assert_eq!(amd::ext_fpatan(&value(y), &value(x), cw), value(expected));
+        }
     }
 
     /// `FPTAN` on four operands where the Intel hardware's results are not the exact rounding's.
