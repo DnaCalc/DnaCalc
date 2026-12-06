@@ -79,6 +79,7 @@ use crate::cargo::Workspace;
 use crate::evidence::{CHECKOUT, real_dir};
 use crate::legacy::{Legacy, legacy_root};
 use calc_func::value::CalcValue;
+use calc_verdict::portfolio;
 use calc_verdict::{
     ReadingSource, Severity, WitnessRow, WitnessSet, decode_argument, decode_result, encode_result,
 };
@@ -3019,6 +3020,13 @@ const STATUS_HEADER: &str = concat!(
 );
 const LEGACY_STATUS_COLUMNS: usize = 9;
 const CALL_COUNT_COLUMNS: usize = 6;
+/// The range of the bank under the portfolio classifier (calc_verdict::portfolio; design
+/// docs/design/function-test-portfolio.md, section 6): `-` where it was not measured.
+const RANGE_HEADER: &str =
+    "\tsignatures\ttyped\ttyped_declared\tstrata\tstrata_declared\tcells\tcells_declared";
+const RANGE_COLUMNS: usize = 7;
+/// Where the axes files of the portfolio live, one per function (`<FUNCTION>.axes.json`).
+const AXES_DIR: &str = "crates/calc-func/tests/canaries";
 
 #[derive(Default)]
 struct CallCounts {
@@ -3038,6 +3046,7 @@ struct Status {
     worst_ulp: Option<u64>,
     class: Severity,
     counts: CallCounts,
+    range: Option<portfolio::Range>,
 }
 
 fn status_class(status: &Status) -> &'static str {
@@ -3088,7 +3097,92 @@ fn status_of(function: &str, rows: &[Row]) -> Status {
         worst_ulp: rows.iter().filter_map(|r| r.ulp).max(),
         class,
         counts,
+        range: None,
     }
+}
+
+/// The axes files of the portfolio, by function and by each alias a file names.
+fn axes_files(root: &Path) -> Result<BTreeMap<String, portfolio::Axes>, String> {
+    let mut out = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(root.join(AXES_DIR)) else {
+        return Ok(out);
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.to_string_lossy().ends_with(".axes.json"))
+        .collect();
+    paths.sort();
+    for path in paths {
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let axes =
+            portfolio::Axes::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        for name in
+            std::iter::once(axes.function()).chain(axes.aliases().iter().map(String::as_str))
+        {
+            out.insert(name.to_owned(), axes.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The range of the judged rows' readings (Excel's arguments and answers; our results play no
+/// part). A reading whose arguments or answer do not decode is left out of the range.
+fn range_of(rows: &[Row], axes: Option<&portfolio::Axes>) -> Result<portfolio::Range, String> {
+    let decoded: Vec<(
+        Vec<calc_verdict::value::CalcValue>,
+        calc_verdict::value::CalcValue,
+    )> = rows
+        .iter()
+        .filter_map(|row| {
+            let r = row.reading;
+            let args = r
+                .args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| calc_verdict::decode_argument(a, &format!("{}[{i}]", r.id)).ok())
+                .collect::<Option<Vec<_>>>()?;
+            Some((args, calc_verdict::decode_result(&r.expected).ok()?))
+        })
+        .collect();
+    portfolio::measure(
+        decoded.iter().map(|(args, result)| portfolio::Row {
+            args,
+            forms: None,
+            result,
+        }),
+        axes,
+    )
+}
+
+/// The range in a read-only report, under the classifier's name.
+fn range_json(r: &portfolio::Range) -> Value {
+    serde_json::json!({
+        "classifier": portfolio::CLASSIFIER,
+        "rows": r.rows,
+        "signatures": r.signatures,
+        "typed": r.typed,
+        "typed_declared": r.typed_declared,
+        "strata": r.strata,
+        "strata_declared": r.strata_declared,
+        "cells": r.cells.map(|c| c.0),
+        "cells_declared": r.cells.map(|c| c.1),
+        "results": r.results,
+    })
+}
+
+fn range_columns(range: Option<&portfolio::Range>) -> String {
+    let Some(r) = range else {
+        return "\t-".repeat(RANGE_COLUMNS);
+    };
+    let (cells, declared) = r
+        .cells
+        .map_or(("-".to_owned(), "-".to_owned()), |(held, declared, _)| {
+            (held.to_string(), declared.to_string())
+        });
+    format!(
+        "\t{}\t{}\t{}\t{}\t{}\t{cells}\t{declared}",
+        r.signatures, r.typed, r.typed_declared, r.strata, r.strata_declared
+    )
 }
 
 fn write_status(
@@ -3116,6 +3210,9 @@ fn write_status(
                 if columns <= LEGACY_STATUS_COLUMNS {
                     line.push_str(&"\t-".repeat(CALL_COUNT_COLUMNS));
                 }
+                if columns <= LEGACY_STATUS_COLUMNS + CALL_COUNT_COLUMNS {
+                    line.push_str(&range_columns(None));
+                }
                 lines.insert((f.to_owned(), b.to_owned()), line);
             }
         }
@@ -3136,10 +3233,11 @@ fn write_status(
             s.counts.gross,
             s.counts.structural,
             s.counts.refused,
-        );
+        ) + &range_columns(s.range.as_ref());
         lines.insert((s.function.clone(), bank.to_owned()), line);
     }
     let mut text = String::from(STATUS_HEADER);
+    text.push_str(RANGE_HEADER);
     text.push('\n');
     for line in lines.values() {
         text.push_str(line);
@@ -4409,6 +4507,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
     }
     let mut judged: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     let mut statuses = Vec::new();
+    let axes = axes_files(&ws.root)?;
     for (function, keys) in &grouped {
         // The reading of the latest build stands for a key whose readings disagree.
         let chosen: Vec<&Reading> = keys
@@ -4486,6 +4585,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             rows.push(row);
         }
         let mut status = status_of(function, &rows);
+        status.range = Some(range_of(&rows, axes.get(function.as_str()))?);
         let unread = banks.unread_rows.get(function).copied().unwrap_or(0);
         let excluded_unread = banks.excluded_unread.get(function).map_or(0, Vec::len);
         status.rows += unread + excluded_unread;
@@ -4566,6 +4666,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         let functions: Vec<Value> = statuses.iter().map(|s| serde_json::json!({
             "function": s.function, "rows": s.rows, "matched": s.matched,
             "failed": s.rows - s.matched, "excluded": s.excluded, "worst_ulp": s.worst_ulp, "class": status_class(s),
+            "range": s.range.as_ref().map(range_json),
         })).collect();
         let mut excluded_rows: Vec<Value> = Vec::new();
         for (function, rows) in &judged {
@@ -6526,6 +6627,147 @@ mod tests {
         let pinned: Vec<_> = lines.next().unwrap().split('\t').collect();
         assert_eq!(pinned.len(), header.len());
         assert!(pinned[9..].iter().all(|count| *count == "-"));
+    }
+
+    #[test]
+    fn witness_status_writes_the_range_of_each_bank() {
+        // The expected columns are the reference's: classify.py --axes BINOM.DIST.axes.json on
+        // these two rows (tools/calc-verdict/tests/fixtures/portfolio).
+        let axes = calc_verdict::portfolio::Axes::decode(include_bytes!(
+            "../../../crates/calc-func/tests/canaries/BINOM.DIST.axes.json"
+        ))
+        .unwrap();
+        let reading = |id: &str, args: Vec<Value>, expected: &str| Reading {
+            function: "BINOM.DIST".into(),
+            id: id.into(),
+            args,
+            index: None,
+            expected: expected.into(),
+            source: 0,
+        };
+        let readings = [
+            reading(
+                "a",
+                vec![
+                    "0x4008000000000000".into(),
+                    "0x4024000000000000".into(),
+                    "0x3fd3333333333333".into(),
+                    false.into(),
+                ],
+                "0x3fd0000000000000",
+            ),
+            reading(
+                "b",
+                vec![
+                    "3".into(),
+                    "0x4024000000000000".into(),
+                    "0x3fd3333333333333".into(),
+                    "0x0000000000000000".into(),
+                ],
+                "error:Value",
+            ),
+        ];
+        let rows: Vec<_> = readings
+            .iter()
+            .map(|reading| {
+                let (severity, ulp) = judge(&reading.expected, &reading.expected);
+                Row {
+                    reading,
+                    slow: false,
+                    builds: BTreeSet::new(),
+                    actual: reading.expected.clone(),
+                    severity,
+                    ulp,
+                }
+            })
+            .collect();
+        let mut status = status_of("BINOM.DIST", &rows);
+        status.range = Some(range_of(&rows, Some(&axes)).unwrap());
+        let root = std::env::temp_dir().join(format!("xtask-witness-range-{}", std::process::id()));
+        let path = root.join(STATUS);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_status(&root, "full", &[status, status_of("ABS", &rows)], None).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        let mut lines = text.lines();
+        let header: Vec<_> = lines.next().unwrap().split('\t').collect();
+        let columns = |line: &str| -> BTreeMap<String, String> {
+            header
+                .iter()
+                .map(|h| h.to_string())
+                .zip(line.split('\t').map(str::to_owned))
+                .collect()
+        };
+        let abs = columns(lines.next().unwrap());
+        let binom = columns(lines.next().unwrap());
+        for (name, value) in [
+            ("signatures", "2"),
+            ("typed", "17"),
+            ("typed_declared", "968"),
+            ("strata", "4"),
+            ("strata_declared", "72"),
+            ("cells", "1"),
+            ("cells_declared", "510"),
+        ] {
+            assert_eq!(binom[name], value, "{name}");
+            assert_eq!(abs[name], "-", "{name} without a measured range");
+        }
+        assert_eq!(binom["class"], "exact");
+    }
+
+    #[test]
+    fn range_columns_leave_the_readers_of_the_committed_status_unchanged() {
+        // The committed file, rewritten with no new status: every line gains the range columns
+        // as `-` and keeps every other column, and the home page's bank totals stay the same.
+        let committed = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(STATUS),
+        )
+        .unwrap();
+        let root =
+            std::env::temp_dir().join(format!("xtask-witness-readers-{}", std::process::id()));
+        let path = root.join(STATUS);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &committed).unwrap();
+        write_status(&root, "full", &[], Some("no function has this name")).unwrap();
+        let rewritten = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        let old_header: Vec<_> = committed.lines().next().unwrap().split('\t').collect();
+        let new_header: Vec<_> = rewritten.lines().next().unwrap().split('\t').collect();
+        let named = |header: &[&str], line: &str| -> BTreeMap<String, String> {
+            header
+                .iter()
+                .map(|h| h.to_string())
+                .zip(line.split('\t').map(str::to_owned))
+                .collect()
+        };
+        let old: BTreeMap<_, _> = committed
+            .lines()
+            .skip(1)
+            .map(|l| named(&old_header, l))
+            .map(|r| ((r["function"].clone(), r["bank"].clone()), r))
+            .collect();
+        let new: BTreeMap<_, _> = rewritten
+            .lines()
+            .skip(1)
+            .map(|l| named(&new_header, l))
+            .map(|r| ((r["function"].clone(), r["bank"].clone()), r))
+            .collect();
+        assert_eq!(old.len(), new.len());
+        for (key, before) in &old {
+            let after = &new[key];
+            for (column, value) in before {
+                assert_eq!(&after[column], value, "{key:?} {column}");
+            }
+            for column in ["signatures", "typed", "cells_declared"] {
+                assert_eq!(after[column], "-", "{key:?} {column}");
+            }
+        }
+        assert_eq!(
+            crate::site::marketing::bank_totals(&committed).unwrap(),
+            crate::site::marketing::bank_totals(&rewritten).unwrap()
+        );
     }
 
     #[test]

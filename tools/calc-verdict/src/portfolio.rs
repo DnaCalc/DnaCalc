@@ -150,10 +150,21 @@ pub fn kind(value: &CalcValue, form: Form) -> String {
     }
 }
 
-/// The stratum of a number.
+/// The stratum of a number: one of [`STRATA`], or `nan`, `neg/infinite` or `pos/infinite`, which
+/// are none of them (Excel's arguments are finite; a reading can carry them).
 pub fn stratum(x: f64) -> &'static str {
+    if x.is_nan() {
+        return "nan";
+    }
     if x == 0.0 {
         return if x.is_sign_negative() { "-0" } else { "+0" };
+    }
+    if x.is_infinite() {
+        return if x < 0.0 {
+            "neg/infinite"
+        } else {
+            "pos/infinite"
+        };
     }
     let a = x.abs();
     let band = if a < f64::MIN_POSITIVE {
@@ -566,6 +577,7 @@ enum Input {
 #[derive(Clone, Debug)]
 pub struct Axes {
     function: String,
+    aliases: Vec<String>,
     arity: usize,
     inputs: Vec<Input>,
     forms: usize,
@@ -592,6 +604,13 @@ impl Axes {
             return Err(format!("axes: format is not {AXES_FORMAT}"));
         }
         let function = text_of(&root["function"], "axes.function")?.to_owned();
+        let aliases = match root.get("aliases") {
+            None => Vec::new(),
+            Some(list) => list_of(list, "axes.aliases")?
+                .iter()
+                .map(|a| text_of(a, "axes.aliases[]").map(str::to_owned))
+                .collect::<Result<_, _>>()?,
+        };
         let arity = root["arity"]
             .as_u64()
             .ok_or("axes.arity: a whole number is required")? as usize;
@@ -663,6 +682,7 @@ impl Axes {
         }
         Ok(Axes {
             function,
+            aliases,
             arity,
             inputs,
             forms,
@@ -675,6 +695,11 @@ impl Axes {
     /// The function the file declares.
     pub fn function(&self) -> &str {
         &self.function
+    }
+
+    /// Other names of the function that Excel answers identically and the file also serves.
+    pub fn aliases(&self) -> &[String] {
+        &self.aliases
     }
 
     /// Every combination of one stratum per axis, less those an `unreachable` entry matches.
@@ -794,7 +819,7 @@ pub fn measure<'a>(
                 CoreValue::Error(code) => {
                     typed.insert(format!("error {i} {}", error_name(*code)));
                 }
-                CoreValue::Number(x) => {
+                CoreValue::Number(x) if STRATA.contains(&stratum(*x)) => {
                     strata.insert((i, stratum(*x)));
                 }
                 _ => {}
