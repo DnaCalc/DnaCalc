@@ -2752,3 +2752,24 @@ fn text_renders_packed_saka_dates_and_era_fields() {
     }
     error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("[$-100409]yyyy-mm-dd")]), Value);
 }
+
+/// Excel 16.0.20625.20142 splits the fractional day before converting
+/// its remaining fractional second to the display precision.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_splits_fractional_day_at_each_time_unit() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (f64::from_bits(0x3fd8_2be6_35da_d525), "[$-170401][h]:mm:ss", "9:03:51"),
+        (f64::from_bits(0x3fe5_50e9_0452_d489), "yyyy-mm-dd HH:mm:ss.0", "1900-01-00 15:59:13.3"),
+        (f64::from_bits(0x3fee_6239_504b_f924), "[h]:mm:ss.00", "22:47:15.95"),
+        (f64::from_bits(0x3fec_8c31_8a55_214b), "yyyy-mm-dd HH:mm:ss.000", "1900-01-00 21:24:38.603"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}

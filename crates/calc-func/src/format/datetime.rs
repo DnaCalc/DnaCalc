@@ -1202,7 +1202,13 @@ impl TimeParts {
             // the date and converting the remaining fraction to time units.
             let rounded = value + 0.5 / units_per_day as f64;
             let days = rounded.floor();
-            let time_units = ((rounded - days) * units_per_day as f64) as i64;
+            // The serial's fraction is carried through a binary64 conversion
+            // at each time unit before the fractional second becomes a tick.
+            let hours = (rounded - days) * 24.0;
+            let minutes = hours.fract() * 60.0;
+            let seconds = minutes.fract() * 60.0;
+            let whole_seconds = (hours as i64) * 3_600 + (minutes as i64) * 60 + seconds as i64;
+            let time_units = whole_seconds * unit + (seconds.fract() * unit as f64) as i64;
             (days as i64).saturating_mul(units_per_day).saturating_add(time_units)
         } else {
             (value * 86_400.0 * unit as f64).round() as i64
