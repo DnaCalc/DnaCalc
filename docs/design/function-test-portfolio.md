@@ -131,7 +131,7 @@ classifier v0, with the function axes for BINOM.DIST and BINOMDIST.
 
 | Row set | Fixes seen, of 12 |
 |---|---:|
-| Full bank, 84,131 rows | 2, by one BINOMDIST row each (`2a7f56825`, `79ef88b08`) |
+| Full bank, 84,131 rows | 2, by the same single BINOMDIST row: `2a7f56825` moved it one unit and `79ef88b08` moved it back |
 | Pinned sets, 720 rows (BINOMDIST has none) | 0 |
 | One, two or four rows per occupied cell (2,965, 4,104 and 5,300 rows) | 0 |
 | Eight rows per occupied cell (6,745 rows) | 2 |
@@ -139,9 +139,11 @@ classifier v0, with the function axes for BINOM.DIST and BINOMDIST.
 | The plan's batches as first planned (plan section 9.4) | 8 |
 | With one aimed batch per missed fix (plan section 9.4) | 12 |
 
-Ten of twelve real fixes changed no row of an 84,131-row bank. No choice of explicit rows protects
-last-bit behaviour: seeing a one-row change is a lottery whose odds are the sampling fraction.
-That is the batches' job, and the canary layer must never be quoted for it.
+Ten of twelve real fixes changed no row of an 84,131-row bank. The one row that saw the other two
+(`BINOMDIST(14885, 45000, 0x3fd58896360aa93c, TRUE)`) is a row an earlier fix lane had banked from
+its own Excel questions, which is the kind this design protects first. No choice of explicit rows
+protects last-bit behaviour: seeing a one-row change is a lottery whose odds are the sampling
+fraction. That is the batches' job, and the canary layer must never be quoted for it.
 
 **Twelve deliberate changes.** Twelve one-line mutants of `binom_dist_kernel` and
 `binom_cumulative`, each built in a scratch copy: truncation of `k` dropped, `k = n` refused, the
@@ -155,14 +157,16 @@ mutant when one of its rows changes its answer; no Excel answer is needed for th
 | Pinned | 120 | 2 |
 | One row per occupied cell | 155 | 2 |
 | Four rows per occupied cell | 542 | 2 |
-| One row per occupied cell, plus 118 rows for declared cells the bank does not hold (non-integer and negative `k`, `k` at and above `n`, the trial limit, `p` at 0 and 1 and beyond) | 273 | 8 |
+| One row per occupied cell, plus 120 rows for declared cells the bank does not hold (non-integer and negative `k`, `k` at and above `n`, the trial limit, `p` at 0 and 1 and beyond) | 275 | 8 |
+| The same with two and with four rows per occupied cell | 411 and 662 | 8 and 8 |
 
-155 rows see what 71,359 see. 118 more rows, in cells the bank never visited, see six further
-mutants. The four still unseen are the last-bit kind (the stored complement replaced by `1 - p`,
-the `k = n - 1` shortcut moved or removed, the cumulative at `k = 0` taken through the incomplete
-beta): they change no row here and are what `small-p-decimal`, `p-edges` and the cluster A and B
-recipes exist for. So the selection rule is range first, and the declared cell list matters more
-than the number of rows.
+155 rows see what 71,359 see. 120 more rows, in cells the bank never visited, see six further
+mutants, and more rows per cell add nothing. The four still unseen are the last-bit kind (the
+stored complement replaced by `1 - p`, the `k = n - 1` shortcut moved or removed, the cumulative
+at `k = 0` taken through the incomplete beta): they change none of these rows and are left to the
+batches. Batches were not run against the mutants here; the plan measured the first of the four
+in the other direction, as the dc-j9k.76 fix, which changes 116 rows of `small-p-decimal`. So the
+selection rule is range first, and the declared cell list matters more than the number of rows.
 
 ### 3.5 How big, and why
 
@@ -173,11 +177,17 @@ replay budget of 50 ms a row unoptimised in wasm (the limit `witness pin` alread
 |---|---|---:|
 | ISEVEN | One argument: 58 numeric cells held by the bank at quota 2, twelve typed kinds, the parity and truncation edges around integers and 2^53, two historical structural failures | 150 to 200 |
 | SIN | 44 cells at quota 4, typed kinds, its 12 former misses, the rows that depend on the CPU | 200 to 300 |
-| BINOM.DIST | 155 numeric cells at quota 4 (542 rows measured), about 120 declared edge rows, typed pairs as BINOMDIST's bank already has them (739 rows hold every pair its 3,275 rows hold), seven clusters at 256 rows at most, the 13 CPU rows | 1,000 to 2,000 |
+| BINOM.DIST | 155 numeric cells at quota 4 (542 rows measured), 120 declared edge rows, typed pairs as BINOMDIST's bank already has them (739 rows hold every pair its 3,275 rows hold), seven clusters at 256 rows at most, the 13 CPU rows | 1,000 to 2,000 |
 | TEXT | Format-code classes crossed with value classes and locale facts | several thousand |
 
 Aliases that Excel answers identically (BINOMDIST and BINOM.DIST gave equal digests on 4,294,290
 invocations) share one file that names both.
+
+A prototype of the numeric part for BINOM.DIST, built by these rules from the bank and the 120
+declared-edge rows (no typed rows, no history; the edge rows carry our own answers until Excel is
+asked): 79 rows hold all 590 pairs; with quota 4 the file is 662 rows in 261 cells with 219.3
+effective cells, against the bank's 71,359 rows in 155 cells with 22.7. It is 217,466 bytes as
+one JSON row per line.
 
 ## 4. The diversity measure
 
@@ -194,8 +204,9 @@ For any set of rows of one function, under classifier version `v`:
 - **pairs held / declared**, in the detail view: the selection criterion of section 3.3.
 
 A reader can trust it for four reasons. It is recomputed from the fixture file by a published
-classifier, with no engine. Adding rows to cells already held does not raise cells, and lowers
-effective cells relative to rows, so depth cannot pass for range. The denominator is reviewed
+classifier, with no engine. Adding rows to cells already held raises neither cells nor
+signatures, and piling rows into a few cells lowers effective cells, so depth cannot pass for
+range. The denominator is reviewed
 text. And every number carries the classifier version.
 
 What it is not: the cells are our partition of the inputs, not Excel's; a held cell means a few
@@ -263,8 +274,8 @@ release, and after a relevant kernel, coercion, transport, CPU-path or Excel-bui
 3. **Nothing the bank saw goes unseen.** The function's kernel history is replayed as in section
    3.4 (22 builds took about three minutes here): for every past commit that changed a bank row,
    the canaries or the batches see it too. A leaving row that was the only one to see a fix
-   becomes a canary, tagged sole witness. For the binomial family that is one BINOMDIST row seen
-   by two fixes.
+   becomes a canary, tagged sole witness. For the binomial family that is the one BINOMDIST row
+   of section 3.4.
 4. The tiers' dwell: two exact full replays at least 30 days apart with no loss between them.
 5. The plan's detection criterion, written before it is measured, and restoration demonstrated
    from the evidence revision.
@@ -556,5 +567,6 @@ named. Scratch material is in `~/codex-runs/fsp1/` and is not part of the reposi
 | Bank rows as judged | `cargo xtask witness judge --bank full --func <F> --report <json> --trace <jsonl>` for BINOM.DIST, ISEVEN, SIN and the six other binomial functions | 71,359 of 71,359; 57,066 of 57,066; 2,141 of 2,141; BINOMDIST 3,275; BINOM.INV 2,308; CRITBINOM 1,420; BINOM.DIST.RANGE 1,224; NEGBINOM.DIST 3,864; NEGBINOMDIST 1,804; all matching |
 | Diversity | `python3 div/diversity.py <F> full-bank=<trace> pinned=<pinned file>`, and `--function-axes` for BINOM.DIST | Section 4.2 |
 | Twelve fixes | `hist/run_hist.sh`: `git archive <rev>` of the three calculation crates before and after each fix, one probe source, one target folder (the archive must be unpacked with fresh file times, or cargo reuses the previous build); `python3 hist/canary_power.py` | 22 distinct builds, 84,131 distinct rows each; section 3.4. As a check on the route, the builds of 2026-11-25 and 2026-12-05 differ on 552 rows (BINOM.DIST 317, BINOMDIST 130, NEGBINOM.DIST 102, NEGBINOMDIST 2, BINOM.DIST.RANGE 1), through commits outside the twelve |
-| Twelve mutants | `python3 hist/mutants.py` | Section 3.4; M2 changes 4,838 bank rows and M6 58,453; the other ten change none |
+| Twelve mutants | `python3 hist/mutants.py`, then `python3 div/canary_proto.py <quota>` over its saved outputs | Section 3.4; M2 changes 4,838 bank rows and M6 58,453; the other ten change no bank row. Six of those ten change 1 to 8 of the 120 declared-edge rows |
+| Prototype canary file | `python3 div/canary_proto.py 4` | 662 rows, 261 cells, 590 pairs, 219.3 effective cells; `div/BINOM.DIST.canary-prototype.json` |
 | Processor checks in product code | `grep -rn "cpuid\|is_x86_feature_detected\|target_feature" crates/calc-func/src crates/calc-value/src crates/calc-engine/src` | No line |
