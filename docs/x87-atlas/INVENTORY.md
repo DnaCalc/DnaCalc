@@ -112,7 +112,7 @@ subjects.
 
 | Flag | Manuals | Measured on INTEL-6-60 |
 |---|---|---|
-| PE | Set when the result is inexact | Set on 20,000 of 20,000 results of each transcendental, also where the result happens to be exact in 64 bits is not distinguished |
+| PE | Set when the result is inexact | Set on 20,000 of 20,000 random operands of F2XM1, FYL2X, FPATAN, FPTAN and FYL2XP1; clear on exact results such as FYL2X(0, 1) and FPATAN(0, 0) |
 | C1 | "Set if result was rounded up; cleared otherwise" on every arithmetic and transcendental page (SDM v2); AMD: rounded up or down "if a precision exception was detected" (APM v5). Only AMD says which FSINCOS result it describes (ST(1)) | Exact for FADD, FMUL, FDIV, FSQRT (20,000 of 20,000 each). For the transcendentals C1 is the direction of the instruction's own last rounding of its internal value: it is set on rows whose result equals the truncated exact value (F2XM1 1,979, FYL2X 1,260, FPATAN 487, FPTAN 4,057, FYL2XP1 1,889 of 20,000) |
 | DE | Raised by the arithmetic families, FSQRT, FPREM, FPREM1, FSCALE, FRNDINT, FXTRACT, compares, FTST, FLD of a narrow denormal, and all eight transcendentals; not by the stores, FILD, FBLD, FABS, FCHS, FXAM, the constants | Set by all eight transcendentals and the arithmetic on a denormal operand |
 | UE, OE, ZE, IE | Specified | UE and PE on a denormal result of F2XM1, FPTAN, FSIN, FSINCOS, FYL2XP1; ZE from FYL2X at x = 0 and FXTRACT of 0 |
@@ -128,7 +128,7 @@ rows until the runner was changed.
 
 | Operand | Manuals | Measured on INTEL-6-60 |
 |---|---|---|
-| Unnormal, pseudo-infinity, pseudo-NaN (integer bit 0, exponent not 0), including the zero significand "pseudo-zero" | Unsupported: IE and the real indefinite (SDM v1 §8.2.2, table 8-3 and 8-10; APM v1 §6.3.4.2, table 6-9) | Real indefinite and IE on all 19 instructions probed; FXAM classifies them as unsupported (C3 C2 C0 = 000); FISTP stores the integer indefinite |
+| Unnormal, pseudo-infinity, pseudo-NaN (integer bit 0, exponent not 0), including the zero significand "pseudo-zero" | Unsupported: IE and the real indefinite (SDM v1 §8.2.2, table 8-3 and 8-10; APM v1 §6.3.4.2, table 6-9) | 108 rows over 19 instructions: IE on 104, with the real indefinite (FSTP m64 stores the binary64 default NaN, FISTP m32 the integer indefinite); the other 4 are FXAM, which raises nothing and classifies them as unsupported (C3 C2 C0 = 000) |
 | Pseudo-denormal (exponent 0, integer bit 1) | Treated as a denormal with exponent 1, DE raised (both) | As documented |
 | Denormal | DE | As documented |
 | Signalling NaN | IE, the quieted NaN returned | As documented |

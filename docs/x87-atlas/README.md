@@ -67,8 +67,8 @@ pure C build. They are wired into CalcFunc early (dc-gj1cr.9) and improve in pla
 ## How evidence is kept
 
 As in [the semantics atlas](../semantics/README.md): each finding is a claim with a stable id
-(`X87.F2XM1.INTEL-HASWELL.EDGE-…`), a status (measured, inferred, open, contradicted) and its
-evidence. Here the evidence is a probe recipe, the host fingerprint and digests of the 80-bit
+(`X87.F2XM1.INTEL-6-60.EDGE-…`: subject, the host class as CPUID shows it, kind), a status
+(measured, documented, inferred, open, contradicted) and its evidence. Here the evidence is a probe recipe, the host fingerprint and digests of the 80-bit
 results and status words, with the differing inputs kept as rows. Inputs and outputs are 80-bit
 values written as hex, so any language can replay them.
 
@@ -76,6 +76,17 @@ The clean-room rules apply here as they do to Excel ([CLEAN_ROOM.md](../plan/CLE
 "Processors"): we read the vendors' public manuals and run instructions from our own programs;
 we never read inside the processor (microcode, internal tables, debug modes, side channels) or
 use anyone else's dumps.
+
+## The documents
+
+- [INVENTORY.md](INVENTORY.md): every value-computing instruction and form, what the Intel and AMD
+  manuals pin, the control word, the status word, the special operands.
+- [PLAN.md](PLAN.md): claim ids and evidence, probe recipes per group, the light longitudinal set,
+  the deep plan for the four, milestones.
+- [CLAIMS.md](CLAIMS.md): what has been measured, per host class.
+- [HARNESS.md](HARNESS.md): the probe runner (`tools/x87-atlas`), the recipe form, digests and
+  differing rows, and what the smart fuzzer gains.
+- `hosts/<host>/`: each host's `canary.tsv` (digests of the longitudinal set) and `settle.txt`.
 
 ## Related work
 
