@@ -103,6 +103,28 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(mp.almosteq(ref.R['ACOT'](-1.0), 3 * mp.pi / 4))
         self.assertEqual(ref.R['ACOT'](0.0), mp.pi / 2)
 
+    def test_tests_ranks_and_depreciation(self):
+        # Z.TEST: 1 - Phi((mean - x) / (sigma / sqrt(n))), sigma the sample deviation when omitted.
+        self.assertTrue(mp.almosteq(ref.R['Z.TEST']([[1.0], [2.0], [3.0]], 2.0, 1.0), mp.mpf('0.5')))
+        z = (2 - 1) / (1 / mp.sqrt(3))
+        self.assertTrue(mp.almosteq(ref.R['ZTEST']([[1.0], [2.0], [3.0]], 1.0), 1 - mp.ncdf(z)))
+        # Paired T.TEST with a constant difference d has t = infinity: p = 0; equal samples give p = 1.
+        self.assertTrue(mp.almosteq(ref.R['T.TEST']([1.0, 2.0, 4.0], [1.0, 2.0, 4.0], 2.0, 2.0), 1))
+        t = mp.mpf(-1) / (mp.sqrt(mp.mpf(1) / 3 + mp.mpf(1) / 3))  # means 2 and 3, variances 1
+        p2 = ref.R['T.TEST']([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], 2.0, 2.0)
+        self.assertTrue(mp.almosteq(p2, 2 * (1 - ref._tcdf(abs(t), 4)), rel_eps=mp.mpf('1e-40')))
+        self.assertTrue(mp.almosteq(ref.R['T.TEST']([1.0, 2.0, 3.0], [2.0, 3.0, 4.0], 2.0, 3.0), p2,
+                                    rel_eps=mp.mpf('1e-40')))  # equal variances and sizes: Welch df is 4
+        # PERCENTRANK.INC: rank 1 of 0..3 is 1/3, truncated to 3 digits; between values it interpolates.
+        self.assertEqual(ref.R['PERCENTRANK.INC']([[1.0], [2.0], [3.0], [4.0]], 2.0), mp.mpf('0.333'))
+        self.assertEqual(ref.R['PERCENTRANK']([[1.0], [2.0], [3.0], [4.0]], 2.5, 2.0), mp.mpf('0.5'))
+        self.assertEqual(ref.R['PERCENTRANK.EXC']([[1.0], [2.0], [3.0], [4.0]], 2.0), mp.mpf('0.4'))
+        # DB: the rate is rounded to three decimals; the first year is prorated by month.
+        rate = mp.mpf('0.369')  # 1 - (100000/1000000)^(1/5) = 0.36904..
+        self.assertTrue(mp.almosteq(ref.R['DB'](1000000.0, 100000.0, 5.0, 1.0, 7.0), 1000000 * rate * 7 / 12))
+        # PRICEDISC on 30/360 over 2020: 100 - d * 100 * 360/360, d the double nearest 0.05.
+        self.assertEqual(ref.R['PRICEDISC'](43831.0, 44197.0, 0.05, 100.0, 0.0), 100 - mp.mpf(0.05) * 100)
+
     def test_pylib_dirs_reads_both_spellings(self):
         argv = ['t', 'o', '--pylib', '/a', '--pylib=/b', '--jobs', '2']
         self.assertEqual(ref.pylib_dirs(argv), ['/a', '/b'])
