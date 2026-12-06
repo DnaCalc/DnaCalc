@@ -198,6 +198,85 @@ macro_rules! page_setup_roundtrip_case {
     };
 }
 
+macro_rules! paste_arithmetic_case {
+    ($name:literal, $operation:literal, $source:literal, $result:literal) => {
+        Case {
+            name: concat!("Classic Paste Special ", $name),
+            actions: &[
+                Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+                Action::Into("formula-bar", $source),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=A1]", $source)),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", "10"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", "10")),
+                Action::Click("[data-cell=A1]"),
+                Action::Keys("grid", "\u{e009}c\u{e000}"),
+                Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
+                Action::Click("[data-cell=B2]"),
+                Action::Keys("grid", "\u{e03a}hvs"),
+                Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
+                Action::Click("[name='paste.part'][value='values']"),
+                Action::Click(concat!("[name='paste.operation'][value='", $operation, "']")),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='paste-special']")),
+                Action::Wait(Check::Text("[data-cell=B2]", $result)),
+                Action::Wait(Check::Attr("[data-cell=B2]", "data-provenance", "literal")),
+                Action::Wait(Check::Js("pasting published one edit", "__dnaProbe().stamp.model === 3")),
+                Action::Click("[data-command='edit.undo']"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=A1]", $source),
+                Check::Text("[data-cell=B2]", "10"),
+                Check::Js("one Undo restores the original value", "__dnaProbe().stamp.model === 4"),
+            ],
+        }
+    };
+}
+
+macro_rules! paste_blank_case {
+    ($name:literal, $skip:literal, $result:literal) => {
+        Case {
+            name: concat!("Classic Paste Special Values ", $name),
+            actions: &[
+                Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+                Action::Into("formula-bar", "2"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=A1]", "2")),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", "10"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", "10")),
+                Action::Click("[data-cell=B3]"),
+                Action::Into("formula-bar", "20"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B3]", "20")),
+                Action::Drag("[data-cell=A1]", "[data-cell=A2]"),
+                Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+                Action::Keys("grid", "\u{e009}c\u{e000}"),
+                Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
+                Action::Click("[data-cell=B2]"),
+                Action::Keys("grid", "\u{e03a}hvs"),
+                Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
+                Action::Click("[name='paste.part'][value='values']"),
+                Action::SetChecked("[data-field='paste.skip-blanks']", $skip),
+                Action::Click("dialog-ok"),
+                Action::Wait(Check::Absent("[data-dialog='paste-special']")),
+                Action::Wait(Check::Text("[data-cell=B2]", "2")),
+                Action::Wait(Check::Text("[data-cell=B3]", $result)),
+                Action::Wait(Check::Js("pasting published one edit", "__dnaProbe().stamp.model === 4")),
+                Action::Click("[data-command='edit.undo']"),
+            ],
+            checks: &[
+                Check::Text("[data-cell=B2]", "10"),
+                Check::Text("[data-cell=B3]", "20"),
+                Check::Js("one Undo restores the padded destination", "__dnaProbe().stamp.model === 5"),
+            ],
+        }
+    };
+}
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -10958,10 +11037,92 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("reading the reopened workbook authored nothing", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    paste_arithmetic_case!("adds the copied value", "add", "2", "12"),
+    paste_arithmetic_case!("subtracts the copied value from the destination", "subtract", "2", "8"),
+    paste_arithmetic_case!("divides the destination by the copied value", "divide", "2", "5"),
+    paste_arithmetic_case!("stores the error from division by zero", "divide", "0", "#DIV/0!"),
+    paste_blank_case!("clears a destination over a copied blank", false, ""),
+    paste_blank_case!("preserves a destination with Skip blanks selected", true, "20"),
+    Case {
+        name: "Classic Paste Special Validation copies the rule and preserves the existing entry",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=D2]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "3")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='dv.allow']", "whole"),
+            Action::Choose("[data-field='dv.data']", "greater"),
+            Action::Into("[data-field='dv.value']", "5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='data-validation']")),
+            Action::Into("formula-bar", "6"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "6")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e009}c\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
+            Action::Click("[data-cell=D2]"),
+            Action::Keys("grid", "\u{e03a}hvs"),
+            Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
+            Action::Click("[name='paste.part'][value='validation']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='paste-special']")),
+            Action::Wait(Check::Js("the copied rule was published", "__dnaProbe().stamp.model === 4")),
+            Action::Wait(Check::Text("[data-cell=D2]", "3")),
+            Action::Into("formula-bar", "4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "data validation restrictions")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Click("[data-cell=D2]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "6"),
+            Check::Text("[data-cell=D2]", "7"),
+            Check::Js("one valid entry followed the copied rule", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic Paste Special Comments and Notes copies a note without replacing the destination entry",
+        actions: &[
+            Action::WriteCast("ClassicNotes"),
+            Action::UploadDownloadTo("ClassicNotes.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicNotes.xlsx")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "retained value"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "retained value")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}c\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hvs"),
+            Action::Wait(Check::Rendered("[data-dialog='paste-special'][data-dialog-ready='true']", true)),
+            Action::Click("[name='paste.part'][value='comments']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='paste-special']")),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='find.look-in']", "notes"),
+            Action::Into("[data-field='find.what']", "forec?st approved"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc=find-result]", 2),
+            Check::Text("[data-cell=B2]", "retained value"),
+            Check::Js("both original and copied notes appear in the results",
+                "[...document.querySelectorAll('[data-dnacalc=find-result]')].map(button=>button.textContent.trim()).join(',') === '$A$1,$B$2'"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 132;
+const DIALOG_CASES: usize = 140;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -13849,6 +14010,62 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-page-setup-file-roundtrip",
         start: DIALOGS + 131,
+        end: DIALOGS + 132,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-add",
+        start: DIALOGS + 132,
+        end: DIALOGS + 133,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-subtract",
+        start: DIALOGS + 133,
+        end: DIALOGS + 134,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-divide",
+        start: DIALOGS + 134,
+        end: DIALOGS + 135,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-division-by-zero",
+        start: DIALOGS + 135,
+        end: DIALOGS + 136,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-clear-blank",
+        start: DIALOGS + 136,
+        end: DIALOGS + 137,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-skip-blank",
+        start: DIALOGS + 137,
+        end: DIALOGS + 138,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-validation",
+        start: DIALOGS + 138,
+        end: DIALOGS + 139,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-paste-special-entry-comments",
+        start: DIALOGS + 139,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],
