@@ -2188,13 +2188,41 @@ fn big_trig_series(z: Big, k: u64) -> Big {
     sum
 }
 
+/// The table path's `(1 - cos d) / d^2` as a cubic in `z = d^2`, `p0 + p1 z + p2 z^2 + p3 z^3`
+/// (each 67 bits): fitted to probe results on INTEL-6-60 (lane x87d, dc-gj1cr.7). The hardware
+/// does not use the series: its error, `z (P(z) - (1 - cos d)/z)`, is about -2^-70.4 at
+/// `|d| = 2^-6` and +2^-70.5 at `2^-5` (`X87.FPTAN.INTEL-6-60.VALUE-table-cosine`).
+const FPTAN_TABLE_P: [Big; 4] = [
+    Big {
+        neg: false,
+        e: -2,
+        m: 0xffff_ffff_ffff_ff45_6000_0000_0000_0000,
+    },
+    Big {
+        neg: true,
+        e: -5,
+        m: 0xaaaa_aaaa_aa73_bf5a_0000_0000_0000_0000,
+    },
+    Big {
+        neg: false,
+        e: -10,
+        m: 0xb60b_60a1_ee34_b60b_6000_0000_0000_0000,
+    },
+    Big {
+        neg: true,
+        e: -16,
+        m: 0xd007_3243_4034_0340_4000_0000_0000_0000,
+    },
+];
+
 /// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
 /// toward zero to 67 bits: below 1/4 from `z = r^2` cut to 67 bits, the two series rounded to
 /// 64 bits as multiplier operands and the products cut to 67 bits (`big_trig_series`;
 /// `X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`); from 1/4 a table of quarter-binade
 /// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
-/// place), sin c and cos c rounded to nearest at 67 bits, sin(r - c) rounded to nearest at 64
-/// bits in the products, the corrections cut to 67 bits before they are added.
+/// place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, sin d rounded to nearest
+/// at 64 bits, `1 - cos d` the cubic `d^2 P(d^2)` (`FPTAN_TABLE_P`), the four products cut to 67
+/// bits and the corrections cut to 67 bits before they are added.
 fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2223,9 +2251,14 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         );
         let d = ar.sub(centre);
         let sd = big_round_nearest(big_sin(d), 64);
-        let omc = Big::from_u64(1).sub(big_cos(d)); // 1 - cos d
-        let ds = cut67(ck.mul(sd).sub(sk.mul(omc)));
-        let dc = cut67(sk.mul(sd).add(ck.mul(omc)));
+        let z = d.mul(d);
+        let p = FPTAN_TABLE_P[..3]
+            .iter()
+            .rev()
+            .fold(FPTAN_TABLE_P[3], |acc, &k| acc.mul(z).add(k));
+        let w = z.mul(p); // 1 - cos d
+        let ds = cut67(cut67(ck.mul(sd)).sub(cut67(sk.mul(w))));
+        let dc = cut67(cut67(sk.mul(sd)).add(cut67(ck.mul(w))));
         (sk.add(ds), ck.sub(dc))
     };
     (cut67(if r.neg { s.neg() } else { s }), cut67(c))
@@ -2727,6 +2760,36 @@ mod tests {
                 0x3ffc_b244_162d_94df_4797,
             ],
         ];
+        // In the table path 1 - cos d is z P(z) with P a cubic in z = d^2 (an approximation, not
+        // the series) and the four products are cut to 67 bits: four operands from 1/4 to pi/4
+        // that the form with the exact 1 - cos d misses (lane x87d, INTEL-6-60, 2026-12-06,
+        // `intervals`).
+        let polynomial: [[u128; 4]; 4] = [
+            [
+                0xbffe_8b02_e428_b591_d7a1,
+                0xbffe_9a81_1ad5_4ad1_1f30,
+                0xbffe_9a81_1ad5_4ad1_1f30,
+                0xbffe_9a81_1ad5_4ad1_1f2f,
+            ],
+            [
+                0xbffd_9b55_b1a5_582f_81ca,
+                0xbffd_a048_6c0e_25ca_95a6,
+                0xbffd_a048_6c0e_25ca_95a7,
+                0xbffd_a048_6c0e_25ca_95a6,
+            ],
+            [
+                0x3ffe_c26d_11b9_10b2_d25a,
+                0x3ffe_f30f_8d3f_5e0f_5dcc,
+                0x3ffe_f30f_8d3f_5e0f_5dcc,
+                0x3ffe_f30f_8d3f_5e0f_5dcd,
+            ],
+            [
+                0x3ffd_c9b4_b6cd_5c46_7681,
+                0x3ffd_d4d5_0bdf_2339_f9ff,
+                0x3ffd_d4d5_0bdf_2339_f9ff,
+                0x3ffd_d4d5_0bdf_2339_fa00,
+            ],
+        ];
         // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
         // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
@@ -2749,6 +2812,7 @@ mod tests {
             .chain(corrections)
             .chain(reduced)
             .chain(small)
+            .chain(polynomial)
             .chain(tiny)
         {
             let x = value(x);
