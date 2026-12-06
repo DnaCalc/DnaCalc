@@ -2188,30 +2188,53 @@ fn big_trig_series(z: Big, k: u64) -> Big {
     sum
 }
 
-/// The table path's `(1 - cos d) / d^2` as a cubic in `z = d^2`, `p0 + p1 z + p2 z^2 + p3 z^3`
-/// (each 67 bits): fitted to probe results on INTEL-6-60 (lane x87d, dc-gj1cr.7). The hardware
-/// does not use the series: its error, `z (P(z) - (1 - cos d)/z)`, is about -2^-70.4 at
-/// `|d| = 2^-6` and +2^-70.5 at `2^-5` (`X87.FPTAN.INTEL-6-60.VALUE-table-cosine`).
+/// The table path's polynomials in `z = d^2` (`|d|` up to 1/16), 67-bit coefficients: `1 - cos d =
+/// z P(z)` and `d - sin d = d z Q(z)`, P and Q cubics. They are minimax approximations on `|d| <=
+/// 65/1024` (P for the absolute error of cos d, Q for the relative error of sin d; Remez, not
+/// fitted): the error curves read from probes on INTEL-6-60 equioscillate as those do (lane x87d,
+/// dc-gj1cr.7, `X87.FPTAN.INTEL-6-60.VALUE-table-minimax`).
 const FPTAN_TABLE_P: [Big; 4] = [
     Big {
         neg: false,
         e: -2,
-        m: 0xffff_ffff_ffff_ff45_6000_0000_0000_0000,
+        m: 0xffff_ffff_ffff_ff45_0000_0000_0000_0000,
     },
     Big {
         neg: true,
         e: -5,
-        m: 0xaaaa_aaaa_aa73_bf5a_0000_0000_0000_0000,
+        m: 0xaaaa_aaaa_aa73_9f4b_6000_0000_0000_0000,
     },
     Big {
         neg: false,
         e: -10,
-        m: 0xb60b_60a1_ee34_b60b_6000_0000_0000_0000,
+        m: 0xb60b_60a1_e633_2abd_2000_0000_0000_0000,
     },
     Big {
         neg: true,
         e: -16,
-        m: 0xd007_3243_4034_0340_4000_0000_0000_0000,
+        m: 0xd007_311a_4f21_f445_4000_0000_0000_0000,
+    },
+];
+const FPTAN_TABLE_Q: [Big; 4] = [
+    Big {
+        neg: false,
+        e: -3,
+        m: 0xaaaa_aaaa_aaaa_aa88_a000_0000_0000_0000,
+    },
+    Big {
+        neg: true,
+        e: -7,
+        m: 0x8888_8888_8874_8456_4000_0000_0000_0000,
+    },
+    Big {
+        neg: false,
+        e: -13,
+        m: 0xd00d_00c1_664a_0e0c_6000_0000_0000_0000,
+    },
+    Big {
+        neg: true,
+        e: -19,
+        m: 0xb8ea_e330_0820_7431_e000_0000_0000_0000,
     },
 ];
 
@@ -2220,9 +2243,9 @@ const FPTAN_TABLE_P: [Big; 4] = [
 /// 64 bits as multiplier operands and the products cut to 67 bits (`big_trig_series`;
 /// `X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`); from 1/4 a table of quarter-binade
 /// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
-/// place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, sin d rounded to nearest
-/// at 64 bits, `1 - cos d` the cubic `d^2 P(d^2)` (`FPTAN_TABLE_P`), the four products cut to 67
-/// bits and the corrections cut to 67 bits before they are added.
+/// place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`, sin d as
+/// `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`, `FPTAN_TABLE_Q`),
+/// the four products cut to 67 bits and the corrections cut to 67 bits before they are added.
 fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2250,13 +2273,11 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
             big_round_nearest(big_cos(centre), 67),
         );
         let d = ar.sub(centre);
-        let sd = big_round_nearest(big_sin(d), 64);
         let z = d.mul(d);
-        let p = FPTAN_TABLE_P[..3]
-            .iter()
-            .rev()
-            .fold(FPTAN_TABLE_P[3], |acc, &k| acc.mul(z).add(k));
-        let w = z.mul(p); // 1 - cos d
+        let poly = |k: &[Big; 4]| k[..3].iter().rev().fold(k[3], |acc, &c| acc.mul(z).add(c));
+        let sd = big_round_nearest(d.sub(d.mul(z.mul(poly(&FPTAN_TABLE_Q)))), 64);
+        // 1 - cos d
+        let w = big_round_nearest(z.mul(big_round_nearest(poly(&FPTAN_TABLE_P), 64)), 64);
         let ds = cut67(cut67(ck.mul(sd)).sub(cut67(sk.mul(w))));
         let dc = cut67(cut67(sk.mul(sd)).add(cut67(ck.mul(w))));
         (sk.add(ds), ck.sub(dc))
@@ -2790,6 +2811,30 @@ mod tests {
                 0x3ffd_d4d5_0bdf_2339_fa00,
             ],
         ];
+        // P and the sine's Q are minimax polynomials on |d| <= 65/1024, W = 1 - cos d enters the
+        // products as RN64(z RN64(P(z))) and sin d as RN64(d - d z Q(z)): two operands the fitted
+        // cubic misses, and one whose sin d lies 0.0002 of a unit above a rounding midpoint (lane
+        // x87d, same host and day).
+        let minimax: [[u128; 4]; 3] = [
+            [
+                0x3ffe_bf8f_a884_8ed5_871f,
+                0x3ffe_edab_9999_888c_90b0,
+                0x3ffe_edab_9999_888c_90b0,
+                0x3ffe_edab_9999_888c_90b1,
+            ],
+            [
+                0xbffd_e6de_f197_6f65_75f0,
+                0xbffd_f7e7_bb38_99fd_9e04,
+                0xbffd_f7e7_bb38_99fd_9e04,
+                0xbffd_f7e7_bb38_99fd_9e03,
+            ],
+            [
+                0xbffe_a763_ce2b_75f4_2400,
+                0xbffe_c42d_c98e_cb89_ec42,
+                0xbffe_c42d_c98e_cb89_ec43,
+                0xbffe_c42d_c98e_cb89_ec42,
+            ],
+        ];
         // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
         // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
@@ -2813,6 +2858,7 @@ mod tests {
             .chain(reduced)
             .chain(small)
             .chain(polynomial)
+            .chain(minimax)
             .chain(tiny)
         {
             let x = value(x);
