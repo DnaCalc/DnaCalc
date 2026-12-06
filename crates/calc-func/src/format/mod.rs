@@ -748,7 +748,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                         // and the name locale in its low word.
                         let packed_locale = u32::from_str_radix(locale, 16)
                             .ok()
-                            .filter(|value| matches!((value >> 16) & 0xff, 3 | 5..=7));
+                            .filter(|value| matches!((value >> 16) & 0xff, 3..=7));
                         packed_calendar = packed_locale
                             .map(|value| ((value >> 16) as u8, out.chars().count()));
                         name_lcid = packed_locale
@@ -2535,7 +2535,7 @@ pub(crate) fn text_declared_date_locale(
     }
     let body_lower = body.to_ascii_lowercase();
     let names_available = hijri
-        || matches!(calendar, Some(datetime::Calendar::JapaneseEra(_)))
+        || matches!(calendar, Some(datetime::Calendar::JapaneseEra(_) | datetime::Calendar::Taiwan(_)))
         || names::tagged_designator(stripped.name_lcid, true).is_some()
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
     let known_dot = separators.is_some_and(|(decimal, group)| decimal == "." && group != ".");
@@ -2741,7 +2741,7 @@ fn calendar_and_body<'a>(
     stripped: &'a Stripped,
     date_format: &datetime::DateTimeFormat,
 ) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
-    use datetime::Calendar::{Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedHijri, ThaiBuddhist};
+    use datetime::Calendar::{Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedHijri, Taiwan, ThaiBuddhist};
 
     let (calendar, body) = datetime::calendar_prefix(&stripped.code);
     if let Some((id, position)) = stripped.packed_calendar
@@ -2758,6 +2758,7 @@ fn calendar_and_body<'a>(
         };
         let packed = match id {
             3 => JapaneseEra(tag),
+            4 => Taiwan(tag),
             5 => KoreanDangi(tag),
             6 => PackedHijri,
             7 => ThaiBuddhist(tag),
