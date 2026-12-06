@@ -15,7 +15,7 @@ cd tools/x87-atlas && cargo build --release
 target/release/x87-atlas cpu            # the fingerprint
 target/release/x87-atlas selftest       # 15 fixed facts, 72,000 exact rows against the software x87
 target/release/x87-atlas settle  > settle.txt
-target/release/x87-atlas canary  > canary.tsv         # 862 digest lines, 1,942,114 rows, 14 s
+target/release/x87-atlas canary  > canary.tsv         # x87-canary/3: 886 digest lines, 2,040,418 rows, 20 s
 target/release/x87-atlas bench                        # nanoseconds per call of the four
 target/release/x87-atlas deep > deep.tsv              # the interval probe: 4 x 256 walks, 21 s
 target/release/x87-atlas deep --only FYL2X --rows rows/   # with every row and its interval
@@ -222,7 +222,8 @@ Done (dc-r5jsp, 2026-12-06):
   shapes of PLAN.md 5.1 for FYL2X (`map-ln`, `map-log10`, `map-pow`) and F2XM1 (`map-exp` on
   [0, 1/2), `map-pow2` on (-1/2, 1/2)), 4,194,304 rows each under RN, RD and RU, one line per
   65,536-row chunk (argument and answer digests, rows equal for the exact rounding and the Intel
-  model); `--listed` writes the rows the Intel model misses. The 15 lines (5 shapes, 3 control
+  model); `--listed` writes the rows the Intel model misses; `--seed <s>` draws a holdout (seed 1
+  is the map; a holdout's seed is fixed after the model it tests was frozen). The 15 lines (5 shapes, 3 control
   words) take about 15 minutes on one core of dna-koderbot; dna-koderbot's are `hosts/dna-koderbot/map.tsv`.
 
 Still open:
