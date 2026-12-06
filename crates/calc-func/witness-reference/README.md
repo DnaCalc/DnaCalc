@@ -32,13 +32,15 @@ Lanes keep differing Excel answers in `~/codex-runs/<lane>/bank-rows` until the 
 harvester retains them; it last ran on 2026-11-23 (CalcFunc-Evidence `76258cca`). On
 dna-firehorse, 84 lanes held 189,926 readable rows (514 files refused); `cargo xtask witness
 discrepancies --inputs` at `dbcee0c85` found 7,623 that differ, and this triage classified them:
-ours-wrong 1,058, excel-quirk 3,230, large-deviation 241, no-reference 1,459, structural the rest.
+ours-wrong 1,062, excel-quirk 3,258, large-deviation 253, no-reference 1,405, reference-failed 10
+(DB with a fractional life or period), structural the rest.
 The tables are not committed (dna-firehorse `~/codex-runs/lt1/work/ref-lanes2`); harvesting is
 dc-n4kx5, after which the judge trace carries these rows.
 
 | Group | Rows | Owner |
 |---|---:|---|
 | ERF.PRECISE (fbl4 boundary rows): ours-wrong 1,039, excel-quirk 2,958 | 3,997 | dc-j9k.6 |
+| Z.TEST, ZTEST (cs2): ours-wrong, the ERFC residual named in dc-2pfoa | 4 | dc-j9k.6 |
 | FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 886 | dc-9ikqp |
 | FORECAST.ETS, .STAT, .CONFINT | 138 | dc-mw0yz |
 | BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 471 | dc-ua443 |
@@ -108,7 +110,10 @@ have no binary64 ULP distance and the summary counts them explicitly within thei
 The calculations use mpmath at 60 decimal digits, with extra guard digits for cancellation.
 The ROUND family starts from exact rational
 values, as do DOLLARFR and DOLLARDE (the fraction truncated, the decimal scale
-10^ceil(log10(denominator))). Discrete distributions use their mathematical mass and CDF, and inverse distributions
+10^ceil(log10(denominator))), PERCENTRANK, .INC and .EXC (interpolated rank truncated to the
+significance), DB (the rate rounded to three decimals) and PRICEDISC (30/360, actual/360 and
+actual/365 day counts; actual/actual has no reference here). T.TEST uses Welch's real-valued
+degrees of freedom for type 3. Discrete distributions use their mathematical mass and CDF, and inverse distributions
 solve the reference CDF or the smaller tail with arbitrary-precision arithmetic. The incomplete
 beta uses symmetry and a continued fraction. Large-shape gamma tails near the mode integrate the
 density in standardized coordinates. [NIST DLMF incomplete beta](https://dlmf.nist.gov/8.17),

@@ -51,6 +51,13 @@
 //! when its rows used different transports. Run the full-bank comparison before retaining a change.
 //!
 //! `judge --report <json>` writes counts without refreshing committed status or differences.
+//! Every line and report names the platform class it was judged on (PF.3; design
+//! docs/design/function-test-portfolio.md, section 7). `judge --bank full --class-status` writes
+//! the judged functions' lines to `crates/calc-func/class-status.tsv` under this run's class
+//! instead of `witness-status.tsv`, whose lines keep the reference class's meaning: rows, rows
+//! equal to the reference reading, rows that differ, rows with an Excel reading of this class
+//! (the reading's CPU is this host's brand) and those matched, the owning bead and the commit.
+//! It refuses to run on the reference class, whose line belongs in `witness-status.tsv`.
 //! `--release` and `--profile perf` select speed/profiler builds in the standard target folder.
 //!
 //! `pin` judges the full banks as `judge --bank full` does, writes what it writes, and then the
@@ -93,7 +100,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
+pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json> | --class-status] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
 
 const STUDIES: &str = "studies-manifest.tsv";
 const STUDIES_DIR: &str = "readings/excel-20527/studies/";
@@ -153,6 +160,7 @@ struct Request {
     report: Option<PathBuf>,
     profile: Option<String>,
     intel_studies: bool,
+    class_status: bool,
     out: Option<PathBuf>,
     jobs: usize,
     pylib: Option<PathBuf>,
@@ -193,6 +201,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         report: None,
         profile: None,
         intel_studies: false,
+        class_status: false,
         out: None,
         jobs: 1,
         pylib: None,
@@ -238,6 +247,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
                 request.profile = Some(profile);
             }
             "--values-only" if verb == Verb::Judge => request.values_only = true,
+            "--class-status" if verb == Verb::Judge => request.class_status = true,
             "--study-cpu" if matches!(verb, Verb::Judge | Verb::Discrepancies) && !request.intel_studies => {
                 if value()? != "intel" {
                     return Err("--study-cpu needs intel".into());
@@ -269,6 +279,11 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         && (request.bank != Bank::Full || request.report.is_none())
     {
         return Err("--study-cpu intel requires --bank full and --report <json>".into());
+    }
+    if request.class_status
+        && (request.bank != Bank::Full || request.report.is_some() || request.intel_studies)
+    {
+        return Err("--class-status needs --bank full, without --report or --study-cpu".into());
     }
     if verb == Verb::Reference && (request.trace.is_none() || request.out.is_none()) {
         return Err("reference needs --trace <judge-trace.jsonl> and --out <new-dir>".into());
@@ -3261,6 +3276,120 @@ fn write_status(
     fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The lines of platform classes other than the reference (PF.3; design section 6).
+const CLASS_STATUS: &str = "crates/calc-func/class-status.tsv";
+const CLASS_STATUS_HEADER: &str = "function\tlayer\tplatform_class\tbackend\trows\tequal_reference\tdiffers\tread_on_class\tmatched_on_class\towning_bead\tcommit";
+/// Hard x87 on the Ryzen that runs Excel: the class whose counts are the reference (design
+/// section 7). No other class is credited to it yet (GB.W, dc-sjhqw, decides `hard/AMD-23-1`).
+const REFERENCE_CLASS: &str = "hard/AMD-23-96";
+
+/// The bead that owns a class's differences (design section 7's table).
+fn class_owner(class: &str) -> &'static str {
+    if class.starts_with("hard/INTEL-") {
+        "dc-ymjf.7"
+    } else if class == "hard/AMD-23-1" {
+        "dc-sjhqw"
+    } else if matches!(class, "soft-amd" | "soft-intel") {
+        "dc-as2q1"
+    } else {
+        "-"
+    }
+}
+
+/// One function's counts on a non-reference class.
+#[derive(Debug, PartialEq, Eq)]
+struct ClassLine {
+    function: String,
+    rows: usize,
+    equal_reference: usize,
+    differs: usize,
+    read_on_class: usize,
+    matched_on_class: usize,
+}
+
+/// The class counts of one judged function. `rows` and `equal_reference` are the status's rows and
+/// matched rows; `differs` counts the calculated rows whose answer is not the reading (excluded and
+/// unread rows are neither); a row is read on this class when its reading's CPU is `brand`, the
+/// host's brand string on a hard class (`None` on a software class, which no Excel runs).
+fn class_line(status: &Status, rows: &[Row], sources: &[Source], brand: Option<&str>) -> ClassLine {
+    let calculated = |r: &&Row| !r.actual.starts_with("excluded:");
+    let on_class = |r: &&Row| {
+        brand.is_some_and(|brand| {
+            sources[r.reading.source]
+                .env
+                .cpu
+                .as_deref()
+                .is_some_and(|cpu| cpu.trim() == brand.trim())
+        })
+    };
+    ClassLine {
+        function: status.function.clone(),
+        rows: status.rows,
+        equal_reference: status.matched,
+        differs: rows
+            .iter()
+            .filter(calculated)
+            .filter(|r| r.severity != Severity::Exact)
+            .count(),
+        read_on_class: rows.iter().filter(calculated).filter(on_class).count(),
+        matched_on_class: rows
+            .iter()
+            .filter(calculated)
+            .filter(on_class)
+            .filter(|r| r.severity == Severity::Exact)
+            .count(),
+    }
+}
+
+/// Rewrites the lines of this run's (layer, class) for the judged functions (or `only`), keeping
+/// every other line, in (function, layer, class) order.
+fn write_class_status(
+    root: &Path,
+    layer: &str,
+    lines: &[ClassLine],
+    only: Option<&str>,
+    class: &str,
+    backend: &str,
+) -> Result<(), String> {
+    let path = root.join(CLASS_STATUS);
+    let commit = calc_func_commit(root);
+    let mut kept: BTreeMap<(String, String, String), String> = BTreeMap::new();
+    if let Ok(text) = fs::read_to_string(&path) {
+        for line in text.lines().skip(1) {
+            let cols: Vec<&str> = line.split('\t').collect();
+            let [f, l, c, ..] = cols.as_slice() else {
+                continue;
+            };
+            if *l == layer && *c == class && only.is_none_or(|o| o == *f) {
+                continue;
+            }
+            kept.insert((f.to_string(), l.to_string(), c.to_string()), line.to_owned());
+        }
+    }
+    for line in lines {
+        kept.insert(
+            (line.function.clone(), layer.to_owned(), class.to_owned()),
+            format!(
+                "{}\t{layer}\t{class}\t{backend}\t{}\t{}\t{}\t{}\t{}\t{}\t{commit}",
+                line.function,
+                line.rows,
+                line.equal_reference,
+                line.differs,
+                line.read_on_class,
+                line.matched_on_class,
+                class_owner(class),
+            ),
+        );
+    }
+    let mut text = String::from(CLASS_STATUS_HEADER);
+    text.push('\n');
+    for line in kept.values() {
+        text.push_str(line);
+        text.push('\n');
+    }
+    fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn write_differences(
     root: &Path,
     differences: &[Difference],
@@ -4817,6 +4946,40 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         fs::write(path, serde_json::to_vec_pretty(&summary).unwrap())
             .map_err(|e| format!("{}: {e}", path.display()))?;
         println!("xtask witness: wrote read-only report {}", path.display());
+    } else if request.class_status {
+        if platform_class == REFERENCE_CLASS {
+            return Err(format!(
+                "this run is on the reference class {REFERENCE_CLASS}: its lines belong in {STATUS}; judge without --class-status"
+            ));
+        }
+        let brand = platform_report["fingerprint"]["brand"]
+            .as_str()
+            .filter(|_| platform_class.starts_with("hard/"));
+        let lines: Vec<ClassLine> = statuses
+            .iter()
+            .map(|s| class_line(s, &judged[&s.function], &banks.sources, brand))
+            .collect();
+        write_class_status(
+            &ws.root,
+            "full",
+            &lines,
+            only,
+            &platform_class,
+            calc_func::x87_backend_name(),
+        )?;
+        for line in &lines {
+            println!(
+                "xtask witness: {} on {platform_class}: {} rows, {} equal the reference reading, {} differ, {} read on this class ({} matched); owner {}",
+                line.function,
+                line.rows,
+                line.equal_reference,
+                line.differs,
+                line.read_on_class,
+                line.matched_on_class,
+                class_owner(&platform_class)
+            );
+        }
+        println!("xtask witness: wrote {CLASS_STATUS} ({platform_class})");
     } else {
         write_status(&ws.root, bank, &statuses, only, &platform_class)?;
         println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
@@ -6013,6 +6176,11 @@ mod tests {
         assert!(parse_args(&args("judge --release --profile perf")).is_err());
         assert!(parse_args(&args("judge --profile unknown")).is_err());
         assert!(parse_args(&args("pin --report counts.json")).is_err());
+        let r = parse_args(&args("judge --bank full --class-status --func ln")).unwrap();
+        assert!(r.class_status && r.bank == Bank::Full);
+        assert!(parse_args(&args("judge --class-status")).is_err());
+        assert!(parse_args(&args("judge --bank full --class-status --report c.json")).is_err());
+        assert!(parse_args(&args("pin --class-status")).is_err());
         let r = parse_args(&args("judge --trace rows.jsonl")).unwrap();
         assert_eq!(r.trace, Some(PathBuf::from("rows.jsonl")));
         let r = parse_args(&args("pin --rows 100")).unwrap();
@@ -6922,6 +7090,122 @@ mod tests {
         assert_eq!(binom["class"], "exact");
         assert_eq!(binom["platform_class"], "soft-amd");
         assert_eq!(abs["platform_class"], "soft-amd");
+    }
+
+    /// PF.3: a run on a non-reference class writes its line to class-status.tsv: rows and rows
+    /// equal to the reference reading as the status counts them, rows that differ (calculated
+    /// only), and rows with an Excel reading of this class (the reading's CPU is the host's
+    /// brand). Another class's line and another function's stay; a rerun replaces its own.
+    #[test]
+    fn class_status_lines_count_each_class_apart() {
+        let env = |cpu: &str| ReadingSource {
+            id: "r".into(),
+            source: "test".into(),
+            excel_build: Some("20625".into()),
+            platform: None,
+            bitness: None,
+            cpu: Some(cpu.into()),
+            invocation: None,
+        };
+        let sources = vec![
+            Source {
+                path: "amd.json".into(),
+                env: env("AMD Ryzen 7 4800H with Radeon Graphics"),
+            },
+            Source {
+                path: "intel.json".into(),
+                env: env("Intel Core Processor (Haswell, no TSX)"),
+            },
+        ];
+        let reading = |id: &str, source: usize| Reading {
+            function: "LN".into(),
+            id: id.into(),
+            args: vec![],
+            index: None,
+            expected: "0x3ff0000000000000".into(),
+            source,
+        };
+        let readings = [
+            reading("same", 0),
+            reading("intel-differs", 0),
+            reading("refused", 0),
+            reading("excluded", 0),
+            reading("read-on-intel", 1),
+            reading("read-on-intel-differs", 1),
+        ];
+        let actuals = [
+            "0x3ff0000000000000",
+            "0x3ff0000000000001",
+            "fault:NotImplemented",
+            "excluded:reason",
+            "0x3ff0000000000000",
+            "0x3fefffffffffffff",
+        ];
+        let rows: Vec<_> = readings
+            .iter()
+            .zip(actuals)
+            .map(|(reading, actual)| {
+                let (severity, ulp) = if actual.starts_with("excluded:") {
+                    (Severity::Structural, None)
+                } else {
+                    judge(&reading.expected, actual)
+                };
+                Row {
+                    reading,
+                    slow: false,
+                    builds: BTreeSet::new(),
+                    actual: actual.into(),
+                    severity,
+                    ulp,
+                }
+            })
+            .collect();
+        let status = status_of("LN", &rows);
+        let intel = class_line(
+            &status,
+            &rows,
+            &sources,
+            Some("Intel Core Processor (Haswell, no TSX)"),
+        );
+        assert_eq!(
+            intel,
+            ClassLine {
+                function: "LN".into(),
+                rows: 6,
+                equal_reference: 2,
+                differs: 3,
+                read_on_class: 2,
+                matched_on_class: 1,
+            }
+        );
+        let soft = class_line(&status, &rows, &sources, None);
+        assert_eq!((soft.read_on_class, soft.matched_on_class), (0, 0));
+
+        let root = std::env::temp_dir().join(format!("xtask-class-status-{}", std::process::id()));
+        let path = root.join(CLASS_STATUS);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "{CLASS_STATUS_HEADER}\nLN\tfull\tsoft-amd\tsoft-amd\t6\t6\t0\t0\t0\tdc-as2q1\tc\nLN\tfull\thard/INTEL-6-60\thard\t1\t0\t1\t0\t0\tdc-ymjf.7\told\n"
+            ),
+        )
+        .unwrap();
+        write_class_status(&root, "full", &[intel], None, "hard/INTEL-6-60", "hard").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], CLASS_STATUS_HEADER);
+        assert_eq!(lines.len(), 3);
+        let fields: Vec<&str> = lines[1].split('\t').collect();
+        assert_eq!(
+            fields[..10],
+            ["LN", "full", "hard/INTEL-6-60", "hard", "6", "2", "3", "2", "1", "dc-ymjf.7"]
+        );
+        assert_ne!(fields[10], "old");
+        assert!(lines[2].starts_with("LN\tfull\tsoft-amd\t"));
+        assert_eq!(class_owner("hard/AMD-23-1"), "dc-sjhqw");
+        assert_eq!(class_owner(REFERENCE_CLASS), "-");
     }
 
     #[test]
