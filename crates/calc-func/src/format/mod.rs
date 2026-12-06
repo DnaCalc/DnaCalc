@@ -2746,7 +2746,7 @@ fn calendar_and_body<'a>(
     date_format: &datetime::DateTimeFormat,
 ) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
     use datetime::Calendar::{
-        Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist, UmAlQura,
+        Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist,
     };
     use datetime::GregorianNames;
 
@@ -2769,7 +2769,7 @@ fn calendar_and_body<'a>(
             3 => JapaneseEra(tag),
             4 => Taiwan(tag),
             5 => KoreanDangi(tag),
-            6 => PackedHijri,
+            6 | 23 => PackedHijri { um_al_qura: id == 23, preceded_by_b2 },
             7 => ThaiBuddhist(tag),
             9 => PackedGregorian { tag, names: GregorianNames::French },
             10 => PackedGregorian { tag, names: GregorianNames::LevantineArabic },
@@ -2777,7 +2777,6 @@ fn calendar_and_body<'a>(
             12 => PackedGregorian { tag, names: GregorianNames::ArabicFrench },
             13 | 21 => PackedGregorian { tag, names: GregorianNames::Host },
             16 => Saka(tag),
-            23 => UmAlQura,
             _ => unreachable!("unsupported packed calendar"),
         };
         return Ok((Some(packed), body));
