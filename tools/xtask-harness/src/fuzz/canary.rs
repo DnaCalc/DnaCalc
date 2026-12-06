@@ -171,6 +171,42 @@ pub fn run(raw: &[String]) -> ExitCode {
     }
 }
 
+/// The canary file that holds `function`: its own, or the file of the function whose axes file
+/// names it an alias; as its repository path and its set.
+pub(crate) fn canary_set(
+    root: &Path,
+    function: &str,
+) -> Result<Option<(String, WitnessSet)>, String> {
+    let dir = root.join(DIR);
+    let mut owner = function.to_owned();
+    if !dir.join(format!("{function}.jsonl")).is_file() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Ok(None);
+        };
+        let mut found = None;
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(of) = name.strip_suffix(".axes.json") else {
+                continue;
+            };
+            if let Ok(bytes) = fs::read(entry.path())
+                && let Ok(axes) = Axes::decode(&bytes)
+                && axes.aliases().iter().any(|a| a == function)
+            {
+                found = Some(of.to_owned());
+            }
+        }
+        match found {
+            Some(of) if dir.join(format!("{of}.jsonl")).is_file() => owner = of,
+            _ => return Ok(None),
+        }
+    }
+    let path = format!("{DIR}/{owner}.jsonl");
+    let bytes = fs::read(root.join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let set = WitnessSet::decode(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    Ok(Some((path, set)))
+}
+
 fn root() -> Result<PathBuf, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     Ok(Workspace::load(&cwd)?.root)
@@ -539,6 +575,14 @@ fn select(options: &Options) -> Result<ExitCode, String> {
         why.entry(n)
             .or_default()
             .extend(candidates[n].why.iter().cloned());
+        // A reason the ledger gives from the closed list travels with the row.
+        for (_, reasons) in required.iter().filter(|(id, _)| *id == candidates[n].id) {
+            for word in reasons.split([' ', ':']) {
+                if PROTECTED_WHY.contains(&word) {
+                    why.entry(n).or_default().insert(word.to_owned());
+                }
+            }
+        }
     }
     for (id, _) in &required {
         if !candidates.iter().any(|c| c.id == *id) {
@@ -640,12 +684,41 @@ fn select(options: &Options) -> Result<ExitCode, String> {
         why.entry(n).or_default().insert("random".into());
     }
 
-    // Order: greedy by new items and cells, protected first among equal gains, then hash.
-    let mut rest: Vec<usize> = chosen.iter().copied().collect();
+    // Order: the rows the ledger marks `prefix` (a witness of a past fix, a protected row that was
+    // pinned) first, in ledger order; then greedy by new items and cells, protected first among
+    // equal gains, then hash.
+    let mut order: Vec<usize> = Vec::new();
+    for (id, reasons) in &required {
+        if reasons.split(' ').any(|w| w == "prefix")
+            && let Some(n) = candidates.iter().position(|c| c.id == *id)
+            && !order.contains(&n)
+        {
+            order.push(n);
+        }
+    }
+    if order.len() > PINNED_PREFIX {
+        return Err(format!(
+            "{LEDGER} marks {} rows of {function} prefix, more than the {PINNED_PREFIX} the prefix holds",
+            order.len()
+        ));
+    }
+    let mut rest: Vec<usize> = chosen
+        .iter()
+        .copied()
+        .filter(|n| !order.contains(n))
+        .collect();
     let rank = |n: usize| (!candidates[n].protected(), candidates[n].hash.clone());
     rest.sort_by_key(|n| rank(*n));
-    let mut order = Vec::with_capacity(rest.len());
-    let mut seen_units: BTreeSet<usize> = BTreeSet::new();
+    let mut seen_units: BTreeSet<usize> = order
+        .iter()
+        .flat_map(|n| {
+            candidates[*n]
+                .items
+                .iter()
+                .chain(candidates[*n].cell.iter())
+                .copied()
+        })
+        .collect();
     while !rest.is_empty() {
         let gain = |n: usize| {
             let c = &candidates[n];
