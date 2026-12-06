@@ -2119,20 +2119,27 @@ mod workbook_commands {
         assert!(out.committed);
         assert_eq!(shown(server.book(), at(1, 2)).text, "3");
         assert_eq!(shown(server.book(), at(2, 2)).text, "2");
-        let hits = found(&mut server, o.clone());
-        let refused = send(
+        let wildcard = FindOptions {
+            text: "s*m(".into(),
+            wildcards: true,
+            ..o
+        };
+        let hits = found(&mut server, wildcard.clone());
+        assert_eq!(hits.rows.len(), 1);
+        let replaced = send(
             &mut server,
             Intent::Replace {
-                options: FindOptions {
-                    wildcards: true,
-                    ..o
-                },
+                options: wildcard,
                 replacement: "MIN(".into(),
                 revision: hits.revision,
                 only: None,
             },
         );
-        assert!(!refused.accepted && !refused.committed);
+        assert!(replaced.committed, "{:?}", replaced.error);
+        assert_eq!(shown(server.book(), at(1, 2)).text, "1");
+        assert_eq!(shown(server.book(), at(2, 2)).text, "2");
+        assert!(send(&mut server, Intent::Undo).accepted);
+        assert_eq!(shown(server.book(), at(1, 2)).text, "3");
         let answer = server.execute_current(Request::Save, None);
         assert!(matches!(
             answer.reply,
