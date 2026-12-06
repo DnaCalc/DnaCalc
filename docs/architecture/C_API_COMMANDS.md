@@ -98,8 +98,8 @@ the Windows host's own dispatch; this section lists what the portable translatio
 
 The operand limits include all optional positions in the documented XLM signatures. Additional
 option forms of `RUN`, `COLUMN.WIDTH`, `INSERT`, `DEFINE.NAME`, `SELECT`, and `ROW.HEIGHT` raise typed
-refusals owned by dc-oxh8w.9 before any workbook call. CLEAR and shift codes must match their
-enumerated values exactly.
+refusals owned by dc-oxh8w.9 before any workbook call. `CLEAR`, `EDIT.DELETE`, and `INSERT` truncate
+finite fractional codes toward zero and reject out-of-range codes as Excel 1004 errors (ww18).
 
 The Windows C2 capture records 57 Excel12 outcomes. The portable dispatcher now replays the
 captured ECHO toggle, CLEAR's contents-only default, FORMULA into the first cell of an explicit
@@ -115,16 +115,17 @@ types, remaining C2 replay, and additional coercions for `Application.StatusBar`
 
 The portable dispatcher resolves R1C1 text operands against the active cell. It accepts single
 cells, rectangles, and whole rows or columns on one worksheet. The sheet qualifier can use
-Excel's quoted form, including doubled apostrophes. Workbook-qualified and 3-D addresses have
-typed refusals. Qualified SELECT remains refused pending replay of the C2 cross-sheet SELECT
-failure and measurement of same-sheet qualified SELECT.
+Excel's quoted form, including doubled apostrophes. Workbook-qualified addresses have typed
+refusals; `SELECT` accepts single-sheet qualified text on the active sheet and an in-selection
+`active_cell` operand (`Range.Select` then `Range.Activate`), and fails with 1004 on another
+sheet or a 3-D sheet range without changing the active sheet or selection (ww18, ww36).
 
 | Ordinal | Command | Translation |
 | ---: | --- | --- |
 | 22 | `SET.PRINT.AREA` | `PageSetup.PrintArea` on the active worksheet. Accepts a reference on that sheet and clears the area with empty text. |
-| 53 | `PASTE.SPECIAL` | `Range.PasteSpecial` on the selection. Worksheet paste codes 1–4 select all, formulas, values or formats. It accepts transpose and the default or explicit None operation. Other paste forms and host clipboard gaps remain open. |
+| 53 | `PASTE.SPECIAL` | `Range.PasteSpecial` on the selection. Worksheet paste codes 1–6 select all, formulas, values, formats, comments or all except borders, with operations 1–5 (None, Add, Subtract, Multiply, Divide), skip blanks and transpose. |
 | 354 | `WORKBOOK.INSERT` | `Sheets.Add` for a worksheet before the active worksheet. Accepts type 1 or an omitted type. |
-| 386 | `WORKBOOK.NAME` | `Application.Sheets.Item(oldname)` then `Worksheet.Name = newname` in the active workbook. |
+| 386 | `WORKBOOK.NAME` | `Application.Sheets.Item(oldname)` then `Worksheet.Name = newname` in the active workbook; an omitted `newname` verifies `oldname` exists and leaves sheet names unchanged (ww18). |
 
 The worksheet argument codes, rename operands, insert position and print-area operands follow Microsoft's
 [Excel 4.0 Macro Functions Reference](https://excel-dna.net/assets/files/excel-c-api-excel-4-macro-reference-7df97f7e896ff61d528847f9124b1927.pdf).

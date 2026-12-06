@@ -466,17 +466,26 @@ impl Run<'_> {
         })
     }
 
-    // CLEAR on a worksheet defaults to clearing its contents (type 3).
+    // CLEAR on a worksheet defaults to clearing its contents (type 3); ww18 truncates finite
+    // fractional codes toward zero and fails with xlretFailed on out-of-range codes.
     fn clear(&self) -> Result<(), XlcError> {
         let member = if self.operand(0).is_missing() {
             "ClearContents"
         } else {
-            match self.number(0)? {
+            let code = self.number(0)?;
+            if !code.is_finite() {
+                return Err(XlcError::Operand("type_num"));
+            }
+            match code.trunc() {
                 1.0 => "Clear",
                 2.0 => "ClearFormats",
                 3.0 => "ClearContents",
                 4.0 => "ClearComments",
-                _ => return Err(XlcError::Operand("type_num")),
+                _ => {
+                    return Err(
+                        AutoError::excel(1004, "Clear method of Range class failed").into(),
+                    );
+                }
             }
         };
         let selection = self.object(&self.application(), "Selection")?;
@@ -485,22 +494,79 @@ impl Run<'_> {
         result
     }
 
-    // SELECT (selection): the active cell argument is not served.
+    // SELECT (selection, [active_cell]): selects `selection` on the active sheet, and when
+    // `active_cell` is supplied inside `selection`, activates that cell within the selection.
     fn select(&self) -> Result<(), XlcError> {
-        self.require_supported_operands(1, "SELECT with an active-cell operand")?;
-        if self.operands.is_empty() {
+        if self.operand(0).is_missing() {
             return Err(refuse("SELECT without a selection"));
         }
-        // The C2 capture's cross-sheet SELECT failed without changing the current sheet.
-        if self
-            .operand(0)
-            .as_text()
-            .is_some_and(|text| text.contains('!'))
-        {
-            return Err(refuse("SELECT with a sheet-qualified text reference"));
+        for index in [0, 1] {
+            if self
+                .operand(index)
+                .as_text()
+                .is_some_and(|text| is_three_d_r1c1_text(&text))
+            {
+                return Err(AutoError::excel(1004, "Select method of Range class failed").into());
+            }
         }
-        let range = self.range(0)?;
-        self.method(&range, "Select", vec![])
+        if self.operand(1).is_missing() {
+            return self.with_range_operand(0, |range| self.method(range, "Select", vec![]));
+        }
+        check_select_active_operand(self.operand(0), self.operand(1))?;
+        self.with_range_operand(1, |active| {
+            self.with_range_operand(0, |selection| {
+                let app = self.application();
+                let active_sheet = self.object(&app, "ActiveSheet")?;
+                let selection_sheet = self.object(selection, "Worksheet")?;
+                let on_active = selection_sheet.key == active_sheet.key;
+                self.model.released(&active_sheet);
+                if !on_active {
+                    self.model.released(&selection_sheet);
+                    return Err(
+                        AutoError::excel(1004, "Select method of Range class failed").into(),
+                    );
+                }
+                let active_cell_sheet = self.object(active, "Worksheet")?;
+                let same_sheet = active_cell_sheet.key == selection_sheet.key;
+                self.model.released(&active_cell_sheet);
+                self.model.released(&selection_sheet);
+                if !same_sheet {
+                    return Err(
+                        AutoError::excel(1004, "Activate method of Range class failed").into(),
+                    );
+                }
+                let count = self.call(active, "Count", InvokeKind::Get, vec![])?;
+                if !matches!(count, AutoValue::I4(1) | AutoValue::R8(1.0)) {
+                    return Err(refuse("SELECT with a multi-cell active-cell operand"));
+                }
+                let int_prop = |target: &ObjectRef, name: &str| -> Result<i64, XlcError> {
+                    match self.call(target, name, InvokeKind::Get, vec![])? {
+                        AutoValue::I4(v) => Ok(i64::from(v)),
+                        AutoValue::R8(v) => Ok(v as i64),
+                        _ => Err(INVALID_REFERENCE),
+                    }
+                };
+                let sel_row = int_prop(selection, "Row")?;
+                let sel_col = int_prop(selection, "Column")?;
+                let rows_obj = self.object(selection, "Rows")?;
+                let sel_rows = int_prop(&rows_obj, "Count");
+                self.model.released(&rows_obj);
+                let sel_rows = sel_rows?;
+                let cols_obj = self.object(selection, "Columns")?;
+                let sel_cols = int_prop(&cols_obj, "Count");
+                self.model.released(&cols_obj);
+                let sel_cols = sel_cols?;
+                let act_row = int_prop(active, "Row")?;
+                let act_col = int_prop(active, "Column")?;
+                if !(sel_row..sel_row + sel_rows).contains(&act_row)
+                    || !(sel_col..sel_col + sel_cols).contains(&act_col)
+                {
+                    return Err(refuse("SELECT with an active cell outside the selection"));
+                }
+                self.method(selection, "Select", vec![])?;
+                self.method(active, "Activate", vec![])
+            })
+        })
     }
 
     // FORMAT.NUMBER (format_text) on the selection.
@@ -531,38 +597,50 @@ impl Run<'_> {
     // XlDeleteShiftDirection constants for 1 and 2.
     fn shift(&self, member: &str, codes: [i32; 2]) -> Result<(), XlcError> {
         self.require_supported_operands(1, "INSERT with a second operand")?;
-        if self.operand(0).is_missing() {
-            if member == "Insert"
-                && !matches!(
-                    self.call(&self.application(), "CutCopyMode", InvokeKind::Get, vec![])?,
-                    AutoValue::Bool(false) | AutoValue::I2(0) | AutoValue::I4(0)
-                )
-            {
-                return Err(refuse("INSERT with a pending cut or copy"));
+        let shift = if self.operand(0).is_missing() {
+            None
+        } else {
+            let raw = self.number(0)?;
+            if !raw.is_finite() {
+                return Err(XlcError::Operand("shift_num"));
             }
-            let selection = self.object(&self.application(), "Selection")?;
-            let result = self.method(&selection, member, vec![]);
-            self.model.released(&selection);
-            return result;
-        }
-        let shift = self.number(0)?;
-        if !matches!(shift, 1.0 | 2.0 | 3.0 | 4.0) {
-            return Err(XlcError::Operand("shift_num"));
+            let shift = raw.trunc();
+            if !matches!(shift, 1.0 | 2.0 | 3.0 | 4.0) {
+                return Err(
+                    AutoError::excel(1004, format!("{member} method of Range class failed")).into(),
+                );
+            }
+            Some(shift)
+        };
+        if member == "Insert"
+            && !matches!(
+                self.call(&self.application(), "CutCopyMode", InvokeKind::Get, vec![])?,
+                AutoValue::Bool(false) | AutoValue::I2(0) | AutoValue::I4(0)
+            )
+        {
+            return Err(refuse("INSERT with a pending cut or copy"));
         }
         let selection = self.object(&self.application(), "Selection")?;
-        match shift {
-            1.0 => self.method(&selection, member, vec![AutoValue::I4(codes[0])]),
-            2.0 => self.method(&selection, member, vec![AutoValue::I4(codes[1])]),
-            3.0 => {
+        let result = match shift {
+            None => self.method(&selection, member, vec![]),
+            Some(1.0) => self.method(&selection, member, vec![AutoValue::I4(codes[0])]),
+            Some(2.0) => self.method(&selection, member, vec![AutoValue::I4(codes[1])]),
+            Some(3.0) => {
                 let rows = self.object(&selection, "EntireRow")?;
-                self.method(&rows, member, vec![])
+                let r = self.method(&rows, member, vec![]);
+                self.model.released(&rows);
+                r
             }
-            4.0 => {
+            Some(4.0) => {
                 let columns = self.object(&selection, "EntireColumn")?;
-                self.method(&columns, member, vec![])
+                let r = self.method(&columns, member, vec![]);
+                self.model.released(&columns);
+                r
             }
-            _ => unreachable!("shift_num was checked"),
-        }
+            Some(_) => unreachable!("shift_num was checked"),
+        };
+        self.model.released(&selection);
+        result
     }
 
     // COPY (from_reference, to_reference) and CUT: to the clipboard, or at once to the target.
@@ -598,7 +676,8 @@ impl Run<'_> {
             2.0 => -4123, // xlPasteFormulas
             3.0 => -4163, // xlPasteValues
             4.0 => -4122, // xlPasteFormats
-            5.0 | 6.0 => return Err(refuse("PASTE.SPECIAL comments or all except borders")),
+            5.0 => -4144, // xlPasteComments
+            6.0 => 7,     // xlPasteAllExceptBorders
             _ => return Err(XlcError::Operand("paste_num")),
         };
         let operation = if self.operand(1).is_missing() {
@@ -606,7 +685,10 @@ impl Run<'_> {
         } else {
             AutoValue::I4(match self.number(1)? {
                 1.0 => -4142, // xlPasteSpecialOperationNone
-                2.0 | 3.0 | 4.0 | 5.0 => return Err(refuse("PASTE.SPECIAL arithmetic operation")),
+                2.0 => 2,     // xlPasteSpecialOperationAdd
+                3.0 => 3,     // xlPasteSpecialOperationSubtract
+                4.0 => 4,     // xlPasteSpecialOperationMultiply
+                5.0 => 5,     // xlPasteSpecialOperationDivide
                 _ => return Err(XlcError::Operand("operation_num")),
             })
         };
@@ -677,16 +759,27 @@ impl Run<'_> {
         result
     }
 
-    // WORKBOOK.NAME (oldname_text, newname_text) renames a sheet in the active workbook.
+    // WORKBOOK.NAME (oldname_text, [newname_text]) renames a sheet in the active workbook.
+    // With newname_text omitted (ww18), an existing sheet is left unchanged and TRUE is returned.
     fn workbook_name(&self) -> Result<(), XlcError> {
         let old = self.text(0)?;
-        let new = self.text(1)?;
+        let new = if self.operand(1).is_missing() {
+            None
+        } else {
+            Some(self.text(1)?)
+        };
         let sheets = self.object(&self.application(), "Sheets")?;
-        let AutoValue::Object(sheet) = self.call(&sheets, "Item", InvokeKind::Get, vec![old])?
-        else {
+        let item = self.call(&sheets, "Item", InvokeKind::Get, vec![old]);
+        self.model.released(&sheets);
+        let AutoValue::Object(sheet) = item? else {
             return Err(XlcError::Operand("Sheets.Item did not answer an object"));
         };
-        self.put(&sheet, "Name", new)
+        let result = match new {
+            Some(new) => self.put(&sheet, "Name", new),
+            None => Ok(()),
+        };
+        self.model.released(&sheet);
+        result
     }
 
     // DEFINE.NAME (name_text, refers_to): refers_to is formula text in R1C1.
@@ -727,6 +820,125 @@ impl Run<'_> {
 }
 
 const INVALID_REFERENCE: XlcError = XlcError::Operand("text reference");
+
+fn valid_sheet_qualifier(qualifier: &str) -> bool {
+    match qualifier
+        .strip_prefix('\'')
+        .and_then(|q| q.strip_suffix('\''))
+    {
+        Some(sheet) => !sheet.is_empty() && !sheet.replace("''", "").contains('\''),
+        None => {
+            !qualifier.is_empty()
+                && qualifier
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+        }
+    }
+}
+
+/// True when `text` is a 3-D R1C1 sheet-range reference (`Sheet1:Sheet2!R1C1`,
+/// `Sheet1:'O''Brien ! data'!R1C1`, or `'Sheet 1:Sheet 2'!R1C1`) with no `[workbook]` prefix.
+fn is_three_d_r1c1_text(text: &str) -> bool {
+    let Some((qualifier, body)) = text.rsplit_once('!') else {
+        return false;
+    };
+    if qualifier.contains(['[', ']']) {
+        return false;
+    }
+    let (first, last) = body.split_once(':').unwrap_or((body, body));
+    let (Some(first), Some(last)) = (r1c1_endpoint(first), r1c1_endpoint(last)) else {
+        return false;
+    };
+    if first.0.is_some() != last.0.is_some() || first.1.is_some() != last.1.is_some() {
+        return false;
+    }
+    let mut in_quotes = false;
+    let mut split_at = None;
+    let bytes = qualifier.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'\'' if in_quotes && bytes.get(idx + 1) == Some(&b'\'') => idx += 1,
+            b'\'' => in_quotes = !in_quotes,
+            b':' if !in_quotes => {
+                if split_at.replace(idx).is_some() {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+    if let Some(colon) = split_at {
+        return valid_sheet_qualifier(&qualifier[..colon])
+            && valid_sheet_qualifier(&qualifier[colon + 1..]);
+    }
+    qualifier
+        .strip_prefix('\'')
+        .and_then(|q| q.strip_suffix('\''))
+        .is_some_and(|inner| {
+            !inner.replace("''", "").contains('\'')
+                && inner
+                    .split_once(':')
+                    .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())
+        })
+}
+
+/// Precheck `SELECT`'s second operand before any member call so invalid syntax or an absolute
+/// active cell outside an absolute selection fails before touching `ObjectModel`.
+fn check_select_active_operand(selection: &AutoValue, active: &AutoValue) -> Result<(), XlcError> {
+    match active {
+        AutoValue::Object(_) => return Ok(()),
+        AutoValue::Text(active_text) => {
+            let active_str = active_text.to_string_lossy();
+            let (_, active_body) = active_str.rsplit_once('!').unwrap_or(("", &active_str));
+            if let Some((qualifier, _)) = active_str.rsplit_once('!') {
+                if qualifier.contains(['[', ']', ':']) {
+                    return Err(refuse("a workbook-qualified or 3-D text reference"));
+                }
+                if !valid_sheet_qualifier(qualifier) {
+                    return Err(INVALID_REFERENCE);
+                }
+            }
+            let (act_first, act_last) = active_body
+                .split_once(':')
+                .unwrap_or((active_body, active_body));
+            let act_first = r1c1_endpoint(act_first).ok_or(INVALID_REFERENCE)?;
+            let act_last = r1c1_endpoint(act_last).ok_or(INVALID_REFERENCE)?;
+            if act_first != act_last || act_first.0.is_none() || act_first.1.is_none() {
+                return Err(refuse("SELECT with a multi-cell active-cell operand"));
+            }
+            if let (Some(AxisRef::Absolute(ar)), Some(AxisRef::Absolute(ac))) = act_first
+                && let AutoValue::Text(sel_text) = selection
+            {
+                let sel_str = sel_text.to_string_lossy();
+                let (_, sel_body) = sel_str.rsplit_once('!').unwrap_or(("", &sel_str));
+                let (sel_first, sel_last) = sel_body.split_once(':').unwrap_or((sel_body, sel_body));
+                if let (Some(sf), Some(sl)) = (r1c1_endpoint(sel_first), r1c1_endpoint(sel_last)) {
+                    let row_ok = match (sf.0, sl.0) {
+                        (None, None) => Some(true),
+                        (Some(AxisRef::Absolute(r1)), Some(AxisRef::Absolute(r2))) => {
+                            Some((r1.min(r2)..=r1.max(r2)).contains(&ar))
+                        }
+                        _ => None,
+                    };
+                    let col_ok = match (sf.1, sl.1) {
+                        (None, None) => Some(true),
+                        (Some(AxisRef::Absolute(c1)), Some(AxisRef::Absolute(c2))) => {
+                            Some((c1.min(c2)..=c1.max(c2)).contains(&ac))
+                        }
+                        _ => None,
+                    };
+                    if matches!(row_ok, Some(false)) || matches!(col_ok, Some(false)) {
+                        return Err(refuse("SELECT with an active cell outside the selection"));
+                    }
+                }
+            }
+            Ok(())
+        }
+        _ => Err(XlcError::Operand("reference operand")),
+    }
+}
 
 /// Each endpoint has a row, a column, or both. An empty coordinate after R or C is relative zero.
 fn r1c1_endpoint(text: &str) -> Option<(Option<AxisRef>, Option<AxisRef>)> {

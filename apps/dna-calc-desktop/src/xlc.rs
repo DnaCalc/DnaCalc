@@ -23,9 +23,10 @@ pub(crate) fn measured_xlc(
             0,
             _,
         ) => {}
+        ("CLEAR", _, [] | [_]) => {}
         ("FORMULA", _, [formula, target])
             if formula.as_text().is_some() && target.as_text().is_some() => {}
-        ("SELECT", XL_INTL, [target]) if target.as_text().is_some() => {}
+        ("SELECT", _, [target]) if target.as_text().is_some() => {}
         ("ECHO", XL_PROMPT, [operand]) if operand.as_logical() == Some(true) => {}
         _ => return Err(unsupported()),
     }
@@ -235,5 +236,48 @@ mod tests {
         assert!(matches!(after_delete, AutoValue::R8(22.0)));
         assert!(matches!(after_clear, AutoValue::Empty));
         assert_eq!(sheet_count(), initial_sheets + 2);
+
+        // ww36 xlc9: CLEAR with XL_INTL succeeds; cross-sheet and 3-D SELECT return xlretFailed.
+        select_b2();
+        let AutoValue::Object(b2) = get(&app, "Range", vec![AutoValue::text("B2")]) else {
+            panic!("Range(B2) did not return a range");
+        };
+        model
+            .invoke(
+                &b2,
+                &Call {
+                    interface: b2.interface,
+                    member: Descriptor::get()
+                        .member(b2.interface, "Value2", InvokeKind::Put)
+                        .unwrap(),
+                    args: vec![AutoValue::R8(99.0)],
+                    lcid: 0,
+                },
+            )
+            .unwrap();
+        model.released(&b2);
+        assert_eq!(
+            run(52 | XL_INTL, &[CalcValue::number(3.0)]),
+            Ok(Some(CalcValue::logical(true)))
+        );
+        assert!(matches!(read("B2"), AutoValue::Empty));
+        let other_name = host.session.borrow().host().sheets()[1]
+            .name()
+            .text()
+            .to_string_lossy();
+        let active_name = host.session.borrow().host().sheets()[0]
+            .name()
+            .text()
+            .to_string_lossy();
+        for bad_select in [
+            format!("{other_name}!R1C1"),
+            format!("{active_name}:{other_name}!R1C1"),
+        ] {
+            assert_eq!(
+                run(109, &[text(&bad_select)]).unwrap_err().0,
+                calc_xll_abi::FAILED,
+                "{bad_select}"
+            );
+        }
     }
 }
