@@ -1609,6 +1609,60 @@ fn text_renders_packed_thai_and_dangi_years() {
     text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("[$-50000]yyyy")]), "4356");
 }
 
+/// Excel 16.0.20625.20142 selects Japanese era years with packed calendar
+/// ID 03 and uses Japanese date names for the two Japanese locale tags.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_japanese_era_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-30411]yyyy-mm-dd", "05-03-15"),
+        (45000.5, "[$-30407]g gg ggg gggg", "R 令 令和 令和"),
+        (45000.5, "[$-30401]e ee eee eeee", "5 05 05 05"),
+        (45000.5, "[$-30407]mmmm dddd", "March Wednesday"),
+        (45103.0, "[$-30011]mmm mmmm mmmmm ddd dddd aaa aaaa", "6 6月 6 月 月曜日 月 月曜日"),
+        (60.0, "[$-30411]B2yyyy-mm-dd", "33-02-29"),
+        (45000.75, "B2[$-30411]yyyy-mm-dd", "4294965434-03-15"),
+        (45000.75, "yyyy[$-30411]yyyy", "0505"),
+        (79990.0, "[$-30411]yyyy", "101"),
+    ] {
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-30411]yyyy-mm-dd")]), Value);
+    error(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("[$-30411]E")]), Value);
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("[$-30000]mmmm dddd")]), "March Wednesday");
+}
+
+/// Excel 16.0.20625.20142 switches the b field at packed date tags and
+/// uses the B2 weekday fallback when the Japanese tag has an unnamed LCID.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_buddhist_fields_and_weekdays_around_packed_tags() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45000.5, "B2bb[$-50412]bbb", "994356"),
+        (45000.5, "B1b[$-50412] b bb bbb bbbb", "66 23 23 2023 2023"),
+        (45000.0, "B2bbb[$-30411] bbb", "05 05"),
+        (774390.0, "B2[$-30411]b", "02"),
+        (43586.0, "B2[$-38004]ddd dddd", "الأربعاء الأربعاء"),
+        (45000.5, "B2[$-30000]mmm ddd", "Mar الأربعاء"),
+        (45000.5, "B2[$-3007F]mmm ddd", "Mar Tue"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 checks the currency and locale tags in every section.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

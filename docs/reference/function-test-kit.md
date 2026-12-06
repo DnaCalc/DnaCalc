@@ -1,11 +1,12 @@
-# The function test kit: classifier and axes, version 1
+# The function test kit: classifier, axes and witness sets
 
 This is the specification an implementation in any language follows to measure the range of a set
 of function cases, as the per-function test portfolio defines it
 ([design](../design/function-test-portfolio.md), sections 3.1 and 4.1; bead dc-vluns). The
 reference implementation is `tools/calc-verdict/tests/fixtures/portfolio/classify.py` (Python,
 standard library only); `golden.json` beside it holds the vectors every port must reproduce. The
-canary file format (`dnacalc-witness-set/2`) is added to this document with PF.2a (dc-yd5jd).
+canary file format, `dnacalc-witness-set/2`, is section 8 (PF.2a, dc-yd5jd); its JSON Schema is
+`witness-set-2.schema.json` and its reference reader `witness_set.py`, both beside `classify.py`.
 
 The classifier's identifier is `dnacalc-portfolio-classifier/1`. Every number it produces is
 quoted with that identifier, and a change to anything below is a new version.
@@ -175,3 +176,64 @@ python3 golden.py          # rewrites golden.json from the cases in golden.py
 
 `golden.json` holds, for a fixed list of values and rows, the kind, the stratum, the result class
 and, for BINOM.DIST's axes file, the regime cell. A port reproduces every entry.
+
+## 8. Witness sets, version 2
+
+A canary file, and any other set of Excel's answers for one function, is `dnacalc-witness-set/2`:
+UTF-8, one JSON object per line, LF line ends. Line 1 is the header; every further line is one row,
+in the file's order (for a canary file, the canary order). `witness-set-2.schema.json` validates
+each line (the header against `#/$defs/header`, a row against `#/$defs/row`).
+
+**Header.** `format` (`"dnacalc-witness-set/2"`), `function` (Excel's name), `aliases` (names Excel
+answers identically, which share the file), `readings` (below), and `profile` (`"canary/1"` for a
+canary file). A canary file adds `classifier` (`dnacalc-portfolio-classifier/1`), `axes` (the
+SHA-256 of the axes file's bytes, or absent without one), `selection` (`seed`, `tool`, `evidence`:
+the selection seed, the selector's revision, the evidence revision it read) and `coverage`:
+`rows`, `signatures`, `typed`, `typed_declared`, `strata`, `strata_declared`, `cells` and
+`cells_declared` (with an axes file), each as section 4 defines it, and `holes`: the declared pairs
+and cells no row holds, each `{"what", "reason"}`.
+
+**Readings.** Each is `{"id", "excel_build", "os", "bitness", "cpu": {"vendor", "family", "model",
+"brand"}, "capture_date", "excel_key", "invocation", "provenance"}`; only `id` is required, and a
+fact not recorded is absent, never `null`. `excel_key` is the Excel key of the smart-fuzzer plan
+(section 5.1, 64 hex digits). `invocation` is the context Excel was asked in, with the fields
+`input_transport`, `input_sheet_state`, `locale`, `decimal_separator`, `thousands_separator`,
+`date_system`, `compatibility_version`, `calculation_clock` (the bits of NOW() in that session, 16
+hex digits), `addins_open`, `defined_names` and `cell_layout`, all strings. Rows asked in different
+contexts belong to different readings.
+
+**Rows.** `{"id", "args", "forms", "expected", "reading", "other", "why", "provenance"}`:
+
+- `args`: the arguments in the typed form of section 1, `{"missing": true}` for an omitted one:
+  `{"number": "<16 hex digits>"}`, `{"text": "<4 hex digits per UTF-16 code unit>"}`,
+  `{"logical": true}`, `{"error": "<wire name>"}`, `{"empty": true}`, `{"array": {"rows", "columns",
+  "cells"}}` with scalar cells in row-major order. Hex digits are lowercase.
+- `forms` (optional): one per argument, `cell` (a value in a cell, an array in a range) or
+  `literal` (written in the formula). Absent means every argument stood in a cell.
+- `expected`: Excel's answer in the typed form (never missing); `reading`: the id of a reading in
+  the header.
+- `other` (optional): further readings of the same invocation, each `{"reading", "expected"}`.
+- `why`: reasons from a closed list: `pair`, `cell`, `edge:<axis stratum>`, `random`,
+  `regression` (the row once differed from Excel), `representative` (of a discrepancy cluster),
+  `conflict`, `class-sensitive`, `lesson:<name>`, `note:<Handbook note id>`, `usage`.
+- `provenance` (optional): DnaCalc's bookkeeping (`bead`, `commit`, `locator`); a reader may ignore it.
+- `id`: the first 16 hex digits of the SHA-256 of the RFC 8785 canonical JSON of
+  `{"function": <header function>, "args": <args>, "forms": <forms, or "cell" per argument>,
+  "context": <the reading's invocation, or {}>}`. Identity survives reordering and recomputes from
+  the row.
+
+A row holds no formula: the reader renders `=F(A1,A2,...)` with the cells' values, or the literals,
+from the function, the arguments and their forms. A row holds no engine output either.
+
+**Checks.** A reader of a canary file makes four, and a file that fails one is not a canary file:
+
+1. the header's `coverage` recomputes from the rows (section 4, the named classifier and axes);
+2. every row's `id` recomputes;
+3. every row's `reading`, and every `other` reading, is listed in the header; a reading without an
+   `excel_key` is reported (the key comes with the smart-fuzzer capture runner, dc-t0kqx);
+4. no protected identity is missing: `crates/calc-func/tests/canaries/protected.tsv` (function,
+   row id, reason; append-only) names the rows a canary file must keep.
+
+```
+python3 witness_set.py [--axes <F>.axes.json] [--protected protected.tsv] [--formulas] <file>
+```

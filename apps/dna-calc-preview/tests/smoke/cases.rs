@@ -8606,6 +8606,144 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the SUM is one more edit", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic keeps a composing in-cell entry at its original address",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "x"),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Composing("[data-cell=B2] [data-dna-editor] textarea", "漢"),
+        ],
+        checks: &[
+            Check::Value("[data-cell=B2] [data-dna-editor] textarea", "x漢"),
+            Check::Value("name-box", "B2"),
+            Check::Focused("[data-cell=B2] [data-dna-editor] textarea"),
+            Check::Js("IME Enter did not author a value", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Escape after composition discards the in-cell draft",
+        actions: &[
+            Action::CompositionEnd("[data-cell=B2] [data-dna-editor] textarea"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-cell=B2] [data-dna-editor] textarea"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Value("name-box", "B2"),
+            Check::Value("formula-bar", ""),
+            Check::Js("Escape did not author a value", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic keeps a composing Formula Bar entry at its original address",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "abc"),
+            Action::Composing("formula-bar", "字"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "abc字"),
+            Check::Value("name-box", "B2"),
+            Check::Focused("formula-bar"),
+            Check::Js("IME Enter did not author a value", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic commits the completed Formula Bar composition once on Enter",
+        actions: &[
+            Action::CompositionEnd("formula-bar"),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "abc字"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the completed entry has one model revision", "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic in-cell Shift+Left replaces the whole selected suffix",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "a"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "a")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "bcdef"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e000}"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "Z"),
+        ],
+        checks: &[
+            Check::Value("[data-cell=B2] [data-dna-editor] textarea", "abcZ"),
+            Check::Focused("[data-cell=B2] [data-dna-editor] textarea"),
+            Check::Js("the replacement stays in the draft", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Formula Bar Shift+Left replaces the whole selected suffix",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "abcdef"),
+            Action::Keys("formula-bar", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e000}"),
+            Action::Keys("formula-bar", "Z"),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "abcZ"),
+            Check::Focused("formula-bar"),
+            Check::Js("the replacement stays in the draft", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic re-entering the same formula leaves one Undo step",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=21*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "=21*2")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Wait(Check::Js("unchanged entry did not advance the model", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-command='edit.undo']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("Undo removed the original entry", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic Formula Bar Shift+Tab commits and moves left",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "27"),
+            Action::Keys("formula-bar", "\u{e008}\u{e004}\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "27"),
+            Check::Value("name-box", "A2"),
+            Check::Js("the leftward entry is one edit", "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic Formula Bar Shift+Enter commits and moves up",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "28"),
+            Action::Keys("formula-bar", "\u{e008}\u{e007}\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "28"),
+            Check::Value("name-box", "B1"),
+            Check::Js("the upward entry is one edit", "__dnaProbe().stamp.model === 1 && __dnaProbe().draft === null"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -9735,6 +9873,13 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    EDIT_ENTRY_UP: 1,
+    EDIT_ENTRY_LEFT: 1,
+    EDIT_UNCHANGED: 1,
+    EDIT_BAR_SELECTION: 1,
+    EDIT_CELL_SELECTION: 1,
+    EDIT_BAR_COMPOSITION: 2,
+    EDIT_CELL_COMPOSITION: 2,
     AUTO_SUM: 1,
     INSERT_WORKSHEET: 1,
     FILL_HANDLE_SERIES_CANCEL: 1,
@@ -11712,6 +11857,55 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-auto-sum",
         start: AUTO_SUM,
+        end: EDIT_CELL_COMPOSITION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-cell-composition",
+        start: EDIT_CELL_COMPOSITION,
+        end: EDIT_BAR_COMPOSITION,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-bar-composition",
+        start: EDIT_BAR_COMPOSITION,
+        end: EDIT_CELL_SELECTION,
+        core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-cell-selection",
+        start: EDIT_CELL_SELECTION,
+        end: EDIT_BAR_SELECTION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-bar-selection",
+        start: EDIT_BAR_SELECTION,
+        end: EDIT_UNCHANGED,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-unchanged",
+        start: EDIT_UNCHANGED,
+        end: EDIT_ENTRY_LEFT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-entry-left",
+        start: EDIT_ENTRY_LEFT,
+        end: EDIT_ENTRY_UP,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-edit-entry-up",
+        start: EDIT_ENTRY_UP,
         end: DIALOGS,
         core: 1,
         setup: &[],

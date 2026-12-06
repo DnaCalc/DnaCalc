@@ -195,7 +195,9 @@ fn case_witness(
             expected: format!("text:{actual}"),
             reading: "excel".into(),
             calc_func: Some(format!("text:{prediction}")),
+            v2: None,
         }],
+        header: None,
     }))
 }
 
