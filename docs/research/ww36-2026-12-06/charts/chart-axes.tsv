@@ -1,0 +1,80 @@
+meta	excel 16.0 20625
+HasAxis	column	xlCategory,primary	Boolean:True
+HasAxis	column	xlCategory,secondary	Boolean:False
+HasAxis	column	xlValue,primary	Boolean:True
+HasAxis	column	xlValue,secondary	Boolean:False
+HasAxis	column	xlSeriesAxis,primary	Boolean:False
+HasAxis	column	xlSeriesAxis,secondary	Boolean:False
+HasAxis	column	omitted group (xlCategory)	Boolean:True
+HasAxis	column	no args	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	column	invalid type 9	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	column	invalid group 3	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+Axes	column	Axes(1) primary	__ComObject:System.__ComObject
+Axes	column	Axes(2) primary	__ComObject:System.__ComObject
+put	column	HasAxis(xlCategory,primary)=False	ok -> readback Boolean:False ; Axes err: __ComObject:System.__ComObject
+put	column	HasAxis(xlCategory,primary)=True	ok -> readback Boolean:True ; Axes err: __ComObject:System.__ComObject
+saved	column	xlCategory primary off	xl/charts/chart1.xml : catAx(id=1648354751 delete=1 pos=b crossAx=1240560815) valAx(id=1240560815 delete=0 pos=l crossAx=1648354751) | plotAreaAxIds=1648354751,1240560815
+reopen	column	xlCategory primary after reopen	Boolean:False
+put	column	HasAxis(xlValue,primary)=False	ok -> readback Boolean:False ; Axes err: __ComObject:System.__ComObject
+put	column	HasAxis(xlValue,primary)=True	ok -> readback Boolean:True ; Axes err: __ComObject:System.__ComObject
+saved	column	xlValue primary off	xl/charts/chart1.xml : catAx(id=1713365535 delete=0 pos=b crossAx=1240688015) valAx(id=1240688015 delete=1 pos=l crossAx=1713365535) | plotAreaAxIds=1713365535,1240688015
+reopen	column	xlValue primary after reopen	Boolean:False
+HasAxis	pie	xlCategory,primary	Boolean:False
+HasAxis	pie	xlCategory,secondary	Boolean:False
+HasAxis	pie	xlValue,primary	Boolean:False
+HasAxis	pie	xlValue,secondary	Boolean:False
+HasAxis	pie	xlSeriesAxis,primary	Boolean:False
+HasAxis	pie	xlSeriesAxis,secondary	Boolean:False
+HasAxis	pie	omitted group (xlCategory)	Boolean:False
+HasAxis	pie	no args	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	pie	invalid type 9	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	pie	invalid group 3	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+Axes	pie	Axes(1) primary	__ComObject:System.__ComObject
+Axes	pie	Axes(2) primary	__ComObject:System.__ComObject
+HasAxis	scatter	xlCategory,primary	Boolean:True
+HasAxis	scatter	xlCategory,secondary	Boolean:False
+HasAxis	scatter	xlValue,primary	Boolean:True
+HasAxis	scatter	xlValue,secondary	Boolean:False
+HasAxis	scatter	xlSeriesAxis,primary	Boolean:False
+HasAxis	scatter	xlSeriesAxis,secondary	Boolean:False
+HasAxis	scatter	omitted group (xlCategory)	Boolean:True
+HasAxis	scatter	no args	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	scatter	invalid type 9	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+HasAxis	scatter	invalid group 3	ERR 0x80004005 Unspecified error (0x80004005 (E_FAIL))
+Axes	scatter	Axes(1) primary	__ComObject:System.__ComObject
+Axes	scatter	Axes(2) primary	__ComObject:System.__ComObject
+HasAxis	combo	xlCategory,primary	Boolean:True
+HasAxis	combo	xlCategory,secondary	Boolean:False
+HasAxis	combo	xlValue,primary	Boolean:True
+HasAxis	combo	xlValue,secondary	Boolean:True
+saved	combo	default	xl/charts/chart1.xml : catAx(id=1648348415 delete=0 pos=b crossAx=1240671695) valAx(id=1240671695 delete=0 pos=l crossAx=1648348415) valAx(id=1240685615 delete=0 pos=r crossAx=1713365999) catAx(id=1713365999 delete=1 pos=b crossAx=1240685615) | plotAreaAxIds=1648348415,1240671695;1713365999,1240685615
+put	combo	HasAxis(1,2)=True	ok -> Boolean:True,Boolean:True,Boolean:True,Boolean:True
+put	combo	HasAxis(2,2)=True	ok -> Boolean:True,Boolean:True,Boolean:True,Boolean:True
+put	combo	HasAxis(1,2)=False	ok -> Boolean:True,Boolean:True,Boolean:False,Boolean:True
+put	combo	HasAxis(2,2)=False	ok -> Boolean:True,Boolean:True,Boolean:False,Boolean:False
+put	combo	HasAxis(1,1)=False	ok -> Boolean:False,Boolean:True,Boolean:False,Boolean:False
+put	combo	HasAxis(2,1)=False	ok -> Boolean:False,Boolean:False,Boolean:False,Boolean:False
+saved	combo	all axes toggled off	xl/charts/chart1.xml : catAx(id=1648348415 delete=1 pos=b crossAx=1240671695) valAx(id=1240671695 delete=1 pos=l crossAx=1648348415) valAx(id=1240685615 delete=1 pos=r crossAx=1713365999) catAx(id=1713365999 delete=1 pos=t crossAx=1240685615) | plotAreaAxIds=1648348415,1240671695;1713365999,1240685615
+reopen	combo	HasAxis 1,1 2,1 1,2 2,2	Boolean:False,Boolean:False,Boolean:False,Boolean:False
+select	cell A1 selected	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	after ChartObjects.Add	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	cell selected again	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	ChartObject.Select	ActiveChart=Chart Selection=ChartObject ActiveSheet=Sheet1
+select	Chart.Select	ERR Unable to get the Select property of the Chart class
+select	ChartObject.Activate	ActiveChart=Chart Selection=ChartObject ActiveSheet=Sheet1
+select	Chart.Activate	ERR Unable to get the Activate property of the Chart class
+select	cell selected (before inactive sheet test)	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	ChartObject.Select while another sheet is active	ActiveChart=null Selection=Range ActiveSheet=Sheet2
+select	ChartObject.Activate while another sheet is active	ActiveChart=Chart Selection=ChartObject ActiveSheet=Sheet1
+visible	ChartObject.Visible after =false	False
+select	ChartObject.Select Visible=False	ERR 0x80070057 Requested shapes are locked for selection.
+select	ChartObject.Activate Visible=False	ERR 0x80070057 Requested shapes are locked for selection.
+saved	Visible=False	drawing	<xdr:cNvPr id="2" name="Chart 1" hidden="1"> | <xdr:graphicFrame macro="">
+reopen	Visible after reopen	False name=Chart 1 count=1
+series	two series	SeriesCollection.Count=3 [Series1,Series2,Series3]  FullSeriesCollection.Count=3 [Series1,Series2,Series3]
+series	S2 IsFiltered=True	SeriesCollection.Count=2 [Series1,Series3]  FullSeriesCollection.Count=3 [Series1,Series2,Series3]
+series	SeriesCollection(2) after filter	__ComObject:System.__ComObject
+series	SeriesCollection('S2') after filter	ERR 0x800A03EC Parameter not valid
+series	FullSeriesCollection('S2')	ERR 0x80020003 Member not found. (0x80020003 (DISP_E_MEMBERNOTFOUND))
+series	column C hidden, PlotVisibleOnly	SeriesCollection.Count=3 [Series1,Series2,Series3]  FullSeriesCollection.Count=3 [Series1,Series2,Series3]
+series	row 3 hidden	SeriesCollection.Count=2 [Series1,Series3]  FullSeriesCollection.Count=2 [Series1,Series3]
