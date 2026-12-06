@@ -1335,11 +1335,12 @@ fn detect_period(y: &[f64]) -> usize {
     let rms = (sum_lag_products(&d, 0) / n as f64).sqrt();
     let standardized = (rms.is_finite() && rms > 0.0)
         .then(|| d.iter().map(|value| value / rms).collect::<Vec<_>>());
+    let standardized_correlation = |lag: usize| {
+        standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
+    };
     let qualifies = |lag: usize| {
         u[lag] > MIN_PEAK_CORRELATION
-            && standardized.as_ref().is_none_or(|samples| {
-                sum_lag_products(samples, lag) / (n - lag) as f64 > MIN_PEAK_CORRELATION
-            })
+            && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
 
     let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
@@ -1474,9 +1475,14 @@ fn detect_period(y: &[f64]) -> usize {
                 } else if cand == 4 {
                     // A displaced crest needs confirmation in the doubled window.
                     // When the bin's unrounded period reaches five, its odd second
-                    // crest at lag nine competes with the first crest at lag four.
+                    // crest must win under both autocorrelation calculations.
+                    let odd_crest = 2 * cand + 1;
                     !displaced_four && 6 < n && u[5] > u[6]
-                        && (n < (cand + 1) * k || u[2 * cand + 1] <= u[cand])
+                        && (n < (cand + 1) * k
+                            || u[odd_crest] <= u[cand]
+                            || standardized_correlation(odd_crest)
+                                .zip(standardized_correlation(cand))
+                                .is_some_and(|(odd, first)| odd <= first))
                 } else if cand == MAX_SHORT_PERIOD {
                     tail_declines(cand)
                 } else {

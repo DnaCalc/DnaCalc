@@ -703,6 +703,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
     let mut name_locale = None;
     let mut name_lcid = None;
     let mut locale_declared = false;
+    let mut currency_tag_seen = false;
     let mut packed_hijri = false;
     let mut chars = section.chars().peekable();
     let (mut quoted, mut escaped) = (false, false);
@@ -734,6 +735,10 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                     out.push_str(&token);
                     out.push(']');
                 } else if let Some(body) = token.strip_prefix('$') {
+                    if currency_tag_seen {
+                        return Err(Failure::Value);
+                    }
+                    currency_tag_seen = true;
                     let (symbol, locale) = body.split_once('-').unwrap_or((body, ""));
                     if !locale.is_empty() {
                         locale_declared = true;
@@ -772,6 +777,12 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
         }
     }
     Ok(Stripped { code: out, name_locale, name_lcid, locale_declared, packed_hijri })
+}
+
+/// Excel allows one currency or locale tag per section, including inactive sections.
+pub(crate) fn has_repeated_currency_tag(code: &str) -> bool {
+    code.match_indices("[$").nth(1).is_some()
+        && sections(code).iter().any(|section| matches!(strip_tokens(section), Err(Failure::Value)))
 }
 
 /// The section a number is rendered with, and whether that section shows the number's sign
@@ -2349,7 +2360,11 @@ fn render_cell_text(
         Failure::Value => CellFormatError::Unshowable,
         Failure::NotModelled => CellFormatError::NotModelled,
     };
-    match value.core_ref() {
+    let core = value.core_ref();
+    if matches!(core, CoreRef::Number(_) | CoreRef::Text(_)) && has_repeated_currency_tag(code) {
+        return Err(CellFormatError::Unshowable);
+    }
+    match core {
         CoreRef::Number(number) if value.is_excel_overflow() => {
             render_text_overflow(profile, number, code).map_err(failure)
         }

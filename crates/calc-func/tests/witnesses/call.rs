@@ -2,24 +2,68 @@
 //! This prepares arguments and calls calc_func::invoke; it contains no formula evaluator.
 use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
 use calc_func::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, ReferenceLike, SheetId,
+    CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, ReferenceLike,
+    SheetId, WorksheetErrorCode,
 };
 use calc_func::{
-    CellReader, EvalServices, FunctionCallScratch, FunctionFault, Notation, ParameterClass, PreparedArguments,
-    ReferenceText, SubtotalExclusions, Unreadable, catalogue, invoke,
+    CellReader, EvalServices, FunctionCallScratch, FunctionCallTarget, FunctionFault, Notation,
+    ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, catalogue,
+    invoke,
 };
-use calc_verdict::{WitnessInvocation, decode_argument, encode_result, select_result};
+use calc_verdict::{WitnessInvocation, decode_argument, encode_result, representable, select_result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
-struct Given(Vec<CalcValue>);
-impl PreparedArguments for Given {
+struct Given<'a>(&'a [CalcValue]);
+impl PreparedArguments for Given<'_> {
     fn count(&self) -> usize {
         self.0.len()
     }
     fn argument(&mut self, index: usize) -> CalcValue {
         self.0[index].clone()
+    }
+}
+
+/// Direct typed input to the shared witness invocation route, preserving exact binary64 bits
+/// and UTF-16 code units (including lone surrogates) without JSON serialization.
+#[derive(Clone, Debug)]
+pub enum WitnessInput {
+    Value(CalcValue),
+    Range(CalcArray),
+}
+
+/// Direct typed outcome of the shared witness invocation route, before string projection.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WitnessOutcome {
+    Value(CalcValue),
+    Fault(String),
+}
+
+impl WitnessOutcome {
+    pub fn to_legacy_string(&self) -> String {
+        match self {
+            Self::Value(v) => encode_result(v).unwrap_or_else(|| "fault:ResultShape".to_owned()),
+            Self::Fault(kind) => format!("fault:{kind}"),
+        }
+    }
+}
+
+/// Touchstone bulk invocation context matching GOVERT-OMEN (`1900`, `compat=2`, `cell_value2_bulk`).
+pub fn touchstone_bulk_context() -> WitnessInvocation {
+    WitnessInvocation {
+        input_transport: Some("cell_value2_bulk".to_owned()),
+        input_sheet_state: None,
+        locale: None,
+        decimal_separator: Some(".".to_owned()),
+        thousands_separator: Some("\u{00a0}".to_owned()),
+        date_system: Some("1900".to_owned()),
+        compatibility_version: Some("2".to_owned()),
+        calculation_clock: None,
+        capture_date: None,
+        addins_open: None,
+        defined_names: None,
+        cell_layout: Some("touchstone/1-bulk".to_owned()),
     }
 }
 
@@ -99,8 +143,7 @@ impl CellReader for InputCells {
 /// error argument entered as its error formula (`=#N/A`) and every other argument as a constant.
 /// The row depends on the batch, so a fact needing it is refused.
 struct BulkSheet {
-    /// The error each argument column's cell holds as a formula.
-    errors: BTreeMap<u32, calc_func::value::WorksheetErrorCode>,
+    errors: BTreeMap<u32, WorksheetErrorCode>,
 }
 
 const BULK_SHEETS: [&str; 3] = ["S", "A", "Q"];
@@ -130,7 +173,8 @@ impl calc_func::HostFacts for BulkSheet {
         None
     }
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
-        self.argument_cell(cell).then(|| self.errors.contains_key(&cell.column()))
+        self.argument_cell(cell)
+            .then(|| self.errors.contains_key(&cell.column()))
     }
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
         self.argument_cell(cell).then(|| {
@@ -149,7 +193,8 @@ impl calc_func::HostFacts for BulkSheet {
             .map(|i| Self::sheet(i as u32 + 1))
     }
     fn sheet_name(&mut self, sheet: SheetId) -> Option<String> {
-        self.sheet_index(sheet).map(|i| BULK_SHEETS[i as usize - 1].to_owned())
+        self.sheet_index(sheet)
+            .map(|i| BULK_SHEETS[i as usize - 1].to_owned())
     }
     fn sheet_count(&mut self) -> Option<u32> {
         Some(3)
@@ -166,14 +211,12 @@ fn environment(context: Option<&WitnessInvocation>) -> Result<CalcEnvironment, &
     };
     environment.compatibility_version = match context.compatibility_version.as_deref() {
         None => 1,
-        Some(value) => value
-            .parse()
-            .map_err(|_| "fault:WitnessCompatibilityVersion")?,
+        Some(value) => value.parse().map_err(|_| "WitnessCompatibilityVersion")?,
     };
     environment.date_system = match context.date_system.as_deref() {
         None | Some("1900") => DateSystem::System1900,
         Some("1904") => DateSystem::System1904,
-        Some(_) => return Err("fault:WitnessDateSystem"),
+        Some(_) => return Err("WitnessDateSystem"),
     };
     if let Some(tag) = &context.locale {
         if let Some(locale) = LocaleId::from_bcp47_language_tag(tag).filter(|id| {
@@ -193,16 +236,16 @@ fn environment(context: Option<&WitnessInvocation>) -> Result<CalcEnvironment, &
                             .as_deref()
                             .unwrap_or(profile.thousands_separator),
                     )
-                    .ok_or("fault:WitnessLocale")?;
+                    .ok_or("WitnessLocale")?;
             }
             environment.profile = Some(profile);
         } else {
-            return Err("fault:WitnessLocale");
+            return Err("WitnessLocale");
         }
     }
-    environment.now = context.clock_serial()?;
-    // A separator alone does not identify a complete locale profile. In particular the
-    // legacy FIXED bank records neither its profile nor its separators; no guess is made.
+    environment.now = context
+        .clock_serial()
+        .map_err(|f| f.strip_prefix("fault:").unwrap_or(f))?;
     Ok(environment)
 }
 
@@ -239,6 +282,27 @@ fn dereference(value: CalcValue, inputs: &InputCells) -> Option<CalcValue> {
     CalcArray::from_rows(rows).map(CalcValue::array)
 }
 
+fn flush_value2_array(array: &CalcArray) -> Option<CalcArray> {
+    let shape = array.shape();
+    let mut changed = false;
+    let mut rows = Vec::with_capacity(shape.rows);
+    for r in 0..shape.rows {
+        let mut row = Vec::with_capacity(shape.cols);
+        for c in 0..shape.cols {
+            let mut cell = array.get(r, c).unwrap().clone();
+            if let Some(number) = cell.as_number()
+                && (number.is_subnormal() || (number == 0.0 && number.is_sign_negative()))
+            {
+                cell = CalcValue::number(0.0);
+                changed = true;
+            }
+            row.push(cell);
+        }
+        rows.push(row);
+    }
+    changed.then(|| CalcArray::from_rows(rows).expect("same shape"))
+}
+
 fn flush_value2(value: &mut CalcValue) {
     match value.core_ref() {
         CoreRef::Number(number)
@@ -247,134 +311,188 @@ fn flush_value2(value: &mut CalcValue) {
             *value = CalcValue::number(0.0);
         }
         CoreRef::Array(array) => {
-            let shape = array.shape();
-            let mut changed = false;
-            let mut rows = Vec::with_capacity(shape.rows);
-            for r in 0..shape.rows {
-                let mut row = Vec::with_capacity(shape.cols);
-                for c in 0..shape.cols {
-                    let mut cell = array.get(r, c).unwrap().clone();
-                    if let Some(number) = cell.as_number()
-                        && (number.is_subnormal()
-                            || (number == 0.0 && number.is_sign_negative()))
-                    {
-                        cell = CalcValue::number(0.0);
-                        changed = true;
-                    }
-                    row.push(cell);
-                }
-                rows.push(row);
-            }
-            if changed {
-                *value = CalcValue::array(CalcArray::from_rows(rows).expect("same shape"));
+            if let Some(flushed) = flush_value2_array(array) {
+                *value = CalcValue::array(flushed);
             }
         }
         _ => {}
     }
 }
 
-pub fn calculate(
+fn resolve_target(
     function: &str,
-    args: &[Value],
-    index: Option<(usize, usize)>,
     context: Option<&WitnessInvocation>,
     apply_context: bool,
-) -> String {
-    calculate_with_reference_text(function, args, index, context, apply_context, None)
-}
-
-/// A caller that owns the reference-text binder may supply it without making CalcFunc depend on
-/// that higher layer. The portable witness test continues to call the same evaluator without one.
-pub fn calculate_with_reference_text(
-    function: &str,
-    args: &[Value],
-    index: Option<(usize, usize)>,
-    context: Option<&WitnessInvocation>,
-    apply_context: bool,
-    reference_text: Option<&mut dyn ReferenceText>,
-) -> String {
-    // The add-in files the capture's session had open, when its environment attests them.
+) -> Result<FunctionCallTarget<'static>, WitnessOutcome> {
     let addins_open = context
         .filter(|_| apply_context)
         .and_then(|c| c.addins_open.as_deref())
-        .map(|list| list.split(',').filter(|f| !f.is_empty()).collect::<Vec<_>>());
+        .map(|list| {
+            list.split(',')
+                .filter(|f| !f.is_empty())
+                .collect::<Vec<_>>()
+        });
     let library_open = |library: &str| {
         addins_open
             .as_ref()
             .map(|open| open.iter().any(|f| f.eq_ignore_ascii_case(library)))
     };
-    let resolved = catalogue().resolve_surface(Notation::Call, function).ok().or_else(|| {
-        // A call Excel resolved through the add-in: its export, or the catalogue's qualified
-        // spelling, with the library open in the session.
-        let (library, export) = catalogue().addin_surface(function).or_else(|| {
-            catalogue()
-                .addin_library_of_export(function)
-                .map(|library| (library, function))
-        })?;
-        (library_open(library) == Some(true))
-            .then(|| catalogue().resolve_addin(library, export))
-            .flatten()
-    });
-    let Some(target) = resolved else {
-        // A bare call of an add-in's export (EUROCONVERT) is #NAME? while the add-in is not loaded.
-        if catalogue().is_unloaded_addin_export(function) {
-            return "error:Name".to_owned();
+    let resolved = catalogue()
+        .resolve_surface(Notation::Call, function)
+        .ok()
+        .or_else(|| {
+            let (library, export) = catalogue().addin_surface(function).or_else(|| {
+                catalogue()
+                    .addin_library_of_export(function)
+                    .map(|library| (library, function))
+            })?;
+            (library_open(library) == Some(true))
+                .then(|| catalogue().resolve_addin(library, export))
+                .flatten()
+        });
+    if let Some(target) = resolved {
+        return Ok(target);
+    }
+    if catalogue().is_unloaded_addin_export(function) {
+        return Err(WitnessOutcome::Value(CalcValue::error(
+            WorksheetErrorCode::Name,
+        )));
+    }
+    if catalogue()
+        .addin_surface(function)
+        .is_some_and(|(library, _)| library_open(library) == Some(false))
+    {
+        return Err(WitnessOutcome::Value(CalcValue::error(
+            WorksheetErrorCode::Name,
+        )));
+    }
+    Err(WitnessOutcome::Fault("NotCatalogued".to_owned()))
+}
+
+fn fault_to_outcome(fault: FunctionFault, has_reference: bool, spelling: &str) -> WitnessOutcome {
+    match fault {
+        FunctionFault::NotImplemented {
+            argument: Some(0), ..
+        } if has_reference && spelling == "OFFSET" => {
+            WitnessOutcome::Fault("WitnessReferencePosition".to_owned())
         }
-        // The qualified spelling is #NAME? as well when the session is attested to have no
-        // such library open (dc-ymjf.2.65).
-        if catalogue()
-            .addin_surface(function)
-            .is_some_and(|(library, _)| library_open(library) == Some(false))
-        {
-            return "error:Name".to_owned();
+        FunctionFault::NotImplemented {
+            argument: Some(1), ..
+        } if has_reference && spelling == "CELL" => {
+            WitnessOutcome::Fault("WitnessReferencePosition".to_owned())
         }
-        return "fault:NotCatalogued".to_owned();
+        fault => {
+            let text = format!("{fault:?}");
+            let end = text.find([' ', '{', '(']).unwrap_or(text.len());
+            WitnessOutcome::Fault(text[..end].to_owned())
+        }
+    }
+}
+
+fn finalize_value(
+    value: CalcValue,
+    cells: Option<&InputCells>,
+    index: Option<(usize, usize)>,
+) -> WitnessOutcome {
+    let deref = match cells {
+        Some(c) => dereference(value, c),
+        None => (!matches!(value.core_ref(), CoreRef::Reference(_))).then_some(value),
     };
-    let Ok(mut values) = args
-        .iter()
-        .enumerate()
-        .map(|(i, a)| decode_argument(a.get("range").unwrap_or(a), &format!("args[{i}]")))
-        .collect::<Result<Vec<_>, _>>()
-    else {
-        return "fault:Unreadable".to_owned();
-    };
-    let context = if apply_context { context } else { None };
-    let environment = match environment(context) {
+    deref
+        .and_then(|v| select_result(&v, index))
+        .map(|v| {
+            if v.is_empty() {
+                CalcValue::number(0.0)
+            } else {
+                v
+            }
+        })
+        .filter(representable)
+        .map_or_else(
+            || WitnessOutcome::Fault("ResultShape".to_owned()),
+            WitnessOutcome::Value,
+        )
+}
+
+fn invoke_with_context(
+    target: FunctionCallTarget<'static>,
+    inputs: &[WitnessInput],
+    index: Option<(usize, usize)>,
+    context: Option<&WitnessInvocation>,
+    reference_text: Option<&mut dyn ReferenceText>,
+) -> WitnessOutcome {
+    let env = match environment(context) {
         Ok(env) => env,
-        Err(fault) => return fault.to_owned(),
+        Err(fault) => return WitnessOutcome::Fault(fault.to_owned()),
     };
-    // Bulk's matrix delegate used a different layout. A global scalar transport label is
-    // insufficient to reconstruct it: arrays keep their explicit value form.
-    let cell_transport = context
-        .is_some_and(|c| c.input_transport.as_deref() == Some("cell_value2_bulk"))
-        && values
-            .iter()
-            .all(|value| !matches!(value.core_ref(), CoreRef::Array(_)));
+    invoke_resolved_general(
+        target,
+        inputs,
+        index,
+        context,
+        &env,
+        reference_text,
+        &mut FunctionCallScratch::new(),
+    )
+}
+
+fn invoke_resolved_general(
+    target: FunctionCallTarget<'static>,
+    inputs: &[WitnessInput],
+    index: Option<(usize, usize)>,
+    context: Option<&WitnessInvocation>,
+    env: &CalcEnvironment,
+    reference_text: Option<&mut dyn ReferenceText>,
+    scratch: &mut FunctionCallScratch,
+) -> WitnessOutcome {
     let value2_transport = context.is_some_and(|c| {
         matches!(
             c.input_transport.as_deref(),
             Some("cell_value2_bulk" | "cell_value2")
         )
     });
-    if value2_transport {
-        // Excel's Value2 cell write stores signed subnormals and negative zero as +0
-        // across scalars, CHOOSE arrays, and rRxC ranges (Program.cs:403, 430, 850).
-        // Q1-subnormal-inputs.json, dc-1943: 179 affected bank calls replayed.
-        for value in &mut values {
-            flush_value2(value);
+    let mut values = Vec::with_capacity(inputs.len());
+    let mut is_range = Vec::with_capacity(inputs.len());
+    for item in inputs {
+        match item {
+            WitnessInput::Value(v) => {
+                let mut v = v.clone();
+                if value2_transport {
+                    flush_value2(&mut v);
+                }
+                values.push(v);
+                is_range.push(false);
+            }
+            WitnessInput::Range(arr) => {
+                let mut v = CalcValue::array(arr.clone());
+                if value2_transport {
+                    flush_value2(&mut v);
+                }
+                values.push(v);
+                is_range.push(true);
+            }
         }
     }
+
+    let cell_transport = context
+        .is_some_and(|c| c.input_transport.as_deref() == Some("cell_value2_bulk"))
+        && is_range
+            .iter()
+            .zip(values.iter())
+            .all(|(&rng, v)| !rng && !matches!(v.core_ref(), CoreRef::Array(_)));
+
     let mut prepared = values.clone();
     let mut grid = BTreeMap::new();
     let mut range_column = 1u32;
     let mut has_reference = false;
     let mut has_range = false;
-    for (position, arg) in args.iter().enumerate() {
-        if arg.get("range").is_none() {
+
+    for (position, &rng) in is_range.iter().enumerate() {
+        if !rng {
             continue;
         }
         let Some(array) = values[position].as_array() else {
-            return "fault:Unreadable".to_owned();
+            return WitnessOutcome::Fault("Unreadable".to_owned());
         };
         let shape = array.shape();
         for r in 0..shape.rows {
@@ -398,22 +516,27 @@ pub fn calculate_with_reference_text(
         has_reference = true;
         has_range = true;
     }
+
     // An attested Touchstone/1 bulk layout places the argument cells on sheet S from column B
     // (their row stays unknown); without it the cells' place is not known at all.
     let bulk_layout = cell_transport
         && !has_range
         && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-bulk"));
     let first_column = if bulk_layout { 2 } else { 1 };
-    let mut bulk_sheet = BulkSheet { errors: BTreeMap::new() };
+    let mut bulk_sheet = BulkSheet {
+        errors: BTreeMap::new(),
+    };
     if cell_transport {
         for (position, value) in values.iter().enumerate() {
             grid.insert((1, 1, position as u32 + first_column), value.clone());
             if let CoreRef::Error(code) = value.core_ref() {
-                bulk_sheet.errors.insert(position as u32 + first_column, code);
+                bulk_sheet
+                    .errors
+                    .insert(position as u32 + first_column, code);
             }
         }
         for (position, argument) in prepared.iter_mut().enumerate() {
-            if matches!(
+            if !argument.is_missing() && matches!(
                 target.parameter_class(position),
                 Some(ParameterClass::Reference | ParameterClass::ValueOrReference)
             ) {
@@ -425,17 +548,22 @@ pub fn calculate_with_reference_text(
             }
         }
     }
+
     // The attested Touchstone worker places every scalar/blank/error argument in a worksheet cell
     // on sheet S — both beside CHOOSE arrays (`RC[...]` in EvaluateBatch, Program.cs:237) and
     // beside rRxC ranges (`S!$<col>$1` in EvaluateSpecial, Program.cs:417-442). Preserve that
     // cell-reference origin on sheet S without colliding with ranges on sheet Q or claiming known
     // row/column positions.
     let mixed_bulk_scalar_cells = !cell_transport
-        && values.iter().any(|v| matches!(v.core_ref(), CoreRef::Array(_)))
+        && (has_range
+            || values
+                .iter()
+                .any(|v| matches!(v.core_ref(), CoreRef::Array(_))))
         && context.is_some_and(|c| {
             c.input_transport.as_deref() == Some("cell_value2_bulk")
                 && c.cell_layout.as_deref() == Some("touchstone/1-bulk")
         });
+
     // Excel reads a database field held in a cell as one referenced cell: an error there is
     // #VALUE! (dc-j9k.272-.276; matching calc-fml's Run::admit). A blank cell stays Empty so
     // DCOUNT/DCOUNTA still treat it as optional, and literal formula arguments (no cell
@@ -443,16 +571,17 @@ pub fn calculate_with_reference_text(
     if cell_transport || mixed_bulk_scalar_cells {
         for (position, argument) in prepared.iter_mut().enumerate() {
             if target.id().is_database_field(position)
-                && args[position].get("range").is_none()
+                && !is_range[position]
                 && matches!(values[position].core_ref(), CoreRef::Error(_))
             {
-                *argument = CalcValue::error(calc_func::value::WorksheetErrorCode::Value);
+                *argument = CalcValue::error(WorksheetErrorCode::Value);
             }
         }
     }
     if mixed_bulk_scalar_cells {
         for (position, argument) in prepared.iter_mut().enumerate() {
-            if args[position].get("range").is_none()
+            if !is_range[position]
+                && !values[position].is_missing()
                 && !matches!(values[position].core_ref(), CoreRef::Array(_))
                 && matches!(
                     target.parameter_class(position),
@@ -467,31 +596,32 @@ pub fn calculate_with_reference_text(
             }
         }
     }
-    // A range argument sits at a known place (Q!$A$1 for the first, call at a time), so its row and
-    // column are known; a scalar argument's row is known only through the bulk layout's column.
+
     if has_reference
         && !has_range
         && (target.spelling() == "ROW" || (target.spelling() == "COLUMN" && !bulk_layout))
     {
-        return "fault:WitnessReferencePosition".to_owned();
+        return WitnessOutcome::Fault("WitnessReferencePosition".to_owned());
     }
     let mode = NumericMode::Fast;
     let visible_constants = context
         .is_some_and(|c| c.input_sheet_state.as_deref() == Some("visible-constant-inputs"))
         || has_range;
-    let row_free = bulk_layout && matches!(target.spelling(), "SHEET" | "ISFORMULA" | "FORMULATEXT" | "COLUMN");
+    let row_free = bulk_layout
+        && matches!(
+            target.spelling(),
+            "SHEET" | "ISFORMULA" | "FORMULATEXT" | "COLUMN"
+        );
     let mut cells = InputCells(grid, visible_constants, row_free, bulk_layout, has_range);
-    // A capture can know its separators without knowing its complete locale.
-    // Preserve only those facts; VALUE and date parsing still require a profile.
     let separators = context.and_then(|c| {
         c.decimal_separator
             .as_deref()
             .zip(c.thousands_separator.as_deref())
     });
     let mut services = if has_reference {
-        EvalServices::with_cells(&mode, &mut cells).with_environment(&environment)
+        EvalServices::with_cells(&mode, &mut cells).with_environment(env)
     } else {
-        EvalServices::new(&mode).with_environment(&environment)
+        EvalServices::new(&mode).with_environment(env)
     };
     if let Some((decimal, group)) = separators {
         services = services.with_number_separators(decimal, group);
@@ -502,43 +632,213 @@ pub fn calculate_with_reference_text(
     if row_free {
         services = services.with_host(&mut bulk_sheet);
     }
-    let result = invoke(
-        target,
-        &mut Given(prepared),
-        &mut services,
-        &mut FunctionCallScratch::new(),
-    );
+    let result = invoke(target, &mut Given(&prepared), &mut services, scratch);
     drop(services);
     match result {
-        Err(FunctionFault::NotImplemented { argument: Some(0), .. })
-            if has_reference && target.spelling() == "OFFSET" =>
-        {
-            "fault:WitnessReferencePosition".to_owned()
-        }
-        Err(FunctionFault::NotImplemented { argument: Some(1), .. })
-            if has_reference && target.spelling() == "CELL" =>
-        {
-            "fault:WitnessReferencePosition".to_owned()
-        }
-        Err(fault) => {
-            let text = format!("{fault:?}");
-            let end = text.find([' ', '{', '(']).unwrap_or(text.len());
-            format!("fault:{}", &text[..end])
-        }
-        Ok(value) => dereference(value, &cells)
-            .and_then(|v| select_result(&v, index))
-            // A blank remains blank while functions consume it; a final worksheet
-            // result displays it as zero, as calc-fml's result path does.
-            .map(|v| {
-                if v.is_empty() {
-                    CalcValue::number(0.0)
-                } else {
-                    v
-                }
-            })
-            .and_then(|v| encode_result(&v))
-            .unwrap_or_else(|| "fault:ResultShape".to_owned()),
+        Err(fault) => fault_to_outcome(fault, has_reference, target.spelling()),
+        Ok(value) => finalize_value(value, Some(&cells), index),
     }
+}
+
+enum CallerState {
+    Resolved {
+        target: FunctionCallTarget<'static>,
+        row_free_spelling: bool,
+    },
+    Early(WitnessOutcome),
+}
+
+/// Reusable direct witness caller for batch evaluation, amortizing catalogue lookup, environment
+/// parsing, and scratch buffers across millions of invocations while executing the identical
+/// witness route.
+pub struct DirectCaller {
+    state: CallerState,
+    index: Option<(usize, usize)>,
+    context: Option<WitnessInvocation>,
+    environment: CalcEnvironment,
+    separators: Option<(String, String)>,
+    cell_transport_requested: bool,
+    value2_transport: bool,
+    scratch: FunctionCallScratch,
+    prepared_buf: Vec<CalcValue>,
+}
+
+impl DirectCaller {
+    pub fn new(
+        function: &str,
+        index: Option<(usize, usize)>,
+        context: Option<&WitnessInvocation>,
+        apply_context: bool,
+    ) -> Self {
+        let effective = if apply_context {
+            context.cloned()
+        } else {
+            None
+        };
+        let separators = effective.as_ref().and_then(|c| {
+            Some((
+                c.decimal_separator.as_ref()?.clone(),
+                c.thousands_separator.as_ref()?.clone(),
+            ))
+        });
+        let cell_transport_requested = effective
+            .as_ref()
+            .is_some_and(|c| c.input_transport.as_deref() == Some("cell_value2_bulk"));
+        let value2_transport = effective.as_ref().is_some_and(|c| {
+            matches!(
+                c.input_transport.as_deref(),
+                Some("cell_value2_bulk" | "cell_value2")
+            )
+        });
+        let (state, env) = match resolve_target(function, context, apply_context) {
+            Err(early) => (
+                CallerState::Early(early),
+                CalcEnvironment::dates(DateSystem::System1900),
+            ),
+            Ok(target) => match environment(effective.as_ref()) {
+                Err(fault) => (
+                    CallerState::Early(WitnessOutcome::Fault(fault.to_owned())),
+                    CalcEnvironment::dates(DateSystem::System1900),
+                ),
+                Ok(env) => {
+                    let row_free_spelling = matches!(
+                        target.spelling(),
+                        "SHEET" | "ISFORMULA" | "FORMULATEXT" | "COLUMN"
+                    );
+                    (
+                        CallerState::Resolved {
+                            target,
+                            row_free_spelling,
+                        },
+                        env,
+                    )
+                }
+            },
+        };
+        Self {
+            state,
+            index,
+            context: effective,
+            environment: env,
+            separators,
+            cell_transport_requested,
+            value2_transport,
+            scratch: FunctionCallScratch::new(),
+            prepared_buf: Vec::with_capacity(8),
+        }
+    }
+
+    pub fn call(&mut self, inputs: &[WitnessInput]) -> WitnessOutcome {
+        let (target, row_free_spelling) = match &self.state {
+            CallerState::Early(early) => return early.clone(),
+            CallerState::Resolved {
+                target,
+                row_free_spelling,
+            } => (*target, *row_free_spelling),
+        };
+        let fast_eligible = !row_free_spelling
+            && inputs.iter().enumerate().all(|(pos, inp)| match inp {
+                WitnessInput::Range(_) => false,
+                WitnessInput::Value(v) => {
+                    !matches!(v.core_ref(), CoreRef::Array(_))
+                        && !matches!(
+                            target.parameter_class(pos),
+                            Some(ParameterClass::Reference | ParameterClass::ValueOrReference)
+                        )
+                        && (!self.cell_transport_requested || !target.id().is_database_field(pos))
+                }
+            });
+
+        if !fast_eligible {
+            return invoke_resolved_general(
+                target,
+                inputs,
+                self.index,
+                self.context.as_ref(),
+                &self.environment,
+                None,
+                &mut self.scratch,
+            );
+        }
+
+        self.prepared_buf.clear();
+        for inp in inputs {
+            if let WitnessInput::Value(v) = inp {
+                let mut v = v.clone();
+                if self.value2_transport {
+                    flush_value2(&mut v);
+                }
+                self.prepared_buf.push(v);
+            }
+        }
+        let mode = NumericMode::Fast;
+        let mut services = EvalServices::new(&mode).with_environment(&self.environment);
+        if let Some((dec, grp)) = &self.separators {
+            services = services.with_number_separators(dec, grp);
+        }
+        let result = invoke(
+            target,
+            &mut Given(&self.prepared_buf),
+            &mut services,
+            &mut self.scratch,
+        );
+        drop(services);
+        match result {
+            Err(fault) => fault_to_outcome(fault, false, target.spelling()),
+            Ok(value) => finalize_value(value, None, self.index),
+        }
+    }
+}
+
+pub fn calculate(
+    function: &str,
+    args: &[Value],
+    index: Option<(usize, usize)>,
+    context: Option<&WitnessInvocation>,
+    apply_context: bool,
+) -> String {
+    calculate_with_reference_text(function, args, index, context, apply_context, None)
+}
+
+/// A caller that owns the reference-text binder may supply it without making CalcFunc depend on
+/// that higher layer. The portable witness test continues to call the same evaluator without one.
+pub fn calculate_with_reference_text(
+    function: &str,
+    args: &[Value],
+    index: Option<(usize, usize)>,
+    context: Option<&WitnessInvocation>,
+    apply_context: bool,
+    reference_text: Option<&mut dyn ReferenceText>,
+) -> String {
+    let target = match resolve_target(function, context, apply_context) {
+        Ok(target) => target,
+        Err(early) => return early.to_legacy_string(),
+    };
+    let mut inputs = Vec::with_capacity(args.len());
+    for (i, a) in args.iter().enumerate() {
+        if let Some(rng_node) = a.get("range") {
+            let Ok(decoded) = decode_argument(rng_node, &format!("args[{i}]")) else {
+                return "fault:Unreadable".to_owned();
+            };
+            let Some(arr) = decoded.as_array() else {
+                return "fault:Unreadable".to_owned();
+            };
+            inputs.push(WitnessInput::Range(arr.clone()));
+        } else {
+            let Ok(decoded) = decode_argument(a, &format!("args[{i}]")) else {
+                return "fault:Unreadable".to_owned();
+            };
+            inputs.push(WitnessInput::Value(decoded));
+        }
+    }
+    invoke_with_context(
+        target,
+        &inputs,
+        index,
+        context.filter(|_| apply_context),
+        reference_text,
+    )
+    .to_legacy_string()
 }
 
 #[cfg(test)]
@@ -1263,6 +1563,38 @@ mod tests {
             ),
             n(10.0),
             "AVERAGEIF ignores empty cells in extended average_range on sheet Q"
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn direct_caller_preserves_lone_surrogates_and_matches_general_route() {
+        use calc_func::value::ExcelText;
+        let bulk = touchstone_bulk_context();
+        let lone = CalcValue::text(ExcelText::from_utf16_code_units(vec![0xd800, 0x0041]));
+        let inputs = [
+            WitnessInput::Value(CalcValue::logical(true)),
+            WitnessInput::Value(lone.clone()),
+            WitnessInput::Value(CalcValue::number(1.0)),
+        ];
+        let target = resolve_target("IF", Some(&bulk), true).unwrap();
+        let one_shot = invoke_with_context(target, &inputs, None, Some(&bulk), None);
+        let mut caller = DirectCaller::new("IF", None, Some(&bulk), true);
+        let repeated = caller.call(&inputs);
+        assert_eq!(one_shot, WitnessOutcome::Value(lone.clone()));
+        assert_eq!(repeated, WitnessOutcome::Value(lone));
+
+        // Subnormal Value2 flushing and reference-aware fallback in DirectCaller:
+        let sub_inputs = [WitnessInput::Value(CalcValue::number(f64::from_bits(1)))];
+        let mut sign_caller = DirectCaller::new("SIGN", None, Some(&bulk), true);
+        assert_eq!(
+            sign_caller.call(&sub_inputs),
+            WitnessOutcome::Value(CalcValue::number(0.0))
+        );
+        let mut col_caller = DirectCaller::new("COLUMN", None, Some(&bulk), true);
+        assert_eq!(
+            col_caller.call(&sub_inputs),
+            WitnessOutcome::Value(CalcValue::number(2.0))
         );
     }
 }
