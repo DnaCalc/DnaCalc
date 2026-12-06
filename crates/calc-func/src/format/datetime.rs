@@ -46,7 +46,7 @@ enum DateTimePart {
 pub(crate) enum DateTimeFormat {
     DateTime,
     NamedDateTime,
-    MixedNameAndNumber,
+    MixedDateTimeAndNumber,
     Other,
 }
 
@@ -73,7 +73,23 @@ pub(crate) fn has_invalid_exponent(section: &str) -> bool {
 }
 
 pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTimeFormat {
-    let parsed = tokenize_datetime_format(section, None, decimal);
+    let mut body = section;
+    let mut calendar_prefix = false;
+    if let Some(prefix @ [b'b' | b'B', b'1' | b'2']) = section.as_bytes().get(..2) {
+        while body.as_bytes().get(..2).is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix)) {
+            body = &body[2..];
+        }
+        calendar_prefix = true;
+    }
+    let parsed = tokenize_datetime_format(body, None, decimal);
+    if (parsed.has_placeholder || parsed.has_literal_digit)
+        && (calendar_prefix || parsed.parts.iter().any(|part| {
+            matches!(part, DateTimePart::Token { kind, .. }
+                if !matches!(kind, DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower))
+        }))
+    {
+        return DateTimeFormat::MixedDateTimeAndNumber;
+    }
     let has_date_name = parsed.parts.iter().any(|part| {
         matches!(
             part,
@@ -84,11 +100,7 @@ pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTime
         )
     });
     if has_date_name {
-        return if parsed.has_placeholder || parsed.has_literal_digit {
-            DateTimeFormat::MixedNameAndNumber
-        } else {
-            DateTimeFormat::NamedDateTime
-        };
+        return DateTimeFormat::NamedDateTime;
     }
     if !parsed.has_placeholder
         && parsed
@@ -507,9 +519,8 @@ fn tokenize_datetime_format(
             'h' => Some(DateTimeTokenKind::Hour),
             's' => Some(DateTimeTokenKind::Second),
             'g' => Some(DateTimeTokenKind::Era),
-            'e' if ch == 'E' && !matches!(chars.get(index + 1), Some('+' | '-')) => {
-                Some(DateTimeTokenKind::UpperExponent)
-            }
+            'e' if matches!(chars.get(index + 1), Some('+' | '-')) => None,
+            'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),
             _ => None,

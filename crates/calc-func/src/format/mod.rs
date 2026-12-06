@@ -2388,6 +2388,9 @@ pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatC
 /// that never read them, then use the same formatter with the locale the code names.
 pub(crate) fn text_declared_date_locale(system: DateSystem, value: f64, code: &str) -> Rendered {
     let sections = sections(code);
+    if invalid_datetime_sections(&sections, '.') && invalid_datetime_sections(&sections, ',') {
+        return Err(Failure::Value);
+    }
     if sections
         .iter()
         .any(|section| condition_of(section).is_some())
@@ -2451,7 +2454,7 @@ fn has_general_keyword(section: &str) -> bool {
 }
 
 fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime};
+    use datetime::DateTimeFormat::{DateTime, MixedDateTimeAndNumber, NamedDateTime};
     if !value.is_nan() {
         return Err(Failure::Value);
     }
@@ -2484,7 +2487,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
         .next()
         .unwrap_or('.');
     let date_format = datetime::classify_datetime_format(&stripped, code_decimal);
-    if matches!(date_format, DateTime | NamedDateTime | MixedNameAndNumber) {
+    if matches!(date_format, DateTime | NamedDateTime | MixedDateTimeAndNumber) {
         return Err(Failure::Value);
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
@@ -2573,8 +2576,18 @@ fn has_calendar_prefix(section: &str) -> bool {
         .any(|(b, next)| matches!(b, 'b' | 'B') && next.is_ascii_digit())
 }
 
+fn invalid_datetime_sections(sections: &[String], decimal: char) -> bool {
+    use datetime::DateTimeFormat::{DateTime, MixedDateTimeAndNumber, NamedDateTime};
+    sections.iter().enumerate().any(|(index, section)| {
+        strip_tokens(section).is_ok_and(|(section, _, _, _)| {
+            let kind = datetime::classify_datetime_format(&section, decimal);
+            kind == MixedDateTimeAndNumber || (index == 3 && matches!(kind, DateTime | NamedDateTime))
+        })
+    })
+}
+
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
-    use datetime::DateTimeFormat::{DateTime, MixedNameAndNumber, NamedDateTime, Other};
+    use datetime::DateTimeFormat::{DateTime, NamedDateTime, Other};
     if !value.is_finite() {
         return Err(Failure::Value);
     }
@@ -2596,24 +2609,9 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     {
         date_format = Other;
     }
-    // Excel 20527 en-ZA validates date names even in sections the current value does not use.
-    if measured_host(profile) {
-        if date_format == MixedNameAndNumber && !has_calendar_prefix(&stripped) {
-            return Err(Failure::Value);
-        }
-        for (index, other) in sections.iter().enumerate() {
-            if index < 3 && *other == section {
-                continue;
-            }
-            if let Ok((other, _, _, _)) = strip_tokens(other) {
-                let kind = datetime::classify_datetime_format(&other, code_decimal);
-                if (kind == MixedNameAndNumber || (index == 3 && kind == NamedDateTime))
-                    && !has_calendar_prefix(&other)
-                {
-                    return Err(Failure::Value);
-                }
-            }
-        }
+    // Excel validates all sections even when the value uses only one of them.
+    if measured_host(profile) && invalid_datetime_sections(&sections, code_decimal) {
+        return Err(Failure::Value);
     }
     if stripped.trim().eq_ignore_ascii_case("general") {
         let shown = general(profile, if signed_section { value.abs() } else { value });

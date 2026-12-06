@@ -1438,6 +1438,24 @@ fn text_distinguishes_date_names_and_numeric_placeholders() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_rejects_numeric_digits_with_active_calendar_and_time_tokens() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for code in ["0 ?/2x??z4y", "dd 0", "yyyy1", "0 h", "0;0 bb", "0;0;0;yyyy", "[$-407]0 m"] {
+        error(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), Value);
+    }
+    error(call_in(&plain, None, None, "TEXT", vec![n(1.25), t("0 ?/2x??z4y")]), Value);
+    for (code, expected) in [(r#"0 ?/2x??z4"y""#, "1 1/2x  z4y"), ("hh:mm.0", "06:00.0")] {
+        text(call_in(&env, None, None, "TEXT", vec![n(1.25), t(code)]), expected);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn char_code_unichar_unicode() {
     assert_excel_capture(
         call("CHAR", vec![n(65.0)]),
