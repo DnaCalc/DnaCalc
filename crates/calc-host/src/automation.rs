@@ -845,6 +845,9 @@ impl WorkbookAutomation {
         };
         result.map_err(|e| match e {
             ReferenceHandleError::Deleted => AutoError::excel(424, "Object required"),
+            ReferenceHandleError::ForeignWorkbook | ReferenceHandleError::ClosedWorkbook => {
+                AutoError::Disconnected
+            }
             _ => AutoError::not_modelled(format!("Range reference {e}"), OWNER),
         })
     }
