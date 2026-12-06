@@ -28,6 +28,7 @@
 pub(crate) mod cell_info;
 mod datetime;
 mod names;
+mod tagged_hijri_names;
 mod tagged_names;
 
 use crate::decimal::{Direction, ExactDecimal};
@@ -2523,7 +2524,7 @@ pub(crate) fn text_declared_date_locale(
     let stripped = strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
     let dot_date_format = datetime::classify_datetime_format(&stripped.code, '.');
     let (calendar, body) = calendar_and_body(&section, &stripped, &dot_date_format);
-    let hijri = calendar == Some(datetime::Calendar::Hijri);
+    let hijri = calendar.is_some_and(datetime::Calendar::is_hijri);
     let lone_elapsed = lone_elapsed_code(if hijri { body.trim() } else { body });
     if value < 0.0 && !lone_elapsed && ['.', ','].into_iter().all(|decimal| {
         datetime::classify_datetime_format(&stripped.code, decimal) != datetime::DateTimeFormat::Other
@@ -2739,7 +2740,7 @@ fn calendar_and_body<'a>(
 ) -> (Option<datetime::Calendar>, &'a str) {
     let (calendar, body) = datetime::calendar_prefix(&stripped.code);
     if stripped.packed_hijri && matches!(date_format, datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime) {
-        return (Some(datetime::Calendar::Hijri), body);
+        return (Some(datetime::Calendar::PackedHijri), body);
     }
     if calendar == Some(datetime::Calendar::Hijri) {
         while let Some((token, rest)) = bracket(section) {
@@ -2791,7 +2792,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     }
     let magnitude_only = signed_section;
     if measured_host(profile)
-        && (calendar == Some(datetime::Calendar::Hijri)
+        && (calendar.is_some_and(datetime::Calendar::is_hijri)
             || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
         && datetime::has_invalid_exponent(&stripped)
     {
@@ -2801,7 +2802,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         // Excel 20527 en-ZA: a code that is one elapsed token alone (`[h]`, `[mm]`, `[ss]`)
         // writes negative and large values (`TEXT(-0.25,"[ss]")` is `-21600`); with any other
         // token (`[h]:mm:ss`, `[s].00`) they are #VALUE!.
-        let hijri_elapsed = calendar == Some(datetime::Calendar::Hijri) && lone_elapsed_code(stripped.trim());
+        let hijri_elapsed = calendar.is_some_and(datetime::Calendar::is_hijri) && lone_elapsed_code(stripped.trim());
         let lone_elapsed = hijri_elapsed || lone_elapsed_code(stripped);
         if !lone_elapsed && value < 0.0 {
             return Err(Failure::Value);

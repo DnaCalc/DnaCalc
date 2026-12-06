@@ -7,7 +7,7 @@ use crate::locale::{
     DateSystem as WorkbookDateSystem, FormatProfile, LocaleId, ymd_from_excel_serial,
 };
 
-use super::names::{HIJRI_ARABIC, hijri_tagged_names, month_name, weekday_name};
+use super::names::{Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateTimeTokenKind {
@@ -54,6 +54,13 @@ pub(crate) enum DateTimeFormat {
 pub(crate) enum Calendar {
     Gregorian,
     Hijri,
+    PackedHijri,
+}
+
+impl Calendar {
+    pub(super) fn is_hijri(self) -> bool {
+        matches!(self, Self::Hijri | Self::PackedHijri)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,7 +217,8 @@ pub(crate) fn render_with_datetime_tokens(
     } else {
         0
     };
-    let hijri = calendar == Some(Calendar::Hijri);
+    let hijri = calendar.is_some_and(Calendar::is_hijri);
+    let packed_hijri = calendar == Some(Calendar::PackedHijri);
     let hijri_ordinal = if hijri && (0..=2_958_465).contains(&serial_1900) && serial_1900 != 60 {
         // The Hijri conversion begins at Gregorian 1900-01-01 on either serial zero or one.
         Some(693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60))
@@ -237,7 +245,7 @@ pub(crate) fn render_with_datetime_tokens(
     // TEXT follows the same serial calendar as WEEKDAY, including fictitious
     // 1900-02-29. Use the day after the existing time rounding, not Gregorian y/m/d.
     let weekday_index = date.and_then(|_| {
-        if let Some(ordinal) = hijri_ordinal {
+        if let Some(ordinal) = hijri_ordinal.filter(|_| !packed_hijri) {
             Some((ordinal % 7) as usize)
         } else {
             crate::ported::date_kernels::weekday(serial_1900 as f64, None)
@@ -261,7 +269,7 @@ pub(crate) fn render_with_datetime_tokens(
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
             DateTimePart::Token { kind, width } => {
-                if hijri && hijri_selection == HijriNameSelection::FirstField
+                if hijri && !packed_hijri && hijri_selection == HijriNameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
                 {
                     hijri_selection = HijriNameSelection::NumericField;
@@ -279,7 +287,10 @@ pub(crate) fn render_with_datetime_tokens(
                         let (_, month, _) = date.ok_or(NotModelled)?;
                         if hijri && width >= 3 {
                             let index = (month - 1) as usize;
-                            let name = if width == 3 {
+                            let name = if packed_hijri {
+                                let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
+                                packed_hijri_name(name_lcid, field, index)
+                            } else if width == 3 {
                                 hijri_selection = HijriNameSelection::Month;
                                 HIJRI_ARABIC.months[index]
                             } else if let Some(names) = hijri_names {
@@ -322,7 +333,11 @@ pub(crate) fn render_with_datetime_tokens(
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
                         if hijri && width >= 3 {
-                            if hijri_selection == HijriNameSelection::Month {
+                            if packed_hijri {
+                                let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
+                                let weekday = weekday_index.ok_or(NotModelled)?;
+                                rendered.push_str(packed_hijri_name(name_lcid, field, weekday));
+                            } else if hijri_selection == HijriNameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()

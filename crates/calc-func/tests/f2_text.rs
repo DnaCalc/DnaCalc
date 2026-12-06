@@ -1534,6 +1534,50 @@ fn text_uses_the_packed_hijri_calendar() {
     error(call_in(&env, None, None, "TEXT", vec![n(60.0), t("[$-60401]yyyy-mm-dd")]), Value);
 }
 
+/// Excel 16.0.20625.20142 reads packed Hijri month and weekday names
+/// from the locale's calendar lists.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_the_packed_hijri_name_lists() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for (number, code, expected) in [
+        (45000.5, "[$-60401]mmm ddd", "شعبان الأربعاء"),
+        (45000.5, "[$-60409]mmm ddd", "Sha'ban AlArbia'a"),
+        (45000.5, "[$-6040c]mmmm ddd dddd", "Chaaban mer. mercredi"),
+        (45000.5, "[$-6043e]mmm mmmm ddd", "Syb Syaaban Rab"),
+        (0.0, "[$-6ffff]mmmm dddd", "شعبان السبت"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+
+    let fixture = std::str::from_utf8(include_bytes!("fixtures/fn5_tagged_names/excel-packed-hijri.tsv")).unwrap();
+    let mut rows = fixture.lines().filter(|line| !line.starts_with('#'));
+    let serials = |row: &str| {
+        row.split_once('\t').unwrap().1.split(',').map(|serial| serial.parse::<f64>().unwrap()).collect::<Vec<_>>()
+    };
+    let months = serials(rows.next().unwrap());
+    let weekdays = serials(rows.next().unwrap());
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..env
+    };
+    for row in rows {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let packed = 0x60000 | u32::from_str_radix(fields[0], 16).unwrap();
+        for (code, dates, long, short) in [
+            ("mmm\"|\"mmmm", &months, fields[1], fields[2]),
+            ("ddd\"|\"dddd", &weekdays, fields[3], fields[4]),
+        ] {
+            let code = format!("[$-{packed:x}]{code}");
+            for (&number, (short, long)) in dates.iter().zip(short.split('|').zip(long.split('|'))) {
+                text(call_in(&env, None, None, "TEXT", vec![n(number), t(&code)]), &format!("{short}|{long}"));
+            }
+        }
+    }
+}
+
 /// Excel 16.0.20625.20142 checks the currency and locale tags in every section.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
