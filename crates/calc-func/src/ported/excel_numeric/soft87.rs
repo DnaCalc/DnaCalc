@@ -2375,10 +2375,10 @@ fn big_poly(k: &[Big], z: Big) -> Big {
 /// (`FPTAN_SMALL_H`, `FPTAN_SMALL_G`) rounded to 64 bits as multiplier operands and the products
 /// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`). From 1/4 a table of
 /// quarter-binade intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus
-/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`,
-/// sin d as `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`,
-/// `FPTAN_TABLE_Q`), the four products cut to 67 bits and the corrections cut to 67 bits before
-/// they are added.
+/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`
+/// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-table-square`), sin d as `RN64(d - d z Q(z))`
+/// and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`, `FPTAN_TABLE_Q`), the four products
+/// cut to 67 bits and the corrections cut to 67 bits before they are added.
 fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2406,7 +2406,7 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
             big_round_nearest(big_cos(centre), 67),
         );
         let d = ar.sub(centre);
-        let z = d.mul(d);
+        let z = cut67(d.mul(d));
         let sd = big_round_nearest(d.sub(d.mul(z.mul(big_poly(&FPTAN_TABLE_Q, z)))), 64);
         // 1 - cos d
         let w = big_round_nearest(z.mul(big_round_nearest(big_poly(&FPTAN_TABLE_P, z), 64)), 64);
@@ -3082,6 +3082,29 @@ mod tests {
                 0xbffd_818f_b1d9_9315_5fcf,
             ],
         ];
+        // The table path's z = d^2 is cut to 67 bits, as below 1/4: three operands from 1/4 to
+        // pi/4 where 1 - cos d = z P(z) with the exact square sits just above a rounding midpoint
+        // (lane x87e, INTEL-6-60, 2026-12-06, `intervals`).
+        let table_z67: [[u128; 4]; 3] = [
+            [
+                0xbffe_bf30_a71e_1e0c_1d2c,
+                0xbffe_ecfa_f1c9_bb1d_78b6,
+                0xbffe_ecfa_f1c9_bb1d_78b7,
+                0xbffe_ecfa_f1c9_bb1d_78b6,
+            ],
+            [
+                0x3ffe_9fb6_c658_0383_caab,
+                0x3ffe_b843_f3bc_f908_836e,
+                0x3ffe_b843_f3bc_f908_836e,
+                0x3ffe_b843_f3bc_f908_836f,
+            ],
+            [
+                0x3ffe_c0c5_9ca8_ac31_1848,
+                0x3ffe_efef_42a4_c3c0_4faf,
+                0x3ffe_efef_42a4_c3c0_4fae,
+                0x3ffe_efef_42a4_c3c0_4faf,
+            ],
+        ];
         // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
         // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
@@ -3107,6 +3130,7 @@ mod tests {
             .chain(polynomial)
             .chain(minimax)
             .chain(small_minimax)
+            .chain(table_z67)
             .chain(tiny)
         {
             let x = value(x);
