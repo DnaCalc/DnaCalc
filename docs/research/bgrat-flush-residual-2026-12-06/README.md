@@ -108,9 +108,12 @@ consistent (`f7.py` prints the count). Already excluded on them: other formation
 an unstored power or a 64-bit logarithm in the stored exponent (`f9.py`). Every per-row rounding
 of the model that was varied is confirmed, and every single added store makes the crossing
 slightly worse, so what Excel has in addition is not one more store of the present formula's
-intermediates. Next: the same correction in TOMS 708's normalisation (`r` stored, times
-`exp(-u)`) as a full second model scored on these runs, and whether the tested quantity is the
-value that is added to `q` or a separately formed product.
+intermediates. TOMS 708's own normalisation, `U = r exp(-u)` with `u = algdiv(b, a) + b ln(nu)`
+and `r = exp(b ln z - z - GAMMALN(b))`, scored as a full second model (`f12.py`, 48 store
+patterns): the bounds cross by 7.5 to 10.8 units on eight runs against 0.93 for the present
+model, so it is excluded. Next: whether the quantity Excel tests is the value it adds to `q` or
+a separately formed product, and stores inside the pieces of `ln B(a, b)` and of the first
+recurrence step that the debug hook does not print yet.
 
 ## Service notes
 
