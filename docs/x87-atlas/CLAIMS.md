@@ -272,6 +272,23 @@ in `hosts/dna-firehorse/fyl2x-correction-*-lost.tsv`.
 The normal-operand differences remain with dc-gj1cr.5. Special extended
 results and encodings remain with dc-r8tc9.
 
+Refitting the same polynomial and rounding `P(z²) × z² × z` once at 68 bits
+improves the deep walks from 1,048,546 to 1,048,555 of 1,048,576 under RN.
+The full maps have 23 differences in 37,748,736 results across RN/RD/RU,
+down from 29. After the refit the LN map matches 4,194,303 / 4,194,300 /
+4,194,300, LOG10 4,194,302 / 4,194,300 / 4,194,300, and POWER 4,194,304 /
+4,194,302 / 4,194,302, of 4,194,304 per mode. Random, walk, LN and LOG10
+canary RN counts remain 4,096 / 4,092 / 4,096 / 4,096 of 4,096.
+
+On post-freeze seed `136742973`, LN matches all 1,048,576 per mode,
+LOG10 matches 1,048,576 / 1,048,574 / 1,048,574, and POWER matches
+1,048,576 / 1,048,575 / 1,048,575. The adjustment moves one full-map,
+six deep, two canary and two holdout rows away from the measured result.
+The changed correction crosses a rounding boundary on each row. The
+loss lists and the native results are `hosts/dna-firehorse/fyl2x-poly0-*.tsv`.
+All 115 stored Excel LN answers still match, and all 27 live answers were
+stable on re-read. Normal-operand residuals remain with dc-gj1cr.5.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
@@ -386,6 +403,27 @@ the same counts. Thirty-five full-map observations moved from a correct
 result to a result one extended ulp away. The lost rows are in
 `hosts/dna-firehorse/f2xm1-projection2-map-lost.tsv` and remain with dc-gj1cr.4.
 
+In 711 windows of 385 adjacent magnitudes, both signs were read under RN, RD
+and RU. A common adjustment to each polynomial's unrounded output within a
+window explains all pairs in 597 windows with 68-bit polynomial outputs and
+10 with 67-bit outputs. The comparison of inner steps is in
+`hosts/dna-firehorse/f2xm1-window-precision.tsv`. Fitting the numerator and
+denominator from the window bounds improves the existing 68-bit model.
+
+| Set | Rows per mode | Earlier paired fit RN/RD/RU | Window fit RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,048,555 (RN) | 1,048,573 (RN) |
+| Map EXP | 4,194,304 | 4,194,270 / 4,194,277 / 4,194,277 | 4,194,300 / 4,194,302 / 4,194,302 |
+| Map signed power of two | 4,194,304 | 4,194,280 / 4,194,275 / 4,194,275 | 4,194,303 / 4,194,301 / 4,194,301 |
+
+Post-freeze seed `1053427430` gives 1,048,576 in all three EXP modes and
+1,048,574 / 1,048,576 / 1,048,576 for signed powers of two. The previous
+fit misses 35 observations on this seed and the window fit misses two.
+Every random and walk canary match is retained. The full maps, deep walks,
+canaries and holdout have no lost matches. The remaining normal differences
+are listed in `hosts/dna-firehorse/f2xm1-window-remaining.tsv` and belong to
+dc-gj1cr.4. Extended exceptions and encodings remain with dc-r8tc9.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
@@ -417,6 +455,7 @@ rounding's handling.
 | `X87.FPATAN.INTEL-6-60.VALUE-table-polynomial` | The table path's residual is how r and its arctangent are formed: the denominator `x + c abs(y)` is cut toward zero to 67 bits before the division (r cut to 67 bits as before), and atan r is the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` cut toward zero to 67 bits (on its own binade); `T + A` is then exact and rounded once (on 4 of the 6 test rows RN, RD and RU are one value). Found from the probes: binned by r, the needed corrections double per binade of r (relative to r, not absolute); against the fraction of atan r on its 67-bit grid every missed row needs exactly minus that fraction (the 67-bit cut); the rows the cut leaves need +-1 unit only where atan r lies within 0.03 of a grid point, and those constraints on the pre-cut error E(r) are met by an odd polynomial of degree 9 with leading coefficient 1 (all 26,402 constraints of 3.5 million rows; degree 7 infeasible; a free linear term fits -0.13 +- 0.93 units of 2^-80 at abs(r) = 1/64, so the leading coefficient is 1). The error against atan r oscillates (sign changes near 64 abs(r) = 0.45, 0.72, 0.92), about 2^-72 relative; no Remez minimax (relative or absolute weight, domain 2^-12 to 1.25 2^-12) meets every constraint, so G is fitted: the max-margin centre of 48,042 constraints (6.5 million rows, one conflicting row dropped), `soft87::FPATAN_G`. On 3,000,000 fresh rows with q from 3/64 to 1 (half x = 1, half other divisors; fitted on the first 3.5 million only), RN, RD and RU together: 13,055 rows missed by the model before, 303 with the two cuts and the exact arctangent, 3 with the polynomial (each within 0.0005 of a 67-bit unit of the cut, the size of a 64-bit rounding inside the polynomial: open). The direct path (below 3/64) keeps the exact arctangent of the cut quotient: 399,943 of 400,000 random ratios from 2^-10 to 3/64 (cut at 68 to 79 bits or on absolute grids, no better); its 57 misses (9 below 1/64) are open | measured | `intervals` (lane x87c, scripts in its run folder) |
 | `X87.FPATAN.INTEL-6-60.VALUE-model-polynomial` | The model with the polynomial (commit of this claim): deep walks 1,048,556 of 1,048,576 (1,047,479 before; gains 1,077, loses 0; the 20 left are ratios below 3/64, the direct path); `map-atan` 4,194,294; 4,194,295; 4,194,293 under RN; RD; RU (4,193,698; 4,193,729; 4,193,768); `map-atan-reduced` 4,194,267; 4,194,271; 4,194,274 (4,193,381; 4,193,139; 4,193,563); `map-atan2` every row (unchanged: below 3/64); the maps gain 4,418 rows and lose 2 (`fpatan-poly-lost.tsv`: a table ratio just above 3/64 under RN and an `abs(y) > x` row under RU, the polynomial's own evaluation residual); canary `random` 4,096 under every control word (4,095 under 1b3f and 1f3f before), `walk` 4,096, 4,096, 4,096 under 133f, 173f, 1b3f (4,094, 4,085, 4,091), `chain-atan` 4,096 each (4,093, 4,096, 4,094), `chain-atan-reduced` 4,096 each (4,093, 4,094, 4,095), `special` unchanged; no canary row lost | measured | deep, map, canary (lane x87c) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-polynomial` | Seed 0x10ef1016 (the id of 10ef10169, which froze the polynomial), drawn after the freeze: `map-atan` 1,048,573; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (the model before 1,048,442; 1,048,429; 1,048,417; exact rounding 1,037,328; 950,887; 950,509), `map-atan-reduced` 1,048,570; 1,048,568; 1,048,568 (1,048,341; 1,048,302; 1,048,385; exact rounding 978,727; 1,001,567; 956,598) (`holdout-10ef1016.tsv`); `intervals` on fresh operands from the same seed, under RN: ATAN's shape, 250,000 x from 1/16 to 1 (both signs) 249,999 (before 249,314; exact rounding 241,774), 50,000 pairs with other divisors 49,998 (49,826; 48,369; both misses are ratios just below 3/64, the direct path) | measured | `map --seed`, `intervals` (lane x87c) |
+| `X87.FPATAN.INTEL-6-60.VALUE-direct-series` | The direct path (ratio q from 2^-40 to 3/64, q the quotient cut to 67 bits) is `q - D`, exact, rounded once, with `z = q^2` rounded to nearest at 64 bits (ties to even or away alike), `D = cut67(q * cut67(z * RN64(g(z))))`, `g = (q - atan q)/q^3` as a series in z: on 400,000 random ratios from 2^-10 to 3/64 (x = 1, y a binary64), RN, RD and RU together, 57 rows missed by the exact arctangent, 25 by this form; z cut at 64 bits 97, rounded at 63, 65 or 66 bits 95, 53, 57; the difference cut at 67 to 70 bits loses about 6,300 of 100,176 informative rows. Rust model: RN 399,967 -> 399,987 of those rows; deep walks 1,048,556 -> 1,048,565 (gains 12, loses 3: `fpatan-direct-deep-lost.tsv`). The 25 left are open | measured | `intervals`, deep (lane x87c) |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
