@@ -7,7 +7,7 @@ use crate::locale::{
     DateSystem as WorkbookDateSystem, FormatProfile, LocaleId, ymd_from_excel_serial,
 };
 
-use super::names::{HIJRI_ARABIC, hijri_tagged_names, month_name, weekday_name};
+use super::names::{Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateTimeTokenKind {
@@ -39,6 +39,7 @@ enum DateTimePart {
     Token {
         kind: DateTimeTokenKind,
         width: usize,
+        position: usize,
     },
 }
 
@@ -54,6 +55,28 @@ pub(crate) enum DateTimeFormat {
 pub(crate) enum Calendar {
     Gregorian,
     Hijri,
+    PackedHijri,
+    KoreanDangi(SolarTag),
+    ThaiBuddhist(SolarTag),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SolarTag {
+    pub(super) position: usize,
+    pub(super) preceded_by_b2: bool,
+}
+
+impl Calendar {
+    pub(super) fn is_hijri(self) -> bool {
+        matches!(self, Self::Hijri | Self::PackedHijri)
+    }
+
+    pub(super) fn has_b2_bounds(self) -> bool {
+        match self {
+            Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => tag.preceded_by_b2,
+            _ => self.is_hijri(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +107,7 @@ struct DateTimeParts {
 
 pub(crate) fn has_invalid_exponent(section: &str) -> bool {
     section.contains('E')
-        && tokenize_datetime_format(section, None, '.')
+        && tokenize_datetime_format(section, None, '.', None)
             .parts
             .iter()
             .any(|part| {
@@ -100,7 +123,7 @@ pub(crate) fn has_invalid_exponent(section: &str) -> bool {
 
 pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTimeFormat {
     let (calendar, body) = calendar_prefix(section);
-    let parsed = tokenize_datetime_format(body, None, decimal);
+    let parsed = tokenize_datetime_format(body, None, decimal, None);
     if parsed.parts.iter().any(|part| matches!(
         part, DateTimePart::Token { kind: DateTimeTokenKind::InvalidCalendar, .. }
     )) {
@@ -120,6 +143,7 @@ pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTime
             DateTimePart::Token {
                 kind: DateTimeTokenKind::Day | DateTimeTokenKind::Month,
                 width: 3..,
+                ..
             }
         )
     });
@@ -153,9 +177,16 @@ pub(crate) fn render_with_datetime_tokens(
         return Err(Value);
     }
 
+    let (year_offset, buddhist_offset, solar_tag) = match calendar {
+        Some(Calendar::KoreanDangi(tag)) => (2333, 0, Some(tag)),
+        Some(Calendar::ThaiBuddhist(tag)) => (543, 543, Some(tag)),
+        _ => (0, 0, None),
+    };
+    let preceded_by_b2 = solar_tag.is_some_and(|tag| tag.preceded_by_b2);
+    let base_year_offset = if preceded_by_b2 { year_offset } else { 0 };
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
     let parts = classify_minute_tokens(
-        tokenize_datetime_format(section, Some(profile), decimal).parts
+        tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts
     );
     if !parts
         .iter()
@@ -196,6 +227,7 @@ pub(crate) fn render_with_datetime_tokens(
             DateTimePart::Token {
                 kind: DateTimeTokenKind::SubSecond,
                 width,
+                ..
             } => Some(*width),
             _ => None,
         })
@@ -210,14 +242,16 @@ pub(crate) fn render_with_datetime_tokens(
     } else {
         0
     };
-    let hijri = calendar == Some(Calendar::Hijri);
-    let hijri_ordinal = if hijri && (0..=2_958_465).contains(&serial_1900) && serial_1900 != 60 {
+    let hijri = calendar.is_some_and(Calendar::is_hijri);
+    let packed_hijri = calendar == Some(Calendar::PackedHijri);
+    let b2_valid_date = (0..=2_958_465).contains(&serial_1900) && serial_1900 != 60;
+    let hijri_ordinal = if hijri && b2_valid_date {
         // The Hijri conversion begins at Gregorian 1900-01-01 on either serial zero or one.
         Some(693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60))
     } else {
         None
     };
-    if hijri && hijri_ordinal.is_none() && parts.iter().any(|part| matches!(
+    if calendar.is_some_and(Calendar::has_b2_bounds) && !b2_valid_date && parts.iter().any(|part| matches!(
         part, DateTimePart::Token { kind, .. }
             if !matches!(kind, DateTimeTokenKind::ElapsedHour
                 | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
@@ -230,14 +264,15 @@ pub(crate) fn render_with_datetime_tokens(
     let date = if hijri {
         hijri_ordinal.map(hijri_date)
     } else if has_date_tokens {
-        ymd_from_excel_serial(date_system, serial as f64)
+        let day = if preceded_by_b2 && serial_1900 == 0 { 1 } else { serial };
+        ymd_from_excel_serial(date_system, day as f64)
     } else {
         None
     };
     // TEXT follows the same serial calendar as WEEKDAY, including fictitious
     // 1900-02-29. Use the day after the existing time rounding, not Gregorian y/m/d.
     let weekday_index = date.and_then(|_| {
-        if let Some(ordinal) = hijri_ordinal {
+        if let Some(ordinal) = hijri_ordinal.filter(|_| !packed_hijri) {
             Some((ordinal % 7) as usize)
         } else {
             crate::ported::date_kernels::weekday(serial_1900 as f64, None)
@@ -260,8 +295,8 @@ pub(crate) fn render_with_datetime_tokens(
             DateTimePart::Literal(text) => {
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
-            DateTimePart::Token { kind, width } => {
-                if hijri && hijri_selection == HijriNameSelection::FirstField
+            DateTimePart::Token { kind, width, position } => {
+                if hijri && !packed_hijri && hijri_selection == HijriNameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
                 {
                     hijri_selection = HijriNameSelection::NumericField;
@@ -269,6 +304,13 @@ pub(crate) fn render_with_datetime_tokens(
                 let fragment = match kind {
                     DateTimeTokenKind::Year => {
                         let (year, _, _) = date.ok_or(NotModelled)?;
+                        // B2 applies one shift, then y fields after the packed tag apply it again.
+                        let year = year + year_offset
+                            + if solar_tag.is_some_and(|tag| position >= tag.position) {
+                                base_year_offset
+                            } else {
+                                0
+                            };
                         if width <= 2 {
                             format!("{:02}", year.rem_euclid(100))
                         } else {
@@ -279,7 +321,10 @@ pub(crate) fn render_with_datetime_tokens(
                         let (_, month, _) = date.ok_or(NotModelled)?;
                         if hijri && width >= 3 {
                             let index = (month - 1) as usize;
-                            let name = if width == 3 {
+                            let name = if packed_hijri {
+                                let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
+                                packed_hijri_name(name_lcid, field, index)
+                            } else if width == 3 {
                                 hijri_selection = HijriNameSelection::Month;
                                 HIJRI_ARABIC.months[index]
                             } else if let Some(names) = hijri_names {
@@ -322,7 +367,11 @@ pub(crate) fn render_with_datetime_tokens(
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
                         if hijri && width >= 3 {
-                            if hijri_selection == HijriNameSelection::Month {
+                            if packed_hijri {
+                                let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
+                                let weekday = weekday_index.ok_or(NotModelled)?;
+                                rendered.push_str(packed_hijri_name(name_lcid, field, weekday));
+                            } else if hijri_selection == HijriNameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()
@@ -403,7 +452,11 @@ pub(crate) fn render_with_datetime_tokens(
                         if untagged_locale && !super::measured_host(profile) {
                             return Err(NotModelled);
                         }
-                        let year = if untagged_locale { year + 543 } else { year };
+                        let year = if untagged_locale {
+                            year + 543
+                        } else {
+                            year + base_year_offset + buddhist_offset
+                        };
                         if width <= 2 {
                             // Two digits are the third and fourth of the year's digits
                             // (Excel 20527 en-ZA: year 9999 is 10542 under bbbb, 54 under b).
@@ -422,10 +475,12 @@ pub(crate) fn render_with_datetime_tokens(
                         let (year, month, day) = date.ok_or(NotModelled)?;
                         // Fn5 zero section and fn8 width/era-boundary controls:
                         // an untagged e is Gregorian; g contributes no era name.
-                        if hijri || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile)) {
+                        if hijri || solar_tag.is_some()
+                            || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile))
+                        {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
-                                    rendered.push_str(&year.to_string());
+                                    rendered.push_str(&(year + base_year_offset).to_string());
                                     continue;
                                 }
                                 DateTimeTokenKind::Era => continue,
@@ -494,6 +549,7 @@ fn tokenize_datetime_format(
     section: &str,
     profile: Option<&FormatProfile>,
     decimal: char,
+    split_at: Option<usize>,
 ) -> DateTimeParts {
     let chars: Vec<char> = section.chars().collect();
     let mut parts = Vec::new();
@@ -552,15 +608,18 @@ fn tokenize_datetime_format(
             continue;
         }
 
-        if let Some((kind, width, consumed)) = elapsed_token_at(&chars, index) {
+        // A packed solar tag separates the format tokens on either side of it.
+        let end = split_at.filter(|&position| position > index).unwrap_or(chars.len());
+        let token_chars = &chars[..end];
+        if let Some((kind, width, consumed)) = elapsed_token_at(token_chars, index) {
             push_literal(&mut parts, &mut literal);
-            parts.push(DateTimePart::Token { kind, width });
+            parts.push(DateTimePart::Token { kind, width, position: index });
             index += consumed;
             continue;
         }
 
         if (ch == '.' || ch == decimal)
-            && chars.get(index + 1) == Some(&'0')
+            && token_chars.get(index + 1) == Some(&'0')
             && matches!(
                 parts.last(),
                 Some(DateTimePart::Token {
@@ -570,10 +629,11 @@ fn tokenize_datetime_format(
             )
             && literal.is_empty()
         {
-            let width = chars[index + 1..].iter().take_while(|c| **c == '0').count();
+            let width = token_chars[index + 1..].iter().take_while(|c| **c == '0').count();
             parts.push(DateTimePart::Token {
                 kind: DateTimeTokenKind::SubSecond,
                 width,
+                position: index,
             });
             index += 1 + width;
             continue;
@@ -582,9 +642,9 @@ fn tokenize_datetime_format(
         // Minute and Buddhist year tokens can have literal trailing decimal zeros.
         if ch == '.'
             && decimal == '.'
-            && chars.get(index + 1) == Some(&'0')
+            && token_chars.get(index + 1) == Some(&'0')
             && literal.is_empty()
-            && let Some(DateTimePart::Token { kind, width: 1 | 2 }) = parts.last_mut()
+            && let Some(DateTimePart::Token { kind, width: 1 | 2, .. }) = parts.last_mut()
             && matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::BuddhistYear)
         {
             if *kind == DateTimeTokenKind::Month {
@@ -592,14 +652,14 @@ fn tokenize_datetime_format(
             }
             literal.push(ch);
             index += 1;
-            while chars.get(index) == Some(&'0') {
+            while token_chars.get(index) == Some(&'0') {
                 literal.push('0');
                 index += 1;
             }
             continue;
         }
 
-        let remaining: String = chars[index..].iter().take(5).collect();
+        let remaining: String = token_chars[index..].iter().take(5).collect();
         if remaining.eq_ignore_ascii_case("am/pm") {
             push_literal(&mut parts, &mut literal);
             let kind = if remaining == "am/pm" {
@@ -607,7 +667,7 @@ fn tokenize_datetime_format(
             } else {
                 DateTimeTokenKind::AmPmUpper
             };
-            parts.push(DateTimePart::Token { kind, width: 5 });
+            parts.push(DateTimePart::Token { kind, width: 5, position: index });
             index += 5;
             continue;
         }
@@ -615,12 +675,13 @@ fn tokenize_datetime_format(
         // aaa writes the short weekday name and aaaa (or longer) the long one, in one letter case
         // only; aa, a and mixed-case runs are literal (Excel 16.0.20527, dc-zsn.4, fn5 2026-11-16).
         if matches!(ch, 'a' | 'A') {
-            let run = chars[index..].iter().take_while(|&&c| c == ch).count();
+            let run = token_chars[index..].iter().take_while(|&&c| c == ch).count();
             if run >= 3 {
                 push_literal(&mut parts, &mut literal);
                 parts.push(DateTimePart::Token {
                     kind: DateTimeTokenKind::Day,
                     width: run.min(4),
+                    position: index,
                 });
                 index += run;
                 continue;
@@ -637,7 +698,7 @@ fn tokenize_datetime_format(
             'h' => Some(DateTimeTokenKind::Hour),
             's' => Some(DateTimeTokenKind::Second),
             'g' => Some(DateTimeTokenKind::Era),
-            'e' if matches!(chars.get(index + 1), Some('+' | '-')) => None,
+            'e' if matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
             'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),
@@ -646,22 +707,22 @@ fn tokenize_datetime_format(
         };
 
         if let Some(kind) = kind {
-            let width = chars[index..]
+            let width = token_chars[index..]
                 .iter()
                 .take_while(|candidate| candidate.to_ascii_lowercase() == lower)
                 .count();
             // Mixed e/E runs are invalid in untagged host formats too.
             // Tagged Japanese rendering keeps its prior case-insensitive width.
             let kind = if lower == 'e'
-                && chars[index..index + width].contains(&'E')
-                && (width > 1 || !matches!(chars.get(index + width), Some('+' | '-')))
+                && token_chars[index..index + width].contains(&'E')
+                && (width > 1 || !matches!(token_chars.get(index + width), Some('+' | '-')))
             {
                 DateTimeTokenKind::UpperExponent
             } else {
                 kind
             };
             push_literal(&mut parts, &mut literal);
-            parts.push(DateTimePart::Token { kind, width });
+            parts.push(DateTimePart::Token { kind, width, position: index });
             index += width;
         } else {
             let atom = ch.to_string();
@@ -708,7 +769,7 @@ fn classify_minute_tokens(parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
     let mut classified = parts;
 
     for (token_position, part_index) in token_indexes.iter().enumerate() {
-        let DateTimePart::Token { kind, width } = classified[*part_index].clone() else {
+        let DateTimePart::Token { kind, width, position } = classified[*part_index].clone() else {
             continue;
         };
         if kind != DateTimeTokenKind::Month {
@@ -725,6 +786,7 @@ fn classify_minute_tokens(parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
             classified[*part_index] = DateTimePart::Token {
                 kind: DateTimeTokenKind::Minute,
                 width,
+                position,
             };
         }
     }
