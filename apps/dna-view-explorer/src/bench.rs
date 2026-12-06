@@ -191,7 +191,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                 {assist.anchored_field(Signal::derive(Vec::new), Some(keys), 3, "=SUM(1,2,3)")}
             </div>
             {keybar}
-            {answer::line(bench, page, auto_waiting)}
+            {answer::line(bench, port, page, auto_waiting)}
             {toolbar}
         </section>
     };
@@ -237,6 +237,18 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                 </label>
                 <div class="fx-chips" role="group" aria-label="Common formats">{presets}</div>
                 <p class="fx-hint">"The format changes how the answer looks, never the value."</p>
+            </div>
+            <div class="fx-group">
+                <h3>"Arrays"</h3>
+                <label class="fx-check">
+                    <input type="checkbox" data-skin0="array-headers" prop:checked=move || bench.headers.get()
+                           on:change=move |event| {
+                               bench.headers.set(event_target_checked(&event));
+                               write_link(bench);
+                           } />
+                    "Row and column headers"
+                </label>
+                <p class="fx-hint">"Numbers the rows and columns of an array answer. Off, the array is plain."</p>
             </div>
             <div class="fx-group">
                 <h3>"Conditional formatting"</h3>
@@ -417,6 +429,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
 pub(crate) fn box_view(parts: Parts) -> AnyView {
     let Parts {
         bench,
+        port,
         commit,
         page,
         auto_waiting,
@@ -447,7 +460,7 @@ pub(crate) fn box_view(parts: Parts) -> AnyView {
                     <div class="dna-fe-editor">
                         {bench.assist.anchored_field(Signal::derive(Vec::new), Some(keys), 2, "=SUM(1,2,3)")}
                     </div>
-                    {answer::line(bench, page, auto_waiting)}
+                    {answer::line(bench, port, page, auto_waiting)}
                 </section>
             </div>
         </div>
@@ -494,6 +507,7 @@ pub(crate) fn write_link(bench: Bench) -> String {
     if bench.mode.get_untracked() == CalcMode::OnEnter {
         link.calc = Some(CalcMode::OnEnter);
     }
+    link.headers = bench.headers.get_untracked();
     let fragment = link.fragment();
     #[cfg(target_arch = "wasm32")]
     if let Some(window) = leptos::web_sys::window() {
