@@ -70,6 +70,11 @@ Every number falls in one of 18 strata: `+0`, `-0` (by the sign bit), or `neg/<b
 | `2^53-2^1000` | `a < 2^1000` |
 | `from-2^1000` | otherwise |
 
+A NaN is `nan` and an infinity `neg/infinite` or `pos/infinite`; these are none of the 18. Excel's
+arguments are finite, but a reading can carry them: Excel answered `ROUND(0x7fefffffffffffc0,
+-307)` with the bits `7ff005419221015d` (row `w111roundendpoint-ROUND-03013` of the pinned ROUND
+set).
+
 A **result class** is the stratum of a numeric result, `error:<wire name>` for an error, and the
 kind otherwise.
 
@@ -85,8 +90,8 @@ For a set of rows of one function:
   `A` is the arity of the axes file, or the largest arity among the rows when there is none, and
   `K` is 12 times the number of forms the axes file declares (1 without one). Every kind is a
   possible input at every position, so the declared range can be held in full.
-- **strata**, held of declared: distinct (position, stratum) of the numeric arguments, of
-  `A * 18`. This stands in for regime cells until the function has an axes file.
+- **strata**, held of declared: distinct (position, stratum) of the numeric arguments among the
+  18, of `A * 18`. This stands in for regime cells until the function has an axes file.
 - **regime cells**, held of declared, when an axes file exists (section 5): the distinct declared
   cells the rows occupy, of the declared cells. A row is placed in a cell only when every argument
   has the kind the axes file names for its position.

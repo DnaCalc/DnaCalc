@@ -1416,12 +1416,15 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
 /// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
-/// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 up, the exact value
-/// rounded once.
+/// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 to 1/2 the 1/64
+/// table ([`f2xm1_table64`]); from 1/2 up, the exact value rounded once.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
-    // From 1/4 up the hardware is nearer the exact rounding than this form (another path; the
-    // exact rounding stays the first guess there).
+    if u.class == Class::Finite && u.exp == -2 {
+        return f2xm1_table64(&u, cw);
+    }
+    // From 1/2 up the hardware is nearer the exact rounding than the table form (another path,
+    // not yet measured as a shape; the exact rounding stays the first guess there).
     if u.class != Class::Finite || u.exp >= -2 {
         return ext_f2xm1(x, cw);
     }
@@ -1482,6 +1485,61 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
+/// `b` rounded to nearest (ties to even) at `bits` significant bits, `bits` below 128.
+fn big_round_nearest(b: Big, bits: u32) -> Big {
+    if b.is_zero() {
+        return b;
+    }
+    let sh = 128 - bits;
+    let keep = b.m >> sh;
+    let rem = b.m & ((1u128 << sh) - 1);
+    let half = 1u128 << (sh - 1);
+    let k = keep + (rem > half || (rem == half && keep & 1 == 1)) as u128;
+    if k >> bits == 1 {
+        Big {
+            m: 1 << 127,
+            e: b.e + 1,
+            ..b
+        }
+    } else {
+        Big { m: k << sh, ..b }
+    }
+}
+
+/// `F2XM1` from 1/4 to 1/2 in magnitude, the Intel table path: `x = s (c + r)` with
+/// `c = (2j + 1)/128`, `j = floor(64 |x|)`, so `|r| <= 1/128`; `t = s r C` (C the 68-bit ln 2 of
+/// the small path); the result is `T + P * (t64 + Q)` rounded once, with `T = 2^(s c) - 1`
+/// rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64 bits, `t64 = t`
+/// rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md,
+/// dc-gj1cr.4): 99,044 of 100,000 random operands of that binade under RN, RD and RU together,
+/// against 93,345 for the exact rounding.
+fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
+    // |x| = sig * 2^-65, j = floor(64 |x|) in 16..=31, c = (2j + 1) * 2^-7 = ((2j + 1) << 58) * 2^-65.
+    let j = u.sig >> 59;
+    let c_units = (2 * j + 1) << 58;
+    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^-65, |r| <= 2^57
+    let sr = if u.neg { -r } else { r };
+    // t = s r C exactly: |r| < 2^58 and C < 2^68, so the product fits in 126 bits.
+    let t = if sr == 0 {
+        BIG_ZERO
+    } else {
+        Big::norm(sr < 0, 127 - 65 - 68, sr.unsigned_abs() * (LN2_F2XM1_INTEL >> 60))
+    };
+    let c = Big::from_u64(2 * j + 1).scale2(-7);
+    let sc = if u.neg { c.neg() } else { c };
+    let tm1 = big_expm1(sc.mul(Big::ln2())); // 2^(s c) - 1
+    let table = big_round_nearest(tm1, 67);
+    let p = big_round_nearest(Big::from_u64(1).add(tm1), 64);
+    let body = if t.is_zero() {
+        BIG_ZERO
+    } else {
+        let q = big_expm1(t).sub(t);
+        big_round_nearest(t, 64).add(q)
+    };
+    let v = table.add(p.mul(body));
+    round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
+}
+
 /// Intel (`Soft-Intel`, `Hybrid-Intel`).
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
@@ -1491,9 +1549,10 @@ pub(crate) mod intel {
     /// `0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits: the same value). Below
     /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. `e^t - 1` is
     /// `t + Q`, Q formed as `t64 * R` rounded to 64 bits (t64: t rounded to 64 bits, ties away;
-    /// R = (e^t - 1 - t) / t cut to 67 bits) and added to t exactly. From 1/4 up it is nearer
-    /// the exact rounding (a 1/64 table), which stays the guess there. Deep walks: every row
-    /// from 2^-11 down, 99.6% from 2^-3 (docs/x87-atlas/CLAIMS.md).
+    /// R = (e^t - 1 - t) / t cut to 67 bits) and added to t exactly. From 1/4 to 1/2 a table
+    /// centred at (2j + 1)/128 (`f2xm1_table64`); from 1/2 up the exact rounding stays the
+    /// guess. Deep walks: every row from 2^-11 down, 99.6% in each binade from 2^-3 to 1/2
+    /// (docs/x87-atlas/CLAIMS.md).
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
         super::f2xm1_cut67(x, transcendental_cw(cw))
     }
@@ -1812,6 +1871,43 @@ mod tests {
         ];
         for [x, rn, rd, ru] in higher {
             let x = value(x);
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+        // From 1/4 to 1/2 in magnitude, the 1/64 table centred at (2j + 1)/128: four operands
+        // (j = 16 and 30 above zero, 18 and 28 below) where the exact rounding is one unit off
+        // under RN (x87-atlas intervals on 100,000 random operands of that binade, same host,
+        // 2026-12-06, lane x87b).
+        let table: [[u128; 4]; 4] = [
+            [
+                0x3ffd_856b_8258_0509_12c5,
+                0x3ffc_cab7_5b9e_04e9_fdbc,
+                0x3ffc_cab7_5b9e_04e9_fdbb,
+                0x3ffc_cab7_5b9e_04e9_fdbc,
+            ],
+            [
+                0x3ffd_f55e_53e2_af41_83bb,
+                0x3ffd_c9ba_f776_4422_0878,
+                0x3ffd_c9ba_f776_4422_0877,
+                0x3ffd_c9ba_f776_4422_0878,
+            ],
+            [
+                0xbffd_9636_74ec_568d_b658,
+                0xbffc_bc6e_3e7f_825d_72a8,
+                0xbffc_bc6e_3e7f_825d_72a8,
+                0xbffc_bc6e_3e7f_825d_72a7,
+            ],
+            [
+                0xbffd_e627_1134_be60_6b84,
+                0xbffd_8911_89dd_c777_1af9,
+                0xbffd_8911_89dd_c777_1af9,
+                0xbffd_8911_89dd_c777_1af8,
+            ],
+        ];
+        for [x, rn, rd, ru] in table {
+            let x = value(x);
+            assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
@@ -2167,8 +2263,9 @@ mod hardware {
     }
 
     /// Native-only: runs the x87 hardware. The four ignore precision control on the hardware:
-    /// measured on Intel (docs/x87-atlas/CLAIMS.md, `X87.CTRL.INTEL-6-60.PC-ignored`) and asserted
-    /// there; on another vendor the count is printed, for the atlas to record.
+    /// measured on Intel (docs/x87-atlas/CLAIMS.md, `X87.CTRL.INTEL-6-60.PC-ignored`) and on AMD
+    /// (0 of 16,000 on AMD-23-1, dna-firehorse; 0 of 20,000 per instruction in its `settle`), and
+    /// asserted on both; another vendor's count is printed, for the atlas to record.
     #[test]
     fn the_four_ignore_precision_control_on_this_processor() {
         let n = 2_000;
@@ -2212,7 +2309,7 @@ mod hardware {
             String::from_utf8_lossy(&vendor()),
             8 * n
         );
-        if vendor() == *b"GenuineIntel" {
+        if vendor() == *b"GenuineIntel" || vendor() == *b"AuthenticAMD" {
             assert_eq!(differing, 0);
         }
     }
@@ -2250,16 +2347,29 @@ mod hardware {
         if vendor == *b"GenuineIntel" {
             // INTEL-6-60 (dna-koderbot): the chopped-logarithm form leaves about one row in a
             // thousand; the exact rounding leaves about one in sixteen.
-            assert!(
-                equal[0][0] >= n * 995 / 1000,
-                "Intel model to nearest: {}",
-                equal[0][0]
-            );
-            assert!(equal[0][0] > equal[0][1]);
+            // Toward zero as well: 19,996 of 20,000 (exact rounding 18,769).
+            for k in 0..2 {
+                assert!(
+                    equal[k][0] >= n * 995 / 1000,
+                    "Intel model, control word {k}: {}",
+                    equal[k][0]
+                );
+                assert!(equal[k][0] > equal[k][1]);
+            }
         } else if vendor == *b"AuthenticAMD" {
             // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
-            // 2.1% of random operands and from Intel on 6.3%.
-            assert!(equal[0][1] > equal[0][0]);
+            // 2.1% of random operands and from Intel on 6.3%. AMD-23-1 (dna-firehorse,
+            // 2026-12-06): the AMD model (still the exact rounding) equals 19,575 to nearest and
+            // 19,606 toward zero, the Intel model 18,744 and 18,727. A floor under both control
+            // words, so a change to the AMD model cannot lose ground unseen.
+            for k in 0..2 {
+                assert!(
+                    equal[k][1] >= n * 97 / 100,
+                    "AMD model, control word {k}: {}",
+                    equal[k][1]
+                );
+                assert!(equal[k][1] > equal[k][0]);
+            }
         }
     }
 
@@ -2305,8 +2415,17 @@ mod hardware {
             assert!(equal[0][0] > equal[0][1]);
         } else if vendor == *b"AuthenticAMD" {
             // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
-            // 2.6% of random operands and from Intel on 9.9%.
-            assert!(equal[0][1] > equal[0][0]);
+            // 2.6% of random operands and from Intel on 9.9%. AMD-23-1 (dna-firehorse,
+            // 2026-12-06): the AMD model (still the exact rounding) equals 19,470 to nearest and
+            // 19,494 toward zero, the Intel model 18,057 and 18,130.
+            for k in 0..2 {
+                assert!(
+                    equal[k][1] >= n * 96 / 100,
+                    "AMD model, control word {k}: {}",
+                    equal[k][1]
+                );
+                assert!(equal[k][1] > equal[k][0]);
+            }
         }
     }
 

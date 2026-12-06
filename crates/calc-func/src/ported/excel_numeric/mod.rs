@@ -226,6 +226,33 @@ pub(crate) type Chosen = SoftAmd;
 ))]
 pub(crate) type Chosen = SoftIntel;
 
+/// The software backend that answers as [`Chosen`] does, for tests that run a chain on the
+/// software x87 beside an entry point: the exact rounding on [`Hard`] (what those tests measure
+/// there is the hardware against the exact rounding), the same vendor model on the Hybrid and
+/// Soft backends (where the two can differ only in the exactly specified operations, never). So
+/// such a test keeps its meaning while a vendor model learns (dc-gj1cr.11).
+#[cfg(all(
+    test,
+    target_arch = "x86_64",
+    not(feature = "soft-x87"),
+    not(feature = "x87-amd"),
+    not(feature = "x87-intel")
+))]
+pub(crate) type SoftTwin = Soft;
+#[cfg(all(
+    test,
+    not(all(
+        target_arch = "x86_64",
+        not(feature = "soft-x87"),
+        not(feature = "x87-amd"),
+        not(feature = "x87-intel")
+    )),
+    any(feature = "x87-amd", not(feature = "x87-intel"))
+))]
+pub(crate) type SoftTwin = SoftAmd;
+#[cfg(all(test, feature = "x87-intel", not(feature = "x87-amd")))]
+pub(crate) type SoftTwin = SoftIntel;
+
 /// The chosen backend, counted under the `x87-count` feature (dc-xado4).
 #[cfg(not(feature = "x87-count"))]
 pub(crate) type Native = Chosen;
@@ -1850,7 +1877,7 @@ mod tests {
             (5.0e9, 4_999_999_999.5, 0.25),
         ];
         for &(a, b, lam) in samples {
-            let soft = x87_chains::beta_basym::<Soft>(a, b, lam, eps).to_bits();
+            let soft = x87_chains::beta_basym::<SoftTwin>(a, b, lam, eps).to_bits();
             let native = x87_chains::beta_basym::<Native>(a, b, lam, eps).to_bits();
             assert_eq!(
                 soft, native,
