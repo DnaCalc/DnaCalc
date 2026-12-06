@@ -1,4 +1,4 @@
-//! Bounded workbook search and atomic literal replacement, shared by host clients.
+//! Bounded workbook search and atomic replacement, shared by host clients.
 use crate::value::{CellKey, GridArea, SheetId};
 use crate::{CellEdit, CellInput, HostState, ProjectedCell, ProjectionRequest};
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,6 +80,25 @@ enum Token {
     Char(char),
     Escape(Option<char>),
 }
+
+impl Token {
+    fn matches_char(self, actual: char, case: bool) -> bool {
+        match self {
+            Token::Any => true,
+            Token::Char(expected) => same(actual, expected, case),
+            Token::Escape(expected) => same(actual, expected.unwrap_or('~'), case),
+            Token::Star => false,
+        }
+    }
+
+    fn supported_for_replacement(self) -> bool {
+        match self {
+            Token::Escape(escaped) => matches!(escaped, Some('*' | '?' | '~')),
+            _ => true,
+        }
+    }
+}
+
 fn tokens(pattern: &str) -> Vec<Token> {
     let mut out = Vec::new();
     let mut chars = pattern.chars();
@@ -100,6 +119,11 @@ pub fn literal_pattern(pattern: &str) -> Option<String> {
         Token::Char(c) | Token::Escape(Some(c @ ('*' | '?' | '~'))) => Some(c),
         _ => None,
     }).collect()
+}
+
+/// Whether the pattern uses only the documented tilde escapes for Replace.
+pub fn replacement_pattern_supported(pattern: &str) -> bool {
+    tokens(pattern).into_iter().all(Token::supported_for_replacement)
 }
 
 /// Excel's documented *, ? and ~ pattern syntax, with explicit case and whole-cell options.
@@ -132,14 +156,7 @@ pub fn matches(text: &str, needle: &str, case: bool, whole: bool, wildcards: boo
     let text = text.chars().collect::<Vec<_>>();
     let (mut at, mut p, mut star, mut retry) = (0usize, 0usize, None, 0usize);
     while at < text.len() {
-        if p < pattern.len()
-            && match pattern[p] {
-                Token::Any => true,
-                Token::Char(c) => same(text[at], c, case),
-                Token::Escape(c) => same(text[at], c.unwrap_or('~'), case),
-                Token::Star => false,
-            }
-        {
+        if p < pattern.len() && pattern[p].matches_char(text[at], case) {
             at += 1;
             p += 1;
         } else if p < pattern.len() && matches!(pattern[p], Token::Star) {
@@ -198,6 +215,46 @@ pub fn replace_literal(
         } else {
             at += 1;
         }
+    }
+    output.push_str(&text[kept..]);
+    output
+}
+
+fn replace_wildcards(text: &str, pattern: &[Token], replacement: &str, case: bool) -> String {
+    let source: Vec<_> = text.char_indices().collect();
+    let length = source.len();
+    // At each starting character, keep the match end for the suffix seen so far.
+    let mut ends: Vec<_> = (0..=length).map(Some).collect();
+    for (index, token) in pattern.iter().copied().enumerate().rev() {
+        if matches!(token, Token::Star) {
+            if index + 1 == pattern.len() {
+                // A trailing star takes the rest of the entry.
+                ends.fill(Some(length));
+            } else {
+                // An inner star consumes only enough to let the remaining pattern match.
+                for start in (0..length).rev() {
+                    ends[start] = ends[start].or(ends[start + 1]);
+                }
+            }
+        } else {
+            for (start, &(_, character)) in source.iter().enumerate() {
+                ends[start] = if token.matches_char(character, case) { ends[start + 1] } else { None };
+            }
+            ends[length] = None;
+        }
+    }
+
+    let (mut start, mut kept) = (0, 0);
+    let mut output = String::new();
+    while start < length {
+        let Some(end) = ends[start].filter(|end| *end > start) else {
+            start += 1;
+            continue;
+        };
+        output.push_str(&text[kept..source[start].0]);
+        output.push_str(replacement);
+        kept = source.get(end).map_or(text.len(), |&(offset, _)| offset);
+        start = end;
     }
     output.push_str(&text[kept..]);
     output
@@ -404,7 +461,7 @@ fn match_cells(
     })
 }
 
-/// Prepare edits for a literal replacement in authored cell entries.
+/// Prepare edits for a replacement in authored cell entries.
 ///
 /// Pass `only` to restrict replacement to one matching cell. An entry that
 /// becomes empty produces a clear edit. Submit the returned edits together
@@ -420,8 +477,12 @@ pub fn replace_edits(
     replacement: &str,
     only: Option<CellKey>,
 ) -> Result<Vec<CellEdit>, String> {
-    if !options.formulas || options.wildcards {
-        return Err("Replacement uses literal formulas/entries; turn off wildcards and choose Formulas & entries".into());
+    if !options.formulas {
+        return Err("Replace searches formulas and entries".into());
+    }
+    let pattern = options.wildcards.then(|| tokens(&options.text));
+    if pattern.as_ref().is_some_and(|tokens| tokens.iter().any(|token| !token.supported_for_replacement())) {
+        return Err("Use ~ only before *, ? or ~ in the replacement search".into());
     }
     let found = find(host, options, |cell| entry_text(cell.input()))?;
     if found.partial {
@@ -447,13 +508,11 @@ pub fn replace_edits(
                 label
             ));
         }
-        let text = replace_literal(
-            &source,
-            &options.text,
-            replacement,
-            options.case_sensitive,
-            options.whole,
-        );
+        let text = match &pattern {
+            Some(_) if options.whole => replacement.to_owned(),
+            Some(pattern) => replace_wildcards(&source, pattern, replacement, options.case_sensitive),
+            None => replace_literal(&source, &options.text, replacement, options.case_sensitive, options.whole),
+        };
         if text == source {
             continue;
         }
