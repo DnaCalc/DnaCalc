@@ -1,0 +1,211 @@
+{
+ "function": "BINOM.DIST",
+ "class": "hard/INTEL-6-60",
+ "selection": "rows where hard x87 on INTEL-6-60 differs from Excel's AMD reading (smart-fuzzer-plan appendix B); awaiting an Intel Excel reading (dc-ymjf.7). read --inputs freezes our Intel answer as the prediction on an Intel host.",
+ "witnesses": [
+  {
+   "id": "m5-285426",
+   "args": [
+    "0x408b400000000000",
+    "0x4095d00000000000",
+    "0x3fee236427e3c783",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x07c9f3dca477c31d",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -830,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 285426"
+  },
+  {
+   "id": "m5-444930",
+   "args": [
+    "0x4041800000000000",
+    "0x405bc00000000000",
+    "0x3fe63fcf31197a38",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x3ca741db72a902d8",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -47,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 444930"
+  },
+  {
+   "id": "m5-766896",
+   "args": [
+    "0x408f380000000000",
+    "0x40a4800000000000",
+    "0x3fda98cad7af9d66",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x3ef6577030a77e88",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 766896"
+  },
+  {
+   "id": "m5-849817",
+   "args": [
+    "0x4032000000000000",
+    "0x404d000000000000",
+    "0x3fe13635167fdc42",
+    "0x3ff0000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x3f398ef560f5f390",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 5,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 849817"
+  },
+  {
+   "id": "m5-943256",
+   "args": [
+    "0x404e000000000000",
+    "0x4090840000000000",
+    "0x3fe287b5399215de",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x03b348d527965c5b",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 617,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 943256"
+  },
+  {
+   "id": "m5-166060",
+   "args": [
+    "0x40a1fc0000000000",
+    "0x40a8a40000000000",
+    "0x3fe2b7bdd14392f3",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x329c25055cc8d38c",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -451,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 166060"
+  },
+  {
+   "id": "m5-254890",
+   "args": [
+    "0x4095c00000000000",
+    "0x409de80000000000",
+    "0x3fe2926e1bf6981e",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x378b606687686c58",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -219,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 254890"
+  },
+  {
+   "id": "m5-735720",
+   "args": [
+    "0x406f000000000000",
+    "0x4086c00000000000",
+    "0x3fe7749252ce6d3c",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x29a242e418ab915d",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 293,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 735720"
+  },
+  {
+   "id": "m5-808457",
+   "args": [
+    "0x4044800000000000",
+    "0x4088700000000000",
+    "0x3fd9b928a8724cb4",
+    "0x3ff0000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x28798d896f3e7058",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 808457"
+  },
+  {
+   "id": "m5-861408",
+   "args": [
+    "0x4082b00000000000",
+    "0x408c880000000000",
+    "0x3fcea86b86cfda68",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x1fd13869e7697cbf",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": -552,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 861408"
+  },
+  {
+   "id": "m5-914686",
+   "args": [
+    "0x40a0280000000000",
+    "0x40a6d00000000000",
+    "0x3fd9b82131c572b4",
+    "0x0000000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x0d0bffdb27facbfb",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 1792,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 914686"
+  },
+  {
+   "id": "m5-990815",
+   "args": [
+    "0x40982c0000000000",
+    "0x4099bc0000000000",
+    "0x3fefc9154d33f861",
+    "0x3ff0000000000000"
+   ],
+   "reference_reading": {
+    "answer": "0x33959e4dd0273e42",
+    "excel_build": "16.0.20625.20142",
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+    "class": "hard/AMD-23-96"
+   },
+   "intel_hard_minus_reference_ulp": 346,
+   "source": "docs/research/smart-fuzzer-plan.md appendix B, hand-run batch row 990815"
+  }
+ ]
+}
