@@ -211,6 +211,42 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | `X87.F2XM1.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each (map.tsv): `map-exp` (EXP's fraction, [0, 1/2)) 4,193,543; 4,193,498; 4,193,526 under RN; RD; RU (exact rounding 3,771,584; 3,774,114; 3,765,393; the cut form alone 4,187,450 under RN; before the table 4,191,514; 4,191,465; 4,191,499); `map-pow2` ((-1/2, 1/2)) 4,193,539; 4,193,566; 4,193,533 (exact rounding 3,771,420; 3,770,851; 3,771,160; before the table 4,191,610; 4,191,598; 4,191,591). The model's misses lie from 2^-10 to 1/2 (`VALUE-r-near-ties`, and the table's remaining noise from 1/4 up) | measured | map.tsv; the missed rows by `map --listed` |
 
 
+## The AMD model of F2XM1 (dc-gj1cr.4)
+
+On dna-firehorse (AMD-23-1, stepping 2, CPUID `00800f12`, microcode `0x1000065`),
+the 68-bit rational model in `soft87::amd::ext_f2xm1` evaluates `u = x P(x²)` and
+`v = Q(x²)` with nearest-even Horner steps, then rounds `2u/(v-u)` under the
+instruction's rounding control. It was fitted from normal instruction probes in
+`d75d0dc52`. In canary/4's random set under RN it matches 4,090 of 4,096, compared
+with 3,695 for the current Intel model. Across 48 positive boundaries `j/64`,
+`16 <= j < 64`, each side sampled at 1,024 offsets, the largest difference between
+mean error-interval midpoints was 0.01862 extended ulp (2.70 standard errors).
+The edge sweep supplies no evidence of the repeated jumps seen on Intel.
+
+| Set | Rows | Exact rounding RN/RD/RU | Rational model RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,017,394 (RN) | 1,047,069 (RN) |
+| Map EXP | 4,194,304 | 4,085,006 / 4,084,335 / 4,084,335 | 4,192,695 / 4,192,686 / 4,192,686 |
+| Map signed pow2 | 4,194,304 | 4,085,079 / 4,084,818 / 4,084,818 | 4,192,876 / 4,192,813 / 4,192,813 |
+| Canary random | 4,096 | 3,987 (RN) | 4,090 (RN) |
+| Canary walk | 4,096 | 3,972 (RN) | 4,030 (RN) |
+| Holdout EXP | 1,048,576 | 1,021,199 / 1,021,027 / 1,021,027 | 1,048,210 / 1,048,176 / 1,048,176 |
+| Holdout signed pow2 | 1,048,576 | 1,021,261 / 1,021,299 / 1,021,299 | 1,048,207 / 1,048,198 / 1,048,198 |
+
+The holdout seed `579549655` was drawn after the rational model was frozen. The
+rows exact rounding matched and the rational model missed are listed in the
+`f2xm1-*-lost.tsv` files under `hosts/dna-firehorse` (791 deep, 4,920 map, and
+96 canary observations). Normal-operand differences remain with dc-gj1cr.4.
+The full extended exception and encoding cases are owned by dc-r8tc9.
+
+A refit that let the cubic coefficient of `Q` vary reduced disagreements from
+1,129 to 727 among 129,024 RN/RD/RU observations of independent signed operands
+with `1/128 <= |x| < 1`. It improved the RN canary walk to 4,066, while the deep
+walks dropped to 1,046,887 and the EXP map RN dropped to 4,192,440. The inherited
+fit remains the model. Fusing Horner steps at the inherited coefficients improved
+at most 4 of 196,608 observations. Narrowing the final numerator or denominator
+to 66 or 67 bits increased the disagreements on that sample.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) with x > 0 from the angle of the ratio
@@ -231,6 +267,8 @@ divisor keeps the exact rounding.
 | `X87.FPATAN.INTEL-6-60.VALUE-direct` | Below 3/64 the ratio is formed as a quotient cut toward zero to 67 bits and its arctangent rounded once: 19,999 of 20,000 random pairs with ratios log-uniform from 2^-38 to 3/64 and divisors from 2^-10 to 2^10 under RN, RD and RU together (exact rounding 17,249); below 2^-40 the result is that cut quotient itself, exact: 17,983 of 17,983 pairs with ratios from 2^-62 to 2^-40 (the quotient rounded once 14,597), and the arctangent of the cut quotient from 2^-40 up, 2,017 of 2,017. As ATAN calls it (q = x exactly) the threshold is sharp: 1,000 of 1,000 rows per binade return x under RD for 2^-46 to 2^-41, none from 2^-40 up; this is `RC-chain-atan` | measured | `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-model-direct` | With the direct path modelled: canary `chain-atan` 4,093, 4,096, 4,094 of 4,096 under RN, RD, RU (4,093, 3,418, 3,416), `chain-atan-reduced` (Excel's FPATAN(1, abs(x))) 4,093, 4,094, 4,095 (3,822, 3,922, 3,737), `random` 4,065 under 133f (4,014), `special` 1,286 (1,269); no canary row lost; 20,000 tiny-ratio pairs 20,000 under RN (18,581); 20,000 direct-path pairs 20,000 (18,611); deep walks unchanged | measured | canary, `intervals` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.VALUE-holdout-direct` | Seed 0xbad383a1 (the id of bad383a1a, which froze the direct path), drawn after the freeze: 60,000 random pairs with ratios from 2^-62 to 3/64, 60,000 under RN (the model before it 55,780) | measured | `intervals` (lane x87b) |
+| `X87.FPATAN.INTEL-6-60.VALUE-map` | As calc-func calls it, 4,194,304 rows each under RN; RD; RU (map.tsv, `x87-map/2`): `map-atan` (FPATAN(x, 1), x a binary64 with exponent -60 to 60) 4,193,698; 4,193,729; 4,193,768 (exact rounding, the model before dc-gj1cr.6's steps, 4,149,481; 3,804,008; 3,802,341); `map-atan-reduced` (FPATAN(1, m), m from 1 to 2^61) 4,193,381; 4,193,139; 4,193,563 (3,914,640; 4,005,093; 3,824,616); `map-atan2` (FPATAN(q, 1), an 80-bit q below 2^-26) every row under all three (4,194,304; 2,639,996; 2,640,655) | measured | map.tsv; the missed rows by `map --listed` |
+| `X87.FPATAN.INTEL-6-60.VALUE-map-holdout` | The map shapes with seed 0xbad383a1 (fixed after bad383a1a froze the model), 1,048,576 rows each under RN; RD; RU (`holdout-bad383a1.tsv`): `map-atan` 1,048,418; 1,048,444; 1,048,408 (exact rounding 1,037,412; 950,526; 950,855); `map-atan-reduced` 1,048,342; 1,048,307; 1,048,416 (978,499; 1,000,855; 955,494); `map-atan2` every row (1,048,576; 660,165; 659,506) | measured | `map --seed` (lane x87b) |
 | `X87.FPATAN.INTEL-6-60.EDGE-open` | Not yet measured as a shape: a negative divisor (pi minus the angle) | open | dc-gj1cr.6 |
 
 ## The Intel model of FPTAN (dc-gj1cr.7)
@@ -249,4 +287,6 @@ toward zero to 67 bits, their quotient rounded once, from 1/4 with sin x and cos
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout` | Seed 0xc6d7ca64 (the id of c6d7ca642, which froze the form), drawn after the freeze: 950,000 random operands from 2^-40 to 1/4, both signs, 949,767 under RN (exact rounding 904,098) and 949,548 under RN, RD and RU together | measured | `intervals` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-table` | Seed 0x5335b75a (the id of 5335b75ae, which froze the table path), drawn after the freeze: 200,000 random operands of [1/4, pi/4), both signs, 196,200 under RN (exact rounding 189,402) | measured | `intervals` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-model-table` | With the table from 1/4: deep walks 1,045,076 of 1,048,576 (gains 5,374 and loses 1,278 rows against the model below 1/4 alone); 480,000 random operands from 2^-12 to pi/4, 478,156 under RN; canary `random` 4,089 under 133f and 4,091 under 173f, 1b3f, 1f3f, `walk` 4,048 (133f). Lost rows (deep steps and 73 canary rows) in `fptan-table-lost.tsv` | measured | deep, canary, `intervals` (lane x87b) |
+| `X87.FPTAN.INTEL-6-60.VALUE-map` | As TAN calls it (`map-tan`: the FPREM1 remainder, a 64-bit significand with exponent -62 to -1, below FLDPI / 4 in magnitude), 4,194,304 rows under RN; RD; RU: 4,191,082; 4,191,050; 4,191,050 (exact rounding, the model before dc-gj1cr.7's steps, 4,063,402; 2,098,838; 2,098,838) | measured | map.tsv (`x87-map/2`) |
+| `X87.FPTAN.INTEL-6-60.VALUE-map-holdout` | `map-tan` with seed 0x5335b75a (fixed after 5335b75ae froze the model), 1,048,576 rows under RN; RD; RU: 1,047,750; 1,047,822; 1,047,822 (exact rounding 1,015,757; 524,507; 524,507; `holdout-5335b75a.tsv`) | measured | `map --seed` (lane x87b) |
 | `X87.FPTAN.INTEL-6-60.VALUE-model` | The model below 1/4 (c6d7ca642): deep walks 1,040,980 of 1,048,576 (exact rounding 1,004,773; gains 36,486 and loses 279 rows, listed per walk in `fptan-small-deep-lost.tsv`); 480,000 random operands from 2^-12 to pi/4 (both signs), 475,384 under RN (459,830); canary `random` 4,090 of 4,096 under 133f (3,883) and 4,089 under 173f, 1b3f and 1f3f (3,154), `walk` 3,963 (3,943), `special` unchanged; no canary row lost | measured | deep, canary, `intervals` (lane x87b) |
