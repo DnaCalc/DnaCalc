@@ -2852,6 +2852,56 @@ fn text_uses_first_sections_packed_digits_in_numeric_fields() {
     }
 }
 
+/// Excel 16.0.20625.20142 applies packed decimal digits to fraction
+/// fields, including fixed denominators and generated padding zeros.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_digits_in_fraction_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (12.375, "[$-2000409]# 0/16", "١٢ ٦/١٦"),
+        (2134.375, "[$-2000409]#,##0 ??/?? \"X24\"", "٢,١٣٤  ٣/٨  X24"),
+        (0.5, "[$-2000409]0/2\" 33\"0", "١/٢ 33٠"),
+        (5.5, "[$-2000409]# 0/2\" 33\"8", "٥ ٤/٢ 338"),
+        (0.625, "[$-2000409]0/16\\2", "١٠/١٦2"),
+        (0.0, "[$-2000409]0 0/16\" 02\"", "٠ ٠/١٦ 02"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &n(number), code).unwrap(), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 takes the name locale and calendar from the
+/// first section. The active section supplies the tag position for year fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_first_sections_locale_and_active_calendar_position() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (code, expected) in [
+        ("[<1][$-0407]0.0;[>=1][$-0411]dddd mmmm yyyy", "Donnerstag März 2023"),
+        ("[<1]0.0;[>=1][$-170409]yyyy-mm-dd", "2023-03-23"),
+        ("[<1][$-9030411]0.0;[>=1]dddd mmmm yyyy", "木曜日 3月 0௫"),
+        ("[<1]0.0[$-050412];[>=1]yyyy [$-0411]yyyy mm dddd mmmm", "2023 4356 03 목요일 3월"),
+        ("[<1]0.0[$-050412];[>=1]B2yyyy [$-0411]yyyy mm dddd mmmm", "4356 6689 03 목요일 3월"),
+        ("[<1]0.0[$-050412];[>=1]B2yyyy yyyy mm dddd mmmm", "4356 4356 03 목요일 3월"),
+        ("[<1]0.0[$-0407];[>=1][$-0411]B2yyyy yyyy mm dddd mmmm", "2023 2023 03 Donnerstag März"),
+    ] {
+        let value = n(45008.0);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 splits the fractional day before converting
 /// its remaining fractional second to the display precision.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
