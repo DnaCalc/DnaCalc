@@ -108,10 +108,14 @@ Not allowed, whoever asks:
    algorithms of a vendor's floating-point unit, even when they are published.
 3. **Side channels** (timing, power, cache or electromagnetic) used to learn internal tables or
    constants.
-4. **Other people's reconstructions:** emulators or projects that claim bit-exact vendor
-   transcendentals (for example Bochs's recent x87 work or github.com/xsleonard/x87-transcendental)
-   are not opened: no code, constants or tables from them. That they exist may be cited. Our models
-   come from our own probes.
+4. **Other people's work goes through the source tiers, after a provenance check.** Emulators and
+   projects that model vendor transcendentals (Bochs and its SoftFloat layer, 86Box, Blink, z86,
+   github.com/xsleonard/x87-transcendental and the like) are sources under
+   [RESEARCH_SOURCES.md](RESEARCH_SOURCES.md): permissive code is tier 2, LGPL or GPL code is tier 3
+   (an analyst reads it and only facts leave; implementers never open it). Before anything is used,
+   the analyst establishes how the source learned what it encodes. Derived from public manuals or
+   from running the processor (black-box fitting): its facts may cross. Derived from microcode
+   dumps, die photos, unlock modes or other insides: nothing crosses, as item 2 says.
 5. **Remembered internals:** as for Excel, an agent's recollection of how a vendor's x87 works inside
    is not a source; every fact cites a public document or a recorded result.
 6. **Changing the processor:** loading our own microcode, writing model-specific registers, changing

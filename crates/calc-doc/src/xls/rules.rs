@@ -397,7 +397,10 @@ fn dv_strings(body: &[u8]) -> Result<(Vec<String>, usize), String> {
         at += 2;
         let flags = *body.get(at).ok_or("a DV record that is cut off")?;
         let width = if flags & 1 != 0 { 2 } else { 1 };
-        let bytes = body.get(at + 1..at + 1 + count * width).ok_or("a DV string that is cut off")?;
+        let byte_len = count.checked_mul(width).ok_or("a DV string that is cut off")?;
+        let start = at.checked_add(1).ok_or("a DV string that is cut off")?;
+        let end = start.checked_add(byte_len).ok_or("a DV string that is cut off")?;
+        let bytes = body.get(start..end).ok_or("a DV string that is cut off")?;
         let text = if width == 2 {
                 String::from_utf16_lossy(
                     &bytes.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>(),
@@ -405,7 +408,7 @@ fn dv_strings(body: &[u8]) -> Result<(Vec<String>, usize), String> {
             } else {
                 bytes.iter().map(|b| char::from(*b)).collect()
             };
-        at += 1 + count * width;
+        at = end;
         out.push(text.trim_end_matches('\0').to_owned());
     }
     Ok((out, at))
@@ -435,7 +438,11 @@ fn criterion(doper: &[u8], strings: &mut Pieces<'_>, v5: Option<u16>) -> Result<
         4 => {
             let mut b = [0u8; 8];
             b.copy_from_slice(&doper[2..10]);
-            Some((operator, crate::xlsb::formula::number_text(f64::from_le_bytes(b))))
+            let value = f64::from_le_bytes(b);
+            if !value.is_finite() {
+                return Err("an AutoFilter criterion with a non-finite number".into());
+            }
+            Some((operator, crate::xlsb::formula::number_text(value)))
         }
         6 => {
             // BIFF8 uses a Unicode option byte; BIFF5 stores code-page bytes directly.

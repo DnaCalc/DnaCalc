@@ -607,12 +607,15 @@ impl Features {
                     if unicode_size != 0 {
                         let bytes = c.u32(what).map_err(e)? as usize;
                         let key = c.u16(what).map_err(e)?;
-                        if bytes % 2 != 0 || unicode_size != bytes + 6 || key != 3 {
+                        if bytes % 2 != 0 || bytes.checked_add(6) != Some(unicode_size) || key != 3 {
                             return Err("an invalid Unicode file moniker path".into());
                         }
                         path = read_string(c, bytes / 2, what)?;
                     }
                     if up != 0 {
+                        if up > 256 {
+                            return Err("a file moniker path with too many parent indicators".into());
+                        }
                         if path.starts_with('/') || path.starts_with('\\') || path.as_bytes().get(1) == Some(&b':') {
                             return Err("an absolute file moniker path with parent indicators".into());
                         }

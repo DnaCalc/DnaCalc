@@ -297,6 +297,9 @@ struct Cell {
 
 fn cell(c: &mut Cursor<'_>) -> Read<Cell> {
     let column = c.u32("a cell")?;
+    if column >= 16_384 {
+        return Err(Malformed("a cell column outside the worksheet grid".into()));
+    }
     let packed = c.u32("a cell")?;
     Ok(Cell {
         column,
@@ -720,6 +723,9 @@ impl Writer<'_> {
             d.close("row");
         }
         let row = c.u32("BrtRowHdr")?;
+        if row >= 1_048_576 {
+            return Err(Malformed("a row outside the worksheet grid".into()));
+        }
         let style = c.u32("BrtRowHdr")?;
         let height = c.u16("BrtRowHdr")?;
         let thick = c.u8("BrtRowHdr")?;
@@ -729,6 +735,9 @@ impl Writer<'_> {
         for _ in 0..span_count {
             let first = c.u32("BrtColSpan")?;
             let last = c.u32("BrtColSpan")?;
+            if first >= 16_384 || last >= 16_384 || first > last {
+                return Err(Malformed("a column span outside the worksheet grid".into()));
+            }
             spans.push(format!("{}:{}", first + 1, last + 1));
         }
         let mut attributes = vec![("r", (row + 1).to_string())];
@@ -869,6 +878,11 @@ impl Writer<'_> {
                 // PtgTbl: a cell of a data table.
                 let anchor_row = u32::from_le_bytes(rgce[1..5].try_into().expect("4 bytes"));
                 let anchor_column = Cursor::new(rgcb).u32("PtgExtraCol")?;
+                if anchor_row >= 1_048_576 || anchor_column >= 16_384 {
+                    return Err(Malformed(
+                        "a data table anchor outside the worksheet grid".to_owned(),
+                    ));
+                }
                 let anchor = (anchor_row, anchor_column);
                 if anchor == (row, head.column) {
                     let table = after
@@ -1041,6 +1055,14 @@ fn data_table(body: &[u8]) -> Read<(Vec<(&'static str, String)>, String)> {
     if flags & 0x08 != 0 {
         attributes.push(("del2", "1".to_owned()));
     }
+    if row1 >= 1_048_576
+        || column1 >= 16_384
+        || (two && (row2 >= 1_048_576 || column2 >= 16_384))
+    {
+        return Err(Malformed(
+            "a data table input cell outside the worksheet grid".to_owned(),
+        ));
+    }
     attributes.push(("r1", a1(row1 + 1, column1 + 1)));
     if two {
         attributes.push(("r2", a1(row2 + 1, column2 + 1)));
@@ -1186,6 +1208,11 @@ fn sheet_view(c: &mut Cursor<'_>) -> Read<Vec<(&'static str, String)>> {
         2 => attributes.push(("view", "pageLayout".to_owned())),
         other => return Err(Malformed(format!("the sheet view {other}"))),
     }
+    if top >= 1_048_576 || left >= 16_384 {
+        return Err(Malformed(
+            "a sheet view top-left cell outside the worksheet grid".to_owned(),
+        ));
+    }
     if top != 0 || left != 0 {
         attributes.push(("topLeftCell", a1(top + 1, left + 1)));
     }
@@ -1232,6 +1259,11 @@ fn pane(c: &mut Cursor<'_>, x: &mut Xml) -> Read<()> {
     if y_split != 0.0 {
         attributes.push(("ySplit", number(y_split)));
     }
+    if top >= 1_048_576 || left >= 16_384 {
+        return Err(Malformed(
+            "a pane top-left cell outside the worksheet grid".to_owned(),
+        ));
+    }
     attributes.push(("topLeftCell", a1(top + 1, left + 1)));
     if active != 3 {
         attributes.push(("activePane", pane_name(active)?.to_owned()));
@@ -1255,6 +1287,11 @@ fn selection(c: &mut Cursor<'_>, x: &mut Xml) -> Read<()> {
     let mut attributes = Vec::new();
     if pnn != 3 {
         attributes.push(("pane", pane_name(pnn)?.to_owned()));
+    }
+    if row >= 1_048_576 || column >= 16_384 {
+        return Err(Malformed(
+            "a selection active cell outside the worksheet grid".to_owned(),
+        ));
     }
     let cell = a1(row + 1, column + 1);
     if cell != "A1" {
@@ -1313,6 +1350,11 @@ fn format_info(c: &mut Cursor<'_>) -> Read<Vec<u8>> {
 fn column_info(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Read<()> {
     let first = c.u32("BrtColInfo")?;
     let last = c.u32("BrtColInfo")?;
+    if first >= 16_384 || last >= 16_384 || first > last {
+        return Err(Malformed(
+            "a column definition outside the worksheet grid".to_owned(),
+        ));
+    }
     let width = c.u32("BrtColInfo")?;
     let style = c.u32("BrtColInfo")?;
     let flags = c.u16("BrtColInfo")?;
@@ -1834,7 +1876,10 @@ fn cfvo(
     origin: Origin,
 ) -> Read<Vec<(&'static str, String)>> {
     let kind = c.u32("BrtCFVO")?;
-    let value = c.f64("BrtCFVO")?;
+    let raw_value = c.bytes(8, "BrtCFVO")?;
+    let mut value_bytes = [0u8; 8];
+    value_bytes.copy_from_slice(raw_value);
+    let value = f64::from_le_bytes(value_bytes);
     let _save_gte = c.u32("BrtCFVO")?;
     let gte = c.u32("BrtCFVO")? != 0;
     let size = c.u32("BrtCFVO")?;
@@ -1858,7 +1903,16 @@ fn cfvo(
     };
     let mut attributes = vec![("type", name.to_owned())];
     if !matches!(kind, 2 | 3) {
-        attributes.push(("val", formula_text.unwrap_or_else(|| number(value))));
+        let val = match formula_text {
+            Some(text) => text,
+            None => {
+                if !value.is_finite() {
+                    return Err(Malformed("BrtCFVO is not a finite number".to_owned()));
+                }
+                number(value)
+            }
+        };
+        attributes.push(("val", val));
     }
     if !gte {
         attributes.push(("gte", "0".to_owned()));
