@@ -174,5 +174,11 @@ by position. `done` follows when every piece is answered.
 `{"engine": "excel", "version", "build", "file_version", "machine", "os", "cpu_id", "cpu", "logical_cpus", "mt_calc",
 "calculation", "iteration", "max_iterations", "max_change", "precision_as_displayed", "date1904",
 "compatibility_version", "use_system_separators", "decimal_separator", "thousands_separator", "automation_security",
-"com_addins_connected", "addins_installed", "scratch_sheets"}`; `env_id` is the first 12 hex digits of the SHA-256 of the
+"com_addins_connected", "addins_installed", "addins_open", "user_culture", "international", "scratch_sheets"}`; `env_id` is the first 12 hex digits of the SHA-256 of the
 entry as the worker serialised it. A reply carries the id; clients cache the entries.
+
+`addins_open` lists the additional add-in files opened by the worker and is `[]` for a plain worker.
+`user_culture` holds the Windows user locale name. `international` maps the 45 documented
+`XlApplicationInternational` names to typed `Application.International` readings. An unavailable
+reading is `null`. The top-level separator fields continue to report the corresponding Application
+properties, which Excel can set independently.
