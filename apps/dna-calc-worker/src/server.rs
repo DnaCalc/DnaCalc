@@ -5412,24 +5412,17 @@ impl Server {
                         chart
                             .plots
                             .iter()
-                            .enumerate()
-                            .map(|(p, plot)| wire::ChartPlotSource {
+                            .map(|plot| wire::ChartPlotSource {
                                 kind: plot.kind.clone(),
                                 bar_direction: plot.bar_direction.clone(),
                                 grouping: plot.grouping.clone(),
                                 series: plot
                                     .series
                                     .iter()
-                                    .enumerate()
-                                    .map(|(i, s)| wire::ChartSeriesSource {
+                                    .map(|s| wire::ChartSeriesSource {
                                         index: s.index,
                                         fill: s.fill.clone(),
-                                        label: view
-                                            .plots
-                                            .get(p)
-                                            .and_then(|p| p.series.get(i))
-                                            .map(|s| s.name.clone())
-                                            .unwrap_or_default(),
+                                        label: host.series_display_name(sheet.id(), s, s.index as usize),
                                         name: s
                                             .name
                                             .as_ref()

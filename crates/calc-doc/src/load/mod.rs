@@ -28,7 +28,7 @@
 //! give a save any revision of its model together with the records the save rewrites from.
 
 pub(crate) mod address;
-mod chart;
+pub(crate) mod chart;
 mod chartex;
 mod drawing;
 pub(crate) mod conditional;
@@ -686,7 +686,7 @@ impl LoadedWorkbook {
             if crate::save::chart::content_changed(original, chart) {
                 crate::save::chart::source(&self.package, &self.model, original, chart)?;
             }
-            if original.anchor != chart.anchor {
+            if original.anchor != chart.anchor || original.name != chart.name || original.hidden != chart.hidden {
                 let source = self.sheet(sheet).ok_or_else(|| crate::SaveRefusal::ChartNotModelled {
                     part: chart.part.clone(),
                     detail: "Save and reopen the new worksheet before moving a chart".into(),
@@ -751,7 +751,7 @@ impl LoadedWorkbook {
             if crate::save::chart::content_changed(old, new) {
                 crate::save::chart::source(&self.package, &self.model, old, new)?;
             }
-            if old.anchor != new.anchor || old.name != new.name {
+            if old.anchor != new.anchor || old.name != new.name || old.hidden != new.hidden {
                 anchor_edits.push((old, new));
             }
         }

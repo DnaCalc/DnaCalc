@@ -219,10 +219,11 @@ impl WorkbookAutomation {
             let width = area.column_count() as usize;
             for (i, cell) in cells.iter().enumerate() {
                 if *strict && let Some(provenance) = observed_provenance(cell.value()) {
-                    session.record_macro_observation(crate::MacroObservation {
-                        at: cell.at(),
-                        provenance,
-                    });
+                    super::observe_macro_value(
+                        session,
+                        crate::MacroObservation { at: cell.at(), provenance },
+                        area.cell_count() == 1,
+                    );
                 }
                 let at = CellKey::new(
                     area.sheet(),

@@ -173,6 +173,13 @@ pub enum CellEdit {
     },
     /// The complete scoped records retained by name undo.
     RestoreNames(Vec<calc_doc_model::NameRestoration>),
+    /// Amend the workbook's saved descriptions of a VBA function's arguments.
+    VbaArgumentHelp {
+        /// The public function whose descriptions change.
+        procedure: String,
+        /// The descriptions in parameter order.
+        arguments: Vec<calc_value::ExcelText>,
+    },
     /// Sets the workbook's iterative-calculation settings
     /// ([`calc_doc_model::WorkbookOp::SetIteration`], dc-y2o.2): Excel's "Enable iterative
     /// calculation", "Maximum Iterations" and "Maximum Change", which the workbook saves in its
@@ -183,6 +190,10 @@ pub enum CellEdit {
 impl CellEdit {
     pub(crate) fn to_operation(&self) -> WorkbookOp {
         match self {
+            CellEdit::VbaArgumentHelp { procedure, arguments } => WorkbookOp::SetVbaArgumentHelp {
+                procedure: procedure.clone(),
+                arguments: arguments.clone(),
+            },
             CellEdit::TextSources(sources) => WorkbookOp::SetTextSources(sources.clone()),
             CellEdit::DataModel(state) => WorkbookOp::SetDataModel(state.clone()),
             CellEdit::Pivots(state) => WorkbookOp::SetPivots(state.clone()),
