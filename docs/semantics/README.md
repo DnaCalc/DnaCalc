@@ -58,7 +58,7 @@ replacement; the Handbook keeps the same discipline.
 | Topic | Page | Existing material to fold in | Status |
 |---|---|---|---|
 | Numbers at the edges: subnormals, -0, overflow, NaN and infinity, `DBL_MAX`, literal cutoffs | [numbers-at-the-edges.md](numbers-at-the-edges.md) | [numeric cutoff 2026-04-27](../research/numeric-cutoff-and-exactness-2026-04-27.md); last-bit guide entries 34, 51, 53; quirks A006-A008; dc-1943 | started |
-| Extended precision, double rounding and CPU classes | to write | [x87 in CalcFunc](../design/x87-in-calc-func.md); [last-bit guide](../research/last-bit-guide.md); dc-as2q1, dc-xado4 | material exists |
+| Extended precision, double rounding and CPU classes | to write | [x87 in CalcFunc](../design/x87-in-calc-func.md); [last-bit guide](../research/last-bit-guide.md); the [x87 atlas](../x87-atlas/README.md) (dc-gj1cr) for the instructions themselves; dc-xado4 | material exists |
 | Stored value, displayed value and comparison | to write | [display vs machine 2026-05-20](../research/display-vs-machine-numeric-boundary-2026-05-20.md); [separator formatting](../research/separator-formatting-2026-05-20.md); quirks A001-A004 | material exists |
 | Coercion: text to number and date, logicals, blanks, errors | to write | [text-date coercion 2026-11-12](../research/text-date-coercion-2026-11-12.md); dc-3k5n; quirks A020-A025, G001-G005 | material exists |
 | Comparison and collation | to write | [text casing 2026-05-20](../research/text-casing-2026-05-20.md); quirks T-series | material exists |
