@@ -122,6 +122,23 @@ fn imlog2_and_imlog10_multiply_by_the_log_of_e() {
     }
 }
 
+/// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-krfr5): IMLN's modulus drops a square below
+/// the binary64 normal range, as IMPOWER's does, so a part that small stops counting in the log.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imln_drops_a_square_below_the_normal_range_from_the_modulus() {
+    for (function, z, expected) in [
+        ("IMLN", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-348.766658420696+3.14158729511542i"),
+        ("IMLN", "1.149707919102765E-159+5.15021261676261E-154i", "-352.959066322451+1.5707940944445i"),
+        ("IMLN", "2.939364051408654E-156-7.484631499769188E-153i", "-350.282667443257-1.57040360687269i"),
+        ("IMLOG2", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-503.163928530954+4.53235241118279i"),
+        ("IMLOG2", "2.939364051408654E-156-7.484631499769188E-153i", "-505.351067229745-2.26561349582938i"),
+        ("IMLOG10", "1.149707919102765E-159+5.15021261676261E-154i", "-153.288174841564+0.682187207423461i"),
+    ] {
+        text(call(function, vec![t(z)]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-df5cy): where IMPOWER squares the modulus
 /// (every operand but a positive real or a pure imaginary one), a square below the binary64
 /// normal range is dropped. A part that small stops counting in the modulus (the angle keeps

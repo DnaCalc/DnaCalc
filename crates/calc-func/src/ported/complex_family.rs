@@ -241,7 +241,12 @@ impl ParsedComplex {
         if self.re != 0.0 && self.im != 0.0 && (sum == 0.0 || !sum.is_finite() || (self.im / self.re).is_infinite()) {
             return Err(WorksheetErrorCode::Num);
         }
-        let mag = self.abs();
+        // A square below the normal range is dropped from the modulus too, so a part that small
+        // stops counting (dc-krfr5, Excel 16.0.20625.20142: IMLN("-3.4085115977066143E-152
+        // +1.8264422038020692E-157i") has real part ln 3.4085115977066143E-152).
+        let dropped = |part: f64| part != 0.0 && square(part) == 0.0;
+        let off_axis = self.re != 0.0 && self.im != 0.0;
+        let mag = if off_axis && (dropped(self.re) || dropped(self.im)) { sum.sqrt() } else { self.abs() };
         if mag == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
