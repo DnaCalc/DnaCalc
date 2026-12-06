@@ -438,6 +438,26 @@ fn binom_cumulative(k: f64, n: f64, p: f64, q: f64) -> f64 {
     }
 }
 
+/// The upper tail beyond `n - 1` in BINOM.DIST.RANGE's difference of upper tails: the complement
+/// output of `I_q(1, n)`, whose unit-shape arm forms its own stored `1 - q` (so the power is of
+/// `1 - q`, not of `p`, and they differ below `p = 1/2`). A power that stores as a non-zero
+/// subnormal is #DIV/0!, as the subnormal mass at zero is on the other side (dc-j9k.763).
+///
+/// Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane fbl5, 2026-12-06; the smart
+/// fuzzer's cluster D): on 20,000 rows `(n, p, s, n - 1)` in the upper tail Excel answers
+/// #DIV/0! on 124, exactly the rows past a lower cumulative of 0.9 whose power is subnormal;
+/// 14 rows with a subnormal power and a lower cumulative up to 0.9 answer a number, and so do
+/// rows with `p > 0.9`, where the arm's complement is exactly 0. The edge of the error in `p`
+/// follows `1 - q`: at n = 400 it sits two doubles of `p` above the edge of `p^n`.
+fn range_top_tail(n: f64, q: f64) -> R {
+    let tail = crate::ported::special_math_common::bratio_checked(1.0, n, q, excel_x87_sub(1.0, q))?.1;
+    if tail.is_subnormal() {
+        Err(WorksheetErrorCode::Div0)
+    } else {
+        Ok(tail)
+    }
+}
+
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
@@ -489,6 +509,8 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         use crate::ported::excel_numeric::{excel_expm1_spilled, excel_log};
         let tail = if s2 >= n {
             0.0
+        } else if n - s2 == 1.0 {
+            range_top_tail(n, q)?
         } else {
             crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, s2 + 1.0, n - s2, true, 0.0, 1.0)?
         };
@@ -501,6 +523,8 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         let up = |lo: f64| {
             if lo >= n {
                 Ok(0.0)
+            } else if n - lo == 1.0 {
+                range_top_tail(n, q)
             } else {
                 crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, lo + 1.0, n - lo, true, 0.0, 1.0)
                     .map(flush_subnormal)
@@ -1092,6 +1116,47 @@ mod tests {
         for &(k, n, p_bits, expected) in rows {
             let got = binom_dist_kernel(k, n, f64::from_bits(p_bits), true).unwrap().to_bits();
             assert_eq!(got, expected, "BINOM.DIST({k}, {n}, {p_bits:#018x}, TRUE): got {got:#018x}");
+        }
+    }
+
+    /// BINOM.DIST.RANGE(n, p, s, n - 1) past a lower cumulative of 0.9 is #DIV/0! when the tail
+    /// beyond `n - 1` stores as a non-zero subnormal; that tail is the power of the stored `1 - q`
+    /// (see `range_top_tail`). Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane fbl5,
+    /// 2026-12-06): 32,012 rows (20,000 upper-tail rows, 1,012 rows on both edges of the error at
+    /// eight n, 11,000 rows mapping `n ln p` from -690 to -815): 30,358 -> 32,011.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_top_tail_subnormal_is_div0() {
+        let rows: &[(u64, u64, u64, u64, Option<u64>)] = &[
+            // The error: before, the engine answered the number in the comment.
+            (0x406ba00000000000, 0x3fa1e1d1a6e893a7, 0x4043800000000000, 0x406b800000000000, None), // n=221 s=39: 1.05e-16
+            (0x4088b00000000000, 0x3fd97da956ddd8a8, 0x4077a00000000000, 0x4088a80000000000, None), // n=790 s=378
+            (0x4056800000000000, 0x3f361311ef28cbad, 0x3ff0000000000000, 0x4056400000000000, None), // n=90 s=1: 0.0299
+            (0x4070000000000000, 0x3fb0075ce3421089, 0x404d800000000000, 0x406fe00000000000, None), // n=256 s=59
+            (0x408b200000000000, 0x3fdbd9ea0f55657a, 0x407bc00000000000, 0x408b180000000000, None), // n=868 s=444
+            (0x4049000000000000, 0x3e96a09e667f3bd6, 0x3ff0000000000000, 0x4048800000000000, None), // n=50 s=1, p^n = 0
+            (0x4049000000000000, 0x3e96a09e667f3bd6, 0x4000000000000000, 0x4048800000000000, None), // n=50 s=2, p^n = 0
+            (0x4056800000000000, 0x3f39029c3062eaa6, 0x4000000000000000, 0x4056400000000000, None), // n=90 s=2
+            // The edge follows 1 - q, not p: p^n is already normal on the first row.
+            (0x4079000000000000, 0x3fc5c7f14f9f2c8a, 0x4057800000000000, 0x4078f00000000000, None),
+            (0x4079000000000000, 0x3fc5c7f14f9f2c8b, 0x4057800000000000, 0x4078f00000000000, Some(0x3f42a2d59c3b73e6)),
+            // Numbers: a lower cumulative up to 0.9 with a subnormal power, and p above 0.9.
+            (0x4079000000000000, 0x3fc5c7f14f9f2c83, 0x3ff0000000000000, 0x4078f00000000000, Some(0x3ff0000000000000)),
+            (0x4079000000000000, 0x3fc5c7f14f9f2c83, 0x4051000000000000, 0x4078f00000000000, Some(0x3fe0c622ac53439c)),
+            (0x40d3880000000000, 0x3feee1656255e22d, 0x40d3644000000000, 0x40d387c000000000, Some(0x21346191cfeed958)),
+            (0x40d3880000000000, 0x3feee14c1646890d, 0x40d3644000000000, 0x40d387c000000000, Some(0x2130b409b34906e3)),
+        ];
+        for &(n, p, s, s2, expected) in rows {
+            let got = binom_dist_range_kernel(f64::from_bits(n), f64::from_bits(p), f64::from_bits(s), Some(f64::from_bits(s2)));
+            let want = expected.map(f64::from_bits).ok_or(WorksheetErrorCode::Div0);
+            assert_eq!(
+                got.map(f64::to_bits),
+                want.map(f64::to_bits),
+                "BINOM.DIST.RANGE({}, {p:#018x}, {}, {})",
+                f64::from_bits(n),
+                f64::from_bits(s),
+                f64::from_bits(s2)
+            );
         }
     }
 
