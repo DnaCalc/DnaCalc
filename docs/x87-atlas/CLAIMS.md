@@ -99,7 +99,11 @@ follow the table.
 
 `Soft-Intel` and `Hybrid-Intel` answer FYL2X as log2(x) cut toward zero to 67 bits, times y
 exactly, rounded once under the rounding control (calc-func `soft87::intel::ext_fyl2x`; the form
-lane fsp1 fitted to probe results, dc-as2q1).
+lane fsp1 fitted to probe results, dc-as2q1). From 7/8 to 9/8 (the near-1 path, dc-gj1cr.5) the
+67-bit value is, with f = x - 1: below 2^-32 in magnitude `f * L68` cut to 67 bits plus the exact
+`log2(x) - f log2(e)`, cut to 67 bits (`L68` = log2(e) rounded to 66 to 70 bits, one value);
+from 2^-32 up `ln x` times log2(e) cut to 67 bits, cut to 67 bits (`soft87::fyl2x_intel`;
+`VALUE-near-one-*` below). The tables below are from before that change except where noted.
 
 | Id | Set | Intel model equal of rows | Exact rounding |
 |---|---|---|---|
@@ -122,11 +126,11 @@ exponent -30 to 10, either sign, times log2 of such an x.
 
 | Id | Set | Intel model equal (RN; RD; RU) | Exact rounding (RN; RD; RU) |
 |---|---|---|---|
-| `X87.FYL2X.INTEL-6-60.VALUE-map-ln` | `map-ln` | 4,194,077; 4,194,098; 4,194,098 | 3,931,726; 3,931,958; 3,931,958 |
-| `X87.FYL2X.INTEL-6-60.VALUE-map-log10` | `map-log10` | 4,194,132; 4,194,098; 4,194,098 | 3,932,367; 3,931,921; 3,931,921 |
-| `X87.FYL2X.INTEL-6-60.VALUE-map-pow` | `map-pow` | 4,194,105; 4,194,109; 4,194,109 | 3,931,859; 3,932,736; 3,932,736 |
+| `X87.FYL2X.INTEL-6-60.VALUE-map-ln` | `map-ln` | 4,194,159; 4,194,156; 4,194,156 (before the near-1 path 4,194,077; 4,194,098; 4,194,098) | 3,931,726; 3,931,958; 3,931,958 |
+| `X87.FYL2X.INTEL-6-60.VALUE-map-log10` | `map-log10` | 4,194,181; 4,194,162; 4,194,162 (4,194,132; 4,194,098; 4,194,098) | 3,932,367; 3,931,921; 3,931,921 |
+| `X87.FYL2X.INTEL-6-60.VALUE-map-pow` | `map-pow` | 4,194,169; 4,194,185; 4,194,185 (4,194,105; 4,194,109; 4,194,109) | 3,931,859; 3,932,736; 3,932,736 |
 
-The model's misses are not spread evenly: of the 227 `map-ln` rows it misses under RN, 128 have x
+Before the near-1 path (dc-gj1cr.5, lane x87b) the model's misses were not spread evenly: of the 227 `map-ln` rows it misses under RN, 128 have x
 in [1/2, 2) (two of the 2,046 binades drawn, about 4,100 rows: 3% of them), 99 lie in the other
 2,044 binades; the hardware is one unit below the model on 163 and above on 64. The near-1 path
 below (7/8 <= x < 9/8, about 770 of the map's rows) holds 110 of the 227; of `map-log10`'s 172
@@ -164,6 +168,9 @@ for the plain cut).
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
 | `X87.FYL2X.INTEL-6-60.EDGE-near-one` | With y = 1, FYL2X has a separate path for 7/8 <= x < 9/8: there the error windows of 256-operand walks are about [-0.35, -0.02] ulp below 1 and [-0.31, -0.05] above, and the cut-67 model equals 87 to 89% of rows; just outside, the windows are the cut-67 signature [-0.13, 0] and the model equals 98 to 99.8%. 2,048 operands on each side of 7/8 and of 9/8: from 7/8 up and below 9/8 the windows are [-0.331, -0.046] and [-0.334, -0.057] (model 1,784 and 1,805 of 2,048), below 7/8 and from 9/8 up [-0.193, 0.059] and [-0.216, 0.098] (1,992 and 1,958) | measured | `intervals` on 1,024 walks of 256 across [1, 2), 512 across [3/4, 1), and the two edges |
+| `X87.FYL2X.INTEL-6-60.VALUE-near-one-tiny` | With y = 1 and abs(x - 1) below 2^-37, the 67-bit value is `f * L68` cut toward zero to 67 bits (on its own binade) plus the exact `Q = log2(x) - f log2(e)`, cut to 67 bits: 45,022 of 45,024 random operands under RN, RD and RU together (the two misses at 2^-38). `L68` is log2(e) rounded to nearest at 66, 67, 68, 69 or 70 bits (one value, `0xB8AA3B295C17F0BBC * 2^-67`, the same rule as F2XM1's ln 2); exact log2(e) gives 43,176, at 72 bits 43,348 | measured | `intervals` on 100,000 operands with abs(x - 1) log-uniform from 2^-63 to 2^-4 (lane x87b) |
+| `X87.FYL2X.INTEL-6-60.VALUE-near-one-noise` | Above 2^-37 a further error joins that form: rows it misses per binade of abs(x - 1) (about 1,650 each) 2, 0, 3, 11, 46, 146, 333 from 2^-38 to 2^-32 (growing about as the square of x - 1 in 67-bit units, so about as its cube in value), then about 19% everywhere up to 1/8 (81% of the band's rows under all three control words). Relative to that form the missing error is about one unit at 67 bits, one-sided (the value lower), and independent of the 67-bit fractions of `f * L68`, of Q and of their sum (300,000 band rows). Not it: a cubic-term correction (best coefficient 0); Q from x - 1 cut or rounded to 24 to 40 bits; `f * L` cut at 64 to 68 bits on its own, the result's or the exponent sum's grid; the two terms cut on the result's grid (65 to 77%); f times `log2(1 + f)/f` cut at 63 to 69 bits (79%); an intermediate cut after the second-order term (`cut67(cut68(cut67(f L) - L f^2/2) + rest)`, 87.8%). `ln x` times log2(e) cut to 67 bits (log2(e) - 0.95 units of its 67th bit), cut to 67 bits, does best from 2^-32 up (86.3%) and is the model there | measured | same; 400,000 random operands of [7/8, 9/8) (scripts in lane x87b's run folder) |
+| `X87.FYL2X.INTEL-6-60.VALUE-near-one-model` | The model with the near-1 path: 400,000 random operands of [7/8, 9/8), y = 1: 381,769 under RN (cut-67 form 351,503), 345,236 under the three together (262,470); 100,000 with abs(x - 1) log-uniform from 2^-63: 97,697 under RN (91,538); 100,000 just outside the band unchanged (98,406). Deep walks 999,432 -> 1,035,263 of 1,048,576 (gains 41,375, loses 5,544, listed per walk in `fyl2x-near1-deep-lost.tsv`); canary `walk` 4,000 -> 4,057 (133f), 4,009 -> 4,066, 3,991 -> 4,053; `random` 4,092 -> 4,093 under 133f and 4,096 -> 4,095 under 173f, 1b3f and 1f3f (one row: x = 0.9923, y = -0.116); `special` unchanged; test `fyl2x_models_against_this_processor` 19,990 -> 19,994 to nearest, 19,996 -> 19,998 toward zero; the map (table above) gains 94, 75, 75 / 69, 77, 77 / 78, 87, 87 rows and loses 12, 17, 17 / 20, 13, 13 / 14, 11, 11 (`fyl2x-near1-map-lost.tsv`) | measured | `intervals`, deep, canary (lane x87b) |
 | `X87.FYL2X.INTEL-6-60.VALUE-table-hint` | From 9/8 to 2 the windows widen at the start of many 1/64 intervals of x (to about [-0.2, +0.1] at 1.125, 1.156, 1.188, 1.25, 1.313, 1.406): a table-based reduction is likely there; its spacing is not yet fixed (mean error per 1/32, 1/64 or 1/128 interval shows no step beyond noise) | inferred | same scan |
 | `X87.FYL2X.INTEL-6-60.VALUE-absolute-error` | From 9/8 to 2 (y = 1) the error beyond the 67-bit cut has a fixed absolute size: on rows whose RD and RU agree, the internal value minus log2 x averages -0.054, -0.059 and -0.062 ulp in the result binades 2^-3, 2^-2 and 2^-1 (the cut's own -1/16) and reaches +1.16, +1.20 and +0.68 units of 2^-69 above it (+0.145, +0.075, +0.021 ulp: halving per binade). So log2 x passes through a fixed-point stage before the cut. Rounding or cutting log2 x on an absolute grid of 2^-66 to 2^-70 before the cut fits fewer rows than the plain cut when all three results are scored (12,000 rows; plain cut 1,440 of 1,560, 3,324 of 3,460, 6,886 of 6,980 per binade); only the RD = RU rows alone seemed to favour 2^-66, a bias of that subset | measured | 48,000 random operands in [9/8, 2) (`intervals`) |
 
@@ -176,6 +183,7 @@ per call shape under RN, RD and RU. Neither model is exact; the counts carry ove
 | Id | Set | Intel model equal (RN; RD; RU) | Exact rounding (RN; RD; RU) |
 |---|---|---|---|
 | `X87.FYL2X.INTEL-6-60.VALUE-holdout` | `map-ln`; `map-log10`; `map-pow` | 1,048,517; 1,048,530; 1,048,530 / 1,048,514; 1,048,529; 1,048,529 / 1,048,524; 1,048,512; 1,048,512 | 983,135; 982,972; 982,972 / 982,884; 982,967; 982,967 / 982,318; 983,282; 983,282 |
+| `X87.FYL2X.INTEL-6-60.VALUE-holdout-near-one` | `map-ln`; `map-log10`; `map-pow` with seed 0xf0ee5d58 (the id of f0ee5d58e, which froze the near-1 path; `holdout-f0ee5d58.tsv`) | 1,048,546; 1,048,535; 1,048,535 / 1,048,534; 1,048,529; 1,048,529 / 1,048,555; 1,048,545; 1,048,545 | 983,117; 983,204; 983,204 / 982,961; 982,947; 982,947 / 982,963; 982,961; 982,961 |
 | `X87.F2XM1.INTEL-6-60.VALUE-holdout` | `map-exp`; `map-pow2` (the cut form of 69c59f66f) | 1,046,901; 1,046,907; 1,046,982 / 1,046,883; 1,046,869; 1,046,915 | 942,491; 943,722; 941,665 / 942,436; 943,619; 943,607 |
 | `X87.F2XM1.INTEL-6-60.VALUE-holdout-q64` | `map-exp`; `map-pow2` with seed 0x6e194bbd (the id of 6e194bbd8, which froze the t + Q64 form; `holdout-6e194bbd.tsv`) | 1,047,939; 1,047,854; 1,047,882 / 1,047,857; 1,047,930; 1,047,915 | 942,280; 943,880; 941,823 / 942,634; 942,922; 942,878 |
 | `X87.F2XM1.INTEL-6-60.VALUE-holdout-table` | `map-exp`; `map-pow2` with seed 0x21ed2da9 (the id of 21ed2da98, which froze the centred table; `holdout-21ed2da9.tsv`) | 1,048,372; 1,048,377; 1,048,393 / 1,048,410; 1,048,409; 1,048,395 | 942,827; 943,449; 941,294 / 942,252; 942,922; 942,941 |
