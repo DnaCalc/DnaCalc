@@ -65,7 +65,9 @@ ported_shared_family! {
         raw(s, a, ExcelRealPolicy::PASS, k::atan::atan_kernel)
     }
     8 atan2 |s, a, sv| {
-        binary(s, a, k::atan2::atan2_kernel)
+        let x = num_with_subnormal(s, a, 0)?;
+        let y = num_with_subnormal(s, a, 1)?;
+        out(s, k::atan2::atan2_kernel(x, y))
     }
     9 atanh |s, a, sv| {
         out(s, k::atanh::atanh_kernel(num_with_subnormal(s, a, 0)?))

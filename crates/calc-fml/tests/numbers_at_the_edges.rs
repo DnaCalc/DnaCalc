@@ -470,3 +470,84 @@ fn dc_qxb8i_power_subnormal_base() {
     assert_bits("=POWER(0.5,1022.5)", 0x000b_504f_333f_9e95);
     assert_bits("=(POWER(0.5,1022.5))*POWER(2,100)", 0x0646_a09e_667f_3d2a);
 }
+
+/// dc-scgtl: ATAN2 applies Excel's hi16-zero axis rule, subnormal divisor #DIV/0!, and subnormal
+/// quotient flush (Excel 16.0.20625.20142, AMD Ryzen 7 4800H; NUM.SUBNORMAL.ATAN2).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_scgtl_atan2_subnormal_coordinates() {
+    // Both x and y hi16-zero -> #DIV/0!.
+    assert_error(
+        "=ATAN2(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),0)",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=ATAN2(0,((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        WorksheetErrorCode::Div0,
+    );
+    // x hi16-zero, y not hi16-zero -> copysign(pi/2, y).
+    assert_bits("=ATAN2(EXP(-745),-1)", 0xbff9_21fb_5444_2d18);
+    assert_bits(
+        "=ATAN2(0,((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)))",
+        0x3ff9_21fb_5444_2d18,
+    );
+    assert_bits(
+        "=ATAN2(0,(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))))",
+        0xbff9_21fb_5444_2d18,
+    );
+    assert_bits(
+        "=ATAN2(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))))",
+        0xbff9_21fb_5444_2d18,
+    );
+    // Non-hi16-zero subnormal x (>= 2^-1026 positive or any negative subnormal) -> #DIV/0!.
+    assert_error(
+        "=ATAN2(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),0)",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=ATAN2(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),1)",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=ATAN2((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),1)",
+        WorksheetErrorCode::Div0,
+    );
+    assert_error(
+        "=ATAN2((POWER(2,-1022)-(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))),0)",
+        WorksheetErrorCode::Div0,
+    );
+    // Positive normal boundary returns +0.
+    assert_bits(
+        "=ATAN2(((POWER(2,-1022)*(1+(67108864*2^26+0)*2^(-52)))-POWER(2,-1022)),0)",
+        0x0000_0000_0000_0000,
+    );
+    // Normal x with subnormal y: subnormal y/x flushes to +0, while normal y/x is kept.
+    assert_bits(
+        "=ATAN2(1,((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=ATAN2(-1,((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x4009_21fb_5444_2d18,
+    );
+    assert_bits(
+        "=ATAN2(-1,(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))))",
+        0xc009_21fb_5444_2d18,
+    );
+    assert_bits(
+        "=ATAN2(POWER(2,-1022),((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)))",
+        0x3cb0_0000_0000_0000,
+    );
+    assert_bits(
+        "=ATAN2(POWER(2,-1022),((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x3fe9_21fb_5444_2d17,
+    );
+    assert_bits(
+        "=ATAN2(-POWER(2,-1022),((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)))",
+        0x4002_d97c_7f33_21d2,
+    );
+    assert_bits(
+        "=ATAN2(-POWER(2,-1022),(POWER(2,-1022)-(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))))",
+        0xc002_d97c_7f33_21d2,
+    );
+}

@@ -4,11 +4,20 @@ use crate::value::WorksheetErrorCode;
 const TINY_RATIO: f64 = 1.0 / (1u64 << 26) as f64;
 
 pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
-    if x_num == 0.0 && y_num == 0.0 {
-        return Err(WorksheetErrorCode::Div0);
+    // Excel checks coordinates against zero using the high 16 bits (positive subnormals below
+    // 2^-1026 behave as zero on both axes), and rejects any non-hi16-zero subnormal x_num as
+    // #DIV/0! when forming y/x (dc-scgtl; Excel 16.0.20625.20142, NUM.SUBNORMAL.ATAN2).
+    let x_zero = x_num == 0.0 || crate::catalogue::excel_hi16_zero(x_num);
+    let y_zero = y_num == 0.0 || crate::catalogue::excel_hi16_zero(y_num);
+    if x_zero {
+        return if y_zero {
+            Err(WorksheetErrorCode::Div0)
+        } else {
+            Ok(std::f64::consts::FRAC_PI_2.copysign(y_num))
+        };
     }
-    if x_num == 0.0 {
-        return Ok(std::f64::consts::FRAC_PI_2.copysign(y_num));
+    if x_num.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
     // Excel computes the quotient at x87 precision and stores it before ATAN (dc-j9k.79).
     let ratio = excel_x87_div(y_num, x_num);
@@ -17,6 +26,17 @@ pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
     // Pinned against live Excel 16.0 b20026 (BUG-FUNC-027 B3).
     if ratio.is_infinite() {
         return Err(WorksheetErrorCode::Num);
+    }
+    // A subnormal y/x quotient flushes to +0 before ATAN (e.g. ATAN2(1, u_max) = +0,
+    // ATAN2(-1, u_max) = +pi, ATAN2(-1, -u1) = -pi).
+    if ratio.is_subnormal() {
+        return Ok(if x_num > 0.0 {
+            0.0
+        } else if y_num >= 0.0 {
+            std::f64::consts::PI
+        } else {
+            -std::f64::consts::PI
+        });
     }
     // A ratio so small that its arctangent is the ratio itself stays in the x87 register: the
     // quotient is not stored as a binary64 before the angle is formed.
@@ -30,7 +50,8 @@ pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
         angle + std::f64::consts::PI
     } else {
         angle - std::f64::consts::PI
-    })}
+    })
+}
 
 #[cfg(test)]
 mod tests {
