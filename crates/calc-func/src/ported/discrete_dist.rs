@@ -423,20 +423,17 @@ fn binom_cumulative(k: f64, n: f64, p: f64, q: f64) -> f64 {
         1.0
     } else if k == 0.0 {
         binom_mass(k, n, p, q)
-    } else if n - k == 1.0 && q < 0.1 {
-        // One short of n with q below 0.1: -expm1(n * log1p(-q)) with the product stored in
-        // binary64, not BETA.DIST's x87 chain at a = 1 (R43: Excel's BETA.DIST(q, 1, n) and
-        // BINOM.DIST(n - 1, n, p, TRUE) differ on 91 of 500 fresh calls; this matches 499 of
-        // the binomial's). Which EXPM1 graph runs is undetermined: none of the asked
-        // arguments separates the internal and spilled ones.
-        use crate::ported::excel_numeric::{excel_expm1_internal, excel_log1p};
-        -excel_expm1_internal(n * excel_log1p(-q))
     } else {
         // The complement output of the incomplete beta at the pair (p, q) itself, `1 - I_p(k + 1,
         // n - k)`, not `I_q(n - k, k + 1)` with `1 - q` formed again (dc-6332.8: of 1,500 Excel
         // 16.0.20527 calls at n <= 9 the two differ on 175, and Excel's answer is this one on 150
         // and the other on 16; BINOM.DIST(3, 7, 0.5, TRUE) is 0.5 - 2^-53 where
         // BETA.DIST(0.5, 4, 4, TRUE) is 0.5 + 2^-53).
+        //
+        // One short of n is that route too, the unit-shape arm of `I_p(n, 1)`: the power's
+        // complement up to p = 0.9 and `-expm1(n LN(p))` above (dc-ymjf.2.25: 12,431 of 12,431
+        // rows on Excel 16.0.20625.20142, where an arm of its own, `-expm1(n * log1p(-q))` for
+        // q < 0.1, had 12,252).
         crate::ported::special_math_common::bratio(k + 1.0, n - k, p, q).1
     }
 }
@@ -982,9 +979,10 @@ mod tests {
         );
     }
 
-    /// BINOM.DIST(n - 1, n, p, TRUE) with 1 - p below 0.1 is -expm1(n * log1p(p - 1)) with a
-    /// binary64 product, not BETA.DIST(1 - p, 1, n): at n = 10, p = 0.99 the two Excel answers
-    /// differ by five units. Excel 16.0 build 20527, the question service, 2026-11-09 (R43).
+    /// BINOM.DIST(n - 1, n, p, TRUE) with 1 - p below 0.1 is not BETA.DIST(1 - p, 1, n): at n = 10,
+    /// p = 0.99 the two Excel answers differ by five units. Excel 16.0 build 20527, the question
+    /// service, 2026-11-09 (R43). It is the other unit-shape arm, the complement output of
+    /// `I_p(n, 1)`; see `binomial_cdf_one_short_of_n_is_the_unit_shape_arm`.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn binomial_cdf_one_short_of_n_matches_excel() {
@@ -999,6 +997,63 @@ mod tests {
         for (k, n, p, expected) in rows {
             let got = binom_dist_kernel(k, n, p, true).unwrap();
             assert_eq!(got.to_bits(), expected, "BINOM.DIST({k},{n},{p},TRUE)");
+        }
+    }
+
+    /// One success short of all, the cumulative has no arm of its own: it is the complement output
+    /// of the incomplete beta's unit-shape arm at the pair `(p, q)`, `0.5 + (0.5 - EXP(n LN(p)))`
+    /// up to `p = 0.9` and `-expm1(n LN(p))` above, the stored x87 product and the stored-step
+    /// `expm1`. The arm this replaced (`-expm1(n * log1p(-q))` for `q < 0.1`, a correctly rounded
+    /// `log1p` and the binary64 `expm1`) differed in three places, all found by the smart-fuzzer
+    /// batches of 2026-12-05 (docs/research/smart-fuzzer-plan.md, appendices C and D):
+    /// at `p = 0.9` exactly, where `q < 0.1` holds and `p > 0.9` does not; where `ln p` is a
+    /// binary64 tie (`1 - p` = 2, 12, 40, 56, 144, ... units of 2^-53: Excel's stored logarithm
+    /// rounds the 64-bit tie to even); and on scattered rows where the two `expm1` graphs part.
+    ///
+    /// Excel 16.0.20625.20142 through Touchstone (dc-ymjf.2.25, lane fbl5, 2026-12-06), `k = n - 1`:
+    /// `p = 0.9`, n 2..600: 507 -> 599 of 599; `1 - p` = 1..64 units, 16 values of n: 971 ->
+    /// 1,024 of 1,024; 65..599 units, 6 values of n: 3,184 -> 3,210 of 3,210; `p` = 0.93359375
+    /// and 0.9189453125, n 2..800: 1,596 -> 1,598 of 1,598; 6,000 random rows (`1 - p` 1e-13 ..
+    /// 0.1, n 2..200,000): 5,994 -> 6,000.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binomial_cdf_one_short_of_n_is_the_unit_shape_arm() {
+        let rows: &[(f64, f64, u64, u64)] = &[
+            // p = 0.9 exactly.
+            (2.0, 3.0, 0x3feccccccccccccd, 0x3fd15810624dd2f0), // before +1 ulp
+            (4.0, 5.0, 0x3feccccccccccccd, 0x3fda35696e58a32e), // before +2 ulp
+            (63.0, 64.0, 0x3feccccccccccccd, 0x3feff6576b490a16), // before -1 ulp
+            (77.0, 78.0, 0x3feccccccccccccd, 0x3feffdca5a50cc80), // before +1 ulp
+            (115.0, 116.0, 0x3feccccccccccccd, 0x3feffff5ad95d936), // before -1 ulp
+            (240.0, 241.0, 0x3feccccccccccccd, 0x3feffffffffeb5ca), // before -1 ulp
+            (317.0, 318.0, 0x3feccccccccccccd, 0x3fefffffffffffe6), // before +1 ulp
+            // ln p a binary64 tie: 1 - p = 2, 12, 40, 144, 176, 208, 240 units of 2^-53.
+            (1.0, 2.0, 0x3feffffffffffffe, 0x3cbffffffffffffe), // before +2 ulp
+            (33.0, 34.0, 0x3feffffffffffffe, 0x3d00ffffffffffee), // before +1 ulp
+            (609.0, 610.0, 0x3feffffffffffffe, 0x3d430ffffffffe95), // before +1 ulp
+            (4.0, 5.0, 0x3feffffffffffff4, 0x3cfdffffffffffe9), // before +1 ulp
+            (143.0, 144.0, 0x3feffffffffffff4, 0x3d4afffffffffd2b), // before +2 ulp
+            (2583.0, 2584.0, 0x3feffffffffffff4, 0x3d8e47ffffffc6b6), // before +1 ulp
+            (33.0, 34.0, 0x3fefffffffffffd8, 0x3d453ffffffffe49), // before +1 ulp
+            (986.0, 987.0, 0x3fefffffffffffd8, 0x3d9346ffffffd198), // before +1 ulp
+            (1.0, 2.0, 0x3fefffffffffff70, 0x3d21ffffffffffd7), // before +1 ulp
+            (6.0, 7.0, 0x3fefffffffffff50, 0x3d433ffffffffec1), // before +1 ulp
+            (29.0, 30.0, 0x3fefffffffffff30, 0x3d685ffffffff706), // before +1 ulp
+            (999.0, 1000.0, 0x3fefffffffffff10, 0x3dbd4bfffffe5346), // before +1 ulp
+            // Dyadic p above 0.9 (the two rows of the fuzzer's dyadic batch).
+            (12.0, 13.0, 0x3fede00000000000, 0x3fe2e6ed1e204fb2), // before +2 ulp
+            (212.0, 213.0, 0x3fed680000000000, 0x3feffffff7dc6d22), // before +1 ulp
+            // Random rows.
+            (426.0, 427.0, 0x3fefffffffffdfff, 0x3dfab0d57fe9ca2c), // before +2 ulp
+            (2678.0, 2679.0, 0x3feffffa0d4c8585, 0x3f7f013b94a7f80e), // before -1 ulp
+            (2.0, 3.0, 0x3fefffffff756841, 0x3e29fc73cf8f7412), // before +1 ulp
+            (716.0, 717.0, 0x3fefffffffffefff, 0x3df669667ff05352), // before +1 ulp
+            (112955.0, 112956.0, 0x3fefffee3fcbbe74, 0x3fe3b30e2d963e50), // before -1 ulp
+            (20497.0, 20498.0, 0x3fefffffffffd280, 0x3e5c7665f9abda18), // before +1 ulp
+        ];
+        for &(k, n, p_bits, expected) in rows {
+            let got = binom_dist_kernel(k, n, f64::from_bits(p_bits), true).unwrap().to_bits();
+            assert_eq!(got, expected, "BINOM.DIST({k}, {n}, {p_bits:#018x}, TRUE): got {got:#018x}");
         }
     }
 
