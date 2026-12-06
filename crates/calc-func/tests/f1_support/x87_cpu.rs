@@ -84,9 +84,8 @@ pub fn answers_as_intel() -> bool {
 /// listed row, its entry changes here with it (the test
 /// `x87_cpu_expects_what_the_chosen_backend_answers` fails until it does).
 fn model_reproduces(vendor: &str, instruction: &str) -> bool {
-    // Intel FYL2X: log2 cut to 67 bits (dc-gj1cr.5), all 13 LN rows
-    // (`soft_intel_ln_returns_the_measured_intel_results`).
-    matches!((vendor, instruction), ("GenuineIntel", "FYL2X"))
+    // Both FYL2X models match their vendor on all 13 listed LN rows (dc-gj1cr.5).
+    matches!((vendor, instruction), ("GenuineIntel" | "AuthenticAMD", "FYL2X"))
 }
 
 pub struct Measurement {
