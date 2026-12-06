@@ -805,6 +805,58 @@ fn dc_17spk_26__used_range_or_null_object_is_null_on_an_empty_sheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn failed_used_range_read_releases_the_acquired_range() {
+    struct FailedCount<'a> {
+        model: &'a WorkbookAutomation,
+        held_ranges: Cell<usize>,
+    }
+
+    impl ObjectModel for FailedCount<'_> {
+        fn application(&self) -> ObjectRef {
+            self.model.application()
+        }
+
+        fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Outcome {
+            if matches!(target.key, ObjectKey::Range(_)) && call.member.name == "Count" {
+                return Err(AutoError::excel(1004, "failed to read the range count"));
+            }
+            let result = self.model.invoke(target, call);
+            if matches!(
+                &result,
+                Ok(AutoValue::Object(ObjectRef { key: ObjectKey::Range(_), .. }))
+            ) {
+                self.held_ranges.set(self.held_ranges.get() + 1);
+            }
+            result
+        }
+
+        fn released(&self, target: &ObjectRef) {
+            if matches!(target.key, ObjectKey::Range(_)) {
+                self.held_ranges.set(self.held_ranges.get() - 1);
+            }
+            self.model.released(target);
+        }
+    }
+
+    let real = host();
+    let executor = Executor::new(FailedCount {
+        model: real.model(),
+        held_ranges: Cell::new(0),
+    });
+    let reply = batch(
+        &executor,
+        1,
+        used_range_ops("getUsedRangeOrNullObject", 5, false),
+    );
+    let failure = reply.error.unwrap();
+    assert_eq!(failure.code, "GeneralException");
+    assert_eq!(failure.ordinal, 4);
+    executor.release(1);
+    assert_eq!(executor.model().held_ranges.get(), 0);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_17spk_26__used_range_covers_the_occupied_cells() {
     let host = host();
     let reply = batch(
