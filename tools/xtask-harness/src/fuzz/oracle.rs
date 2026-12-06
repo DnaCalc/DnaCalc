@@ -2,7 +2,7 @@
 //! multi-worker bulk + interactive pipelining, and parallel 64-point Excel frontier bisection
 //! (`dc-ztvv.21`).
 //!
-//! Predictions are ALWAYS written and SHA-256-hashed BEFORE any Touchstone request is submitted.
+//! Each batch's predictions are written and SHA-256-hashed before submitting its calls.
 //! Only rows where Excel's answer genuinely differed (and input readback matched bit-for-bit)
 //! are recorded as discrepancies and exported to `bank-rows`.
 
@@ -11,8 +11,8 @@ use super::boundary::{
     record_excel_window_flips, set_axis_f64,
 };
 use super::cluster::{
-    DiscrepancyRow, RegionStats, RowOutcome, build_clusters, cluster_key_for, dna_fault_kind,
-    is_dna_fault, judge_pair,
+    BankInputKey, DiscrepancyRow, RegionStats, RowOutcome, bank_input_key,
+    bank_reading_separators, build_clusters, cluster_key_for, dna_fault_kind, is_dna_fault, judge_pair,
 };
 use super::domain::DomainSpec;
 use super::fractal::{
@@ -51,7 +51,7 @@ pub(super) struct SweepPolicy {
     next_chunk: Cell<usize>,
     next_witness_id: Cell<usize>,
     envs: RefCell<BTreeMap<String, Value>>,
-    banked_keys: RefCell<HashSet<String>>,
+    banked_keys: RefCell<HashSet<BankInputKey>>,
     recorded_files: RefCell<Vec<PathBuf>>,
     exported_rows: Cell<usize>,
 }
@@ -113,7 +113,11 @@ impl SweepPolicy {
                     {
                         max_witness_seq = max_witness_seq.max(seq);
                     }
-                    if banked_keys.insert(canonical_case_key(&ws.function, &w.args)) {
+                    if banked_keys.insert(bank_input_key(
+                        &ws.function,
+                        &w.args,
+                        bank_reading_separators(&ws, &w.reading),
+                    )) {
                         exported_rows += 1;
                     }
                 }
@@ -161,7 +165,10 @@ impl SweepPolicy {
         let mut banked = self.banked_keys.borrow_mut();
         let fresh: Vec<&DiscrepancyRow> = differences
             .iter()
-            .filter(|d| banked.insert(canonical_case_key(&cfg.function, &d.case.args)))
+            .filter(|d| {
+                let separators = all.get(&d.env_id).and_then(touchstone_separators);
+                banked.insert(bank_input_key(&cfg.function, &d.case.args, separators))
+            })
             .collect();
         if fresh.is_empty() {
             return Ok(());
