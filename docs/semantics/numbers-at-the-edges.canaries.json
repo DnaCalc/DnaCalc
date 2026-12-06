@@ -1,7 +1,7 @@
 {
   "format": "dnacalc-witness-set/1",
   "function": "_CASE",
-  "selection": "Worksheet formula canaries for the numbers-at-the-edges atlas. Enter formula at the recorded location in a fresh General sheet. Compare Value2 with expected_bits.",
+  "selection": "Worksheet formula canaries for the numbers-at-the-edges atlas. Enter literal-only formulas at at in a fresh General sheet. For rows with a sheet case in args[0], place its probes in order, calculate and read probe_index. Compare Value2 with expected_bits.",
   "readings": [
     {
       "id": "9e6de0f4830b4b4d8f9bd088c56b3e36",
@@ -100,6 +100,24 @@
         "input_transport": "Formula2",
         "cell_layout": "touchstone/1 sheet case"
       }
+    },
+    {
+      "id": "2e93a423b2be482095dc06563b9b6985",
+      "source": "dna-koderbot:~/codex-runs/na1/boundary-reply.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na1",
+      "timestamp": "2026-12-06T06:03:11.775524+00:00"
+    },
+    {
+      "id": "2361e5ed164a4a4ea1198e4e6135dc88",
+      "source": "dna-koderbot:~/codex-runs/na1/entrychecks-reply.json",
+      "excel_build": "16.0.20625.20142",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "na1",
+      "timestamp": "2026-12-06T06:05:04.810600+00:00"
     }
   ],
   "witnesses": [
@@ -153,6 +171,16 @@
     {"id": "na1-d047c258a1d85d01", "args": [], "formula": "=(POWER(0.5,1022.5))*POWER(2,100)", "expected_bits": "0x0646a09e667f3d2a", "reading": "bc07d72fd421425aa37377f5bd11d16c", "claim": "NUM.SUBNORMAL.POWER-PATH", "at": "S!H16"},
     {"id": "na1-e3e78809bb84a6ae", "args": [], "formula": "=(0.25)^(511.5)", "expected_bits": "0x0007ffffffffffba", "reading": "bc07d72fd421425aa37377f5bd11d16c", "claim": "NUM.SUBNORMAL.POWER-PATH", "at": "S!H29"},
     {"id": "na1-11c286c75e6eed2c", "args": [], "formula": "=PRODUCT(POWER(2,-1022),0.5,POWER(2,100))", "expected_bits": "0x0000000000000000", "reading": "bc07d72fd421425aa37377f5bd11d16c", "claim": "NUM.SUBNORMAL.PRODUCT-ORDER", "at": "S!H37"},
-    {"id": "na1-17a257b9d632d74e", "args": [], "formula": "=PRODUCT(POWER(2,-1022),POWER(2,100),0.5)", "expected_bits": "0x0640000000000000", "reading": "bc07d72fd421425aa37377f5bd11d16c", "claim": "NUM.SUBNORMAL.PRODUCT-ORDER", "at": "S!H39"}
+    {"id": "na1-17a257b9d632d74e", "args": [], "formula": "=PRODUCT(POWER(2,-1022),POWER(2,100),0.5)", "expected_bits": "0x0640000000000000", "reading": "bc07d72fd421425aa37377f5bd11d16c", "claim": "NUM.SUBNORMAL.PRODUCT-ORDER", "at": "S!H39"},
+    {"id": "na1-cell-pos-unit.formula2.source", "formula": "=(POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)", "at": "S!A1", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A1", "formula": "=(POWER(2,-1022)*(1+POWER(2,-52)))-POWER(2,-1022)"}]}}], "probe_index": 0, "claim": "NUM.SUBNORMAL.CELL-READ", "reading": "2e93a423b2be482095dc06563b9b6985", "expected_bits": "0x0000000000000001"},
+    {"id": "na1-cell-neg-max.local.copy", "formula": "=J4", "at": "S!K4", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!J4", "formula": "=(POWER(2,-1022)*(1+POWER(2,-52)))-(2*POWER(2,-1022))", "entry": "local"}, {"at": "S!K4", "formula": "=J4"}]}}], "probe_index": 1, "claim": "NUM.SUBNORMAL.DEPENDENT", "reading": "2e93a423b2be482095dc06563b9b6985", "expected_bits": "0x800fffffffffffff"},
+    {"id": "na1-cell-pos-max.formula2.scale", "formula": "=A3*2^100", "at": "S!C3", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A3", "formula": "=(2*POWER(2,-1022))-(POWER(2,-1022)*(1+POWER(2,-52)))"}, {"at": "S!C3", "formula": "=A3*2^100"}]}}], "probe_index": 1, "claim": "NUM.SUBNORMAL.DEPENDENT", "reading": "2e93a423b2be482095dc06563b9b6985", "expected_bits": "0x064ffffffffffffe"},
+    {"id": "na1-cell-neg-unit.local.scale", "formula": "=J2*2^100", "at": "S!L2", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!J2", "formula": "=POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))", "entry": "local"}, {"at": "S!L2", "formula": "=J2*2^100"}]}}], "probe_index": 1, "claim": "NUM.SUBNORMAL.DEPENDENT", "reading": "2e93a423b2be482095dc06563b9b6985", "expected_bits": "0x8310000000000000"},
+    {"id": "na1-cell-negative-zero.formula2.copy", "formula": "=A8", "at": "S!B8", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A8", "formula": "=-0"}, {"at": "S!B8", "formula": "=A8"}]}}], "probe_index": 1, "claim": "NUM.NEGZERO.CELL", "reading": "2e93a423b2be482095dc06563b9b6985", "expected_bits": "0x0000000000000000"},
+    {"id": "na1-cell-refused.formula2.blank", "formula": "=ISBLANK(A1)", "at": "S!D1", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A1", "formula": "=1E-310"}, {"at": "S!D1", "formula": "=ISBLANK(A1)"}]}}], "probe_index": 1, "claim": "NUM.LITERAL.STORED-FORMULA", "reading": "2361e5ed164a4a4ea1198e4e6135dc88", "expected_bits": "logical:True"},
+    {"id": "na1-cell-refused.local.has", "formula": "=ISFORMULA(J1)", "at": "S!K1", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!J1", "formula": "=1E-310", "entry": "local"}, {"at": "S!K1", "formula": "=ISFORMULA(J1)"}]}}], "probe_index": 1, "claim": "NUM.LITERAL.STORED-FORMULA", "reading": "2361e5ed164a4a4ea1198e4e6135dc88", "expected_bits": "logical:False"},
+    {"id": "na1-cell-cutoff.local.stored", "formula": "=FORMULATEXT(J3)", "at": "S!L3", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!J3", "formula": "=2.2250738585072099E-308", "entry": "local"}, {"at": "S!L3", "formula": "=FORMULATEXT(J3)"}]}}], "probe_index": 1, "claim": "NUM.LITERAL.STORED-FORMULA", "reading": "2361e5ed164a4a4ea1198e4e6135dc88", "expected_bits": "text:=0"},
+    {"id": "na1-cell-zero.formula2.stored", "formula": "=FORMULATEXT(A2)", "at": "S!C2", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A2", "formula": "=-0"}, {"at": "S!C2", "formula": "=FORMULATEXT(A2)"}]}}], "probe_index": 1, "claim": "NUM.LITERAL.STORED-FORMULA", "reading": "2361e5ed164a4a4ea1198e4e6135dc88", "expected_bits": "text:=0"},
+    {"id": "na1-cell-kept.formula2.stored", "formula": "=FORMULATEXT(A4)", "at": "S!C4", "args": [{"type": "sheet_case", "value": {"sheets": [{"name": "S", "cells": {}}], "names": {}, "probes": [{"at": "S!A4", "formula": "=2.2250738585072100E-308"}, {"at": "S!C4", "formula": "=FORMULATEXT(A4)"}]}}], "probe_index": 1, "claim": "NUM.LITERAL.STORED-FORMULA", "reading": "2361e5ed164a4a4ea1198e4e6135dc88", "expected_bits": "text:=2.22507385850721E-308"}
   ]
 }
