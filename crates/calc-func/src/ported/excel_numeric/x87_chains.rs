@@ -971,7 +971,28 @@ mod tests {
             )
             .to_bits()
         );
-        assert!(beta_fraction::<Soft>(2.0, 1.0e200, 0.5, 0.5, 1.0).is_nan());
+        assert!(beta_fraction::<Soft>(45.0, 1.0e200, 1.0e-205, 1.0, 1.0).is_nan());
+        assert_eq!(
+            beta_fraction::<Soft>(
+                f64::from_bits(0x4933_a9a7_9dc5_9bff),
+                f64::from_bits(0x6570_0000_0000_0000),
+                f64::from_bits(0x04e0_0000_0000_0000),
+                1.0,
+                0.0,
+            )
+            .to_bits(),
+            0.0_f64.to_bits()
+        );
+        assert!(
+            beta_fraction::<Soft>(
+                f64::from_bits(0x4933_a9a7_9dc5_9c00),
+                f64::from_bits(0x6570_0000_0000_0000),
+                f64::from_bits(0x04e0_0000_0000_0000),
+                1.0,
+                0.0,
+            )
+            .is_nan()
+        );
         assert_eq!(
             beta_up_sum::<Soft>(3.5, 0.5, 0.875, 0.125, 20).to_bits(),
             excel_beta_up_sum(3.5, 0.5, 0.875, 0.125, 20).to_bits()
@@ -1375,7 +1396,15 @@ fn beta_fraction<F: Fpu>(a: f64, b: f64, x: f64, y: f64, bf: f64) -> f64 {
         cl = TINY;
     }
     dl = st(&F::div(&one, &load(dl), CW));
-    f = st(&F::mul(&load(f), &load(st(&F::mul(&load(cl), &load(dl), CW))), CW));
+    let del0 = st(&F::mul(&load(cl), &load(dl), CW));
+    f = st(&F::mul(&load(f), &load(del0), CW));
+    // Excel 16.0.20625 (Touchstone, dc-j9k.821): Modified Lentz checks `|del - 1| <= 10 * EPS`
+    // at `iter = 0` as well (`del_0 = st(st(b0 + 1e30) * st(1 / b0))`), exiting before `iter = 1`
+    // when `|b0|` is large enough (reproducing both dc-j9k.662 near 2^1022 and the period-3
+    // `#NUM! <-> 0` sawtooth around `s ~ 4.385e44`).
+    if (del0 - 1.0).abs() <= STOP_TOL {
+        return st(&F::mul(&load(bf), &load(f), CW));
+    }
     for iter in 1..=10_000 {
         let ln = load(iter as f64);
         let lan = load(st(&F::add(&la, &ln, CW)));

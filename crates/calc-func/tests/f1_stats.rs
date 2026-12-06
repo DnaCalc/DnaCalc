@@ -9225,9 +9225,10 @@ fn dc_j9k_776_beta_density_first_shape_above_half_dbl_max_is_num() {
     error(pdf(0.3, 1.5e308, 1e307), Num);
 }
 
-/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662): BETADIST with both shapes near 2^1021..2^1022
-/// and a coordinate above the mean answers 1, not #NUM!: the continued fraction is skipped when
-/// the density prefactor is 0 (TOMS 708 bfrac), so its overflowing first term never matters.
+/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.662; refined in dc-j9k.821): BETADIST with both shapes
+/// near 2^1021..2^1022 and a coordinate above the mean answers 1, not #NUM!: `|b0| ~ 1.74e307`
+/// satisfies Modified Lentz `|del_0 - 1| <= 10 * EPS` at `iter = 0`, exiting before `iter = 1`'s
+/// overflowing `nox` is reached (`0 * f = 0`).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_j9k_662_betadist_huge_shapes_zero_prefactor_skips_the_fraction() {
