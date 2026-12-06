@@ -2902,6 +2902,32 @@ fn text_uses_first_sections_locale_and_active_calendar_position() {
     }
 }
 
+/// Excel 16.0.20625.20142 writes East Asian digits in explicit numeric
+/// fields and spells the integer part of a fixed-notation General value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_east_asian_numbering() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (1_234_567_890.0, "[$-1b000409]General", "十二億三千四百五十六万七千八百九十"),
+        (100_000_101.0, "[$-1e000409]General", "一亿○一百○一"),
+        (1_000_001_001.0, "[$-1f000409]General", "壹拾亿壹仟零壹"),
+        (1_234_567_890.0, "[$-22000409]0.000E+00", "壹.貳參伍E+零玖"),
+        (12.375, "[$-9b000409]# 0/16", "一二 六/一六"),
+        (-1234.125, "[$-27000409]0.000;\"(21)\"0.000", "(21)일이삼사.일이오"),
+        (45008.0, "[$-20000409]yyyy-mm-dd", "２０２３-０３-２３"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 splits the fractional day before converting
 /// its remaining fractional second to the display precision.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2920,5 +2946,32 @@ fn text_splits_fractional_day_at_each_time_unit() {
         (f64::from_bits(0x3fec_8c31_8a55_214b), "yyyy-mm-dd HH:mm:ss.000", "1900-01-00 21:24:38.603"),
     ] {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 uses positional East Asian digits in short
+/// date fields and elapsed time, with different leading-one rules for each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_east_asian_date_and_elapsed_units() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45008.0, "[$-1b000409]yy-m-d", "二十三-三-二十三"),
+        (45008.0, "[$-1b000409]yyyy-mm-dd", "二〇二三-〇三-二十三"),
+        (f64::from_bits(0x3fe1_8ec0_d0be_8a34), "[$-1b000409]hh:mm:ss.000", "十三:十:〇五.六〇〇"),
+        (10.0 / 24.0, "[$-1e000409][hhh]", "○一十"),
+        (100_000_000.0, "[$-1b000409][s]", "八兆六千四百億"),
+        (1_000_000_000_000.5, "[$-1b000409][s]", "八六四〇〇兆四万三千二百"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b030411]ggge yyyy yy y m mm d dd", "令和十七 十七 十七 十七 十一 十一 二十一 二十一"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b07041e]yyyy yy y bbbb m mm d dd", "二五七八 三十五 三十五 二五七八 十一 十一 二十一 二十一"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
     }
 }
