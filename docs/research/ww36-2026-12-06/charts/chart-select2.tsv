@@ -1,0 +1,7 @@
+select	Chart.Select (cell selected first)	ERR 0x800A03EC Select method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	Chart.Activate (cell selected first)	ERR 0x800A03EC Activate method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	cell selected again	n/a	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	Chart.Select while Sheet2 active	ERR 0x800A03EC Select method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet2
+select	Chart.Activate while Sheet2 active	ERR 0x800A03EC Activate method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet2
+select	Chart.Select Visible=False	ERR 0x800A03EC Select method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet1
+select	Chart.Activate Visible=False	ERR 0x800A03EC Activate method of Chart class failed	ActiveChart=null Selection=Range ActiveSheet=Sheet1

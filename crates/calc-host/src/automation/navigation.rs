@@ -103,6 +103,25 @@ impl WorkbookAutomation {
             ReportItem::Chart(part),
         ))
     }
+
+    /// Project a workbook tab through the interface of its loaded sheet kind.
+    pub(super) fn project_sheet(meta: &BookView, sheet: SheetId) -> Reply {
+        if meta.chart_sheets.contains(&sheet) {
+            return Self::chart_of_sheet(meta, sheet);
+        }
+        let interface = if meta.dialog_sheets.contains(&sheet) {
+            "DialogSheet"
+        } else {
+            "Worksheet"
+        };
+        Ok(AutoValue::Object(object(
+            interface,
+            ObjectKey::Worksheet {
+                workbook: meta.workbook,
+                sheet,
+            },
+        )))
+    }
     fn worksheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
@@ -211,22 +230,7 @@ impl WorkbookAutomation {
                 )));
             }
             let sheet = Self::find_sheet(&sheets, call.arg(0))?;
-            if meta.dialog_sheets.contains(&sheet.id()) {
-                return Err(AutoError::not_modelled(
-                    "a DialogSheet from Sheets",
-                    "dc-oxh8w.57",
-                ));
-            }
-            if meta.chart_sheets.contains(&sheet.id()) {
-                return Self::chart_of_sheet(meta, sheet.id());
-            }
-            Ok(AutoValue::Object(object(
-                "Worksheet",
-                ObjectKey::Worksheet {
-                    workbook: meta.workbook,
-                    sheet: sheet.id(),
-                },
-            )))
+            Self::project_sheet(meta, sheet.id())
         })
     }
     fn sheets_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

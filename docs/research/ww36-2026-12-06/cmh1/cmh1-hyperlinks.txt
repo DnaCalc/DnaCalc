@@ -1,0 +1,44 @@
+source-before-copy | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+source-before-copy | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+source-before-copy | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+source-before-copy | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+source-before-copy | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+source-before-copy | count=5 sheet=Source
+copy-after-itself | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+copy-after-itself | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+copy-after-itself | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+copy-after-itself | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+copy-after-itself | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+copy-after-itself | count=5 sheet=Source (2)
+copy-to-new-workbook | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+copy-to-new-workbook | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+copy-to-new-workbook | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+copy-to-new-workbook | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+copy-to-new-workbook | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+copy-to-new-workbook | count=5 sheet=Source
+reopen hl-source.xlsx/Source | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+reopen hl-source.xlsx/Source | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+reopen hl-source.xlsx/Source | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+reopen hl-source.xlsx/Source | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+reopen hl-source.xlsx/Source | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+reopen hl-source.xlsx/Source | count=5 sheet=Source
+reopen hl-source.xlsx/Source (2) | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+reopen hl-source.xlsx/Source (2) | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+reopen hl-source.xlsx/Source (2) | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+reopen hl-source.xlsx/Source (2) | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+reopen hl-source.xlsx/Source (2) | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+reopen hl-source.xlsx/Source (2) | count=5 sheet=Source (2)
+reopen hl-source.xlsx/Other | count=0 sheet=Other
+PART hl-source.xlsx:xl/worksheets/sheet1.xml => <hyperlink ref="A1" location="'Source'!D1" display="self" xr:uid="{2D7A18C7-3F1A-4E2E-BC4B-48AFAFECC144}"/> <hyperlink ref="A2" location="'Other'!D1" display="other" xr:uid="{E4782C94-F33D-491B-BFA3-67C1F393E619}"/> <hyperlink ref="A3" r:id="rId1" location="total" xr:uid="{BCB90396-066A-4497-81B3-0ED52DE49089}"/> <hyperlink ref="A4" r:id="rId2" xr:uid="{CF8304E2-495B-4832-A752-2A88547F6E20}"/> <hyperlink ref="A5" tooltip="tip text" display="withtip" xr:uid="{965CFE73-8F05-4B9B-9684-7BC5206A0252}"/>
+PART hl-source.xlsx:xl/worksheets/sheet2.xml => <hyperlink ref="A1" location="'Source'!D1" display="self" xr:uid="{029FB5C5-7343-4537-B191-F2EBA69A6EE0}"/> <hyperlink ref="A2" location="'Other'!D1" display="other" xr:uid="{24E8FD23-58BE-4150-8FA3-CD887B75D78F}"/> <hyperlink ref="A3" r:id="rId1" location="total" xr:uid="{FC2A9956-3AF7-4249-8B78-BABDB4035DEC}"/> <hyperlink ref="A4" r:id="rId2" xr:uid="{6B4574C3-8770-498A-93EE-A93AC7F1E605}"/> <hyperlink ref="A5" tooltip="tip text" display="withtip" xr:uid="{5781CAB8-EF60-4A25-B4C8-6C377DACC129}"/>
+PART hl-source.xlsx:xl/worksheets/sheet3.xml => 
+PART hl-source.xlsx:xl/worksheets/_rels/sheet1.xml.rels => 
+PART hl-source.xlsx:xl/worksheets/_rels/sheet2.xml.rels => 
+reopen hl-newwb.xlsx/Source | Address=[] SubAddress=['Source'!D1] Text=[self] ScreenTip=[] Range=A1
+reopen hl-newwb.xlsx/Source | Address=[] SubAddress=['Other'!D1] Text=[other] ScreenTip=[] Range=A2
+reopen hl-newwb.xlsx/Source | Address=[https://example.invalid/report] SubAddress=[total] Text=[web] ScreenTip=[] Range=A3
+reopen hl-newwb.xlsx/Source | Address=[other.xlsx] SubAddress=[] Text=[relative] ScreenTip=[] Range=A4
+reopen hl-newwb.xlsx/Source | Address=[] SubAddress=[] Text=[withtip] ScreenTip=[tip text] Range=A5
+reopen hl-newwb.xlsx/Source | count=5 sheet=Source
+PART hl-newwb.xlsx:xl/worksheets/sheet1.xml => <hyperlink ref="A1" location="'Source'!D1" display="self" xr:uid="{1E763C89-06FF-4AAA-A10B-B4994AAC1404}"/> <hyperlink ref="A2" location="'Other'!D1" display="other" xr:uid="{2608F5E8-D73D-4096-BD48-1AE1AF57B7B3}"/> <hyperlink ref="A3" r:id="rId1" location="total" xr:uid="{1B333062-8A82-418B-8B20-022E75FDB9B9}"/> <hyperlink ref="A4" r:id="rId2" xr:uid="{37FA385E-4941-4CC6-BC36-EBAACB885CF8}"/> <hyperlink ref="A5" tooltip="tip text" display="withtip" xr:uid="{C1F95108-0992-49C7-B267-C9E7AEC8F6F5}"/>
+PART hl-newwb.xlsx:xl/worksheets/_rels/sheet1.xml.rels => 

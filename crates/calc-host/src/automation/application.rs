@@ -624,28 +624,29 @@ impl WorkbookAutomation {
                 Ok(mode @ (0 | 1)) => mode as i32,
                 _ => return Err(AutoError::excel(1004, "Unable to set the ThreadMode property of the MultiThreadedCalculation class")),
             };
-            let (enabled, _, count) = self.runtime().app.multithreaded.get();
-            self.runtime().app.multithreaded.set((enabled, mode, count));
+            // Selecting either thread mode re-enables multithreaded calculation (ww36).
+            let (_, _, count) = self.runtime().app.multithreaded.get();
+            self.runtime().app.multithreaded.set((true, mode, count));
             Ok(AutoValue::Empty)
         })
     }
 
-    /// Automatic mode reports the logical processor count when enabled and one when disabled.
-    /// Manual mode reports the configured count.
+    /// Disabled calculation reports one thread. When enabled, automatic mode reports the processor
+    /// count and manual mode reports the configured count.
     fn get_mtc_count(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
         let (enabled, mode, count) = self.runtime().app.multithreaded.get();
+        if !enabled {
+            return Ok(AutoValue::I4(1));
+        }
         if mode == 0 {
-            if !enabled {
-                return Ok(AutoValue::I4(1));
-            }
             let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
             return Ok(AutoValue::I4(i32::try_from(processors).unwrap_or(i32::MAX)));
         }
         Ok(AutoValue::I4(count))
     }
 
-    /// Excel's thread box takes 1 to 1024.
+    /// Setting a valid count selects manual thread mode (ww36).
     fn put_mtc_count(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_write(|_| {
             if call.args.len() != 1 {
@@ -653,10 +654,10 @@ impl WorkbookAutomation {
             }
             let count = match geometry::integer(call.arg(0)) {
                 Ok(count @ 1..=1024) => count as i32,
-                _ => return Err(AutoError::excel(1004, "Unable to set the ThreadCount property of the MultiThreadedCalculation class")),
+                Ok(_) => return Err(AutoError::Status(0x8007_0057_u32 as i32)),
+                Err(_) => return Err(AutoError::excel(1004, "Unable to set the ThreadCount property of the MultiThreadedCalculation class")),
             };
-            let (enabled, mode, _) = self.runtime().app.multithreaded.get();
-            self.runtime().app.multithreaded.set((enabled, mode, count));
+            self.runtime().app.multithreaded.set((true, 1, count));
             Ok(AutoValue::Empty)
         })
     }

@@ -21,8 +21,8 @@ fn part_text(package: &[u8], name: &str) -> String {
     String::from_utf8(document.package().read_part(name).expect("the part")).unwrap()
 }
 
-/// The chart XML of the chart `kind` creates over the first columns of the sheet.
-fn created(kind: &str) -> String {
+/// Save a workbook with the combination chart `kind` over the first columns of the sheet.
+pub(super) fn saved_combination(kind: &str) -> (Vec<u8>, String) {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(WORKBOOK.to_vec()));
     let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
         .expect("it opens");
@@ -46,6 +46,12 @@ fn created(kind: &str) -> String {
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved)
         .expect("it saves");
+    (saved, part)
+}
+
+/// The chart XML of the chart `kind` creates over the first columns of the sheet.
+fn created(kind: &str) -> String {
+    let (saved, part) = saved_combination(kind);
     if let Ok(dir) = std::env::var("DNACALC_UI30_CHARTS") {
         std::fs::write(format!("{dir}/{kind}.xlsx"), &saved).unwrap();
     }

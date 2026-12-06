@@ -32,6 +32,12 @@ impl WorkbookAutomation {
             Self::worksheet_visible,
         );
         handlers.on(
+            "DialogSheet",
+            "Visible",
+            InvokeKind::Get,
+            Self::worksheet_visible,
+        );
+        handlers.on(
             "Worksheet",
             "Visible",
             InvokeKind::Put,

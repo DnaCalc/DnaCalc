@@ -8,6 +8,7 @@ use super::report::report;
 use super::report_draw::number;
 use super::*;
 use crate::WorkbookCommand;
+use calc_doc_model::{Chart, ChartAxis};
 use calc_object_model::ReportItem;
 
 const AXES: &str = "dc-oxh8w.3";
@@ -56,6 +57,41 @@ fn axis_of(c: &calc_doc_model::Chart, kind: u8) -> Option<&calc_doc_model::Chart
     mine.into_iter().find(wanted)
 }
 
+/// Excel's saved UI28 combinations have reciprocal category/value pairs at the left and right.
+/// Each plot names its pair, and the order of the plots varies independently of the axis group.
+fn combination_axis_groups(chart: &Chart) -> Option<[[&ChartAxis; 2]; 2]> {
+    if chart.axes.len() != 4 {
+        return None;
+    }
+    let pair = |side| {
+        let value = chart.axes.iter().find(|axis| {
+            axis.kind == "valAx" && axis.position.as_deref() == Some(side)
+        })?;
+        let category = chart.axes.iter().find(|axis| {
+            matches!(axis.kind.as_str(), "catAx" | "dateAx")
+                && axis.position.as_deref() == Some("b")
+                && axis.id != value.id
+                && value.cross_axis == Some(axis.id)
+                && axis.cross_axis == Some(value.id)
+        })?;
+        Some([category, value])
+    };
+    let groups = [pair("l")?, pair("r")?];
+    if groups[0].iter().any(|axis| groups[1].iter().any(|other| axis.id == other.id)) {
+        return None;
+    }
+    groups
+        .iter()
+        .all(|[category, value]| {
+            chart.plots.iter().any(|plot| {
+                plot.axis_ids.len() == 2
+                    && plot.axis_ids.contains(&category.id)
+                    && plot.axis_ids.contains(&value.id)
+            })
+        })
+        .then_some(groups)
+}
+
 impl WorkbookAutomation {
     fn axis_key(target: &ObjectRef) -> Result<u8, AutoError> {
         match &target.key {
@@ -88,17 +124,32 @@ impl WorkbookAutomation {
             ));
         }
         let group = if call.arg(1).is_missing() { 1 } else { geometry::integer(call.arg(1))? };
+        let in_combination = |chart: &Chart| {
+            if kind > 2 {
+                return None;
+            }
+            let groups = combination_axis_groups(chart)?;
+            Some(!groups[group as usize - 1][kind as usize - 1].deleted)
+        };
         if group == 1 {
             return self.real_chart(target, |chart| {
-                AutoValue::Bool(axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted))
+                AutoValue::Bool(in_combination(chart).unwrap_or_else(|| {
+                    axis_of(chart, kind as u8).is_some_and(|axis| !axis.deleted)
+                }))
             });
         }
-        // The chart creation path creates only primary axes. File-held charts can carry another group.
-        if group == 2 && kind <= 2 && self.real_chart(target, |chart| {
-            chart.drawing_id.is_some() || chart.part.is_empty()
-                || chart.axes.iter().all(|axis| axis.deleted)
-        })? {
-            return Ok(AutoValue::Bool(false));
+        if group == 2 && kind <= 2 {
+            let present = self.real_chart(target, |chart| {
+                in_combination(chart).or_else(|| {
+                    (chart.drawing_id.is_some()
+                        || chart.part.is_empty()
+                        || chart.axes.iter().all(|axis| axis.deleted))
+                        .then_some(false)
+                })
+            })?;
+            if let Some(present) = present {
+                return Ok(AutoValue::Bool(present));
+            }
         }
         Err(AutoError::not_modelled("Chart.HasAxis outside the primary axis group", AXES))
     }
