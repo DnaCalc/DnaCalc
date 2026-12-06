@@ -258,7 +258,7 @@ detected the dc-j9k.76 fix in section 2.1.
 | Stratified | `strat 0..1 in 1000` | Index `i` falls in stratum `i mod 1000` with a counter-based jitter. |
 | Derived | `k = clamp(floor(n * p) + d, 0, n)` | Expressions over earlier axes with `+ - * /`, unary minus, `floor`, `trunc`, `min`, `max`, `abs`, `sqrt`, `nextup`, `nextdown`, `pow2(i)`, `pow10(i)` for i 0..22, and `powi(x, i)` by a fixed multiplication order. |
 | Distinct set | `distinct(0, 1, floor(n / 2), n)` | The listed expressions with repeats removed, so small `n` does not repeat an invocation. |
-| Joined axes | `cat(dec -2.000..2.000 step 0.001, pow10 -12..12 x 1 2.5 9.995)` | The values of the first axis followed by those of the second, under one name; a value is kept at its first occurrence, so overlapping walks do not repeat an invocation. |
+| Joined axes | `cat(dec -2.000..2.000 step 0.001, pow10 -12..12 x 1 2.5 9.995)` | The values of the first axis followed by those of the second, under one name. Plain concatenation: a value in both parts appears twice, and `--check` reports it (section 12, question 12). |
 
 Frontiers found by the steered fuzzer enter as explicit hex centres with an ulp walk around them.
 Appendix A writes recipes for four unlike families to test that these kinds are enough.
@@ -1202,8 +1202,8 @@ the CPU question until the data is in.
 12. **Repeats.** A sampled batch can repeat an invocation, and so can a product: `p-edges` as
     drafted has 972,918 rows and 865,654 distinct invocations, because two of its ulp walks
     overlap. *Recommendation:* `batch expand --check` reports the distinct count for every batch;
-    a batch labelled exhaustive with a repeat is refused (overlapping walks are written as one
-    `cat` axis, which keeps a value at its first occurrence); status lines count distinct
+    a batch labelled exhaustive with a repeat is refused, and its author moves or drops a centre
+    until the walks are disjoint (the language is not changed for this); status lines count distinct
     invocations and distinct discrepancies.
 13. **A count can go stale.** A status line is true for one engine commit. *Recommendation:* the
     line shows the commit it was verified at; the lane that changes a kernel refreshes it; the
@@ -1304,6 +1304,13 @@ What this exercise showed: derived values need `pow10`, unary minus and `distinc
 sometimes have to be joined under one name (`cat`); text arguments travel as cell text; a function
 with a solver (RATE, IRR) needs nothing new in the language, only bounded arguments and the cost
 probe.
+
+Round 2's reference model parses all four as printed and found that two of them repeat
+invocations: the PMT recipe has 384,000 rows and 372,480 distinct invocations (a typed rate
+divided by 12 equals another typed rate), and the TEXT recipe 24,456 rows and 24,420 distinct
+(the decimal grid and the powers of ten overlap). They stay as printed, because the golden
+vectors of milestone 1 are made from them. `batch expand --check` refuses their word "exhaustive",
+which is the rule of section 12, question 12, doing its work on this plan's own examples.
 
 ## Appendix B. The 13 rows of the hand-run batch
 
