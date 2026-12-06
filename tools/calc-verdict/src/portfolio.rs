@@ -150,10 +150,21 @@ pub fn kind(value: &CalcValue, form: Form) -> String {
     }
 }
 
-/// The stratum of a number.
+/// The stratum of a number: one of [`STRATA`], or `nan`, `neg/infinite` or `pos/infinite`, which
+/// are none of them (Excel's arguments are finite; a reading can carry them).
 pub fn stratum(x: f64) -> &'static str {
+    if x.is_nan() {
+        return "nan";
+    }
     if x == 0.0 {
         return if x.is_sign_negative() { "-0" } else { "+0" };
+    }
+    if x.is_infinite() {
+        return if x < 0.0 {
+            "neg/infinite"
+        } else {
+            "pos/infinite"
+        };
     }
     let a = x.abs();
     let band = if a < f64::MIN_POSITIVE {
@@ -808,7 +819,7 @@ pub fn measure<'a>(
                 CoreValue::Error(code) => {
                     typed.insert(format!("error {i} {}", error_name(*code)));
                 }
-                CoreValue::Number(x) => {
+                CoreValue::Number(x) if STRATA.contains(&stratum(*x)) => {
                     strata.insert((i, stratum(*x)));
                 }
                 _ => {}
