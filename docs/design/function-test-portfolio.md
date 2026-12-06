@@ -723,6 +723,17 @@ exist, and the bank supplies candidates for every numeric cell it holds. What is
 axes files, the typed and edge cells for five of the seven (readings to request), the canary
 files, the class lines, and the captured manifests that GB.3a brings.
 
+**At the end of PF.3 and PF.4's first pass (pf3, 2026-12-06).** P1 and P2 hold for all seven:
+five axes files and five canary files (aliases share), 4,425 canary rows, cells held of declared
+510 of 510 (BINOM.DIST, BINOMDIST), 486 of 486 (BINOM.INV, CRITBINOM), 522 of 522
+(BINOM.DIST.RANGE), 648 of 648 (NEGBINOM.DIST), 324 of 324 (NEGBINOMDIST). P3 has begun:
+`class-status.tsv` holds BINOM.DIST's full bank on `hard/INTEL-6-60`, 71,359 of 71,359 equal to
+the reference reading, and `class-inputs/INTEL-6-60/BINOM.DIST.json` holds the 12 appendix-B rows
+that await an Intel reading; the canaries are not yet judged per class and no soft-amd line is
+written. P4: no manifest is captured at a full Excel key (dc-t0kqx); `batch run --verify-only
+--status` writes `batch-status.tsv` once one is. P6: the Function Bank block and the `/status`
+totals are generated from these files. None of the seven is in place yet; P4 decides.
+
 ### 9.3 Order
 
 The catalogue's priority order (`docs/fuzz/order.tsv`: usage score x complexity score), taken by
