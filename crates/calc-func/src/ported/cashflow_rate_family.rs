@@ -774,6 +774,11 @@ pub(crate) fn xirr_kernel(
         return Err(WorksheetErrorCode::Num);
     }
     let f = |r: f64| xnpv_for_xirr(r, values, dates);
+    // Excel 16.0.20625 (lt2, dc-6hlvj; 48 Touchstone probes): the expansion toward -1 ends once
+    // 1 + b is at most sqrt(DBL_EPSILON) = 2^-26 and returns b when the net value there is within
+    // the bisection's tolerance (with every date equal the net value is the flow sum).
+    let settled_near_minus_one =
+        |b: f64, fb: f64| b + 1.0 <= 2.0_f64.powi(-26) && fb.abs() <= 2e-8 * values[0].abs();
     let f0 = f(0.0)?;
     let fg = f(g)?;
     let (mut a, mut b, mut fb, mut exp_cnt) = (0.0, g, fg, 0usize);
@@ -800,6 +805,9 @@ pub(crate) fn xirr_kernel(
                 b = 0.5 * (b - 1.0);
                 fb = f(b)?;
                 exp_cnt += 1;
+                if settled_near_minus_one(b, fb) {
+                    return Ok(b);
+                }
             }
         }
     } else if fg == 0.0 {
@@ -815,6 +823,9 @@ pub(crate) fn xirr_kernel(
             b = 0.5 * (b - 1.0);
             fb = f(b)?;
             exp_cnt += 1;
+            if settled_near_minus_one(b, fb) {
+                return Ok(b);
+            }
         }
     }
     let b_pos = fb > 0.0;

@@ -9856,6 +9856,24 @@ fn dc_oxh8w_3_primary_axes_save_and_reopen() {
         );
     }
 
+    // wh1, Excel 16.0.20625: a put on the missing secondary group succeeds and leaves it absent.
+    let revision = host.session.borrow().host().revision();
+    for (kind, visible) in [(1, true), (2, true), (1, false)] {
+        invoke_kind(
+            &model,
+            &chart,
+            "HasAxis",
+            InvokeKind::Put,
+            vec![AutoValue::I4(kind), AutoValue::I4(2), AutoValue::Bool(visible)],
+        )
+        .unwrap();
+        is_bool(
+            invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(kind), AutoValue::I4(2)]).unwrap(),
+            false,
+        );
+    }
+    assert_eq!(host.session.borrow().host().revision(), revision);
+
     invoke_kind(
         &model,
         &chart,
@@ -9954,6 +9972,17 @@ fn dc_oxh8w_3_combination_axes_save_and_reopen() {
     )
     .unwrap());
     let combo_ch = obj(invoke(&combo_model, &combo_co, "Chart", vec![]).unwrap());
+    // wh1, Excel 16.0.20625: PlotOrder starts at one within each plot in a combination chart.
+    for (index, order) in [(1, 1), (2, 2), (3, 1)] {
+        let series = obj(invoke_kind(
+            &combo_model,
+            &combo_ch,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(index)],
+        ).unwrap());
+        assert_eq!(int(invoke(&combo_model, &series, "PlotOrder", vec![]).unwrap()), order);
+    }
     let read4 = |m: &WorkbookAutomation, ch: &ObjectRef| {
         [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(a, g)| {
             match invoke(m, ch, "HasAxis", vec![AutoValue::I4(a), AutoValue::I4(g)]).unwrap() {
@@ -10244,6 +10273,8 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     )
     .unwrap();
     is_bool(invoke(&fmodel, &fs2, "IsFiltered", vec![]).unwrap(), true);
+    // wh1, Excel 16.0.20625: the filtered series has PlotOrder zero.
+    assert_eq!(int(invoke(&fmodel, &fs2, "PlotOrder", vec![]).unwrap()), 0);
     assert_eq!(int(invoke(&fmodel, &sc, "Count", vec![]).unwrap()), 2);
     let vis1 = obj(invoke_kind(
         &fmodel,
@@ -10263,6 +10294,8 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     .unwrap());
     assert_eq!(text(&fmodel, &vis1, "Name"), "Series1");
     assert_eq!(text(&fmodel, &vis2, "Name"), "Series3");
+    assert_eq!(int(invoke(&fmodel, &vis1, "PlotOrder", vec![]).unwrap()), 1);
+    assert_eq!(int(invoke(&fmodel, &vis2, "PlotOrder", vec![]).unwrap()), 2);
     assert_eq!(
         invoke_kind(
             &fmodel,
