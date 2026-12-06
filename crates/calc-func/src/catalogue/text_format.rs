@@ -721,8 +721,9 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let measured_separators = [decimal, group]
         .iter()
         .all(|c| matches!(c, Some('.' | ',' | ' ' | '\u{a0}')));
-    let host_profile = host_reader.filter(|_| measured_separators);
-    if host_profile.is_some_and(|profile| {
+    // The space rule holds with a letter or digit separator too (dc-rw9wi, Excel 16.0.20625.20142:
+    // ("12\u{2009}34", "123"), ("1\u{a0}234", "e") and ("1\u{a0}234", "abc") are #VALUE!).
+    if host_reader.is_some_and(|profile| {
         text.to_string_lossy()
             .chars()
             .any(|ch| Some(ch) != group && value_text::measured_space(ch, profile))
