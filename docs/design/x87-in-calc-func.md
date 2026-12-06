@@ -2,11 +2,57 @@
 
 The default x86-64 build runs x87 wherever a kernel reaches the `Native` backend. A wasm32
 build, an ARM build, and an x86-64 build with `soft-x87` run the same operation sequences
-through `Soft`. They preserve the extended intermediates and the locations of binary64
+through the software x87. They preserve the extended intermediates and the locations of binary64
 stores. For arithmetic steps this can reproduce double rounding. For a transcendental
 instruction the software and hardware answers can differ, even after a binary64 store.
 The selection is made at compile time in
-`crates/calc-func/src/ported/excel_numeric/mod.rs` (`Fpu`, `Hard`, `Soft`, `Native`).
+`crates/calc-func/src/ported/excel_numeric/mod.rs` (`Fpu`, `Native`, and the backends below).
+
+## Backends
+
+Owner direction 2026-12-06 (dc-gj1cr.9): on x86-64 the engine runs the processor's own
+instructions, always by default, so DNA Calc on a machine calculates the way Excel would on that
+machine. The software vendor models are optional compatibility modes there and the only route on
+wasm, ARM or a pure C build. A backend is chosen when the crate is built, never by looking at the
+processor.
+
+Two choices make a backend. Where the exactly specified operations run (add, subtract, multiply,
+divide, square root, FRNDINT, FSCALE, FPREM1 and the stores) changes speed only: the hardware and
+the software x87 give the same bits. Who answers the four instructions the manuals leave open
+(F2XM1, FYL2X, FPATAN, FPTAN, reached through ten call sites) changes results in the last bit.
+
+| Backend | Exactly specified operations | The four | Built with |
+|---|---|---|---|
+| `Hard` | hardware | the processor | x86-64, no feature: the default |
+| `HybridAmd` | hardware | the software AMD model | x86-64, `x87-amd` |
+| `HybridIntel` | hardware | the software Intel model | x86-64, `x87-intel` |
+| `SoftAmd` | software | the software AMD model | every other target by default; x86-64 with `soft-x87` |
+| `SoftIntel` | software | the software Intel model | `x87-intel` on another target, or with `soft-x87` |
+| `Soft` | software | the exact value rounded once | not selectable: the reference the models are measured against |
+| `Counting<B>` | as `B` | as `B` | `x87-count` wraps the chosen backend |
+
+`x87-amd` decides when both vendor features are on. The browser build answers as AMD because
+Excel's reference machine is AMD. `Counting` counts every operation per thread and records each
+call of the four with its operands and result (`take_counts`, `take_four_calls`); dc-xado4 uses it
+to tag the functions that reach the four and to attribute a difference between two classes to an
+instruction call.
+
+The models live in `soft87.rs` (`intel`, `amd`) and improve in place as the x87 atlas
+(`docs/x87-atlas/`) learns each instruction. Each is labelled by rows equal of rows run, per host
+class, never as exact before it is. State on 2026-12-06:
+
+| Model | Instruction | State |
+|---|---|---|
+| Intel | FYL2X | log2(x) cut to 67 bits, times y exactly, rounded once. On INTEL-6-60 (dna-koderbot): 19,990 of 20,000 mixed operands to nearest and 19,996 of 20,000 toward zero (the exact rounding: 18,727 and 18,769); 4,096 of 4,096 as LN calls it and 4,096 of 4,096 as LOG10 does (exact rounding: 3,848 and 3,846); on the 113 LN witnesses it differs from Excel on the AMD machine on exactly the 13 inputs where the Intel hardware does |
+| Intel | F2XM1, FPATAN, FPTAN | the exact value rounded once: 3,674, 3,993 and 3,883 of 4,096 random operands on INTEL-6-60 |
+| AMD | all four | the exact value rounded once. Not yet run by the atlas on an AMD host. Lane fsp1's probe (dc-as2q1) found AMD differing from it on 2.6% (F2XM1), 2.1% (FYL2X), 1.7% (FPATAN) and 2.2% (FPTAN) of random operands |
+| both | all four | precision control is ignored, as on the hardware (0 of 16,000 results change on INTEL-6-60; documented by both vendors); rounding control is honoured |
+
+Under Excel's control word the AMD model returns what the software x87 returned before this
+change, on every operand, so the browser build's answers are unchanged. A session-level choice
+(one process answering as either vendor) needs a backend that dispatches on the calculation's
+numeric context; it costs a branch per operation on the hardware path and waits for dc-xado4's
+measurements.
 
 ## Worksheet paths
 

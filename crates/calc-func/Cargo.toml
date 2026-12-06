@@ -15,6 +15,16 @@ portability = "portable"
 # Runs the software x87 (dc-8dg) on x86_64 too, where the entry points otherwise run the x87
 # instructions: the wasm32 route's x87 chains, measured natively (catalogue oracle, corpus).
 soft-x87 = []
+# Who answers the four x87 instructions the manuals leave open (F2XM1, FYL2X, FPATAN, FPTAN) when
+# the processor is not asked (docs/design/x87-in-calc-func.md, "Backends"; docs/x87-atlas). On
+# x86_64 either one selects the Hybrid backend: hardware arithmetic, the software vendor model for
+# the four. With `soft-x87`, and on every other target, it selects Soft-Intel or Soft-AMD; the
+# default there is AMD. `x87-amd` decides when both are on.
+x87-amd = []
+x87-intel = []
+# Counts every x87 operation per thread and records the calls of the four with their operands
+# (dc-xado4), around whichever backend is chosen.
+x87-count = []
 
 [dependencies]
 calc-catalogue = { path = "../calc-catalogue" }
