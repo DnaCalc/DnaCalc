@@ -57,6 +57,23 @@ commands (dc-gj1cr.3).
 |---|---|---|---|
 | `X87.ALL.INTEL-6-60.VALUE-repeat` | An execution repeats: 0 of 66,000 immediate repetitions (2,000 per instruction) gave another result or status word, and two canary runs gave byte-identical files (862 digest lines, 1,942,114 rows) | measured | settle.txt, last line; canary.tsv |
 
+## The interval probe (dc-r5jsp)
+
+`deep.tsv` (`x87-atlas deep`, walk sets `x87-deep/1`, HARNESS.md section 5): 256 walks of 4,096
+consecutive significands for each of the four, every row under RN, RD and RU, 4,194,304 rows,
+21 s. A second run gave a byte-identical file. Errors are `|v| - |E|` in ulps, `v` the internal
+value the three results bound, `E` the exact value (good to 2^-58 ulp).
+
+| Id | Claim | Status | Evidence |
+|---|---|---|---|
+| `X87.ALL.INTEL-6-60.RC-one-internal-value` | F2XM1, FYL2X, FPATAN, FPTAN: on every one of the 4,194,304 walk rows the RD, RN and RU results are one internal value rounded three ways (RD <= RN <= RU, at most one unit apart, RN at one end), and C1 under RN reports the side RN took | measured | deep.tsv, columns `consistent` and `c1_odd` (4,096 and 0 on every line). The walks stay above 2^-18; FPTAN's directed results below 2^-32 (`X87.FPTAN.INTEL-6-60.RC-tiny`) are not of this form |
+| `X87.F2XM1.INTEL-6-60.VALUE-walks` | No walk is explained by one smooth error: 0 of 256. The narrowest error window per walk is 0.0001 to 0.421 ulp (median 0.117); the fewest rows to drop for one error, 1 to 927 (median 256). 945,947 of 1,048,576 rows equal the exact rounding | measured | deep.tsv, F2XM1 lines: an internal rounding step shows in every walk |
+| `X87.FYL2X.INTEL-6-60.VALUE-walks` | With y = 1: 1 of 256 walks is explained by one smooth error; the other windows are 0.121 to 0.357 ulp (median 0.230), against 1/8 for a cut at 67 bits alone. The Intel model equals 999,432 of 1,048,576 rows, the exact rounding 934,877 | measured | deep.tsv, FYL2X lines |
+| `X87.FYL2X.INTEL-6-60.VALUE-cut67-step` | The 96 walk rows the cut-67 model misses are each one 2^-67 step (1/8 ulp at y = 1) from it: the hardware returns the rounding of the model's internal value one step lower in magnitude on 77 rows (centres 0.75 and just above 1) and one step higher on 19 (0.75 once, 1.4, 10). On 50 of the 100 rows (96 walk, 4 random) the model's internal value is the RN midpoint and the hardware's is on one side of it. So the hardware cuts to 67 bits a logarithm that is itself a little off, by less than a step | measured | `fyl2x-intel-misses.tsv` (`x87-atlas intervals` on the rows `canary --listed` gives for the model; column `fyl2x_cut67_error` against `err_lo`, `err_hi`) |
+| `X87.FPATAN.INTEL-6-60.VALUE-walks` | As ATAN calls it (`FPATAN(x, 1)`, 2^-16 <= abs(x) < 1): 184 of 256 walks are explained by one smooth error, 72 not (windows 0 to 0.096 ulp, median 0.0066). The smooth walks locate the error only to about half an ulp (intersection width median 0.497): atan is so close to the identity here that the exact value's place in its unit hardly moves along a walk. 1,038,892 of 1,048,576 rows equal the exact rounding | measured | deep.tsv, FPATAN lines |
+| `X87.FPTAN.INTEL-6-60.VALUE-walks` | 2^-17 <= abs(x) < pi/4: 146 of 256 walks one smooth error (located to about half an ulp, as FPATAN), 110 not (windows 0.004 to 0.385 ulp, median 0.153). 991,046 of 1,048,576 rows equal the exact rounding | measured | deep.tsv, FPTAN lines |
+| `X87.FPATAN.INTEL-6-60.RC-chain-atan` | As ATAN calls it, under RD and RU the hardware equals the exact rounding on 3,405 and 3,407 of 4,096 rows of `chain-atan` (abs(x) from 2^-60), against 4,091 under RN | measured | canary.tsv (`x87-canary/3`), `FPATAN chain-atan 173f, 1b3f` |
+
 ## The software x87 against the hardware
 
 Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,

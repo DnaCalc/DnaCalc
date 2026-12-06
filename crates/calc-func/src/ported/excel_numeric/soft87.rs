@@ -1052,7 +1052,17 @@ pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
         Class::Inf => return if u.neg { ext_chs(&ext_one(), cw) } else { *x },
         Class::Finite => {}
     }
-    big_expm1(Big::from_unpacked(&u).mul(Big::ln2())).to_ext(cw)
+    f2xm1_big(&u).to_ext(cw)
+}
+
+/// `2^x - 1` of a finite nonzero operand in 128 bits.
+fn f2xm1_big(u: &Unpacked) -> Big {
+    big_expm1(Big::from_unpacked(u).mul(Big::ln2()))
+}
+
+/// `log2 x` of a finite positive operand in 128 bits.
+fn log2_big(xu: &Unpacked) -> Big {
+    big_ln(Big::from_unpacked(xu)).div(Big::ln2())
 }
 
 /// `FYL2X`: `y * log2(x)`, `x > 0`.
@@ -1090,8 +1100,7 @@ pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     if yu.class == Class::Zero {
         return zero(yu.neg != (xu.exp < 0));
     }
-    let log2 = big_ln(Big::from_unpacked(&xu)).div(Big::ln2());
-    Big::from_unpacked(&yu).mul(log2).to_ext(cw)
+    Big::from_unpacked(&yu).mul(log2_big(&xu)).to_ext(cw)
 }
 
 /// `FYL2XP1`: `y * log2(1 + x)`, defined for `|x| < 1 - sqrt(2)/2`.
@@ -1105,8 +1114,13 @@ pub(crate) fn ext_fyl2xp1(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     if xu.class == Class::Zero || yu.class == Class::Zero {
         return zero(yu.neg != xu.neg);
     }
+    fyl2xp1_big(&yu, &xu).to_ext(cw)
+}
+
+/// `y * log2(1 + x)` of finite nonzero operands in 128 bits.
+fn fyl2xp1_big(yu: &Unpacked, xu: &Unpacked) -> Big {
     let one = Big::from_u64(1);
-    let xb = Big::from_unpacked(&xu);
+    let xb = Big::from_unpacked(xu);
     // ln(1+x) = 2 atanh(x / (2 + x)), without forming 1 + x.
     let s = xb.div(one.scale2(1).add(xb));
     let s2 = s.mul(s);
@@ -1123,7 +1137,7 @@ pub(crate) fn ext_fyl2xp1(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         j += 2;
     }
     let log2 = sum.scale2(1).div(Big::ln2());
-    Big::from_unpacked(&yu).mul(log2).to_ext(cw)
+    Big::from_unpacked(yu).mul(log2)
 }
 
 /// `FPATAN`: the angle of the point `(x, y)`, i.e. `atan(y / x)` placed in the quadrant of the
@@ -1156,19 +1170,23 @@ pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
             }
             pi
         }
-        _ => {
-            let (a, b) = (Big::from_unpacked(&yu), Big::from_unpacked(&xu));
-            let (a, b) = (Big { neg: false, ..a }, Big { neg: false, ..b });
-            let first = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
-                big_atan_unit(a.div(b))
-            } else {
-                pi.scale2(-1).sub(big_atan_unit(b.div(a)))
-            };
-            if xu.neg { pi.sub(first) } else { first }
-        }
+        _ => fpatan_magnitude(&yu, &xu),
     };
     let angle = if yu.neg { angle.neg() } else { angle };
     angle.to_ext(cw)
+}
+
+/// The magnitude of `FPATAN`'s angle for finite nonzero operands, in 128 bits.
+fn fpatan_magnitude(yu: &Unpacked, xu: &Unpacked) -> Big {
+    let pi = Big::pi();
+    let (a, b) = (Big::from_unpacked(yu), Big::from_unpacked(xu));
+    let (a, b) = (Big { neg: false, ..a }, Big { neg: false, ..b });
+    let first = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
+        big_atan_unit(a.div(b))
+    } else {
+        pi.scale2(-1).sub(big_atan_unit(b.div(a)))
+    };
+    if xu.neg { pi.sub(first) } else { first }
 }
 
 /// The operand of `FSIN`/`FCOS`/`FPTAN` as a [`Big`], or the special result.
@@ -1211,6 +1229,132 @@ pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The exact values with tail bits: the x87 atlas's reference (dc-r5jsp).
+// ---------------------------------------------------------------------------------------------
+
+/// The value a transcendental instruction approximates, to 128 bits: the reference of the x87
+/// atlas's interval probe (docs/x87-atlas/HARNESS.md, section 5). The magnitude is
+/// `(floor + tail / 2^64) * 2^(exp - 63)`: `floor` is the magnitude cut to 64 significant bits
+/// (top bit set), `tail` the next 64 bits, so one unit of `tail` is 2^-64 of the unit in the last
+/// place of a 64-bit result.
+///
+/// `exact` is set where the value is known exactly (an integer logarithm times `y`). Otherwise it
+/// comes from the 128-bit software float the rounded instructions above use, and carries that
+/// arithmetic's error: below [`EXACT128_TAIL_ERROR`] units of `tail`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exact128 {
+    pub neg: bool,
+    pub exp: i32,
+    pub floor: u64,
+    pub tail: u64,
+    pub exact: bool,
+}
+
+/// The bound on the error of an [`Exact128`] that is not `exact`, in units of its `tail`
+/// (2^-64 of a 64-bit unit in the last place, so 64 units are 2^-58 of that unit). Measured
+/// against an independent evaluation at 90 decimal digits (Python `decimal`: its `ln` and `exp`,
+/// and plain series for atan, sin and cos) on 59,914 operands over each instruction's range
+/// (docs/x87-atlas/HARNESS.md, section 5): the largest errors were 21 units (FYL2X), 19
+/// (F2XM1), 18 (FYL2XP1), 7 (FPTAN), 5 (FPATAN), 4 (FSIN, FCOS). The bound is three times the
+/// largest.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub const EXACT128_TAIL_ERROR: u64 = 64;
+
+#[allow(dead_code)] // read by tools/x87-atlas
+impl Exact128 {
+    fn from_big(b: Big, exact: bool) -> Exact128 {
+        Exact128 {
+            neg: b.neg,
+            exp: b.e,
+            floor: (b.m >> 64) as u64,
+            tail: b.m as u64,
+            exact,
+        }
+    }
+
+    /// The value rounded once under `cw`: what the software x87 answers.
+    pub fn round(&self, cw: u16) -> Ext80 {
+        let m = (self.floor as u128) << 64 | self.tail as u128;
+        round_pack(
+            self.neg,
+            self.exp,
+            m,
+            !self.exact,
+            precision_of(cw),
+            rc_of(cw),
+        )
+    }
+}
+
+/// The finite nonzero operand of a one-operand transcendental, or `None`.
+fn finite_operand(x: &Ext80) -> Option<Unpacked> {
+    let u = unpack(x);
+    (u.class == Class::Finite).then_some(u)
+}
+
+/// `F2XM1`'s exact value for a finite nonzero operand.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_f2xm1(x: &Ext80) -> Option<Exact128> {
+    finite_operand(x).map(|u| Exact128::from_big(f2xm1_big(&u), false))
+}
+
+/// `FYL2X`'s exact value for finite nonzero `y` and a finite positive `x` other than 1.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_fyl2x(y: &Ext80, x: &Ext80) -> Option<Exact128> {
+    let (yu, xu) = (finite_operand(y)?, finite_operand(x)?);
+    if xu.neg || xu.sig == 1 << 63 && xu.exp == 0 {
+        return None;
+    }
+    let yb = Big::from_unpacked(&yu);
+    if xu.sig == 1 << 63 {
+        // An integer logarithm: the product has at most 80 bits.
+        let k = Big::from_u64(xu.exp.unsigned_abs() as u64);
+        let k = if xu.exp < 0 { k.neg() } else { k };
+        return Some(Exact128::from_big(yb.mul(k), true));
+    }
+    Some(Exact128::from_big(yb.mul(log2_big(&xu)), false))
+}
+
+/// `FYL2XP1`'s exact value for finite nonzero operands.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_fyl2xp1(y: &Ext80, x: &Ext80) -> Option<Exact128> {
+    let (yu, xu) = (finite_operand(y)?, finite_operand(x)?);
+    Some(Exact128::from_big(fyl2xp1_big(&yu, &xu), false))
+}
+
+/// `FPATAN`'s exact value for finite nonzero operands (`y` is `ST(1)`, `x` is `ST(0)`).
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_fpatan(y: &Ext80, x: &Ext80) -> Option<Exact128> {
+    let (yu, xu) = (finite_operand(y)?, finite_operand(x)?);
+    let angle = fpatan_magnitude(&yu, &xu);
+    Some(Exact128::from_big(
+        if yu.neg { angle.neg() } else { angle },
+        false,
+    ))
+}
+
+/// `FPTAN`'s exact value (the tangent) for a finite nonzero operand.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_tan(x: &Ext80) -> Option<Exact128> {
+    let r = Big::from_unpacked(&finite_operand(x)?);
+    Some(Exact128::from_big(big_sin(r).div(big_cos(r)), false))
+}
+
+/// `FSIN`'s exact value for a finite nonzero operand.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_sin(x: &Ext80) -> Option<Exact128> {
+    let r = Big::from_unpacked(&finite_operand(x)?);
+    Some(Exact128::from_big(big_sin(r), false))
+}
+
+/// `FCOS`'s exact value for a finite nonzero operand.
+#[allow(dead_code)] // read by tools/x87-atlas
+pub fn exact_cos(x: &Ext80) -> Option<Exact128> {
+    let r = Big::from_unpacked(&finite_operand(x)?);
+    Some(Exact128::from_big(big_cos(r), false))
+}
+
+// ---------------------------------------------------------------------------------------------
 // The vendor models of the four microcoded instructions (dc-gj1cr.9, docs/x87-atlas).
 // ---------------------------------------------------------------------------------------------
 //
@@ -1237,7 +1381,7 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
         return ext_fyl2x(y, x, cw);
     }
-    let log2 = big_ln(Big::from_unpacked(&xu)).div(Big::ln2());
+    let log2 = log2_big(&xu);
     // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
     let l = log2.m >> (128 - bits);
     // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
@@ -1457,6 +1601,75 @@ mod tests {
             amd::ext_tan(&third, CW_PC64_RN),
             ext_tan(&third, CW_PC64_RN)
         );
+    }
+
+    /// The exported exact values (dc-r5jsp) against values computed independently at 90 decimal
+    /// digits (Python `decimal`), and rounded once they are the software x87's answers.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn exact_values_carry_their_tail_bits() {
+        let half = ext_from_f64(0.5);
+        let three = ext_from_f64(3.0);
+        let one = ext_one();
+        // (value, sign, exponent, floor, tail) with the tail cut toward zero.
+        let cases = [
+            (
+                exact_fyl2x(&one, &three),
+                false,
+                0,
+                0xcae0_0d1c_fdeb_43cf,
+                0xd005_8905_0345_d6e8,
+            ),
+            (
+                exact_f2xm1(&half),
+                false,
+                -2,
+                0xd413_cccf_e779_9211,
+                0x65f6_26cd_d52a_fa7c,
+            ),
+            (
+                exact_f2xm1(&ext_chs(&half, CW_PC64_RN)),
+                true,
+                -2,
+                0x95f6_1998_0c43_36f7,
+                0x4d04_ec99_156a_82c1,
+            ),
+            (
+                exact_fpatan(&one, &one),
+                false,
+                -1,
+                0xc90f_daa2_2168_c234,
+                0xc4c6_628b_80dc_1cd1,
+            ),
+            (
+                exact_tan(&half),
+                false,
+                -1,
+                0x8bda_7adf_9a3a_5218,
+                0xbcb2_403c_4122_2664,
+            ),
+        ];
+        for (k, (value, neg, exp, floor, tail)) in cases.into_iter().enumerate() {
+            let v = value.unwrap();
+            assert_eq!((v.neg, v.exp, v.floor, v.exact), (neg, exp, floor, false), "case {k}");
+            assert!(v.tail.abs_diff(tail) < EXACT128_TAIL_ERROR, "case {k}: {v:?}");
+        }
+        // An integer logarithm is exact: 3 * log2(8) = 9.
+        let nine = exact_fyl2x(&three, &ext_from_f64(8.0)).unwrap();
+        assert!(nine.exact && nine.round(0x1b3f) == ext_from_f64(9.0));
+        assert_eq!(exact_fyl2x(&three, &one), None);
+        assert_eq!(exact_f2xm1(&zero(false)), None);
+        // Rounded once, the export is the software x87's answer under each rounding control.
+        let x = ext_div(&one, &ext_from_f64(7.0), CW_PC64_RN);
+        for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+            assert_eq!(exact_f2xm1(&x).unwrap().round(cw), ext_f2xm1(&x, cw));
+            assert_eq!(exact_fyl2x(&x, &three).unwrap().round(cw), ext_fyl2x(&x, &three, cw));
+            assert_eq!(exact_fyl2xp1(&x, &x).unwrap().round(cw), ext_fyl2xp1(&x, &x, cw));
+            assert_eq!(exact_fpatan(&x, &three).unwrap().round(cw), ext_fpatan(&x, &three, cw));
+            assert_eq!(exact_tan(&x).unwrap().round(cw), ext_tan(&x, cw));
+            assert_eq!(exact_sin(&x).unwrap().round(cw), ext_sin(&x, cw));
+            assert_eq!(exact_cos(&x).unwrap().round(cw), ext_cos(&x, cw));
+        }
     }
 
     /// The 128-bit constants against independent series: ln 2 = sum 1/(k 2^k), pi by Machin's
