@@ -122,7 +122,8 @@ const SPECIAL_F64: &[u64] = &[
 /// Special integers per width: 0, 1, -1, the largest, the smallest, the smallest plus one.
 const SPECIAL_INTS: u64 = 6;
 /// Special packed BCD operands (sign and two digits, then sixteen digits): zeros, 1, the largest
-/// magnitudes, then four that are not valid BCD (the manuals leave their result undefined).
+/// magnitudes, then four the manuals leave undefined: three with a digit above 9 and one whose
+/// ignored bits 72..78 are not zero (its digits are valid, so it is modelled).
 const SPECIAL_BCD: &[(u16, u64)] = &[
     (0x0000, 0x0000_0000_0000_0000),
     (0x8000, 0x0000_0000_0000_0000),
