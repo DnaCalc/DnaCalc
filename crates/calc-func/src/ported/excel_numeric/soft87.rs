@@ -2009,6 +2009,24 @@ const FPATAN_G: [Big; 4] = [
     },
 ];
 
+/// `(q - atan q)/q^3 = sum_k (-1)^k z^k / (2k + 3)` as a function of `z = q^2` (`0 <= z < 1/256`).
+fn big_atan_series(z: Big) -> Big {
+    let one = Big::from_u64(1);
+    let mut sum = BIG_ZERO;
+    let mut power = one;
+    let mut k = 0u64;
+    loop {
+        let term = power.div_small(2 * k + 3);
+        if k > 0 && negligible(&term, &sum) {
+            break;
+        }
+        sum = if k % 2 == 0 { sum.add(term) } else { sum.sub(term) };
+        power = power.mul(z);
+        k += 1;
+    }
+    sum
+}
+
 /// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
 fn fpatan_poly9(r: Big) -> Big {
     if r.is_zero() {
@@ -2056,8 +2074,9 @@ fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
 /// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
 /// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
 /// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
-/// arctangent of the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient
-/// itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// arctangent of the quotient q cut toward zero to 67 bits, formed as `q - D` (`D` from `q^2`
+/// rounded to 64 bits and a 64-bit series, products cut to 67 bits; exact), and below 2^-40 that
+/// cut quotient itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
@@ -2077,11 +2096,19 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
             m: q.m & !((1u128 << 61) - 1),
             ..q
         };
-        return if q.e < -40 {
-            (q, true)
-        } else {
-            (big_atan_unit(q), false)
+        if q.e < -40 {
+            return (q, true);
+        }
+        // q - D, D = cut67(q * cut67(z * RN64(g(z)))), z = q^2 rounded to nearest at 64 bits,
+        // g = (q - atan q)/q^3 as a series in z; the difference exact.
+        let cut67 = |b: Big| Big {
+            m: b.m & !((1u128 << 61) - 1),
+            ..b
         };
+        let z = big_round_nearest(q.mul(q), 64);
+        let g = big_round_nearest(big_atan_series(z), 64);
+        let d = cut67(q.mul(cut67(z.mul(g))));
+        return big_add_exact(q, d.neg());
     }
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2910,12 +2937,45 @@ mod tests {
                 0x3ffb_dfce_fc0d_634b_a29c,
             ],
         ];
+        // Ratios from 1/64 to 3/64 (the direct path): q - D with z = q^2 rounded to nearest at 64 bits,
+        // D = cut67(q * cut67(z * RN64((q - atan q)/q^3))), the difference exact (lane x87c).
+        let direct_series: [[u128; 5]; 4] = [
+            [
+                0xbffa_9b45_1fc3_16af_6000,
+                ONE,
+                0xbffa_9b32_19c7_b872_411e,
+                0xbffa_9b32_19c7_b872_411e,
+                0xbffa_9b32_19c7_b872_411e,
+            ],
+            [
+                0x3ffa_b64c_810d_2b0a_7000,
+                ONE,
+                0x3ffa_b62d_b9fc_0918_8030,
+                0x3ffa_b62d_b9fc_0918_8030,
+                0x3ffa_b62d_b9fc_0918_8031,
+            ],
+            [
+                0x3ffa_912b_53e6_f6da_d000,
+                ONE,
+                0x3ffa_911b_c76b_e57a_d95a,
+                0x3ffa_911b_c76b_e57a_d95a,
+                0x3ffa_911b_c76b_e57a_d95b,
+            ],
+            [
+                0x3ffa_8989_58e9_a694_0000,
+                ONE,
+                0x3ffa_897c_1f98_e478_5286,
+                0x3ffa_897c_1f98_e478_5285,
+                0x3ffa_897c_1f98_e478_5286,
+            ],
+        ];
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
             .chain(direct)
             .chain(negative)
             .chain(polynomial)
+            .chain(direct_series)
         {
             let (y, x) = (value(y), value(x));
             let exact = [
