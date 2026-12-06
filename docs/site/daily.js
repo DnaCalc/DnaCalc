@@ -7,7 +7,27 @@
   var EXPLORER = 'https://dnacalc.com/onecalc/';
 
   function dayNumber(date) { return Math.floor(date.getTime() / 86400000); }
-  function puzzleForDay(day) { return ((day % puzzles.length) + puzzles.length) % puzzles.length; }
+  // Days run through the puzzles in a shuffled order, a new shuffle every len(puzzles) days, so the
+  // levels mix (owner 2026-12-07). The key is FNV-1a of "<id>/<cycle>"; a cycle never starts with the
+  // puzzle that ended the previous one. tools/site/daily-mail.py repeats this exactly.
+  function cycleKey(i, c) { return seed(puzzles[i].id + '/' + c); }
+  function rawOrder(c) {
+    var o = puzzles.map(function (_, i) { return i; });
+    o.sort(function (a, b) { return (cycleKey(a, c) - cycleKey(b, c)) || (a - b); });
+    return o;
+  }
+  function cycleOrder(c) {
+    var o = rawOrder(c);
+    if (o.length > 2) {
+      var before = rawOrder(c - 1);
+      if (o[0] === before[before.length - 1]) { var x = o[0]; o[0] = o[1]; o[1] = x; }
+    }
+    return o;
+  }
+  function puzzleForDay(day) {
+    var n = puzzles.length, c = Math.floor(day / n);
+    return cycleOrder(c)[day - c * n];
+  }
   // FNV-1a of the id seeds mulberry32; Fisher-Yates over [answer, ...wrong]. tools/site/daily-mail.py
   // repeats this exactly so a mail's guess number g names the same button.
   function seed(id) {
@@ -98,8 +118,11 @@
     var g = q.g === undefined ? NaN : parseInt(q.g, 10);
     if (g >= 0 && g < choices.length) reveal(g);
     if ($('daily-result').hidden) { $('daily-open').href = link(p); }
-    $('daily-prev').href = '#p=' + puzzles[(index + puzzles.length - 1) % puzzles.length].id;
-    $('daily-next').href = '#p=' + puzzles[(index + 1) % puzzles.length].id;
+    // Previous and Next follow the days' order, so Previous from today is yesterday's puzzle.
+    var n = puzzles.length, cycle = cycleOrder(Math.floor(dayNumber(new Date()) / n));
+    var at = cycle.indexOf(index);
+    $('daily-prev').href = '#p=' + puzzles[cycle[(at + n - 1) % n]].id;
+    $('daily-next').href = '#p=' + puzzles[cycle[(at + 1) % n]].id;
     $('daily-today').href = '#p=' + puzzles[todayIndex].id;
     $('daily-foot').textContent = 'Answers are Excel ' + data.excel.file_version + ' as recorded on ' +
       data.captured.slice(0, 10) + '. Nothing on this page calculates them.';
