@@ -1,0 +1,3 @@
+id	args	excel	ours	reference	excel_ulp	ours_ulp	class	detail	source	result_index	reading
+gt2/bank-rows/LEN.json gt2-len-emoji-1	["\ud83d\ude00"]	0x3ff0000000000000	0x4000000000000000				no-reference		readings/excel-20527/discrepancies/gt2.json [gt2/bank-rows/LEN.json]	null	{"bitness": null, "cpu": "AMD Ryzen 7 4800H with Radeon Graphics", "excel_build": "20625", "platform": "Windows"}
+gt2/bank-rows/LEN.json gt2-len-emoji-3	["\ud83d\ude00\ud83d\ude00\ud83d\ude00"]	0x4008000000000000	0x4018000000000000				no-reference		readings/excel-20527/discrepancies/gt2.json [gt2/bank-rows/LEN.json]	null	{"bitness": null, "cpu": "AMD Ryzen 7 4800H with Radeon Graphics", "excel_build": "20625", "platform": "Windows"}
