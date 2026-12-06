@@ -10879,3 +10879,39 @@ fn poisson_and_gamma_density_reject_a_subnormal_count_to_mean_ratio() {
     error(call("GAMMA.DIST", vec![bits(0x7fe0_1221_ac6c_1a74), bits(0x3ff1_9ed6_15b8_6aef), n(1.0), b(false)]), Num);
     error(call("GAMMA.DIST", vec![bits(0x7fd9_2f85_d3a1_65b2), bits(0x3ff1_c915_61d3_7d04), n(0.5), b(false)]), Num);
 }
+
+/// Excel 16.0.20625 (Touchstone, lt2, dc-mw0yz): five-point period-two histories with explicit
+/// seasonality 2. The seasonal initial state adds each detrended value `e - T` to its phase sum
+/// from the x87 register, unstored. Fitted timestamps, forecasts and error statistics then match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_period_two_phase_sums_add_the_unstored_detrended_value() {
+    let timeline = [1.0, 2.0, 3.0, 4.0, 5.0];
+    let cases: [([u64; 5], [(f64, u64); 3], [(f64, u64); 2]); 2] = [
+        (
+            [0x4042_87ae_147a_e148, 0xc053_f147_ae14_7ae1, 0xc043_68f5_c28f_5c29, 0x4051_07ae_147a_e148, 0x4041_4147_ae14_7ae1],
+            [(1.0, 0xc041_08bb_84df_b818), (6.0, 0x4055_ed3e_2a8c_089c), (7.0, 0x4067_04c3_5d5b_1fde)],
+            [(4.0, 0x3fee_c209_148f_7fa5), (6.0, 0x4051_ec02_8039_a218)],
+        ),
+        (
+            [0xc021_0a3d_70a3_d70a, 0xc050_accc_cccc_cccd, 0xc027_3333_3333_3333, 0xc044_cccc_cccc_cccd, 0x4053_ba3d_70a3_d70a],
+            [(1.0, 0xc033_8625_ac9f_f5f1), (6.0, 0x4031_4c4f_4994_1425), (7.0, 0x4057_dd3d_dae6_344b)],
+            [(4.0, 0x3fd3_d42a_073b_f84c), (7.0, 0x4037_ebc1_1223_c10c)],
+        ),
+    ];
+    for (history, forecasts, statistics) in cases {
+        let y = history.map(f64::from_bits);
+        for (target, expected) in forecasts {
+            exact(
+                call("FORECAST.ETS", vec![n(target), col(&y), col(&timeline), n(2.0)]),
+                f64::from_bits(expected),
+            );
+        }
+        for (statistic, expected) in statistics {
+            exact(
+                call("FORECAST.ETS.STAT", vec![col(&y), col(&timeline), n(statistic), n(2.0)]),
+                f64::from_bits(expected),
+            );
+        }
+    }
+}
