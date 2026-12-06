@@ -15,6 +15,7 @@
   var CLASS_COLOR = { exact: C.exact, last_bit: C.near, numeric: C.far, structural: C.kind, excluded: C.faint };
   var FIX = { COUNT: 'Statistical', SUM: 'Math & trigonometry', IF: 'Logical', FILTER: 'Lookup & reference', UNIQUE: 'Lookup & reference', XLOOKUP: 'Lookup & reference', TEXTBEFORE: 'Text', EUROCONVERT: 'Add-ins', '_EUROTOOL.EUROCONVERT': 'Add-ins' };
   var FUZZ_MAP = (typeof FUZZ !== 'undefined' && FUZZ) ? FUZZ : {};
+  var PORT_MAP = (typeof PORTFOLIO !== 'undefined' && PORTFOLIO) ? PORTFOLIO : {};
   function parseFuzz(raw) {
     if (!raw || !raw.length) return null;
     return { swept: raw[0], matched: raw[1], failed: raw[2], regionsCovered: raw[3], regionsTotal: raw[4], frontiers: raw[5], openClusters: raw[6], lastDate: raw[7], sweeps: raw[8] || 1, commit: raw[9] || '-', harnessFaults: raw[10] || 0 };
@@ -23,7 +24,7 @@
     var cat = FIX[r[0]] || r[5] || 'Add-ins';
     if (/^User defined/.test(cat)) cat = 'Add-ins';
     if (cat === 'Cubes') cat = 'Cube';
-    return { name: r[0], rows: r[1], matched: r[2], ulp: r[3], cls: r[4], fam: cat, state: r[6], desc: (r[7] || '').replace(/:$/, '.'), notes: r[8] || [], beads: r[9] || [], hist: HIST.fn[r[0]] || [], fuzz: parseFuzz(FUZZ_MAP[r[0]]) };
+    return { name: r[0], rows: r[1], matched: r[2], ulp: r[3], cls: r[4], fam: cat, state: r[6], desc: (r[7] || '').replace(/:$/, '.'), notes: r[8] || [], beads: r[9] || [], hist: HIST.fn[r[0]] || [], fuzz: parseFuzz(FUZZ_MAP[r[0]]), port: PORT_MAP[r[0]] || null };
   });
   var DAYS = HIST.dates, LAST = DAYS.length - 1;
   var state = { color: 'match', size: 'answers', day: LAST, hidden: {}, selected: null, focus: null };
@@ -249,6 +250,14 @@
       : '<p class="desc chart-muted">Not yet in the bank on ' + DAYS[state.day] + '.</p>';
     if (state.day === LAST) h += '<p class="state">' + esc(CLASS_TEXT[d.cls]) + '</p>';
     if (d.state) h += '<p class="state">Handbook: <b>' + esc(d.state) + '</b></p>';
+    h += '<h2 class="chart-subheading">Test portfolio</h2>';
+    if (d.port) {
+      var P = d.port, file = P[0] === d.name ? '' : ' (shared with ' + esc(P[0]) + ', which Excel answers identically)';
+      h += '<div class="kv"><span>canaries</span><b>' + fmt(P[1]) + ' rows · ' + fmt(P[2]) + ' signatures</b><span>typed range</span><b>' + fmt(P[3]) + ' of ' + fmt(P[4]) + '</b><span>numeric strata</span><b>' + fmt(P[5]) + ' of ' + fmt(P[6]) + '</b>' + (P[8] ? '<span>regime cells</span><b>' + fmt(P[7]) + ' of ' + fmt(P[8]) + '</b>' : '') + '<span>former mismatches</span><b>' + fmt(P[9]) + '</b><span>holes, each with its reason</span><b>' + fmt(P[11]) + '</b></div>';
+      h += '<p class="desc chart-muted">Canary file <code>crates/calc-func/tests/canaries/' + esc(P[0]) + '.jsonl</code>' + file + '; classifier v1. ' + (P[12] ? fmt(P[12]) + ' of ' + fmt(P[13]) + ' readings carry no Excel key yet (dc-t0kqx). ' : '') + 'Batches: none captured yet (GB.8, dc-l9913). Platform classes: not yet written (PF.3, dc-cnd41).</p>';
+    } else {
+      h += '<p class="desc chart-muted">No canary file yet.</p>';
+    }
     h += '<h2 class="chart-subheading">Fuzz coverage</h2>';
     if (d.fuzz && d.fuzz.swept > 0) {
       h += '<div class="kv"><span>cases swept</span><b>' + fmt(d.fuzz.swept) + '</b><span>matched / failed</span><b>' + fmt(d.fuzz.matched) + ' / ' + fmt(d.fuzz.failed) + '</b><span>harness faults</span><b>' + fmt(d.fuzz.harnessFaults) + '</b><span>regions covered</span><b>' + fmt(d.fuzz.regionsCovered) + ' / ' + fmt(d.fuzz.regionsTotal) + '</b><span>frontiers mapped</span><b>' + fmt(d.fuzz.frontiers) + '</b><span>open clusters</span><b>' + fmt(d.fuzz.openClusters) + '</b><span>last sweep</span><b>' + esc(d.fuzz.lastDate) + '</b></div>';
@@ -456,7 +465,7 @@
     lad.attr('fill-opacity', function (p) { return !name || p.d.name === name ? 1 : .3; });
   }
 
-  document.getElementById('foot').innerHTML = 'Data: <code>crates/calc-func/witness-status.tsv</code> at ' + esc(BANK_AT) + ' (full bank, judged against Excel 16.0 answers) and its git history, one snapshot per day from ' + DAYS[0] + '. Fuzz coverage: <code>crates/calc-func/fuzz-status.tsv</code> (live Excel sweeps, regions, frontiers, open clusters, last sweep date). Descriptions, families, notes and handbook verdicts from the Excel Functions Handbook build; the handbook verdict can lag the bank. Open work: open beads in the DNA Calc tracker whose title names the function.';
+  document.getElementById('foot').innerHTML = 'Data: <code>crates/calc-func/witness-status.tsv</code> at ' + esc(BANK_AT) + ' (full bank, judged against Excel 16.0 answers) and its git history, one snapshot per day from ' + DAYS[0] + '. Test portfolio: the canary files under <code>crates/calc-func/tests/canaries</code> (coverage as their header states it and <code>cargo xtask fuzz canary check</code> recomputes it). Fuzz coverage: <code>crates/calc-func/fuzz-status.tsv</code> (live Excel sweeps, regions, frontiers, open clusters, last sweep date). Descriptions, families, notes and handbook verdicts from the Excel Functions Handbook build; the handbook verdict can lag the bank. Open work: open beads in the DNA Calc tracker whose title names the function.';
   function fromHash() {
     var h = decodeURIComponent(location.hash.slice(1));
     return h ? data.find(function (d) { return hashName(d.name) === h || d.name === h.toUpperCase(); }) : null;
