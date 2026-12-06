@@ -5,7 +5,6 @@
 //! comparison, used by the view and by the native regression test over all plates.
 
 use calc_skin::{FormulaAnswer, RawValue, Refusal, TrialCell, TrialValue};
-use leptos::prelude::*;
 use serde_json::Value;
 
 // include_bytes!, not include_str!: the portable-package scan allows only the former.
@@ -122,6 +121,40 @@ pub fn categories() -> Vec<Category> {
         .unwrap_or_default()
 }
 
+/// One "Start here" step: a formula, what to notice and one thing to try (fxi1 pick 4). They sit
+/// under their own top-level key, `start`, so the plate check against Excel stays over `plates`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Starter {
+    pub title: String,
+    pub formula: String,
+    pub notice: String,
+    pub try_this: String,
+    /// The view the step opens on (`look` for Look closer).
+    pub opens: String,
+}
+
+pub fn starters() -> Vec<Starter> {
+    data()["start"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .map(|s| Starter {
+                    title: text_of(s, "title"),
+                    formula: text_of(s, "formula"),
+                    notice: text_of(s, "notice"),
+                    try_this: text_of(s, "try"),
+                    opens: text_of(s, "opens"),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The room a plate category is published as: `/onecalc/gallery/<id>/`.
+pub fn room_route(category: &str) -> String {
+    format!("/onecalc/gallery/{category}/")
+}
+
 pub fn plates() -> Vec<Plate> {
     data()["plates"].as_array().map(|list| list.iter().map(plate).collect()).unwrap_or_default()
 }
@@ -198,151 +231,4 @@ pub fn answer_text(answer: &FormulaAnswer) -> String {
 
 pub fn is_art(plate: &Plate) -> bool {
     plate.category == "art"
-}
-
-/// What the engine answered for one plate and how it compares with Excel.
-#[derive(Clone, Debug)]
-struct Outcome {
-    verdict: Verdict,
-    answer: Option<FormulaAnswer>,
-}
-
-fn verdict_line(verdict: &Verdict) -> String {
-    match verdict {
-        Verdict::Match => "Matches Excel".into(),
-        Verdict::Mismatch(shown) => format!("Differs from Excel: {shown}"),
-        Verdict::Refused(reason) => format!("Refused, counted as a failure: {reason}"),
-    }
-}
-
-fn evaluate(port: &crate::tools::Port, plate: &Plate, done: impl FnOnce(Outcome) + 'static) {
-    let trial = calc_skin::Trial { formula: plate.formula.clone(), ..Default::default() };
-    let plate = plate.clone();
-    port.with_value(|port| {
-        port.ask(
-            calc_skin::FormulaQuery::EvaluateUnpinned(trial),
-            Box::new(move |answer| {
-                let verdict = judge(&plate, &answer);
-                done(Outcome { verdict, answer: answer.ok() });
-            }),
-        )
-    });
-}
-
-/// The Gallery tool: categories and plates, each with the engine's result beside Excel's.
-#[component]
-pub(crate) fn Gallery(port: crate::tools::Port, open: Callback<calc_skin::Trial>) -> impl IntoView {
-    let plates = StoredValue::new(plates());
-    let outcomes = RwSignal::new(std::collections::BTreeMap::<String, Outcome>::new());
-    let prompt = RwSignal::new(String::new());
-    let summary = move || {
-        let total = plates.with_value(Vec::len);
-        outcomes.with(|map| {
-            let matched = map.values().filter(|o| o.verdict == Verdict::Match).count();
-            if map.is_empty() {
-                format!("{total} plates; none shown yet")
-            } else {
-                format!("{matched} of {} shown match Excel; {} of {total} plates not yet shown", map.len(), total - map.len())
-            }
-        })
-    };
-    let show = move |plate: Plate| {
-        let id = plate.id.clone();
-        evaluate(&port, &plate, move |outcome| {
-            let _ = outcomes.try_update(|map| {
-                map.insert(id, outcome);
-            });
-        });
-    };
-    let show_all = move |_| {
-        for plate in plates.get_value() {
-            show(plate);
-        }
-    };
-    let plate_view = move |plate: Plate| {
-        let id = plate.id.clone();
-        let art = is_art(&plate);
-        let recorded_answer = recorded_text(&plate);
-        let run = {
-            let plate = plate.clone();
-            move |_| {
-                prompt.set(String::new());
-                open.run(calc_skin::Trial { formula: plate.formula.clone(), ..Default::default() });
-            }
-        };
-        let brk = {
-            let plate = plate.clone();
-            move |_| {
-                prompt.set(format!("{}: {}", plate.title, plate.try_changing));
-                open.run(calc_skin::Trial { formula: plate.formula.clone(), ..Default::default() });
-            }
-        };
-        let evaluate_one = {
-            let plate = plate.clone();
-            move |_| show(plate.clone())
-        };
-        let engine = {
-            let id = id.clone();
-            move || {
-                outcomes.with(|map| {
-                    map.get(&id).map(|outcome| {
-                        let line = verdict_line(&outcome.verdict);
-                        let result = outcome.answer.as_ref().map(answer_text).unwrap_or_default();
-                        let class = if art { "dna-fe-gallery-art" } else { "dna-fe-gallery-result" };
-                        view! {
-                            <p data-gallery="verdict">{line}</p>
-                            <pre class=class data-gallery="engine">{result}</pre>
-                        }
-                    })
-                })
-            }
-        };
-        let class = if art { "dna-fe-gallery-art" } else { "dna-fe-gallery-result" };
-        view! {
-            <li class="dna-fe-gallery-plate" data-gallery-plate=id.clone()>
-                <h4>{plate.title.clone()}</h4>
-                <code>{plate.formula.clone()}</code>
-                <p>{plate.placard.clone()}</p>
-                <div class="dna-fe-actions">
-                    <button type="button" data-gallery="show" on:click=evaluate_one>"Show engine result"</button>
-                    <button type="button" data-gallery="run" on:click=run>"Run it"</button>
-                    <button type="button" data-gallery="break" on:click=brk>"Break it"</button>
-                </div>
-                {engine}
-                <p>"Excel recorded:"</p>
-                <pre class=class data-gallery="excel">{recorded_answer}</pre>
-            </li>
-        }
-    };
-    let sections = categories()
-        .into_iter()
-        .map(|category| {
-            let shame = category.id == "hall-of-shame";
-            let list = plates
-                .get_value()
-                .into_iter()
-                .filter(|plate| plate.category == category.id)
-                .map(plate_view)
-                .collect_view();
-            let class = if shame { "dna-fe-gallery-category dna-fe-hall-of-shame" } else { "dna-fe-gallery-category" };
-            view! {
-                <section class=class data-gallery-category=category.id.clone()>
-                    <h3>{category.title.clone()}</h3>
-                    <p>{category.blurb.clone()}</p>
-                    <ul class="dna-fe-gallery-list">{list}</ul>
-                </section>
-            }
-        })
-        .collect_view();
-    view! {
-        <section class="dna-fe-section" aria-labelledby="dna-fe-gallery-heading" data-skin0="gallery">
-            <h2 id="dna-fe-gallery-heading">"Formula Gallery and Hall of Shame"</h2>
-            <div class="dna-fe-actions">
-                <button type="button" data-gallery="show-all" on:click=show_all>"Show every plate"</button>
-            </div>
-            <p aria-live="polite" data-gallery="summary">{summary}</p>
-            <p data-gallery="prompt">{move || prompt.get()}</p>
-            {sections}
-        </section>
-    }
 }

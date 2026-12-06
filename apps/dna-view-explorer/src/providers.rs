@@ -225,7 +225,10 @@ pub(crate) fn Providers(
     view! {
         <section class="dna-fe-section" aria-labelledby="dna-fe-addins-heading">
             <h2 id="dna-fe-addins-heading">"Add-ins"</h2>
-            <Show when=move || catalogue.with(|info| info.native) fallback=|| view! { <p>"Native add-ins are available in the Windows desktop app."</p> }>
+            <Show when=move || catalogue.with(|info| info.native) fallback=|| view! {
+                <p>"Native .xll and .xlam add-ins load in DNA Calc for Windows (preview). Its 2026-11-11/12 cross-build matched all 350 recorded XLL cases and 109 of 109 each on the simple .xlam and .xlsm routes. "
+                    <a href="https://dnacalc.com/developers/addins/">"The Windows test sets"</a></p>
+            }>
                 <button type="button" disabled=move || locked.get() || trust.with(Option::is_some)
                     on:click=move |_| operate(ProviderOperation::ChooseNative)>"Choose native add-in"</button>
                 <ul>{libraries}</ul>

@@ -1,0 +1,523 @@
+//! The bench's layout: the formula card with its answer, the Display disclosure, Start here,
+//! Steps, the add-ins and tools drawer, and the rail (fxi1 picks 1-5, 9-11, 22, 23).
+
+use crate::tools::Port;
+use crate::{Bench, COLD_CAPTION, COLD_START, Tab, answer, gallery, microscope, providers, rail, steps, tools};
+use calc_skin::{
+    CalcMode, ConditionalRule, ExplorerLink, FormulaAnswer, ProviderRequirement, Trial,
+};
+use dna_skin_runtime::RequestState;
+use leptos::prelude::*;
+
+pub(crate) struct Parts {
+    pub bench: Bench,
+    pub port: Port,
+    pub draft: Callback<(), Trial>,
+    pub open: Callback<Trial>,
+    pub commit: Callback<()>,
+    pub page: Callback<calc_skin::ArrayPosition>,
+    pub set_rule: Callback<Option<ConditionalRule>>,
+    pub compare: Box<dyn Fn(leptos::ev::MouseEvent) + 'static>,
+    pub other: RwSignal<String>,
+    pub other_result: RwSignal<RequestState<FormulaAnswer>>,
+    pub allowance: RwSignal<String>,
+    pub apply: Option<Callback<String>>,
+    pub provider_requirements: Signal<Vec<ProviderRequirement>>,
+    pub auto_waiting: RwSignal<bool>,
+}
+
+/// The format codes offered as one-click presets in Display.
+const PRESETS: &[&str] = &[
+    "General",
+    "0.00",
+    "#,##0",
+    "0%",
+    "0.00E+00",
+    "yyyy-mm-dd",
+    "d mmmm yyyy",
+    "[h]:mm",
+    "@",
+];
+
+/// The keys the narrow layout's key bar offers while editing: slow to reach on a phone keyboard.
+const KEYS: &[&str] = &["=", "(", ")", ",", ";", "\"", ":", "&", "{", "}"];
+
+pub(crate) fn view(parts: Parts) -> AnyView {
+    let Parts {
+        bench,
+        port,
+        draft,
+        open,
+        commit,
+        page,
+        set_rule,
+        compare,
+        other,
+        other_result,
+        allowance,
+        apply,
+        provider_requirements,
+        auto_waiting,
+    } = parts;
+    let Bench {
+        formula,
+        culture,
+        format,
+        date_1904,
+        legacy,
+        mode,
+        steps_open,
+        display_open,
+        look_open,
+        tab,
+        more_open,
+        editing,
+        story,
+        conditional,
+        pinned,
+        provider_catalogue,
+        assist,
+        ..
+    } = bench;
+    let docked = apply.is_some();
+    let keys = Callback::new(move |event: leptos::ev::KeyboardEvent| {
+        let key = event.key();
+        if key == "Enter" && event.alt_key() && !event.ctrl_key() && !event.meta_key() {
+            // A line break, as Alt+Enter gives in Excel's formula bar (a textarea ignores it).
+            event.prevent_default();
+            insert_at_caret(bench, "\n");
+        } else if key == "Enter" && !event.shift_key() && !event.alt_key() {
+            // Enter calculates (the completion list, when open, has taken Enter already);
+            // Shift+Enter keeps the textarea's own line break.
+            event.prevent_default();
+            commit.run(());
+            write_link(bench);
+        } else if key == "F1" {
+            if let Some(url) = rail::handbook_under_caret(bench) {
+                event.prevent_default();
+                open_page(&url);
+            }
+        }
+    });
+    let caption = move || {
+        formula
+            .with(|text| text == COLD_START)
+            .then(|| view! { <p class="fx-caption" data-skin0="caption">{COLD_CAPTION}</p> })
+    };
+    let calc_mode = view! {
+        <label class="fx-mode">
+            <span>"Calculate"</span>
+            <select data-skin0="calc-mode" prop:value=move || mode.get().key()
+                on:change=move |event| {
+                    let chosen = CalcMode::from_key(&event_target_value(&event)).unwrap_or_default();
+                    mode.set(chosen);
+                    bench.paused.set(false);
+                    crate::remember(crate_mode_key(), chosen.key());
+                }>
+                <option value="auto">"Automatically"</option>
+                <option value="enter">"On Enter"</option>
+            </select>
+        </label>
+    };
+    let share_note = RwSignal::new(String::new());
+    let share = move |_| {
+        let fragment = write_link(bench);
+        let url = format!("{}{fragment}", calc_skin::site::SitePage::Explorer.url());
+        copy_text(&url);
+        share_note.set("Link copied: it holds the formula, its inputs and any changed setting.".into());
+    };
+    let toolbar = view! {
+        <div class="fx-toolbar" role="group" aria-label="Formula actions">
+            <button type="button" class="fx-primary" data-skin0="evaluate"
+                on:click=move |_| { commit.run(()); write_link(bench); }>"Calculate"</button>
+            {calc_mode}
+            {apply.map(|apply| view! {
+                <button type="button" data-command="explorer.apply"
+                    on:click=move |_| apply.run(formula.get_untracked())>"Apply to cell"</button>
+            })}
+            <span class="fx-spacer"></span>
+            {(!docked).then(|| view! {
+                <button type="button" data-skin0="share" on:click=share>"Share"</button>
+            })}
+            <button type="button" class="fx-more-toggle" data-skin0="more"
+                aria-expanded=move || more_open.get().to_string() aria-controls="fx-more"
+                on:click=move |_| more_open.update(|open| *open = !*open)>
+                <span aria-hidden="true">"⋯ "</span>"Add-ins and tools"
+                <small>{move || match provider_catalogue.with(|c| c.functions.len()) { 0 => String::new(), n => format!(" · {n}") }}</small>
+            </button>
+        </div>
+        <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
+    };
+    let keybar = move || {
+        editing.get().then(|| {
+            let keys = KEYS
+                .iter()
+                .map(|key| {
+                    view! {
+                        <button type="button" tabindex="-1"
+                            on:mousedown=move |event| { event.prevent_default(); insert_at_caret(bench, key); }>{*key}</button>
+                    }
+                })
+                .collect_view();
+            view! {
+                <div class="fx-keybar" data-skin0="keybar" role="group" aria-label="Formula keys">
+                    <div class="fx-keybar-keys">{keys}</div>
+                    <button type="button" tabindex="-1" class="fx-keybar-fixed"
+                        on:mousedown=move |event| { event.prevent_default(); tab.set(Tab::Functions); }>"fx"</button>
+                    <button type="button" tabindex="-1" class="fx-keybar-fixed" aria-label="Calculate"
+                        on:mousedown=move |event| { event.prevent_default(); commit.run(()); }>"↵"</button>
+                </div>
+            }
+        })
+    };
+    assist.set_dom_id("formula");
+    let card = view! {
+        <section class="fx-card" aria-label="Formula and answer">
+            <div class="dna-fe-editor"
+                on:focusin=move |_| editing.set(true)
+                on:focusout=move |_| editing.set(false)>
+                {assist.anchored_field(Signal::derive(Vec::new), Some(keys), 3, "=SUM(1,2,3)")}
+            </div>
+            {keybar}
+            {answer::line(bench, page, auto_waiting)}
+        </section>
+    };
+    let display_toggle = view! {
+        <div class="fx-dline">
+            <button type="button" class="fx-quiet" data-skin0="display-toggle"
+                aria-expanded=move || display_open.get().to_string() aria-controls="fx-display"
+                on:click=move |_| display_open.update(|open| *open = !*open)>
+                {move || bench.display_label()}
+            </button>
+        </div>
+    };
+    let rule_type = RwSignal::new("greater".to_owned());
+    let rule_operand = RwSignal::new(String::new());
+    let apply_rule = move |_| {
+        let operand = rule_operand.get_untracked();
+        let rule = match rule_type.get_untracked().as_str() {
+            "less" => ConditionalRule::LessThan(operand),
+            "equal" => ConditionalRule::EqualTo(operand),
+            "formula" => ConditionalRule::Expression(operand),
+            _ => ConditionalRule::GreaterThan(operand),
+        };
+        set_rule.run(Some(rule));
+    };
+    let presets = PRESETS
+        .iter()
+        .map(|code| {
+            view! {
+                <button type="button" class="fx-chip" data-skin0="format-preset"
+                    aria-pressed=move || (format.get() == *code).to_string()
+                    on:click=move |_| format.set((*code).to_owned())>{*code}</button>
+            }
+        })
+        .collect_view();
+    let display = view! {
+        <section class="fx-display" id="fx-display" data-skin0="display"
+            data-open=move || display_open.get().to_string() aria-label="Display and settings">
+            <div class="fx-group">
+                <h3>"Number format"</h3>
+                <label class="fx-field">"Format code"
+                    <input data-skin0="format" prop:value=move || format.get()
+                        on:input=move |event| format.set(event_target_value(&event)) />
+                </label>
+                <div class="fx-chips" role="group" aria-label="Common formats">{presets}</div>
+                <p class="fx-hint">"The format changes how the answer looks, never the value."</p>
+            </div>
+            <div class="fx-group">
+                <h3>"Conditional formatting"</h3>
+                <div class="fx-row">
+                    <label class="fx-field">"Rule"
+                        <select data-skin0="rule" prop:value=rule_type on:change=move |event| rule_type.set(event_target_value(&event))>
+                            <option value="greater">"Greater than"</option>
+                            <option value="less">"Less than"</option>
+                            <option value="equal">"Equal to"</option>
+                            <option value="formula">"Formula"</option>
+                        </select>
+                    </label>
+                    <label class="fx-field">{move || if rule_type.get() == "formula" { "Formula for the first result cell (A1)" } else { "Value or formula" }}
+                        <input data-skin0="rule-operand" prop:value=rule_operand on:input=move |event| rule_operand.set(event_target_value(&event))/>
+                    </label>
+                </div>
+                <div class="fx-row">
+                    <button type="button" data-skin0="apply-rule"
+                        disabled=move || pinned.with(Option::is_none) || rule_operand.with(|text| text.trim().is_empty())
+                        on:click=apply_rule>"Apply rule"</button>
+                    <button type="button" data-skin0="undo-rule" disabled=move || conditional.with(Option::is_none)
+                        on:click=move |_| set_rule.run(None)>"Remove rule"</button>
+                </div>
+                <p class="fx-hint">"One rule; a cell it holds for is marked in the answer."</p>
+            </div>
+            <div class="fx-group fx-changes">
+                <h3>"These change the answer"</h3>
+                <label class="fx-field">"Locale"
+                    <select data-skin0="locale" prop:value=move || culture.get()
+                            on:change=move |event| culture.set(event_target_value(&event))>
+                        <option value="en-US">"English (US)"</option>
+                        <option value="en-ZA">"English (South Africa)"</option>
+                        <option value="fr-FR">"French (France)"</option>
+                        <option value="de-DE">"German (Germany)"</option>
+                    </select>
+                </label>
+                <label class="fx-check">
+                    <input type="checkbox" data-skin0="date-1904" prop:checked=move || date_1904.get()
+                           on:change=move |event| date_1904.set(event_target_checked(&event)) />
+                    "1904 date system: day 0 is 1 January 1904"
+                </label>
+                <label class="fx-check">
+                    <input type="checkbox" data-skin0="legacy-form" prop:checked=move || legacy.get()
+                           on:change=move |event| legacy.set(event_target_checked(&event)) />
+                    "Legacy formula: implicit intersection, one value, as Excel 2019 and earlier"
+                </label>
+            </div>
+            <div class="fx-group">
+                {microscope::look_closer(bench, look_open)}
+            </div>
+        </section>
+    };
+    let starters = gallery::starters();
+    let count = starters.len();
+    let start_items = starters
+        .iter()
+        .enumerate()
+        .map(|(index, starter)| {
+            let text = starter.formula.clone();
+            let title = starter.title.clone();
+            view! {
+                <li>
+                    <button type="button" class="fx-starter" data-skin0="starter"
+                        aria-current=move || (story.get() == Some(index)).then_some("step")
+                        on:click=move |_| {
+                            story.set(Some(index));
+                            formula.set(text.clone());
+                            assist.start_edit(text.clone());
+                            commit.run(());
+                        }>
+                        <span class="fx-num">{index + 1}</span>{title}
+                    </button>
+                </li>
+            }
+        })
+        .collect_view();
+    let story_line = move || {
+        let index = story.get()?;
+        let starter = gallery::starters().into_iter().nth(index)?;
+        let look = starter.opens == "look";
+        Some(view! {
+            <div class="fx-story" data-skin0="story">
+                <p><b>"Notice: "</b>{starter.notice}</p>
+                <p><b>"Try: "</b>{starter.try_this}</p>
+                {look.then(|| view! {
+                    <button type="button" data-skin0="look-closer-lesson" on:click=move |_| {
+                        formula.set("=0.1+0.2".to_owned());
+                        assist.start_edit("=0.1+0.2".to_owned());
+                        commit.run(());
+                        display_open.set(true);
+                        look_open.set(true);
+                        bench.tab.set(Tab::Display);
+                    }>"Load =0.1+0.2 and look closer"</button>
+                })}
+                <p class="fx-hint">{format!("Start here · {} of {count}", index + 1)}</p>
+            </div>
+        })
+    };
+    let start = (!docked).then(|| {
+        view! {
+            <section class="fx-start" aria-labelledby="fx-start-heading" data-skin0="start">
+                <h2 id="fx-start-heading">"Start here"</h2>
+                <ol class="fx-starters">{start_items}</ol>
+                {story_line}
+            </section>
+        }
+    });
+    let tab_button = move |which: Tab, label: &'static str| {
+        view! {
+            <button type="button" role="tab" data-skin0=format!("tab-{}", which.key())
+                aria-selected=move || (tab.get() == which).to_string()
+                on:click=move |_| {
+                    tab.set(which);
+                    if which == Tab::Steps { steps_open.set(true); }
+                    if which == Tab::Display { display_open.set(true); }
+                }>{label}</button>
+        }
+    };
+    let tabs = view! {
+        <div class="fx-tabs" role="tablist" aria-label="About this formula">
+            {tab_button(Tab::Inputs, "Inputs")}
+            {tab_button(Tab::Functions, "Functions")}
+            {tab_button(Tab::Steps, "Steps")}
+            {tab_button(Tab::Display, "Display")}
+        </div>
+    };
+    // Compare (from the old microscope to Tools, fxi1 pick 10).
+    let compare_view = view! {
+        <details class="fx-compare" data-skin0="compare-tool">
+            <summary>"Compare two formulas"</summary>
+            {microscope::compare_tool(bench, other, other_result, allowance, compare)}
+        </details>
+    };
+    // Mounted while closed, so the add-in list is known: Auto never runs a registered function.
+    let more = {
+        {
+            view! {
+                <section class="fx-more" id="fx-more" aria-label="Add-ins and tools" data-skin0="more-panel"
+                    hidden=move || !more_open.get()>
+                    <providers::Providers port catalogue=provider_catalogue changed=Callback::new(move |()| bench.paused.set(false)) draft
+                        insert=Callback::new(move |name: String| assist.insert_function(&name))/>
+                    <section class="dna-fe-section" aria-labelledby="fx-tools-heading">
+                        <h2 id="fx-tools-heading">"Tools"</h2>
+                        <tools::Files port draft open/>
+                        <tools::Suite port draft open provider_requirements/>
+                        {compare_view}
+                    </section>
+                </section>
+            }
+        }
+    };
+    let rail = rail::view(bench);
+    let steps_view = steps::view(bench, commit);
+    view! {
+        <div class="fx-wrap">
+            <div class="dna-fe-workbench fx-bench" data-skin0="bench" data-tab=move || tab.get().key()
+                class:fx-docked=docked>
+                <div class="fx-main">
+                    {crate::rail::context_bar(bench, open)}
+                    {caption}
+                    {toolbar}
+                    {card}
+                    {display_toggle}
+                    {tabs}
+                    {display}
+                    {start}
+                    {steps_view}
+                    {more}
+                </div>
+                {rail}
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+/// The small box (Home, Play): the formula and its answer, and the page's link into the full
+/// Explorer kept on the formula.
+pub(crate) fn box_view(parts: Parts) -> AnyView {
+    let Parts {
+        bench,
+        commit,
+        page,
+        auto_waiting,
+        ..
+    } = parts;
+    let keys = Callback::new(move |event: leptos::ev::KeyboardEvent| {
+        if event.key() == "Enter" && !event.shift_key() && !event.alt_key() {
+            event.prevent_default();
+            commit.run(());
+        }
+    });
+    Effect::new(move |_| {
+        let fragment = ExplorerLink { formula: Some(bench.formula.get()), ..ExplorerLink::default() }.fragment();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(link) = leptos::web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("onecalc-box-open"))
+        {
+            let _ = link.set_attribute("href", &format!("/onecalc/{fragment}"));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = fragment;
+    });
+    view! {
+        <div class="fx-wrap">
+            <div class="dna-fe-workbench fx-bench fx-boxed" data-skin0="box">
+                <section class="fx-card" aria-label="Formula and answer">
+                    <div class="dna-fe-editor">
+                        {bench.assist.anchored_field(Signal::derive(Vec::new), Some(keys), 2, "=SUM(1,2,3)")}
+                    </div>
+                    {answer::line(bench, page, auto_waiting)}
+                </section>
+            </div>
+        </div>
+    }
+    .into_any()
+}
+
+fn crate_mode_key() -> &'static str {
+    "dna-formula-explorer:calc"
+}
+
+/// Inserts `text` at the caret of the formula field (the key bar, Alt+Enter).
+pub(crate) fn insert_at_caret(bench: Bench, text: &str) {
+    let (start, end) = bench.assist.selection();
+    let current = bench.formula.get_untracked();
+    let units: Vec<u16> = current.encode_utf16().collect();
+    let (start, end) = (start.min(units.len()), end.min(units.len()).max(start.min(units.len())));
+    let mut next: Vec<u16> = units[..start].to_vec();
+    next.extend(text.encode_utf16());
+    next.extend_from_slice(&units[end..]);
+    let at = start + text.encode_utf16().count();
+    bench.assist.place(String::from_utf16_lossy(&next), at);
+}
+
+/// The link of what is on screen: the formula, its inputs and the settings not at their default,
+/// with the arrival's context kept (fxi1 pick 12). Written to the address bar without a new
+/// history entry, and returned.
+pub(crate) fn write_link(bench: Bench) -> String {
+    let trial = Trial {
+        formula: bench.formula.get_untracked(),
+        culture: bench.culture.get_untracked(),
+        number_format: bench.format.get_untracked(),
+        inputs: bench.inputs.get_untracked(),
+        date_1904: bench.date_1904.get_untracked(),
+        legacy: bench.legacy.get_untracked(),
+        ..Trial::default()
+    };
+    let mut link = ExplorerLink::of_trial(&trial);
+    if let Some(arrived) = bench.arrival.with_untracked(|a| a.link.clone()) {
+        link.from = arrived.from;
+        link.guess = arrived.guess && bench.choice.get_untracked().is_none();
+        link.choice = bench.choice.get_untracked();
+    }
+    if bench.mode.get_untracked() == CalcMode::OnEnter {
+        link.calc = Some(CalcMode::OnEnter);
+    }
+    let fragment = link.fragment();
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = leptos::web_sys::window() {
+        let standalone = window
+            .document()
+            .and_then(|d| d.body())
+            .is_some_and(|b| b.has_attribute("data-onecalc-standalone"));
+        if standalone {
+            if let Ok(history) = window.history() {
+                let _ = history.replace_state_with_url(
+                    &leptos::wasm_bindgen::JsValue::NULL,
+                    "",
+                    Some(&fragment),
+                );
+            }
+        }
+    }
+    fragment
+}
+
+/// Copies `text` to the clipboard, where the browser allows it.
+pub(crate) fn copy_text(text: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = leptos::web_sys::window() {
+        let _ = window.navigator().clipboard().write_text(text);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = text;
+}
+
+/// Opens a page in a new tab (F1 on a function: its Handbook page).
+pub(crate) fn open_page(url: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = leptos::web_sys::window() {
+        let _ = window.open_with_url_and_target(url, "_blank");
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = url;
+}

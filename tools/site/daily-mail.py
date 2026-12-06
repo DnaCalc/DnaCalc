@@ -9,11 +9,13 @@ No credentials are read here; openclaw holds the sign-in. The recipient is fixed
 import datetime
 import json
 import subprocess
+import urllib.parse
 import sys
 from pathlib import Path
 
 TO = "govert@dnakode.com"
 PAGE = "https://dnacalc.com/daily/"
+EXPLORER = "https://dnacalc.com/onecalc/"
 DATA = Path(__file__).resolve().parents[2] / "docs/fun/daily-puzzles.json"
 M32 = 0xFFFFFFFF
 
@@ -54,6 +56,12 @@ def puzzle_for(date):
     return puzzles[day % len(puzzles)]
 
 
+def explorer_link(p):
+    """The Formula Explorer link daily.js writes before a guess (fxi1 pick 13)."""
+    formula = urllib.parse.quote(p["formula"], safe="-_.~")
+    return f"{EXPLORER}#f={formula}&from=daily:{urllib.parse.quote(p['id'], safe='-_.~')}&guess=1"
+
+
 def compose(date):
     p = puzzle_for(date)
     choices = order(p)
@@ -70,7 +78,12 @@ def compose(date):
     ]
     for n, text in enumerate(choices):
         lines.append(f"  {text}  ->  {PAGE}#p={p['id']}&g={n}")
-    lines += ["", f"Or open the puzzle and experiment first: {PAGE}#p={p['id']}", ""]
+    lines += [
+        "",
+        f"Or open the puzzle and experiment first: {PAGE}#p={p['id']}",
+        f"Or try the formula in the Formula Explorer, answer held back until you guess: {explorer_link(p)}",
+        "",
+    ]
     return "\n".join(lines)
 
 

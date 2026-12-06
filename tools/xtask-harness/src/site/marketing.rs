@@ -187,7 +187,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "DNA Calc - Formula Explorer",
         Some((
             Section::Products,
-            "Explore single formulas in the browser and test native add-ins in the Windows preview.",
+            "Type one Excel formula; see the answer, each step and the functions it uses, in the browser.",
         )),
     ),
     (
@@ -294,7 +294,10 @@ impl Layout<'_> {
         let title = escape(title);
         let prefix = self.prefix;
         let discovery = llms::DESCRIBED_BY;
-        let explorer = if contents.contains(r#"id="onecalc""#) {
+        let explorer = if contents.contains("data-onecalc-box") {
+            // The box loads the engine on first focus (box.js); the page loads only that script.
+            format!(r#"<script src="{prefix}/box.js" defer></script>"#)
+        } else if contents.contains(r#"id="onecalc""#) {
             format!(
                 r#"<link rel="stylesheet" href="{prefix}/explorer/app.css"><script type="module" src="{prefix}/explorer/boot.js"></script>"#
             )
@@ -306,6 +309,12 @@ impl Layout<'_> {
         } else {
             ""
         };
+        // The Explorer's page skips straight to the formula (fxi1 pick 22).
+        let skip = if route == "/onecalc/" {
+            r##"<a class="site-skip" href="#formula">Skip to the formula</a>"##
+        } else {
+            r##"<a class="site-skip" href="#main">Skip to content</a>"##
+        };
         format!(
             r##"<!doctype html>
 <html lang="en" data-dna-theme="cockpit-dark">
@@ -316,7 +325,7 @@ impl Layout<'_> {
 {explorer}<link rel="stylesheet" href="{prefix}/site.css">{discovery}{extra}
 </head>
 <body class="site"{standalone}>
-<a class="site-skip" href="#main">Skip to content</a>
+{skip}
 <header class="site-header"><div class="site-bar">
 <a class="site-brand" href="/"><span class="site-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>DNA Calc</a>
 <nav class="site-nav" aria-label="Main navigation">{links}</nav>
@@ -349,6 +358,10 @@ pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String>
     write_nested(
         &staging.join("daily.js"),
         &read(&root.join("docs/site/daily.js"))?,
+    )?;
+    write_nested(
+        &staging.join("box.js"),
+        &read(&root.join("docs/site/box.js"))?,
     )?;
     for name in fun_files(root)? {
         if name.ends_with(".css") || name.ends_with(".js") {
@@ -426,6 +439,7 @@ pub(super) fn build(
     let builds = builds_table(root, version, commit, built)?;
     let runner = runner_commands(root)?;
     let live = live_box(layout.explorer)?;
+    let small = formula_box(prefix);
     let daily_data = daily_data(root)?;
     let packages = downloads::preview(root, output, &layout, &settings.planned_release, commit)?;
 
@@ -433,6 +447,7 @@ pub(super) fn build(
         let mut contents = source(root, &format!("{PAGES}/{filename}.html"))?;
         for (key, value) in [
             ("live", live.as_str()),
+            ("live:box", small.as_str()),
             ("metrics", &metrics),
             ("proof", &proof),
             ("bank_clean", &bank_clean),
@@ -479,9 +494,21 @@ pub(super) fn build(
     for (section, label, url, description) in [
         (
             Section::Developers,
-            "Embed Formula Explorer",
-            "/onecalc/#embedding",
-            "Mount the experimental Rust/Wasm component from a pinned build.",
+            "Formula links",
+            "/developers/calcfunc/#links",
+            "Open any formula with #f=; inputs and settings travel after the # and are never sent to a server.",
+        ),
+        (
+            Section::Products,
+            "What does Excel say? (daily puzzle)",
+            "/daily/",
+            "One Excel formula puzzle a day, with Excel's recorded answer and the reason.",
+        ),
+        (
+            Section::Products,
+            "Formula Gallery",
+            "/onecalc/gallery/",
+            "Formulas to notice, change and observe, by room, with Excel's recorded answers; the Hall of Shame is one room.",
         ),
         (
             Section::Handbook,
@@ -541,6 +568,7 @@ pub(super) fn build(
         index.add(section, label, url, description);
     }
     build_guides(root, output, &layout, include_drafts, &mut index)?;
+    build_explorer_pages(root, output, &layout, commit, &mut index)?;
     let posts = blog::build(
         root,
         output,
@@ -554,6 +582,209 @@ pub(super) fn build(
         PAGES_BY_ROUTE.len()
     );
     Ok(())
+}
+
+/// The pages around the Formula Explorer (fxi1 picks 16, 17): the CalcFunc page with its Markdown
+/// edition, and the gallery's rooms, generated from `docs/fun/formula-gallery.json`.
+fn build_explorer_pages(
+    root: &Path,
+    output: &Path,
+    layout: &Layout<'_>,
+    commit: &str,
+    index: &mut Index,
+) -> Result<(), String> {
+    // The CalcFunc page shows the crate's own doctest, so the snippet is the code that ran.
+    let lib = source(root, "crates/calc-func/src/lib.rs")?;
+    let invoke = doctest_snippet(&lib).ok_or("crates/calc-func/src/lib.rs has no doctest")?;
+    let short = commit.get(..12).unwrap_or(commit);
+    let page = source(root, "docs/site/developers/calcfunc.md")?
+        .replace("{{calcfunc_invoke}}", &invoke)
+        .replace(
+            "{{commit}}",
+            &format!(
+                "[`{short}`](https://github.com/DnaCalc/DnaCalc/blob/{commit}/crates/calc-func/src/lib.rs)"
+            ),
+        );
+    if page.contains("{{") {
+        return Err("docs/site/developers/calcfunc.md: unresolved placeholder".to_owned());
+    }
+    let title = page
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("# "))
+        .ok_or("docs/site/developers/calcfunc.md has no title")?
+        .to_owned();
+    let edition = "/developers/calcfunc/index.md";
+    let extra = llms::write_edition(output, edition, &page)?;
+    let body = format!(r#"<article class="site-doc">{}</article>"#, markdown(&page));
+    write_nested(
+        &output.join("developers/calcfunc/index.html"),
+        layout
+            .page("/developers/calcfunc/", &title, &extra, &body)
+            .as_bytes(),
+    )?;
+    index.add(
+        Section::Developers,
+        "CalcFunc",
+        "/developers/calcfunc/",
+        "Excel's functions in your code: formula links and the runner today, Rust experimental, Python, .NET and JavaScript planned.",
+    );
+
+    let gallery: serde_json::Value = serde_json::from_str(&source(root, GALLERY)?)
+        .map_err(|e| format!("{GALLERY}: {e}"))?;
+    let categories = gallery["categories"]
+        .as_array()
+        .ok_or_else(|| format!("{GALLERY}: no categories"))?;
+    let plates = gallery["plates"]
+        .as_array()
+        .ok_or_else(|| format!("{GALLERY}: no plates"))?;
+    let mut rooms = String::from(
+        r#"<article><h1>Formula Gallery</h1><p class="site-lede">Formulas to notice, change and observe. Each opens in the Formula Explorer, where DNA Calc calculates it beside the answer Excel recorded.</p></article><ul class="gallery-rooms">"#,
+    );
+    for category in categories {
+        let id = text_field(category, "id")?;
+        let title = text_field(category, "title")?;
+        let blurb = text_field(category, "blurb")?;
+        let in_room: Vec<&serde_json::Value> = plates
+            .iter()
+            .filter(|plate| plate["category"].as_str() == Some(id))
+            .collect();
+        let _ = write!(
+            rooms,
+            r#"<li><a class="site-card" href="/onecalc/gallery/{id}/"><b>{}</b><span>{}</span><span class="site-status">{} plates</span></a></li>"#,
+            escape(title),
+            escape(blurb),
+            in_room.len()
+        );
+        let mut room = format!(
+            r#"<article><p><a href="/onecalc/gallery/">Formula Gallery</a> · <a href="/onecalc/">Formula Explorer</a></p><h1>{}</h1><p class="site-lede">{}</p></article><ol class="gallery-plates">"#,
+            escape(title),
+            escape(blurb)
+        );
+        for plate in in_room {
+            let plate_id = text_field(plate, "id")?;
+            let formula = text_field(plate, "formula")?;
+            let link = ExplorerLinkText::new(formula, plate_id);
+            let (recorded, art) = recorded_answer(&plate["excel"]);
+            let art = art
+                .map(|lines| format!(r#"<pre class="gallery-art">{}</pre>"#, escape(&lines)))
+                .unwrap_or_default();
+            let _ = write!(
+                room,
+                r#"<li class="gallery-plate" id="{plate_id}" data-gallery-plate="{plate_id}"><h2>{}</h2><pre>{}</pre><dl><dt>Notice</dt><dd>{}</dd><dt>Change</dt><dd>{}</dd><dt>Observe</dt><dd>Excel recorded {}. Open it to see what DNA Calc calculates, and its steps.</dd></dl>{art}<p><a class="site-button" href="{}">Open in the Formula Explorer</a></p></li>"#,
+                escape(text_field(plate, "title")?),
+                escape(formula),
+                escape(plate["placard"].as_str().unwrap_or_default()),
+                escape(plate["try_changing"].as_str().unwrap_or_default()),
+                recorded,
+                escape(&link.0),
+            );
+        }
+        room.push_str("</ol>");
+        write_nested(
+            &output.join(format!("onecalc/gallery/{id}/index.html")),
+            layout
+                .page(
+                    &format!("/onecalc/gallery/{id}/"),
+                    &format!("{title} | Formula Gallery"),
+                    "",
+                    &room,
+                )
+                .as_bytes(),
+        )?;
+    }
+    rooms.push_str("</ul>");
+    write_nested(
+        &output.join("onecalc/gallery/index.html"),
+        layout
+            .page("/onecalc/gallery/", "Formula Gallery", "", &rooms)
+            .as_bytes(),
+    )?;
+    Ok(())
+}
+
+const GALLERY: &str = "docs/fun/formula-gallery.json";
+
+fn text_field<'a>(value: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
+    value[key]
+        .as_str()
+        .ok_or_else(|| format!("{GALLERY}: a {key} is missing"))
+}
+
+/// A plate's Explorer link: `#f=<formula>&from=plate:<id>`, percent-encoded as the Explorer's
+/// link grammar reads it (calc-skin `ExplorerLink`).
+struct ExplorerLinkText(String);
+
+impl ExplorerLinkText {
+    fn new(formula: &str, plate: &str) -> Self {
+        Self(format!(
+            "/onecalc/#f={}&from=plate:{}",
+            percent(formula),
+            percent(plate)
+        ))
+    }
+}
+
+fn percent(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(byte))
+            }
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+    }
+    out
+}
+
+/// Excel's recorded answer as HTML, and an art plate's lines.
+fn recorded_answer(excel: &serde_json::Value) -> (String, Option<String>) {
+    if let Some(values) = excel["spill"]["values"].as_array() {
+        let rows = values.len();
+        let columns = values.first().and_then(|row| row.as_array()).map_or(0, Vec::len);
+        let cell = |v: &serde_json::Value| match v {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let lines = values
+            .iter()
+            .map(|row| {
+                row.as_array()
+                    .map(|cells| cells.iter().map(cell).collect::<Vec<_>>().join("\t"))
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        return (
+            format!("an array of {rows} rows and {columns} columns"),
+            Some(lines),
+        );
+    }
+    let shown = match excel["type"].as_str() {
+        Some("error") => excel["code"].as_str().unwrap_or_default().to_owned(),
+        Some("boolean") => if excel["value"].as_bool() == Some(true) { "TRUE" } else { "FALSE" }.to_owned(),
+        Some("text") => format!("\"{}\"", excel["value"].as_str().unwrap_or_default()),
+        _ => match excel["value"].as_f64() {
+            Some(n) => format!("{n}"),
+            None => excel["value"].to_string(),
+        },
+    };
+    (format!("<code>{}</code>", escape(&shown)), None)
+}
+
+/// The first ```-fenced example in a crate's `//!` documentation, without the comment markers.
+fn doctest_snippet(lib: &str) -> Option<String> {
+    let docs: Vec<&str> = lib
+        .lines()
+        .filter_map(|line| line.strip_prefix("//!"))
+        .map(|line| line.strip_prefix(' ').unwrap_or(line))
+        .collect();
+    let start = docs.iter().position(|line| line.starts_with("```"))?;
+    let end = start + 1 + docs[start + 1..].iter().position(|line| line.starts_with("```"))?;
+    Some(docs[start + 1..end].join("\n"))
 }
 
 fn source(root: &Path, path: &str) -> Result<String, String> {
@@ -708,19 +939,36 @@ pub(super) fn with_site_metadata(page: String, prefix: &str) -> String {
     )
 }
 
+/// The small formula box for pages about something else (fxi1 pick 18): the cold-start field and
+/// a link into the Formula Explorer. `box.js` loads the engine on first focus or click.
+fn formula_box(prefix: &str) -> String {
+    let formula = "=PMT(6.5%/12, 30*12, -250000)";
+    format!(
+        r#"<div class="site-live fx-box"><div id="onecalc" data-onecalc-site data-onecalc-box data-boot="{prefix}/explorer/boot.js" data-app-css="{prefix}/explorer/app.css"><div id="onecalc-loading" class="dna-fe-cold" data-onecalc-cold>
+<p class="dna-fe-caption" id="onecalc-cold-caption">Monthly payment on a 250,000 loan at 6.5% over 30 years. Change any number.</p>
+<label class="dna-fe-cold-label" for="onecalc-cold">Formula</label>
+<textarea id="onecalc-cold" class="dna-fe-cold-field" rows="2" spellcheck="false" autocomplete="off">{formula}</textarea>
+<p class="dna-fe-cold-note" id="onecalc-cold-status" role="status">Click the formula to calculate it here.</p>
+</div></div><p class="fx-box-open"><a class="site-button" id="onecalc-box-open" href="/onecalc/">Open in the Formula Explorer</a></p></div>"#
+    )
+}
+
 fn live_box(explorer: &str) -> Result<String, String> {
     let start = explorer
         .find(r#"<div id="onecalc">"#)
         .ok_or("Formula Explorer mount is missing")?;
+    // The mount holds the cold-start field (a textarea in nested blocks), so it ends at its marker.
     let after = explorer[start..]
-        .find("</div>")
-        .ok_or("Formula Explorer mount has no end")?
-        + start
-        + "</div>".len();
-    Ok(format!(
-        r#"<div class="site-live">{}</div>"#,
-        &explorer[start..after]
-    ))
+        .find("<!--/onecalc-->")
+        .ok_or("Formula Explorer mount has no end marker <!--/onecalc-->")?
+        + start;
+    // A site mount: the page draws the title, the <main> landmark and the footer (fxi1 pick 22).
+    let mount = explorer[start..after].replacen(
+        r#"<div id="onecalc">"#,
+        r#"<div id="onecalc" data-onecalc-site>"#,
+        1,
+    );
+    Ok(format!(r#"<div class="site-live">{mount}</div>"#))
 }
 
 /// The exhibit HTML stays usable at its source location. The pack only rewrites its local assets.
@@ -1143,7 +1391,7 @@ mod tests {
         let result = (|| {
             for include_drafts in [false, true] {
                 let dir = output.join(if include_drafts { "preview" } else { "public" });
-                let explorer = r#"<div id="onecalc"></div>"#;
+                let explorer = r#"<div id="onecalc"></div><!--/onecalc-->"#;
                 build(
                     &ws,
                     &dir,
@@ -1199,7 +1447,25 @@ mod tests {
                 assert!(guide.contains("<table>"));
                 let index = source(&dir, "llms.txt")?;
                 assert!(index.starts_with("# DNA Calc\n\n> "));
-                assert!(index.contains("https://dnacalc.com/onecalc/#embedding"));
+                assert!(index.contains("https://dnacalc.com/developers/calcfunc/#links"));
+                assert!(index.contains("(https://dnacalc.com/developers/calcfunc/)"));
+                assert!(index.contains("https://dnacalc.com/daily/"));
+                // fxi1 picks 16, 17: the CalcFunc page with its Markdown edition, and the rooms.
+                let calcfunc = source(&dir, "developers/calcfunc/index.html")?;
+                assert!(calcfunc.contains("calc_func::{EvalServices"), "the doctest is on the page");
+                assert!(calcfunc.contains(r#"id="embedding""#) && calcfunc.contains(r#"id="links""#));
+                assert!(source(&dir, "developers/calcfunc/index.md")?.contains("FUNC.ROUND.json"));
+                let rooms = source(&dir, "onecalc/gallery/index.html")?;
+                assert!(rooms.contains(r#"href="/onecalc/gallery/hall-of-shame/""#));
+                let room = source(&dir, "onecalc/gallery/recursion/index.html")?;
+                assert!(room.contains(r#"data-gallery-plate="lambda-factorial""#));
+                assert!(room.contains("from=plate:lambda-factorial"));
+                let explorer = source(&dir, "onecalc/index.html")?;
+                assert!(explorer.contains(r#"id="embedding""#), "the old anchor stays as a pointer");
+                assert!(explorer.contains(r##"href="#formula""##), "the skip link lands in the formula");
+                assert_eq!(explorer.matches("<h1").count(), 1);
+                let home = source(&dir, "index.html")?;
+                assert!(home.contains("data-onecalc-box") && !home.contains("explorer/boot.js\"></script>"));
                 assert!(index.contains("https://dnacalc.com/articles/calcvba-variant/index.md"));
                 assert!(index.contains("https://dnacalc.com/articles/last-bit-status/index.md"));
                 for handbook in [
@@ -1396,7 +1662,7 @@ mod tests {
                 &dir,
                 "/assets/test",
                 r#"<title>App</title><link href="app.css"><script src="boot.js"></script>"#,
-                r#"<div id="onecalc"></div>"#,
+                r#"<div id="onecalc"></div><!--/onecalc-->"#,
                 "0123456789012345678901234567890123456789",
                 "0.2.0",
                 "2026-11-24",

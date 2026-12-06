@@ -4,7 +4,7 @@
   var data = JSON.parse(document.getElementById('daily-data').textContent);
   var puzzles = data.puzzles;
   var $ = function (id) { return document.getElementById(id); };
-  var EXPLORER = 'https://onecalc.dnacalc.com/';
+  var EXPLORER = 'https://dnacalc.com/onecalc/';
 
   function dayNumber(date) { return Math.floor(date.getTime() / 86400000); }
   function puzzleForDay(day) { return ((day % puzzles.length) + puzzles.length) % puzzles.length; }
@@ -31,11 +31,14 @@
     }
     return items;
   }
-  function link(formula) {
-    var enc = encodeURIComponent(formula).replace(/[!'()*]/g, function (c) {
+  // The Formula Explorer's link (fxi1 pick 13): the formula, where it came from, and the guess the
+  // player made (g=<choice index>) or guess=1 to hold the answer back until they make one.
+  function link(p, chosen) {
+    var enc = encodeURIComponent(p.formula).replace(/[!'()*]/g, function (c) {
       return '%' + c.charCodeAt(0).toString(16).toUpperCase();
     });
-    return EXPLORER + '#f=' + enc;
+    var tail = chosen === undefined ? '&guess=1' : (chosen >= 0 ? '&g=' + chosen : '');
+    return EXPLORER + '#f=' + enc + '&from=daily:' + encodeURIComponent(p.id) + tail;
   }
   function parse() {
     var out = {};
@@ -85,7 +88,7 @@
         (choices[chosen] === p.answer ? 'Right.' : 'Not this time.');
       $('daily-answer').textContent = p.answer;
       $('daily-explanation').textContent = p.explanation;
-      $('daily-open').href = link(p.formula);
+      $('daily-open').href = link(p, chosen);
       $('daily-result').hidden = false;
       $('daily-reveal').hidden = true;
     }
@@ -94,7 +97,7 @@
     $('daily-result').hidden = true;
     var g = q.g === undefined ? NaN : parseInt(q.g, 10);
     if (g >= 0 && g < choices.length) reveal(g);
-    $('daily-open').href = link(p.formula);
+    if ($('daily-result').hidden) { $('daily-open').href = link(p); }
     $('daily-prev').href = '#p=' + puzzles[(index + puzzles.length - 1) % puzzles.length].id;
     $('daily-next').href = '#p=' + puzzles[(index + 1) % puzzles.length].id;
     $('daily-today').href = '#p=' + puzzles[todayIndex].id;

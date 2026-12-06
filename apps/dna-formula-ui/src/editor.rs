@@ -594,6 +594,18 @@ pub fn cycle_anchors(text: &str, start: usize, end: usize) -> Option<(String, us
     ))
 }
 
+/// One line about the catalogue function spelt `name`: its signature and calc-func's description.
+pub fn one_line(name: &str) -> Option<String> {
+    let target = browse(name)
+        .into_iter()
+        .find(|target| target.spelling().eq_ignore_ascii_case(name))?;
+    let signature = target.signature_help().display;
+    Some(match calc_func::help::description(target) {
+        Some(text) => format!("{signature} · {text}"),
+        None => signature,
+    })
+}
+
 /// The catalogue's named functions whose name contains `filter` (in any ASCII case) or whose
 /// description contains it (in any case), in name order.
 pub fn browse(filter: &str) -> Vec<calc_func::FunctionCallTarget<'static>> {

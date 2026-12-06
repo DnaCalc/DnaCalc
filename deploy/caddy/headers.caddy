@@ -1,8 +1,9 @@
 # The response headers of every DNA Calc site (dc-ysl.4), imported by each site file
 # (`import dnacalc_headers`). `cargo xtask site serve` and `site smoke` read this same file and send
 # what it sets, so the local smoke runs under the live headers; they understand only the lines
-# below (a `header` block, `@name path ...` matchers with a trailing `*` for a prefix, and
-# `header @name Name "value"` lines). Keep it to those forms.
+# below (a `header` block, `@name path ...` matchers with a trailing `*` for a prefix,
+# `header @name Name "value"` lines, and one `encode` block whose `match` lists the compressed
+# `Content-Type`s). Keep it to those forms.
 #
 # - Scripts and styles are strict: only the site's own files, plus 'wasm-unsafe-eval' for
 #   compiling the wasm module. The apps' styles are one stylesheet (assets/<id>/app.css) and
@@ -25,5 +26,19 @@
 	header @text Content-Type "text/plain; charset=utf-8"
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
-	encode zstd gzip
+	# Caddy 2.6.2's default list of compressible types leaves out application/wasm, so the 24 MB
+	# engine went out uncompressed. A `match` block replaces that default: the first seven lines
+	# are Caddy 2.6.2's own list, and the last adds the wasm module.
+	encode zstd gzip {
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/xhtml+xml*
+			header Content-Type application/atom+xml*
+			header Content-Type application/rss+xml*
+			header Content-Type image/svg+xml*
+			header Content-Type application/wasm*
+		}
+	}
 }

@@ -292,7 +292,7 @@ fn single_pass(
     let RecordedNodes { nodes, truncated } = recorded;
     let mut result = Trace {
         steps: Vec::new(),
-        note: "One evaluation of the formula, each part in the order Excel's evaluator ran it, with the \
+        note: "One evaluation of the formula, each part in the order DNA Calc's evaluator ran it, with the \
                value it produced. A part the evaluation did not run (the branch IF or CHOOSE did not \
                take) is marked skipped. \
                ".to_owned()
