@@ -899,12 +899,13 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                 unreachable!()
             };
             let month = month_named(word).ok_or(Unread::Rejected)?;
-            // A comma may follow the month name only.
+            // A comma may follow the month name only. A slash serves as a hyphen does (Excel
+            // 16.0.20625.20142, dc-h8xb0: "3/jan", "jan/3" and "3/jan/2026" are 3 January).
             for (i, s) in separators.iter().enumerate() {
                 if *s == Some(',') && i != *at {
                     return Err(Unread::Rejected);
                 }
-                if matches!(s, Some('/' | ':' | '.')) {
+                if matches!(s, Some(':' | '.')) {
                     return Err(Unread::Rejected);
                 }
             }
