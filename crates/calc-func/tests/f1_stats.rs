@@ -8075,6 +8075,13 @@ fn forecast_ets_seasonality_resolves_competing_bins() {
             0xbfe1_8470_7ea0_18d2, 0x3fe5_77fb_824f_baf5, 0x3fed_6829_17b7_39c8, 0x3fd6_819a_be33_4f82,
             0xbfd9_7b83_d1bc_93de,
         ]),
+        (5.0, &[
+            0x3fc6_f1df_2f48_f6b6, 0x3fcc_3e97_2606_dce6, 0xbf9c_9cfd_2647_b116, 0x3fb3_83b6_8ce2_e044,
+            0xbfdb_68e3_822a_ba99, 0xbfb5_7fbe_7f1c_9f85, 0x3fe1_9c77_a2f4_3d75, 0x3fda_0ca0_dc1e_2b1c,
+            0xbfe4_05cd_32f3_ba40, 0xbfea_6d9c_d3ba_0562, 0xbf8e_e631_0f71_1ee0, 0x3fec_1bff_66f5_1761,
+            0x3fc3_760d_ef12_2220, 0xbfe2_1e8e_c9b8_43d7, 0xbfd9_a712_0d09_675c, 0x3fda_c678_5234_b3df,
+            0x3fce_7521_ee24_6354,
+        ]),
     ];
     for &(expected, bits) in rows {
         let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
