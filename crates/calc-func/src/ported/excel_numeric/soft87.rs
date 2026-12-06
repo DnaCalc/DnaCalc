@@ -1868,12 +1868,12 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60d47a553a74ba,
+        m: 0x9be60d47a553a74bd,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971a0ec1c9460c1,
+        m: 0xca971a0ec1c941429,
     },
 ];
 
@@ -1895,8 +1895,8 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     },
     Fp68 {
         neg: false,
-        e: -1,
-        m: 0xfffffffffffffffa1,
+        e: 0,
+        m: 0x80000000000000000,
     },
 ];
 
@@ -3535,7 +3535,13 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 18] = [
+        let edges: [[u128; 4]; 19] = [
+            [
+                0x3ffe_b32b_7b0a_22d8_6412,
+                0x3ffe_9fd6_dab1_7933_0b65,
+                0x3ffe_9fd6_dab1_7933_0b64,
+                0x3ffe_9fd6_dab1_7933_0b65,
+            ],
             [
                 0x3ffc_ef6f_87db_fb55_8c6b,
                 0x3ffc_b42b_a203_2aaf_da59,

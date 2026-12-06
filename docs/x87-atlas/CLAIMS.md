@@ -465,6 +465,17 @@ counts are unchanged. Held-out seed `3154864581` matches all 6,291,456
 EXP and signed-power map results, up from 6,291,454. Touchstone returned
 the same 12 EXP answers before and after the refit.
 
+Fixing the denominator's cubic coefficient at exactly 1 and refining the
+two higher numerator coefficients resolves the remaining observed AMD normal
+differences. After the freeze, seed `2476953405` matches all 75,497,472
+stratified observations under RN, RD and RU, with 15 gains and zero losses.
+The 262,144 adjacent magnitudes immediately below 1 match on both signs
+under all three modes, 1,572,864 results with 26 gains and zero losses.
+Thirty additional binades from -16,381 to -13 match all 1,474,560 results.
+Map seed `3458691168` retains all 6,291,456 matches. All 12 live EXP answers
+were stable again. The open Intel paths remain with dc-gj1cr.4, and extended
+exceptions and encodings remain with dc-r8tc9.
+
 ## The AMD model of FPATAN (dc-gj1cr.6)
 
 On AMD-23-1, the smaller magnitude divided by the larger is rounded to nearest at
