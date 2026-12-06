@@ -196,7 +196,7 @@ pub mod math {
     4 "ACOTH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     5 "ASIN" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     6 "ASINH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
-    7 "ATAN" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
+    7 "ATAN" (1, 1) [V "number"] traits retain_subnormal_output; three_d (None, None, Some(&[])); ;
     8 "ATAN2" (2, 2) [V "x_num", V "y_num"] three_d (None, None, Some(&[])); ;
     9 "ATANH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     10 "COS" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
@@ -207,9 +207,9 @@ pub mod math {
     15 "CSCH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     16 "SEC" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     17 "SECH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
-    18 "SIN" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
+    18 "SIN" (1, 1) [V "number"] traits retain_subnormal_output; three_d (None, None, Some(&[])); ;
     19 "SINH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
-    20 "TAN" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
+    20 "TAN" (1, 1) [V "number"] traits retain_subnormal_output; three_d (None, None, Some(&[])); ;
     21 "TANH" (1, 1) [V "number"] three_d (None, None, Some(&[])); ;
     22 "DEGREES" (1, 1) [V "angle"] three_d (None, None, Some(&[])); ;
     23 "RADIANS" (1, 1) [V "angle"] three_d (None, None, Some(&[])); ;
