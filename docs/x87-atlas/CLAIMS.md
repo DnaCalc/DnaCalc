@@ -289,6 +289,16 @@ loss lists and the native results are `hosts/dna-firehorse/fyl2x-poly0-*.tsv`.
 All 115 stored Excel LN answers still match, and all 27 live answers were
 stable on re-read. Normal-operand residuals remain with dc-gj1cr.5.
 
+Changing the input exponent while keeping the reduced significand fixed
+gave 3,517 variable-multiplier readouts across 135 significands. The
+leading term leaves a common correction interval across the exponent shifts
+for every significand. The model matches 3,433 recovered 68-bit logarithms,
+with 43 one unit low and 41 one unit high in magnitude. Widening or truncating
+the polynomial output before forming the correction gave 22 to 26 full-map
+differences against the current 23. Each variant matched 1,048,553 deep walk
+results against the current 1,048,555 and had ten differences on seed
+`88281576` against the current eight.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
