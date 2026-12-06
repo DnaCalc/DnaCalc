@@ -12,7 +12,7 @@ struct LocaleNames {
 
 /// Which list of names a tagged format reads (in the order of format/tagged_names.rs).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Field {
+pub(super) enum Field {
     MonthsLong = 0,
     MonthsShort = 1,
     WeekdaysLong = 2,
@@ -80,6 +80,15 @@ pub(super) fn hijri_tagged_names(lcid: Option<u16>) -> Option<&'static HijriName
         0x0407 | 0x0409 | 0x040d | 0x0411 | 0x041e => Some(&HIJRI_LATIN),
         _ => None,
     }
+}
+
+pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize) -> &'static str {
+    use super::tagged_hijri_names::{BY_LCID, FALLBACK, LISTS};
+
+    let lists = BY_LCID
+        .binary_search_by_key(&lcid.unwrap_or(0), |&(lcid, _)| lcid)
+        .map_or(FALLBACK, |position| BY_LCID[position].1);
+    LISTS[usize::from(lists[field as usize])][index]
 }
 
 /// The names Excel writes under a locale tag with this LCID (format/tagged_names.rs), or `None` when it

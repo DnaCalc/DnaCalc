@@ -47,8 +47,50 @@ fn related(package: &Package, part: &str, id: Option<&str>, kind: &str) -> Optio
         .clone()
 }
 
-/// The charts of the worksheet part `sheet_part`, in the drawing's order.
-pub(crate) fn read_charts(package: &Package, sheet_part: &str) -> SheetCharts {
+/// The cached point slots the charts of one workbook may hold together (dc-pun36). A series'
+/// cache keeps a slot for each index up to its last point, and an Excel 2016 chart's for each of
+/// its `ptCount`, so a few bytes of XML (`<c:pt idx="1048575">`, `ptCount="1000000"`, a series
+/// naming the same data again) ask for megabytes, as often as a part repeats them. 2^23 slots is
+/// six times what the charts of the largest corpus workbook declare (1,285,440 in
+/// `~/corpus-macro/wb`, 85 workbooks with charts, 2026-12-06); a chart that would pass it is not
+/// read, and counted unread.
+pub(crate) const CHART_POINT_SLOTS: usize = 1 << 23;
+
+/// What is left of [`CHART_POINT_SLOTS`] while a workbook's charts are read.
+pub(crate) struct PointBudget {
+    left: usize,
+}
+
+impl PointBudget {
+    pub(crate) fn new(slots: usize) -> Self {
+        PointBudget { left: slots }
+    }
+
+    /// Takes `slots` from what is left; false, taking none, when fewer are left.
+    pub(crate) fn take(&mut self, slots: usize) -> bool {
+        match self.left.checked_sub(slots) {
+            Some(left) => {
+                self.left = left;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+impl Default for PointBudget {
+    fn default() -> Self {
+        PointBudget::new(CHART_POINT_SLOTS)
+    }
+}
+
+/// The charts of the worksheet part `sheet_part`, in the drawing's order, their caches taken
+/// from the workbook's `budget`.
+pub(crate) fn read_charts(
+    package: &Package,
+    sheet_part: &str,
+    budget: &mut PointBudget,
+) -> SheetCharts {
     let mut read = SheetCharts::default();
     let Some(drawing) = related(package, sheet_part, None, DRAWING) else {
         return read;
@@ -62,7 +104,7 @@ pub(crate) fn read_charts(package: &Package, sheet_part: &str) -> SheetCharts {
     };
     for (name, anchor, id, edit_as, hidden) in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
-            .and_then(|part| read_chart(package, &part, name, anchor).ok())
+            .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
@@ -76,7 +118,7 @@ pub(crate) fn read_charts(package: &Package, sheet_part: &str) -> SheetCharts {
     // Excel 2016's charts, after the others (dc-zjsg.6).
     for (name, anchor, id, edit_as, hidden) in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
-            .and_then(|part| super::chartex::read(package, &part, name, anchor))
+            .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
@@ -241,16 +283,29 @@ fn read_chart(
     part: &str,
     name: String,
     anchor: ChartAnchor,
+    budget: &mut PointBudget,
 ) -> Result<Chart, LoadError> {
     let xml = read_xml(package, part)?;
-    read_chart_xml(&xml, part, name, anchor)
+    read_chart_xml_within(&xml, part, name, anchor, budget)
 }
 
+/// [`read_chart_xml_within`] a budget of its own.
+#[cfg(test)]
 fn read_chart_xml(
     xml: &XmlPart,
     part: &str,
     name: String,
     anchor: ChartAnchor,
+) -> Result<Chart, LoadError> {
+    read_chart_xml_within(xml, part, name, anchor, &mut PointBudget::default())
+}
+
+fn read_chart_xml_within(
+    xml: &XmlPart,
+    part: &str,
+    name: String,
+    anchor: ChartAnchor,
+    budget: &mut PointBudget,
 ) -> Result<Chart, LoadError> {
     let mut events = Events::new(xml);
     events.root(
@@ -890,6 +945,12 @@ fn read_chart_xml(
                     && index < 1_048_576
                 {
                     if data.cache.len() <= index {
+                        if !budget.take(index + 1 - data.cache.len()) {
+                            return Err(LoadError::InvalidPart {
+                                part: part.to_owned(),
+                                detail: "the workbook's charts cache more points than are read",
+                            });
+                        }
                         data.cache.resize(index + 1, None);
                     }
                     data.cache[index] = Some(text);
@@ -1062,6 +1123,43 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A chart of `series` line series, each caching one point at `index`.
+    fn chart_with_points(series: usize, index: usize) -> XmlPart {
+        let one = format!(
+            r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>Sheet1!$A:$A</c:f><c:numCache><c:ptCount val="1048576"/><c:pt idx="{index}"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>"#
+        );
+        let text = format!(
+            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:lineChart>{}</c:lineChart></c:plotArea></c:chart></c:chartSpace>"#,
+            one.repeat(series)
+        );
+        XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default())
+    }
+
+    /// dc-pun36: a cache keeps a slot for each index up to its last point, taken from one budget
+    /// all the workbook's charts share; a chart that would pass it is refused (read unread), and a
+    /// chart within it reads as before.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_pun36_chart_point_caches_share_the_workbook_budget() {
+        let anchor = || ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 };
+        let mut budget = PointBudget::new(1_000);
+        let first = read_chart_xml_within(&chart_with_points(2, 299), "chart.xml", "A".into(), anchor(), &mut budget)
+            .expect("600 slots of 1,000");
+        let caches: Vec<usize> = first.plots[0].series.iter().map(|s| s.values.as_ref().map_or(0, |v| v.cache.len())).collect();
+        assert_eq!(caches, [300, 300]);
+        assert_eq!(first.plots[0].series[0].values.as_ref().unwrap().cache[299].as_deref(), Some("1"));
+        // 400 more fit exactly; one more slot does not.
+        read_chart_xml_within(&chart_with_points(1, 399), "chart.xml", "B".into(), anchor(), &mut budget)
+            .expect("the last 400 slots");
+        let refused = read_chart_xml_within(&chart_with_points(1, 0), "chart.xml", "C".into(), anchor(), &mut budget);
+        assert!(
+            matches!(refused, Err(LoadError::InvalidPart { ref part, .. }) if part == "chart.xml"),
+            "{refused:?}"
+        );
+        // The default budget holds eight full columns of slots.
+        assert_eq!(CHART_POINT_SLOTS, 8 * 1_048_576);
+    }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn category_and_value_axis_line_colors_require_one_simple_rgb_line() {

@@ -2401,6 +2401,8 @@ pub fn load_preserving_sheet_ids(
     let mut data_tables = Vec::new();
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
+    // The cached chart points every sheet's charts take from (dc-pun36).
+    let mut chart_points = chart::PointBudget::default();
     // Per loaded sheet, in `sheets` order: whether a text cell carries markup, and a value.
     let mut sheet_text_flags: Vec<(bool, bool)> = Vec::new();
     for (index, (declared, &id)) in declared.iter().zip(&issued).enumerate() {
@@ -2487,7 +2489,7 @@ pub fn load_preserving_sheet_ids(
                     charts: Arc::new(if declared.preserved.is_some_and(|kind| kind != "chart sheet") {
                         SheetCharts::default()
                     } else {
-                        chart::read_charts(package, &declared.part)
+                        chart::read_charts(package, &declared.part, &mut chart_points)
                     }),
                     shapes: Arc::new(if declared.preserved.is_some() {
                         SheetShapes::default()
