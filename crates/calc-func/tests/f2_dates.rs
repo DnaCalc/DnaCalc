@@ -1254,6 +1254,21 @@ fn the_host_reads_date_text_under_its_other_group_separators() {
     for args in [&["12\u{2009}34"][..], &["12\u{2009}34", "123"], &["1\u{a0}234"]] {
         error(numbervalue(&comma, args), Value);
     }
+    // Text the separators cannot read goes to the host with the group separator removed before
+    // the first decimal separator and the decimal separator as the host's, for "." "," " " and
+    // U+00A0 as for a letter.
+    for (args, bits) in [
+        (&["1,5/3", ".", ","][..], 0x40e6_8200_0000_0000),
+        (&["1.5/3", ",", "."], 0x40e6_8200_0000_0000),
+        (&["R1,5", ",", "."], 0x3ff8_0000_0000_0000),
+        (&["R1.5", ",", "."], 0x402e_0000_0000_0000),
+        (&["(1,5)", ",", " "], 0xbff8_0000_0000_0000),
+        (&["1,5 jan", ".", ","], 0x40e6_7aa0_0000_0000),
+        (&["12:30:1,5", ",", "."], 0x3fe0_aacf_1357_9be0),
+    ] {
+        exact(numbervalue(&comma, args), f64::from_bits(bits));
+    }
+    error(numbervalue(&comma, &["1,234.5", ",", "."]), Value);
     exact(c(&comma, "VALUE", vec![t("\u{20ac}12")]), 12.0);
     error(c(&comma, "VALUE", vec![t("R12%")]), Value);
     error(c(&comma, "VALUE", vec![t("12\u{2009}")]), Value);
