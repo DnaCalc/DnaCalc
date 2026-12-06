@@ -619,6 +619,7 @@
 .dna-book-details h2 { font-size: 1rem; }
 .dna-book-details dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 .dna-book-sheets { border-block-start: 1px solid var(--dna-line); overflow: auto; }
+.dna-book-sheets input[data-dnacalc="sheet-rename-name"] { inline-size: min(20ch, 70vw); }
 .dna-sheet-reference {
     color: var(--dna-reference-ink, var(--dna-accent-ink));
     font-weight: 700;

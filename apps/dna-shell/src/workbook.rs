@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 mod macros;
 mod proposals;
+mod sheet_rename;
 mod studio;
 mod view_requests;
 use proposals::Proposals;
@@ -124,6 +125,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
             calc_skin::ScenarioChange::Remove => format!("Delete scenario {}", scenario.name),
         },
         ModelPropertyDiff::WorksheetInserted { name, .. } => format!("Add worksheet {name}"),
+        ModelPropertyDiff::WorksheetRenamed { before, after, .. } => format!("Rename worksheet {before} to {after}"),
         ModelPropertyDiff::CellFormat { at, before, after } => {
             let style =
                 |id: Option<u32>| id.map_or_else(|| "File format".into(), |id| format!("Format {id}"));
@@ -409,6 +411,10 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             session.bind(Layer::Editor, When::parse(edit).unwrap(), chord, CommandId::new(pointing));
         }
     }
+    session.register(spec("sheet.rename", "Rename Sheet", "view:classic && mode:ready && writable"), move |_| {
+        let sheet = selected_tab(session).ok_or("Select a worksheet to rename.")?;
+        session.local::<sheet_rename::SheetRename>().open(session, sheet)
+    });
     for (id, label, forward, chords) in [
         ("deck.next-tip", "Next key tip", true, ["Tab", "ArrowRight", "ArrowDown"]),
         ("deck.previous-tip", "Previous key tip", false, ["Shift+Tab", "ArrowLeft", "ArrowUp"]),
@@ -908,6 +914,7 @@ pub fn workbook(
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = NodeRef::<leptos::html::Main>::new();
+    let sheet_rename = session.local::<sheet_rename::SheetRename>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
     Effect::new(move |was: Option<bool>| {
@@ -1209,11 +1216,13 @@ pub fn workbook(
                         let worksheet = entry.worksheet;
                         let chart = entry.chart;
                         let name = entry.name.clone();
+                        let renaming = move || sheet_rename.showing(session, id);
                         let badges = Memo::new(move |_| {
                             if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
                         });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                hidden=renaming
                                 data-worksheet-slot=worksheet.then_some(id.0)
                                 data-worksheet-generation=worksheet.then_some(id.1)
                                 data-dnacalc=chart.then_some("chart-tab")
@@ -1228,7 +1237,12 @@ pub fn workbook(
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())>
+                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())
+                                on:dblclick=move |_| {
+                                    if worksheet {
+                                        let _ = sheet_rename.open(session, id);
+                                    }
+                                }>
                                 {name}
                                 {move || badges.get().into_iter().map(|badge| view! {
                                     <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
@@ -1236,6 +1250,9 @@ pub fn workbook(
                                         data-active=badge.current.to_string() aria-hidden="true"></span>
                                 }).collect_view()}
                             </button>
+                            <Show when=renaming>
+                                {sheet_rename.input(session, stage_node)}
+                            </Show>
                         }
                     }).collect_view()}
             </nav>

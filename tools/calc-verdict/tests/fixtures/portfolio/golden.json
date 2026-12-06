@@ -796,15 +796,24 @@
    "axes": "crates/calc-func/tests/canaries/BINOM.DIST.axes.json",
    "measure": {
     "rows": 120,
-    "signatures": 1,
-    "typed": 10,
+    "signatures": 63,
+    "typed": 348,
     "typed_declared": 968,
-    "strata": 7,
+    "strata": 52,
     "strata_declared": 72,
     "results": [
-     "pos/below-1"
+     "error:div0",
+     "error:na",
+     "error:name",
+     "error:null",
+     "error:num",
+     "error:ref",
+     "error:value",
+     "pos/below-1",
+     "pos/one",
+     "pos/subnormal"
     ],
-    "cells": 14,
+    "cells": 53,
     "cells_declared": 510,
     "cells_outside_declared": 0
    }
