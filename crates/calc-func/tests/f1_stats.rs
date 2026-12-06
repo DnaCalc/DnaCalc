@@ -8082,6 +8082,32 @@ fn forecast_ets_seasonality_resolves_competing_bins() {
             0x3fc3_760d_ef12_2220, 0xbfe2_1e8e_c9b8_43d7, 0xbfd9_a712_0d09_675c, 0x3fda_c678_5234_b3df,
             0x3fce_7521_ee24_6354,
         ]),
+        (6.0, &[
+            0x3ff6_adb7_2526_5b39, 0xbff8_9427_30c4_767b, 0xbfee_704f_eb0b_6eba, 0x3fb1_a0ae_fb70_0278,
+            0xbff4_5c52_fd09_2bee, 0xbfe9_7ee4_53bd_5bdc, 0x4001_d4b1_49d0_e896, 0x3fd3_7506_e1ec_792a,
+            0xbff1_607f_52f3_1cfc, 0x3fe9_1e79_02eb_1799, 0xbff9_6c4b_cc7a_543f, 0xbfe1_ee12_4346_99e6,
+            0x4000_6b6d_1d68_ca5a, 0xbfc3_d39f_7fde_0d5c, 0xbff7_42e1_432e_6316, 0x3fe3_2c17_5aca_86d3,
+            0xbffa_a463_90f0_23a0, 0xbfea_7f47_70aa_f583, 0x3ff0_0877_75c5_d164, 0xbfb9_a1c8_6cb1_2c94,
+            0xbfe1_a2de_6962_51ca, 0x3fef_d9b3_b92e_77eb, 0xbfdf_95b1_1abd_16be, 0xbffb_b087_f22d_7598,
+            0x3ff9_b21d_c6df_e06a, 0xbfed_8cd7_b6a3_a472, 0x3fde_9dbc_d222_eb58,
+        ]),
+        (7.0, &[
+            0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0, 0x3fe2_07a4_398a_81d1, 0x3ff2_d68b_03af_4b7a,
+            0xbff8_b561_bc1b_f23a, 0x3fc2_e081_312b_7688, 0x3ff4_3ee0_b97a_42bc, 0x4000_e5db_a3f8_6b78,
+            0xbff4_94a4_fdd2_e912, 0x3fb1_b226_53a5_5e08, 0x3fc3_0be3_6403_0e98, 0xbffa_0673_76d3_2204,
+            0xbfe6_49a0_09c8_6160, 0x3fd9_f77a_137d_f710, 0x4006_5b10_dc3d_55bb, 0x3fd1_c3ec_1729_0226,
+            0xc00b_081d_7655_5a5e, 0x3fed_b7f5_a5df_3d7c, 0x3fe5_95aa_297d_4444, 0xbff1_9b31_5cab_5169,
+            0xbff6_e967_a0d9_b7d8, 0x4000_65be_b256_2192, 0x3feb_f532_74b4_bd9c, 0xbff4_c932_3e32_028d,
+            0xbffe_be3b_3d81_c8c9, 0x3fe5_ebbe_57fc_dfcb, 0xbfd2_e1b5_a308_370e, 0xc001_4190_3f82_7708,
+            0x3ffb_f8ba_586a_70c4, 0x4005_945e_eea6_4e35, 0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0,
+        ]),
+        (0.0, &[
+            0x3ff4_e234_64d9_f1a1, 0x3ffb_e4db_c5da_0144, 0x3fe2_f291_f05c_4fe0, 0x3f93_d884_3c36_4570,
+            0x3ffb_6768_de0a_e847, 0xbff5_0212_10e8_4c48, 0xbfed_4176_a784_c2d3, 0x3fa7_7fe8_ca07_4160,
+            0x3ff7_1b3f_da3b_d0a8, 0x3fdb_efa9_f9fc_9322, 0xc006_a06d_adeb_8689, 0x3ff0_37c8_36f7_6936,
+            0x3fc9_c2eb_1b70_0d74, 0xbfd0_29eb_460d_516a, 0x3ff6_3220_929b_3900, 0x3ff6_f01c_8af2_23c3,
+            0x4002_97ee_7044_4a58, 0xbffb_c3a7_6980_c761, 0xbfb5_4e68_1b9b_a920, 0x3fe3_23ca_7b9c_bb27,
+        ]),
     ];
     for &(expected, bits) in rows {
         let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();

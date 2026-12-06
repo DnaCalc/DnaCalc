@@ -1474,12 +1474,12 @@ fn detect_period(y: &[f64]) -> usize {
                 if !(6..=last_lag).contains(&period) || u[period] < MIN_PEAK_CORRELATION {
                     continue;
                 }
-                // A bin window can find a period whose first cycle is supported by a different bin.
-                // At a half-integer midpoint that cycle can peak at either neighboring lag.
+                // Map the two adjacent lags at the midpoint directly to the second harmonic.
+                // Rounding a fundamental bin first and then doubling can skip the strongest bin.
                 let upper_period = peak.div_ceil(2);
-                let period_bin = (n as f64 / period as f64 + 0.5).floor() as usize;
-                let harmonic = top == 2 * period_bin
-                    && power[period_bin] > mean_power
+                let second_harmonic_bin = |lag| (2.0 * n as f64 / lag as f64).round() as usize;
+                let harmonic = doubled_start == doubled_left
+                    && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
                     && (period..=upper_period).contains(&(2 * p_top))
                     && (left + 1..right).contains(&period)
                     && (is_peak(period) || is_peak(upper_period));
