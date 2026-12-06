@@ -246,6 +246,17 @@ PUZZLES = [
      "The whole gap, with \"d\", is 30 days."),
 ]
 
+# Formulas to try next in the Formula Explorer, by puzzle formula (fxi1 pick 13). The Explorer
+# calculates them; they are never shown as Excel's answers, so Excel is not asked for them.
+FOLLOW_UPS = {
+    '="abc"="ABC"': ['=EXACT("abc","ABC")'],
+    '=SUBSTITUTE("Banana","A","x")': ['=SUBSTITUTE("Banana","a","x")', '=SUBSTITUTE(UPPER("Banana"),"A","x")'],
+    '=INT(-3.5)': ['=TRUNC(-3.5)', '=ROUNDDOWN(-3.5,0)'],
+    '="10"<"9"': ['=VALUE("10")<VALUE("9")'],
+    '=MATCH("b",{"a","B","c"},0)': ['=XMATCH("b",{"a","B","c"})'],
+    '=FIND("s","Success")': ['=SEARCH("s","Success")'],
+}
+
 # Other Excel answers the explanations quote: (formula, shown).
 SUPPORT = [
     ('=SUBSTITUTE("Banana","a","x")', '"Bxnxnx"'), ('=TRUNC(-3.5)', '-3'), ('=LEFT(12345,2)+1', '13'),
@@ -336,9 +347,12 @@ def main():
         if shown(answer["value"]) != say:
             problems.append("%s: authored %s, Excel says %s" % (formula, say, shown(answer["value"])))
         counts[tier] = counts.get(tier, 0) + 1
-        puzzles.append({"id": "%s-%02d" % (tier, counts[tier]), "tier": tier, "topic": topic, "formula": formula,
-                        "question": question, "answer": say, "wrong": wrong, "excel": recorded(answer["value"]),
-                        "explanation": why})
+        puzzle = {"id": "%s-%02d" % (tier, counts[tier]), "tier": tier, "topic": topic, "formula": formula,
+                  "question": question, "answer": say, "wrong": wrong, "excel": recorded(answer["value"]),
+                  "explanation": why}
+        if formula in FOLLOW_UPS:
+            puzzle["follow_ups"] = FOLLOW_UPS[formula]
+        puzzles.append(puzzle)
     for (formula, say), answer in zip(SUPPORT, answers[len(PUZZLES):]):
         if "value" not in answer or shown(answer["value"]) != say:
             problems.append("support %s: authored %s, Excel says %r" % (formula, say, answer))
