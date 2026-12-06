@@ -183,7 +183,7 @@ fn beta_bgrat_flushes_the_correction_in_a_normal_tail() {
 fn beta_bgrat_scales_the_correction_before_storing_the_tail() {
     for (name, x, a, b, expected) in [
         ("BETA.DIST", "0x3fe666666666668c", "0x4034000000000000", "0x3fd3333333333333", "0x3f12856646003a6a"),
-        ("BETADIST", "0x3fed24fbd44dfe96", "0x404c4d2177760c2d", "0x3fa889e4963e92b9", "0x3f0830d1cdae62fa"),
+        ("BETADIST", "0x3febf9b29068a886", "0x4045512631b3ada8", "0x3fe92ac4e601ca2a", "0x3f5e838369e4616f"),
         ("BETA.DIST", "0x3fe8f904d9e67891", "0x401332aada065950", "0x3fed8a793a276a88", "0x3fd1bac04e3f79c8"),
     ] {
         let args = if name == "BETA.DIST" {
@@ -195,6 +195,31 @@ fn beta_bgrat_scales_the_correction_before_storing_the_tail() {
             witness_call::calculate(name, args.as_array().unwrap(), None, None, true),
             expected,
             "{name} {args}",
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20625.20142 and Excel 16.0.20527, dc-7me49.
+/// The Bol'shev leading incomplete gamma tail `q = Q(b, z)` already equals
+/// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`, so `bgrat` adds the binary64-stored
+/// correction directly to `q` without `exp(g)` or `from_gamma`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_adds_stored_correction_to_gamma_tail_directly() {
+    for (x, a, b, cumulative, expected) in [
+        ("0x3fe709144aea8bd6", "0x4039000000000000", "0x3fceb851eb851eb8", serde_json::json!(true), "0x3eefbb241f234e64"),
+        ("0x3fef7d481656f183", "0x40637637b94a8614", "0x3fdccccccccccccd", serde_json::json!("0x3ff0000000000000"), "0x3f96062b2d9b876d"),
+        ("0x3fe966178d9e5747", "0x4050100000000000", "0x3fe0000000000000", serde_json::json!(true), "0x3e6ce2260b038476"),
+        ("0x3fef14636930ab36", "0x4060080000000000", "0x3fe0000000000000", serde_json::json!(true), "0x3f79af1d2440391a"),
+        ("0x3fe8be12db7bb0b6", "0x4038400000000000", "0x3fe0000000000000", serde_json::json!(true), "0x3f3ce7a3a0655dba"),
+        ("0x3fea2075fec7cac5", "0x4048200000000000", "0x3fe0000000000000", serde_json::json!(true), "0x3ee57343b997c164"),
+        ("0x3fee1b09ab9e5bb3", "0x402dd3a099cb8a62", "0x3fee31cda0a64fe4", serde_json::json!(true), "0x3fd82b5de6b47714"),
+    ] {
+        let args = serde_json::json!([x, a, b, cumulative]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "{args}",
         );
     }
 }
