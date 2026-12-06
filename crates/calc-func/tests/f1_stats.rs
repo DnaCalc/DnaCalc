@@ -10751,3 +10751,52 @@ fn ets_recovers_eleven_when_the_short_bin_ends_at_lag_six() {
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history[..count]), col(&timeline[..count])]), period);
     }
 }
+
+/// Excel 16.0.20625.20142 chooses eleven across a standardized crest tie.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_compares_standardized_eleven_and_twelve_lag_crests() {
+    let history = [
+        0x3fb3_fff2_1209_3f48, 0xbfe2_9405_d0ca_7235, 0xbfde_37b7_46e7_dd0e, 0x3fcd_8364_b3da_6409,
+        0x3fe9_bd5d_5dc2_0888, 0x3fe3_7e68_acf8_560a, 0xbfd9_7df7_fd0d_f5ef, 0xbff5_af49_dbf5_ce51,
+        0xbff1_3c84_9c33_5de7, 0x3fd8_1c50_623e_4416, 0x3ff7_0de8_a981_c824, 0x3ff2_2b45_0f66_9f29,
+        0x3fd2_babb_8155_4e43, 0x3f9c_c918_d043_1000, 0x3fda_8e2e_3acb_a18e, 0x3fef_6f62_53a4_ac72,
+        0x3ff2_2cb8_aad5_f23c, 0x3fd4_e4c9_4dbb_c2ff, 0xbff0_9031_ffcd_0503, 0xbff8_e829_91ff_72cd,
+        0xbfe3_f3ef_a386_a529, 0x3fe5_c38c_23a8_f8bb, 0x3fef_824d_9784_a96f, 0x3fd0_dc56_19eb_bd1a,
+        0xbfd9_33d3_6bac_8014, 0xbfcd_2228_4409_545a, 0x3fdf_176c_0773_5494, 0x3ff0_2fbf_f7f2_5667,
+        0x3fe9_82ea_c67f_d894, 0xbfcb_eb5f_0c7c_6cf3, 0xbff2_c532_84e4_2624, 0xbfea_6a1b_22ee_a206,
+        0x3fe5_7506_6c0d_c18e, 0x3ffa_9b1f_db82_1f83, 0x3ff4_e9d1_94dd_e54c, 0x3fdf_f7ee_ac2a_1926,
+        0x3fd0_146d_86f4_99d1, 0x3fe4_7fe5_8323_8ca5, 0x3ff3_b643_0c1d_41fc, 0x3ff5_9a0e_2b8d_16fc,
+        0x3fde_8e2f_4903_6efa, 0xbfeb_69af_ca15_c10a, 0xbff5_01e4_1cc9_762e, 0xbfd7_40e1_6229_f88d,
+        0x3fed_e2ad_8060_ced4, 0x3ff3_4273_d5a8_7de7, 0x3fdb_c2e8_234d_1330, 0xbfc9_3e41_61ef_da33,
+        0x3f9b_781e_7e64_2d98, 0x3fe7_38ff_fda3_960d, 0x3ff3_8444_d1f9_7bba, 0x3fef_e964_0e01_f78c,
+        0xbfa9_9350_9e26_79fc, 0xbfef_c7d1_99e8_10f6, 0xbfe1_cbc6_4498_088b, 0x3fee_9be3_76ee_3add,
+        0x3ffd_f43f_0485_d9fb, 0x3ff7_e0dc_75cc_da7a, 0x3fe6_9fe0_5d0a_4a5a, 0x3fdd_86d1_3e0e_ac38,
+        0x3fec_1562_711e_c15a, 0x3ff7_ca94_5ff9_f980, 0x3ff8_c110_771d_5dc7, 0x3fe4_405c_2218_e3b3,
+        0xbfe5_4892_2bfe_2c2e, 0xbff1_49f0_ba29_59bd, 0xbfba_9013_7918_b28a, 0x3ff3_355c_1c55_ba8b,
+        0x3ff6_943b_70ce_299b,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
+}
+
+/// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj): in the saddle-point mass (count and mean above
+/// 1.1) a ratio x / mean below DBL_MIN is #NUM!, bisected to the double at mean = x / DBL_MIN for
+/// x = 2 and 3 (that mean itself answers 0). The same prefactor makes GAMMA.DIST's density #NUM!
+/// (the lane intake's sweep rows, Excel 20625). The cumulative answers already agree.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn poisson_and_gamma_density_reject_a_subnormal_count_to_mean_ratio() {
+    let bits = |v: u64| n(f64::from_bits(v));
+    for x in [2.0_f64, 3.0] {
+        let edge = x / f64::MIN_POSITIVE;
+        exact(call("POISSON.DIST", vec![n(x), n(edge), b(false)]), 0.0);
+        error(call("POISSON.DIST", vec![n(x), n(edge.next_up()), b(false)]), Num);
+    }
+    error(call("POISSON.DIST", vec![n(2.0), bits(0x7fe1_0040_305f_8104), b(false)]), Num);
+    // A count at or below 1.1 takes the logarithmic route, which has no such check.
+    exact(call("POISSON.DIST", vec![n(1.0), n(f64::MAX), b(false)]), 0.0);
+    error(call("GAMMA.DIST", vec![n(2.0), bits(0x3ff1_9999_9999_999c), n(f64::MIN_POSITIVE), b(false)]), Num);
+    error(call("GAMMA.DIST", vec![bits(0x7fe0_1221_ac6c_1a74), bits(0x3ff1_9ed6_15b8_6aef), n(1.0), b(false)]), Num);
+    error(call("GAMMA.DIST", vec![bits(0x7fd9_2f85_d3a1_65b2), bits(0x3ff1_c915_61d3_7d04), n(0.5), b(false)]), Num);
+}

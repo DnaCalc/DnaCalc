@@ -1282,6 +1282,31 @@ fn the_host_reads_date_text_under_its_other_group_separators() {
     error(numbervalue(&nbsp, &["12\u{2009}34", "abc"]), Value);
 }
 
+/// dc-ukqev (Touchstone, Excel 16.0.20625.20142, 2026-12-06): a TEXT code longer than 255
+/// characters is #VALUE! whatever it holds ("a" x 255 is the weekday name, "a" x 256 #VALUE!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_code_longer_than_255_characters_is_value_error() {
+    let e = CalcEnvironment {
+        profile: Some(
+            FormatProfile::for_culture("en-ZA")
+                .unwrap()
+                .with_separators(".", ",")
+                .unwrap(),
+        ),
+        ..host()
+    };
+    for (count, code) in [(255, "a"), (253, "a"), (255, "0")] {
+        let code = code.repeat(count);
+        assert!(matches!(c(&e, "TEXT", vec![n(1.5), t(&code)]), Ok(ref v) if v.as_text().is_some()), "{count}");
+    }
+    text(c(&e, "TEXT", vec![n(1.5), t(&"a".repeat(255))]), "Sunday");
+    for count in [256, 300, 1000] {
+        error(c(&e, "TEXT", vec![n(1.5), t(&"a".repeat(count))]), Value);
+        error(c(&e, "TEXT", vec![n(1.5), t(&"0".repeat(count))]), Value);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn text_fixed_dollar() {
