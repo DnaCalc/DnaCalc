@@ -1569,6 +1569,44 @@ fn ets_period_four_requires_confirmation_when_the_crest_is_displaced() {
     }
 }
 
+/// Excel 16.0.20625.20142 distinguishes a bin at period five from
+/// a bin between four and five when the peak is at lag four.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_short_cycle_uses_the_unrounded_bin_period() {
+    let cases: &[(&[u64], f64)] = &[
+        (&[
+            0xbfd1_b182_4f52_e2d4, 0xbff7_40cd_1e31_1f05, 0xbfcd_6195_23b0_87d0, 0xbfcc_a89f_c033_0ca8,
+            0x3fe5_44b2_0489_a6b5, 0xbff4_598d_b7ff_a55d, 0x3fa7_88b9_056c_e760, 0x3fdb_136f_768f_50d2,
+            0x3ff4_717c_c7e1_902e, 0x3fda_f155_3666_e49a, 0xbff0_c750_7463_af91, 0xbfe0_5da8_e58a_06fe,
+            0x3fdb_4c45_9c95_a5ee, 0x3fdb_04ba_e4b3_6c91, 0xc003_78c7_62e9_1c03,
+        ], 0.0),
+        (&[
+            0xbfd2_d47b_d417_7635, 0xbff7_1423_0a70_8e19, 0xbfd0_7d3f_15d4_7609, 0xbfca_d2eb_cd81_7538,
+            0x3fe4_e03d_b0b1_5f3b, 0xbff3_ffa0_4532_571d, 0x3fa5_023f_b875_5293, 0x3fdb_abd9_4e89_4ad3,
+            0x3ff5_2986_e626_7cd2, 0x3fda_144a_b47f_0959, 0xbff0_d888_f317_a774, 0xbfe0_96c2_5290_bf24,
+            0x3fdb_4803_fe84_994d, 0x3fdb_9b8d_907b_99ca, 0xc003_80a5_b7d0_91ac,
+        ], 5.0),
+        (&[
+            0x3ff5_a309_ad8f_e55f, 0xbfe6_e63e_0f59_bb05, 0xbfeb_7adb_5f88_0a7b, 0x3fec_59f5_6664_1017,
+            0x3ffc_6422_4cf2_3588, 0x3fee_4ce2_b462_2fa7, 0xbfef_0890_a71b_542c, 0x3ff0_2d5a_37d8_acab,
+            0x3ffe_c0db_13ab_1e31, 0x4001_07e6_4a41_bd2e, 0x3fec_06fe_c884_a672, 0x3fd5_2b31_7341_5ce2,
+            0x4000_937c_52c3_ba91, 0x3fe1_88d9_4c05_2e7d,
+        ], 4.0),
+        (&[
+            0x3fdd_be78_158b_97ef, 0xbfe1_4556_dc5a_75a2, 0x3fe8_35cb_dc69_820d, 0x3fd7_6757_3c0c_e611,
+            0x3ff1_03cb_4bf9_ffb9, 0x3fb3_a269_f0a2_c849, 0xbfe2_0bb6_5653_19a0, 0xbfc1_5ad6_243d_a009,
+            0x3fd1_a20c_3fee_6e2e, 0x3fe1_0327_2bc9_c571, 0xc007_5986_7c77_d165, 0xbfd6_74ce_09ca_6024,
+            0xbff4_a233_38d5_a33e, 0xbfd4_d947_3fa5_da95, 0xc008_96f8_c1e1_6619,
+        ], 4.0),
+    ];
+    for &(words, expected) in cases {
+        let history: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 includes the wider competing window when
 /// checking the second autocorrelation crest of the period-three candidate.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
