@@ -364,7 +364,13 @@ pub struct XmlReader<'a> {
 }
 
 fn utf8(bytes: &[u8], position: u64) -> Result<String, XmlError> {
-    String::from_utf8(bytes.to_vec()).map_err(|_| XmlError::Malformed {
+    checked_utf8(bytes, position).map(str::to_owned)
+}
+
+/// `bytes` as text, or the refusal [`utf8`] gives, without copying them: what a skipped element's
+/// names and text are checked with, so skipping refuses what reading refuses.
+fn checked_utf8(bytes: &[u8], position: u64) -> Result<&str, XmlError> {
+    std::str::from_utf8(bytes).map_err(|_| XmlError::Malformed {
         position,
         detail: "a name or text that is not UTF-8".to_owned(),
     })
@@ -492,6 +498,130 @@ impl<'a> XmlReader<'a> {
             self.failure = Some(error.clone());
         }
         result
+    }
+
+    /// Advances past the end of the element whose `XmlEvent::Start` was just returned, validating
+    /// UTF-8, namespaces, entity references, nesting depth and attribute limits without allocating
+    /// attribute vectors or text strings for skipped descendants. Returns the byte offset just
+    /// past the closing tag.
+    pub fn skip_element(&mut self) -> Result<usize, XmlError> {
+        if let Some(failure) = &self.failure {
+            return Err(failure.clone());
+        }
+        let result = self.advance_skip();
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    fn advance_skip(&mut self) -> Result<usize, XmlError> {
+        let mut skip_depth = 1u32;
+        loop {
+            if self.done {
+                return Err(self.malformed("the part ends inside an element"));
+            }
+            let start_pos = self.position() as usize;
+            let event = match self.inner.read_event() {
+                Ok(event) => event,
+                Err(error) => return Err(self.error(error)),
+            };
+            self.span = (start_pos, self.position() as usize);
+            self.started = true;
+            match event {
+                Event::Decl(_) => {
+                    return Err(self.malformed("an XML declaration after the document start"));
+                }
+                Event::DocType(_) => return Err(XmlError::DocumentTypeDeclaration),
+                Event::Start(start) => {
+                    if self.root_closed {
+                        return Err(self.malformed("a second document element"));
+                    }
+                    self.depth += 1;
+                    skip_depth += 1;
+                    if self.depth > self.limits.max_depth {
+                        return Err(XmlError::DepthLimit {
+                            limit: self.limits.max_depth,
+                        });
+                    }
+                    let raw = start.attributes_raw();
+                    let declares = raw
+                        .iter()
+                        .enumerate()
+                        .any(|(at, byte)| *byte == b'x' && raw[at..].starts_with(b"xmlns"));
+                    if declares {
+                        self.default_namespace = None;
+                        self.declaring.push(self.depth);
+                    }
+                    let _ = self.element_name(start.name())?;
+                    let mut count = 0u32;
+                    for attribute in start.attributes() {
+                        let attribute = attribute.map_err(|error| self.error(error.into()))?;
+                        count += 1;
+                        if count > self.limits.max_attributes {
+                            return Err(XmlError::AttributeLimit {
+                                limit: self.limits.max_attributes,
+                            });
+                        }
+                        if attribute.key.as_namespace_binding().is_some() {
+                            continue;
+                        }
+                        let position = self.position();
+                        let (resolved, local) = self.inner.resolve_attribute(attribute.key);
+                        let _ = namespace(resolved, position)?;
+                        checked_utf8(local.as_ref(), position)?;
+                        let _ = attribute
+                            .unescape_value()
+                            .map_err(|error| self.error(error))?;
+                    }
+                }
+                Event::End(end) => {
+                    let _ = self.element_name(end.name())?;
+                    if self.declaring.last() == Some(&self.depth) {
+                        self.declaring.pop();
+                        self.default_namespace = None;
+                    }
+                    self.depth -= 1;
+                    if self.depth == 0 {
+                        self.root_closed = true;
+                    }
+                    skip_depth -= 1;
+                    if skip_depth == 0 {
+                        return Ok(self.span.1);
+                    }
+                }
+                Event::Text(text) => {
+                    if text.contains(&b'\r') {
+                        let raw = std::str::from_utf8(&text)
+                            .map_err(|_| self.malformed("text that is not UTF-8"))?;
+                        if raw.contains('&') {
+                            let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+                            quick_xml::escape::unescape(&normalized)
+                                .map_err(|error| self.error(quick_xml::Error::from(error)))?;
+                        }
+                    } else {
+                        let _ = text.unescape().map_err(|error| self.error(error))?;
+                    }
+                }
+                Event::CData(data) => {
+                    if self.depth == 0 {
+                        return Err(self.malformed("a CDATA section outside the document element"));
+                    }
+                    checked_utf8(&data, self.position())?;
+                }
+                Event::Empty(_) => {
+                    return Err(self.malformed("an empty element the reader did not expand"));
+                }
+                Event::Comment(_) | Event::PI(_) => {}
+                Event::Eof => {
+                    return Err(self.malformed(if self.depth == 0 {
+                        "the part has no document element"
+                    } else {
+                        "the part ends inside an element"
+                    }));
+                }
+            }
+        }
     }
 
     fn advance(&mut self) -> Result<Option<XmlEvent>, XmlError> {
@@ -753,5 +883,90 @@ mod tests {
                 detail: "a second byte order mark".to_owned()
             })
         );
+    }
+
+    /// The end of the document element read event by event, or the refusal: what skipping it
+    /// must give.
+    fn read_through(text: &[u8], limits: XmlLimits) -> Result<usize, XmlError> {
+        let mut reader = XmlReader::new(text, limits);
+        let mut depth = 0u32;
+        loop {
+            match reader.next_event()? {
+                Some(XmlEvent::Start(_)) => depth += 1,
+                Some(XmlEvent::End(_)) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(reader.span().1);
+                    }
+                }
+                Some(XmlEvent::Text(_)) => {}
+                None => unreachable!("the reader refuses a part that ends inside an element"),
+            }
+        }
+    }
+
+    /// The end of the document element skipped after its start tag, or the refusal.
+    fn skip_through(text: &[u8], limits: XmlLimits) -> Result<usize, XmlError> {
+        let mut reader = XmlReader::new(text, limits);
+        match reader.next_event()? {
+            Some(XmlEvent::Start(_)) => reader.skip_element(),
+            other => panic!("{other:?} is not a start tag"),
+        }
+    }
+
+    /// Skipping an element refuses what reading it refuses, with the same reason and position,
+    /// and ends where reading it ends (dc-pun36: a writer and a loader that skip an element must
+    /// not accept a part the reader refuses).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_pun36_skipping_an_element_refuses_what_reading_it_refuses() {
+        let deep = format!("<r>{}{}</r>", "<d>".repeat(9), "</d>".repeat(9));
+        let wide = format!(
+            "<r><e {}/></r>",
+            (0..9).map(|i| format!("a{i}=\"1\"")).collect::<Vec<_>>().join(" ")
+        );
+        let cases: Vec<Vec<u8>> = vec![
+            br#"<r xmlns="urn:x"><a k="1">t<b/>u</a><![CDATA[c]]><!-- c --><?p i?></r>"#.to_vec(),
+            b"<r><a>\r\nx &amp; y\r</a></r>".to_vec(),
+            b"<r><a k=\"&bogus;\"/></r>".to_vec(),
+            b"<r><a>&bogus;</a></r>".to_vec(),
+            b"<r><a>\r&bogus;</a></r>".to_vec(),
+            b"<r><a>\r\xFF</a></r>".to_vec(),
+            b"<r><a>\xFF</a></r>".to_vec(),
+            b"<r><![CDATA[\xFF]]></r>".to_vec(),
+            b"<r><a \xFF=\"1\"/></r>".to_vec(),
+            b"<r><a \xFF:k=\"1\"/></r>".to_vec(),
+            b"<r><p:a/></r>".to_vec(),
+            b"<r><a p:k=\"1\"/></r>".to_vec(),
+            br#"<r><p:a xmlns:p="urn:p"><b/></p:a><b/></r>"#.to_vec(),
+            br#"<r xmlns="urn:x"><a xmlns="urn:y"><b/></a><b/></r>"#.to_vec(),
+            b"<r><a></b></r>".to_vec(),
+            b"<r><a>".to_vec(),
+            b"<r><a/>".to_vec(),
+            b"<r><!DOCTYPE x></r>".to_vec(),
+            b"<r><?xml version=\"1.0\"?></r>".to_vec(),
+            b"<r><!-- a -- b --></r>".to_vec(),
+            b"<r><a k=\"1\" k=\"2\"/></r>".to_vec(),
+            b"<r><a k=1/></r>".to_vec(),
+            deep.into_bytes(),
+            wide.into_bytes(),
+        ];
+        let limits = XmlLimits {
+            max_depth: 8,
+            max_attributes: 8,
+        };
+        for text in &cases {
+            let read = read_through(text, limits);
+            let skipped = skip_through(text, limits);
+            assert_eq!(
+                skipped,
+                read,
+                "skipping and reading {:?} disagree",
+                String::from_utf8_lossy(text)
+            );
+        }
+        // Both outcomes are exercised.
+        assert!(cases.iter().any(|t| read_through(t, limits).is_ok()));
+        assert!(cases.iter().any(|t| read_through(t, limits).is_err()));
     }
 }

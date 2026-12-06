@@ -470,3 +470,95 @@ fn hostile_xml_in_every_xml_part_of_the_rich_workbooks_costs_a_bounded_amount() 
     }
     assert!(cases > 100, "{cases} part and payload pairs were run");
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_pun36_many_shared_string_cells_and_vba_code_names_stay_within_linear_budget() {
+    // Regression for case 62 hang found by `cargo xtask fuzz readers`: a sheet with thousands of
+    // plain `t="s"` cells and namespace-rich `<worksheet>` previously rebuilt inherited-namespace
+    // XML fragments and spun up a fresh XML reader per cell in `save::text_sources`, then re-parsed
+    // every `<c>` in `LoadedWorkbook::vba_document_names`.
+    let mut sheet = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
+         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" \
+         xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
+         xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \
+         xmlns:x14ac=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac\" \
+         xmlns:xr=\"http://schemas.microsoft.com/office/spreadsheetml/2014/revision\" \
+         xmlns:xr2=\"http://schemas.microsoft.com/office/spreadsheetml/2015/revision2\" \
+         xmlns:xr3=\"http://schemas.microsoft.com/office/spreadsheetml/2016/revision3\">\
+         <sheetPr codeName=\"Hoja6\"/><sheetData>",
+    );
+    for row in 1..=1_500u32 {
+        sheet.push_str(&format!("<row r=\"{row}\" spans=\"1:8\">"));
+        for col_ch in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] {
+            sheet.push_str(&format!("<c r=\"{col_ch}{row}\" s=\"0\" t=\"s\"><v>0</v></c>"));
+        }
+        sheet.push_str("</row>");
+    }
+    sheet.push_str("</sheetData></worksheet>");
+    let sheet_bytes = sheet.into_bytes();
+
+    // Test both with plain sharedStrings and with a decorated sharedString at index 1 while the
+    // 12,000 cells reference plain index 0.
+    let rich_base = include_bytes!("fixtures/cdoc_m1_1/package.xlsx");
+    let parsed_zip = cdoc_m1_1_support::parse_zip(rich_base);
+    let base_parts: Vec<(String, Vec<u8>)> = parsed_zip
+        .entries
+        .iter()
+        .map(|entry| {
+            let raw = entry.payload(rich_base);
+            let decoded = if entry.method == 8 {
+                miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 4 << 20).expect("inflates")
+            } else {
+                raw.to_vec()
+            };
+            (entry.name.clone(), decoded)
+        })
+        .collect();
+
+    for (label, sst_xml) in [
+        (
+            "plain-sst",
+            br#"<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1"><si><t>plain</t></si></sst>"#.as_slice(),
+        ),
+        (
+            "decorated-unused-sst",
+            br#"<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="2" uniqueCount="2"><si><t>plain</t></si><si><r><rPr><b/></rPr><t>bold</t></r></si></sst>"#.as_slice(),
+        ),
+    ] {
+        let mut parts = base_parts.clone();
+        let sh_idx = parts
+            .iter()
+            .position(|(n, _)| n == "xl/worksheets/sheet1.xml")
+            .expect("sheet1.xml");
+        parts[sh_idx].1 = sheet_bytes.clone();
+        if let Some(sst_idx) = parts.iter().position(|(n, _)| n == "xl/sharedStrings.xml") {
+            parts[sst_idx].1 = sst_xml.to_vec();
+        }
+        let entries: Vec<RawEntry> = parts
+            .iter()
+            .map(|(name, bytes)| RawEntry::stored(name, bytes))
+            .collect();
+        let archive = build_zip(&entries);
+
+        let before = allocation::allocated();
+        let code_names = within(label, 4, 2, || {
+            let doc = open(archive, &OpenPolicy::default()).expect("opens");
+            let mut ids =
+                calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+            let loaded = calc_doc::load(&doc, &mut ids).expect("loads");
+            loaded.vba_document_names().expect("reads code names")
+        });
+        let total = allocation::allocated() - before;
+        eprintln!("{label}: {total} bytes allocated");
+        assert!(
+            code_names.iter().any(|(name, _)| name == "Hoja6"),
+            "{label}: expected Hoja6 in {code_names:?}"
+        );
+        assert!(
+            total <= 32 * MIB,
+            "{label}: allocated {total} bytes (> 32 MiB) loading 12,000 plain shared-string cells"
+        );
+    }
+}
