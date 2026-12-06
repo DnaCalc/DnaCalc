@@ -91,7 +91,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>]";
+pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
 
 const STUDIES: &str = "studies-manifest.tsv";
 const STUDIES_DIR: &str = "readings/excel-20527/studies/";
@@ -153,6 +153,7 @@ struct Request {
     intel_studies: bool,
     out: Option<PathBuf>,
     jobs: usize,
+    pylib: Option<PathBuf>,
 }
 
 fn parse_args(raw: &[String]) -> Result<Request, String> {
@@ -192,6 +193,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         intel_studies: false,
         out: None,
         jobs: 1,
+        pylib: None,
     };
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
@@ -212,6 +214,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
                 request.classified_losses = Some(PathBuf::from(value()?))
             }
             "--out" if verb == Verb::Reference => request.out = Some(PathBuf::from(value()?)),
+            "--pylib" if verb == Verb::Reference => request.pylib = Some(PathBuf::from(value()?)),
             "--jobs" if verb == Verb::Reference => {
                 request.jobs = value()?
                     .parse()
@@ -4062,6 +4065,9 @@ fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>
         reference.extend(names.split(',').map(str::to_owned));
     }
     reference.extend(["--jobs".to_owned(), request.jobs.to_string()]);
+    if let Some(pylib) = &request.pylib {
+        reference.extend(["--pylib".to_owned(), pylib.display().to_string()]);
+    }
     let mut summary = vec!["-I".to_owned(), script("summarize.py"), out.display().to_string()];
     if let Some(report) = &request.report {
         summary.extend(["--judge".to_owned(), report.display().to_string()]);
@@ -4070,8 +4076,10 @@ fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>
 }
 
 /// `cargo xtask witness reference`: classifies each mismatching judge-trace row against the
-/// mathematical value (mpmath, Linux or any host with mpmath 1.3.0). The output directory must be
-/// new or empty so a function that now matches every row keeps no stale table.
+/// mathematical value (mpmath, Linux or any host with mpmath 1.3.0). The scripts run under
+/// `python3 -I`, which ignores PYTHONPATH: `--pylib <dir>` names a directory holding mpmath, which
+/// reference.py puts first on its path. The output directory must be new or empty so a function
+/// that now matches every row keeps no stale table.
 fn run_reference(root: &Path, request: &Request) -> Result<ExitCode, String> {
     let out = request.out.as_ref().ok_or("reference needs --out")?;
     if out.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
@@ -5858,6 +5866,27 @@ mod tests {
         let commands = reference_commands(Path::new("/r"), &bare).unwrap();
         assert_eq!(commands[0].len(), 6);
         assert_eq!(commands[1].len(), 3);
+    }
+
+    /// python3 -I ignores PYTHONPATH, so a host whose mpmath sits in a directory of its own
+    /// names it with --pylib; reference.py puts it on sys.path before importing mpmath (dc-32w1c).
+    #[test]
+    fn reference_passes_a_pylib_directory_to_the_reference_script() {
+        assert!(parse_args(&args("judge --pylib p")).is_err());
+        assert!(parse_args(&args("reference --trace t --out o --pylib")).is_err());
+        let r = parse_args(&args("reference --trace t --out o --pylib /lib/mp")).unwrap();
+        let commands = reference_commands(Path::new("/r"), &r).unwrap();
+        let expected = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(
+            commands[0],
+            expected(
+                "-I /r/crates/calc-func/witness-reference/reference.py t o --jobs 1 --pylib /lib/mp"
+            )
+        );
+        assert_eq!(
+            commands[1],
+            expected("-I /r/crates/calc-func/witness-reference/summarize.py o")
+        );
     }
 
     #[test]
