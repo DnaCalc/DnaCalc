@@ -1222,13 +1222,14 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
 ///   ACF core `[a, b]` and hill window `[max(1, a), min(n-1, b+2)]`, validated
 ///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
 ///   whose left/right slopes bracket the flanking slope (0 when the left flank
-///   is empty), peak unbiased ACF `>= 0.45`, short-window `p_bin` checks,
+///   is empty), peak unbiased ACF `> 0.45`, short-window `p_bin` checks,
 ///   `right - 1` trim for `p_bin in {4, 5}`, unified doubled-window tail
 ///   confirmation (`a >= 2 && 2*right < n`, searching
 ///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
 ///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
 ///   window can also confirm the first window's interior peak when the
-///   strongest spectral bin is its second harmonic.
+///   strongest spectral bin is its second harmonic and the first peak
+///   correlation is strictly above 0.45.
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
@@ -1423,7 +1424,7 @@ fn detect_period(y: &[f64]) -> usize {
                 && argmax_slice(&u, left, right) == next_lag)
                 .then_some(next_lag);
             for cand in first.into_iter().chain(spillover) {
-                if u[cand] < MIN_PEAK_CORRELATION {
+                if u[cand] <= MIN_PEAK_CORRELATION {
                     continue;
                 }
                 if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
@@ -1479,7 +1480,7 @@ fn detect_period(y: &[f64]) -> usize {
                 }
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
                 let period = peak / 2;
-                if !(6..=last_lag).contains(&period) || u[period] < MIN_PEAK_CORRELATION {
+                if !(6..=last_lag).contains(&period) || u[period] <= MIN_PEAK_CORRELATION {
                     continue;
                 }
                 // Map the two adjacent lags at the midpoint directly to the second harmonic.
