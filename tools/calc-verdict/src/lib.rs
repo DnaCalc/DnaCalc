@@ -50,6 +50,7 @@ pub use capture_failures::{CaptureFailureClass, CaptureFailureEvidence};
 mod capture_v2_tests;
 mod evaluations;
 mod evidence;
+pub mod generator;
 mod json;
 mod replay;
 mod result;

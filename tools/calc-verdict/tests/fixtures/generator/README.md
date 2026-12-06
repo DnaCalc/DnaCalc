@@ -9,3 +9,22 @@ These 39 batches freeze the reviewed dnacalc-gen/1 input language. The Python re
 - `python3 full_check.py` compares every index against nested loops on ten batches and checks decimal construction independently.
 
 `SPEC-NOTES.md` describes the grammar and arithmetic. Some examples deliberately repeat invocations. Their golden hashes describe expansion; admission also requires the distinct-invocation check. No Excel answers are present.
+
+The Rust entry point is `cargo xtask fuzz batch expand <file> [--batch NAME] [--func NAME] [--index A..B] [--check] [--hash]`.
+Indices in the command are inclusive. Without a range it lists calls. The hash option scans all inputs of the selected calls.
+The check option also counts distinct typed invocations and refuses a repeated exhaustive claim.
+
+Four of the reviewed fixtures exercise that refusal. Counts are per function call.
+
+| Batch | Rows | Distinct |
+|---|---:|---:|
+| `kinds/walks` (synthetic F) | 13,545 | 8,901 |
+| `binom.dist/p-edges` (BINOM.DIST and BINOMDIST each) | 972,918 | 865,654 |
+| `pmt/typed-loans` | 384,000 | 372,480 |
+| `text/number-formats` | 24,456 | 24,420 |
+
+Run `cargo test -p calc-verdict --test generator` for the 39 recipe identities, 422 indexed vectors and refusal suite.
+Add `--features generator-conformance` to check first-chunk and full-stream SHA-256 for all 55 calls. They expand 35,057,762 rows into 63,244,238 invocations including sibling functions.
+The same tests run on wasm32 using wasm-bindgen-test-runner.
+
+Lengths and indices support the full unsigned 64-bit range. Static integer axis operands such as `randint` bounds currently use signed 64-bit storage in Rust. The Python reference also accepts larger bounds. The 39 reviewed batches fit both interpreters.
