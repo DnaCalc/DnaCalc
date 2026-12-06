@@ -120,6 +120,70 @@ pub fn ValueView(shown: Shown<TrialValue>, page: Callback<ArrayPosition>) -> imp
     }
 }
 
+/// A cell longer than this many characters is cut short with an ellipsis; hovering shows it whole
+/// and focusing it (it takes focus) opens it in place.
+pub const ARRAY_CELL_CHARS: usize = 24;
+
+use calc_skin::clipboard::grouped;
+
+/// What the quiet line under a paged array says is not on screen (dc-zr6e1): `and 968 more rows
+/// · 4 more columns`, or the place of the page when the rest lies before it. `None` when the
+/// whole array is on screen.
+pub fn array_more(
+    rows: usize,
+    columns: usize,
+    position: ArrayPosition,
+    visible_rows: usize,
+    visible_columns: usize,
+) -> Option<String> {
+    let below = rows.saturating_sub(position.row + visible_rows);
+    let right = columns.saturating_sub(position.column + visible_columns);
+    let mut parts = Vec::new();
+    if position.row > 0 || position.column > 0 {
+        let mut place = format!(
+            "Rows {}–{} of {}",
+            grouped(position.row + 1),
+            grouped(position.row + visible_rows),
+            grouped(rows)
+        );
+        if columns > visible_columns {
+            place.push_str(&format!(
+                ", columns {}–{} of {}",
+                grouped(position.column + 1),
+                grouped(position.column + visible_columns),
+                grouped(columns)
+            ));
+        }
+        parts.push(place);
+    }
+    let plural = |n: usize, one: &str, many: &str| if n == 1 { one.to_owned() } else { format!("{} {many}", grouped(n)) };
+    match (below, right) {
+        (0, 0) => {}
+        (below, 0) => parts.push(format!("and {}", plural(below, "1 more row", "more rows"))),
+        (0, right) => parts.push(format!("and {}", plural(right, "1 more column", "more columns"))),
+        (below, right) => parts.push(format!(
+            "and {} · {}",
+            plural(below, "1 more row", "more rows"),
+            plural(right, "1 more column", "more columns")
+        )),
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// How a cell's value lines up, as Excel lines up an unformatted cell: numbers to the right, text
+/// to the left, logicals and errors in the middle.
+fn cell_class(raw: &RawValue) -> &'static str {
+    match raw {
+        RawValue::Number { .. } => "dna-fe-num",
+        RawValue::Logical(_) => "dna-fe-bool",
+        RawValue::Error(_) => "dna-fe-error",
+        RawValue::Text(_) | RawValue::Blank | RawValue::Other { .. } => "dna-fe-text",
+    }
+}
+
+/// An array result (dc-zr6e1): by default a plain array, its values set apart by space and type
+/// with no row or column numbers; `headers` (a Display option) adds them. One page of a large
+/// array is drawn, with a quiet line saying what else there is and paging only when it is needed.
 #[component]
 pub fn DataFrame(
     rows: usize,
@@ -127,55 +191,133 @@ pub fn DataFrame(
     position: ArrayPosition,
     cells: Vec<Vec<TrialCell>>,
     page: Callback<ArrayPosition>,
+    /// Row and column numbers around the values; off, the array is plain.
+    #[prop(optional, into)]
+    headers: MaybeProp<bool>,
 ) -> impl IntoView {
     let visible_rows = cells.len();
     let visible_columns = cells.first().map_or(0, Vec::len);
-    let headers = (position.column + 1..=position.column + visible_columns)
-        .map(|column| {
-            view! {
-                <th scope="col" aria-colindex=column + 1>{column}</th>
-            }
+    let headers = move || headers.get().unwrap_or(false);
+    let offset = move || usize::from(headers());
+    let column_numbers = move || {
+        headers().then(|| {
+            let numbers = (position.column + 1..=position.column + visible_columns)
+                .map(|column| view! { <th scope="col" aria-colindex=column + 1>{column}</th> })
+                .collect_view();
+            view! { <thead><tr><td aria-colindex="1"></td>{numbers}</tr></thead> }
         })
-        .collect_view();
+    };
     let body = cells
         .into_iter()
         .enumerate()
         .map(|(row, cells)| {
-            let contents = cells.into_iter().enumerate().map(|(column, cell)| {
-            let raw = cell.raw.display();
-            let is_error = matches!(cell.raw, RawValue::Error(_));
-            let differs = raw != cell.formatted;
-            view! {
-                <td aria-colindex=position.column + column + 2 class:dna-fe-error=is_error>
-                    <span>{cell.formatted}</span>
-                    {differs.then(|| view! { <small class="dna-fe-raw">"Raw " {raw}</small> })}
-                    {cell.conditional_match.then(|| view! { <small class="dna-fe-rule-match" data-skin0="rule-match">"Rule matched"</small> })}
-                </td>
-            }
-        }).collect_view();
+            let contents = cells
+                .into_iter()
+                .enumerate()
+                .map(|(column, cell)| {
+                    let raw = cell.raw.display();
+                    let long = cell.formatted.chars().count() > ARRAY_CELL_CHARS
+                        || cell.formatted.contains('\n');
+                    let differs = raw != cell.formatted;
+                    let title = match (differs, long) {
+                        (true, _) => Some(format!("{}\nStored value: {raw}", cell.formatted)),
+                        (false, true) => Some(cell.formatted.clone()),
+                        (false, false) => None,
+                    };
+                    let matched = cell.conditional_match;
+                    view! {
+                        <td aria-colindex=move || position.column + column + 1 + offset()
+                            class=cell_class(&cell.raw) class:dna-fe-match=matched
+                            data-skin0=matched.then_some("rule-match")
+                            title=title tabindex=long.then_some("0")>
+                            <span class="dna-fe-cell">{cell.formatted}</span>
+                            {matched.then(|| view! { <span class="fx-sr">", rule holds"</span> })}
+                        </td>
+                    }
+                })
+                .collect_view();
             let row = position.row + row + 1;
-            view! { <tr aria-rowindex=row + 1><th scope="row">{row}</th>{contents}</tr> }
+            view! {
+                <tr aria-rowindex=move || row + offset()>
+                    {move || headers().then(|| view! { <th scope="row">{row}</th> })}
+                    {contents}
+                </tr>
+            }
         })
         .collect_view();
-    view! {
-        <div class="dna-fe-array" data-skin0="array">
-            <div class="dna-fe-actions" role="group" aria-label="Array pages">
-                <button type="button" data-skin0="prev-rows" disabled=position.row == 0
-                    on:click=move |_| page.run(ArrayPosition { row: position.row.saturating_sub(ARRAY_PAGE_ROWS), ..position })>"Previous rows"</button>
-                <button type="button" data-skin0="next-rows" disabled={position.row + visible_rows >= rows}
-                    on:click=move |_| page.run(ArrayPosition { row: position.row + visible_rows, ..position })>"Next rows"</button>
-                <button type="button" data-skin0="prev-columns" disabled=position.column == 0
-                    on:click=move |_| page.run(ArrayPosition { column: position.column.saturating_sub(ARRAY_PAGE_COLUMNS), ..position })>"Previous columns"</button>
-                <button type="button" data-skin0="next-columns" disabled={position.column + visible_columns >= columns}
-                    on:click=move |_| page.run(ArrayPosition { column: position.column + visible_columns, ..position })>"Next columns"</button>
+    let paged_rows = rows > visible_rows;
+    let paged_columns = columns > visible_columns;
+    let more = array_more(rows, columns, position, visible_rows, visible_columns);
+    let pager = (paged_rows || paged_columns).then(|| {
+        view! {
+            <div class="dna-fe-more" data-skin0="array-more">
+                <span data-skin0="array-more-text">{more}</span>
+                <span class="dna-fe-pager" role="group" aria-label="Array pages">
+                    {paged_rows.then(|| view! {
+                        <button type="button" data-skin0="prev-rows" disabled=position.row == 0
+                            on:click=move |_| page.run(ArrayPosition { row: position.row.saturating_sub(ARRAY_PAGE_ROWS), ..position })>"Previous rows"</button>
+                        <button type="button" data-skin0="next-rows" disabled={position.row + visible_rows >= rows}
+                            on:click=move |_| page.run(ArrayPosition { row: position.row + visible_rows, ..position })>"Next rows"</button>
+                    })}
+                    {paged_columns.then(|| view! {
+                        <button type="button" data-skin0="prev-columns" disabled=position.column == 0
+                            on:click=move |_| page.run(ArrayPosition { column: position.column.saturating_sub(ARRAY_PAGE_COLUMNS), ..position })>"Previous columns"</button>
+                        <button type="button" data-skin0="next-columns" disabled={position.column + visible_columns >= columns}
+                            on:click=move |_| page.run(ArrayPosition { column: position.column + visible_columns, ..position })>"Next columns"</button>
+                    })}
+                </span>
             </div>
-            <table aria-rowcount=rows.saturating_add(1).to_string()
-                   aria-colcount=columns.saturating_add(1).to_string()>
-                <caption>{format!("Rows {}–{} of {rows} · Columns {}–{} of {columns}", position.row + 1, position.row + visible_rows, position.column + 1, position.column + visible_columns)}</caption>
-                <thead><tr><th scope="col">"Row"</th>{headers}</tr></thead>
-                <tbody>{body}</tbody>
-            </table>
+        }
+    });
+    let size = format!("{} × {} array", grouped(rows), grouped(columns));
+    let label = size.clone();
+    view! {
+        <div class="dna-fe-array" data-skin0="array" data-headers=move || headers().to_string()>
+            <div class="dna-fe-array-scroll" data-skin0="array-scroll" role="region" aria-label=label tabindex="0">
+                <table aria-rowcount=move || (rows + offset()).to_string()
+                       aria-colcount=move || (columns + offset()).to_string()>
+                    <caption class="fx-sr">{size}</caption>
+                    {column_numbers}
+                    <tbody>{body}</tbody>
+                </table>
+            </div>
+            {pager}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod array_tests {
+    use super::*;
+
+    fn at(row: usize, column: usize) -> ArrayPosition {
+        ArrayPosition { row, column }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_quiet_line_says_what_is_not_on_screen() {
+        assert_eq!(array_more(3, 4, at(0, 0), 3, 4), None);
+        assert_eq!(array_more(1000, 20, at(0, 0), 32, 16).as_deref(), Some("and 968 more rows · 4 more columns"));
+        assert_eq!(array_more(1000, 3, at(0, 0), 32, 3).as_deref(), Some("and 968 more rows"));
+        assert_eq!(array_more(33, 3, at(0, 0), 32, 3).as_deref(), Some("and 1 more row"));
+        assert_eq!(array_more(2, 17, at(0, 0), 2, 16).as_deref(), Some("and 1 more column"));
+        assert_eq!(
+            array_more(1000, 20, at(32, 0), 32, 16).as_deref(),
+            Some("Rows 33–64 of 1,000, columns 1–16 of 20 · and 936 more rows · 4 more columns")
+        );
+        assert_eq!(array_more(35, 18, at(32, 16), 3, 2).as_deref(), Some("Rows 33–35 of 35, columns 17–18 of 18"));
+        assert_eq!(array_more(40, 3, at(32, 0), 8, 3).as_deref(), Some("Rows 33–40 of 40"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn values_line_up_by_type() {
+        assert_eq!(cell_class(&RawValue::Number { bits: 1f64.to_bits() }), "dna-fe-num");
+        assert_eq!(cell_class(&RawValue::Text(vec![97])), "dna-fe-text");
+        assert_eq!(cell_class(&RawValue::Logical(true)), "dna-fe-bool");
+        assert_eq!(cell_class(&RawValue::Error("#N/A".into())), "dna-fe-error");
+        assert_eq!(cell_class(&RawValue::Blank), "dna-fe-text");
     }
 }
 

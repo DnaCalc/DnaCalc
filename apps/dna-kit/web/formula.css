@@ -145,16 +145,67 @@
 .dna-fe-error { color: var(--dna-red-ink); }
 .dna-fe-provenance { color: var(--dna-ink-2); font-size: 0.875rem; }
 
-.dna-fe-array { max-block-size: 360px; overflow: auto; }
-.dna-fe-array table { border-collapse: collapse; min-inline-size: 100%; }
-.dna-fe-array caption { text-align: start; margin-block: var(--dna-gap-2); }
-.dna-fe-array :is(th, td) {
-    border: 1px solid var(--dna-line);
-    min-inline-size: 2rem;
-    padding: var(--dna-gap-2);
+/* An array answer (dc-zr6e1): a plain array by default, its values set apart by space and type,
+   no borders. The values scroll inside their own area, so the page never scrolls sideways; a long
+   value ends in an ellipsis, shown whole on hover (title) and on focus. */
+.dna-fe-array { min-inline-size: 0; max-inline-size: 100%; margin-block-start: var(--dna-gap-2); }
+.dna-fe-array-scroll {
+    max-inline-size: 100%;
+    max-block-size: 360px;
+    overflow: auto;
+    overscroll-behavior: contain;
 }
-.dna-fe-array th { background: var(--dna-paper-2); }
-.dna-fe-array td { text-align: end; font-family: ui-monospace, monospace; }
+.dna-fe-array table {
+    border-collapse: collapse;
+    font: 0.9375rem/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+}
+.dna-fe-array :is(th, td) { padding: 0.15em 1.1em 0.15em 0.35em; vertical-align: baseline; text-align: start; }
+.dna-fe-array td.dna-fe-num { text-align: end; }
+.dna-fe-array td:is(.dna-fe-bool, .dna-fe-error) { text-align: center; }
+.dna-fe-array td.dna-fe-error { color: var(--dna-red-ink); }
+.dna-fe-array tbody tr:nth-child(even) > * { background: var(--dna-paper-2); }
+.dna-fe-array td.dna-fe-match { background: var(--dna-accent-soft); }
+.dna-fe-array th {
+    color: var(--dna-ink-2);
+    font: 0.75rem/1.45 system-ui, sans-serif;
+    text-align: end;
+    background: var(--dna-paper);
+}
+.dna-fe-array thead :is(th, td) { position: sticky; inset-block-start: 0; background: var(--dna-paper); }
+.dna-fe-array tbody th { position: sticky; inset-inline-start: 0; }
+.dna-fe-cell {
+    display: block;
+    max-inline-size: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dna-fe-array td[tabindex] { cursor: help; }
+.dna-fe-array td:focus { outline: 2px solid var(--dna-accent-ink); outline-offset: -2px; }
+.dna-fe-array td:focus .dna-fe-cell { white-space: pre-wrap; overflow-wrap: anywhere; max-inline-size: 48ch; }
+.dna-fe-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--dna-gap-1) var(--dna-gap-3);
+    margin-block-start: var(--dna-gap-2);
+    color: var(--dna-ink-2);
+    font-size: 0.8125rem;
+}
+.dna-fe-pager { display: inline-flex; flex-wrap: wrap; gap: var(--dna-gap-1) var(--dna-gap-2); }
+.dna-fe-workbench .dna-fe-pager button,
+.dna-fe-workbench button.fx-link {
+    background: transparent;
+    border: 0;
+    padding: 0.1em 0.2em;
+    color: var(--dna-accent-ink);
+    font-size: 0.875rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+.dna-fe-workbench .dna-fe-pager button:disabled { color: var(--dna-ink-2); text-decoration: none; }
+.fx-copy { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--dna-gap-1) var(--dna-gap-2); margin-inline-start: auto; }
 .dna-fe-raw { display: block; }
 
 .dna-fe-steps { padding-inline-start: var(--dna-gap-5); }
