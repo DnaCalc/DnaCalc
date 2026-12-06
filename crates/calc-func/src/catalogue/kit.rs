@@ -265,6 +265,19 @@ pub(super) fn out_with_subnormal(
     }
 }
 
+/// Publish a kernel's subnormal result as +0, as Excel's multiplication and division do
+/// (NUM.SUBNORMAL.PRODUCT-ORDER); other outcomes use `out`. Measured for SINH, TANH, ACCRINTM,
+/// DOLLARDE, DOLLARFR, RECEIVED and TBILLEQ (Excel 16.0.20625.20142, na5 sweep1).
+pub(super) fn out_flushing_subnormal(
+    site: &Site<'_>,
+    result: Result<f64, WorksheetErrorCode>,
+) -> Step<CalcValue> {
+    match result {
+        Ok(n) if n.is_subnormal() => Ok(CalcValue::number(0.0)),
+        other => out(site, other),
+    }
+}
+
 /// A ported kernel's text result.
 pub(super) fn out_text(result: Result<ExcelText, WorksheetErrorCode>) -> Step<CalcValue> {
     result.map(CalcValue::text).map_err(Exit::Error)

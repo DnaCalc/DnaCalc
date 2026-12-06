@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, flag, given, grid, num, num_without_logical, num_with_subnormal, numbers, opt, out, out_with_subnormal, reject_logical};
+use super::kit::{fail, flag, given, grid, num, num_without_logical, num_with_subnormal, numbers, opt, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -418,12 +418,14 @@ ported_shared_family! {
         if a.iter().any(CalcValue::is_missing) {
             return fail(W::NA);
         }
-        out(s, dollar::dollarde_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
+        // A subnormal result is +0 (na5 sweep1).
+        out_flushing_subnormal(s, dollar::dollarde_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }
     29 dollarfr_fn |s, a, sv| {
         if a.iter().any(CalcValue::is_missing) {
             return fail(W::NA);
         }
-        out(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
+        // A subnormal result is +0 (na5 sweep1).
+        out_flushing_subnormal(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }
 }
