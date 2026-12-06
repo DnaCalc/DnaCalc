@@ -5,6 +5,7 @@ pub mod dialogs;
 #[cfg(target_arch = "wasm32")]
 mod extension;
 pub mod workbook_open;
+pub mod worksheet_menu;
 pub mod formula_bar;
 pub mod live_tree;
 pub mod name_manager;

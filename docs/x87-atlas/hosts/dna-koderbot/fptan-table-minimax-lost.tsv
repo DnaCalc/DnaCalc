@@ -1,0 +1,13 @@
+# FPTAN rows the cubic fit of dc-gj1cr.7 (ae70a9c4e) matched and the minimax-polynomial model (x87d) misses: map-tan (x87-map/2) under each control word; the polynomials' evaluation details and the small path, open (dc-gj1cr.7). Deep-walk losses: fptan-table-minimax-deep-lost.tsv. No canary row lost.
+FPTAN	133f	-	3ff8f33c750038782b45	3ff8f341083aa0e0a884	3ff8f341083aa0e0a885	3ff8f341083aa0e0a885
+FPTAN	133f	-	3ffd828bfac8836cdc88	3ffd85738db9acbaf2f5	3ffd85738db9acbaf2f6	3ffd85738db9acbaf2f6
+FPTAN	133f	-	3ffebee7fd21cb9f6828	3ffeec7426a44d73f15f	3ffeec7426a44d73f15f	3ffeec7426a44d73f160
+FPTAN	133f	-	3ffdbb9655783533ee5d	3ffdc4751a5f2a3952f0	3ffdc4751a5f2a3952f0	3ffdc4751a5f2a3952f1
+FPTAN	173f	-	bffea314bc69fcfec13c	bffebd6d129d0ec2b8c9	bffebd6d129d0ec2b8c9	bffebd6d129d0ec2b8ca
+FPTAN	173f	-	bffec366be7c0adc5e18	bffef4ec06a6b5efda6e	bffef4ec06a6b5efda6d	bffef4ec06a6b5efda6d
+FPTAN	173f	-	3ffe86ecec4679a351f0	3ffe94fba2e2786b240a	3ffe94fba2e2786b240a	3ffe94fba2e2786b2409
+FPTAN	173f	-	3ffe9819ee140c6015ea	3ffeacf2961407d57c64	3ffeacf2961407d57c64	3ffeacf2961407d57c65
+FPTAN	1b3f	-	bffea314bc69fcfec13c	bffebd6d129d0ec2b8c8	bffebd6d129d0ec2b8c8	bffebd6d129d0ec2b8c9
+FPTAN	1b3f	-	bffec366be7c0adc5e18	bffef4ec06a6b5efda6d	bffef4ec06a6b5efda6c	bffef4ec06a6b5efda6c
+FPTAN	1b3f	-	3ffe86ecec4679a351f0	3ffe94fba2e2786b240b	3ffe94fba2e2786b240b	3ffe94fba2e2786b240a
+FPTAN	1b3f	-	3ffe9819ee140c6015ea	3ffeacf2961407d57c65	3ffeacf2961407d57c65	3ffeacf2961407d57c66

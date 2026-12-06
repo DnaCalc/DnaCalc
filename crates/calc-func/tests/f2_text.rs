@@ -1534,6 +1534,26 @@ fn text_uses_the_packed_hijri_calendar() {
     error(call_in(&env, None, None, "TEXT", vec![n(60.0), t("[$-60401]yyyy-mm-dd")]), Value);
 }
 
+/// Excel 16.0.20625.20142 uses the Um Al Qura month sequence within its
+/// supported dates and the tabular Hijri calendar outside that range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_um_al_qura_dates() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for (number, expected) in [
+        (120.0, "1317-12-29"),
+        (121.0, "1318-01-01"),
+        (732.0, "1319-09-21"),
+        (15_470.0, "1361-04-24"),
+        (64_969.0, "1500-12-29"),
+        (64_970.0, "1501-01-01"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t("[$-170401]yyyy-mm-dd")]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 reads packed Hijri month and weekday names
 /// from the locale's calendar lists.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

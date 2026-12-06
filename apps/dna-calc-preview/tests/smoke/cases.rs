@@ -8979,6 +8979,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic opens Rename from the context menu of an inactive worksheet tab",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:first-of-type", "Sheet2")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:first-of-type", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Wait(Check::Focused("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']")),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']"),
+            Action::Wait(Check::Value("sheet-rename-name", "Sheet1")),
+            Action::Keys("sheet-rename-name", "Results\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+        ],
+        checks: &[
+            Check::Text("[aria-label='Worksheets'] button:nth-of-type(2)", "Results"),
+            Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true"),
+            Check::Absent("worksheet-tab-menu"),
+        ],
+    },
+    Case {
+        name: "Classic Shift+F10 opens the worksheet tab menu and Escape restores tab focus",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[aria-label='Worksheets'] button[aria-current='true']"),
+            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            Action::Wait(Check::Focused("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']")),
+            Action::Keys("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("worksheet-tab-menu"),
+            Check::Focused("[aria-label='Worksheets'] button[aria-current='true']"),
+            Check::Js("opening and cancelling the context menu authored nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic refuses a colon in a worksheet name and leaves the draft editable",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "Bad:Name\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "U+003A")),
+            Action::Wait(Check::Value("sheet-rename-name", "Bad:Name")),
+            Action::Keys("sheet-rename-name", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("sheet-rename-name"),
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "Sheet1"),
+            Check::Js("the refused name authored nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic refuses a 32-character worksheet name and accepts it shortened to 31",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:first-of-type"),
+            Action::Wait(Check::Focused("sheet-rename-name")),
+            Action::Keys("sheet-rename-name", "12345678901234567890123456789012\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "at most 31")),
+            Action::Wait(Check::Value("sheet-rename-name", "12345678901234567890123456789012")),
+            Action::Wait(Check::Js("the overlong name authored nothing", "__dnaProbe().stamp.model === 0")),
+            Action::Keys("sheet-rename-name", "\u{e003}\u{e007}"),
+            Action::Wait(Check::Absent("sheet-rename-name")),
+        ],
+        checks: &[
+            Check::Text("[aria-label='Worksheets'] button:first-of-type", "1234567890123456789012345678901"),
+            Check::Js("only the shortened name was published", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic keeps a composing in-cell entry at its original address",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
@@ -11200,10 +11271,62 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting blanks authored nothing", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic Go To Special Current region includes its blank corner and stops at the empty row and column",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "3")),
+            Action::Click("[data-cell=D4]"),
+            Action::Into("formula-bar", "99"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "99")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='current-region']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=A2]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B1]", "aria-selected", "true"),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Js("the unrelated entry is outside the current region",
+                "document.querySelector('[data-cell=D4]').getAttribute('aria-selected') !== 'true'"),
+            Check::Value("name-box", "B1"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special Last cell selects the lower-right cell of the used range",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='last-cell']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("name-box", "D4")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=D4]", "aria-selected", "true"),
+            Check::Text("[data-cell=D4]", "99"),
+            Check::Js("the selection authored nothing", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 143;
+const DIALOG_CASES: usize = 145;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11235,6 +11358,8 @@ classic_group_starts!(DIALOGS;
     EDIT_CELL_SELECTION: 1,
     EDIT_BAR_COMPOSITION: 2,
     EDIT_CELL_COMPOSITION: 2,
+    SHEET_RENAME_RULES: 2,
+    SHEET_TAB_CONTEXT: 2,
     SHEET_RENAME: 5,
     AUTO_SUM_MULTIPLE: 2,
     AUTO_SUM: 1,
@@ -13244,8 +13369,36 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-sheet-rename",
         start: SHEET_RENAME,
-        end: EDIT_CELL_COMPOSITION,
+        end: SHEET_TAB_CONTEXT,
         core: 5,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-context-right-click",
+        start: SHEET_TAB_CONTEXT,
+        end: SHEET_TAB_CONTEXT + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-context-key",
+        start: SHEET_TAB_CONTEXT + 1,
+        end: SHEET_RENAME_RULES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-forbidden-character",
+        start: SHEET_RENAME_RULES,
+        end: SHEET_RENAME_RULES + 1,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sheet-rename-length",
+        start: SHEET_RENAME_RULES + 1,
+        end: EDIT_CELL_COMPOSITION,
+        core: 1,
         setup: &[],
     },
     CaseGroup {
@@ -14154,8 +14307,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-go-to-special-authored-cells",
         start: DIALOGS + 140,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 143,
         core: 3,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-go-to-special-used-range",
+        start: DIALOGS + 143,
+        end: PREVIEW_CASES.len(),
+        core: 2,
         setup: &[],
     },
 ];
