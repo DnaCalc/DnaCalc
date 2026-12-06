@@ -332,10 +332,21 @@ fn daily_bar(bench: Bench, open: Callback<Trial>, puzzle: daily::Puzzle, origina
             view! { <div class="fx-try-next"><h3>"Try next"</h3><ul class="fx-chips">{items}</ul></div> }
         })
     };
+    // "Puzzle of the day · Newcomer level · Coercion" (dc-vmsqt): today's puzzle as the daily
+    // page picks it, by whole UTC days since 1970.
+    let day = (crate::now_ms() / 86_400_000.0).floor() as i64;
+    let today = daily::id_of_day(day).is_some_and(|id| id == puzzle.id);
+    let heading = puzzle.heading(today);
+    let (title, rest) = heading
+        .split_once(" · ")
+        .map(|(title, rest)| (title.to_owned(), rest.to_owned()))
+        .unwrap_or_default();
+    let label = title.clone();
     view! {
-        <section class="fx-context fx-daily" data-skin0="context-daily" aria-label="Puzzle of the day"
+        <section class="fx-context fx-daily" data-skin0="context-daily" aria-label=label
             on:keydown=escape_closes(bench)>
-            <p class="fx-daily-head"><b>"Puzzle · "</b>{format!("{} · {}", puzzle.tier, puzzle.topic)}": "{puzzle.question.clone()}</p>
+            <p class="fx-daily-head" data-skin0="daily-meta"><b>{title}</b>" · "{rest}</p>
+            <p class="fx-daily-head" data-skin0="daily-question">{puzzle.question.clone()}</p>
             <div class="fx-choices" role="group" aria-label="Your guess">{choice_buttons}</div>
             {verdict}
             {move || changed.get().then(|| view! {
