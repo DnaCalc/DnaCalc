@@ -26,7 +26,8 @@ implementations in other languages, so the fixtures must be readable without our
 3. **The size follows from the function.** Estimates: about 150 cases for ISEVEN, 200 for SIN,
    1,000 to 2,000 for BINOM.DIST, several thousand for TEXT. Not a fixed 1,000. A row is about
    223 bytes in the revised format (measured).
-4. **Range is the diversity measure:** typed pairs held of declared, and regime cells held of
+4. **Range is the diversity measure:** the typed range (every kind and error kind at every
+   argument, every pair of kinds across two arguments) held of declared, and regime cells held of
    declared, shown beside rows and signatures. It is computed from the fixture file alone by a
    versioned classifier.
 5. **Rows leave routine replay only through the portfolio, and only where it pays:** for the 41
@@ -249,11 +250,17 @@ For any set of rows of one function, under classifier version `v`:
 
 - **rows**: the depth.
 - **signatures**: distinct (arity, kind of each argument).
-- **typed pairs held / declared**: the pairs of section 3.3 step 2. Every argument accepts every
-  kind as input, so the declared pairs follow from the arity alone; a variadic function's axes
-  file names the positions that count (for SUM, the first three and the last).
+- **typed range held / declared**: every kind and every error kind at every argument position,
+  and the pairs of section 3.3 step 2. Every argument accepts every kind as input, so the
+  declared range follows from the arity alone (`A * 12 + A * 14 + C(A, 2) * 144` for arity `A`
+  without forms: 26 for ISEVEN, 968 for BINOM.DIST); a variadic function's axes file names the
+  positions that count (for SUM, the first three and the last).
 - **regime cells held / declared**: distinct declared cells the rows occupy. Until a function has
-  an axes file, the page shows the universal strata held, and says that no list is declared.
+  an axes file, the page shows the universal strata of its arguments held of declared
+  (`A * 18`), and says that no list is declared.
+
+The exact rules are in [the function test kit specification](../reference/function-test-kit.md);
+the reference classifier is `tools/calc-verdict/tests/fixtures/portfolio/classify.py`.
 
 A reader can trust it for four reasons. It is recomputed from the fixture file by a published
 classifier, with no engine. Adding rows to pairs and cells already held raises neither number, so
@@ -300,6 +307,35 @@ give smaller denominators; PF.1 measures them beside these.
 
 With the function axes of section 3.1 BINOM.DIST's bank holds 155 cells (22.7 effective) and 301
 pairs, which 37 rows hold; its pinned set holds 26 cells and 145 of the 301 pairs.
+
+**Version 1** (PF.1, fsp2), by `classify.py` on the same traces and on the pinned sets at
+`877566b88`; BINOM.DIST and BINOMDIST with BINOM.DIST's axes file (576 cells, 66 unreachable with
+reasons, 510 declared). Version 1 counts text kinds apart, so BINOMDIST has 25 signatures where
+version 0 had 17.
+
+| Function | Set | Rows | Signatures | Typed | Strata | Cells | Result classes |
+|---|---|---:|---:|---:|---:|---:|---|
+| BINOM.DIST | full bank | 71,359 | 2 | 14 of 968 | 7 of 72 | 61 of 510 | +0, pos/below-1, pos/one |
+| | pinned | 120 | 1 | 10 of 968 | 7 of 72 | 14 of 510 | pos/below-1 |
+| BINOMDIST | full bank | 3,275 | 25 | 134 of 968 | 47 of 72 | 133 of 510 | 10 classes |
+| ISEVEN | full bank | 57,066 | 1 | 1 of 26 | 18 of 18 | | logical |
+| | pinned | 120 | 1 | 1 of 26 | 10 of 18 | | logical |
+| SIN | full bank | 2,141 | 1 | 1 of 26 | 15 of 18 | | +0, `#NUM!`, four number strata |
+| | pinned | 120 | 1 | 1 of 26 | 7 of 18 | | +0, `#NUM!`, two number strata |
+| NEGBINOM.DIST | full bank | 3,864 | 25 | 134 of 968 | 47 of 72 | | 10 classes |
+| | pinned | 120 | 1 | 10 of 968 | 13 of 72 | | +0, `#NUM!`, two number strata |
+| BINOM.INV | full bank | 2,308 | 1 | 6 of 510 | 15 of 54 | | +0, `#NUM!`, two number strata |
+| | pinned | 120 | 1 | 6 of 510 | 14 of 54 | | as the bank |
+| CRITBINOM | full bank | 1,420 | 1 | 6 of 510 | 11 of 54 | | +0, `#NUM!`, two number strata |
+| | pinned | 120 | 1 | 6 of 510 | 10 of 54 | | +0, `#NUM!`, one number stratum |
+| BINOM.DIST.RANGE | full bank | 1,224 | 1 | 6 of 510 | 9 of 54 | | +0, `#NUM!`, two number strata |
+| | pinned | 120 | 1 | 6 of 510 | 7 of 54 | | +0, `#NUM!`, one number stratum |
+| NEGBINOMDIST | full bank | 1,804 | 1 | 6 of 510 | 5 of 54 | | pos/below-1 |
+| | pinned | 120 | 1 | 6 of 510 | 5 of 54 | | pos/below-1 |
+
+The typed range is where the banks are thinnest: BINOM.DIST's 71,359 rows hold 14 of 968, and
+only the two functions a typed sweep visited hold more than 14. Three-argument functions are
+declared at arity 3 here; BINOM.DIST.RANGE's optional fourth argument needs its axes file.
 
 What the numbers say:
 
@@ -369,9 +405,9 @@ answers, matched, missed, worst miss, then "Fuzz coverage". It gains one block b
 
 ```
 Test portfolio                                                     in place · 1 open cluster
-  Canaries      1,412 rows · 17 signatures · pairs 486 of 486 · cells 498 of 520   all match
-                former mismatches 406 · cluster representatives 7 · holes 22 (list)
-  Full bank     71,359 rows · 2 signatures · pairs 6 of 486 · cells 155 of 520     all match
+  Canaries      1,412 rows · 17 signatures · typed 968 of 968 · cells 498 of 510   all match
+                former mismatches 406 · cluster representatives 7 · holes 12 (list)
+  Full bank     71,359 rows · 2 signatures · typed 14 of 968 · cells 61 of 510      all match
   Batches       6 batches · 11.8 M invocations · 11.6 M distinct · 307 discrepancies in 3 open clusters
                 small-exhaustive   4,294,290   exhaustive: every n <= 64, every k <= n, ...      9
                 uniform-control    1,000,000   sampled: n uniform 1..3,999, ...                  0
@@ -381,8 +417,8 @@ Test portfolio                                                     in place · 1
                 soft-amd (browser, ARM)        6 rows differ from the reference (dc-d24r4)
 ```
 
-(The canary, pair, cell and batch figures in this sketch are placeholders. The full bank's row
-count is today's. The class lines are the 13 rows of plan appendix B, which are known and not
+(The canary and batch figures in this sketch are placeholders. The full bank's line is
+classifier version 1 on today's bank (section 4.2). The class lines are the 13 rows of plan appendix B, which are known and not
 yet banked.)
 
 - The table of all functions gains two sortable columns: **cells** (held of declared, or held
@@ -396,9 +432,9 @@ yet banked.)
 **Data.** The reference counts stay where they are, and other classes get their own file:
 
 - `crates/calc-func/witness-status.tsv` keeps one row per (function, bank) with the reference
-  meaning. It gains the bank value `canary` and six columns at its end: `signatures`, `pairs`,
-  `pairs_declared`, `cells`, `cells_declared` and `platform_class` (the class of section 7 that
-  the line was judged on). Its existing column `class` (the worst severity: exact, last_bit,
+  meaning. It gains the bank value `canary` and eight columns at its end: `signatures`,
+  `typed`, `typed_declared`, `strata`, `strata_declared`, `cells`, `cells_declared` (`-` without
+  an axes file) and `platform_class` (the class of section 7 that the line was judged on). Its existing column `class` (the worst severity: exact, last_bit,
   numeric, gross, structural) keeps its name and meaning. Its three readers key or filter by
   column name and by `bank == full` (the judge's writer in `tools/xtask-harness/src/witness.rs`,
   keyed by function and bank; `refresh_function_bank.py`; `bank_counts` in
@@ -536,7 +572,7 @@ bit-exact model of each vendor's instruction is tractable is the subject of that
 | Axes, one file per function | `dnacalc-axes/1`: named strata with conditions (section 3.1) | The reference classifier |
 | Batches | `dnacalc-gen/1` recipes; `dnacalc-batch-manifest/1` digests and listed rows | The reference generator in Python (standard library only, `tools/calc-verdict/tests/fixtures/generator/`), or a port checked against its golden vectors |
 | Index | `MANIFEST.tsv`: path, SHA-256, rows, classifier version, Excel keys | Anything |
-| Specification | One document: the value form, the set format, the canary profile, the axes language, the classifier and the two judging modes, with a JSON Schema and a reference reader, classifier and runner in plain Python (standard library only) | A person |
+| Specification | One document, [`docs/reference/function-test-kit.md`](../reference/function-test-kit.md): the value form, the set format, the canary profile, the axes language, the classifier and the two judging modes, with a JSON Schema and a reference reader, classifier and runner in plain Python (standard library only) | A person |
 
 **Why a version 2.** `dnacalc-witness-set/1` cannot carry the canaries without breaking: a JSON
 string is a number when it looks like `"0x"` and 16 hex digits and text otherwise, so the text
@@ -713,7 +749,7 @@ without our Rust (PF.7) right after the first canary files, before the sweep wri
 - **PF.1 · Classifier version 1 and range in the judge.** Linux, no Excel. The classifier of
   section 3.1 with its specification, the axes language and BINOM.DIST's axes file, a Python
   reference, and the port to calc-verdict (portable, tested natively and in the browsers).
-  `witness judge` writes the six new witness-status columns and accepts the `canary` bank; the
+  `witness judge` writes the eight new witness-status columns and accepts the `canary` bank; the
   totals of the three readers are unchanged before and after. The table of section 4.2 measured
   again under version 1, beside version 0, at a named evidence revision.
 - **PF.2a · `dnacalc-witness-set/2` and the selector.** After PF.1. Linux. The format of section
