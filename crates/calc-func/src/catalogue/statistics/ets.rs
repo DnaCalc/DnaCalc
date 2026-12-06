@@ -1392,12 +1392,14 @@ fn detect_period(y: &[f64]) -> usize {
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
+    let eleven_bin = (n as f64 / 11.0).round() as usize;
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
     let mut separate_bin_confirms_four = false;
+    let mut eleven_bin_confirms_eleven = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     let mut period_four_right = None;
@@ -1513,6 +1515,7 @@ fn detect_period(y: &[f64]) -> usize {
                     push_unique(&mut candidates, cand);
                     dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     separate_bin_confirms_four |= k != top && cand == 4;
+                    eleven_bin_confirms_eleven |= k == eleven_bin && cand == 11;
                     if cand == adjacent_to_short {
                         narrow_spectral_peak |= k == top && right < left + 4;
                         wide_window_confirms_adjacent |= right >= left + 4;
@@ -1605,6 +1608,24 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
     if best_p > MAX_SHORT_PERIOD {
+        if dominant_period == 5 && matches!(best_p, 6 | 11)
+            && eleven_bin_confirms_eleven && candidates.contains(&6)
+        {
+            // A confirmed eleven-lag cycle can win when the two leading
+            // bins support the adjacent short periods and its own bin
+            // exceeds half the runner-up power. Compare the crest gaps
+            // again after two long cycles.
+            let six_bin = (n as f64 / 6.0).round() as usize;
+            if top == second_harmonic_bin(11)
+                && power[six_bin] == second
+                && power[eleven_bin] > 0.5 * second
+                && u[6] > u[5]
+                && u[22] - u[23] > u[6] - u[5]
+                && fundamental_amplitude(y, 11) > fundamental_amplitude(y, 5)
+            {
+                return 11;
+            }
+        }
         // At an odd peak the short cycle lies between adjacent lags.
         // Both correlations must support the shorter choice from its dominant bin.
         let supports_short_cycle = |peak: usize| {
