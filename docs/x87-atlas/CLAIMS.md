@@ -235,6 +235,43 @@ were unchanged, and the model improved from 7 to 25 matches. The two remaining
 LN inputs are `3fe4fa6a0f593480` and `3ff5e98131bc5653`. The calculation residuals
 and the remaining low-bit evaluation of the logarithm belong to dc-gj1cr.5.
 
+The corrected logarithm rounds z and its product 2z log2(e) to nearest
+at 68 bits for every k, then rounds the sum with k. For tiny `|x − 1|` at or
+below 2^-38, the linear term alone matches all 5,208 distinguishing RN probes
+with z rounded at 68 bits. Rounding z at 67, 69 and 96 bits matches 3,043,
+4,091 and 4,076 of those probes. On 246 nonzero-k probes where rounding
+the linear product separately changes the prediction, the separate rounding
+matches 235 and the combined evaluation matches two.
+
+The correction is z³ P(z²), evaluated by nearest-even steps at 68 bits.
+The degree-nine polynomial in z² was fitted from 129 adjacent-significand
+windows. It matches the recovered logarithm on 16,474 of 16,512 window
+intervals, up from 14,326 for the exact correction. The final addition is
+rounded to nearest at 68 bits. The final product with y is exact before
+the instruction applies RC.
+
+| Set | Rows | Initial split model RN/RD/RU | Polynomial correction RN/RD/RU |
+|---|---:|---:|---:|
+| Deep walks | 1,048,576 | 1,045,250 (RN) | 1,048,546 (RN) |
+| Map LN | 4,194,304 | 4,193,949 / 4,193,992 / 4,193,992 | 4,194,302 / 4,194,300 / 4,194,300 |
+| Map LOG10 | 4,194,304 | 4,193,983 / 4,194,008 / 4,194,008 | 4,194,302 / 4,194,300 / 4,194,300 |
+| Map POWER | 4,194,304 | 4,193,970 / 4,193,984 / 4,193,984 | 4,194,303 / 4,194,300 / 4,194,300 |
+| Canary random | 4,096 | 4,095 (RN) | 4,096 (RN) |
+| Canary walk | 4,096 | 4,071 (RN) | 4,092 (RN) |
+
+Canary LN and LOG10 each keep all 4,096 RN matches. Post-freeze seed
+`232364839` gives 1,048,575 / 1,048,576 / 1,048,576 for LN,
+1,048,576 / 1,048,576 / 1,048,576 for LOG10 and
+1,048,575 / 1,048,575 / 1,048,575 for POWER (RN/RD/RU of 1,048,576).
+All 115 stored Excel LN answers now match Soft-AMD. The repeated live
+sample improves from 25 to 27 matches.
+
+The change loses 20 deep, 13 map and 3 canary observations. These results
+fall at the remaining correction's rounding midpoints, with the rows listed
+in `hosts/dna-firehorse/fyl2x-correction-*-lost.tsv`.
+The normal-operand differences remain with dc-gj1cr.5. Special extended
+results and encodings remain with dc-r8tc9.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then

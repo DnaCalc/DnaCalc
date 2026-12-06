@@ -944,16 +944,6 @@ fn big_ln(v: Big) -> Big {
     }
     let one = Big::from_u64(1);
     let s = f.sub(one).div(f.add(one));
-    let atanh2 = big_atanh_series(s).scale2(1);
-    if k == 0 {
-        return atanh2;
-    }
-    let kb = Big::from_u64(k.unsigned_abs() as u64);
-    let kb = if k < 0 { kb.neg() } else { kb };
-    kb.mul(Big::ln2()).add(atanh2)
-}
-
-fn big_atanh_series(s: Big) -> Big {
     let mut sum = s;
     if !s.is_zero() {
         let s2 = s.mul(s);
@@ -969,7 +959,13 @@ fn big_atanh_series(s: Big) -> Big {
             j += 2;
         }
     }
-    sum
+    let atanh2 = sum.scale2(1);
+    if k == 0 {
+        return atanh2;
+    }
+    let kb = Big::from_u64(k.unsigned_abs() as u64);
+    let kb = if k < 0 { kb.neg() } else { kb };
+    kb.mul(Big::ln2()).add(atanh2)
 }
 
 /// `atan t` for `0 <= t <= 1`.
@@ -1484,11 +1480,24 @@ fn round_big68(value: Big) -> Big {
     }
 }
 
-/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f * 2^k with f around 1, and let
-/// z = (f - 1) / (f + 1). Round k + 2*z*log2(e) to 68 bits before adding the
-/// higher-order part of log2(f). For k = 0, round z and log2(e) to 68 bits before
-/// forming the leading term. The completed logarithm rounds to 68 bits, then
-/// multiplies y exactly before the instruction's rounding control is applied.
+/// Coefficients of the correction z³ P(z²), in the 68-bit mantissa format.
+const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
+    (-1, 0xf6384ee1d01feb553),
+    (-1, 0x93bb62877ce090d4d),
+    (-2, 0xd30bb153d6250c65f),
+    (-2, 0xa42589ec2182c44e3),
+    (-2, 0x864d4242eb461c301),
+    (-3, 0xe347abb71b8e5616d),
+    (-3, 0xc4fa28c13c90d0b1b),
+    (-3, 0xadc131fe7a008a97f),
+    (-3, 0x9c06eacc88ef83553),
+    (-3, 0x92db5d4e0f5b4c5b8),
+];
+
+/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
+/// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
+/// Add the correction z³ P(z²) formed at 68 bits and round the sum once more at 68 bits.
+/// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
@@ -1499,21 +1508,18 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let k = xu.exp + half;
     let f = Big { e: -half, ..normalized };
     let one = Big::from_u64(1);
-    let z = f.sub(one).div(f.add(one));
-    let correction = big_atanh_series(z).sub(z).scale2(1).div(Big::ln2());
-    let lead = if k == 0 {
-        let l2e = Big {
-            neg: false,
-            e: 0,
-            m: LOG2E_NEAR68,
-        };
-        round_big68(z).mul(l2e).scale2(1)
-    } else {
-        let integer = Big::from_u64(k.unsigned_abs() as u64);
-        let integer = if k < 0 { integer.neg() } else { integer };
-        integer.add(z.scale2(1).div(Big::ln2()))
-    };
-    let log2 = round_big68(round_big68(lead).add(correction));
+    let z = round_big68(f.sub(one).div(f.add(one)));
+    let w = round_big68(z.mul(z));
+    let correction_factor = FYL2X_AMD_CORRECTION.iter().rev().fold(BIG_ZERO, |sum, &(e, m)| {
+        round_big68(round_big68(sum.mul(w)).add(Big { neg: false, e, m: m << 60 }))
+    });
+    let correction = round_big68(round_big68(correction_factor.mul(w)).mul(z));
+    let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
+    let linear = round_big68(z.mul(l2e).scale2(1));
+    let integer = Big::from_u64(k.unsigned_abs() as u64);
+    let integer = if k < 0 { integer.neg() } else { integer };
+    let lead = round_big68(integer.add(linear));
+    let log2 = round_big68(lead.add(correction));
     fyl2x_times_cut(&yu, log2, cw, 68)
 }
 
@@ -2139,7 +2145,7 @@ pub(crate) mod amd {
         super::f2xm1_amd_rat68(x, transcendental_cw(cw))
     }
 
-    /// A logarithm formed in two 68-bit additions, times y exactly (dc-gj1cr.5).
+    /// A split 68-bit logarithm with a polynomial correction, times y exactly (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fyl2x_amd(y, x, transcendental_cw(cw))
     }
