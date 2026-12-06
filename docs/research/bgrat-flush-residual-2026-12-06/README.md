@@ -30,6 +30,7 @@ hook, `dbg-hook.patch.txt`) and Excel's zero/non-zero pattern, the interval of c
 | `d9-pow2.json`, `nu` an exact power of two | 86 | 67 | 2 |
 | `d11-A.json`, 80 groups sharing x | 530 | 415 | |
 | `d11-B.json`, 80 groups sharing `nu` and `a` | 525 | 433 | |
+| `d14-C.json`, 25 groups sharing the stored `z` | 326 | 261 | |
 
 What that says:
 
@@ -60,14 +61,33 @@ What that says:
 The 1-ulp misses of the ordinary arm (15 of 7,000 random rows here) are the same residual seen
 through `st(q + st(corr))`: a correction one ulp off decides the sum when it is a tie.
 
-## Not done
+## The same-z design (asked later the same day)
 
-`d14.py` (design C) builds groups of runs that share exactly the same stored `z` with different x
-and `nu`: if the residual is a function of `z` alone (the exponential's own error) every group has
-one common offset. It could not be asked: the answer service refused BETADIST and BETA.DIST for an
-hour (`excel-deadline-budget`). A broad BETA.DIST sample with shapes log-uniform in 1e-3 .. 3e3 and
-x within 1e-8 of 0 and 1 holds calls that run past the service deadline; six of them close the
-function for every lane. Ask 50 rows of a new region first.
+`d14g.py` builds groups of runs that share exactly the same stored `z` with different x and `nu`
+(guarded batches of 250 rows): 326 runs in 25 groups of 13 on average. If the residual were a
+function of `z` alone (the exponential's own error) every group would have one common offset: 10
+of 25 do (shuffled groups: 6.7 on average, at most 12). `d17.py` compares pairs: two runs that
+share x agree on an offset 94.4% of the time against 93.9% for unrelated runs; sharing `nu` and
+`a` 93.9% against 93.7%; sharing the stored `z` 91.8% against 93.6%. So the residual is not a
+function of `z` alone either, nor a sum of one-variable parts: sharing any one of x, `nu`, `z`
+leaves it as scattered as before.
+
+## Where that leaves it
+
+Constant along 25 adjacent `b`; not `nu` arithmetic; not a function of x, of `nu` (with `a`), or
+of the stored `z` alone; no single store; not the stop rule. What has not been tried: a design
+that fixes `b` exactly across runs (place each run's edge within 80 doubles of one `b` by
+bisecting `a`, then ask the same 200 consecutive `b` for every run), which separates "depends on
+the high bits of `b`" from "depends jointly on x and `nu`"; and the correction formed in a
+different normalisation (`r exp(-u)` with TOMS 708's `u = algdiv(b, a) + b ln(nu)`), scored on
+the 873 runs with the per-run intervals rather than by row counts.
+
+## Service notes
+
+The answer service refused BETADIST and BETA.DIST for an hour each (`excel-deadline-budget`)
+after this lane's batches. A broad BETA.DIST sample with shapes log-uniform in 1e-3 .. 3e3 and x
+within 1e-8 of 0 and 1 holds calls that run past the service deadline; six of them close the
+function for every lane. Ask 50 rows of a new region first and keep batches small.
 
 BETADIST answers these rows about a hundred times faster than BETA.DIST with a literal TRUE
 (13,250 rows in a second against 21,825 in 330 s): use the legacy name for bulk rows of this arm.
