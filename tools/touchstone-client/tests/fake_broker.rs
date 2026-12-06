@@ -41,6 +41,19 @@ fn serve(listener: TcpListener) {
             }
             b'S' => {
                 let id = body["id"].as_str().unwrap().to_string();
+                if body["groups"][0]["f"] == "SERIAL" {
+                    assert_eq!(body["opts"]["order"], "serial");
+                    write_frame(
+                        &mut stream,
+                        b'A',
+                        &json!({
+                            "id": id, "seq": body["seq"], "env": "e1", "w": "w2", "b": 17,
+                            "order": "serial", "g": [{"ty": "n", "o": 0, "v": ["3ff0000000000000"]}]
+                        }),
+                    );
+                    write_frame(&mut stream, b'D', &json!({"id": id, "calls": 1}));
+                    continue;
+                }
                 let mut answers = Vec::new();
                 for g in body["groups"].as_array().unwrap() {
                     if g["f"] == "NO" {
@@ -157,6 +170,33 @@ fn a_dropped_link_replays_the_same_pieces_and_completes_the_original_handle() {
     let reply = reply.expect("the original handle survived the disconnect");
     assert_eq!(reply.rows, bits.map(Answer::Number).collect::<Vec<_>>());
     assert_eq!(reply.env.as_ref().unwrap()["build"], "7");
+    server.join().unwrap();
+}
+
+#[test]
+fn serial_requests_keep_the_broker_piece_provenance() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let l2 = listener.try_clone().unwrap();
+    let server = thread::spawn(move || serve(l2));
+    let client = client_for(&listener);
+    let mut request = Request::new("SERIAL", vec![vec![Arg::number_bits(1.0f64.to_bits())]]);
+    request.order = touchstone_client::Order::Serial;
+    let reply = client
+        .submit(request)
+        .unwrap()
+        .wait_timeout(Duration::from_secs(5))
+        .expect("serial answer");
+    assert!(!reply.request_id.is_empty());
+    assert_eq!(reply.rows, vec![Answer::Number(1.0f64.to_bits())]);
+    assert_eq!(reply.pieces.len(), 1);
+    let piece = &reply.pieces[0];
+    assert_eq!(piece.sequence, Some(0));
+    assert_eq!(piece.worker.as_deref(), Some("w2"));
+    assert_eq!(piece.batch, Some(17));
+    assert_eq!(piece.env_id.as_deref(), Some("e1"));
+    assert_eq!(piece.order, Some(touchstone_client::Order::Serial));
+    assert_eq!(piece.calls, 1);
+    drop(client);
     server.join().unwrap();
 }
 
