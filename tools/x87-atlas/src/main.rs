@@ -18,6 +18,9 @@
 //!                                             per instruction of the four under RN, RD and RU,
 //!                                             one line per walk (deep.rs)
 //!   x87-atlas intervals <rows.tsv>            the interval probe on listed argument rows
+//!   x87-atlas scan <INST> <a|-> <from> <to> <walks> <steps>
+//!                                             short walks spread over a range: where the
+//!                                             error jumps (table intervals, path edges)
 //!   x87-atlas map [--only <set|INST>] [--rows <n>] [--listed <dir>]
 //!                                             the call shapes of FYL2X and F2XM1, 2^22 rows
 //!                                             each under RN, RD and RU (map.rs)
@@ -574,8 +577,9 @@ fn main() {
         Some("intervals") => deep::intervals(&args[1]),
         Some("exact") => deep::exact_cmd(),
         Some("map") => map::run(&args[1..]),
+        Some("scan") => deep::scan(&args[1..]),
         _ => eprintln!(
-            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>]"
+            "usage: x87-atlas cpu | settle | canary [--rows <dir>] [--listed <dir>] [--only <INST>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
         ),
     }
 }

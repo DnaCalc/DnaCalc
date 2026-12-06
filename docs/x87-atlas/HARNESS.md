@@ -22,6 +22,8 @@ target/release/x87-atlas deep --only FYL2X --rows rows/   # with every row and i
 target/release/x87-atlas intervals listed.tsv          # the interval probe on listed rows
 target/release/x87-atlas exact < operands.txt          # the 128-bit exact values (INST a b)
 target/release/x87-atlas map --listed listed/ > map.tsv   # FYL2X and F2XM1 call shapes, 2^22 rows each
+target/release/x87-atlas scan F2XM1 - 3ffd8000000000000000 3ffdffffffffffff0000 1024 256
+                                                      # short walks across a range: where the error jumps
 target/release/x87-atlas canary --only FYL2X --rows rows/   # the rows of one instruction
 target/release/x87-atlas canary --listed listed/            # the rows a software model misses
 target/release/x87-atlas diff a/FYL2X.random.133f.tsv b/FYL2X.random.133f.tsv

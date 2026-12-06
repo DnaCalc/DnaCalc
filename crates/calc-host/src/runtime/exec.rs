@@ -160,6 +160,12 @@ impl HostRuntime {
                 if !crate::automation::WorkbookAutomation::visible_sheet(session, *sheet) {
                     return Err(failed());
                 }
+                if session.host.model().sheet_by_id(*sheet).is_some_and(|sheet| {
+                    sheet.kind() == calc_doc_model::SheetKind::Chart
+                }) {
+                    session.activate_chart(*sheet);
+                    return Ok(());
+                }
                 let active = crate::automation::WorkbookAutomation::session_active_sheet(session);
                 let selection = match session.remembered_selection(*sheet) {
                     Some(kept) if active != Some(*sheet) => kept.clone(),
@@ -241,10 +247,9 @@ impl HostRuntime {
             }
         }
         let cell = self.windows.selection_cell(id);
-        if cell.borrow().current == *selection {
+        if !cell.borrow_mut().set(selection.clone(), None) {
             return Ok(());
         }
-        cell.borrow_mut().current = selection.clone();
         self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: number });
         Ok(())
     }
@@ -269,25 +274,23 @@ impl HostRuntime {
         }
         let cell = self.windows.selection_cell(id);
         let mut state = cell.borrow_mut();
-        let on = |s: &crate::Selection| {
-            s.active.map(|at| at.sheet()).or_else(|| s.areas.first().map(|area| area.sheet()))
-        };
-        let active = on(&state.current).or_else(|| held.host().loaded().active_sheet()).or_else(|| held.host().sheets().first().map(|s| s.id()));
+        let active = state.sheet().or_else(|| held.host().loaded().active_sheet())
+            .or_else(|| held.host().sheets().first().map(|s| s.id()));
         if active == Some(sheet) {
             return Ok(());
         }
-        let next = match state.remembered.get(&sheet) {
-            Some(kept) => kept.clone(),
-            None => {
+        let chart = held.host().model().sheet_by_id(sheet)
+            .filter(|entry| entry.kind() == calc_doc_model::SheetKind::Chart)
+            .map(calc_doc_model::SheetEntry::id);
+        let next = match (chart, state.remembered.get(&sheet)) {
+            (Some(_), _) => Selection::default(),
+            (None, Some(kept)) => kept.clone(),
+            (None, None) => {
                 let a1 = calc_value::CellKey::new(sheet, 1, 1).map_err(|_| failed())?;
                 Selection { active: Some(a1), areas: vec![calc_value::GridArea::cell(a1)] }
             }
         };
-        if let Some(left) = active {
-            let current = state.current.clone();
-            state.remembered.insert(left, current);
-        }
-        state.current = next;
+        state.set(next, chart);
         drop(state);
         drop(held);
         self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: number });
@@ -354,9 +357,11 @@ impl HostRuntime {
             .ok_or_else(|| AutoError::excel(1004, "Select method failed: the workbook is not open"))?;
         let run = |held: &mut crate::HostSession| -> Result<bool, AutoError> {
             let before = held.selection().clone();
+            let chart = held.active_chart();
             Self::apply_view(actor, held, &command)?;
             Ok(matches!(command, ViewCommand::Select { .. })
-                || (matches!(command, ViewCommand::Activate { .. }) && held.selection() != before))
+                || (matches!(command, ViewCommand::Activate { .. })
+                    && (held.selection() != before || held.active_chart() != chart)))
         };
         let automations = self.live_automations();
         let selection_changed = match session.try_borrow_mut() {

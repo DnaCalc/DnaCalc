@@ -7,7 +7,7 @@
 
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::query::{self, Census};
-use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, SheetSummary, SourceRef, ViewId, address};
+use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
     DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
@@ -164,13 +164,25 @@ fn spec(id: &'static str, label: &'static str, when: &str) -> CommandSpec {
     }
 }
 
-fn visible_worksheet(sheet: &SheetSummary) -> bool {
-    sheet.visible && sheet.worksheet
+fn visible_tab(session: Session, sheet: &SheetSummary) -> bool {
+    sheet.visible && (sheet.worksheet || sheet.chart && session.view().0 == "classic")
 }
 
-fn select_worksheet(session: Session, sheet: Sheet, extend_reference: bool) {
+fn selected_tab(session: Session) -> Option<Sheet> {
+    let selection = session.selection()?;
+    if let SourceRef::Sheet(sheet) = selection.target {
+        return Some(sheet);
+    }
+    selection.active.map(|at| Sheet(at.0, at.1))
+}
+
+fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
+    let sheet = entry.sheet;
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     if let Some(draft) = session.edit() {
+        if !entry.worksheet {
+            return;
+        }
         let origin = Sheet(draft.at.0, draft.at.1);
         let point_sheet = (sheet != origin).then_some(sheet);
         let anchor = bar.point_span().map(|(anchor, _)| anchor)
@@ -185,7 +197,20 @@ fn select_worksheet(session: Session, sheet: Sheet, extend_reference: bool) {
             return;
         }
     }
-    session.select_cell(Key(sheet.0, sheet.1, 1, 1));
+    let active_chart = session.selection().is_some_and(|selection| {
+        matches!(selection.target, SourceRef::Sheet(_)) && selection.active.is_none()
+    });
+    if entry.worksheet && !active_chart {
+        session.select_cell(Key(sheet.0, sheet.1, 1, 1));
+    } else if selected_tab(session) != Some(sheet) {
+        session.select(Selection {
+            seq: 0,
+            target: SourceRef::Sheet(sheet),
+            active: None,
+            grouped: Vec::new(),
+            item: None,
+        });
+    }
 }
 
 /// Registers the shell's defaults and then the view commands. Called before [`workbook`] draws.
@@ -351,22 +376,23 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     session.bind(Layer::Shell, When::ALWAYS, "F1", CommandId::new("shell.help"));
     let step_sheet = move |forward| {
         let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
-        if session.mode().editing() && !bar.can_point_on_sheet() {
+        let editing = session.mode().editing();
+        if editing && !bar.can_point_on_sheet() {
             return Err("Move the caret to where the formula can accept a worksheet reference.".into());
         }
-        let active = session.active().ok_or("Select a worksheet cell.")?;
         let book = session.summary().ok_or("The workbook is unavailable.")?;
-        let current = bar.point_sheet().unwrap_or(Sheet(active.0, active.1));
+        let current = bar.point_sheet().or_else(|| selected_tab(session)).ok_or("Select a sheet.")?;
         let Some(index) = book.sheets.iter().position(|sheet| sheet.sheet == current) else {
             return Ok(());
         };
+        let available = |sheet: &&SheetSummary| visible_tab(session, sheet) && (!editing || sheet.worksheet);
         let next = if forward {
-            book.sheets[index + 1..].iter().find(|sheet| visible_worksheet(sheet))
+            book.sheets[index + 1..].iter().find(available)
         } else {
-            book.sheets[..index].iter().rev().find(|sheet| visible_worksheet(sheet))
+            book.sheets[..index].iter().rev().find(available)
         };
         if let Some(next) = next {
-            select_worksheet(session, next.sheet, false);
+            select_tab(session, next, false);
         }
         Ok(())
     };
@@ -935,7 +961,7 @@ pub fn workbook(
         }
         (editing, trying)
     });
-    let sheet = move || formula_bar.point_sheet().or_else(|| session.active().map(|at| Sheet(at.0, at.1)));
+    let sheet = move || formula_bar.point_sheet().or_else(|| selected_tab(session));
     let reference_tabs = Memo::new(move |_| {
         let Some(book) = session.summary() else { return Vec::new() };
         formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
@@ -1174,14 +1200,20 @@ pub fn workbook(
             </main>
             <nav class="dna-book-sheets" aria-label="Worksheets">
                 {move || session.summary().into_iter().flat_map(|book| book.sheets)
-                    .filter(visible_worksheet).map(|entry| {
+                    .filter(|entry| visible_tab(session, entry)).map(|entry| {
                         let id = entry.sheet;
+                        let worksheet = entry.worksheet;
+                        let chart = entry.chart;
+                        let name = entry.name.clone();
                         let badges = Memo::new(move |_| {
                             if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
                         });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
-                                data-worksheet-slot=id.0 data-worksheet-generation=id.1
+                                data-worksheet-slot=worksheet.then_some(id.0)
+                                data-worksheet-generation=worksheet.then_some(id.1)
+                                data-dnacalc=chart.then_some("chart-tab")
+                                disabled=move || chart && session.mode().editing()
                                 data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
                                 aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
                                     let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
@@ -1192,8 +1224,8 @@ pub fn workbook(
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |event: leptos::ev::MouseEvent| select_worksheet(session, id, event.shift_key())>
-                                {entry.name}
+                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())>
+                                {name}
                                 {move || badges.get().into_iter().map(|badge| view! {
                                     <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
                                         data-slot=badge.slot data-label=badge.label

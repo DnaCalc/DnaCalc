@@ -348,13 +348,15 @@ pub struct SheetSummary {
     pub name: String,
     pub visible: bool,
     pub worksheet: bool,
+    #[serde(default)]
+    pub chart: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkbookSummary {
     pub name: String,
     pub sheets: Vec<SheetSummary>,
-    /// The chart sheet shown at open or when only chart sheets are visible.
+    /// The chart sheet shown in the connected window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_sheet: Option<Sheet>,
     pub edited: bool,

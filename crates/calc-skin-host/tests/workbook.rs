@@ -4395,7 +4395,7 @@ fn chart_sheet_when_no_visible_worksheet_opens_with_its_chart() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn saved_chart_tab_opens_before_a_visible_worksheet_is_selected() {
+fn saved_chart_tab_opens_and_can_be_reselected_without_a_model_edit() {
     use calc_host::SavePolicy;
 
     let open = |bytes| HostSession::open(
@@ -4430,7 +4430,7 @@ fn saved_chart_tab_opens_before_a_visible_worksheet_is_selected() {
     let summary = query::Summary::decode(summary).unwrap().body;
     assert_eq!(summary.chart_sheet, Some(chart));
     assert!(summary.sheets.iter().any(|entry| entry.sheet == data && entry.visible && entry.worksheet));
-    let at = Key(data.0, data.1, 1, 1);
+    let at = Key(data.0, data.1, 2, 2);
     operator.select(Selection {
         seq: 1,
         target: SourceRef::Cells { sheet: data, areas: vec![Area(at, at)] },
@@ -4441,6 +4441,56 @@ fn saved_chart_tab_opens_before_a_visible_worksheet_is_selected() {
     let selected = snapshot();
     assert_eq!(selected.stamp.model, initial_stamp.model);
     assert_eq!(query::Summary::decode(selected).unwrap().body.chart_sheet, None);
+
+    let watch = operator.watch(query::Summary.request(), BUDGET).unwrap();
+    operator.next_frame().unwrap().unwrap();
+    let activate = |sheet, client_seq| {
+        operator.select(Selection {
+            seq: client_seq,
+            target: SourceRef::Sheet(sheet),
+            active: None,
+            grouped: Vec::new(),
+            item: None,
+        }, client_seq).unwrap();
+    };
+    activate(chart, 2);
+    let selected = snapshot();
+    assert_eq!(selected.stamp.model, initial_stamp.model);
+    assert_eq!(query::Summary::decode(selected).unwrap().body.chart_sheet, Some(chart));
+    let frame = operator.next_frame().unwrap().unwrap();
+    assert!(frame.updates.iter().any(|update| matches!(update, Update::Ready { watch: id, .. } if *id == watch)));
+    assert!(frame.events.iter().any(|event| matches!(event,
+        Event::Selection { selection, cause: SelectionCause::ClientEcho { client_seq: 2 } }
+            if selection.target == SourceRef::Sheet(chart) && selection.active.is_none()
+    )));
+
+    activate(data, 3);
+    let frame = operator.next_frame().unwrap().unwrap();
+    assert!(frame.events.iter().any(|event| matches!(event,
+        Event::Selection { selection, cause: SelectionCause::ClientEcho { client_seq: 3 } }
+            if selection.active == Some(at)
+    )));
+    assert_eq!(query::Summary::decode(snapshot()).unwrap().body.chart_sheet, None);
+
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |book| {
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let reopened = open(bytes);
+    assert_eq!(reopened.host().loaded().active_sheet(), Some(data.id()));
+    let host = SkinHost::new(reopened);
+    port(&host).select(Selection {
+        seq: 1,
+        target: SourceRef::Sheet(chart),
+        active: None,
+        grouped: Vec::new(),
+        item: None,
+    }, 1).unwrap();
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |book| {
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    });
+    assert_eq!(open(bytes).host().loaded().active_sheet(), Some(chart.id()));
 }
 
 /// A-075: Normal, Page Layout and Page Break Preview are a stored per-sheet view mode.

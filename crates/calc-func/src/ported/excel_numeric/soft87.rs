@@ -2188,6 +2188,53 @@ mod hardware {
         }
     }
 
+    /// Native-only: runs the x87 hardware. Each vendor's F2XM1 model against this processor, on
+    /// random operands of either sign below 1/2 in magnitude and as EXP calls the instruction
+    /// (the fraction FRNDINT leaves, in [0, 1/2)), under round to nearest and toward zero.
+    #[test]
+    fn f2xm1_models_against_this_processor() {
+        let n = 20_000;
+        let mut equal = [[0usize; 2]; 2];
+        for (k, cw) in [CW_PC64_RN, CW_PC64_RN | 0x0C00].into_iter().enumerate() {
+            let mut rng = Rng(43);
+            for i in 0..n {
+                let x = if i % 2 == 0 {
+                    rng.ext(-40, 39)
+                } else {
+                    rng.ext_pos(-62, 61)
+                };
+                let hardware = hw::ext_f2xm1(&x, cw);
+                equal[k][0] += (intel::ext_f2xm1(&x, cw) == hardware) as usize;
+                equal[k][1] += (amd::ext_f2xm1(&x, cw) == hardware) as usize;
+            }
+        }
+        let vendor = vendor();
+        eprintln!(
+            "{}: of {n} F2XM1 results the Intel model equals {} to nearest and {} toward zero, \
+             the AMD model {} and {}",
+            String::from_utf8_lossy(&vendor),
+            equal[0][0],
+            equal[1][0],
+            equal[0][1],
+            equal[1][1]
+        );
+        if vendor == *b"GenuineIntel" {
+            // INTEL-6-60 (dna-koderbot): the cut-67 form misses only from 2^-12 up, most of
+            // all just below 1/4; the exact rounding misses about one row in ten.
+            assert!(
+                equal[0][0] >= n * 99 / 100,
+                "Intel model to nearest: {}",
+                equal[0][0]
+            );
+            assert!(equal[1][0] >= n * 99 / 100);
+            assert!(equal[0][0] > equal[0][1]);
+        } else if vendor == *b"AuthenticAMD" {
+            // dc-as2q1, hosts dna-firehorse and kode-fi: AMD differs from the exact rounding on
+            // 2.6% of random operands and from Intel on 9.9%.
+            assert!(equal[0][1] > equal[0][0]);
+        }
+    }
+
     /// Native-only: compares with the x87 hardware, which only x86_64 has.
     #[test]
     #[ignore]

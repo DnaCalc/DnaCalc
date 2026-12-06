@@ -109,6 +109,7 @@ struct State {
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
+    chart_sheet: Option<Sheet>,
     // The selected chart and the underlying worksheet cursor remain distinct.
     object_selection: Option<SourceRef>,
     selection_cause: SelectionCause,
@@ -140,8 +141,11 @@ struct WindowSession<G: std::ops::Deref<Target = HostSession>> {
 
 impl<G: std::ops::Deref<Target = HostSession>> WindowSession<G> {
     fn enter(guard: G, state: &State) -> Self {
-        let number = state.window_number();
-        let saved = (number != 1).then(|| guard.exchange_window_view(state.runtime.window_selection_view(state.workbook, number)));
+        Self::for_window(guard, &state.runtime, state.workbook, state.window_number())
+    }
+
+    fn for_window(guard: G, runtime: &HostRuntime, workbook: u64, number: u32) -> Self {
+        let saved = (number != 1).then(|| guard.exchange_window_view(runtime.window_selection_view(workbook, number)));
         Self { guard, saved }
     }
 }
@@ -168,13 +172,14 @@ impl<G: std::ops::Deref<Target = HostSession>> Drop for WindowSession<G> {
 }
 
 impl State {
-    /// The selection of the window this connection shows: window 1's is the session's, any other is the window
-    /// table's own (dc-6rq9o).
-    fn window_selection(&self) -> HostSelection {
-        match self.window_number() {
-            1 => self.session().selection().clone(),
-            number => self.runtime.window_selection(self.workbook, number),
-        }
+    fn window_selection(&self) -> (HostSelection, Option<Sheet>) {
+        let session = self.session();
+        (session.selection(), session.active_chart().map(Sheet::of))
+    }
+
+    fn selection_moved(&self) -> bool {
+        let (selection, chart_sheet) = self.window_selection();
+        self.selection != selection || self.chart_sheet != chart_sheet
     }
 
     /// The number of the window this connection's view commands act on now.
@@ -213,8 +218,7 @@ impl State {
     }
 
     fn update_selection(&mut self, cause: SelectionCause) {
-        let selection = self.window_selection().clone();
-        self.selection = selection;
+        (self.selection, self.chart_sheet) = self.window_selection();
         self.object_selection = None;
         self.selection_seq += 1;
         self.selection_cause = cause;
@@ -246,7 +250,7 @@ impl State {
                 });
             }
         }
-        if self.selection != self.window_selection() {
+        if self.selection_moved() {
             self.update_selection(cause.unwrap_or(SelectionCause::Open));
         }
     }
@@ -256,10 +260,14 @@ impl State {
         Selection {
             seq: self.selection_seq,
             target: self.object_selection.clone().unwrap_or_else(|| {
-                active.map_or(SourceRef::Workbook, |at| SourceRef::Cells {
-                    sheet: Sheet::of(at.sheet()),
-                    areas: self.selection.areas.iter().copied().map(Area::of).collect(),
-                })
+                match (self.chart_sheet, active) {
+                    (Some(chart), _) => SourceRef::Sheet(chart),
+                    (None, Some(at)) => SourceRef::Cells {
+                        sheet: Sheet::of(at.sheet()),
+                        areas: self.selection.areas.iter().copied().map(Area::of).collect(),
+                    },
+                    (None, None) => SourceRef::Workbook,
+                }
             }),
             active: active.map(Key::of),
             grouped: Vec::new(),
@@ -583,20 +591,20 @@ impl SkinHost {
             held.set_observation_clock(snapshot::captured_unix_ms);
             held.select_default();
         }
-        let (opened_at, selection) = {
-            let held = session.borrow();
+        let (opened_at, selection, chart_sheet) = {
             let number = match window {
                 WindowAttachment::Window(number) => number,
                 WindowAttachment::FollowActive => runtime.active_window(workbook),
             };
-            let selection = if number == 1 { held.selection().clone() } else { runtime.window_selection(workbook, number) };
-            (held.host().skin_stamp(), selection)
+            let held = WindowSession::for_window(session.borrow(), &runtime, workbook, number);
+            (held.host().skin_stamp(), held.selection(), held.active_chart().map(Sheet::of))
         };
         let feed = runtime.subscribe();
         Some(Self {
             next_connection: Cell::new(1),
             state: Rc::new(RefCell::new(State {
                 selection,
+                chart_sheet,
                 object_selection: None,
                 session,
                 runtime,
@@ -647,6 +655,7 @@ impl SkinHost {
                 watches: BTreeMap::new(),
                 last_stamp: None,
                 last_selection: 0,
+                last_chart_sheet: None,
                 last_status: self.state.borrow().status_seq,
                 last_copy_mark: self.state.borrow().copy_mark_seq,
                 last_rtd: 0,
@@ -715,7 +724,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let before = state.stamp();
         let result = apply(&mut state.session_mut());
-        if state.selection != state.window_selection() {
+        if state.selection_moved() {
             state.update_selection(cause);
         }
         state.record_touch(before, None, Vec::new());
@@ -738,6 +747,7 @@ struct Local {
     watches: BTreeMap<WatchId, Watch>,
     last_stamp: Option<Stamp>,
     last_selection: u64,
+    last_chart_sheet: Option<Sheet>,
     last_status: u64,
     last_copy_mark: u64,
     last_rtd: u64,
@@ -915,12 +925,20 @@ impl WorkbookPort for Connection {
         }
         local.last_client_seq = client_seq;
         let mut state = self.host.borrow_mut();
-        self.select_source(
-            &mut state,
-            selection.target,
-            selection.active,
-            SelectionCause::ClientEcho { client_seq },
-        )?;
+        let cause = SelectionCause::ClientEcho { client_seq };
+        if let (SourceRef::Sheet(sheet), None) = (&selection.target, selection.active) {
+            state.runtime.execute_view(
+                calc_host::automation::Actor::User,
+                calc_host::automation::ViewCommand::Activate {
+                    workbook: state.workbook,
+                    window: state.window_number(),
+                    sheet: sheet.id(),
+                },
+            ).map_err(|error| Refusal::Excel { reason: error.description() })?;
+            state.update_selection(cause);
+        } else {
+            self.select_source(&mut state, selection.target, selection.active, cause)?;
+        }
         state.selection_sender = Some(self.id);
         Ok(())
     }
@@ -1167,7 +1185,7 @@ impl WorkbookPort for Connection {
                     })
                 };
                 state.record_touch(before, touched, pending);
-                if state.selection != state.window_selection() {
+                if state.selection_moved() {
                     state.update_selection(SelectionCause::History);
                 }
                 Ok(state.stamp())
@@ -1397,7 +1415,7 @@ impl WorkbookPort for Connection {
         if let Some(audit) = audit {
             state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
         }
-        if state.selection != state.window_selection() {
+        if state.selection_moved() {
             state.update_selection(SelectionCause::History);
         }
         let pending = receipt
@@ -1431,6 +1449,7 @@ impl WorkbookPort for Connection {
         let mut events: Vec<_> = local.macro_views.drain(..).map(Event::MacroView).collect();
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
+        let chart_changed = local.last_chart_sheet != state.chart_sheet;
         let rtd = state.session().host().rtd_revision();
         let rtd_changed = local.last_rtd != rtd;
         let baseline_changed = local.last_baseline != state.baseline_revision;
@@ -1446,6 +1465,7 @@ impl WorkbookPort for Connection {
                 ));
             if slot.answer.is_some()
                 && !completed_snapshot
+                && !(chart_changed && matches!(slot.query, WorkbookQuery::Summary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::Summary))
                 && !(baseline_changed && matches!(
                     slot.query,
@@ -1530,6 +1550,7 @@ impl WorkbookPort for Connection {
         }
         local.last_stamp = Some(stamp);
         local.last_selection = state.selection_seq;
+        local.last_chart_sheet = state.chart_sheet;
         local.last_rtd = rtd;
         local.last_baseline = state.baseline_revision;
         local.last_proposal = state.proposal_revision;
