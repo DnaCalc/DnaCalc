@@ -203,6 +203,8 @@ pub struct TargetStats {
     pub typed_refusals: usize,
     pub panics: usize,
     pub hangs: usize,
+    /// Cases whose resident memory grew past [`MEMORY_LIMIT_BYTES`] (Linux).
+    pub memory: usize,
     /// Cases that took over an eighth of the hang limit (each in `slow.jsonl`).
     pub slow: usize,
     pub empty_refusals: usize,
@@ -217,7 +219,7 @@ impl TargetStats {
     }
 
     pub fn failed(&self) -> usize {
-        self.panics + self.hangs + self.empty_refusals
+        self.panics + self.hangs + self.memory + self.empty_refusals
     }
 
     fn to_json(&self) -> Value {
@@ -233,6 +235,7 @@ impl TargetStats {
             "typed_refusals": self.typed_refusals,
             "panics": self.panics,
             "hangs": self.hangs,
+            "memory": self.memory,
             "slow": self.slow,
             "empty_refusals": self.empty_refusals,
             "max_case_ms": self.max_case_ms,
@@ -890,6 +893,9 @@ fn mutate_raw_bytes(buf: &mut Vec<u8>, rng: &mut Rng) {
 const XML_SNIPPETS: &[&[u8]] = &[
     b"4294967295",
     b"1048577",
+    // The last row's index and a million: a chart point or `ptCount` that far (dc-pun36).
+    b"1048575",
+    b"1000000",
     b"0",
     b"-1",
     b"NaN",
@@ -1282,6 +1288,42 @@ fn generate_candidate(target: ReaderTarget, pools: &SeedPools, rng: &mut Rng) ->
 // ---------------------------------------------------------------------------
 // Target Execution Routes (Real Product Paths)
 // ---------------------------------------------------------------------------
+
+/// How far one case may grow the resident memory (its peak over the memory before it) before
+/// it is a finding: an input that asks for more is an allocation a reader does not bound.
+const MEMORY_LIMIT_BYTES: u64 = 2 << 30;
+
+/// Resets the process's peak resident memory (Linux `clear_refs` 5) and gives the resident
+/// memory now, the base a case's peak is measured from; `None` where that is not possible.
+#[cfg(target_os = "linux")]
+fn reset_peak_memory() -> Option<u64> {
+    fs::write("/proc/self/clear_refs", "5").ok()?;
+    proc_status_bytes("VmRSS:")
+}
+
+/// The process's peak resident memory since [`reset_peak_memory`].
+#[cfg(target_os = "linux")]
+fn peak_memory() -> Option<u64> {
+    proc_status_bytes("VmHWM:")
+}
+
+#[cfg(target_os = "linux")]
+fn proc_status_bytes(field: &str) -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find(|line| line.starts_with(field))?;
+    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn reset_peak_memory() -> Option<u64> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn peak_memory() -> Option<u64> {
+    None
+}
 
 #[derive(Default)]
 struct CaseOutcome {
@@ -1723,6 +1765,7 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
             }
             let start_stamp = origin_instant.elapsed().as_millis() as u64 + 1;
             active_started_ms.store(start_stamp, Ordering::Release);
+            let memory_base = reset_peak_memory();
             let call_start = Instant::now();
 
             let caught = panic::catch_unwind(AssertUnwindSafe(|| {
@@ -1777,6 +1820,26 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
                                 seed_label,
                                 &bytes,
                                 "reader returned an empty refusal message",
+                            ));
+                        }
+                    }
+                    if let Some(base) = memory_base
+                        && let Some(peak) = peak_memory()
+                        && peak.saturating_sub(base) > MEMORY_LIMIT_BYTES
+                    {
+                        stats.memory += 1;
+                        if crashes.len() < 16 {
+                            crashes.push(save_crash(
+                                &cfg.out_dir,
+                                target.name(),
+                                "memory",
+                                case_index,
+                                seed_label,
+                                &bytes,
+                                &format!(
+                                    "resident memory grew by {} bytes, limit {MEMORY_LIMIT_BYTES}",
+                                    peak - base
+                                ),
                             ));
                         }
                     }
@@ -2021,7 +2084,7 @@ pub fn run(raw: &[String]) -> ExitCode {
         Ok(rep) => {
             for (name, st) in &rep.by_target {
                 println!(
-                    "READER FUZZ {name}: seeds={} corpus={} verbatim={} mutated={} opened={} loaded={} refusals={} panics={} hangs={} empty_refusals={} max_ms={:.1} ({:.2}s)",
+                    "READER FUZZ {name}: seeds={} corpus={} verbatim={} mutated={} opened={} loaded={} refusals={} panics={} hangs={} memory={} slow={} empty_refusals={} max_ms={:.1} ({:.2}s)",
                     st.seeds,
                     st.corpus_files,
                     st.verbatim_executed,
@@ -2031,6 +2094,8 @@ pub fn run(raw: &[String]) -> ExitCode {
                     st.typed_refusals,
                     st.panics,
                     st.hangs,
+                    st.memory,
+                    st.slow,
                     st.empty_refusals,
                     st.max_case_ms,
                     st.elapsed_seconds
@@ -2074,6 +2139,37 @@ pub fn run(raw: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The memory finding measures one case's growth: a 64 MiB buffer written after the reset
+    /// shows in the peak over the base. The peak is the whole process's, so the measurement runs
+    /// in a child test process of its own, away from the other tests' allocations and resets.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn peak_memory_measures_growth_since_the_reset() {
+        const CHILD: &str = "DNACALC_PEAK_MEMORY_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let base = reset_peak_memory().expect("Linux resets the peak resident memory");
+            let buffer = vec![1u8; 64 << 20];
+            let peak = peak_memory().expect("VmHWM");
+            assert!(peak.saturating_sub(base) >= 60 << 20, "base {base}, peak {peak}");
+            assert_eq!(buffer.iter().map(|&b| u64::from(b)).sum::<u64>(), 64 << 20);
+            return;
+        }
+        let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+        let name = format!("{module}::peak_memory_measures_growth_since_the_reset");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name.as_str(), "--exact", "--test-threads=1", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{}\n{stdout}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     #[test]
     fn reader_fuzz_is_deterministic_and_exercises_all_four_targets() {
