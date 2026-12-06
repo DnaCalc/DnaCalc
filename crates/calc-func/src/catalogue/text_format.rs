@@ -242,19 +242,26 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             && site.number_separators().is_some_and(|(decimal, group)| {
                 format::literal_integer_code(&code, decimal, group)
             });
+        let comma_profile = site
+            .number_separators()
+            .filter(|&(decimal, group)| decimal == "." && group == ",")
+            .and_then(|(decimal, group)| crate::locale::format_profile(LocaleId::EnZa).with_separators(decimal, group))
+            .filter(|profile| format::active_comma_code(&code, profile));
         if code.is_empty()
             || format::integer_code(&code)
             || known_decimal
             || known_literal
             || known_scientific_decimal
             || known_alpha_literal
+            || comma_profile.is_some()
             || format::literal_scientific_code(&code)
         {
             let number = site.number_argument(0, &a[0])?;
             let system = site
                 .environment()
                 .map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
-            let mut format_profile = crate::locale::format_profile(LocaleId::EnZa);
+            let mut format_profile =
+                comma_profile.unwrap_or_else(|| crate::locale::format_profile(LocaleId::EnZa));
             if known_decimal || known_literal || known_scientific_decimal || known_alpha_literal {
                 let (decimal, group) = site.number_separators().expect("known decimal separators");
                 format_profile = format_profile
