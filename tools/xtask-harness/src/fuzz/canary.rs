@@ -706,7 +706,15 @@ fn select(options: &Options) -> Result<ExitCode, String> {
             v2: Some(RowV2 {
                 forms: c.forms.clone(),
                 other,
-                why: why.get(&n).into_iter().flatten().cloned().collect(),
+                why: why
+                    .get(&n)
+                    .into_iter()
+                    .flatten()
+                    .chain(&c.why)
+                    .cloned()
+                    .collect::<BTreeSet<String>>()
+                    .into_iter()
+                    .collect(),
                 provenance: (!provenance.is_empty()).then_some(provenance),
             }),
         });
