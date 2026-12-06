@@ -495,3 +495,12 @@ h1.dna-fe-mast-title { font-size: 1rem; margin: 0; font-weight: 450; }
 .fx-start, .fx-starters, .fx-tabs, .fx-keybar, .fx-context, .fx-toolbar { min-inline-size: 0; max-inline-size: 100%; }
 /* On the amber of the current step every label is full ink (ink-2 measured 4.23:1 in the dark theme). */
 .fx-outline li[data-current="true"] :is(.fx-step-text, .fx-step-value, .fx-step-kind) { color: var(--dna-ink); }
+
+/* The action row sits in the card under the answer, so the formula starts high on the page. */
+.fx-card .fx-toolbar { border-block-start: 1px solid var(--dna-line); padding-block-start: var(--dna-gap-2); }
+.fx-card .fx-note { margin-block-start: var(--dna-gap-1); }
+@container fxbench (max-width: 520px) {
+    .fx-mode-label, .fx-more-label {
+        position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+}
