@@ -502,6 +502,20 @@ fn selftest() {
         "FISTP m32 of 3",
         parts(&run("FISTP.M32", &one, &three, CW_RN).r[0]).1 == 3,
     );
+    // The settle tables' order key steps by one between neighbours, across a binade and from the
+    // largest denormal to the smallest normal; -0 is a negative result (dc-gj1cr.11).
+    check(
+        "settle key: 1 - 2^-64 and 1 are neighbours",
+        settle::key(&one) - settle::key(&ext(false, -1, u64::MAX)) == 1,
+    );
+    check(
+        "settle key: the largest denormal and the smallest normal are neighbours",
+        settle::key(&raw(1, 1 << 63)) - settle::key(&raw(0, u64::MAX >> 1)) == 1,
+    );
+    check(
+        "settle toward zero: RU for a -0 result",
+        settle::toward_zero(&raw(0x8000, 0), one, two) == two,
+    );
     // Every modelled exact operation equals the hardware on a small sample, under six control words.
     let mut rows = 0u64;
     for name in ["FADD", "FSUB", "FMUL", "FDIV", "FSQRT", "FRNDINT"] {
