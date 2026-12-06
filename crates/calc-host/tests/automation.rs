@@ -7209,7 +7209,7 @@ mod xlc {
 
     /// Application.CalculationState is xlPending (2) while a recalculation waits and xlDone (0)
     /// after it; Application.MultiThreadedCalculation answers Enabled, ThreadMode and
-    /// ThreadCount, and puts outside Excel's ranges are 1004 (dc-oxh8w.40).
+    /// ThreadCount. The ww36 Excel capture records E_INVALIDARG for out-of-range counts.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn application_calculation_state_and_multithreaded_calculation() {
@@ -7293,18 +7293,90 @@ mod xlc {
             invoke(&model, &mtc, "ThreadCount", vec![]),
             Ok(AutoValue::I4(3))
         ));
-        for (name, bad) in [
-            ("ThreadMode", AutoValue::I4(2)),
-            ("ThreadCount", AutoValue::I4(0)),
-            ("ThreadCount", AutoValue::I4(1025)),
-        ] {
-            assert_eq!(put(name, bad).unwrap_err().number(), 1004, "{name}");
+        assert_eq!(
+            put("ThreadMode", AutoValue::I4(2)).unwrap_err().number(),
+            1004
+        );
+        for count in [0, 1025, -1] {
+            assert!(matches!(
+                put("ThreadCount", AutoValue::I4(count)),
+                Err(AutoError::Status(status)) if status as u32 == 0x8007_0057
+            ));
         }
         assert_eq!(
             invoke(&model, &mtc, "Enabled", vec![AutoValue::I4(1)])
                 .unwrap_err()
                 .number(),
             1004
+        );
+    }
+
+    /// The ww36 thread-option replay covers independent calculation modes and a fresh application scope.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oxh8w_65__thread_option_puts_follow_excel_state_transitions() {
+        let (host, model) = setup();
+        let app = model.application();
+        let mtc = obj(invoke(&model, &app, "MultiThreadedCalculation", vec![]).unwrap());
+        let put = |name: &str, value: AutoValue| {
+            invoke_kind(&model, &mtc, name, InvokeKind::Put, vec![value]).unwrap();
+        };
+        let read = || {
+            let enabled = invoke(&model, &mtc, "Enabled", vec![]).unwrap();
+            let AutoValue::Bool(enabled) = enabled else {
+                panic!("Enabled: {enabled:?}")
+            };
+            let mode = int(invoke(&model, &mtc, "ThreadMode", vec![]).unwrap());
+            let count = int(invoke(&model, &mtc, "ThreadCount", vec![]).unwrap());
+            (enabled, mode, count)
+        };
+        let (_, _, automatic_count) = read();
+        assert_eq!(read(), (true, 0, automatic_count));
+        for calc_mode in [-4105, -4135] {
+            invoke_kind(
+                &model,
+                &app,
+                "Calculation",
+                InvokeKind::Put,
+                vec![AutoValue::I4(calc_mode)],
+            )
+            .unwrap();
+            put("ThreadMode", AutoValue::I4(0));
+            for count in [1, 17, 1024] {
+                put("ThreadCount", AutoValue::I4(count));
+                assert_eq!(
+                    read(),
+                    (true, 1, i64::from(count)),
+                    "count put in calculation mode {calc_mode}"
+                );
+            }
+            put("Enabled", AutoValue::Bool(false));
+            assert_eq!(read(), (false, 1, 1));
+            put("ThreadMode", AutoValue::I4(1));
+            assert_eq!(read(), (true, 1, 1024));
+            put("Enabled", AutoValue::Bool(false));
+            put("ThreadMode", AutoValue::I4(0));
+            assert_eq!(read(), (true, 0, automatic_count));
+            put("ThreadMode", AutoValue::I4(1));
+            assert_eq!(read(), (true, 1, 1024));
+        }
+        put("Enabled", AutoValue::Bool(false));
+        let fresh_runtime = calc_host::automation::HostRuntime::new();
+        let fresh = WorkbookAutomation::with_runtime(host, &fresh_runtime);
+        let fresh_mtc = obj(
+            invoke(&fresh, &fresh.application(), "MultiThreadedCalculation", vec![]).unwrap(),
+        );
+        assert!(matches!(
+            invoke(&fresh, &fresh_mtc, "Enabled", vec![]),
+            Ok(AutoValue::Bool(true))
+        ));
+        assert_eq!(
+            int(invoke(&fresh, &fresh_mtc, "ThreadMode", vec![]).unwrap()),
+            0
+        );
+        assert_eq!(
+            int(invoke(&fresh, &fresh_mtc, "ThreadCount", vec![]).unwrap()),
+            automatic_count
         );
     }
 
@@ -9080,6 +9152,33 @@ fn dc_oxh8w_3_chart_has_axis_reads_each_chart_type() {
                     "chart type {chart_type}, secondary axis {axis_type}: {secondary:?}"
                 );
             }
+        }
+    }
+}
+
+/// The two UI28 combination charts save the secondary category axis with c:delete set.
+/// Bar plots precede line plots in the package, regardless of the group each plot uses.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_chart_has_axis_reads_saved_combination_groups() {
+    for kind in ["combo-line-column", "combo"] {
+        let (bytes, _) = crate::charts_ui28::saved_combination(kind);
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let (_host, model) = setup_session(session);
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let frames = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+        let index = invoke(&model, &frames, "Count", vec![]).unwrap();
+        let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![index]).unwrap());
+        let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+        for (group, axis, want) in [(1, 1, true), (1, 2, true), (2, 1, false), (2, 2, true)] {
+            let actual = invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(axis), AutoValue::I4(group)]);
+            assert!(matches!(actual, Ok(AutoValue::Bool(value)) if value == want),
+                "{kind}: HasAxis({axis}, {group}) should be {want}, got {actual:?}");
         }
     }
 }
@@ -11853,10 +11952,8 @@ fn dc_oc78o_authored_merges_move_with_inserted_rows_and_undo_restores_them() {
     assert!(matches!(merged(&model, "B3:C4"), AutoValue::Bool(false)));
 }
 
-/// dc-oxh8w.23: a loaded chart sheet is a Chart in Sheets and Charts, not a Worksheet: Worksheets counts only the
-/// worksheets (the fixture's Data and After), Charts only the chart sheet, Sheets all four (the dialog sheet
-/// is a DialogSheet in Excel and refuses typed here). Indexes count within the collection, a name
-/// of another kind is Excel's subscript error, and the chart answers its members.
+/// dc-oxh8w.23 and dc-oxh8w.57: Sheets exposes the four tabs in workbook order and dispatches the
+/// chart and dialog tabs through their Excel interfaces. Each filtered collection indexes its own tabs.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
@@ -11917,10 +12014,18 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
             "{key:?}: {bad:?}"
         );
     }
-    let dialog = item(&sheets, AutoValue::I4(3));
-    assert!(
-        matches!(dialog, Err(AutoError::NotModelled { .. })),
-        "{dialog:?}"
+    let dialog = obj(item(&sheets, AutoValue::I4(3)).unwrap());
+    assert_eq!(dialog.interface, Descriptor::get().id("DialogSheet").unwrap());
+    assert_eq!(
+        obj(item(&sheets, AutoValue::text("Dialog1")).unwrap()),
+        dialog
+    );
+    assert_eq!(text_of(invoke(&model, &dialog, "Name", vec![]).unwrap()), "Dialog1");
+    assert_eq!(int(invoke(&model, &dialog, "Visible", vec![]).unwrap()), -1);
+    invoke_kind(&model, &dialog, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(
+        obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap()),
+        dialog
     );
     let bad = invoke_kind(&model, &charts, "Item", InvokeKind::Get, vec![]);
     assert!(bad.is_err());

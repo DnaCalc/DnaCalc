@@ -1132,6 +1132,42 @@ fn document_event_calculates_paramarray_functions_on_its_owning_session() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn document_event_calculates_date_and_currency_results_on_its_owning_session() {
+    let simple = include_str!("../../calc-xll-reference/fixture/vba/DnaSimple.bas");
+    let start = simple.find("Public Function SimpleDate(").unwrap();
+    let end = simple.find("Public Function SimpleRound(").unwrap();
+    for backend in backends() {
+        let mut session = opened(&calc_host::blank_package(), "owner.xlsx");
+        session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        enter(&mut session, 1, 2, "=SimpleDate()");
+        enter(&mut session, 1, 3, "=SimpleMoney()");
+        mutable_owner(
+            &mut session,
+            "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Application.Calculate\nEnd Sub\n",
+            &simple[start..end],
+            10000,
+            backend,
+        );
+        enter(&mut session, 1, 1, "9");
+        assert!(
+            session.workbook_event_failures().failures.is_empty(),
+            "{backend:?}: {:?}",
+            session.workbook_event_failures()
+        );
+        assert!(!session.has_pending_calculation());
+        // The original UDF results are recorded in simple-udf-cases.json.
+        for (column, expected) in [(2, 0x40e6_a020_0000_0000), (3, 0x3ff3_c0eb_edfa_43fe)] {
+            assert_eq!(
+                value(&session, 1, column).as_number().map(f64::to_bits),
+                Some(expected),
+                "{backend:?}, column {column}"
+            );
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn document_event_calculates_range_functions_on_its_owning_session() {
     let examples = include_str!("../../calc-xll-reference/fixture/vba/DnaExamples.bas");
     let start = examples.find("Public Function DnaCells(").unwrap();

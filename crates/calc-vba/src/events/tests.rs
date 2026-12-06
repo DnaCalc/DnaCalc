@@ -802,6 +802,43 @@ fn standalone_invocation_model_checks_host_availability() {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn source_projects_compile_exported_class_modules() {
+    let counter = include_str!("../../../calc-xll-reference/fixture/vba/DnaCounter.cls");
+    let examples = include_str!("../../../calc-xll-reference/fixture/vba/DnaExamples.bas");
+    let start = examples.find("Public Function DnaCounted(").unwrap();
+    let end = examples.find("Public Function DnaDistinct(").unwrap();
+    let modules = [
+        module("DnaCounter", ModuleKind::Class, counter),
+        module("DnaExamples", ModuleKind::Standard, &examples[start..end]),
+    ];
+    for backend in backends() {
+        let project = load_project(&modules, 10_000, Some(backend))
+            .unwrap_or_else(|e| panic!("{backend:?}: {e}"));
+        let functions = project.functions();
+        // The original workbook's answers are recorded in x9-vba-cases.json.
+        assert_eq!(
+            functions
+                .call("DnaCounted", &[CalcValue::number(40.0), CalcValue::number(2.0)])
+                .unwrap()
+                .as_number(),
+            Some(42.0),
+            "{backend:?}"
+        );
+        assert_eq!(
+            functions
+                .call("DnaCounterName", &[])
+                .unwrap()
+                .as_text()
+                .unwrap()
+                .to_string_lossy(),
+            "DnaCounter",
+            "{backend:?}"
+        );
+    }
+}
+
 /// dc-9brxh (owner decision 2 + ww27 Excel observation: unrelated proc returns 2703):
 /// A project listing an unknown type library compiles so independent procedures run;
 /// only a procedure naming the unknown library's types is refused when invoked.

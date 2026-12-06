@@ -424,6 +424,7 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Workbook", "Parent", InvokeKind::Get, Self::delegate);
         handlers.on("Worksheet", "Name", InvokeKind::Get, Self::worksheet_name);
+        handlers.on("DialogSheet", "Name", InvokeKind::Get, Self::worksheet_name);
         handlers.on("Worksheet", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Worksheet", "Parent", InvokeKind::Get, Self::current_book);
         handlers.on("Window", "Parent", InvokeKind::Get, Self::current_book);
@@ -628,23 +629,14 @@ impl WorkbookAutomation {
             },
         ))
     }
-    /// The sheet object identity for `sheet` (`Chart` for a chart sheet, `Worksheet` otherwise).
+    /// The object identity and interface for a workbook tab.
     pub fn sheet_object(&self, sheet: SheetId) -> Result<ObjectRef, AutoError> {
         let meta = self.metadata()?;
         sheet_name(&meta, sheet)?;
-        if meta.chart_sheets.contains(&sheet) {
-            return match Self::chart_of_sheet(&meta, sheet)? {
-                AutoValue::Object(obj) => Ok(obj),
-                _ => unreachable!("chart_of_sheet always returns an Object"),
-            };
+        match Self::project_sheet(&meta, sheet)? {
+            AutoValue::Object(obj) => Ok(obj),
+            _ => unreachable!("a workbook tab projects to an object"),
         }
-        Ok(object(
-            "Worksheet",
-            ObjectKey::Worksheet {
-                workbook: meta.workbook,
-                sheet,
-            },
-        ))
     }
     /// Acquire a tracked Range identity for an event Target on `session`.
     pub fn acquire_event_range(
@@ -1071,6 +1063,7 @@ impl WorkbookAutomation {
                 "Font" | "NumberFormat" | "NumberFormatLinked" | "Text" | "Caption" | "Left"
                 | "Top",
             ) => chart_labels::POINTS,
+            ("DialogSheet", _) => "dc-oxh8w.57",
             _ => OWNER,
         };
         self.fallback
@@ -1332,16 +1325,7 @@ impl WorkbookAutomation {
             AutoError::not_modelled("_Application.ActiveSheet without a user view", OWNER)
         })?;
         sheet_name(meta, sheet)?;
-        if meta.chart_sheets.contains(&sheet) {
-            return Self::chart_of_sheet(meta, sheet);
-        }
-        Ok(AutoValue::Object(object(
-            "Worksheet",
-            ObjectKey::Worksheet {
-                workbook: meta.workbook,
-                sheet,
-            },
-        )))
+        Self::project_sheet(meta, sheet)
     }
     fn with_range(
         &self,

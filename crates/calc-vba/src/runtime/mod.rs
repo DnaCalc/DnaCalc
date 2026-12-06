@@ -182,6 +182,12 @@ impl Module {
         let mut member_metadata = BTreeMap::new();
         if events {
             for module in &mut modules {
+                if matches!(
+                    module.module_kind,
+                    sym::ModuleKind::Class | sym::ModuleKind::Document
+                ) {
+                    blank_class_export_header(&mut module.source);
+                }
                 let (source, metadata) = exported_source(&module.source);
                 module.source = source;
                 member_metadata.insert(fold_workbook_name(&module.module_name), metadata);
@@ -492,6 +498,49 @@ fn validate_project_modules(
 struct MemberMetadata {
     description: String,
     category_number: Option<u16>,
+}
+
+/// Blank the VBE class export header while preserving source offsets and line endings.
+fn blank_class_export_header(source: &mut String) {
+    let mut lines = source.split_inclusive('\n');
+    let (Some(version), Some(begin)) = (lines.next(), lines.next()) else {
+        return;
+    };
+    if !version
+        .trim_start_matches('\u{feff}')
+        .trim()
+        .eq_ignore_ascii_case("VERSION 1.0 CLASS")
+        || !begin.trim().eq_ignore_ascii_case("BEGIN")
+    {
+        return;
+    }
+    let mut end = version.len() + begin.len();
+    for line in lines {
+        end += line.len();
+        let property = line.split('\'').next().unwrap_or_default().trim();
+        if property.eq_ignore_ascii_case("END") {
+            let padding: String = source[..end]
+                .bytes()
+                .map(|byte| match byte {
+                    b'\r' => '\r',
+                    b'\n' => '\n',
+                    _ => ' ',
+                })
+                .collect();
+            source.replace_range(..end, &padding);
+            return;
+        }
+        if !property.is_empty()
+            && !property.split_once('=').is_some_and(|(name, value)| {
+                let name = name.trim();
+                !name.is_empty()
+                    && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    && value.trim().parse::<i32>().is_ok()
+            })
+        {
+            return;
+        }
+    }
 }
 
 /// Excel exports these descriptive member attributes inside the procedure. The

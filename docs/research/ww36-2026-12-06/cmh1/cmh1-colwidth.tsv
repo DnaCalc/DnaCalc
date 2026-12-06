@@ -1,0 +1,117 @@
+normalFont	kind	input	get_after_set	Columns.Width/RowHeight	hidden	note
+Aptos Narrow 11	ColumnWidth	0	R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Aptos Narrow 11	ColumnWidth	0.125	R8:3fc5c28f5c28f5c3(0.17)	Width=R8:3ff8000000000000(1.5)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	0.5	R8:3fe0000000000000(0.5)	Width=R8:4012000000000000(4.5)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	0.99	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	1	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	8.43	R8:4020dc28f5c28f5c(8.43)	Width=R8:4048000000000000(48)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	8.5	R8:402123d70a3d70a4(8.57)	Width=R8:4048600000000000(48.75)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	255	R8:406fe00000000000(255)	Width=R8:4094fa0000000000(1342.5)	Hidden=False	
+Aptos Narrow 11	ColumnWidth	255.01	ERR 0x800A03EC Unable to set the ColumnWidth property of the Range class			
+Aptos Narrow 11	RowHeight	0	R8:0000000000000000(0)		Hidden=True	
+Aptos Narrow 11	RowHeight	0.1	R8:3fd0000000000000(0.25)		Hidden=True	
+Aptos Narrow 11	RowHeight	0.5	R8:3fe0000000000000(0.5)		Hidden=True	
+Aptos Narrow 11	RowHeight	1	R8:3ff0000000000000(1)		Hidden=False	
+Aptos Narrow 11	RowHeight	12.75	R8:4029800000000000(12.75)		Hidden=False	
+Aptos Narrow 11	RowHeight	15	R8:402e000000000000(15)		Hidden=False	
+Aptos Narrow 11	RowHeight	409	R8:4079900000000000(409)		Hidden=False	
+Aptos Narrow 11	RowHeight	409.5	R8:4079980000000000(409.5)		Hidden=False	
+Aptos Narrow 11	RowHeight	409.51	R8:4079980000000000(409.5)		Hidden=False	
+Aptos Narrow 11	RowHeight	410	ERR 0x800A03EC Unable to set the RowHeight property of the Range class			
+Aptos Narrow 11	hide	col E width12 hidden	ColumnWidth=R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Aptos Narrow 11	reshow	col E	ColumnWidth=R8:4028000000000000(12)	Width=R8:4050b00000000000(66.75)	Hidden=False	
+Aptos Narrow 11	zero	col F width0	ColumnWidth=R8:0000000000000000(0)		Hidden=True	
+Aptos Narrow 11	zero-reshow	col F Hidden=false	ColumnWidth=R8:4020dc28f5c28f5c(8.43)		Hidden=False	
+Aptos Narrow 11	row-hide	row 7 h20 hidden	RowHeight=R8:0000000000000000(0)		Hidden=True	
+Aptos Narrow 11	row-reshow	row 7	RowHeight=R8:4034000000000000(20)		Hidden=False	
+Aptos Narrow 11	mixed	H:I	ColumnWidth=R8:4024000000000000(10)	Width=R8:4064a00000000000(165)		
+Aptos Narrow 11	multi-area	H:H,J:J	ColumnWidth=R8:4024000000000000(10)			
+Aptos Narrow 11	mixed-rows	10:11	RowHeight=DBNull:[]	Height=R8:4048c00000000000(49.5)		
+Aptos Narrow 11	multi-area-rows	10:10,12:12	RowHeight=R8:4034000000000000(20)			
+Calibri 11	ColumnWidth	0	R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Calibri 11	ColumnWidth	0.125	R8:3fc5c28f5c28f5c3(0.17)	Width=R8:3ff8000000000000(1.5)	Hidden=False	
+Calibri 11	ColumnWidth	0.5	R8:3fe0000000000000(0.5)	Width=R8:4012000000000000(4.5)	Hidden=False	
+Calibri 11	ColumnWidth	0.99	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Calibri 11	ColumnWidth	1	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Calibri 11	ColumnWidth	8.43	R8:4020dc28f5c28f5c(8.43)	Width=R8:4048000000000000(48)	Hidden=False	
+Calibri 11	ColumnWidth	8.5	R8:402123d70a3d70a4(8.57)	Width=R8:4048600000000000(48.75)	Hidden=False	
+Calibri 11	ColumnWidth	255	R8:406fe00000000000(255)	Width=R8:4094fa0000000000(1342.5)	Hidden=False	
+Calibri 11	ColumnWidth	255.01	ERR 0x800A03EC Unable to set the ColumnWidth property of the Range class			
+Calibri 11	RowHeight	0	R8:0000000000000000(0)		Hidden=True	
+Calibri 11	RowHeight	0.1	R8:3fd0000000000000(0.25)		Hidden=True	
+Calibri 11	RowHeight	0.5	R8:3fe0000000000000(0.5)		Hidden=True	
+Calibri 11	RowHeight	1	R8:3ff0000000000000(1)		Hidden=False	
+Calibri 11	RowHeight	12.75	R8:4029800000000000(12.75)		Hidden=False	
+Calibri 11	RowHeight	15	R8:402e000000000000(15)		Hidden=False	
+Calibri 11	RowHeight	409	R8:4079900000000000(409)		Hidden=False	
+Calibri 11	RowHeight	409.5	R8:4079980000000000(409.5)		Hidden=False	
+Calibri 11	RowHeight	409.51	R8:4079980000000000(409.5)		Hidden=False	
+Calibri 11	RowHeight	410	ERR 0x800A03EC Unable to set the RowHeight property of the Range class			
+Calibri 11	hide	col E width12 hidden	ColumnWidth=R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Calibri 11	reshow	col E	ColumnWidth=R8:4028000000000000(12)	Width=R8:4050b00000000000(66.75)	Hidden=False	
+Calibri 11	zero	col F width0	ColumnWidth=R8:0000000000000000(0)		Hidden=True	
+Calibri 11	zero-reshow	col F Hidden=false	ColumnWidth=R8:4020dc28f5c28f5c(8.43)		Hidden=False	
+Calibri 11	row-hide	row 7 h20 hidden	RowHeight=R8:0000000000000000(0)		Hidden=True	
+Calibri 11	row-reshow	row 7	RowHeight=R8:4034000000000000(20)		Hidden=False	
+Calibri 11	mixed	H:I	ColumnWidth=R8:4024000000000000(10)	Width=R8:4064a00000000000(165)		
+Calibri 11	multi-area	H:H,J:J	ColumnWidth=R8:4024000000000000(10)			
+Calibri 11	mixed-rows	10:11	RowHeight=DBNull:[]	Height=R8:4048c00000000000(49.5)		
+Calibri 11	multi-area-rows	10:10,12:12	RowHeight=R8:4034000000000000(20)			
+Arial 10	ColumnWidth	0	R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Arial 10	ColumnWidth	0.125	R8:3fc5c28f5c28f5c3(0.17)	Width=R8:3ff8000000000000(1.5)	Hidden=False	
+Arial 10	ColumnWidth	0.5	R8:3fe0000000000000(0.5)	Width=R8:4012000000000000(4.5)	Hidden=False	
+Arial 10	ColumnWidth	0.99	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Arial 10	ColumnWidth	1	R8:3ff0000000000000(1)	Width=R8:4022000000000000(9)	Hidden=False	
+Arial 10	ColumnWidth	8.43	R8:4020dc28f5c28f5c(8.43)	Width=R8:4048000000000000(48)	Hidden=False	
+Arial 10	ColumnWidth	8.5	R8:402123d70a3d70a4(8.57)	Width=R8:4048600000000000(48.75)	Hidden=False	
+Arial 10	ColumnWidth	255	R8:406fe00000000000(255)	Width=R8:4094fa0000000000(1342.5)	Hidden=False	
+Arial 10	ColumnWidth	255.01	ERR 0x800A03EC Unable to set the ColumnWidth property of the Range class			
+Arial 10	RowHeight	0	R8:0000000000000000(0)		Hidden=True	
+Arial 10	RowHeight	0.1	R8:3fd0000000000000(0.25)		Hidden=True	
+Arial 10	RowHeight	0.5	R8:3fe0000000000000(0.5)		Hidden=True	
+Arial 10	RowHeight	1	R8:3ff0000000000000(1)		Hidden=False	
+Arial 10	RowHeight	12.75	R8:4029800000000000(12.75)		Hidden=False	
+Arial 10	RowHeight	15	R8:402e000000000000(15)		Hidden=False	
+Arial 10	RowHeight	409	R8:4079900000000000(409)		Hidden=False	
+Arial 10	RowHeight	409.5	R8:4079980000000000(409.5)		Hidden=False	
+Arial 10	RowHeight	409.51	R8:4079980000000000(409.5)		Hidden=False	
+Arial 10	RowHeight	410	ERR 0x800A03EC Unable to set the RowHeight property of the Range class			
+Arial 10	hide	col E width12 hidden	ColumnWidth=R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Arial 10	reshow	col E	ColumnWidth=R8:4028000000000000(12)	Width=R8:4050b00000000000(66.75)	Hidden=False	
+Arial 10	zero	col F width0	ColumnWidth=R8:0000000000000000(0)		Hidden=True	
+Arial 10	zero-reshow	col F Hidden=false	ColumnWidth=R8:4020dc28f5c28f5c(8.43)		Hidden=False	
+Arial 10	row-hide	row 7 h20 hidden	RowHeight=R8:0000000000000000(0)		Hidden=True	
+Arial 10	row-reshow	row 7	RowHeight=R8:4034000000000000(20)		Hidden=False	
+Arial 10	mixed	H:I	ColumnWidth=R8:4024000000000000(10)	Width=R8:4064a00000000000(165)		
+Arial 10	multi-area	H:H,J:J	ColumnWidth=R8:4024000000000000(10)			
+Arial 10	mixed-rows	10:11	RowHeight=DBNull:[]	Height=R8:4048c00000000000(49.5)		
+Arial 10	multi-area-rows	10:10,12:12	RowHeight=R8:4034000000000000(20)			
+Times New Roman 12	ColumnWidth	0	R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Times New Roman 12	ColumnWidth	0.125	R8:3fc3333333333333(0.15)	Width=R8:3ff8000000000000(1.5)	Hidden=False	
+Times New Roman 12	ColumnWidth	0.5	R8:3fe147ae147ae148(0.54)	Width=R8:4015000000000000(5.25)	Hidden=False	
+Times New Roman 12	ColumnWidth	0.99	R8:3ff0000000000000(1)	Width=R8:4023800000000000(9.75)	Hidden=False	
+Times New Roman 12	ColumnWidth	1	R8:3ff0000000000000(1)	Width=R8:4023800000000000(9.75)	Hidden=False	
+Times New Roman 12	ColumnWidth	8.43	R8:4020c28f5c28f5c3(8.38)	Width=R8:404b000000000000(54)	Hidden=False	
+Times New Roman 12	ColumnWidth	8.5	R8:4021000000000000(8.5)	Width=R8:404b600000000000(54.75)	Hidden=False	
+Times New Roman 12	ColumnWidth	255	R8:406fe00000000000(255)	Width=R8:4097f70000000000(1533.75)	Hidden=False	
+Times New Roman 12	ColumnWidth	255.01	ERR 0x800A03EC Unable to set the ColumnWidth property of the Range class			
+Times New Roman 12	RowHeight	0	R8:0000000000000000(0)		Hidden=True	
+Times New Roman 12	RowHeight	0.1	R8:3fd0000000000000(0.25)		Hidden=True	
+Times New Roman 12	RowHeight	0.5	R8:3fe0000000000000(0.5)		Hidden=True	
+Times New Roman 12	RowHeight	1	R8:3ff0000000000000(1)		Hidden=False	
+Times New Roman 12	RowHeight	12.75	R8:4029800000000000(12.75)		Hidden=False	
+Times New Roman 12	RowHeight	15	R8:402e000000000000(15)		Hidden=False	
+Times New Roman 12	RowHeight	409	R8:4079900000000000(409)		Hidden=False	
+Times New Roman 12	RowHeight	409.5	R8:4079980000000000(409.5)		Hidden=False	
+Times New Roman 12	RowHeight	409.51	R8:4079980000000000(409.5)		Hidden=False	
+Times New Roman 12	RowHeight	410	ERR 0x800A03EC Unable to set the RowHeight property of the Range class			
+Times New Roman 12	hide	col E width12 hidden	ColumnWidth=R8:0000000000000000(0)	Width=R8:0000000000000000(0)	Hidden=True	
+Times New Roman 12	reshow	col E	ColumnWidth=R8:4028000000000000(12)	Width=R8:4052f00000000000(75.75)	Hidden=False	
+Times New Roman 12	zero	col F width0	ColumnWidth=R8:0000000000000000(0)		Hidden=True	
+Times New Roman 12	zero-reshow	col F Hidden=false	ColumnWidth=R8:4020c28f5c28f5c3(8.38)		Hidden=False	
+Times New Roman 12	row-hide	row 7 h20 hidden	RowHeight=R8:0000000000000000(0)		Hidden=True	
+Times New Roman 12	row-reshow	row 7	RowHeight=R8:4034000000000000(20)		Hidden=False	
+Times New Roman 12	mixed	H:I	ColumnWidth=R8:4024000000000000(10)	Width=R8:4067700000000000(187.5)		
+Times New Roman 12	multi-area	H:H,J:J	ColumnWidth=R8:4024000000000000(10)			
+Times New Roman 12	mixed-rows	10:11	RowHeight=DBNull:[]	Height=R8:4048c00000000000(49.5)		
+Times New Roman 12	multi-area-rows	10:10,12:12	RowHeight=R8:4034000000000000(20)			
