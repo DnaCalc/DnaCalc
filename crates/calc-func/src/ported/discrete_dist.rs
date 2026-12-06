@@ -707,7 +707,8 @@ pub fn hypergeom_dist_kernel(
 /// zero-success route too. So `ln n` sits in the exponent as the last running subtraction and
 /// `n` comes back out through `p / n`: 60 of 60 at each `s = 1`.
 fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
-    let q = 1.0 - p;
+    // The complement as BINOM.DIST forms it: the x87 difference, stored (dc-j9k.76, dc-7me49).
+    let q = excel_x87_sub(1.0, p);
     if f == 0.0 {
         return excel_exp(s * excel_log(p));
     }
@@ -763,6 +764,43 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mass takes the complement `1 - p` as BINOM.DIST does (dc-j9k.76): subtracted in the x87
+    /// register and stored, so a difference that the 64-bit result rounds onto a binary64 midpoint
+    /// goes to even. A plain `f64` subtraction rounds the exact difference once and lands on the
+    /// other neighbour for about one probability in 4,000; the deviance then moves the mass by up
+    /// to 116 ulp.
+    ///
+    /// Excel 16.0.20625.20142 through Touchstone (dc-7me49, lane fbl5, 2026-12-06; the smart
+    /// fuzzer's cluster F, 24 rows at `p = 0.000222`, docs/research/smart-fuzzer-plan.md appendix
+    /// D): 1,500 masses at 60 such probabilities (s in 1, 2, 3, 5, 8, f in 1, 2, 5, 12, 31):
+    /// 1,370 -> 1,500; 6,000 masses at random probabilities: 6,000 -> 6,000.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn negbinom_mass_takes_the_stored_x87_complement() {
+        let rows: &[(f64, f64, u64, u64)] = &[
+            (31.0, 2.0, 0x3f2d19157abb8801, 0x3eba4714ad38f4a7), // p = 0.000222, before +7 ulp
+            (5.0, 3.0, 0x3f2d19157abb8801, 0x3def8b100c649190), // p = 0.000222, before +17 ulp
+            (12.0, 3.0, 0x3f2d19157abb8801, 0x3e110f331b071988), // p = 0.000222, before +9 ulp
+            (5.0, 8.0, 0x3f2d19157abb8801, 0x3a771c856bbec270), // p = 0.000222, before +46 ulp
+            (2.0, 8.0, 0x3ef42f8eb72b4001, 0x386ce14e6fd55a6b), // before +116 ulp
+            (2.0, 8.0, 0x3f0033141732dffc, 0x38c3dff6ef97c9ab), // before -80 ulp
+            (2.0, 8.0, 0x3efd61575c14bff8, 0x38b22d4c745ca147), // before -73 ulp
+            (31.0, 8.0, 0x3f276f4c1f19b7ff, 0x3b2fb01efa8b5342), // before -64 ulp
+            (5.0, 8.0, 0x3f195e0c35c46ffe, 0x39dedd5016241a80), // before -62 ulp
+            (2.0, 8.0, 0x3f145e7ea6e81001, 0x396f0b00414e5088), // before +62 ulp
+            (5.0, 8.0, 0x3f2e19ccd293b7ff, 0x3a7e4e56ea6707e4), // before -61 ulp
+            (31.0, 8.0, 0x3f239184256b17ff, 0x3b0dfc59af42f560), // before -60 ulp
+            (2.0, 5.0, 0x3f1ff8a36098effe, 0x3c1ddbb04e64c04e), // before -59 ulp
+            (31.0, 8.0, 0x3f1df209ce6f1001, 0x3adc36598d38bcdb), // before +57 ulp
+            (12.0, 8.0, 0x3efb456b91dd4001, 0x394b5ff86a0e6fe5), // before +55 ulp
+            (5.0, 8.0, 0x3f0d8aa764f62001, 0x397a1b64d4338f2e), // before +52 ulp
+        ];
+        for &(f, s, p_bits, expected) in rows {
+            let got = negbinom_dist_kernel(f, s, f64::from_bits(p_bits), false).unwrap().to_bits();
+            assert_eq!(got, expected, "NEGBINOM.DIST({f}, {s}, {p_bits:#018x}, FALSE): got {got:#018x}");
+        }
+    }
 
     /// Excel 16.0.20625.20142 (dc-j9k.765, sweep cluster NEGBINOM.DIST-5667050659130399627): the
     /// cumulative NEGBINOM.DIST at shapes near 2.5e6, far in the tail (answers near 1e-287). The
