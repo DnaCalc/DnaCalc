@@ -4514,6 +4514,34 @@ fn random_numbers_draw_from_the_services_source() {
     assert_eq!((rows, cols, cells), (2, 2, vec![1.0, 3.0, 4.0, 4.0]));
 }
 
+/// Excel 16.0.20625.20142 returns finite draws in both modes when the span overflows (dc-081b5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn randarray_draws_within_bounds_when_the_span_overflows() {
+    let almost_one = f64::from_bits(1.0_f64.to_bits() - 1);
+    for (lo, hi) in [
+        (-f64::MAX, f64::MAX),
+        (-f64::MAX, 1e302),
+        (-1e301, f64::MAX),
+        (-1e308, 1e308),
+    ] {
+        for whole in [false, true] {
+            let (rows, cols, cells) = array(call_random(
+                &mut Fixed(vec![0.0, 0.5, almost_one]),
+                "RANDARRAY",
+                vec![n(1.0), n(3.0), n(lo), n(hi), b(whole)],
+            ));
+            assert_eq!((rows, cols), (1, 3));
+            assert_eq!(cells[0], lo);
+            assert!(cells.windows(2).all(|pair| pair[0] < pair[1]));
+            for value in cells {
+                assert!((lo..=hi).contains(&value));
+                assert!(!whole || value.fract() == 0.0);
+            }
+        }
+    }
+}
+
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.816).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -9466,6 +9494,31 @@ fn chi_square_upper_tail_underflow_follows_the_degrees_of_freedom() {
         let observed = col(&[f64::from_bits(0x4043_bc42_213e_e0c9), 1.0, 1.0]);
         let expected = col(&[1.0, 1.0, 1.0]);
         exact(call(function, vec![observed, expected]), f64::from_bits(0x55));
+    }
+}
+
+/// Excel 16.0.20625.20142 stores the per-pair division through x87 (dc-j9k.823).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_test_stores_the_squared_deviation_quotient_through_x87() {
+    let observed = [
+        0xc07a_162f_56f8_d510, 0x407a_803e_8c99_1c1c, 0xc05b_a935_fdc5_5808, 0x4068_8864_b1db_a6a4,
+    ].map(f64::from_bits);
+    let expected = [
+        0x407a_a535_c8ce_8b9a, 0xc07e_5e7e_8d6a_dadf, 0x4069_d6b0_31c0_d8e0, 0x4071_e6f4_8e5f_2310,
+    ].map(f64::from_bits);
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        exact(
+            call(function, vec![col(&observed), col(&expected)]),
+            f64::from_bits(0x2a7d_6852_d65d_393a),
+        );
+        exact(
+            call(function, vec![
+                col(&[observed[0] * 0.125, 1.0, 1.0, 1.0]),
+                col(&[expected[0] * 0.125, 1.0, 1.0, 1.0]),
+            ]),
+            f64::from_bits(0x36bf_7bd8_bb31_e295),
+        );
     }
 }
 
