@@ -19,7 +19,7 @@ fn product_step(accumulated: Option<f64>, factor: f64, threshold: f64) -> f64 {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Total {
     sum: f64,
     squares: f64,
@@ -90,10 +90,11 @@ impl Total {
         if kind == "product" {
             return self.product_determined();
         }
-        if self.numbers == 0 {
-            return false;
+        let sample = matches!(kind, "stdDev" | "var");
+        if self.numbers == 0 || (sample && self.numbers == 1) {
+            return true;
         }
-        let numerator = self.variance_numerator(matches!(kind, "stdDev" | "var"));
+        let numerator = self.variance_numerator(sample);
         !numerator.is_finite() || numerator >= 0.0
     }
     /// Both flush thresholds give the same Product, so Excel's unmeasured threshold does not matter here.
@@ -112,12 +113,18 @@ impl Total {
         }
     }
     pub(super) fn variance_overflows(&self, kind: &str) -> bool {
-        self.numbers >= 2
-            && matches!(kind, "var" | "varp")
-            && !self.variance_numerator(kind == "var").is_finite()
+        let min_numbers = match kind {
+            "var" | "stdDev" => 2,
+            "varp" | "stdDevp" => 1,
+            _ => return false,
+        };
+        self.numbers >= min_numbers
+            && !self
+                .variance_numerator(matches!(kind, "var" | "stdDev"))
+                .is_finite()
     }
     pub(super) fn supports_variance(&self, kind: &str, allow_overflow: bool) -> bool {
-        let sample = kind == "var";
+        let sample = matches!(kind, "var" | "stdDev");
         if self.numbers == 0 || (sample && self.numbers == 1) {
             return true;
         }
@@ -144,10 +151,7 @@ impl Total {
         self.error
     }
     pub(super) fn supports_grouped_product(&self, kind: &str) -> bool {
-        kind != "product"
-            || self.error.is_some()
-            || !self.unsafe_integer_product
-            || self.product_determined()
+        kind != "product" || self.error.is_some() || !self.unsafe_integer_product
     }
     pub(super) fn supports_ordered(&self, kind: &str) -> bool {
         if kind == "product" {
@@ -185,9 +189,19 @@ impl Total {
         self.error = self.error.or(row.error);
     }
     pub(super) fn result(&self, kind: &str) -> CalcValue {
-        // UI28 P6 and M1 err-keys: an empty set has no displayed sum or count cell.
-        if matches!(kind, "sum" | "count" | "countNums" | "average" | "product")
-            && self.nonempty == 0
+        // UI28 P6, ww10 BlankOnly and M1 err-keys: an empty set has no displayed cell.
+        if matches!(
+            kind,
+            "sum"
+                | "count"
+                | "countNums"
+                | "average"
+                | "product"
+                | "stdDev"
+                | "stdDevp"
+                | "var"
+                | "varp"
+        ) && self.nonempty == 0
         {
             return CalcValue::empty();
         }
@@ -203,7 +217,13 @@ impl Total {
             "max" => self.max.unwrap_or(0.),
             "average" if self.numbers == 0 => return CalcValue::error(WorksheetErrorCode::Div0),
             "average" => self.sum / self.numbers as f64,
-            "product" => self.product,
+            "product" => {
+                if self.product == 0.0 {
+                    0.0
+                } else {
+                    self.product
+                }
+            }
             "stdDev" | "stdDevp" | "var" | "varp" => {
                 let count = self.numbers as f64;
                 let sample = matches!(kind, "stdDev" | "var");
