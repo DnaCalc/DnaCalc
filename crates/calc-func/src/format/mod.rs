@@ -90,9 +90,6 @@ pub(crate) fn integer_code(code: &str) -> bool {
 /// Integer placeholders and literal punctuation whose meaning is established
 /// by the supplied decimal and grouping separators.
 pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bool {
-    if decimal != "," && literal_comma_group_code(code, group) {
-        return true;
-    }
     let mut digit = false;
     for c in code.chars() {
         if c.is_ascii_digit() {
@@ -104,12 +101,23 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
     digit
 }
 
-/// A comma-grouped digit literal has no zero placeholder, quoting or decimal point.
-fn literal_comma_group_code(code: &str, group: &str) -> bool {
-    group == ","
+/// Numeric and literal comma formats that can render with the recorded separators alone.
+pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
+    profile.format_code_decimal_token == "."
+        && profile.format_code_group_token == ","
         && code.contains(',')
-        && code.bytes().any(|c| matches!(c, b'1'..=b'9'))
-        && code.bytes().all(|c| matches!(c, b'1'..=b'9' | b'-' | b','))
+        && sections(code).iter().all(|section| {
+            let Ok((section, _, _, locale_declared)) = strip_tokens(section) else {
+                return false;
+            };
+            if locale_declared {
+                return false;
+            }
+            match items(&section, profile) {
+                Ok(tokens) => !tokens.iter().any(|item| matches!(item, Item::General | Item::TextPlaceholder)),
+                Err(_) => matches!(fraction_layout(&section, profile), Ok(Some(_)) | Err(Failure::Value)),
+            }
+        })
 }
 
 /// A decimal code whose only tokens are digits, a literal sign and the known
@@ -781,6 +789,8 @@ enum Item {
     TextPlaceholder,
     /// Unquoted `General` keyword within a section.
     General,
+    /// An unquoted digit in a format that reads the active comma.
+    LiteralDigit(char),
     Literal(String),
 }
 
@@ -788,6 +798,7 @@ enum Item {
 fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
+    let active_comma = decimal == "." && group == "," && section.contains(',');
     let chars: Vec<char> = section.chars().collect();
     let mut out = Vec::new();
     let mut at = 0;
@@ -827,6 +838,10 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
             '*' => at += 2,
             '0' | '#' | '?' => {
                 out.push(Item::Digit(ch));
+                at += 1;
+            }
+            '1'..='9' if active_comma => {
+                out.push(Item::LiteralDigit(ch));
                 at += 1;
             }
             '%' => {
@@ -883,8 +898,60 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     Ok(out)
 }
 
+#[derive(Default)]
+struct CommaLayout {
+    grouping: bool,
+    scale: i32,
+}
+
+fn comma_digit(item: &Item) -> bool {
+    matches!(item, Item::Digit(_) | Item::LiteralDigit(_))
+}
+
+/// A run after a digit contributes grouping when it joins two integer digits,
+/// or scaling at the end of the integer or mantissa. A run after a literal
+/// writes one comma. Keep quoted or escaped digits as literal text.
+fn resolve_commas(items: &mut Vec<Item>) -> CommaLayout {
+    let end = items.iter().position(|item| matches!(item, Item::Exponent(_))).unwrap_or(items.len());
+    let point = items[..end].iter().position(|item| *item == Item::Point).unwrap_or(end);
+    let last = items[..end].iter().rposition(|item| comma_digit(item) || *item == Item::Point);
+    let mut layout = CommaLayout::default();
+    let mut out = Vec::with_capacity(items.len());
+    let mut at = 0;
+    while let Some(item) = items.get(at) {
+        if *item != Item::Group {
+            out.push(item.clone());
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while items.get(at) == Some(&Item::Group) {
+            at += 1;
+        }
+        let before = start.checked_sub(1).map(|p| &items[p]);
+        let after = items.get(at);
+        if before.is_some_and(|item| comma_digit(item) || *item == Item::Point) && start < end {
+            if at == point || last.is_some_and(|last| start > last) {
+                layout.scale += (at - start) as i32;
+            } else if start < point && before.is_some_and(comma_digit) && after.is_some_and(comma_digit) {
+                layout.grouping = true;
+            }
+        } else {
+            out.push(Item::Literal(",".to_owned()));
+        }
+    }
+    *items = out;
+    layout
+}
+
 /// Renders a number with a numeric section's items.
-fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool) -> Rendered {
+fn numeric(
+    profile: &FormatProfile,
+    value: f64,
+    items: &[Item],
+    show_minus: bool,
+    comma: Option<CommaLayout>,
+) -> Rendered {
     let first = items
         .iter()
         .position(|i| matches!(i, Item::Digit(_)))
@@ -894,10 +961,16 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
         .rposition(|i| matches!(i, Item::Digit(_)))
         .expect("a digit placeholder");
     let exponent_at = items.iter().position(|i| matches!(i, Item::Exponent(_)));
-    let mantissa_end = exponent_at.unwrap_or(last + 1);
+    let mantissa_end = exponent_at.unwrap_or_else(|| {
+        if comma.is_some() {
+            items.iter().rposition(|item| comma_digit(item) || *item == Item::Point).unwrap_or(last) + 1
+        } else {
+            last + 1
+        }
+    });
     let point_at = items[..mantissa_end].iter().position(|i| *i == Item::Point);
     // Group separators right after the last mantissa placeholder divide by 1000 each.
-    let mut scale_groups = 0;
+    let mut scale_groups = comma.as_ref().map_or(0, |layout| layout.scale);
     let mut cursor = items[..mantissa_end]
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
@@ -913,7 +986,7 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
         .unwrap_or(first);
-    let integer_end = point_at.unwrap_or(mantissa_last + 1);
+    let integer_end = point_at.unwrap_or(if comma.is_some() { mantissa_end } else { mantissa_last + 1 });
     // A group separator beside a literal in the integer part (dc-b1l, Excel 16.0.20430 on
     // 2026-10-25, the catalogue oracle's dcuar_text rows): one that follows a literal and precedes
     // a placeholder is written as the separator's text, a literal (TEXT(5415485.8,"##- 0") is
@@ -947,6 +1020,7 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
                     Item::Digit(c) => places.push(*c),
                     Item::Group => {}
                     Item::Literal(text) => fraction_literals.push((places.len(), text.clone())),
+                    Item::LiteralDigit(digit) => fraction_literals.push((places.len(), digit.to_string())),
                     _ => return Err(Failure::NotModelled),
                 }
             }
@@ -972,7 +1046,7 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
         .collect::<Result<String, Failure>>()?;
     let suffix_from = match exponent_at {
         Some(_) => last + 1,
-        None => scale_end.max(last + 1),
+        None => scale_end.max(mantissa_end),
     };
     let suffix: String = items[suffix_from..]
         .iter()
@@ -990,7 +1064,11 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
         None => {
             let (whole, frac) = digits(scaled, places);
             let nonzero = whole.chars().chain(frac.chars()).any(|c| c != '0');
-            let whole_text = integer_part(profile, &whole, &integer, grouping)?;
+            let whole_text = if comma.is_some_and(|layout| layout.grouping) {
+                comma_grouped_integer_part(profile, &whole, &integer)?
+            } else {
+                integer_part(profile, &whole, &integer, grouping)?
+            };
             let mut frac_text = fraction_part(&frac, &fraction);
             for (after, text) in fraction_literals.iter().rev() {
                 frac_text.insert_str((*after).min(frac_text.len()), text);
@@ -1014,6 +1092,7 @@ fn numeric(profile: &FormatProfile, value: f64, items: &[Item], show_minus: bool
 fn literal_text(item: &Item, profile: &FormatProfile) -> Result<String, Failure> {
     Ok(match item {
         Item::Literal(text) => text.clone(),
+        Item::LiteralDigit(digit) => digit.to_string(),
         Item::Percent => "%".to_owned(),
         Item::Group => profile.thousands_separator.to_owned(),
         Item::Point => profile.decimal_separator.to_owned(),
@@ -1021,6 +1100,55 @@ fn literal_text(item: &Item, profile: &FormatProfile) -> Result<String, Failure>
             return Err(Failure::NotModelled);
         }
     })
+}
+
+/// Group the integer at three-place intervals, including required leading zeros
+/// and the alignment spaces introduced by `?`. Literal digits occupy no place.
+fn comma_grouped_integer_part(
+    profile: &FormatProfile,
+    whole: &str,
+    pattern: &[&Item],
+) -> Result<String, Failure> {
+    let places = pattern.iter().filter(|item| matches!(item, Item::Digit(_))).count();
+    let width = places.max(whole.len());
+    let mut digits = whole.chars();
+    let mut items = pattern.iter().copied();
+    let mut out = String::new();
+    let (mut seen_digit, mut seen_space) = (false, false);
+    for remaining in (1..=width).rev() {
+        if remaining < width && remaining % 3 == 0 {
+            if seen_digit {
+                out.push_str(profile.thousands_separator);
+            } else if seen_space {
+                out.push(' ');
+            }
+        }
+        let mut placeholder = '#';
+        if remaining <= places {
+            while let Some(item) = items.next() {
+                if let Item::Digit(digit) = item {
+                    placeholder = *digit;
+                    break;
+                }
+                out.push_str(&literal_text(item, profile)?);
+            }
+        }
+        match if remaining <= whole.len() { digits.next() } else { Some(placeholder) } {
+            Some('?') => {
+                out.push(' ');
+                seen_space = true;
+            }
+            Some(digit) if digit.is_ascii_digit() => {
+                out.push(digit);
+                seen_digit = true;
+            }
+            _ => {}
+        }
+    }
+    for item in items {
+        out.push_str(&literal_text(item, profile)?);
+    }
+    Ok(out)
 }
 
 /// The integer part: digits fill the placeholders from the right, the leftmost placeholder takes
@@ -1324,6 +1452,7 @@ enum Denominator {
     Zeros(usize),
 }
 
+#[derive(Clone, PartialEq)]
 enum FractionToken {
     Literal(String),
     Placeholder(char),
@@ -1429,6 +1558,44 @@ fn fraction_layout(
                 at += 1;
             }
         }
+    }
+    let active_comma = decimal == "." && group == "," && tokens.contains(&FractionToken::Group);
+    if active_comma {
+        let mut out = Vec::with_capacity(tokens.len());
+        let mut denominator = false;
+        let mut at = 0;
+        let digit = |token: &FractionToken| {
+            matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_))
+        };
+        while let Some(token) = tokens.get(at) {
+            let start = at;
+            at += 1;
+            match token {
+                FractionToken::Group => {
+                    while tokens.get(at) == Some(&FractionToken::Group) {
+                        at += 1;
+                    }
+                    let before = start.checked_sub(1).map(|p| &tokens[p]);
+                    if before.is_some_and(digit) {
+                        if denominator {
+                            return Err(Failure::Value);
+                        }
+                        if tokens.get(at).is_some_and(digit) {
+                            out.push(FractionToken::Group);
+                        }
+                    } else {
+                        push_literal(&mut out, ",");
+                    }
+                }
+                FractionToken::Digit(digit) if !denominator => push_literal(&mut out, &digit.to_string()),
+                FractionToken::Slash => {
+                    denominator = true;
+                    out.push(FractionToken::Slash);
+                }
+                other => out.push(other.clone()),
+            }
+        }
+        tokens = out;
     }
     let slashes: Vec<usize> = tokens
         .iter()
@@ -1651,11 +1818,13 @@ impl FractionLayout {
         if whole_text.is_empty() && numerator == 0 && (blank || separator_shows) {
             whole_text = "0".to_owned();
         }
-        let padded = fill_placeholders(&self.integer, &whole_text);
-        let integer_text = if self.grouping {
-            grouped_digits(&padded, profile.thousands_separator)
+        let integer_text = if self.grouping && profile.format_code_group_token == "," {
+            let items: Vec<_> = self.integer.iter().map(|&digit| Item::Digit(digit)).collect();
+            let pattern: Vec<_> = items.iter().collect();
+            comma_grouped_integer_part(profile, &whole_text, &pattern)?
         } else {
-            padded
+            let padded = fill_placeholders(&self.integer, &whole_text);
+            if self.grouping { grouped_digits(&padded, profile.thousands_separator) } else { padded }
         };
         let separator = if !integer_text.is_empty() {
             self.separator.clone()
@@ -2101,7 +2270,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
     if parsed.iter().any(|i| matches!(i, Item::Exponent(_)))
         && !parsed.iter().any(|i| matches!(i, Item::TextPlaceholder))
     {
-        return numeric(profile, 0.0, &parsed, false);
+        return numeric(profile, 0.0, &parsed, false, None);
     }
     Err(Failure::Value)
 }
@@ -2249,11 +2418,21 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return layout.render(profile, value, !magnitude_only);
     }
     let mut items = items(&stripped, profile)?;
+    let comma = (profile.format_code_decimal_token == "."
+        && profile.format_code_group_token == ","
+        && stripped.contains(','))
+        .then(|| resolve_commas(&mut items));
     // Excel 16.0.20527 treats a digit-literal integer part as having an
     // implicit optional placeholder before the decimal: TEXT(4186,"1.0")
     // is "14186.0" and TEXT(0.5977337408497776,"12.34") is "121.34"
     // in the recorded bank. The decimal separator must be the code's token.
-    if profile.format_code_decimal_token == "." && plain_decimal_code(&stripped) {
+    if comma.is_some() {
+        if let Some(point) = items.iter().position(|item| *item == Item::Point)
+            && !items[..point].iter().any(|item| matches!(item, Item::Digit(_)))
+        {
+            items.insert(point, Item::Digit('#'));
+        }
+    } else if profile.format_code_decimal_token == "." && plain_decimal_code(&stripped) {
         let whole = stripped
             .strip_prefix('-')
             .unwrap_or(&stripped)
@@ -2267,23 +2446,6 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         }
     }
     if !items.iter().any(|i| matches!(i, Item::Digit(_))) {
-        if literal_comma_group_code(&stripped, profile.format_code_group_token) {
-            // Excel 16.0.20625.20142 (dc-j9k.820): in a digit literal, a run of
-            // grouping commas after a digit disappears. Elsewhere the run
-            // renders one comma. With an inactive comma, each stays literal.
-            items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
-            let mut after_digit = false;
-            items.retain_mut(|item| {
-                if *item == Item::Group {
-                    if after_digit {
-                        return false;
-                    }
-                    *item = Item::Literal(",".to_owned());
-                }
-                after_digit = matches!(item, Item::Literal(text) if text.ends_with(|c: char| c.is_ascii_digit()));
-                true
-            });
-        }
         // Fn8 literal-only controls: a run of ordinary-space grouping tokens
         // writes one space. Numeric grouping and trailing scaling stay below.
         if measured_host(profile) && profile.format_code_group_token == " " {
@@ -2319,6 +2481,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         // whether to show its automatic sign. Quoted literals do not (Excel
         // 16.0.20527: TEXT(-0.1,"365") is "365", but TEXT(-0.1,"\"abc\"") is "-abc").
         let rounded_digit_zero = (integer_code(&stripped)
+            || (comma.is_some() && items.iter().any(|item| matches!(item, Item::LiteralDigit(_))))
             || literal_integer_code(
                 &stripped,
                 profile.decimal_separator,
@@ -2336,7 +2499,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     if items.iter().any(|i| matches!(i, Item::TextPlaceholder)) {
         return Err(Failure::NotModelled);
     }
-    numeric(profile, value, &items, !magnitude_only)
+    numeric(profile, value, &items, !magnitude_only, comma)
 }
 
 /// TEXT of a text value under `code`: the fourth section, or a first section holding `@`, with

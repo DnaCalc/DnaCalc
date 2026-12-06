@@ -375,6 +375,8 @@ ported_shared_family! {
 }
 
 fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    use crate::ported::excel_numeric::excel_x87_div;
+
     // Single-cell blanks and errors are checked in argument order before
     // comparing sample shapes or examining errors in multi-cell ranges.
     validate_paired_singletons(site, a, [0, 1], sv)?;
@@ -412,7 +414,9 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         let delta = x - e;
         // Excel 16.0.20625 (dc-j9k.700/690): an overflowing square, term or running sum is #NUM! at its pair.
         let square = delta * delta;
-        let term = square / e;
+        // The stored square is divided at x87 precision before the term is
+        // stored and added to the statistic (dc-j9k.823).
+        let term = excel_x87_div(square, e);
         statistic += term;
         if !(square.is_finite() && term.is_finite() && statistic.is_finite()) {
             return fail(WorksheetErrorCode::Num);
