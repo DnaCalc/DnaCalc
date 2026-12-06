@@ -9640,10 +9640,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Replace All applies once", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    Case {
+        name: "Classic Replace All preserves the text outside Excel wildcard matches",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "axbxc"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "axbxc")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "abcabc"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "abcabc")),
+            Action::Click("[data-cell=C1]"),
+            Action::Into("formula-bar", "x1y2z"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "x1y2z")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}h\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='replace'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='find.what']", "a*b"),
+            Action::Into("[data-field='find.replace-with']", "[R]"),
+            Action::Click("[data-field='find.replace-all']"),
+            Action::Wait(Check::TextContains("seam-review", "2 cell entries changed")),
+            Action::Wait(Check::Text("[data-cell=A1]", "axbxc")),
+            Action::Click("[data-command='edit.apply-review']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "[R]xc"),
+            Check::Text("[data-cell=B1]", "[R]c[R]c"),
+            Check::Text("[data-cell=C1]", "x1y2z"),
+            Check::Js("Replace All applies once", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 32;
+const DIALOG_CASES: usize = 33;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11823,6 +11855,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-replace-escaped",
         start: DIALOGS + 31,
+        end: DIALOGS + 32,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-replace-wildcard",
+        start: DIALOGS + 32,
         end: PREVIEW_CASES.len(),
         core: 1,
         setup: &[],

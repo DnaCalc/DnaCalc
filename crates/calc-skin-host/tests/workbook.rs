@@ -3702,10 +3702,10 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
     assert_eq!(inputs(), ["sum", "sum cost", "=LEN(\"sum\")", "subsum", "other"]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(inputs(), ["sum", "Total cost", "=LEN(\"total\")", "subtotal", "other"]);
-    // Nothing to change, wildcards, and a stale revision are refused; the workbook stays.
+    // Nothing to change, an unrecognised escape and a stale revision leave the workbook unchanged.
     assert!(operator.commit(replace(4, &cell, "absent", "x", None)).is_err());
     assert!(matches!(
-        operator.commit(replace(5, &cell, "t*l", "x", None)),
+        operator.commit(replace(5, &cell, "t~l", "x", None)),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     let mut stale = replace(6, &cell, "sum", "x", None);

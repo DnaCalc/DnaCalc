@@ -108,11 +108,12 @@ pub(crate) fn replace(
         return Err(Refusal::Excel { reason: "Replace looks in formulas: set Look in to Formulas.".into() });
     }
     let mut search = search(state, scope, options)?;
-    let Some(text) = calc_host::search::literal_pattern(&search.text) else {
-        return Err(unavailable(OWNER, "Replace with wildcards in Find what"));
-    };
-    search.text = text;
-    search.wildcards = false;
+    if let Some(text) = calc_host::search::literal_pattern(&search.text) {
+        search.text = text;
+        search.wildcards = false;
+    } else if !calc_host::search::replacement_pattern_supported(&search.text) {
+        return Err(unavailable(OWNER, "Replace with an unsupported tilde escape"));
+    }
     let only = only.map(cell).transpose()?;
     let edits = state
         .session()
