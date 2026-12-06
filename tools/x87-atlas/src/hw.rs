@@ -74,6 +74,7 @@ pub enum Shape {
     /// ST(0) in, ST(0) out.
     Unary,
     /// ST(0) in, two out: the first result is ST(1) after the instruction, the second ST(0).
+    /// When the instruction pushes nothing (FPTAN and FSINCOS with C2 set), one result: ST(0).
     Unary2,
     /// ST(1), ST(0) in, one result, one pop.
     Binary,
@@ -122,10 +123,16 @@ impl Inst {
     /// One execution. A one-operand instruction reads `b` (ST(0)).
     pub fn exec(&self, a: &Ext80, b: &Ext80, cw: u16) -> Out {
         let (r, sw) = (self.run)(a, b, cw);
+        // A two-result instruction that pushed nothing (TOP still 7 after the one load) leaves
+        // one result: the register it kept.
+        let n = match self.shape {
+            Shape::Unary2 if (sw >> 11) & 7 != 6 => 1,
+            _ => self.results(),
+        };
         // TOP (bits 11-13) depends on this harness's stack use, not on the instruction: cleared.
         Out {
             r,
-            n: self.results(),
+            n,
             sw: sw & !0x3800,
         }
     }
@@ -146,6 +153,9 @@ macro_rules! inst {
             run: run!(load1, $inst, ["fstp tbyte ptr [{r0}]"]),
         }
     };
+    // FPTAN and FSINCOS push nothing when C2 reports an operand outside +-2^63 (SDM vol. 2): the
+    // second store runs only when TOP (still in AX from FNSTSW) says two registers are full, 6
+    // after one load from FNINIT's 0, so an empty register is never popped.
     ($name:literal, Unary2, $inst:literal) => {
         Inst {
             name: $name,
@@ -153,7 +163,14 @@ macro_rules! inst {
             run: run!(
                 load1,
                 $inst,
-                ["fstp tbyte ptr [{r1}]", "fstp tbyte ptr [{r0}]"]
+                [
+                    "and ax, 0x3800",
+                    "cmp ax, 0x3000",
+                    "jne 2f",
+                    "fstp tbyte ptr [{r1}]",
+                    "2:",
+                    "fstp tbyte ptr [{r0}]"
+                ]
             ),
         }
     };

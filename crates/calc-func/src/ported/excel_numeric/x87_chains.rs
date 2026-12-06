@@ -1122,7 +1122,8 @@ mod tests {
 
     /// A vendor's bits do not depend on where the exactly specified operations run: every chain
     /// gives the same result on the software x87 as on the hardware with the software model for
-    /// the four. Native-only in effect: the Hybrid backends exist on x86_64 only.
+    /// the four.
+    /// Native-only: the Hybrid backends run x87 hardware instructions and exist on x86_64 only.
     #[cfg(target_arch = "x86_64")]
     #[test]
     fn hybrid_backends_give_the_soft_backends_bits() {

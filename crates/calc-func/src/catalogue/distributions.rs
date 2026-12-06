@@ -176,7 +176,10 @@ ported_shared_family! {
     // t.
     40 t_dist |s, a, sv| {
         let [x, df] = nums::<2>(s, a)?;
-        out(s, cft::t_dist_kernel(x, df, flag(s, a, 2)?))
+        let cumulative = flag(s, a, 2)?;
+        let result = cft::t_dist_kernel(x, df, cumulative);
+        // The density at 2 degrees of freedom is a stored power, published when subnormal (dc-7me49).
+        if !cumulative && df.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
     }
     41 t_dist_rt |s, a, sv| {
         let [x, df] = nums::<2>(s, a)?;

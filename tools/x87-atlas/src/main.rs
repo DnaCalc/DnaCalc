@@ -436,8 +436,19 @@ fn selftest() {
     let t = run("FPTAN", &one, &ext(false, -16383, 0), CW_RN);
     check(
         "FPTAN 0: tangent 0 (first), pushed 1.0 (second)",
-        parts(&t.r[0]) == (0, 0) && t.r[1] == one,
+        t.n == 2 && parts(&t.r[0]) == (0, 0) && t.r[1] == one,
     );
+    // SDM vol. 2, FPTAN and FSINCOS: an operand outside +-2^63 sets C2 and stays in ST(0), and
+    // nothing is pushed. The runner stores what the stack holds, so one result, the operand: no
+    // second store from an empty register (dc-gj1cr.11).
+    let big = ext(false, 63, 1 << 63);
+    for name in ["FPTAN", "FSINCOS"] {
+        let o = run(name, &one, &big, CW_RN);
+        check(
+            &format!("{name} 2^63: C2 set, the operand kept, nothing pushed"),
+            o.n == 1 && o.r[0] == big && o.sw & 0x0400 != 0,
+        );
+    }
     check(
         "FXAM of +1: C3 C2 C0 = 0 1 0 (normal)",
         run("FXAM", &one, &one, CW_RN).sw & 0x4500 == 0x0400,

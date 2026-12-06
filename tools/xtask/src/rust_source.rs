@@ -675,6 +675,35 @@ mod tests {
         assert_eq!(tests[0].route, TestRoute::Unmarked);
     }
 
+    /// Every test of calc-func's library and integration suite runs in the browsers or carries a
+    /// `Native-only:` reason. This is the source half of the sweep's browser coverage, which
+    /// otherwise reports an unmarked test only after hours in the browsers (dc-gj1cr.11: a
+    /// "Native-only in effect:" line was read as no mark at all).
+    #[test]
+    fn calc_func_tests_are_all_routed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .to_path_buf();
+        let package = root.join("crates").join("calc-func");
+        let tests = test_functions(
+            &root,
+            &[
+                package.join("src").join("lib.rs"),
+                package.join("tests").join("integration.rs"),
+            ],
+        )
+        .unwrap();
+        assert!(tests.len() > 1000, "{} tests", tests.len());
+        let unmarked: Vec<String> = tests
+            .iter()
+            .filter(|test| test.route == TestRoute::Unmarked)
+            .map(|test| format!("{}:{} {}", test.rel, test.line, test.name))
+            .collect();
+        assert!(unmarked.is_empty(), "unmarked: {unmarked:#?}");
+    }
+
     #[test]
     fn cfg_predicates_are_decided_for_wasm32() {
         let holds = |text: &str| holds_on_wasm32(&syn::parse_str::<Meta>(text).unwrap());
