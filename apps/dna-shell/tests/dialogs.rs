@@ -652,6 +652,60 @@ fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {
     assert_eq!(page.shown(page.at(1, 1)), "total");
 }
 
+/// Native-only: links the Classic Replace dialog to the real workbook service.
+#[test]
+fn replace_all_wildcards_rewrites_the_excel_match_spans_in_one_edit() {
+    let page = Page::open();
+    let session = page.session;
+    for (column, entry) in [(1, "axbxc"), (2, "axb"), (3, "x1y2z"), (4, "abcabc")] {
+        enter(&page, 1, column, entry);
+    }
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+H", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "find.replace-with", Value::Text("[R]".into()));
+    let values = || [1, 2, 3, 4].map(|column| page.shown(page.at(1, column)));
+    let original = ["axbxc", "axb", "x1y2z", "abcabc"];
+
+    // Excel 16.0.20625 Range.Replace, ww36/s2xup: the inner star stops at the
+    // first closing literal, while a question mark replaces one character.
+    for (pattern, whole, expected) in [
+        ("a*b", false, ["[R]xc", "[R]", "x1y2z", "[R]c[R]c"]),
+        ("a*b", true, ["axbxc", "[R]", "x1y2z", "abcabc"]),
+        ("?", false, ["[R][R][R][R][R]", "[R][R][R]", "[R][R][R][R][R]", "[R][R][R][R][R][R]"]),
+    ] {
+        set(&page, "find.what", Value::Text(pattern.into()));
+        set(&page, "find.entire", Value::Flag(Some(whole)));
+        let before = session.stamp().unwrap().model;
+        dialog::press(session, "find.replace-all");
+        page.settle();
+        assert!(matches!(session.seam(), dna_kit::Seam::Review(_)), "{}", session.notice());
+        assert_eq!(values(), original);
+        session.command("edit.apply-review").unwrap();
+        page.settle();
+        assert_eq!(values(), expected);
+        assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+        session.command("edit.undo").unwrap();
+        page.settle();
+        assert_eq!(values(), original);
+    }
+
+    assert!(dialog::close(session));
+    enter(&page, 2, 1, "abab");
+    select(&page, (2, 1), (2, 2));
+    assert!(page.press("Ctrl+H", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "find.what", Value::Text("a*".into()));
+    set(&page, "find.replace-with", Value::Text("[R]".into()));
+    set(&page, "find.entire", Value::Flag(Some(false)));
+    dialog::press(session, "find.replace-all");
+    page.settle();
+    session.command("edit.apply-review").unwrap();
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 1)), "[R]", "a trailing star takes the remaining text");
+    assert_eq!(values(), original);
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_edit() {
