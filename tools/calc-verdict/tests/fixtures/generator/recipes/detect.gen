@@ -1,0 +1,101 @@
+gen 1
+# Generators written in round 2 for the past fixes that the pilot batches of plan 9.1 did not detect (lane fsf2).
+
+batch binom.dist.range/small-p-decimal
+  claim  exhaustive: p = j * 10^-6 for j 1..488 (all below 2^-11), n 1..64, s in {0, 1, n/2}, s2 in {s, midway, n}
+  call   BINOM.DIST.RANGE(n, p, s, s2)
+  p    = dec 0.000001..0.000488 step 0.000001
+  n    = ints 1..64
+  s    = distinct(0, 1, floor(n / 2))
+  s2   = distinct(s, floor((s + n) / 2), n)
+  space  p * n * s * s2
+
+batch binom.dist.range/small-p-decimal-3
+  claim  exhaustive: the three-argument form, p = j * 10^-6 for j 1..488, n 1..64, every s 0..n
+  call   BINOM.DIST.RANGE(n, p, s)
+  p    = dec 0.000001..0.000488 step 0.000001
+  n    = ints 1..64
+  s    = ints 0..n
+  space  p * n * s
+
+batch binom.inv/small-p-decimal
+  claim  exhaustive: p = j * 10^-6 for j 1..488, 16 values of n, alpha 0.01..0.99 step 0.01
+  call   BINOM.INV(n, p, alpha)
+  call   CRITBINOM(n, p, alpha)
+  p    = dec 0.000001..0.000488 step 0.000001
+  n    = list 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597
+  alpha = dec 0.01..0.99 step 0.01
+  space  p * n * alpha
+
+batch negbinom.dist/small-p-decimal
+  claim  exhaustive: p = j * 10^-6 for j 1..488, f 0..32, s 1..8, both modes
+  call   NEGBINOM.DIST(f, s, p, cum)
+  p    = dec 0.000001..0.000488 step 0.000001
+  f    = ints 0..32
+  s    = ints 1..8
+  cum  = list FALSE TRUE
+  space  p * f * s * cum
+
+batch binom.inv/complement-boundary
+  claim  sampled: p within three doubles of (2j + 1) * 2^-54 for j below 2^40 (where 1 - p sits on a rounding midpoint), n = 1, alpha within one double of the binary64 1 - p
+  call   BINOM.INV(n, p, alpha)
+  call   CRITBINOM(n, p, alpha)
+  n    = 1
+  j    = randint 0..1099511627775
+  p0   = (2 * j + 1) * pow2(-54)
+  p    = around p0 -3..3
+  a0   = 1 - p
+  alpha = around a0 -1..1
+  space  sample 200000 of (j, p, alpha) seed 1
+
+batch binom.dist/complement-midpoint
+  claim  sampled: p within three doubles of (2j + 1) * 2^-54 for j below 2^40, n uniform 1..2000, k uniform 0..8 clamped to n, both modes (the dc-j9k.76 lesson, constructed)
+  call   BINOM.DIST(k, n, p, cum)
+  call   BINOMDIST(k, n, p, cum)
+  j    = randint 0..1099511627775
+  p0   = (2 * j + 1) * pow2(-54)
+  p    = around p0 -3..3
+  n    = randint 1..2000
+  k0   = randint 0..8
+  k    = min(k0, n)
+  cum  = list FALSE TRUE
+  space  sample 1000000 of (j, p, n, k0, cum) seed 1
+
+batch binom.dist.range/complement-one
+  claim  exhaustive: p within 64 doubles of 2^-52, 2^-53, 2^-54 and 2^-55 (where 1 - p rounds to 1), 16 values of n, s in {1, 2}, s2 in {s + 1, n}
+  call   BINOM.DIST.RANGE(n, p, s, s2)
+  c    = list 2^-52 2^-53 2^-54 2^-55
+  p    = around c -64..64
+  n    = list 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597 2584
+  s    = list 1 2
+  s2   = distinct(s + 1, n)
+  space  c * p * n * s * s2
+
+batch binom.dist.range/trial-limit
+  claim  exhaustive: n from 2^31 - 8 to 2^31 + 8, p in {0.25, 0.5}, s in {0, 1}, s2 in {s, s + 1}
+  call   BINOM.DIST.RANGE(n, p, s, s2)
+  n    = ints 2147483640..2147483656
+  p    = list 0.25 0.5
+  s    = list 0 1
+  s2   = distinct(s, s + 1)
+  space  n * p * s * s2
+
+batch binom.inv/trial-limit
+  claim  exhaustive: n from 2^31 - 8 to 2^31 + 8 and six powers of two below, p in {0.25, 0.5}, alpha in {0.25, 0.5, 0.75}
+  call   BINOM.INV(n, p, alpha)
+  call   CRITBINOM(n, p, alpha)
+  n    = cat(list 2^20 2^22 2^24 2^26 2^28 2^30, ints 2147483640..2147483656)
+  p    = list 0.25 0.5
+  alpha = list 0.25 0.5 0.75
+  space  n * p * alpha
+
+batch negbinom.dist/large-near-mode
+  claim  sampled: s log-uniform in [2^7, 2^24), p uniform 53-bit, f within 64 of s(1 - p)/p and below 2^31, both modes
+  call   NEGBINOM.DIST(f, s, p, cum)
+  s0   = loguniform 2^7..2^24
+  s    = floor(s0)
+  p    = uniform 0..1
+  d    = randint -64..64
+  f    = min(max(floor(s * (1 - p) / p) + d, 0), 2147483646)
+  cum  = list FALSE TRUE
+  space  sample 1000000 of (s0, p, d, cum) seed 1

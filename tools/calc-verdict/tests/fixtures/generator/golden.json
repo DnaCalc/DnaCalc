@@ -1,0 +1,6368 @@
+{
+ "format": "dnacalc-gen-golden/1",
+ "language": "dnacalc-gen/1",
+ "argument_line": "tokens of call 0 joined by ',' then LF; number = 16 lower-case hex digits of the binary64 bits",
+ "batches": [
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.dist.range/small-p-decimal",
+   "batch_id": "c1303dd5fa85061742df809610cd2b986d1f4ed590bed9addff5ba9c898a4632",
+   "text_id": "999456e84055ee41acc171e1765e76c5b9fd0655b4b2d8c3e5ec85eb208bbad7",
+   "len": 274744,
+   "claim": "exhaustive: p = j * 10^-6 for j 1..488 (all below 2^-11), n 1..64, s in {0, 1, n/2}, s2 in {s, midway, n}",
+   "canonical": "gen 1\nbatch binom.dist.range/small-p-decimal\np = dec 0.000001 .. 0.000488 step 0.000001\nn = ints 1 .. 64\ns = distinct ( 0 , 1 , floor ( n / 2 ) )\ns2 = distinct ( s , floor ( ( s + n ) / 2 ) , n )\nspace p * n * s * s2\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "6ef1a178b68b938e6e75a1ddc15bf478c720530fbd16c41ca5156397f4beb846",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s , s2 )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "6986f926001fb055b3980c967cb55eff16b94d4200b2a2b1476ea583e5dce59b",
+   "all_args_sha256": "9949baf68bfd0a0b4e9d5511577548e6044b908f2d59e2c28fe0928b13154251",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 37558,
+     "args": [
+      [
+       "4047000000000000",
+       "3f11904b3c3e74b0",
+       "4037000000000000",
+       "4047000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "403b000000000000",
+       "3f1eabbcb1cc9646",
+       "402a000000000000",
+       "402a000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "403b000000000000",
+       "3f1eabbcb1cc9646",
+       "402a000000000000",
+       "4034000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 86119,
+     "args": [
+      [
+       "404f000000000000",
+       "3f240dd3fe1975f3",
+       "403f000000000000",
+       "4047000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 98092,
+     "args": [
+      [
+       "4030000000000000",
+       "3f26f0068db8bac7",
+       "4020000000000000",
+       "4030000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 105482,
+     "args": [
+      [
+       "4038000000000000",
+       "3f28a43bb40b34e7",
+       "4028000000000000",
+       "4032000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 137372,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 174487,
+     "args": [
+      [
+       "404e000000000000",
+       "3f3450efdc9c4da9",
+       "0000000000000000",
+       "404e000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 198249,
+     "args": [
+      [
+       "4024000000000000",
+       "3f37225b749adc90",
+       "3ff0000000000000",
+       "4024000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 274743,
+     "args": [
+      [
+       "4050000000000000",
+       "3f3ffb480a5accd5",
+       "4040000000000000",
+       "4050000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.dist.range/small-p-decimal-3",
+   "batch_id": "d5231489a1b0ca8fa8ea016985bbaf186501a3716ff32d1be65e6b3359383002",
+   "text_id": "76d93de489e7ce149bf7588b243e6fb812162d389e4eb05639f3d6dac4568ace",
+   "len": 1046272,
+   "claim": "exhaustive: the three-argument form, p = j * 10^-6 for j 1..488, n 1..64, every s 0..n",
+   "canonical": "gen 1\nbatch binom.dist.range/small-p-decimal-3\np = dec 0.000001 .. 0.000488 step 0.000001\nn = ints 1 .. 64\ns = ints 0 .. n\nspace p * n * s\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "15f4a3f9b6335870934db3a7181f3767ac16830cc7bf00887b87bcac0c331f18",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "ee6c4220065cd76dc327486403effcc070a455994c457a1c6f5326c73ee3c262",
+   "all_args_sha256": "19722ff6254f4ad9e6a8c6f4102804f1f68850961b1c86307d0932fa0a54c421",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4048000000000000",
+       "3f0040bfe3b03e21",
+       "4044000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4048000000000000",
+       "3f0040bfe3b03e21",
+       "4044800000000000"
+      ]
+     ]
+    },
+    {
+     "index": 160165,
+     "args": [
+      [
+       "404b000000000000",
+       "3f13a92a30553261",
+       "4039000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 313812,
+     "args": [
+      [
+       "4043800000000000",
+       "3f2344806290eed0",
+       "4022000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 415684,
+     "args": [
+      [
+       "404e800000000000",
+       "3f296d8f4f93bc0a",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 523136,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 759540,
+     "args": [
+      [
+       "4040800000000000",
+       "3f3743e963dc486b",
+       "4010000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 778943,
+     "args": [
+      [
+       "4042000000000000",
+       "3f37dae81882adc5",
+       "4018000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 815012,
+     "args": [
+      [
+       "4037000000000000",
+       "3f38f81e8a2ec28b",
+       "4031000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1046271,
+     "args": [
+      [
+       "4050000000000000",
+       "3f3ffb480a5accd5",
+       "4050000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.inv/small-p-decimal",
+   "batch_id": "86e8c7b8517b2f8899250481dc8f3b9ecd3c4e21707758c1e58fe49066b85013",
+   "text_id": "974e39b4d47da30e255f55321f35c663f1c8f05c3304e5968c09c358c536ab42",
+   "len": 772992,
+   "claim": "exhaustive: p = j * 10^-6 for j 1..488, 16 values of n, alpha 0.01..0.99 step 0.01",
+   "canonical": "gen 1\nbatch binom.inv/small-p-decimal\np = dec 0.000001 .. 0.000488 step 0.000001\nn = list 1 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597\nalpha = dec 0.01 .. 0.99 step 0.01\nspace p * n * alpha\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "8f265f3e13fea3451c28cf90838626f8a512fdfbb9353b2ffec810feb2827549",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "aacb2f817fd987dc9ad878d38833e40886f239a69b7dc3e6eef1f1467077880e",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "ddb301dee4d51a2d6301cecaf47b57ca40a8a83b7d65e29ff3f62a797b6486f5",
+   "all_args_sha256": "b46aae94d488314177092937d7aaec0efab4a53e853d1cf085f5359e483c5fa2",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "3f847ae147ae147b"
+      ],
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "3f847ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "3f947ae147ae147b"
+      ],
+      [
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "3f947ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "402a000000000000",
+       "3f06052502eec7c9",
+       "3fef0a3d70a3d70a"
+      ],
+      [
+       "402a000000000000",
+       "3f06052502eec7c9",
+       "3fef0a3d70a3d70a"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "402a000000000000",
+       "3f06052502eec7c9",
+       "3fef5c28f5c28f5c"
+      ],
+      [
+       "402a000000000000",
+       "3f06052502eec7c9",
+       "3fef5c28f5c28f5c"
+      ]
+     ]
+    },
+    {
+     "index": 134163,
+     "args": [
+      [
+       "406d200000000000",
+       "3f164840e1719f80",
+       "3fc851eb851eb852"
+      ],
+      [
+       "406d200000000000",
+       "3f164840e1719f80",
+       "3fc851eb851eb852"
+      ]
+     ]
+    },
+    {
+     "index": 216361,
+     "args": [
+      [
+       "4056400000000000",
+       "3f21f4f50a02b841",
+       "3fde147ae147ae14"
+      ],
+      [
+       "4056400000000000",
+       "3f21f4f50a02b841",
+       "3fde147ae147ae14"
+      ]
+     ]
+    },
+    {
+     "index": 386496,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "3f847ae147ae147b"
+      ],
+      [
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "3f847ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 454134,
+     "args": [
+      [
+       "406d200000000000",
+       "3f32cf0f9d2bf551",
+       "3fcc28f5c28f5c29"
+      ],
+      [
+       "406d200000000000",
+       "3f32cf0f9d2bf551",
+       "3fcc28f5c28f5c29"
+      ]
+     ]
+    },
+    {
+     "index": 532519,
+     "args": [
+      [
+       "4008000000000000",
+       "3f3615ebfa8f7db7",
+       "3fef5c28f5c28f5c"
+      ],
+      [
+       "4008000000000000",
+       "3f3615ebfa8f7db7",
+       "3fef5c28f5c28f5c"
+      ]
+     ]
+    },
+    {
+     "index": 732425,
+     "args": [
+      [
+       "4035000000000000",
+       "3f3e57d9dba908a2",
+       "3fceb851eb851eb8"
+      ],
+      [
+       "4035000000000000",
+       "3f3e57d9dba908a2",
+       "3fceb851eb851eb8"
+      ]
+     ]
+    },
+    {
+     "index": 759800,
+     "args": [
+      [
+       "4062000000000000",
+       "3f3f75104d551d69",
+       "3fe8000000000000"
+      ],
+      [
+       "4062000000000000",
+       "3f3f75104d551d69",
+       "3fe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 772991,
+     "args": [
+      [
+       "4098f40000000000",
+       "3f3ffb480a5accd5",
+       "3fefae147ae147ae"
+      ],
+      [
+       "4098f40000000000",
+       "3f3ffb480a5accd5",
+       "3fefae147ae147ae"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "negbinom.dist/small-p-decimal",
+   "batch_id": "e71c1acd797497cce9d26cee104ceb94d6df84c256c2fcfd94ff64f2fa2d0630",
+   "text_id": "ba92b1a96581ad10920ca76952b0a80da05fecbd39722c036f99c4062ee6ca42",
+   "len": 257664,
+   "claim": "exhaustive: p = j * 10^-6 for j 1..488, f 0..32, s 1..8, both modes",
+   "canonical": "gen 1\nbatch negbinom.dist/small-p-decimal\np = dec 0.000001 .. 0.000488 step 0.000001\nf = ints 0 .. 32\ns = ints 1 .. 8\ncum = list FALSE TRUE\nspace p * f * s * cum\n",
+   "calls": [
+    {
+     "function": "NEGBINOM.DIST",
+     "run_id": "c6932dc26b9cf043cbcfaf6eb541cc7b639bb4c1c27c2e253c532a372ecac582",
+     "canonical": "call NEGBINOM.DIST ( f , s , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "4db297b90b72d3bcc8a53348013ad036ba5f7c103c6f95923a062d3c55a5112b",
+   "all_args_sha256": "fdf855088caa1421417810d94c3b3153ac2d688dd57ceab5408b95a641447347",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 49421,
+     "args": [
+      [
+       "4033000000000000",
+       "401c000000000000",
+       "3f18a43bb40b34e7",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4008000000000000",
+       "4020000000000000",
+       "3f20624dd2f1a9fc",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4010000000000000",
+       "3ff0000000000000",
+       "3f20624dd2f1a9fc",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 85647,
+     "args": [
+      [
+       "4018000000000000",
+       "4020000000000000",
+       "3f255d5f56a7ac82",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 128832,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 139914,
+     "args": [
+      [
+       "4040000000000000",
+       "4018000000000000",
+       "3f315df6555c52e7",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 165813,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4008000000000000",
+       "3f34a4d2b2bfdb4d",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 185690,
+     "args": [
+      [
+       "4036000000000000",
+       "4018000000000000",
+       "3f3711947cfa26a2",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 209781,
+     "args": [
+      [
+       "4024000000000000",
+       "4008000000000000",
+       "3f3a1554fbdad752",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 257663,
+     "args": [
+      [
+       "4040000000000000",
+       "4020000000000000",
+       "3f3ffb480a5accd5",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.inv/complement-boundary",
+   "batch_id": "8062518a524565ae96167c994cba24bf397509f1b351db4255b90a17b3117be1",
+   "text_id": "03545772c85b949b027dc40f85040310140d61f6b4ac571a4a980ad6123d32f4",
+   "len": 200000,
+   "claim": "sampled: p within three doubles of (2j + 1) * 2^-54 for j below 2^40 (where 1 - p sits on a rounding midpoint), n = 1, alpha within one double of the binary64 1 - p",
+   "canonical": "gen 1\nbatch binom.inv/complement-boundary\nn = 1\nj = randint 0 .. 1099511627775\np0 = ( 2 * j + 1 ) * pow2 ( - 54 )\np = around p0 - 3 .. 3\na0 = 1 - p\nalpha = around a0 - 1 .. 1\nspace sample 200000 of ( j , p , alpha ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "9268ca16c5983fcf4e89ff395ab9334bd1115662df69bf9f58c1cb1aa2de4f9f",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "060e31773a52dca520ef7612ccff5e66e20f2354466890be30dea513c4d4fead",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "8ed6f29f380fafb74a6f2c1d6b263cfd215b8ae3276385a04507aec011df4c8d",
+   "all_args_sha256": "4df7a7271e941dc3923c1e314e4e97f0ca222d231d4544977a4519924c5709c0",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f07d0f0f63ddffd",
+       "3fefffa0bc3c2709"
+      ],
+      [
+       "3ff0000000000000",
+       "3f07d0f0f63ddffd",
+       "3fefffa0bc3c2709"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f114f90d0665003",
+       "3fefff7583797cce"
+      ],
+      [
+       "3ff0000000000000",
+       "3f114f90d0665003",
+       "3fefff7583797cce"
+      ]
+     ]
+    },
+    {
+     "index": 18511,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f1ce65a2f577003",
+       "3fefff18cd2e8543"
+      ],
+      [
+       "3ff0000000000000",
+       "3f1ce65a2f577003",
+       "3fefff18cd2e8543"
+      ]
+     ]
+    },
+    {
+     "index": 55432,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f1de5be641cf002",
+       "3fefff10d20cdf17"
+      ],
+      [
+       "3ff0000000000000",
+       "3f1de5be641cf002",
+       "3fefff10d20cdf17"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3efb40b1501e4000",
+       "3fefffc97e9d5fc3"
+      ],
+      [
+       "3ff0000000000000",
+       "3efb40b1501e4000",
+       "3fefffc97e9d5fc3"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3efb5e8239cbc001",
+       "3fefffc942fb8c69"
+      ],
+      [
+       "3ff0000000000000",
+       "3efb5e8239cbc001",
+       "3fefffc942fb8c69"
+      ]
+     ]
+    },
+    {
+     "index": 84935,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f11d21652c3b001",
+       "3fefff716f4d69e3"
+      ],
+      [
+       "3ff0000000000000",
+       "3f11d21652c3b001",
+       "3fefff716f4d69e3"
+      ]
+     ]
+    },
+    {
+     "index": 100000,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3ec3326c1db20003",
+       "3feffffb3364f894"
+      ],
+      [
+       "3ff0000000000000",
+       "3ec3326c1db20003",
+       "3feffffb3364f894"
+      ]
+     ]
+    },
+    {
+     "index": 132895,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f1f30af706c4ffe",
+       "3fefff067a847c9e"
+      ],
+      [
+       "3ff0000000000000",
+       "3f1f30af706c4ffe",
+       "3fefff067a847c9e"
+      ]
+     ]
+    },
+    {
+     "index": 147522,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f1756e2ddd92ffd",
+       "3fefff4548e91137"
+      ],
+      [
+       "3ff0000000000000",
+       "3f1756e2ddd92ffd",
+       "3fefff4548e91137"
+      ]
+     ]
+    },
+    {
+     "index": 157341,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f024b42cf56e000",
+       "3fefffb6d2f4c2a3"
+      ],
+      [
+       "3ff0000000000000",
+       "3f024b42cf56e000",
+       "3fefffb6d2f4c2a3"
+      ]
+     ]
+    },
+    {
+     "index": 199999,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f1965a8e06df000",
+       "3fefff34d2b8fc8f"
+      ],
+      [
+       "3ff0000000000000",
+       "3f1965a8e06df000",
+       "3fefff34d2b8fc8f"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 200000
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.dist/complement-midpoint",
+   "batch_id": "9c2b2a6433b68ae1e4a60ac7d6baa70b09529a18253e302f1d1fb8beaeea59ed",
+   "text_id": "ec2744c5d0eb3d2085ecfd057cd00e8df7ad1e462dc0e024dc38f300f97e3d27",
+   "len": 1000000,
+   "claim": "sampled: p within three doubles of (2j + 1) * 2^-54 for j below 2^40, n uniform 1..2000, k uniform 0..8 clamped to n, both modes (the dc-j9k.76 lesson, constructed)",
+   "canonical": "gen 1\nbatch binom.dist/complement-midpoint\nj = randint 0 .. 1099511627775\np0 = ( 2 * j + 1 ) * pow2 ( - 54 )\np = around p0 - 3 .. 3\nn = randint 1 .. 2000\nk0 = randint 0 .. 8\nk = min ( k0 , n )\ncum = list FALSE TRUE\nspace sample 1000000 of ( j , p , n , k0 , cum ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "81f5fe9aaf60f97ffabd9cf611d23d2f7e2aab0046e2174f495ea505a338750c",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "59f8ef200e9121b47452618206e4099d30e5bb3c4df2483c5e5ea8f1ff490427",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "7e7b39502fb666c35cede75030ae6546be816dc69af5c3f50b247e531feeacc9",
+   "all_args_sha256": "404a6f64e3a49eb24030e21fa044aedbdae607a61dfb5cd7693b68dfb2985cae",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4014000000000000",
+       "40918c0000000000",
+       "3f0409c3a8c16000",
+       "FALSE"
+      ],
+      [
+       "4014000000000000",
+       "40918c0000000000",
+       "3f0409c3a8c16000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4018000000000000",
+       "4099940000000000",
+       "3ef8650194f04003",
+       "TRUE"
+      ],
+      [
+       "4018000000000000",
+       "4099940000000000",
+       "3ef8650194f04003",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4091c80000000000",
+       "3eb8cb85ab5bfffe",
+       "TRUE"
+      ],
+      [
+       "3ff0000000000000",
+       "4091c80000000000",
+       "3eb8cb85ab5bfffe",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4008000000000000",
+       "4090900000000000",
+       "3f041271147ddffe",
+       "TRUE"
+      ],
+      [
+       "4008000000000000",
+       "4090900000000000",
+       "3f041271147ddffe",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 330350,
+     "args": [
+      [
+       "3ff0000000000000",
+       "409d300000000000",
+       "3f15364283692ffd",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "409d300000000000",
+       "3f15364283692ffd",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 391355,
+     "args": [
+      [
+       "4008000000000000",
+       "409ba80000000000",
+       "3ef8cf9b0aa2bfff",
+       "TRUE"
+      ],
+      [
+       "4008000000000000",
+       "409ba80000000000",
+       "3ef8cf9b0aa2bfff",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 500000,
+     "args": [
+      [
+       "4014000000000000",
+       "40987c0000000000",
+       "3f1e346b9153d001",
+       "TRUE"
+      ],
+      [
+       "4014000000000000",
+       "40987c0000000000",
+       "3f1e346b9153d001",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 506631,
+     "args": [
+      [
+       "4020000000000000",
+       "408e980000000000",
+       "3f036ea281d45ffd",
+       "TRUE"
+      ],
+      [
+       "4020000000000000",
+       "408e980000000000",
+       "3f036ea281d45ffd",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 543933,
+     "args": [
+      [
+       "0000000000000000",
+       "4090c80000000000",
+       "3f13a6a4ff779002",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "4090c80000000000",
+       "3f13a6a4ff779002",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 707784,
+     "args": [
+      [
+       "0000000000000000",
+       "4095780000000000",
+       "3f193bdd01762ffe",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "4095780000000000",
+       "3f193bdd01762ffe",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 879865,
+     "args": [
+      [
+       "4008000000000000",
+       "4081b80000000000",
+       "3ef980dd611dbffd",
+       "FALSE"
+      ],
+      [
+       "4008000000000000",
+       "4081b80000000000",
+       "3ef980dd611dbffd",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 999999,
+     "args": [
+      [
+       "4018000000000000",
+       "4069200000000000",
+       "3f19a4bd4a302ffd",
+       "FALSE"
+      ],
+      [
+       "4018000000000000",
+       "4069200000000000",
+       "3f19a4bd4a302ffd",
+       "FALSE"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1000000
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.dist.range/complement-one",
+   "batch_id": "45fdfb4ad110f5094c5ea5fb7fd8bbc9ce91c303e96c1629559a45ee29db0544",
+   "text_id": "a8530b3c6b646553fcb6ac4e866d804d30ac30db21cf92d0436e08b2997f34e8",
+   "len": 31992,
+   "claim": "exhaustive: p within 64 doubles of 2^-52, 2^-53, 2^-54 and 2^-55 (where 1 - p rounds to 1), 16 values of n, s in {1, 2}, s2 in {s + 1, n}",
+   "canonical": "gen 1\nbatch binom.dist.range/complement-one\nc = list 2 ^ - 52 2 ^ - 53 2 ^ - 54 2 ^ - 55\np = around c - 64 .. 64\nn = list 2 3 5 8 13 21 34 55 89 144 233 377 610 987 1597 2584\ns = list 1 2\ns2 = distinct ( s + 1 , n )\nspace c * p * n * s * s2\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "ef81d987ef526e1d96e95594b9b87b072b015ca5ed4fd5975279e91b06fb5a49",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s , s2 )"
+    }
+   ],
+   "chunk0_rows": 31992,
+   "chunk0_args_sha256": "a0b4b98ce04e4cf92b701520085103ceba2cd3500d70738389f09344c2530bec",
+   "all_args_sha256": "a0b4b98ce04e4cf92b701520085103ceba2cd3500d70738389f09344c2530bec",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4000000000000000",
+       "3cafffffffffffc0",
+       "3ff0000000000000",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4000000000000000",
+       "3cafffffffffffc0",
+       "4000000000000000",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 4463,
+     "args": [
+      [
+       "40a4300000000000",
+       "3cb0000000000007",
+       "4000000000000000",
+       "40a4300000000000"
+      ]
+     ]
+    },
+    {
+     "index": 8789,
+     "args": [
+      [
+       "4083100000000000",
+       "3c9fffffffffffcc",
+       "3ff0000000000000",
+       "4083100000000000"
+      ]
+     ]
+    },
+    {
+     "index": 9347,
+     "args": [
+      [
+       "4083100000000000",
+       "3c9fffffffffffd5",
+       "3ff0000000000000",
+       "4083100000000000"
+      ]
+     ]
+    },
+    {
+     "index": 15660,
+     "args": [
+      [
+       "4062000000000000",
+       "3ca000000000003b",
+       "4000000000000000",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 15996,
+     "args": [
+      [
+       "4000000000000000",
+       "3c8fffffffffffc0",
+       "3ff0000000000000",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 18709,
+     "args": [
+      [
+       "4083100000000000",
+       "3c8fffffffffffeb",
+       "3ff0000000000000",
+       "4083100000000000"
+      ]
+     ]
+    },
+    {
+     "index": 27014,
+     "args": [
+      [
+       "4077900000000000",
+       "3c7ffffffffffff0",
+       "4000000000000000",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 31991,
+     "args": [
+      [
+       "40a4300000000000",
+       "3c80000000000040",
+       "4000000000000000",
+       "40a4300000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.dist.range/trial-limit",
+   "batch_id": "308424d98706a6a2b00bc567128907fe027fa8272da311b30b711fa34e0dacc9",
+   "text_id": "b841359d64784b83fb5826317440d1ff998f265a7364aa06b15c4ff3c171c123",
+   "len": 136,
+   "claim": "exhaustive: n from 2^31 - 8 to 2^31 + 8, p in {0.25, 0.5}, s in {0, 1}, s2 in {s, s + 1}",
+   "canonical": "gen 1\nbatch binom.dist.range/trial-limit\nn = ints 2147483640 .. 2147483656\np = list 0.25 0.5\ns = list 0 1\ns2 = distinct ( s , s + 1 )\nspace n * p * s * s2\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "ef003fed25766fe4c2bf6f472a1e2708ec4d9827e3a0154116ee37e134468b2b",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s , s2 )"
+    }
+   ],
+   "chunk0_rows": 136,
+   "chunk0_args_sha256": "8e00194cd91c9a40203f9c12cafce8c641ea76b74b2d28479c8c5da4ae25806f",
+   "all_args_sha256": "8e00194cd91c9a40203f9c12cafce8c641ea76b74b2d28479c8c5da4ae25806f",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "41dffffffe000000",
+       "3fd0000000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "41dffffffe000000",
+       "3fd0000000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 41,
+     "args": [
+      [
+       "41dfffffff400000",
+       "3fd0000000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 63,
+     "args": [
+      [
+       "41dfffffffc00000",
+       "3fe0000000000000",
+       "3ff0000000000000",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 68,
+     "args": [
+      [
+       "41e0000000000000",
+       "3fe0000000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 89,
+     "args": [
+      [
+       "41e0000000600000",
+       "3fd0000000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 101,
+     "args": [
+      [
+       "41e0000000800000",
+       "3fe0000000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 134,
+     "args": [
+      [
+       "41e0000001000000",
+       "3fe0000000000000",
+       "3ff0000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 135,
+     "args": [
+      [
+       "41e0000001000000",
+       "3fe0000000000000",
+       "3ff0000000000000",
+       "4000000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "binom.inv/trial-limit",
+   "batch_id": "25aa1f62c3a89bed7f12cc17b8f0c233dd189419b49cf702bdeba3f0d05d39d9",
+   "text_id": "1aacc1535a9599aeb19c9491ba8db31e36add4b39d751787b75e5f68f59ed430",
+   "len": 138,
+   "claim": "exhaustive: n from 2^31 - 8 to 2^31 + 8 and six powers of two below, p in {0.25, 0.5}, alpha in {0.25, 0.5, 0.75}",
+   "canonical": "gen 1\nbatch binom.inv/trial-limit\nn = cat ( list 2 ^ 20 2 ^ 22 2 ^ 24 2 ^ 26 2 ^ 28 2 ^ 30 , ints 2147483640 .. 2147483656 )\np = list 0.25 0.5\nalpha = list 0.25 0.5 0.75\nspace n * p * alpha\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "51dfaa8d74bfe0d81aef422f72b224fb1836efa8302d00ec546f1e37c2ef8545",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "208f3f070e36c943232e1dfd9e133553b5f4b1a514cea10b3b35a0e3bd03d340",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 138,
+   "chunk0_args_sha256": "ddab4424aae17abfc6a03c8727dbc97c0b6bf2897670171947d9278f2c42a015",
+   "all_args_sha256": "ddab4424aae17abfc6a03c8727dbc97c0b6bf2897670171947d9278f2c42a015",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4130000000000000",
+       "3fd0000000000000",
+       "3fd0000000000000"
+      ],
+      [
+       "4130000000000000",
+       "3fd0000000000000",
+       "3fd0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4130000000000000",
+       "3fd0000000000000",
+       "3fe0000000000000"
+      ],
+      [
+       "4130000000000000",
+       "3fd0000000000000",
+       "3fe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 22,
+     "args": [
+      [
+       "4190000000000000",
+       "3fe0000000000000",
+       "3fe0000000000000"
+      ],
+      [
+       "4190000000000000",
+       "3fe0000000000000",
+       "3fe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 33,
+     "args": [
+      [
+       "41d0000000000000",
+       "3fe0000000000000",
+       "3fd0000000000000"
+      ],
+      [
+       "41d0000000000000",
+       "3fe0000000000000",
+       "3fd0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 69,
+     "args": [
+      [
+       "41dfffffff400000",
+       "3fe0000000000000",
+       "3fd0000000000000"
+      ],
+      [
+       "41dfffffff400000",
+       "3fe0000000000000",
+       "3fd0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 104,
+     "args": [
+      [
+       "41e0000000600000",
+       "3fd0000000000000",
+       "3fe8000000000000"
+      ],
+      [
+       "41e0000000600000",
+       "3fd0000000000000",
+       "3fe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 132,
+     "args": [
+      [
+       "41e0000001000000",
+       "3fd0000000000000",
+       "3fd0000000000000"
+      ],
+      [
+       "41e0000001000000",
+       "3fd0000000000000",
+       "3fd0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 137,
+     "args": [
+      [
+       "41e0000001000000",
+       "3fe0000000000000",
+       "3fe8000000000000"
+      ],
+      [
+       "41e0000001000000",
+       "3fe0000000000000",
+       "3fe8000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/detect.gen",
+   "name": "negbinom.dist/large-near-mode",
+   "batch_id": "910e5712b5e2638c05cd3561e9fc026f42ec8dd349cdb23ee2a1f33f9eabb6bf",
+   "text_id": "7b7fc364b97458872586c612235a925844bd0afe75aacc2e0d285583d0460be9",
+   "len": 1000000,
+   "claim": "sampled: s log-uniform in [2^7, 2^24), p uniform 53-bit, f within 64 of s(1 - p)/p and below 2^31, both modes",
+   "canonical": "gen 1\nbatch negbinom.dist/large-near-mode\ns0 = loguniform 2 ^ 7 .. 2 ^ 24\ns = floor ( s0 )\np = uniform 0 .. 1\nd = randint - 64 .. 64\nf = min ( max ( floor ( s * ( 1 - p ) / p ) + d , 0 ) , 2147483646 )\ncum = list FALSE TRUE\nspace sample 1000000 of ( s0 , p , d , cum ) seed 1\n",
+   "calls": [
+    {
+     "function": "NEGBINOM.DIST",
+     "run_id": "fd365048d9e7f22455b6ac95c6bdc25c040028d71db364609c5391ebfd5ab7e2",
+     "canonical": "call NEGBINOM.DIST ( f , s , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "1e3cf687052e2004af35e132cb0afc7e068e3eb63793265694b55e363cddc476",
+   "all_args_sha256": "f2e600953f9e547da4951bccdce0438b4157f06c8755bd489f44edd6b68a5e94",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4177a5fb50000000",
+       "4152a7bd00000000",
+       "3fc515cba6de7da4",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "40fe421000000000",
+       "40ed878000000000",
+       "3fd4fc313de15ba0",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "412e14fe00000000",
+       "416ba9c2c0000000",
+       "3fedf6aeffa0d422",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "407bc00000000000",
+       "4076d00000000000",
+       "3fdb754ba05c111c",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 223914,
+     "args": [
+      [
+       "4093980000000000",
+       "410f916800000000",
+       "3fefd7fab92fbe26",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 241032,
+     "args": [
+      [
+       "40ca098000000000",
+       "40cc408000000000",
+       "3fe0a106e3bad7b7",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 500000,
+     "args": [
+      [
+       "4095540000000000",
+       "406d000000000000",
+       "3fc2ba2b99685a1c",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 545638,
+     "args": [
+      [
+       "0000000000000000",
+       "407f100000000000",
+       "3fee0b50e054d462",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 749724,
+     "args": [
+      [
+       "407ea00000000000",
+       "40b2b00000000000",
+       "3fecec68efff029e",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 754886,
+     "args": [
+      [
+       "4152bc1ac0000000",
+       "414c69f100000000",
+       "3fdb99f6494ff418",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 871418,
+     "args": [
+      [
+       "40f4734000000000",
+       "41051b4000000000",
+       "3fe58f68331c05cc",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 999999,
+     "args": [
+      [
+       "4131324d00000000",
+       "4164154aa0000000",
+       "3fece80024c33660",
+       "TRUE"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1000000
+  },
+  {
+   "file": "recipes/extra.gen",
+   "name": "binom.dist.range/sampled",
+   "batch_id": "c3350ae27c8d46950fe019e3f8dd48acbcc59c20a362cc3d09a26213b9d6efe1",
+   "text_id": "47df31525f1c1717ad01f4a77dbf017abbedb69b7cf77f1da2cd5369c4085215",
+   "len": 1000000,
+   "claim": "sampled: n uniform 1..2000, s uniform 0..n, s2 uniform s..n, p uniform 53-bit",
+   "canonical": "gen 1\nbatch binom.dist.range/sampled\nn = randint 1 .. 2000\np = uniform 0 .. 1\nu1 = uniform 0 .. 1\nu2 = uniform 0 .. 1\ns = min ( floor ( u1 * ( n + 1 ) ) , n )\ns2 = min ( s + floor ( u2 * ( n - s + 1 ) ) , n )\nspace sample 1000000 of ( n , p , u1 , u2 ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "599b52825357d89cc0b11cbf8d4e31758ae94c5c7bcb0f7102dbfe44d51a1ef2",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s , s2 )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "575d94fcb71954e9d5d2a0d692984dd6d179700f8bcee55bea347f91ab96d99d",
+   "all_args_sha256": "356dbd032ca9214e156e06a18094124f2cd35190df222dc34b29cf4fa6bfbef7",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4084a00000000000",
+       "3fb3d905ae969cd8",
+       "404d000000000000",
+       "4079d00000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4039000000000000",
+       "3fe24acefeebf141",
+       "4030000000000000",
+       "4034000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4086b80000000000",
+       "3fe74fed37ad2c44",
+       "4039000000000000",
+       "407a200000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4091c00000000000",
+       "3fd750d25dae9a2a",
+       "4090f40000000000",
+       "40910c0000000000"
+      ]
+     ]
+    },
+    {
+     "index": 89468,
+     "args": [
+      [
+       "40914c0000000000",
+       "3f985bf412197f60",
+       "4089900000000000",
+       "4090c80000000000"
+      ]
+     ]
+    },
+    {
+     "index": 317432,
+     "args": [
+      [
+       "407f100000000000",
+       "3fe6e95f1b3ace8c",
+       "4076e00000000000",
+       "4078b00000000000"
+      ]
+     ]
+    },
+    {
+     "index": 329814,
+     "args": [
+      [
+       "409d2c0000000000",
+       "3fbcb2777e84ee80",
+       "4095d80000000000",
+       "409ce40000000000"
+      ]
+     ]
+    },
+    {
+     "index": 500000,
+     "args": [
+      [
+       "40941c0000000000",
+       "3fecdf7b9ce4ba59",
+       "4085e00000000000",
+       "408cf80000000000"
+      ]
+     ]
+    },
+    {
+     "index": 677278,
+     "args": [
+      [
+       "4067a00000000000",
+       "3fe3a6e59badcf07",
+       "4066400000000000",
+       "4066e00000000000"
+      ]
+     ]
+    },
+    {
+     "index": 777134,
+     "args": [
+      [
+       "4089900000000000",
+       "3fc14efe55b112a4",
+       "4080480000000000",
+       "4081f80000000000"
+      ]
+     ]
+    },
+    {
+     "index": 994927,
+     "args": [
+      [
+       "4083780000000000",
+       "3fd26a9a9e27dc6c",
+       "4071900000000000",
+       "4080b00000000000"
+      ]
+     ]
+    },
+    {
+     "index": 999999,
+     "args": [
+      [
+       "4093000000000000",
+       "3fe8895299b07f72",
+       "4082a00000000000",
+       "4092f80000000000"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1000000
+  },
+  {
+   "file": "recipes/extra.gen",
+   "name": "negbinom.dist/sampled",
+   "batch_id": "5bcc923211100f14e2a167634d17e3c73d6465875bf3c2178e928a0b1a768366",
+   "text_id": "f623a7e348e69e8a521c2681caef3c1358bda63149922a76ab4878098aac6cc5",
+   "len": 1000000,
+   "claim": "sampled: f uniform 0..2000, s uniform 1..2000, p uniform 53-bit, both modes",
+   "canonical": "gen 1\nbatch negbinom.dist/sampled\nf = randint 0 .. 2000\ns = randint 1 .. 2000\np = uniform 0 .. 1\ncum = list FALSE TRUE\nspace sample 1000000 of ( f , s , p , cum ) seed 1\n",
+   "calls": [
+    {
+     "function": "NEGBINOM.DIST",
+     "run_id": "9464d90cb8bdfa0334164b4e20a4e73949641620e816f113a8a9f05a3880761d",
+     "canonical": "call NEGBINOM.DIST ( f , s , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "6a1fbf9cf0c5f2764fc8d480e000637cf7997edaa1d6da7bd73623f0966bda73",
+   "all_args_sha256": "e29680bdd35b23cc93567f205344a5a4e65d10ab21085a9af72e1f052015ebdc",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4092b80000000000",
+       "4095940000000000",
+       "3fd8a8a8659a452c",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4084f00000000000",
+       "4092440000000000",
+       "3fe2d18aa06a9a36",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4094ac0000000000",
+       "4093380000000000",
+       "3fecc74c0b76f9a8",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4098480000000000",
+       "4072700000000000",
+       "3fd2595b0900d2c2",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 259635,
+     "args": [
+      [
+       "409a100000000000",
+       "4086800000000000",
+       "3fe7ac77893c44c8",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 342454,
+     "args": [
+      [
+       "4095d80000000000",
+       "408a000000000000",
+       "3fe8cbe44d7b18ea",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 420397,
+     "args": [
+      [
+       "406ac00000000000",
+       "4083280000000000",
+       "3fc9f0d9185c1228",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 500000,
+     "args": [
+      [
+       "409edc0000000000",
+       "4093580000000000",
+       "3fdad4098a0c9f0c",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 644049,
+     "args": [
+      [
+       "4098380000000000",
+       "4095b40000000000",
+       "3fdd79f73bd931e0",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 758627,
+     "args": [
+      [
+       "408fa00000000000",
+       "4085600000000000",
+       "3fc9a8172f72f788",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 842286,
+     "args": [
+      [
+       "4048800000000000",
+       "4071e00000000000",
+       "3fcedf945daaeba0",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 999999,
+     "args": [
+      [
+       "4090000000000000",
+       "4090740000000000",
+       "3fc0e16dbbb27f68",
+       "TRUE"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1000000
+  },
+  {
+   "file": "recipes/extra.gen",
+   "name": "binom.inv/sampled",
+   "batch_id": "c1528fa59cc6d6b3186b74dc6c79340770fea86f8364d7045254316851456d59",
+   "text_id": "1239a79ed2359d4310a51c482683147ff9f447e43ab447b43cf4e6f0ac825b8d",
+   "len": 200000,
+   "claim": "sampled: n log-uniform in [2^6, 2^12), p and alpha uniform 53-bit",
+   "canonical": "gen 1\nbatch binom.inv/sampled\nn0 = loguniform 2 ^ 6 .. 2 ^ 12\nn = floor ( n0 )\np = uniform 0 .. 1\nalpha = uniform 0 .. 1\nspace sample 200000 of ( n0 , p , alpha ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "59c27ce4f7a49713cd7a2b0a0c42a5145b5b4d96207aec6870e991b40d6f3bb1",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "ab27e5c6af4fdccc1828d446e1a567a18b703090a3c42a155a35d9fd11488a01",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "0d422b733dd960a05b64f2c945bfa9ecf55f0c6ca0dde9661a20e1ca1678ce78",
+   "all_args_sha256": "867176cfa9185e21ee66f58528ee1d9792a57291fbd32b5146a801dd8e6decf2",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "40ae960000000000",
+       "3fe54303c3872cc4",
+       "3fe98491233ca2b6"
+      ],
+      [
+       "40ae960000000000",
+       "3fe54303c3872cc4",
+       "3fe98491233ca2b6"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "40ab880000000000",
+       "3fdfb80a57dbb0ce",
+       "3fe4967e2ae9c6fd"
+      ],
+      [
+       "40ab880000000000",
+       "3fdfb80a57dbb0ce",
+       "3fe4967e2ae9c6fd"
+      ]
+     ]
+    },
+    {
+     "index": 35163,
+     "args": [
+      [
+       "4086b80000000000",
+       "3fe9fae19f02ff5e",
+       "3fe299af9f60a3da"
+      ],
+      [
+       "4086b80000000000",
+       "3fe9fae19f02ff5e",
+       "3fe299af9f60a3da"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "408a680000000000",
+       "3fe1be8a46c68c44",
+       "3fd443233aa1339a"
+      ],
+      [
+       "408a680000000000",
+       "3fe1be8a46c68c44",
+       "3fd443233aa1339a"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4078500000000000",
+       "3fd3255153c2c67c",
+       "3fd76624609e530a"
+      ],
+      [
+       "4078500000000000",
+       "3fd3255153c2c67c",
+       "3fd76624609e530a"
+      ]
+     ]
+    },
+    {
+     "index": 83299,
+     "args": [
+      [
+       "40a8f40000000000",
+       "3fee6074724576e4",
+       "3fc26863b5d30020"
+      ],
+      [
+       "40a8f40000000000",
+       "3fee6074724576e4",
+       "3fc26863b5d30020"
+      ]
+     ]
+    },
+    {
+     "index": 100000,
+     "args": [
+      [
+       "4095100000000000",
+       "3fedef01830eeddb",
+       "3fc4569cfe6b6318"
+      ],
+      [
+       "4095100000000000",
+       "3fedef01830eeddb",
+       "3fc4569cfe6b6318"
+      ]
+     ]
+    },
+    {
+     "index": 103467,
+     "args": [
+      [
+       "4061c00000000000",
+       "3fe8828ab71225da",
+       "3fdefa06c712ed58"
+      ],
+      [
+       "4061c00000000000",
+       "3fe8828ab71225da",
+       "3fdefa06c712ed58"
+      ]
+     ]
+    },
+    {
+     "index": 144514,
+     "args": [
+      [
+       "4061e00000000000",
+       "3fd640aa038e72cc",
+       "3fe7b15669af823d"
+      ],
+      [
+       "4061e00000000000",
+       "3fd640aa038e72cc",
+       "3fe7b15669af823d"
+      ]
+     ]
+    },
+    {
+     "index": 179134,
+     "args": [
+      [
+       "4066000000000000",
+       "3fedcfb938b3c0c9",
+       "3fd2272a864b3384"
+      ],
+      [
+       "4066000000000000",
+       "3fedcfb938b3c0c9",
+       "3fd2272a864b3384"
+      ]
+     ]
+    },
+    {
+     "index": 182872,
+     "args": [
+      [
+       "405a400000000000",
+       "3fdb1e9112e5f604",
+       "3fe81bfa39b39442"
+      ],
+      [
+       "405a400000000000",
+       "3fdb1e9112e5f604",
+       "3fe81bfa39b39442"
+      ]
+     ]
+    },
+    {
+     "index": 199999,
+     "args": [
+      [
+       "4086080000000000",
+       "3fe9b7a568bbbe48",
+       "3fd4351ceb0f75ee"
+      ],
+      [
+       "4086080000000000",
+       "3fe9b7a568bbbe48",
+       "3fd4351ceb0f75ee"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 200000
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/list-tokens",
+   "batch_id": "3bc50e1c16bc80552b8d0cc8dd6d66d5dea2dc6b6ca444e2e9ff49e281f2c241",
+   "text_id": "73d535429a93b7f67774a18b1c1e59ff862f8e68b9b7dde677116bf14791c64e",
+   "len": 19,
+   "claim": "exhaustive: one value of each list token kind, and literal call arguments",
+   "canonical": "gen 1\nbatch kinds/list-tokens\nv = list 0 0.5 - 1.5 1e-6 2 ^ - 12 10 ^ - 5 0x3fefffffffffffff TRUE FALSE \"a\" \"say \"\"hi\"\"\" \"\" \"\\n\\r\\t\\\\\\uD800\" \"\ud83e\uddec\" \"\\uD83D\\uDE00\" #NUM! #DIV/0! #N/A blank\nspace v\n",
+   "calls": [
+    {
+     "function": "T",
+     "run_id": "9e7af5f068bc840a3d253116ed41301124c064d9af458611a5e3ac39669a1330",
+     "canonical": "call T ( v , 7 , \"lit\" , TRUE )"
+    }
+   ],
+   "chunk0_rows": 19,
+   "chunk0_args_sha256": "15a297f5142693b1e1fae55ccacb1dc352a58bdbbb4896045c58285cb8be7ead",
+   "all_args_sha256": "15a297f5142693b1e1fae55ccacb1dc352a58bdbbb4896045c58285cb8be7ead",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3fe0000000000000",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 5,
+     "args": [
+      [
+       "3ee4f8b588e368f1",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 9,
+     "args": [
+      [
+       "t:0061",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 13,
+     "args": [
+      [
+       "t:d83eddec",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 14,
+     "args": [
+      [
+       "t:d83dde00",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 16,
+     "args": [
+      [
+       "#DIV/0!",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 17,
+     "args": [
+      [
+       "#N/A",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 18,
+     "args": [
+      [
+       "blank",
+       "401c000000000000",
+       "t:006c00690074",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/grids",
+   "batch_id": "4b614305e4b3f9291baad5f240ddc9b23f73f2aa2c81b648aecb4b3e5e1c345b",
+   "text_id": "5fc541af1504769d3889216869da7307822e0e222f8ef8a7379b4afeeef44d9e",
+   "len": 252,
+   "claim": "exhaustive: ints with a step, a decimal grid through zero, a dyadic grid",
+   "canonical": "gen 1\nbatch kinds/grids\ni = ints - 6 .. 9 step 5\nd = dec - 0.3 .. 0.31 step 0.1\ny = dyadic - 1 .. 1 / 2 ^ 2\nspace i * d * y\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "817acffd12b92c6da1b31e16426c7cb65f786a79683130c40169c1ffca2873ab",
+     "canonical": "call F ( i , d , y )"
+    }
+   ],
+   "chunk0_rows": 252,
+   "chunk0_args_sha256": "6263b1068d6b3b7a45dff7b1523974ec23717f4056fb0f528b494eebd5b841ed",
+   "all_args_sha256": "6263b1068d6b3b7a45dff7b1523974ec23717f4056fb0f528b494eebd5b841ed",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "c018000000000000",
+       "bfd3333333333333",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "c018000000000000",
+       "bfd3333333333333",
+       "bfe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 64,
+     "args": [
+      [
+       "bff0000000000000",
+       "bfd3333333333333",
+       "bfe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 106,
+     "args": [
+      [
+       "bff0000000000000",
+       "3fb999999999999a",
+       "3fe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 126,
+     "args": [
+      [
+       "4010000000000000",
+       "bfd3333333333333",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 163,
+     "args": [
+      [
+       "4010000000000000",
+       "3fb999999999999a",
+       "bfe8000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 164,
+     "args": [
+      [
+       "4010000000000000",
+       "3fb999999999999a",
+       "bfe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 180,
+     "args": [
+      [
+       "4010000000000000",
+       "3fd3333333333333",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 234,
+     "args": [
+      [
+       "4022000000000000",
+       "3fc999999999999a",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 251,
+     "args": [
+      [
+       "4022000000000000",
+       "3fd3333333333333",
+       "3ff0000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/binades",
+   "batch_id": "addb565f80f6bff6b52af3b276e6992564b99977d398b32b5a85966f000d19f8",
+   "text_id": "9f544532e75e5ed8a31b36da4ef1bf2438308bcd669c3b4e942e2ae3f0f24c9c",
+   "len": 2046,
+   "claim": "exhaustive: every binade",
+   "canonical": "gen 1\nbatch kinds/binades\nb = pow2 - 1022 .. 1023\nspace b\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "9feb2f6963e0c23b56604e6fd29a4ab5f0e2e5390c0f2305e64ffb61c1904356",
+     "canonical": "call F ( b )"
+    }
+   ],
+   "chunk0_rows": 2046,
+   "chunk0_args_sha256": "a5fbe0b20154f1b2f38598539e783f50b9cd021a3d9655ceebed4fdf88d8f54c",
+   "all_args_sha256": "a5fbe0b20154f1b2f38598539e783f50b9cd021a3d9655ceebed4fdf88d8f54c",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0010000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0020000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 206,
+     "args": [
+      [
+       "0cf0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 823,
+     "args": [
+      [
+       "3380000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1023,
+     "args": [
+      [
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1282,
+     "args": [
+      [
+       "5030000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1334,
+     "args": [
+      [
+       "5370000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1734,
+     "args": [
+      [
+       "6c70000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1958,
+     "args": [
+      [
+       "7a70000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2045,
+     "args": [
+      [
+       "7fe0000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/decades",
+   "batch_id": "68c5167bfcb36d81e71d0bc7d12731c326db0fe65b3cc4cc248ac0eb07a60b9f",
+   "text_id": "29d105e8cf1abba189cff1bfd9d23359a5ba9e0b01493b60f0b74f1821e4c7bb",
+   "len": 1803,
+   "claim": "exhaustive: 1, 2 and 5 times every power of ten from 10^-300 to 10^300, as typed",
+   "canonical": "gen 1\nbatch kinds/decades\nt = pow10 - 300 .. 300 x 1 2 5\nspace t\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "01bf798a11e9a7791460620a32cc9d48ea6b8782f4ed4cddd5d2e536952786b3",
+     "canonical": "call F ( t )"
+    }
+   ],
+   "chunk0_rows": 1803,
+   "chunk0_args_sha256": "e3cdfceeea5e01e70d214771ed33a3b183b35742437892d1fcece0ffc74edbe2",
+   "all_args_sha256": "e3cdfceeea5e01e70d214771ed33a3b183b35742437892d1fcece0ffc74edbe2",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "01a56e1fc2f8f359"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "01b56e1fc2f8f359"
+      ]
+     ]
+    },
+    {
+     "index": 350,
+     "args": [
+      [
+       "19e0ff151a99f483"
+      ]
+     ]
+    },
+    {
+     "index": 393,
+     "args": [
+      [
+       "1cd8274291c6065b"
+      ]
+     ]
+    },
+    {
+     "index": 626,
+     "args": [
+      [
+       "2cfa12f5a0f4e3e5"
+      ]
+     ]
+    },
+    {
+     "index": 901,
+     "args": [
+      [
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 955,
+     "args": [
+      [
+       "43bbc16d674ec800"
+      ]
+     ]
+    },
+    {
+     "index": 1283,
+     "args": [
+      [
+       "5a727748f9301d32"
+      ]
+     ]
+    },
+    {
+     "index": 1477,
+     "args": [
+      [
+       "67dc0e1ef1a724eb"
+      ]
+     ]
+    },
+    {
+     "index": 1802,
+     "args": [
+      [
+       "7e5ddd4baa009303"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/zip",
+   "batch_id": "97d3df4c522cf6c3ab59f8c87cd95c8622be46b5a31b63d31e6b80f917efba83",
+   "text_id": "61d5ac4a71077b50c81e77cbac6bb7b9412603707803110a2ef738ee0230ac94",
+   "len": 14,
+   "claim": "exhaustive: a zip inside a product",
+   "canonical": "gen 1\nbatch kinds/zip\ns = list \"p\" \"q\"\nb = pow2 - 3 .. 3\nc = ints 10 .. 16\nspace s * b & c\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "3bc39eddaab8e35dfe068157523885c6bce0fa67a5197df4e999dd70a39ddf11",
+     "canonical": "call F ( s , b , c )"
+    }
+   ],
+   "chunk0_rows": 14,
+   "chunk0_args_sha256": "bcf4fa1b4f548ae4f13913ffa86f822fef7886c6710a81a7f1c5ded62b04992d",
+   "all_args_sha256": "bcf4fa1b4f548ae4f13913ffa86f822fef7886c6710a81a7f1c5ded62b04992d",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "t:0070",
+       "3fc0000000000000",
+       "4024000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "t:0070",
+       "3fd0000000000000",
+       "4026000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 4,
+     "args": [
+      [
+       "t:0070",
+       "4000000000000000",
+       "402c000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 5,
+     "args": [
+      [
+       "t:0070",
+       "4010000000000000",
+       "402e000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 7,
+     "args": [
+      [
+       "t:0071",
+       "3fc0000000000000",
+       "4024000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 13,
+     "args": [
+      [
+       "t:0071",
+       "4020000000000000",
+       "4030000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/walks",
+   "batch_id": "167be942eee36a31433e39cf3f6fe8a61433d9639c5589ed745c567b4c20ccc9",
+   "text_id": "6a446bc04d77381e60bbd839f9ecbc8e57f3aa093ed28c3aa0231a62e4ab611f",
+   "len": 13545,
+   "claim": "exhaustive: ulp walks around a literal, around an axis (through zero and the smallest normal) and around an expression",
+   "canonical": "gen 1\nbatch kinds/walks\nu = ulps 0.9 - 64 .. 64\nz = list 0 1 - 1 2 ^ - 1022 - 2 ^ - 1022\nw = around z - 3 .. 3\nw2 = around ( z * 2 + 1 ) - 1 .. 1\nspace u * z * w * w2\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "de532c2bf3411680ea98b0f5bd81ebde8460e73510a676a438ae03482e3cf225",
+     "canonical": "call F ( u , w , w2 )"
+    }
+   ],
+   "chunk0_rows": 13545,
+   "chunk0_args_sha256": "63c65e4d4d4fb6a89311b5719d00e42563ba54bb4ba579266228c3f2f333c21c",
+   "all_args_sha256": "63c65e4d4d4fb6a89311b5719d00e42563ba54bb4ba579266228c3f2f333c21c",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3feccccccccccc8d",
+       "8010000000000002",
+       "3fefffffffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3feccccccccccc8d",
+       "8010000000000002",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2597,
+     "args": [
+      [
+       "3feccccccccccca5",
+       "0010000000000001",
+       "3ff0000000000001"
+      ]
+     ]
+    },
+    {
+     "index": 5174,
+     "args": [
+      [
+       "3fecccccccccccbe",
+       "3fefffffffffffff",
+       "4008000000000001"
+      ]
+     ]
+    },
+    {
+     "index": 5719,
+     "args": [
+      [
+       "3fecccccccccccc3",
+       "bff0000000000001",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 6772,
+     "args": [
+      [
+       "3feccccccccccccd",
+       "bff0000000000000",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 8632,
+     "args": [
+      [
+       "3fecccccccccccdf",
+       "3feffffffffffffd",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 11868,
+     "args": [
+      [
+       "3fecccccccccccfe",
+       "8010000000000001",
+       "3fefffffffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 12618,
+     "args": [
+      [
+       "3feccccccccccd05",
+       "0010000000000002",
+       "3fefffffffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 13544,
+     "args": [
+      [
+       "3feccccccccccd0d",
+       "0010000000000001",
+       "3ff0000000000001"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/expressions",
+   "batch_id": "dd6ec27e802269b59d34f944452ca6b9a8654fea02321839d9bd2e500f704460",
+   "text_id": "2fab7bcac1c013191f39edc1c4d196e18b1ad80637406aba0bbc1478a0bb23af",
+   "len": 108,
+   "claim": "exhaustive: every expression function once",
+   "canonical": "gen 1\nbatch kinds/expressions\na = ints 1 .. 12\nx = dec 0.1 .. 2.5 step 0.3\nr = sqrt ( x )\nq = powi ( x , a )\nm = min ( a , x * 4 )\nmx = max ( x , 2 )\nc = clamp ( a - 6 , - 2 , 3 )\nt = abs ( trunc ( x * a - 7 ) )\nf = floor ( x - 3 )\nu = nextup ( x )\ndn = nextdown ( pow2 ( a ) )\npt = pow10 ( a ) / pow2 ( a - 13 )\nneg = - x\nspace a * x\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "93ab52eafd1881f3cb7af5eb3874eef17feb016f4dca4aec827cd28e7dadd796",
+     "canonical": "call F ( r , q , m , mx , c , t , f , u , dn , pt , neg )"
+    }
+   ],
+   "chunk0_rows": 108,
+   "chunk0_args_sha256": "45ec37287e991fad430599c6f308aeb81c9b820244e99ba0e3c8e65ff90262c9",
+   "all_args_sha256": "45ec37287e991fad430599c6f308aeb81c9b820244e99ba0e3c8e65ff90262c9",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3fd43d136248490f",
+       "3fb999999999999a",
+       "3fd999999999999a",
+       "4000000000000000",
+       "c000000000000000",
+       "4018000000000000",
+       "c008000000000000",
+       "3fb999999999999b",
+       "3fffffffffffffff",
+       "40e4000000000000",
+       "bfb999999999999a"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3fe43d136248490f",
+       "3fd999999999999a",
+       "3ff0000000000000",
+       "4000000000000000",
+       "c000000000000000",
+       "4018000000000000",
+       "c008000000000000",
+       "3fd999999999999b",
+       "3fffffffffffffff",
+       "40e4000000000000",
+       "bfd999999999999a"
+      ]
+     ]
+    },
+    {
+     "index": 26,
+     "args": [
+      [
+       "3ff94c583ada5b53",
+       "402f400000000000",
+       "4008000000000000",
+       "4004000000000000",
+       "c000000000000000",
+       "0000000000000000",
+       "bff0000000000000",
+       "4004000000000001",
+       "401fffffffffffff",
+       "412f400000000000",
+       "c004000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 54,
+     "args": [
+      [
+       "3fd43d136248490f",
+       "3e7ad7f29abcaf4e",
+       "3fd999999999999a",
+       "4000000000000000",
+       "3ff0000000000000",
+       "4018000000000000",
+       "c008000000000000",
+       "3fb999999999999b",
+       "405fffffffffffff",
+       "41c312d000000000",
+       "bfb999999999999a"
+      ]
+     ]
+    },
+    {
+     "index": 62,
+     "args": [
+      [
+       "3ff94c583ada5b53",
+       "408312d000000000",
+       "401c000000000000",
+       "4004000000000000",
+       "3ff0000000000000",
+       "4024000000000000",
+       "bff0000000000000",
+       "4004000000000001",
+       "405fffffffffffff",
+       "41c312d000000000",
+       "c004000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 69,
+     "args": [
+      [
+       "3ff60df2453ab723",
+       "40653abd7bfc4fc7",
+       "401e666666666666",
+       "4000000000000000",
+       "4000000000000000",
+       "4020000000000000",
+       "c000000000000000",
+       "3ffe666666666667",
+       "406fffffffffffff",
+       "41e7d78400000000",
+       "bffe666666666666"
+      ]
+     ]
+    },
+    {
+     "index": 80,
+     "args": [
+      [
+       "3ff94c583ada5b53",
+       "40adcd6500000000",
+       "4022000000000000",
+       "4004000000000000",
+       "4008000000000000",
+       "402e000000000000",
+       "bff0000000000000",
+       "4004000000000001",
+       "407fffffffffffff",
+       "420dcd6500000000",
+       "c004000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 95,
+     "args": [
+      [
+       "3ff43d136248490f",
+       "4065fd7fe179649c",
+       "401999999999999a",
+       "4000000000000000",
+       "4008000000000000",
+       "4024000000000000",
+       "c000000000000000",
+       "3ff999999999999b",
+       "409fffffffffffff",
+       "42574876e8000000",
+       "bff999999999999a"
+      ]
+     ]
+    },
+    {
+     "index": 107,
+     "args": [
+      [
+       "3ff94c583ada5b53",
+       "40ed1a94a2000000",
+       "4024000000000000",
+       "4004000000000000",
+       "4008000000000000",
+       "4037000000000000",
+       "bff0000000000000",
+       "4004000000000001",
+       "40afffffffffffff",
+       "427d1a94a2000000",
+       "c004000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/random",
+   "batch_id": "aa4572b90fbaa2dfcc873102463f5857db78ca9d59c1f59095d4a1d99ca933d5",
+   "text_id": "16ac7bf3cae9d3a6e4d65b1800fba6184f13acc17360e1e232c5bf4a11bbb53c",
+   "len": 5000,
+   "claim": "sampled: one axis of each random kind, and a list drawn by position",
+   "canonical": "gen 1\nbatch kinds/random\nu = uniform - 5 .. 5\nl = loguniform 2 ^ - 60 .. 2 ^ 60\nr = randint - 3 .. 3\nmm = mantissa\ns = strat 0 .. 1 in 1000\ne = list 1 2 3\nspace sample 5000 of ( u , l , r , mm , s , e ) seed 7\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "87adbc838f9c4002d844f663a4e54ffdf1c591d6b8030dda75effb959dbefc97",
+     "canonical": "call F ( u , l , r , mm , s , e )"
+    }
+   ],
+   "chunk0_rows": 5000,
+   "chunk0_args_sha256": "a6a01285d3fed1332239cbe444c0195ff876f8865dafb50a1e7e5b7b7650a04c",
+   "all_args_sha256": "a6a01285d3fed1332239cbe444c0195ff876f8865dafb50a1e7e5b7b7650a04c",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "bffb6b6e479add7c",
+       "3dd54ba26c1d04a9",
+       "4000000000000000",
+       "3fff738995ba9a54",
+       "3f4a2c832868378e",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "c0128fe4ccca2712",
+       "3d9834751a066a5f",
+       "c000000000000000",
+       "3ff16b63ee532816",
+       "3f57322bb756df9e",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 29,
+     "args": [
+      [
+       "bff17820a058c730",
+       "3e8f171f8572d8d1",
+       "bff0000000000000",
+       "3ffd66b7c35cc897",
+       "3f9dcb9baff7bb27",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 530,
+     "args": [
+      [
+       "4005a5496007aaee",
+       "436210c28cc08a25",
+       "bff0000000000000",
+       "3ffceccc63717115",
+       "3fe0f94233c26ba9",
+       "4008000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 644,
+     "args": [
+      [
+       "40063d734c090054",
+       "42962c4e2b35de91",
+       "c000000000000000",
+       "3ff792325c9b5851",
+       "3fe49f1e7ee30c41",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1512,
+     "args": [
+      [
+       "3ffc220cbcbca72c",
+       "433e49d2b995e21d",
+       "4000000000000000",
+       "3ff0c2249579a1e3",
+       "3fe06794c339baf4",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2500,
+     "args": [
+      [
+       "3ff0fb8b53547280",
+       "3f7ae33337d9def1",
+       "c008000000000000",
+       "3ff93a02211c2968",
+       "3fe006e5154adb70",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2666,
+     "args": [
+      [
+       "c006356ee06ab830",
+       "3c62582a5373358e",
+       "c008000000000000",
+       "3ff23afebeabb521",
+       "3fe555a526e61689",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 4696,
+     "args": [
+      [
+       "bfde3b49a945d600",
+       "3ff6f6be009dbdde",
+       "4008000000000000",
+       "3ff0cc74762cb239",
+       "3fe649e29d112b30",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 4999,
+     "args": [
+      [
+       "400b6de29e4b9704",
+       "3dfcfcd41ca6e16d",
+       "4000000000000000",
+       "3ff6cef482178193",
+       "3feffb012168b917",
+       "3ff0000000000000"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 5000
+  },
+  {
+   "file": "recipes/kinds.gen",
+   "name": "kinds/concat",
+   "batch_id": "c18a327eae324fc8e5d6a700e4b38ae01d30b291535e6c55df101351960394e2",
+   "text_id": "5a8a733d1696e6da3560516e35d5527974e4ee1c892a191b1480f28799aa44e1",
+   "len": 32,
+   "claim": "sampled: a product, then a sample, then a zip of the same two axes",
+   "canonical": "gen 1\nbatch kinds/concat\na = ints 1 .. 3\nb = list 0.5 TRUE \"t\"\nspace a * b + sample 20 of ( a , b ) seed 3 + a & b\n",
+   "calls": [
+    {
+     "function": "F",
+     "run_id": "7c8ea7c1114cec0603ee16a21716ab25e62f54ac7acce136c2e01eb21703da15",
+     "canonical": "call F ( a , b )"
+    }
+   ],
+   "chunk0_rows": 32,
+   "chunk0_args_sha256": "6de92055f944af4e23081aefd7383da26517f0634d618b8c645db9e2143cf77f",
+   "all_args_sha256": "6de92055f944af4e23081aefd7383da26517f0634d618b8c645db9e2143cf77f",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3fe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 10,
+     "args": [
+      [
+       "4000000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 16,
+     "args": [
+      [
+       "4008000000000000",
+       "3fe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 23,
+     "args": [
+      [
+       "4000000000000000",
+       "3fe0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 24,
+     "args": [
+      [
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 28,
+     "args": [
+      [
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 31,
+     "args": [
+      [
+       "4008000000000000",
+       "t:0074"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 9
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist/dyadic-p",
+   "batch_id": "79fa519e90fc2295dd9e237d54595984d126fc4c621691c35a81dfbe050e759f",
+   "text_id": "17f147d5a9b50bff98e7e7834957365a049acd741e4c288caf92a34943e9f38d",
+   "len": 3122150,
+   "claim": "exhaustive: p = j/1024 for j 0..1024, n 1..256, six positions of k, both modes",
+   "canonical": "gen 1\nbatch binom.dist/dyadic-p\nn = ints 1 .. 256\nk = distinct ( 0 , 1 , floor ( n / 4 ) , floor ( n / 2 ) , n - 1 , n )\np = dyadic 0 .. 1 / 2 ^ 10\ncum = list FALSE TRUE\nspace n * k * p * cum\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "4d73d3370d8ada5c37dd626adbb45e24eaef0c0b34835eac97cf9c5fcb04314f",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "48e155f05ba5b184ba5daf89f24ead5251db29302c00f6c597ad27df5e9bfb2c",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "bddfd0e20747cd45ac8c2ce9bbfc75a8465d8a39d69b9bddbc0bedfed9ac67c5",
+   "all_args_sha256": "7d01a68395d2cefb661ad07673197a575938b33d7129550abfae9001abd9bb98",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "0000000000000000",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "0000000000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "0000000000000000",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "0000000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 12332,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4008000000000000",
+       "3f90000000000000",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "4008000000000000",
+       "3f90000000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 32006,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4014000000000000",
+       "3fe3a00000000000",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "4014000000000000",
+       "3fe3a00000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4000000000000000",
+       "4020000000000000",
+       "3fef000000000000",
+       "TRUE"
+      ],
+      [
+       "4000000000000000",
+       "4020000000000000",
+       "3fef000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4000000000000000",
+       "4020000000000000",
+       "3fef080000000000",
+       "FALSE"
+      ],
+      [
+       "4000000000000000",
+       "4020000000000000",
+       "3fef080000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1215576,
+     "args": [
+      [
+       "4059400000000000",
+       "4059400000000000",
+       "3feee00000000000",
+       "FALSE"
+      ],
+      [
+       "4059400000000000",
+       "4059400000000000",
+       "3feee00000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1561075,
+     "args": [
+      [
+       "0000000000000000",
+       "4060400000000000",
+       "3fe0000000000000",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "4060400000000000",
+       "3fe0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1617103,
+     "args": [
+      [
+       "4050c00000000000",
+       "4060c00000000000",
+       "3fea980000000000",
+       "TRUE"
+      ],
+      [
+       "4050c00000000000",
+       "4060c00000000000",
+       "3fea980000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 2567074,
+     "args": [
+      [
+       "406a600000000000",
+       "406a600000000000",
+       "3fcda00000000000",
+       "FALSE"
+      ],
+      [
+       "406a600000000000",
+       "406a600000000000",
+       "3fcda00000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 2930252,
+     "args": [
+      [
+       "404e000000000000",
+       "406e200000000000",
+       "3fd9100000000000",
+       "FALSE"
+      ],
+      [
+       "404e000000000000",
+       "406e200000000000",
+       "3fd9100000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 3122149,
+     "args": [
+      [
+       "4070000000000000",
+       "4070000000000000",
+       "3ff0000000000000",
+       "TRUE"
+      ],
+      [
+       "4070000000000000",
+       "4070000000000000",
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist/uniform-control",
+   "batch_id": "e8ddbb8db7d08bae5ec729b7952b4fa55485b5f9a7f50f712befe83fd1de3e1d",
+   "text_id": "2f3009df403bbaa4106a7ef39505840d1c59fc80f51a0559044c94ed3573048e",
+   "len": 1000000,
+   "claim": "sampled: n uniform 1..3999, k uniform 0..n, p uniform 53-bit in [0, 1), both modes",
+   "canonical": "gen 1\nbatch binom.dist/uniform-control\nn = randint 1 .. 3999\nk = ints 0 .. n\np = uniform 0 .. 1\ncum = list FALSE TRUE\nspace sample 1000000 of ( n , k , p , cum ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "1a7b0067dbb5e5e6343e94b59d6e8d991b83a97a43d8e0ee54e1086d71b6ab34",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "3fded2dc849a793dcb5ec833fbd3c53eb8517f135109492b73a4e47dda4a6254",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "f7c18b1d7697f0215fc2f69c1929f364c7596d2d0742a20460de5cea9a56d3b9",
+   "all_args_sha256": "6286b81fc2925ad2f274728e2578a57cd015f1651ecc136bd97d9fc2d54fe1eb",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "409fb00000000000",
+       "40a8e60000000000",
+       "3fa070422ed4c3a0",
+       "TRUE"
+      ],
+      [
+       "409fb00000000000",
+       "40a8e60000000000",
+       "3fa070422ed4c3a0",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4080f00000000000",
+       "4083300000000000",
+       "3fe6d5bf22652fac",
+       "TRUE"
+      ],
+      [
+       "4080f00000000000",
+       "4083300000000000",
+       "3fe6d5bf22652fac",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 6779,
+     "args": [
+      [
+       "408f300000000000",
+       "40aa080000000000",
+       "3fd7901ad8da346e",
+       "FALSE"
+      ],
+      [
+       "408f300000000000",
+       "40aa080000000000",
+       "3fd7901ad8da346e",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 20734,
+     "args": [
+      [
+       "4088380000000000",
+       "408db80000000000",
+       "3fd71d897044f7b8",
+       "TRUE"
+      ],
+      [
+       "4088380000000000",
+       "408db80000000000",
+       "3fd71d897044f7b8",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 56005,
+     "args": [
+      [
+       "408fa80000000000",
+       "4093380000000000",
+       "3fe2fbd77935db27",
+       "FALSE"
+      ],
+      [
+       "408fa80000000000",
+       "4093380000000000",
+       "3fe2fbd77935db27",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4074400000000000",
+       "407a900000000000",
+       "3fb94bdc46dfebb8",
+       "FALSE"
+      ],
+      [
+       "4074400000000000",
+       "407a900000000000",
+       "3fb94bdc46dfebb8",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "406a000000000000",
+       "406fa00000000000",
+       "3febb7befbbeaddd",
+       "FALSE"
+      ],
+      [
+       "406a000000000000",
+       "406fa00000000000",
+       "3febb7befbbeaddd",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 384220,
+     "args": [
+      [
+       "4094fc0000000000",
+       "40a6620000000000",
+       "3fee5068266b17c9",
+       "TRUE"
+      ],
+      [
+       "4094fc0000000000",
+       "40a6620000000000",
+       "3fee5068266b17c9",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 500000,
+     "args": [
+      [
+       "409ec80000000000",
+       "40aca00000000000",
+       "3fbda5192bc4b140",
+       "FALSE"
+      ],
+      [
+       "409ec80000000000",
+       "40aca00000000000",
+       "3fbda5192bc4b140",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 555847,
+     "args": [
+      [
+       "407b200000000000",
+       "40a9ea0000000000",
+       "3fc60b66094bf8c8",
+       "FALSE"
+      ],
+      [
+       "407b200000000000",
+       "40a9ea0000000000",
+       "3fc60b66094bf8c8",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 601334,
+     "args": [
+      [
+       "4089900000000000",
+       "40a44e0000000000",
+       "3fed5afa7a824eab",
+       "TRUE"
+      ],
+      [
+       "4089900000000000",
+       "40a44e0000000000",
+       "3fed5afa7a824eab",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 999999,
+     "args": [
+      [
+       "4083500000000000",
+       "4090f80000000000",
+       "3febb628fd5e6e7f",
+       "FALSE"
+      ],
+      [
+       "4083500000000000",
+       "4090f80000000000",
+       "3febb628fd5e6e7f",
+       "FALSE"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1000000
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist/p-edges",
+   "batch_id": "a01ba481370a38f6479d97197a3fb3b5b73b79beb936f30c11c43cb15e79e5b1",
+   "text_id": "90761de624869d7c5ed90eb514523379c6d0d40fa1cd9d4fc1d2ffb2a75f6aae",
+   "len": 972918,
+   "claim": "exhaustive: p within 64 doubles of 0.1, 0.5, 0.9, 2^-12, 2^-52, 2^-53, the smallest normal, 1 - 2^-53 and 1; 72 values of n; six positions of k; both modes",
+   "canonical": "gen 1\nbatch binom.dist/p-edges\nc = list 0.1 0.5 0.9 2 ^ - 12 2 ^ - 52 2 ^ - 53 2 ^ - 1022 0x3fefffffffffffff 1\np = around c - 64 .. 64\nn = cat ( ints 1 .. 64 , pow2 7 .. 14 )\nk = distinct ( 0 , 1 , floor ( n / 4 ) , floor ( n / 2 ) , n - 1 , n )\ncum = list FALSE TRUE\nspace c * p * n * k * cum\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "92b3d141e3e3d2c9284a1f444cadbd5b0591d487961e600b8f3beca81c10cfb4",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "39a717d6c146740338bb1aaede3ec52877b120d3b3e9f3478352e39d31438411",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "7b7a3119e0d6d85fc23c69614b40c0aaef0b8aa9bc6be9497b80735d516553c4",
+   "all_args_sha256": "8332c2b3d7f1639a4b84fd39a04166292c1a78e564dcd79ca10bf4dae76a5591",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3fb999999999995a",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3fb999999999995a",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3fb999999999995a",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3fb999999999995a",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4010000000000000",
+       "4031000000000000",
+       "3fb99999999999a8",
+       "TRUE"
+      ],
+      [
+       "4010000000000000",
+       "4031000000000000",
+       "3fb99999999999a8",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4020000000000000",
+       "4031000000000000",
+       "3fb99999999999a8",
+       "FALSE"
+      ],
+      [
+       "4020000000000000",
+       "4031000000000000",
+       "3fb99999999999a8",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 122103,
+     "args": [
+      [
+       "403a000000000000",
+       "404a000000000000",
+       "3fdfffffffffffd0",
+       "TRUE"
+      ],
+      [
+       "403a000000000000",
+       "404a000000000000",
+       "3fdfffffffffffd0",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 486459,
+     "args": [
+      [
+       "0000000000000000",
+       "4043000000000000",
+       "3cb0000000000000",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "4043000000000000",
+       "3cb0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 538476,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4045800000000000",
+       "3cb000000000003e",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "4045800000000000",
+       "3cb000000000003e",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 568600,
+     "args": [
+      [
+       "4033000000000000",
+       "4043800000000000",
+       "3c9fffffffffffe1",
+       "FALSE"
+      ],
+      [
+       "4033000000000000",
+       "4043800000000000",
+       "3c9fffffffffffe1",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 571921,
+     "args": [
+      [
+       "4042000000000000",
+       "4042000000000000",
+       "3c9fffffffffffe5",
+       "TRUE"
+      ],
+      [
+       "4042000000000000",
+       "4042000000000000",
+       "3c9fffffffffffe5",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 689648,
+     "args": [
+      [
+       "40b0000000000000",
+       "40b0000000000000",
+       "801000000000000e",
+       "FALSE"
+      ],
+      [
+       "40b0000000000000",
+       "40b0000000000000",
+       "801000000000000e",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 851712,
+     "args": [
+      [
+       "402c000000000000",
+       "403c000000000000",
+       "3ff0000000000030",
+       "FALSE"
+      ],
+      [
+       "402c000000000000",
+       "403c000000000000",
+       "3ff0000000000030",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 972917,
+     "args": [
+      [
+       "40d0000000000000",
+       "40d0000000000000",
+       "3ff0000000000040",
+       "TRUE"
+      ],
+      [
+       "40d0000000000000",
+       "40d0000000000000",
+       "3ff0000000000040",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.inv/small-exhaustive",
+   "batch_id": "d4877df5c3ca767c05b6b1bba742a0ed8b22d967c620204f0d58044b08b98239",
+   "text_id": "dc0f08388510e15eb1802eae66094afc224a9f5f0a0b8f8842ac8abc8de2ede2",
+   "len": 3164832,
+   "claim": "exhaustive: n 1..32, p 0.01..0.99 step 0.01, alpha 0.001..0.999 step 0.001",
+   "canonical": "gen 1\nbatch binom.inv/small-exhaustive\nn = ints 1 .. 32\np = dec 0.01 .. 0.99 step 0.01\nalpha = dec 0.001 .. 0.999 step 0.001\nspace n * p * alpha\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "950642562190b3050f8cd71bfcee4b7ec647a97b3d6acf3646bd1dd3b84c1d46",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "0056b298d809e88f97729c545753c80868b965e5d3831f4108cc7606f385d836",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "05e922f6a92a4367821ad1cca0b4df925e5960597d18ce6c927dff1f4d97ecd2",
+   "all_args_sha256": "4c6baa1e423f90ff268b684571a644eaa91675f6b6d214ed6812f0bd8af19b41",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "3f50624dd2f1a9fc"
+      ],
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "3f50624dd2f1a9fc"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "3f60624dd2f1a9fc"
+      ],
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "3f60624dd2f1a9fc"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3fe51eb851eb851f",
+       "3fe33b645a1cac08"
+      ],
+      [
+       "3ff0000000000000",
+       "3fe51eb851eb851f",
+       "3fe33b645a1cac08"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3fe51eb851eb851f",
+       "3fe34395810624dd"
+      ],
+      [
+       "3ff0000000000000",
+       "3fe51eb851eb851f",
+       "3fe34395810624dd"
+      ]
+     ]
+    },
+    {
+     "index": 251846,
+     "args": [
+      [
+       "4008000000000000",
+       "3fe199999999999a",
+       "3fb95810624dd2f2"
+      ],
+      [
+       "4008000000000000",
+       "3fe199999999999a",
+       "3fb95810624dd2f2"
+      ]
+     ]
+    },
+    {
+     "index": 454134,
+     "args": [
+      [
+       "4014000000000000",
+       "3fe2e147ae147ae1",
+       "3fe2d916872b020c"
+      ],
+      [
+       "4014000000000000",
+       "3fe2e147ae147ae1",
+       "3fe2d916872b020c"
+      ]
+     ]
+    },
+    {
+     "index": 1078792,
+     "args": [
+      [
+       "4026000000000000",
+       "3feccccccccccccd",
+       "3febe76c8b439581"
+      ],
+      [
+       "4026000000000000",
+       "3feccccccccccccd",
+       "3febe76c8b439581"
+      ]
+     ]
+    },
+    {
+     "index": 1582416,
+     "args": [
+      [
+       "4031000000000000",
+       "3f847ae147ae147b",
+       "3f50624dd2f1a9fc"
+      ],
+      [
+       "4031000000000000",
+       "3f847ae147ae147b",
+       "3f50624dd2f1a9fc"
+      ]
+     ]
+    },
+    {
+     "index": 1986619,
+     "args": [
+      [
+       "4035000000000000",
+       "3fb70a3d70a3d70a",
+       "3fe374bc6a7ef9db"
+      ],
+      [
+       "4035000000000000",
+       "3fb70a3d70a3d70a",
+       "3fe374bc6a7ef9db"
+      ]
+     ]
+    },
+    {
+     "index": 3014937,
+     "args": [
+      [
+       "403f000000000000",
+       "3fdeb851eb851eb8",
+       "3fee8f5c28f5c28f"
+      ],
+      [
+       "403f000000000000",
+       "3fdeb851eb851eb8",
+       "3fee8f5c28f5c28f"
+      ]
+     ]
+    },
+    {
+     "index": 3019432,
+     "args": [
+      [
+       "403f000000000000",
+       "3fe0f5c28f5c28f6",
+       "3fdd1eb851eb851f"
+      ],
+      [
+       "403f000000000000",
+       "3fe0f5c28f5c28f6",
+       "3fdd1eb851eb851f"
+      ]
+     ]
+    },
+    {
+     "index": 3164831,
+     "args": [
+      [
+       "4040000000000000",
+       "3fefae147ae147ae",
+       "3feff7ced916872b"
+      ],
+      [
+       "4040000000000000",
+       "3fefae147ae147ae",
+       "3feff7ced916872b"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.inv/exact-steps",
+   "batch_id": "d7c5062acee6d8769595d9c1412f7d00e66c3f0068c7fad0f77eaf5f2480d8cb",
+   "text_id": "d642e29cd6180cb1d5cb534d3feb1f6363a9154c482a52bf0196c581fed0f45a",
+   "len": 393258,
+   "claim": "exhaustive: p = 1/2, n 1..16, alpha = j/2^n for every j 0..2^n (the exact cumulative steps), each with -1, 0 and +1 double",
+   "canonical": "gen 1\nbatch binom.inv/exact-steps\nn = ints 1 .. 16\np = 0.5\na0 = dyadic 0 .. 1 / 2 ^ n\nalpha = around a0 - 1 .. 1\nspace n * a0 * alpha\n",
+   "calls": [
+    {
+     "function": "BINOM.INV",
+     "run_id": "8eab0af2abdb4f5d7ca5cb51f3a8252cf4b23ee1b41b88e5f199d43e25ba65e1",
+     "canonical": "call BINOM.INV ( n , p , alpha )"
+    },
+    {
+     "function": "CRITBINOM",
+     "run_id": "24dfb275390b4f787a3408fafee3b79eb841016fb50cfdd70d547e5fb185ee3d",
+     "canonical": "call CRITBINOM ( n , p , alpha )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "8235aec0501eb2db8b345c042c3fa1adc47c65ea4cebca3fb97854f2f01641d7",
+   "all_args_sha256": "208fc27eb2f169309e6e30058ef9c793a9fc99bb44afb4ce5f48727af737d013",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3fe0000000000000",
+       "8010000000000000"
+      ],
+      [
+       "3ff0000000000000",
+       "3fe0000000000000",
+       "8010000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3fe0000000000000",
+       "0000000000000000"
+      ],
+      [
+       "3ff0000000000000",
+       "3fe0000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1968,
+     "args": [
+      [
+       "4022000000000000",
+       "3fe0000000000000",
+       "3fd13fffffffffff"
+      ],
+      [
+       "4022000000000000",
+       "3fe0000000000000",
+       "3fd13fffffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fd549ffffffffff"
+      ],
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fd549ffffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fd54a0000000000"
+      ],
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fd54a0000000000"
+      ]
+     ]
+    },
+    {
+     "index": 77752,
+     "args": [
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fe2990000000000"
+      ],
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fe2990000000000"
+      ]
+     ]
+    },
+    {
+     "index": 80784,
+     "args": [
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fe4927fffffffff"
+      ],
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fe4927fffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 93854,
+     "args": [
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fed148000000001"
+      ],
+      [
+       "402c000000000000",
+       "3fe0000000000000",
+       "3fed148000000001"
+      ]
+     ]
+    },
+    {
+     "index": 196629,
+     "args": [
+      [
+       "402e000000000000",
+       "3fe0000000000000",
+       "3feffebfffffffff"
+      ],
+      [
+       "402e000000000000",
+       "3fe0000000000000",
+       "3feffebfffffffff"
+      ]
+     ]
+    },
+    {
+     "index": 199855,
+     "args": [
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3f90b40000000000"
+      ],
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3f90b40000000000"
+      ]
+     ]
+    },
+    {
+     "index": 242912,
+     "args": [
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3fce1e8000000001"
+      ],
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3fce1e8000000001"
+      ]
+     ]
+    },
+    {
+     "index": 393257,
+     "args": [
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3ff0000000000001"
+      ],
+      [
+       "4030000000000000",
+       "3fe0000000000000",
+       "3ff0000000000001"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist.range/small-exhaustive",
+   "batch_id": "8aab6e948bfe99d9c454fa4259ca40245647b77ee37134b9d703539c39b11890",
+   "text_id": "6d3e8e312651d4036f517e03e2dece2052da232fcc1d05fa9cc6a3b4c9593b52",
+   "len": 1246340,
+   "claim": "exhaustive: every 0 <= s <= s2 <= n for n 1..40, p 0.00..1.00 step 0.01",
+   "canonical": "gen 1\nbatch binom.dist.range/small-exhaustive\nn = ints 1 .. 40\ns = ints 0 .. n\ns2 = ints s .. n\np = dec 0.00 .. 1.00 step 0.01\nspace n * s * s2 * p\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "6539ba454f2d018559a45da3b5eac721a59ca0e2576831a62bdc886cbe6f664d",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s , s2 )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "fc5e229cd89c7aa1c1f2eba86af25fb8a483de4abc1b50a04239270af895bf7f",
+   "all_args_sha256": "3836126a8485e419b901f2d6ac273a2377b024e8d37ed52e769950fbd2480edb",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "0000000000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "402c000000000000",
+       "3febd70a3d70a3d7",
+       "401c000000000000",
+       "4028000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "402c000000000000",
+       "3fec28f5c28f5c29",
+       "401c000000000000",
+       "4028000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 336019,
+     "args": [
+      [
+       "403a000000000000",
+       "3fedc28f5c28f5c3",
+       "3ff0000000000000",
+       "4039000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 533513,
+     "args": [
+      [
+       "403e000000000000",
+       "3fd3d70a3d70a3d7",
+       "4028000000000000",
+       "403d000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 554971,
+     "args": [
+      [
+       "403f000000000000",
+       "3fe8a3d70a3d70a4",
+       "3ff0000000000000",
+       "4020000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 570317,
+     "args": [
+      [
+       "403f000000000000",
+       "3fe6b851eb851eb8",
+       "4018000000000000",
+       "4034000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 575948,
+     "args": [
+      [
+       "403f000000000000",
+       "3fdd70a3d70a3d71",
+       "4020000000000000",
+       "403b000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 623170,
+     "args": [
+      [
+       "4040000000000000",
+       "0000000000000000",
+       "4018000000000000",
+       "4024000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1141517,
+     "args": [
+      [
+       "4043800000000000",
+       "3fc3333333333333",
+       "4035000000000000",
+       "4041000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1246339,
+     "args": [
+      [
+       "4044000000000000",
+       "3ff0000000000000",
+       "4044000000000000",
+       "4044000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist.range/small-exhaustive-3",
+   "batch_id": "81a1191f3584b9076fa013afbaaf68628cb19a6a7e00d9ba46107f7ad32a7a77",
+   "text_id": "2866db59d1824ffd1c95a723e577de886b905517516bfd6934225f96230342bb",
+   "len": 86860,
+   "claim": "exhaustive: the three-argument form, every 0 <= s <= n for n 1..40, p 0.00..1.00 step 0.01",
+   "canonical": "gen 1\nbatch binom.dist.range/small-exhaustive-3\nn = ints 1 .. 40\ns = ints 0 .. n\np = dec 0.00 .. 1.00 step 0.01\nspace n * s * p\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST.RANGE",
+     "run_id": "61eb872f834a7cb9eb7d284875553f3c940478337d724b9e4b8a28b9a6bdaae4",
+     "canonical": "call BINOM.DIST.RANGE ( n , p , s )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "202076beb5cb8774d0c95e3164315f97c188654bc1c63194bb48c08654b8f4f9",
+   "all_args_sha256": "f2f13db09d91cc8b54475bb412865a54fb4fa4ed501d6f901eb6633dce5a15c1",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "3f847ae147ae147b",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 20049,
+     "args": [
+      [
+       "4033000000000000",
+       "3fe051eb851eb852",
+       "4022000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 21700,
+     "args": [
+      [
+       "4034000000000000",
+       "3feb851eb851eb85",
+       "4014000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 33456,
+     "args": [
+      [
+       "4039000000000000",
+       "3fd0000000000000",
+       "401c000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 43430,
+     "args": [
+      [
+       "403c000000000000",
+       "0000000000000000",
+       "4039000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 61839,
+     "args": [
+      [
+       "4041000000000000",
+       "3fd147ae147ae148",
+       "4032000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 63607,
+     "args": [
+      [
+       "4041800000000000",
+       "3fe8f5c28f5c28f6",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4041800000000000",
+       "3febd70a3d70a3d7",
+       "4033000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4041800000000000",
+       "3fec28f5c28f5c29",
+       "4033000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 71898,
+     "args": [
+      [
+       "4042800000000000",
+       "3febd70a3d70a3d7",
+       "4022000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 86859,
+     "args": [
+      [
+       "4044000000000000",
+       "3ff0000000000000",
+       "4044000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "negbinom.dist/small-exhaustive",
+   "batch_id": "43898ee697255dbb88a1249daa4f2ce47ceffeced85967d7ae4d52b244d2e02c",
+   "text_id": "5754e78c4c1337beb9a4fef5ef7f7269ca247f3baa9308a9e3a2bb7842bd4e29",
+   "len": 1664000,
+   "claim": "exhaustive: f 0..64, s 1..64, p 0.005..1.000 step 0.005, both modes",
+   "canonical": "gen 1\nbatch negbinom.dist/small-exhaustive\nf = ints 0 .. 64\ns = ints 1 .. 64\np = dec 0.005 .. 1.000 step 0.005\ncum = list FALSE TRUE\nspace f * s * p * cum\n",
+   "calls": [
+    {
+     "function": "NEGBINOM.DIST",
+     "run_id": "64177ac17a7de956517c323a72352e038a18dd71696175f3d3e355c7922f45fa",
+     "canonical": "call NEGBINOM.DIST ( f , s , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "2385644a46520c224606a9444e04fd2af2f5e38c70c133b79f2eca4c381a02c5",
+   "all_args_sha256": "ce6782b754600889ed4602f4dc8015e8b369345af71fe69f66519df028650075",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f747ae147ae147b",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f747ae147ae147b",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4000000000000000",
+       "4042000000000000",
+       "3feae147ae147ae1",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4000000000000000",
+       "4042000000000000",
+       "3feb0a3d70a3d70a",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 461760,
+     "args": [
+      [
+       "4032000000000000",
+       "4008000000000000",
+       "3fd9eb851eb851ec",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 466072,
+     "args": [
+      [
+       "4032000000000000",
+       "402c000000000000",
+       "3fc7ae147ae147ae",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 832000,
+     "args": [
+      [
+       "4040000000000000",
+       "4040800000000000",
+       "3f747ae147ae147b",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 947442,
+     "args": [
+      [
+       "4042800000000000",
+       "3ff0000000000000",
+       "3fe3851eb851eb85",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1103891,
+     "args": [
+      [
+       "4045800000000000",
+       "4020000000000000",
+       "3fe75c28f5c28f5c",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1245674,
+     "args": [
+      [
+       "4048000000000000",
+       "4045800000000000",
+       "3fc851eb851eb852",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1407434,
+     "args": [
+      [
+       "404b000000000000",
+       "404f800000000000",
+       "3fe2e147ae147ae1",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1663999,
+     "args": [
+      [
+       "4050000000000000",
+       "4050000000000000",
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "negbinomdist/small-exhaustive",
+   "batch_id": "aec3975dd9707741e4e7b95c27e9f6150771ecc18e18308cbf6c9e0d361578e2",
+   "text_id": "e890a24839f34e7edabec48d55c74b04aee95ab703fbb7778473e0dd655217c6",
+   "len": 832000,
+   "claim": "exhaustive: f 0..64, s 1..64, p 0.005..1.000 step 0.005",
+   "canonical": "gen 1\nbatch negbinomdist/small-exhaustive\nf = ints 0 .. 64\ns = ints 1 .. 64\np = dec 0.005 .. 1.000 step 0.005\nspace f * s * p\n",
+   "calls": [
+    {
+     "function": "NEGBINOMDIST",
+     "run_id": "774c09e701fb8b97cf46a9ae6250aaf1774dbca1ef5cdfb7ceb35ed4e8ff7d8c",
+     "canonical": "call NEGBINOMDIST ( f , s , p )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "1050cde115a7560ccad2f46a88b988e411fb44b3d1476cfa4bb7de00e6387934",
+   "all_args_sha256": "b214f127eecccd1681c998f0cab7d2f97ad53ff8be67ccb138165e8a68063779",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f747ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f847ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 56218,
+     "args": [
+      [
+       "4010000000000000",
+       "403a000000000000",
+       "3fb851eb851eb852"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4014000000000000",
+       "4020000000000000",
+       "3fe5c28f5c28f5c3"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4014000000000000",
+       "4020000000000000",
+       "3fe5eb851eb851ec"
+      ]
+     ]
+    },
+    {
+     "index": 124048,
+     "args": [
+      [
+       "4022000000000000",
+       "4046800000000000",
+       "3fcf5c28f5c28f5c"
+      ]
+     ]
+    },
+    {
+     "index": 416000,
+     "args": [
+      [
+       "4040000000000000",
+       "4040800000000000",
+       "3f747ae147ae147b"
+      ]
+     ]
+    },
+    {
+     "index": 677144,
+     "args": [
+      [
+       "404a000000000000",
+       "404d000000000000",
+       "3fe7333333333333"
+      ]
+     ]
+    },
+    {
+     "index": 681362,
+     "args": [
+      [
+       "404a800000000000",
+       "402e000000000000",
+       "3fea147ae147ae14"
+      ]
+     ]
+    },
+    {
+     "index": 714632,
+     "args": [
+      [
+       "404b800000000000",
+       "404b000000000000",
+       "3fc51eb851eb851f"
+      ]
+     ]
+    },
+    {
+     "index": 741701,
+     "args": [
+      [
+       "404c800000000000",
+       "404e800000000000",
+       "3fe051eb851eb852"
+      ]
+     ]
+    },
+    {
+     "index": 831999,
+     "args": [
+      [
+       "4050000000000000",
+       "4050000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/pilot.gen",
+   "name": "binom.dist/appendix-b-rows",
+   "batch_id": "f95afb14e34a35d56ff0c65df1e3771e22056ecc8dde87ff61ee994e684aaa7e",
+   "text_id": "1de44e3dd213883503611565ccb5491e45c3c20daa6efcccb58244a0e18f7b64",
+   "len": 3,
+   "claim": "exhaustive: three of the 13 rows of plan appendix B, as a zip of four lists (the form milestone 3 uses for all 13)",
+   "canonical": "gen 1\nbatch binom.dist/appendix-b-rows\nk = list 0x408b400000000000 0x4041800000000000 0x4077400000000000\nn = list 0x4095d00000000000 0x405bc00000000000 0x40acf20000000000\np = list 0x3fee236427e3c783 0x3fe63fcf31197a38 0x3f9649c4e7ec5a40\ncum = list FALSE FALSE FALSE\nspace k & n & p & cum\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "34ad6d4aaa8170902a853f3cf8f655eb25e176e14ec281616dae1f15a4a2de4c",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 3,
+   "chunk0_args_sha256": "49794ea9e34acaf31857be0140e50bbedceae65453efffbf95089994b4b4e082",
+   "all_args_sha256": "49794ea9e34acaf31857be0140e50bbedceae65453efffbf95089994b4b4e082",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "408b400000000000",
+       "4095d00000000000",
+       "3fee236427e3c783",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "4041800000000000",
+       "405bc00000000000",
+       "3fe63fcf31197a38",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 2,
+     "args": [
+      [
+       "4077400000000000",
+       "40acf20000000000",
+       "3f9649c4e7ec5a40",
+       "FALSE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/plan-3.1.gen",
+   "name": "binom.dist/small-exhaustive",
+   "batch_id": "252bed2a91bd73a7bad092ac3f850a81982877aa84662a2739ac34ff7d172bc2",
+   "text_id": "fb539c8890fa2d99acfa87879569381a8b3072d96a0df996d560528f97e2888d",
+   "len": 4294290,
+   "claim": "exhaustive: every n <= 64, every k <= n, every 3-decimal p in [0, 1], both modes",
+   "canonical": "gen 1\nbatch binom.dist/small-exhaustive\nn = ints 0 .. 64\nk = ints 0 .. n\np = dec 0.000 .. 1.000 step 0.001\ncum = list FALSE TRUE\nspace n * k * p * cum\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "d0cc96f902d2354a6658653f7151c746ae753d2d7ea1300467695979a0aa82b6",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "b3fdc667c1305a0e88080784eafeaa5d358d8ad3effed4cbbaf6d0e617dc2456",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "b063ae743e70945eeebb2c8bbb2e44e19c5b3784ccb9f6ce360facbf1738d9eb",
+   "all_args_sha256": "f2627fad7e754b1fdf263b7ddb58958658e55f9df2713e0ebad21c7d0edf50b1",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "0000000000000000",
+       "0000000000000000",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "0000000000000000",
+       "0000000000000000",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "0000000000000000",
+       "0000000000000000",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "0000000000000000",
+       "0000000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4010000000000000",
+       "401c000000000000",
+       "3fe7851eb851eb85",
+       "TRUE"
+      ],
+      [
+       "4010000000000000",
+       "401c000000000000",
+       "3fe7851eb851eb85",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4010000000000000",
+       "401c000000000000",
+       "3fe78d4fdf3b645a",
+       "FALSE"
+      ],
+      [
+       "4010000000000000",
+       "401c000000000000",
+       "3fe78d4fdf3b645a",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1469519,
+     "args": [
+      [
+       "403f000000000000",
+       "4042800000000000",
+       "3f9999999999999a",
+       "TRUE"
+      ],
+      [
+       "403f000000000000",
+       "4042800000000000",
+       "3f9999999999999a",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1692694,
+     "args": [
+      [
+       "4039000000000000",
+       "4044000000000000",
+       "3fe010624dd2f1aa",
+       "FALSE"
+      ],
+      [
+       "4039000000000000",
+       "4044000000000000",
+       "3fe010624dd2f1aa",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1936960,
+     "args": [
+      [
+       "4035000000000000",
+       "4045800000000000",
+       "3fe06a7ef9db22d1",
+       "FALSE"
+      ],
+      [
+       "4035000000000000",
+       "4045800000000000",
+       "3fe06a7ef9db22d1",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 2074250,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4046800000000000",
+       "3fb6c8b439581062",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "4046800000000000",
+       "3fb6c8b439581062",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 2147145,
+     "args": [
+      [
+       "4042800000000000",
+       "4046800000000000",
+       "3fe0000000000000",
+       "TRUE"
+      ],
+      [
+       "4042800000000000",
+       "4046800000000000",
+       "3fe0000000000000",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 2688083,
+     "args": [
+      [
+       "4030000000000000",
+       "4049800000000000",
+       "3fe65e353f7ced91",
+       "TRUE"
+      ],
+      [
+       "4030000000000000",
+       "4049800000000000",
+       "3fe65e353f7ced91",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 4157360,
+     "args": [
+      [
+       "404e000000000000",
+       "404f800000000000",
+       "3fe353f7ced91687",
+       "FALSE"
+      ],
+      [
+       "404e000000000000",
+       "404f800000000000",
+       "3fe353f7ced91687",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 4294289,
+     "args": [
+      [
+       "4050000000000000",
+       "4050000000000000",
+       "3ff0000000000000",
+       "TRUE"
+      ],
+      [
+       "4050000000000000",
+       "4050000000000000",
+       "3ff0000000000000",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/plan-3.1.gen",
+   "name": "binom.dist/small-p-decimal",
+   "batch_id": "08da577564df8c076affec79c17b7c0770869ea0f5cdb520ee4229e5083ed839",
+   "text_id": "6ef6be1fd46544fc71eb202b6ea6d51e4ef4aa11d7db70dd13065bf3dde550dc",
+   "len": 1486448,
+   "claim": "exhaustive: p = j * 10^-6 for j 1..488 (all below 2^-11), n 1..256, six positions of k, both modes",
+   "canonical": "gen 1\nbatch binom.dist/small-p-decimal\np = dec 0.000001 .. 0.000488 step 0.000001\nn = ints 1 .. 256\nk = distinct ( 0 , 1 , floor ( n / 4 ) , floor ( n / 2 ) , n - 1 , n )\ncum = list FALSE TRUE\nspace p * n * k * cum\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "72a2b65ff26210c19809007f0fb46acbdfa51e31d4044cf9d8c8dac1863f24c8",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "0ab4469ae359ec1974747da9a249831be747e27892c9ebdacd1ce1a5b656fe5c",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "b5e077cee8c5cae945a814cb777912c3358ae0c92f219636fb33ad46bcbd2bd0",
+   "all_args_sha256": "9f94442bfcdb13256725b2b28e0662fba936541b942918a7704e77b982efdab5",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3eb0c6f7a0b5ed8d",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 45353,
+     "args": [
+      [
+       "406c800000000000",
+       "406c800000000000",
+       "3eef75104d551d69",
+       "TRUE"
+      ],
+      [
+       "406c800000000000",
+       "406c800000000000",
+       "3eef75104d551d69",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4060a00000000000",
+       "4060a00000000000",
+       "3ef711947cfa26a2",
+       "TRUE"
+      ],
+      [
+       "4060a00000000000",
+       "4060a00000000000",
+       "3ef711947cfa26a2",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "0000000000000000",
+       "4060c00000000000",
+       "3ef711947cfa26a2",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "4060c00000000000",
+       "3ef711947cfa26a2",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 359503,
+     "args": [
+      [
+       "4000000000000000",
+       "4022000000000000",
+       "3f1f31f46ed245b3",
+       "TRUE"
+      ],
+      [
+       "4000000000000000",
+       "4022000000000000",
+       "3f1f31f46ed245b3",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 499362,
+     "args": [
+      [
+       "406e200000000000",
+       "406e200000000000",
+       "3f257eed45e9185d",
+       "FALSE"
+      ],
+      [
+       "406e200000000000",
+       "406e200000000000",
+       "3f257eed45e9185d",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 743224,
+     "args": [
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "FALSE"
+      ],
+      [
+       "0000000000000000",
+       "3ff0000000000000",
+       "3f300e6afcce1c58",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 906047,
+     "args": [
+      [
+       "404d800000000000",
+       "405d800000000000",
+       "3f33879c4113c686",
+       "TRUE"
+      ],
+      [
+       "404d800000000000",
+       "405d800000000000",
+       "3f33879c4113c686",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1146916,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4061400000000000",
+       "3f38b502ababead5",
+       "FALSE"
+      ],
+      [
+       "3ff0000000000000",
+       "4061400000000000",
+       "3f38b502ababead5",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 1219337,
+     "args": [
+      [
+       "3ff0000000000000",
+       "4054400000000000",
+       "3f3a47a9e2bcf91a",
+       "TRUE"
+      ],
+      [
+       "3ff0000000000000",
+       "4054400000000000",
+       "3f3a47a9e2bcf91a",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1486447,
+     "args": [
+      [
+       "4070000000000000",
+       "4070000000000000",
+       "3f3ffb480a5accd5",
+       "TRUE"
+      ],
+      [
+       "4070000000000000",
+       "4070000000000000",
+       "3f3ffb480a5accd5",
+       "TRUE"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/plan-3.1.gen",
+   "name": "binom.dist/large-n-sampled",
+   "batch_id": "68d5a0460664910bfce7f7e5e1871394dd76ebccee7601359924220cad95ff78",
+   "text_id": "6261b6647da45ace01e4430321cef606ae72485db6e3ca2f1bd417d4ca38beae",
+   "len": 4000000,
+   "claim": "sampled: n log-uniform in [2^7, 2^31), k within 64 of the mode, p uniform 53-bit",
+   "canonical": "gen 1\nbatch binom.dist/large-n-sampled\nn0 = loguniform 2 ^ 7 .. 2 ^ 31\nn = floor ( n0 )\np = uniform 0 .. 1\nd = randint - 64 .. 64\nk = clamp ( floor ( n * p ) + d , 0 , n )\ncum = list FALSE TRUE\nspace sample 4000000 of ( n0 , p , d , cum ) seed 1\n",
+   "calls": [
+    {
+     "function": "BINOM.DIST",
+     "run_id": "3a8086ec11063764b976aa235f1f8b8c4a0e17e3eb4144230147e20ea23bb05c",
+     "canonical": "call BINOM.DIST ( k , n , p , cum )"
+    },
+    {
+     "function": "BINOMDIST",
+     "run_id": "0bab3a5d0147ef60e40ec4d882057da106fd57eacd01ee442603518b34968881",
+     "canonical": "call BINOMDIST ( k , n , p , cum )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "10005e6dc798cd2354262359b7c178bd1c2173a0e131d041a4b196d8eacfa6e0",
+   "all_args_sha256": "0b708d83ac47f681f78fb1730573f46cb8f4ea203586695fde578ab083e1d7da",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "4107a1b000000000",
+       "4119bcbc00000000",
+       "3fdd622da49f8d1a",
+       "TRUE"
+      ],
+      [
+       "4107a1b000000000",
+       "4119bcbc00000000",
+       "3fdd622da49f8d1a",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "40e36a0000000000",
+       "40ebb40000000000",
+       "3fe66c3a3f54bb61",
+       "TRUE"
+      ],
+      [
+       "40e36a0000000000",
+       "40ebb40000000000",
+       "3fe66c3a3f54bb61",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "40dc270000000000",
+       "40de198000000000",
+       "3fedf3aa9eeee40d",
+       "TRUE"
+      ],
+      [
+       "40dc270000000000",
+       "40de198000000000",
+       "3fedf3aa9eeee40d",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4147f72600000000",
+       "415fc6bd40000000",
+       "3fd8225824de98e0",
+       "FALSE"
+      ],
+      [
+       "4147f72600000000",
+       "415fc6bd40000000",
+       "3fd8225824de98e0",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 303668,
+     "args": [
+      [
+       "40ced48000000000",
+       "40fceee000000000",
+       "3fc1156a2d8708a8",
+       "TRUE"
+      ],
+      [
+       "40ced48000000000",
+       "40fceee000000000",
+       "3fc1156a2d8708a8",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 2000000,
+     "args": [
+      [
+       "0000000000000000",
+       "407fc00000000000",
+       "3f7d4dbd77367f00",
+       "TRUE"
+      ],
+      [
+       "0000000000000000",
+       "407fc00000000000",
+       "3f7d4dbd77367f00",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 2348494,
+     "args": [
+      [
+       "41c4e340af000000",
+       "41ca6c5483800000",
+       "3fe94bd604069a61",
+       "FALSE"
+      ],
+      [
+       "41c4e340af000000",
+       "41ca6c5483800000",
+       "3fe94bd604069a61",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 2627253,
+     "args": [
+      [
+       "4050000000000000",
+       "4063600000000000",
+       "3fd14bb046b8e0ec",
+       "FALSE"
+      ],
+      [
+       "4050000000000000",
+       "4063600000000000",
+       "3fd14bb046b8e0ec",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 3190755,
+     "args": [
+      [
+       "40f5476000000000",
+       "410ac9c000000000",
+       "3fd96af7a552c8ce",
+       "FALSE"
+      ],
+      [
+       "40f5476000000000",
+       "410ac9c000000000",
+       "3fd96af7a552c8ce",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 3706126,
+     "args": [
+      [
+       "4154d58480000000",
+       "415ebeab40000000",
+       "3fe5af41d9ecb5ef",
+       "TRUE"
+      ],
+      [
+       "4154d58480000000",
+       "415ebeab40000000",
+       "3fe5af41d9ecb5ef",
+       "TRUE"
+      ]
+     ]
+    },
+    {
+     "index": 3752405,
+     "args": [
+      [
+       "4052000000000000",
+       "406a200000000000",
+       "3fd432c8ed8d2498",
+       "FALSE"
+      ],
+      [
+       "4052000000000000",
+       "406a200000000000",
+       "3fd432c8ed8d2498",
+       "FALSE"
+      ]
+     ]
+    },
+    {
+     "index": 3999999,
+     "args": [
+      [
+       "415175dbc0000000",
+       "41624ea760000000",
+       "3fde850c5f7bd918",
+       "FALSE"
+      ],
+      [
+       "415175dbc0000000",
+       "41624ea760000000",
+       "3fde850c5f7bd918",
+       "FALSE"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 4000000
+  },
+  {
+   "file": "recipes/plan-appendix-a.gen",
+   "name": "round/decimal-halves",
+   "batch_id": "bb57668f960d45b03adc23a35e747a6f53cd8626bf24be5135fedb997c2ee32c",
+   "text_id": "3ffe712de2caa922e2e0e3158bce7c98af4bf3031094bc04cc11a57da08d5206",
+   "len": 2000000,
+   "claim": "sampled: decimal-typed x ending in 5 one place past num_digits, 0..15 digits, with 2 ulps either side",
+   "canonical": "gen 1\nbatch round/decimal-halves\nd = ints 0 .. 15\nm = randint 1 .. 999999\nx0 = ( m * 10 + 5 ) / pow10 ( d + 1 )\nx = around x0 - 2 .. 2\nspace sample 2000000 of ( d , m , x ) seed 1\n",
+   "calls": [
+    {
+     "function": "ROUND",
+     "run_id": "5655fd19241e9c2915fb4404756718cc425c0a1b1c2f43e985d76a23f1ad7c14",
+     "canonical": "call ROUND ( x , d )"
+    },
+    {
+     "function": "ROUNDUP",
+     "run_id": "4712912123c4add6c92abc47027f0054e988e9bfa5144bea898901c23136d12d",
+     "canonical": "call ROUNDUP ( x , d )"
+    },
+    {
+     "function": "ROUNDDOWN",
+     "run_id": "ef23a58ff7c7f8e91c695b8de578c869dcb79fc5aee9f6e67dd54f6d6fa124d4",
+     "canonical": "call ROUNDDOWN ( x , d )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "c53f963e21cf9fc515196db84a2a176dc7e3013d7d50e840503dbaeffadd6a8e",
+   "all_args_sha256": "18bc6382bc89904191a9492959559136b0dac119a64a7d95a75eab25ed1d89c5",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3f0ec4c9f08fcfb3",
+       "4024000000000000"
+      ],
+      [
+       "3f0ec4c9f08fcfb3",
+       "4024000000000000"
+      ],
+      [
+       "3f0ec4c9f08fcfb3",
+       "4024000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "40b56190a3d70a3f",
+       "4000000000000000"
+      ],
+      [
+       "40b56190a3d70a3f",
+       "4000000000000000"
+      ],
+      [
+       "40b56190a3d70a3f",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 60385,
+     "args": [
+      [
+       "3fb5d69c59677a63",
+       "401c000000000000"
+      ],
+      [
+       "3fb5d69c59677a63",
+       "401c000000000000"
+      ],
+      [
+       "3fb5d69c59677a63",
+       "401c000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "411024c200000002",
+       "0000000000000000"
+      ],
+      [
+       "411024c200000002",
+       "0000000000000000"
+      ],
+      [
+       "411024c200000002",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "3f44e05c76a37566",
+       "4022000000000000"
+      ],
+      [
+       "3f44e05c76a37566",
+       "4022000000000000"
+      ],
+      [
+       "3f44e05c76a37566",
+       "4022000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 248587,
+     "args": [
+      [
+       "4054c3460aa64c2e",
+       "4010000000000000"
+      ],
+      [
+       "4054c3460aa64c2e",
+       "4010000000000000"
+      ],
+      [
+       "4054c3460aa64c2e",
+       "4010000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 390734,
+     "args": [
+      [
+       "3e10f87f8334f5dc",
+       "402e000000000000"
+      ],
+      [
+       "3e10f87f8334f5dc",
+       "402e000000000000"
+      ],
+      [
+       "3e10f87f8334f5dc",
+       "402e000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 745163,
+     "args": [
+      [
+       "409f30999999999c",
+       "3ff0000000000000"
+      ],
+      [
+       "409f30999999999c",
+       "3ff0000000000000"
+      ],
+      [
+       "409f30999999999c",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 745853,
+     "args": [
+      [
+       "40bc481333333334",
+       "4000000000000000"
+      ],
+      [
+       "40bc481333333334",
+       "4000000000000000"
+      ],
+      [
+       "40bc481333333334",
+       "4000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1000000,
+     "args": [
+      [
+       "4123e08900000000",
+       "0000000000000000"
+      ],
+      [
+       "4123e08900000000",
+       "0000000000000000"
+      ],
+      [
+       "4123e08900000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1893226,
+     "args": [
+      [
+       "3e3114baf20c8a80",
+       "402c000000000000"
+      ],
+      [
+       "3e3114baf20c8a80",
+       "402c000000000000"
+      ],
+      [
+       "3e3114baf20c8a80",
+       "402c000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1999999,
+     "args": [
+      [
+       "411f10b600000002",
+       "0000000000000000"
+      ],
+      [
+       "411f10b600000002",
+       "0000000000000000"
+      ],
+      [
+       "411f10b600000002",
+       "0000000000000000"
+      ]
+     ]
+    }
+   ],
+   "distinct_invocations": 1975226
+  },
+  {
+   "file": "recipes/plan-appendix-a.gen",
+   "name": "edate/all-serials",
+   "batch_id": "b7c3c32238edd81d829256a98edeb9ea7df0f4104c6dff602a12fbb210f14564",
+   "text_id": "5059384afafdb15d48967b7618d0bf34683580efd978497bbd0b7929b013d54f",
+   "len": 3579450,
+   "claim": "exhaustive: every serial 1..73050 (1900 to 2099), months -24..24",
+   "canonical": "gen 1\nbatch edate/all-serials\ns = ints 1 .. 73050\nm = ints - 24 .. 24\nspace s * m\n",
+   "calls": [
+    {
+     "function": "EDATE",
+     "run_id": "194f28c7e46f4762c439e055e5f307b56d9d4c7841ccf985033149b43d5c8685",
+     "canonical": "call EDATE ( s , m )"
+    },
+    {
+     "function": "EOMONTH",
+     "run_id": "af3e5c197e86ba060ed98c8f15a0fb030d4360c7235aded06bb2961d217649fb",
+     "canonical": "call EOMONTH ( s , m )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "7845f510233fc18ef45aa1440f6d8a6db5c3c83d9d3a735d3fe45d8299590df1",
+   "all_args_sha256": "94a363a26374428bd088ee45f3da29a161c581172261e3d1d9bca4240afc966d",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3ff0000000000000",
+       "c038000000000000"
+      ],
+      [
+       "3ff0000000000000",
+       "c038000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3ff0000000000000",
+       "c037000000000000"
+      ],
+      [
+       "3ff0000000000000",
+       "c037000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "4094e80000000000",
+       "c000000000000000"
+      ],
+      [
+       "4094e80000000000",
+       "c000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "4094e80000000000",
+       "bff0000000000000"
+      ],
+      [
+       "4094e80000000000",
+       "bff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 545650,
+     "args": [
+      [
+       "40c5c00000000000",
+       "4026000000000000"
+      ],
+      [
+       "40c5c00000000000",
+       "4026000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 923751,
+     "args": [
+      [
+       "40d2694000000000",
+       "c035000000000000"
+      ],
+      [
+       "40d2694000000000",
+       "c035000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1148099,
+     "args": [
+      [
+       "40d6e1c000000000",
+       "4014000000000000"
+      ],
+      [
+       "40d6e1c000000000",
+       "4014000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1789725,
+     "args": [
+      [
+       "40e1d5c000000000",
+       "c038000000000000"
+      ],
+      [
+       "40e1d5c000000000",
+       "c038000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2243659,
+     "args": [
+      [
+       "40e65ba000000000",
+       "4037000000000000"
+      ],
+      [
+       "40e65ba000000000",
+       "4037000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 2303584,
+     "args": [
+      [
+       "40e6f48000000000",
+       "4035000000000000"
+      ],
+      [
+       "40e6f48000000000",
+       "4035000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 3388220,
+     "args": [
+      [
+       "40f0e1c000000000",
+       "c01c000000000000"
+      ],
+      [
+       "40f0e1c000000000",
+       "c01c000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 3579449,
+     "args": [
+      [
+       "40f1d5a000000000",
+       "4038000000000000"
+      ],
+      [
+       "40f1d5a000000000",
+       "4038000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/plan-appendix-a.gen",
+   "name": "pmt/typed-loans",
+   "batch_id": "fc05c08f96e4c03ef64b926ed17da9a70571cea2ca533dfb3ae099a1d0064829",
+   "text_id": "67e31f4691c82d2ce4b94bd12c5d665f0e9a156f8bf1f5fb8e342e72c1e074f3",
+   "len": 384000,
+   "claim": "exhaustive: rate 0.0025..0.2500 step 0.0025 as typed, also divided by 12; nper 1..480; pv 1000 and 250000; both types",
+   "canonical": "gen 1\nbatch pmt/typed-loans\nr0 = dec 0.0025 .. 0.2500 step 0.0025\nr = distinct ( r0 , r0 / 12 )\nn = ints 1 .. 480\npv = list 1000 250000\nt = list 0 1\nspace r0 * r * n * pv * t\n",
+   "calls": [
+    {
+     "function": "PMT",
+     "run_id": "defbcb37cc485a8f131a4046bac210a42e1a3aaa7fd6e67f06c12757dd85bcf2",
+     "canonical": "call PMT ( r , n , pv , 0 , t )"
+    }
+   ],
+   "chunk0_rows": 65536,
+   "chunk0_args_sha256": "2623e996e2672463f98de2172d9a5b1ee987e79de429cd87ab8b1a58a107d6f6",
+   "all_args_sha256": "f4d8d3b1b8e4a8d9434ab2e70dd90848ad483c2957bc04874142d69b63bd9113",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "3f647ae147ae147b",
+       "3ff0000000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "3f647ae147ae147b",
+       "3ff0000000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65535,
+     "args": [
+      [
+       "3fa70a3d70a3d70a",
+       "4050000000000000",
+       "410e848000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 65536,
+     "args": [
+      [
+       "3fa70a3d70a3d70a",
+       "4050400000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 95057,
+     "args": [
+      [
+       "3f75555555555555",
+       "406ea00000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 105800,
+     "args": [
+      [
+       "3f77e4b17e4b17e5",
+       "4049800000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 124154,
+     "args": [
+      [
+       "3fb51eb851eb851f",
+       "4073f00000000000",
+       "410e848000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 169878,
+     "args": [
+      [
+       "3fbccccccccccccd",
+       "406cc00000000000",
+       "410e848000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 192000,
+     "args": [
+      [
+       "3fc051eb851eb852",
+       "3ff0000000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 338788,
+     "args": [
+      [
+       "3fcc7ae147ae147b",
+       "406b400000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 369476,
+     "args": [
+      [
+       "3fcf0a3d70a3d70a",
+       "406a400000000000",
+       "408f400000000000",
+       "0000000000000000",
+       "0000000000000000"
+      ]
+     ]
+    },
+    {
+     "index": 383999,
+     "args": [
+      [
+       "3f95555555555555",
+       "407e000000000000",
+       "410e848000000000",
+       "0000000000000000",
+       "3ff0000000000000"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "file": "recipes/plan-appendix-a.gen",
+   "name": "text/number-formats",
+   "batch_id": "c21ac19282f13c634bbc2d9a24909f32423d53165796ef1644ea42cec222afa1",
+   "text_id": "1db74d65c08d7cd5659fe8a07a094cf594b2e0c8cb1784460f3a42efba1ba784",
+   "len": 24456,
+   "claim": "exhaustive: 6 format strings, 3-decimal values -2..2 and powers of ten 10^-12..10^12 times 1, 2.5, 9.995",
+   "canonical": "gen 1\nbatch text/number-formats\nf = list \"0\" \"0.00\" \"#,##0\" \"0.0E+00\" \"0%\" \"# ?/?\"\nv = cat ( dec - 2.000 .. 2.000 step 0.001 , pow10 - 12 .. 12 x 1 2.5 9.995 )\nspace f * v\n",
+   "calls": [
+    {
+     "function": "TEXT",
+     "run_id": "cf727f1516d8e4e1b5b40475afcb500493450e040f2f0e3faa32d84cb29e1d0b",
+     "canonical": "call TEXT ( v , f )"
+    }
+   ],
+   "chunk0_rows": 24456,
+   "chunk0_args_sha256": "5cb8f23b07064909e2aaa512b1575bdb946b5cad3c716b958e385e980bc7e401",
+   "all_args_sha256": "5cb8f23b07064909e2aaa512b1575bdb946b5cad3c716b958e385e980bc7e401",
+   "vectors": [
+    {
+     "index": 0,
+     "args": [
+      [
+       "c000000000000000",
+       "t:0030"
+      ]
+     ]
+    },
+    {
+     "index": 1,
+     "args": [
+      [
+       "bffffbe76c8b4396",
+       "t:0030"
+      ]
+     ]
+    },
+    {
+     "index": 6636,
+     "args": [
+      [
+       "3fe1eb851eb851ec",
+       "t:0030002e00300030"
+      ]
+     ]
+    },
+    {
+     "index": 11976,
+     "args": [
+      [
+       "3ffd2f1a9fbe76c9",
+       "t:0023002c002300230030"
+      ]
+     ]
+    },
+    {
+     "index": 12228,
+     "args": [
+      [
+       "c000000000000000",
+       "t:0030002e00300045002b00300030"
+      ]
+     ]
+    },
+    {
+     "index": 16696,
+     "args": [
+      [
+       "bff9ba5e353f7cee",
+       "t:00300025"
+      ]
+     ]
+    },
+    {
+     "index": 17712,
+     "args": [
+      [
+       "bfe2f1a9fbe76c8b",
+       "t:00300025"
+      ]
+     ]
+    },
+    {
+     "index": 21510,
+     "args": [
+      [
+       "bfebd70a3d70a3d7",
+       "t:00230020003f002f003f"
+      ]
+     ]
+    },
+    {
+     "index": 22456,
+     "args": [
+      [
+       "3fb374bc6a7ef9db",
+       "t:00230020003f002f003f"
+      ]
+     ]
+    },
+    {
+     "index": 24455,
+     "args": [
+      [
+       "42a22e48d95c0000",
+       "t:00230020003f002f003f"
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}
