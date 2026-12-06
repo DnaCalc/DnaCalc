@@ -8142,6 +8142,21 @@ fn forecast_ets_seasonality_resolves_competing_bins() {
             0xbfec_62bb_f0a0_df9d, 0x3fef_33ab_fd14_b052, 0x3fec_f66c_dec4_fd78, 0xbff0_79db_c9f8_853f,
             0x3fd5_8ac2_e5dd_217c, 0x3ff1_70bf_ee6a_0a31,
         ]),
+        (5.0, &[
+            0xbfd8_40a2_fce1_7d7c, 0x3fe9_6a53_2051_f005, 0x3fe1_befb_d254_3362, 0xbfc5_16ac_7540_1faa,
+            0xbfe9_89b2_3bba_c779, 0xbfe7_d813_03cf_9f3e, 0x3fb0_a077_94b8_3b4c, 0x3ff1_e847_fd02_871a,
+            0x3fe5_15b1_076d_e012, 0xbfdc_f9d1_5c02_87eb, 0xbfe8_7061_299c_4c63, 0xbfca_9523_467f_4f2b,
+            0x3fe3_a2d1_bb4b_168c, 0x3fe7_8db8_2127_97e5, 0xbfac_93fa_6959_1460, 0xbff3_63e1_9060_6550,
+            0xbfee_fb70_c104_135e, 0x3fcf_44a2_4631_5343, 0x3feb_94d9_22ab_ea98, 0x3fdd_1454_f786_d3dd,
+            0xbfe2_a148_d35b_fddd, 0xbfef_7bbf_1dd5_3902, 0xbfe5_8d72_1f17_c2c0, 0x3fe7_82ce_fb6f_8131,
+            0x3fe6_996b_503b_353c, 0x3fc6_e4a5_4627_29a0, 0xbfed_a62b_244f_01c7, 0xbfe9_58ee_3ad2_9bd3,
+            0x3fe5_14f0_2c70_63e2, 0x3ff3_e91e_ac08_e6c8, 0x3f9a_632d_6844_91a0, 0xbfe7_1a01_8077_455d,
+            0xbff4_fd90_c7bc_95ed, 0xbfd3_48c2_c47c_f716, 0x3fee_b05e_f528_f2a4, 0x3fef_861f_655e_75b1,
+            0x3f7a_9187_ab50_c30c, 0xbfea_a1cc_b692_f1df, 0xbfee_4025_ec78_b71e, 0x3fdb_bc5f_4b0a_e29c,
+            0x3fe5_9a1d_a9ec_6025, 0x3fe7_38a6_3234_82a5, 0xbfe3_f5bc_1094_1986, 0xbff2_93a5_4ca5_b312,
+            0xbfe1_97cd_b313_1c2e, 0x3fe1_23bb_e413_4c00, 0x3ff2_6a13_d66a_bc7c, 0xbfae_729b_68a1_f894,
+            0xbfea_28fe_6b77_bf78,
+        ]),
     ];
     for &(expected, bits) in rows {
         let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
