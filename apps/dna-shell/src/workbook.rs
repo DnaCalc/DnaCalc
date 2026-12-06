@@ -17,6 +17,8 @@ use std::rc::Rc;
 
 mod macros;
 mod proposals;
+mod sheet_rename;
+mod sheet_tab_menu;
 mod studio;
 mod view_requests;
 use proposals::Proposals;
@@ -124,6 +126,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
             calc_skin::ScenarioChange::Remove => format!("Delete scenario {}", scenario.name),
         },
         ModelPropertyDiff::WorksheetInserted { name, .. } => format!("Add worksheet {name}"),
+        ModelPropertyDiff::WorksheetRenamed { before, after, .. } => format!("Rename worksheet {before} to {after}"),
         ModelPropertyDiff::CellFormat { at, before, after } => {
             let style =
                 |id: Option<u32>| id.map_or_else(|| "File format".into(), |id| format!("Format {id}"));
@@ -409,6 +412,10 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             session.bind(Layer::Editor, When::parse(edit).unwrap(), chord, CommandId::new(pointing));
         }
     }
+    session.register(spec(sheet_rename::COMMAND, "Rename Sheet", "view:classic && mode:ready && writable"), move |_| {
+        let sheet = selected_tab(session).ok_or("Select a worksheet to rename.")?;
+        session.local::<sheet_rename::SheetRename>().open(session, sheet)
+    });
     for (id, label, forward, chords) in [
         ("deck.next-tip", "Next key tip", true, ["Tab", "ArrowRight", "ArrowDown"]),
         ("deck.previous-tip", "Previous key tip", false, ["Shift+Tab", "ArrowLeft", "ArrowUp"]),
@@ -908,6 +915,8 @@ pub fn workbook(
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = NodeRef::<leptos::html::Main>::new();
+    let sheet_rename = session.local::<sheet_rename::SheetRename>();
+    let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
     Effect::new(move |was: Option<bool>| {
@@ -993,7 +1002,11 @@ pub fn workbook(
                     extend_overtype_selection(&event);
                 }
             }
+            on:pointerdown=move |event: leptos::ev::PointerEvent| sheet_tab_menu.outside(&event)
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
+            if sheet_tab_menu.escape(&event) {
+                return;
+            }
             let focus = focus_of(&event);
             let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
             let component = keyboard_component(&event);
@@ -1209,13 +1222,26 @@ pub fn workbook(
                         let worksheet = entry.worksheet;
                         let chart = entry.chart;
                         let name = entry.name.clone();
+                        let context_entry = entry.clone();
+                        let select_context_tab = move || {
+                            if selected_tab(session) != Some(id) {
+                                select_tab(session, &context_entry, false);
+                            }
+                        };
+                        let select_keyboard_tab = select_context_tab.clone();
+                        let renaming = move || sheet_rename.showing(session, id);
                         let badges = Memo::new(move |_| {
                             if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
                         });
                         view! {
                             <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
+                                hidden=renaming
                                 data-worksheet-slot=worksheet.then_some(id.0)
                                 data-worksheet-generation=worksheet.then_some(id.1)
+                                aria-haspopup=move || {
+                                    let context = session.context();
+                                    (worksheet && context.view.0 == "classic" && !context.read_only).then_some("menu")
+                                }
                                 data-dnacalc=chart.then_some("chart-tab")
                                 disabled=move || chart && session.mode().editing()
                                 data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
@@ -1228,7 +1254,22 @@ pub fn workbook(
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())>
+                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())
+                                on:contextmenu=move |event: leptos::ev::MouseEvent| {
+                                    if worksheet && sheet_tab_menu.mouse(session, id, &event) {
+                                        select_context_tab();
+                                    }
+                                }
+                                on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                                    if worksheet && sheet_tab_menu.keyboard(session, id, &event) {
+                                        select_keyboard_tab();
+                                    }
+                                }
+                                on:dblclick=move |_| {
+                                    if worksheet {
+                                        let _ = sheet_rename.open(session, id);
+                                    }
+                                }>
                                 {name}
                                 {move || badges.get().into_iter().map(|badge| view! {
                                     <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
@@ -1236,9 +1277,13 @@ pub fn workbook(
                                         data-active=badge.current.to_string() aria-hidden="true"></span>
                                 }).collect_view()}
                             </button>
+                            <Show when=renaming>
+                                {sheet_rename.input(session, stage_node)}
+                            </Show>
                         }
                     }).collect_view()}
             </nav>
+            {sheet_tab_menu.view(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip">
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
                 {move || session.overtype().then(|| view! {

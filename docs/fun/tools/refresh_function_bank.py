@@ -2,8 +2,9 @@
 
 Reads crates/calc-func/witness-status.tsv (full bank) and its git history (last commit of each day),
 the Excel Functions Handbook build's per-function JSON (families, descriptions, verdicts, notes) and
-open beads in .beads/issues.jsonl whose title names a function, then rewrites the three `const`
-lines (BANK, HIST, BANK_AT) in the data asset. Run from the repository root:
+open beads in .beads/issues.jsonl whose title names a function, and the canary files'
+coverage (crates/calc-func/tests/canaries), then rewrites the `const` lines (BANK, HIST,
+BANK_AT, FUZZ, PORTFOLIO) in the data asset. Run from the repository root:
 
     py -3 docs/fun/tools/refresh_function_bank.py --handbook ../handbook-preview/site/build/api/functions
 """
@@ -11,6 +12,7 @@ import argparse, collections, csv, datetime, io, json, os, re, subprocess, sys
 
 STATUS = 'crates/calc-func/witness-status.tsv'
 FUZZ_STATUS = 'crates/calc-func/fuzz-status.tsv'
+CANARIES = 'crates/calc-func/tests/canaries'
 DATA = 'docs/fun/function-bank-data.js'
 LANDSCAPES = 'docs/fun/function-bank-landscapes.js'
 CALL_CLASSES = ('exact', 'last_bit', 'numeric', 'gross', 'structural', 'refused', 'excluded')
@@ -59,6 +61,29 @@ def load_fuzz_status(path):
                 int(r.get('harness_faults') or 0),
             ]
     return fuzz
+
+
+def load_portfolio(path=CANARIES):
+    """Per function (and alias): its canary file's coverage, as the header states it and
+    `cargo xtask fuzz canary check` recomputes it (dnacalc-witness-set/2, dc-lt5jh)."""
+    out = {}
+    if not os.path.isdir(path):
+        return out
+    for fn in sorted(os.listdir(path)):
+        if not fn.endswith('.jsonl'):
+            continue
+        lines = open(os.path.join(path, fn), encoding='utf-8').read().splitlines()
+        head = json.loads(lines[0])
+        cov = head.get('coverage') or {}
+        why = collections.Counter(w for line in lines[1:] for w in json.loads(line)['why'])
+        holes = sum(len(g['what']) for g in cov.get('holes', []))
+        unkeyed = sum(1 for r in head.get('readings', []) if 'excel_key' not in r)
+        entry = [head['function'], cov.get('rows'), cov.get('signatures'), cov.get('typed'), cov.get('typed_declared'),
+                 cov.get('strata'), cov.get('strata_declared'), cov.get('cells'), cov.get('cells_declared'),
+                 why['regression'], why['representative'], holes, unkeyed, len(head.get('readings', []))]
+        for name in [head['function']] + head.get('aliases', []):
+            out[name] = entry
+    return out
 
 
 def main():
@@ -115,8 +140,9 @@ def main():
     lines = ('const BANK=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n'
              + 'const HIST=' + json.dumps(hist, separators=(',', ':')) + ';\n'
              + 'const BANK_AT=' + json.dumps(head + ', ' + dates[-1]) + ';\n'
-             + 'const FUZZ=' + json.dumps(fuzz, ensure_ascii=False, separators=(',', ':'), sort_keys=True) + ';\n')
-    new, k = re.subn(r'const BANK=.*?\nconst HIST=.*?\nconst BANK_AT=.*?;\n(?:const FUZZ=.*?;\n)?', lambda m: lines, page, count=1, flags=re.S)
+             + 'const FUZZ=' + json.dumps(fuzz, ensure_ascii=False, separators=(',', ':'), sort_keys=True) + ';\n'
+             + 'const PORTFOLIO=' + json.dumps(load_portfolio(), separators=(',', ':'), sort_keys=True) + ';\n')
+    new, k = re.subn(r'const BANK=.*?\nconst HIST=.*?\nconst BANK_AT=.*?;\n(?:const FUZZ=.*?;\n)?(?:const PORTFOLIO=.*?;\n)?', lambda m: lines, page, count=1, flags=re.S)
     if k != 1:
         sys.exit('data block not found in ' + DATA)
     if a.land:

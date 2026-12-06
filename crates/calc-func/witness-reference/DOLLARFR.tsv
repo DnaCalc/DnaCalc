@@ -1,0 +1,2 @@
+id	args	excel	ours	reference	excel_ulp	ours_ulp	class	detail	source	result_index	reading
+w111extended-2026092903-DOLLARFR-00589	["0x3ffeebd78b6d9b26", "0x403fc5b338dad694"]	0x3ff4a026a8a9a86a	0x3ff4a026a8a9a86b	1.289099367941640594814601	0.5	0.5	ours-wrong		runs/w111-extended-numeric-20260929/answers/answers-dollarfr.json	null	{"bitness": "64-bit", "cpu": null, "excel_build": "20430", "invocation": {"compatibility_version": "2", "input_sheet_state": "visible-constant-inputs", "input_transport": "cell_value2_bulk"}, "platform": "Windows"}

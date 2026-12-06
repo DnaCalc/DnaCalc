@@ -31,6 +31,7 @@ pub const SETS: &[(&str, &str)] = &[
     ("BINOM.DIST.RANGE.json", include_str!("BINOM.DIST.RANGE.json")),
     ("BINOM.DIST.json", include_str!("BINOM.DIST.json")),
     ("BINOM.INV.json", include_str!("BINOM.INV.json")),
+    ("BINOMDIST.json", include_str!("BINOMDIST.json")),
     ("BITAND.json", include_str!("BITAND.json")),
     ("BITLSHIFT.json", include_str!("BITLSHIFT.json")),
     ("BITOR.json", include_str!("BITOR.json")),

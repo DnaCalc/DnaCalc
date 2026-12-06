@@ -60,6 +60,7 @@ pub(crate) enum Calendar {
     PackedGregorian { tag: SolarTag, names: GregorianNames },
     Hijri,
     PackedHijri,
+    UmAlQura,
     JapaneseEra(SolarTag),
     Taiwan(SolarTag),
     KoreanDangi(SolarTag),
@@ -92,7 +93,7 @@ impl GregorianNames {
 
 impl Calendar {
     pub(super) fn is_hijri(self) -> bool {
-        matches!(self, Self::Hijri | Self::PackedHijri)
+        matches!(self, Self::Hijri | Self::PackedHijri | Self::UmAlQura)
     }
 
     pub(super) fn has_b2_bounds(self) -> bool {
@@ -285,7 +286,8 @@ pub(crate) fn render_with_datetime_tokens(
         0
     };
     let hijri = calendar.is_some_and(Calendar::is_hijri);
-    let packed_hijri = calendar == Some(Calendar::PackedHijri);
+    let um_al_qura = calendar == Some(Calendar::UmAlQura);
+    let packed_hijri = um_al_qura || calendar == Some(Calendar::PackedHijri);
     // With B2 before ID 04 the first supported date is 1912-01-01.
     let minimum_serial = if taiwan_b2 { 4_384 } else { 0 };
     let b2_valid_date = (minimum_serial..=2_958_465).contains(&serial_1900)
@@ -308,7 +310,12 @@ pub(crate) fn render_with_datetime_tokens(
     // next day (Excel 16.0.20430, dc-uar: TEXT(0.99999999,"yyyy-mm-dd hh:mm:ss.00") is
     // 1900-01-01 00:00:00.00).
     let date = if hijri {
-        hijri_ordinal.map(hijri_date)
+        hijri_ordinal.map(|ordinal| {
+            if um_al_qura && let Some(date) = super::um_al_qura::date(serial_1900) {
+                return date;
+            }
+            hijri_date(ordinal)
+        })
     } else if has_date_tokens {
         let day = if serial_1900 == 0 && (preceded_by_b2 || packed_saka
             || packed_gregorian.is_some_and(GregorianNames::skips_fictitious_day))

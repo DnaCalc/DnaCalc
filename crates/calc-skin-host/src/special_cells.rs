@@ -294,21 +294,20 @@ pub(crate) fn find(
                     return Err(Refusal::OverBudget { counts: budget, alternatives: vec!["Select a smaller range".into()] });
                 }
                 work(count)?;
-                let part = span(sheet, (top, bottom), (left, right)).ok_or_else(|| invalid("Invalid worksheet area"))?;
-                let occupied: BTreeSet<(u32, u32)> = host
-                    .model()
-                    .cells(part)
-                    .into_iter()
-                    .flatten()
-                    .map(|(key, _)| (key.row(), key.column()))
-                    .collect();
-                for row in top..=bottom {
-                    for column in left..=right {
-                        if !occupied.contains(&(row, column)) {
-                            cells.insert((row, column));
-                        }
-                    }
-                }
+                // Cells filled by a spill can lack authored inputs. Read the workbook's
+                // value projection so they count as occupied while that result is displayed.
+                let request = calc_host::ProjectionRequest {
+                    cells: (top..=bottom).flat_map(|row| {
+                        (left..=right).map(move |column| {
+                            CellKey::new(sheet, row, column).expect("inside the used area")
+                        })
+                    }).collect(),
+                };
+                let values = calc_host::project_values(host, &request)
+                    .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                cells.extend(request.cells.iter().zip(values).filter_map(|(key, value)| {
+                    matches!(value, ProjectedValue::Empty).then_some((key.row(), key.column()))
+                }));
             }
             found(rectangles(sheet, &cells))
         }

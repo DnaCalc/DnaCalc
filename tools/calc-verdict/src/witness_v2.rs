@@ -480,6 +480,9 @@ impl WitnessSet {
                     .collect::<Result<Vec<String>, String>>()?;
                 fields.push(format!("\"other\":[{}]", other.join(",")));
             }
+            if v2.why.is_empty() {
+                return Err(format!("row {id}: a row gives at least one reason"));
+            }
             fields.push(format!("\"why\":{}", json!(v2.why)));
             if let Some(provenance) = &v2.provenance {
                 fields.push(format!(

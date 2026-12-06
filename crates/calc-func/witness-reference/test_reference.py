@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import unittest
 
 import mpmath as mp
@@ -51,6 +54,68 @@ class ReferenceTests(unittest.TestCase):
     def test_mirr_discounts_financed_and_reinvested_cash_flows(self):
         result = ref.R['MIRR']([-100.0, 0.0, 121.0], 0.05, 0.08)
         self.assertTrue(mp.almosteq(result, mp.mpf('0.1')))
+
+    def test_dollar_fractions_scale_by_the_power_of_ten_at_least_the_denominator(self):
+        # The documented examples, and 10^ceil(log10(d)): a power-of-ten denominator scales by itself.
+        self.assertEqual(ref.R['DOLLARFR'](1.125, 16), mp.mpf(102) / 100)
+        self.assertEqual(ref.R['DOLLARFR'](-1.125, 16.9), -mp.mpf(102) / 100)
+        self.assertEqual(ref.R['DOLLARFR'](1.5, 10), mp.mpf('1.5'))
+        self.assertEqual(ref.R['DOLLARDE'](1.5, 10), mp.mpf('1.5'))
+        self.assertEqual(ref.R['DOLLARDE'](1.25, 32), 1 + mp.mpf(25) / 32)
+        with self.assertRaises(ValueError):
+            ref.R['DOLLARFR'](1.5, 0.5)
+
+    def test_dollarfr_midpoint_is_an_exact_tie(self):
+        # w111extended DOLLARFR-00589: the quotient lies exactly halfway between two doubles.
+        x, d = ref.b2f(0x3ffeebd78b6d9b26), ref.b2f(0x403fc5b338dad694)
+        true = ref.R['DOLLARFR'](x, d)
+        self.assertEqual(ref.ulps_from(true, ref.b2f(0x3ff4a026a8a9a86a)), mp.mpf('0.5'))
+        self.assertEqual(ref.numeric_class(true, ref.b2f(0x3ff4a026a8a9a86a),
+                                           ref.b2f(0x3ff4a026a8a9a86b))[0], 'ours-wrong')
+
+    def test_summary_reads_distances_beyond_decimal_exponents(self):
+        # A reference of 10^-(10^300) published with mp.nstr has an exponent Decimal refuses.
+        import summarize
+        from decimal import Decimal
+        self.assertEqual(summarize.distance('2.5'), Decimal('2.5'))
+        self.assertEqual(summarize.distance('4.89e-215289108419454620071353086859'), 0)
+        self.assertEqual(summarize.distance('4.89e+215289108419454620071353086859'), Decimal('Infinity'))
+
+    def test_summary_reads_a_table_with_a_long_array_argument(self):
+        # FORECAST.ETS.SEASONALITY rows carry arrays longer than csv's default 131072-byte field.
+        import summarize
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            header = 'id\targs\texcel\tours\treference\texcel_ulp\tours_ulp\tclass\tdetail\tsource\tresult_index\treading\n'
+            args = '[' + ', '.join(['"0x3ff0000000000000"'] * 10000) + ']'
+            row = f'r1\t{args}\t0x4010000000000000\t0x4014000000000000\t\t\t\tno-reference\t\ts\tnull\t{{}}\n'
+            Path(tmp, 'F.tsv').write_text(header + row, encoding='utf-8')
+            summarize.summarize(Path(tmp), None)
+            self.assertIn('F\t1\t0\t0\t0\tno-reference=1', Path(tmp, 'summary.tsv').read_text())
+
+    def test_error_functions_and_acot(self):
+        self.assertEqual(ref.R['ERF.PRECISE'](0.5), mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERF'](0.5), mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERF'](0.5, 1.0), mp.erf(1) - mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERFC.PRECISE'](2.0), mp.erfc(2))
+        # ACOT is in (0, pi): a negative argument lands above pi/2.
+        self.assertTrue(mp.almosteq(ref.R['ACOT'](-1.0), 3 * mp.pi / 4))
+        self.assertEqual(ref.R['ACOT'](0.0), mp.pi / 2)
+
+    def test_pylib_dirs_reads_both_spellings(self):
+        argv = ['t', 'o', '--pylib', '/a', '--pylib=/b', '--jobs', '2']
+        self.assertEqual(ref.pylib_dirs(argv), ['/a', '/b'])
+        self.assertEqual(ref.pylib_dirs(['t', '--pylib']), [])
+
+    def test_isolated_run_finds_mpmath_in_a_pylib(self):
+        # python3 -I ignores PYTHONPATH, as the xtask runner starts it (dc-32w1c).
+        pylib = os.path.dirname(os.path.dirname(os.path.abspath(mp.__file__)))
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reference.py')
+        done = subprocess.run([sys.executable, '-I', script, '--help', '--pylib', pylib],
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('--pylib', done.stdout)
 
 
 if __name__ == '__main__':

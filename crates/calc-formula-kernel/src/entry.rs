@@ -79,7 +79,8 @@ impl std::error::Error for EntryRefusal {}
 /// What a cell holds after `text` is entered into it: `None` for an empty text, which clears the
 /// cell (Excel's empty commit), or the authored input.
 ///
-/// - A text starting with `=` is a formula, its text what follows the `=`. A formula Excel's
+/// - A text starting with `=` is a formula. Admitted numeric literals are stored in Excel's
+///   canonical spelling (dc-7xppb). A formula Excel's
 ///   entry refuses by a measured rule ([`calc_fml::check_entry`]) is refused
 ///   ([`EntryRefusal::Rejected`]); the host determines the validity of other formulas.
 /// - A text starting with `'` is the text after it.
@@ -120,17 +121,23 @@ pub fn interpret_entry_in(
         if formula.is_empty() {
             return Err(EntryRefusal::EmptyFormula);
         }
+        // A parser diagnostic may be syntax this parser does not hold. The compiler reports it.
+        let tree = calc_fml::parse_formula(text);
+        let canonical = match calc_fml::check_entry(&tree, false) {
+            Ok(()) => calc_fml::eval::canonicalize_entry_numbers(&tree),
+            Err(rejection) if rejection.rule.is_measured() => {
+                return Err(EntryRefusal::Rejected {
+                    span: rejection.span,
+                    rule: rejection.rule,
+                });
+            }
+            Err(_) => None,
+        };
+        let formula = canonical
+            .as_deref()
+            .and_then(|source| source.strip_prefix('='))
+            .unwrap_or(formula);
         let formula = ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
-        // Apply Excel's formula-entry rules to the typed text. A parser diagnostic may be
-        // syntax this parser does not hold. The compiler reports it.
-        if let Err(rejection) = calc_fml::check_entry(&calc_fml::parse_formula(text), false)
-            && rejection.rule.is_measured()
-        {
-            return Err(EntryRefusal::Rejected {
-                span: rejection.span,
-                rule: rejection.rule,
-            });
-        }
         return Ok(Some(Entry::Formula(formula)));
     }
     if let Some(forced) = text.strip_prefix('\'') {

@@ -8,27 +8,66 @@ from the mathematical result.
 
 ## Snapshot
 
-The dev-profile judge used DNA Calc `334fd20a`, CalcFunc-Evidence `4ef2c244`, and an AMD EPYC
-x86-64 host. It matched 4,763,471 of 4,794,193 counted rows (99.35918%). Of 30,722 failures,
-30,718 have trace rows across 80 functions. This includes 28,221 failures from the 44,352
-loaded study readings. The four remaining failures are POISSON.DIST input changes during
-Value2 writes, recorded as `excluded_without_trace` in the summary. The judge reported zero
-unread outcomes and zero typed refusals. The native Intel replay is tracked in dc-j9k.62.
+The dev-profile judge used DNA Calc `714a0a5d8`, CalcFunc-Evidence `76258cca`, and an AMD EPYC
+x86-64 host (2026-12-06). It matched 4,794,017 of 4,794,330 counted rows (99.99347%) and failed
+313: 309 traced pairs in 9 functions and four POISSON.DIST input changes during Value2 writes
+(`excluded_without_trace`). The judge reported zero unread outcomes and zero typed refusals.
+The previous snapshot (`334fd20a`, 2026-11-22) failed 30,722 rows, 28,221 of them retained
+study readings; those now match.
 
-The traced pairs contain 2,193 ours-wrong, 17,451 Excel-quirk, 10,701 large-deviation,
-105 structural and 268 ETS rows requiring a reference fit. The thresholds and classifications
-below apply to this snapshot. The 288 complex text comparisons are included in these totals.
+| Class | Rows | Functions | Owner |
+|---|---:|---|---|
+| ours-wrong | 3 | IMTAN 1, IMCOT 1 (text15), DOLLARFR 1 | dc-j9k.78 (complex text); DOLLARFR: dc-opklh |
+| excel-quirk | 68 | IMTAN 54, IMCOT 13 (text15), BETA.DIST 1 | dc-j9k.78; BETA.DIST small-shape row: dc-bmoab |
+| no-reference | 216 | FORECAST.ETS 123, FORECAST.ETS.CONFINT 70, FORECAST.ETS.STAT 23 | dc-mw0yz (fitted state) |
+| structural, excluded | 22 | WEEKNUM 20, TEXTSPLIT 2 | excluded with evidence (dc-1943) |
+
+There are no large deviations. The DOLLARFR row is an exact tie: the true value lies halfway
+between two doubles and Excel has the even one; 24ca1795f fixed it (DOLLARFR 3,641 of 3,641).
+The thresholds and classifications below apply to this snapshot.
+
+### Lane bank rows not yet in the bank (2026-12-06)
+
+Lanes keep differing Excel answers in `~/codex-runs/<lane>/bank-rows` until the evidence
+harvester retains them; it last ran on 2026-11-23 (CalcFunc-Evidence `76258cca`). On
+dna-firehorse, 84 lanes held 189,926 readable rows (514 files refused); `cargo xtask witness
+discrepancies --inputs` at `dbcee0c85` found 7,623 that differ, and this triage classified them:
+ours-wrong 1,058, excel-quirk 3,230, large-deviation 241, no-reference 1,459, structural the rest.
+The tables are not committed (dna-firehorse `~/codex-runs/lt1/work/ref-lanes2`); harvesting is
+dc-n4kx5, after which the judge trace carries these rows.
+
+| Group | Rows | Owner |
+|---|---:|---|
+| ERF.PRECISE (fbl4 boundary rows): ours-wrong 1,039, excel-quirk 2,958 | 3,997 | dc-j9k.6 |
+| FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 886 | dc-9ikqp |
+| FORECAST.ETS, .STAT, .CONFINT | 138 | dc-mw0yz |
+| BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 471 | dc-ua443 |
+| TIME | 493 | dc-wzxr3 |
+| NUMBERVALUE and IM* date or time text | 272 | dc-rw9wi |
+| TEXT | 227 | dc-ukqev, dc-j9k.824 |
+| IMPOWER tiny operands | 73 | dc-df5cy |
+| Array answers recorded as one cell, volatile functions | about 600 | dc-iww5g |
+| Arguments flattened from arrays, formula probes | 149 | dc-n4kx5 |
+| ACOT, ATAN2 | 21 | dc-j9k.826 |
+| IMCOT, IMTAN, COMPLEX | 15 | dc-j9k.78 |
+| ODDLPRICE, BESSELI, FTEST, TTEST, T.TEST | 39 | dc-9m78u, dc-j9k.825, dc-sz62k |
+| Small error-kind and no-reference groups | the rest | dc-6hlvj |
+
+The fuzz sweep files no bead for a cluster whose bead is closed (dc-32e1u), which is why
+TIME, NUMBERVALUE and several other groups had no owner.
 
 ## Reproduce
 
 ```sh
 cargo xtask witness judge --bank full --report judge.json --trace judge-trace.jsonl
-cargo xtask witness reference --trace judge-trace.jsonl --out new-tables --report judge.json --jobs 5
+cargo xtask witness reference --trace judge-trace.jsonl --out new-tables --report judge.json --jobs 5 --pylib <dir>
 python3 -m unittest discover -s crates/calc-func/witness-reference
 ```
 
 `witness reference` runs `reference.py` and then `summarize.py` on the trace (optional
 `--func A,B` limits it to those functions). It refuses an `--out` directory that is not new or empty.
+The scripts run under `python3 -I`, which ignores PYTHONPATH: `--pylib <dir>` names a directory
+holding mpmath (for example one made by `pip install --target <dir> mpmath==1.3.0`).
 
 Run the Python steps on Linux with mpmath 1.3.0 available. Use a fresh output directory
 so a function that now matches every row does not retain an old table. The summary reconciles
@@ -68,7 +107,8 @@ have no binary64 ULP distance and the summary counts them explicitly within thei
 
 The calculations use mpmath at 60 decimal digits, with extra guard digits for cancellation.
 The ROUND family starts from exact rational
-values. Discrete distributions use their mathematical mass and CDF, and inverse distributions
+values, as do DOLLARFR and DOLLARDE (the fraction truncated, the decimal scale
+10^ceil(log10(denominator))). Discrete distributions use their mathematical mass and CDF, and inverse distributions
 solve the reference CDF or the smaller tail with arbitrary-precision arithmetic. The incomplete
 beta uses symmetry and a continued fraction. Large-shape gamma tails near the mode integrate the
 density in standardized coordinates. [NIST DLMF incomplete beta](https://dlmf.nist.gov/8.17),

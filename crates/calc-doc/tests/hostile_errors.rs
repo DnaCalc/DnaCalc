@@ -565,6 +565,62 @@ fn dc_pun36_many_shared_string_cells_and_vba_code_names_stay_within_linear_budge
     }
 }
 
+/// dc-pun36: the VBA document names of a loaded workbook come from what the load read; asking
+/// for them read every sheet part again in full for the `sheetPr` at its head (10-23 s each for
+/// three 44-48 MB macro workbooks of the corpus, debug build). Here a 6,000-row sheet: the call
+/// allocates no more than a small fixed amount, whatever the sheet's size.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_pun36_vba_document_names_do_not_read_loaded_sheets_again() {
+    let mut sheet = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
+         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
+         <sheetPr codeName=\"Hoja6\"/><sheetData>",
+    );
+    for row in 1..=6_000u32 {
+        sheet.push_str(&format!("<row r=\"{row}\">"));
+        for col in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] {
+            sheet.push_str(&format!("<c r=\"{col}{row}\"><v>{row}</v></c>"));
+        }
+        sheet.push_str("</row>");
+    }
+    sheet.push_str("</sheetData><sheetPr codeName=\"Later\"/></worksheet>");
+    let sheet_len = sheet.len() as u64;
+    let base = include_bytes!("fixtures/cdoc_m1_1/package.xlsx");
+    let parsed = cdoc_m1_1_support::parse_zip(base);
+    let entries: Vec<RawEntry> = parsed
+        .entries
+        .iter()
+        .map(|entry| {
+            let raw = entry.payload(base);
+            let bytes = if entry.name == "xl/worksheets/sheet1.xml" {
+                sheet.clone().into_bytes()
+            } else if entry.method == 8 {
+                miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 4 << 20).expect("inflates")
+            } else {
+                raw.to_vec()
+            };
+            RawEntry::stored(&entry.name, &bytes)
+        })
+        .collect();
+    let doc = open(build_zip(&entries), &OpenPolicy::default()).expect("opens");
+    let mut ids = calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+    let loaded = calc_doc::load(&doc, &mut ids).expect("loads");
+    let before = allocation::allocated();
+    let names = loaded.vba_document_names().expect("reads code names");
+    let total = allocation::allocated() - before;
+    let first = loaded.sheets()[0].id();
+    assert!(
+        names.iter().any(|(name, sheet)| name == "Hoja6" && *sheet == Some(first)),
+        "the first sheetPr before sheetData names the sheet: {names:?}"
+    );
+    assert!(!names.iter().any(|(name, _)| name == "Later"), "{names:?}");
+    assert!(
+        total < 256 * 1024,
+        "vba_document_names allocated {total} bytes for a {sheet_len}-byte sheet part"
+    );
+}
+
 /// dc-pun36: a chart series' cache keeps a slot for each index up to its last point, so one
 /// `<c:pt idx="1048575">` asked for a million slots (about 25 MB), once per series. The
 /// workbook's charts now share one budget of 8 full columns of slots: a chart whose nine series

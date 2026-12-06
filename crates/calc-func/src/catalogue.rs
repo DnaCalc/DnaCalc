@@ -776,7 +776,8 @@ fn original_declaration_snapshot(fixture: &str) -> std::borrow::Cow<'_, str> {
 
 #[cfg(test)]
 mod shared_declaration_equivalence {
-    // Snapshot of every entry at 9edc9030, before moving the ported family declarations.
+    // Snapshot from 9edc9030, before moving the ported declarations, with subsequent
+    // measured entry changes recorded alongside the catalogue.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn original_catalogue_equals_shared_declarations() {

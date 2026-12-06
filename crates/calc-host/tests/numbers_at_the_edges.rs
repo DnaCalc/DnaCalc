@@ -173,6 +173,117 @@ fn projected_calc(session: &HostSession, at: calc_host::value::CellKey) -> calc_
     }
 }
 
+/// Formula2 and grid entry store the numeric spellings observed through FORMULATEXT.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7xppb_worksheet_entry_stores_canonical_numeric_literals() {
+    use calc_host::value::{CellKey, WorksheetErrorCode};
+
+    let (host, model) = new_automation();
+    let app = model.application();
+    let AutoValue::Object(a1) = invoke_kind(
+        &model,
+        &app,
+        "Range",
+        InvokeKind::Get,
+        vec![AutoValue::text("A1")],
+    )
+    .unwrap() else {
+        panic!("Range(A1) did not return an object");
+    };
+    let sheet = host.session.borrow().host().sheets()[0].id();
+    let source = CellKey::new(sheet, 1, 1).unwrap();
+    let readback = CellKey::new(sheet, 1, 12).unwrap();
+    let rows = std::str::from_utf8(include_bytes!("fixtures/dc_7xppb_formula_text.tsv")).unwrap();
+    let mut differences = Vec::new();
+    let mut count = 0;
+    for row in rows.lines().filter(|row| !row.starts_with('#')) {
+        let (formula, expectations) = row.split_once('\t').unwrap();
+        let (excel, bits) = expectations.split_once('\t').unwrap();
+        for mode in ["Formula2", "grid"] {
+            host.session.borrow_mut().dispatch(SkinIntent::EnterCell {
+                at: source,
+                text: String::new(),
+            });
+            let accepted = if mode == "Formula2" {
+                invoke_kind(
+                    &model,
+                    &a1,
+                    mode,
+                    InvokeKind::Put,
+                    vec![AutoValue::text(formula)],
+                )
+                .is_ok()
+            } else {
+                host.session
+                    .borrow_mut()
+                    .dispatch(SkinIntent::EnterCell {
+                        at: source,
+                        text: formula.into(),
+                    })
+                    .accepted()
+            };
+            assert!(
+                host.session
+                    .borrow_mut()
+                    .dispatch(SkinIntent::EnterCell {
+                        at: readback,
+                        text: "=FORMULATEXT(A1)".into(),
+                    })
+                    .accepted()
+            );
+            let session = host.session.borrow();
+            let got = projected_calc(&session, readback);
+            let excel = if excel.is_empty() {
+                calc_value::CalcValue::error(WorksheetErrorCode::NA)
+            } else {
+                calc_value::CalcValue::text(calc_value::ExcelText::from_interop_assignment(excel))
+            };
+            let bits_match = bits == "-"
+                || projected_calc(&session, source)
+                    .as_number()
+                    .is_some_and(|value| value.to_bits() == u64::from_str_radix(bits, 16).unwrap());
+            count += 1;
+            if got != excel || accepted != excel.as_text().is_some() || !bits_match {
+                differences.push(format!("{mode} {formula}: got {got:?}, Excel {excel:?} (admission {accepted}, value bits match {bits_match})"));
+            }
+        }
+    }
+    println!("{}/{} matched Excel", count - differences.len(), count);
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// Excel accepts these compact formulas even when FORMULATEXT exceeds its length limit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7xppb_numeric_expansion_preserves_long_formula_admission() {
+    use calc_host::value::CellKey;
+
+    let mut session = new_session();
+    let sheet = session.host().sheets()[0].id();
+    for (row, (terms, bits)) in [
+        (372, 0x449f_8276_d367_cf88),
+        (373, 0x449f_9825_f0e0_8514),
+        (400, 0x44a0_f0cf_064d_d56c),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = CellKey::new(sheet, row as u32 + 1, 1).unwrap();
+        let text = format!("={}1E20", "1E20+".repeat(terms - 1));
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell { at, text })
+                .accepted(),
+            "{terms} terms"
+        );
+        assert_eq!(
+            projected_calc(&session, at).as_number().map(f64::to_bits),
+            Some(bits)
+        );
+    }
+}
+
 /// dc-g6j42 (NUM.LITERAL.STORED-FORMULA): Excel 16.0.20625.20142 refuses formulas containing
 /// numeric literals whose scale lies outside -308..=308 (`=1E-310`, `=1E308`, `=0E-309`, etc.)
 /// at entry, leaving the target cell blank with ISBLANK=TRUE, ISFORMULA=FALSE, FORMULATEXT=#N/A.

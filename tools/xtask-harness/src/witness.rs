@@ -54,7 +54,9 @@
 //! `--release` and `--profile perf` select speed/profiler builds in the standard target folder.
 //!
 //! `pin` judges the full banks as `judge --bank full` does, writes what it writes, and then the
-//! pinned sets: per function, the first rows of each bank
+//! pinned sets. A function with a canary file (`crates/calc-func/tests/canaries/<F>.jsonl`, or the
+//! file whose axes file names it an alias) pins the first `--rows` rows of the canary order, so its
+//! pinned set is generated from the canary file (dc-gxevh). Any other function pins the first rows of each bank
 //! (the generators write their edge rows first) and an evenly spaced sample of the rest, at most
 //! `--rows` (default 120) in all; a row the calculation does not match carries the calculated
 //! result (`calc_func`), so the portable test fails on a regression and on a gain alike. Rows on
@@ -91,7 +93,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>]";
+pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json>] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
 
 const STUDIES: &str = "studies-manifest.tsv";
 const STUDIES_DIR: &str = "readings/excel-20527/studies/";
@@ -153,6 +155,7 @@ struct Request {
     intel_studies: bool,
     out: Option<PathBuf>,
     jobs: usize,
+    pylib: Option<PathBuf>,
 }
 
 fn parse_args(raw: &[String]) -> Result<Request, String> {
@@ -192,6 +195,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
         intel_studies: false,
         out: None,
         jobs: 1,
+        pylib: None,
     };
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
@@ -212,6 +216,7 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
                 request.classified_losses = Some(PathBuf::from(value()?))
             }
             "--out" if verb == Verb::Reference => request.out = Some(PathBuf::from(value()?)),
+            "--pylib" if verb == Verb::Reference => request.pylib = Some(PathBuf::from(value()?)),
             "--jobs" if verb == Verb::Reference => {
                 request.jobs = value()?
                     .parse()
@@ -3025,6 +3030,9 @@ const CALL_COUNT_COLUMNS: usize = 6;
 const RANGE_HEADER: &str =
     "\tsignatures\ttyped\ttyped_declared\tstrata\tstrata_declared\tcells\tcells_declared";
 const RANGE_COLUMNS: usize = 7;
+/// The platform class the line was judged on (PF.3; design section 7): `hard/INTEL-6-60`,
+/// `hard/AMD-23-1`, `soft-amd`; `-` on a line no judge has rewritten since.
+const CLASS_HEADER: &str = "\tplatform_class";
 /// Where the axes files of the portfolio live, one per function (`<FUNCTION>.axes.json`).
 const AXES_DIR: &str = "crates/calc-func/tests/canaries";
 
@@ -3190,6 +3198,7 @@ fn write_status(
     bank: &str,
     statuses: &[Status],
     only: Option<&str>,
+    platform_class: &str,
 ) -> Result<(), String> {
     let path = root.join(STATUS);
     let commit = calc_func_commit(root);
@@ -3213,6 +3222,9 @@ fn write_status(
                 if columns <= LEGACY_STATUS_COLUMNS + CALL_COUNT_COLUMNS {
                     line.push_str(&range_columns(None));
                 }
+                if columns <= LEGACY_STATUS_COLUMNS + CALL_COUNT_COLUMNS + RANGE_COLUMNS {
+                    line.push_str("\t-");
+                }
                 lines.insert((f.to_owned(), b.to_owned()), line);
             }
         }
@@ -3233,11 +3245,14 @@ fn write_status(
             s.counts.gross,
             s.counts.structural,
             s.counts.refused,
-        ) + &range_columns(s.range.as_ref());
+        ) + &range_columns(s.range.as_ref())
+            + "\t"
+            + platform_class;
         lines.insert((s.function.clone(), bank.to_owned()), line);
     }
     let mut text = String::from(STATUS_HEADER);
     text.push_str(RANGE_HEADER);
+    text.push_str(CLASS_HEADER);
     text.push('\n');
     for line in lines.values() {
         text.push_str(line);
@@ -3356,6 +3371,16 @@ fn write_pinned(
     let mut bytes = 0;
     let mut panics = Vec::new();
     for (function, rows) in judged {
+        // A function with a canary file (its own, or the file an axes file names it an alias of)
+        // pins the first rows of the canary order (dc-gxevh).
+        if let Some((path, set)) = crate::fuzz::canary::canary_set(root, function)? {
+            let (text, left_out) = canary_pins(function, &set, &path, budget)?;
+            panics.extend(left_out);
+            bytes += text.len();
+            let path = dir.join(file_name(function));
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            continue;
+        }
         let usable: Vec<Row> = rows
             .iter()
             .filter(|r| {
@@ -3442,6 +3467,87 @@ fn write_pinned(
     index.push_str("];\n");
     fs::write(dir.join("index.rs"), index).map_err(|e| format!("index.rs: {e}"))?;
     Ok((bytes, panics))
+}
+
+/// The pinned set of `function` from its canary file: the first `budget` rows in canary order that
+/// calc-func calculates within [`SLOW_MILLIS`] without a panic, each with the result calculated
+/// now where it is not Excel's; and the rows left out.
+fn canary_pins(
+    function: &str,
+    set: &WitnessSet,
+    path: &str,
+    budget: usize,
+) -> Result<(String, Vec<String>), String> {
+    let contexts: BTreeMap<&str, Option<std::sync::Arc<calc_verdict::WitnessInvocation>>> = set
+        .readings
+        .iter()
+        .map(|r| (r.id.as_str(), r.invocation.clone().map(std::sync::Arc::new)))
+        .collect();
+    let (mut rows, mut left_out) = (Vec::new(), Vec::new());
+    for chunk in set.witnesses.chunks(budget.max(1)) {
+        if rows.len() >= budget {
+            break;
+        }
+        let jobs: Vec<_> = chunk
+            .iter()
+            .map(|w| {
+                let context = contexts.get(w.reading.as_str()).cloned().flatten();
+                (w.args.clone(), w.result_index, context)
+            })
+            .collect();
+        for (w, actual) in chunk.iter().zip(calculate_all(function, &jobs, true)) {
+            if rows.len() >= budget {
+                break;
+            }
+            let (slow, actual) = match actual.strip_prefix(SLOW) {
+                Some(rest) => (true, rest.to_owned()),
+                None => (false, actual),
+            };
+            if slow || actual == "fault:Panic" || actual == "fault:Timeout" {
+                left_out.push(format!("{function} {} {}", w.id, Value::Array(w.args.clone())));
+                continue;
+            }
+            let mut row = w.clone();
+            row.v2 = None;
+            row.calc_func = (judge(&w.expected, &actual).0 != Severity::Exact).then_some(actual);
+            rows.push(row);
+        }
+    }
+    let mut readings: Vec<ReadingSource> = Vec::new();
+    for row in &mut rows {
+        let source = set
+            .readings
+            .iter()
+            .find(|r| r.id == row.reading)
+            .ok_or_else(|| format!("{path}: row {} names no reading", row.id))?;
+        let same = |r: &ReadingSource| {
+            r == &ReadingSource {
+                id: r.id.clone(),
+                ..source.clone()
+            }
+        };
+        let id = match readings.iter().position(same) {
+            Some(at) => readings[at].id.clone(),
+            None => {
+                let mut env = source.clone();
+                env.id = format!("r{}", readings.len());
+                readings.push(env);
+                format!("r{}", readings.len() - 1)
+            }
+        };
+        row.reading = id;
+    }
+    let pinned = WitnessSet {
+        function: function.to_owned(),
+        selection: format!(
+            "cargo xtask witness pin: the first {} rows of the canary order of {path} (dnacalc-witness-set/2), rows calc-func calculates in over {SLOW_MILLIS} ms left out; calc_func is the result calc-func calculated at pinning, on rows it did not match",
+            rows.len()
+        ),
+        readings,
+        witnesses: rows,
+        header: None,
+    };
+    Ok((pinned.encode(), left_out))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4062,6 +4168,9 @@ fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>
         reference.extend(names.split(',').map(str::to_owned));
     }
     reference.extend(["--jobs".to_owned(), request.jobs.to_string()]);
+    if let Some(pylib) = &request.pylib {
+        reference.extend(["--pylib".to_owned(), pylib.display().to_string()]);
+    }
     let mut summary = vec!["-I".to_owned(), script("summarize.py"), out.display().to_string()];
     if let Some(report) = &request.report {
         summary.extend(["--judge".to_owned(), report.display().to_string()]);
@@ -4070,8 +4179,10 @@ fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>
 }
 
 /// `cargo xtask witness reference`: classifies each mismatching judge-trace row against the
-/// mathematical value (mpmath, Linux or any host with mpmath 1.3.0). The output directory must be
-/// new or empty so a function that now matches every row keeps no stale table.
+/// mathematical value (mpmath, Linux or any host with mpmath 1.3.0). The scripts run under
+/// `python3 -I`, which ignores PYTHONPATH: `--pylib <dir>` names a directory holding mpmath, which
+/// reference.py puts first on its path. The output directory must be new or empty so a function
+/// that now matches every row keeps no stale table.
 fn run_reference(root: &Path, request: &Request) -> Result<ExitCode, String> {
     let out = request.out.as_ref().ok_or("reference needs --out")?;
     if out.read_dir().is_ok_and(|mut entries| entries.next().is_some()) {
@@ -4664,6 +4775,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         Bank::Full if request.intel_studies => "studies-intel",
         Bank::Full => "full",
     };
+    let (platform_class, platform_report) = crate::platform::this_process();
     if let Some(path) = &request.report {
         let functions: Vec<Value> = statuses.iter().map(|s| serde_json::json!({
             "function": s.function, "rows": s.rows, "matched": s.matched,
@@ -4696,7 +4808,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             }
         }
         let summary = serde_json::json!({
-            "format": "dnacalc-witness-summary", "bank": bank,
+            "format": "dnacalc-witness-summary", "bank": bank, "platform": platform_report,
             "totals": {"functions": statuses.len(), "exact": exact, "rows": rows,
                 "matched": matched, "failed": rows - matched, "unread": unread_rows, "excluded": excluded},
             "functions": functions,
@@ -4706,8 +4818,8 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         println!("xtask witness: wrote read-only report {}", path.display());
     } else {
-        write_status(&ws.root, bank, &statuses, only)?;
-        println!("xtask witness: wrote {STATUS} ({bank})");
+        write_status(&ws.root, bank, &statuses, only, &platform_class)?;
+        println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
         if request.bank == Bank::Full {
             // `pin` judged the full banks too, so it writes their status as judge does.
             write_differences(&ws.root, &differences, only)?;
@@ -5860,6 +5972,27 @@ mod tests {
         assert_eq!(commands[1].len(), 3);
     }
 
+    /// python3 -I ignores PYTHONPATH, so a host whose mpmath sits in a directory of its own
+    /// names it with --pylib; reference.py puts it on sys.path before importing mpmath (dc-32w1c).
+    #[test]
+    fn reference_passes_a_pylib_directory_to_the_reference_script() {
+        assert!(parse_args(&args("judge --pylib p")).is_err());
+        assert!(parse_args(&args("reference --trace t --out o --pylib")).is_err());
+        let r = parse_args(&args("reference --trace t --out o --pylib /lib/mp")).unwrap();
+        let commands = reference_commands(Path::new("/r"), &r).unwrap();
+        let expected = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(
+            commands[0],
+            expected(
+                "-I /r/crates/calc-func/witness-reference/reference.py t o --jobs 1 --pylib /lib/mp"
+            )
+        );
+        assert_eq!(
+            commands[1],
+            expected("-I /r/crates/calc-func/witness-reference/summarize.py o")
+        );
+    }
+
     #[test]
     fn judge_defaults_to_the_pinned_bank_and_pin_to_the_full_one() {
         let r = parse_args(&args("judge")).unwrap();
@@ -6672,7 +6805,7 @@ mod tests {
             }
         })
         .collect();
-        write_status(&root, "full", &[status_of("ABS", &rows)], Some("ABS")).unwrap();
+        write_status(&root, "full", &[status_of("ABS", &rows)], Some("ABS"), "hard/AMD-23-96").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let mut lines = text.lines();
@@ -6696,6 +6829,8 @@ mod tests {
         assert_eq!(full["rows"], "8");
         assert_eq!(full["class"], "structural");
         assert_eq!(full["worst_ulp"], "1025");
+        assert_eq!(full["platform_class"], "hard/AMD-23-96");
+        assert_eq!(header.last(), Some(&"platform_class"));
         let pinned: Vec<_> = lines.next().unwrap().split('\t').collect();
         assert_eq!(pinned.len(), header.len());
         assert!(pinned[9..].iter().all(|count| *count == "-"));
@@ -6758,7 +6893,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("xtask-witness-range-{}", std::process::id()));
         let path = root.join(STATUS);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        write_status(&root, "full", &[status, status_of("ABS", &rows)], None).unwrap();
+        write_status(&root, "full", &[status, status_of("ABS", &rows)], None, "soft-amd").unwrap();
         let text = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let mut lines = text.lines();
@@ -6785,6 +6920,8 @@ mod tests {
             assert_eq!(abs[name], "-", "{name} without a measured range");
         }
         assert_eq!(binom["class"], "exact");
+        assert_eq!(binom["platform_class"], "soft-amd");
+        assert_eq!(abs["platform_class"], "soft-amd");
     }
 
     #[test]
@@ -6802,7 +6939,7 @@ mod tests {
         let path = root.join(STATUS);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, &committed).unwrap();
-        write_status(&root, "full", &[], Some("no function has this name")).unwrap();
+        write_status(&root, "full", &[], Some("no function has this name"), "hard/INTEL-6-60").unwrap();
         let rewritten = fs::read_to_string(&path).unwrap();
         fs::remove_dir_all(root).unwrap();
         let old_header: Vec<_> = committed.lines().next().unwrap().split('\t').collect();
@@ -6832,7 +6969,7 @@ mod tests {
             for (column, value) in before {
                 assert_eq!(&after[column], value, "{key:?} {column}");
             }
-            for column in ["signatures", "typed", "cells_declared"] {
+            for column in ["signatures", "typed", "cells_declared", "platform_class"] {
                 assert_eq!(after[column], "-", "{key:?} {column}");
             }
         }

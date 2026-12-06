@@ -30,6 +30,7 @@ mod datetime;
 mod names;
 mod tagged_hijri_names;
 mod tagged_names;
+mod um_al_qura;
 
 use crate::decimal::{Direction, ExactDecimal};
 use crate::locale::{
@@ -748,7 +749,7 @@ fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
                         // and the name locale in its low word.
                         let packed_locale = u32::from_str_radix(locale, 16)
                             .ok()
-                            .filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21));
+                            .filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21 | 23));
                         packed_calendar = packed_locale
                             .map(|value| ((value >> 16) as u8, out.chars().count()));
                         name_lcid = packed_locale
@@ -2744,7 +2745,9 @@ fn calendar_and_body<'a>(
     stripped: &'a Stripped,
     date_format: &datetime::DateTimeFormat,
 ) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
-    use datetime::Calendar::{Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist};
+    use datetime::Calendar::{
+        Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist, UmAlQura,
+    };
     use datetime::GregorianNames;
 
     let (calendar, body) = datetime::calendar_prefix(&stripped.code);
@@ -2753,7 +2756,7 @@ fn calendar_and_body<'a>(
     {
         let prefix_length = stripped.code.len() - body.len();
         let preceded_by_b2 = calendar == Some(Hijri) && position >= 2;
-        if id != 6 && preceded_by_b2 && position < prefix_length {
+        if !matches!(id, 6 | 23) && preceded_by_b2 && position < prefix_length {
             return Err(Failure::Value);
         }
         let tag = datetime::SolarTag {
@@ -2774,6 +2777,7 @@ fn calendar_and_body<'a>(
             12 => PackedGregorian { tag, names: GregorianNames::ArabicFrench },
             13 | 21 => PackedGregorian { tag, names: GregorianNames::Host },
             16 => Saka(tag),
+            23 => UmAlQura,
             _ => unreachable!("unsupported packed calendar"),
         };
         return Ok((Some(packed), body));

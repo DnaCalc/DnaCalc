@@ -1,0 +1,382 @@
+id	topic	claim	source_line	status	route	excel_values	excel_entry_refusals	requests	observed	remaining	owner
+A001	Numbers at the edges	QUIRK.A001	87	partly measured	FormulaLocal and Formula2	4	0	1a63a411eab64dd489fc9043f8678a92	D1=0x0000000000000000 | D2=0x4030000000000000 | D3=0x3ff0000000000000 | A1=0x430c6bf526340000	Typed numeric FormulaLocal control. Keyboard UI remains a Windows entry route.	dc-m9d0c
+A002	Stored value and displayed value	QUIRK.A002	88	partly measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	A1=0x3fd5555555555555 | D1=0x3ff0000000000000 | D2=FALSE	Calculated Value2 uses the same formula values. NumberFormat and native display require the formatted cell.	dc-m9d0c
+A003	Stored value and displayed value	QUIRK.A003	89	measured	Formula2	4	0	1a63a411eab64dd489fc9043f8678a92	D1=0x3fd3333333333334 | D2=TRUE | D3=0x0000000000000000 | D4=0x3c90000000000000		
+A004	Stored value and displayed value	QUIRK.A004	90	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x0000000000000000 | D2=0xbcb0000000000000 | D3=0x3cb0000000000000		
+A005	Arithmetic and numerical algorithms	QUIRK.A005	91	measured	Formula2	2	0	1a63a411eab64dd489fc9043f8678a92	D1=0x3ff0000000000000 | D2=0x0000000000000000		
+A006	Numbers at the edges	NUM.SUBNORMAL.DIV and NUM.SUBNORMAL.PRODUCT-ORDER	92	existing claim	atlas evidence						
+A007	Numbers at the edges	QUIRK.A007	93	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=#NUM! | D2=#DIV/0! | D3=#NUM!		
+A008	Numbers at the edges	NUM.NEGZERO.INTERMEDIATE and NUM.NEGZERO.CELL	94	existing claim	atlas evidence						
+A009	Arithmetic and numerical algorithms	QUIRK.A009	95	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x4010000000000000 | D2=0xc010000000000000 | D3=0x4010000000000000		
+A010	Arithmetic and numerical algorithms	QUIRK.A010	96	measured	Formula2	2	0	1a63a411eab64dd489fc9043f8678a92	D1=0x4050000000000000 | D2=0x4080000000000000		
+A011	Arithmetic and numerical algorithms	QUIRK.A011	97	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x3f4d7dbf487fcb92 | D2=0x3ff6a09e667f3bcd | D3=0x3ff0000000000000		
+A012	Arithmetic and numerical algorithms	QUIRK.A012	98	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x4008000000000000 | D2=0xc008000000000000 | D3=0x4069000000000000		
+A013	Arithmetic and numerical algorithms	QUIRK.A013	99	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x400570a3d70a3d71 | D2=0x40055c28f5c28f5c | D3=0xc00570a3d70a3d71		
+A014	Arithmetic and numerical algorithms	QUIRK.A014	100	measured	Formula2	2	0	1a63a411eab64dd489fc9043f8678a92	D1=0x4018000000000000 | D2=0x401c666666666667		
+A015	Arithmetic and numerical algorithms	QUIRK.A015	101	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=#NUM! | D2=0xc018000000000000 | D3=0x0000000000000000		
+A016	Arithmetic and numerical algorithms	QUIRK.A016	102	measured	Formula2	4	0	1a63a411eab64dd489fc9043f8678a92	D1=0xc018000000000000 | D2=0xc010000000000000 | D3=0xc010000000000000 | D4=0xc018000000000000		
+A017	Arithmetic and numerical algorithms	QUIRK.A017	103	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0xc008000000000000 | D2=0xc000000000000000 | D3=0x405e000000000000		
+A018	Arithmetic and numerical algorithms	QUIRK.A018	104	measured	Formula2	3	0	1a63a411eab64dd489fc9043f8678a92	D1=0x3ff0000000000000 | D2=0xbff0000000000000 | D3=0xbff0000000000000		
+A019	Arithmetic and numerical algorithms	QUIRK.A019	105	measured	Formula2	3	0	05d85978ac694b7a866ce3b13ec48208	D1=0x3fb9999999999998 | D2=0x3fb9999999999950 | D3=0x3cd1800000000000		
+A020	Comparison and collation	QUIRK.A020	106	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=TRUE | D2=TRUE | D3=FALSE | D4=FALSE		
+A021	Coercion	QUIRK.A021	107	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	"D1=0x4008000000000000 | D2=FALSE | D3=""21"" | D4=FALSE"		
+A022	Coercion	QUIRK.A022	108	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=TRUE | D2=TRUE | D3=FALSE | D4=TRUE		
+A023	Coercion	QUIRK.A023	109	measured	Formula2	5	0	05d85978ac694b7a866ce3b13ec48208	"A2="""" | D1=0x3ff0000000000000 | D2=#VALUE! | D3=FALSE | D4=FALSE"		
+A024	Coercion	QUIRK.A024	110	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=0x4000000000000000 | D2=0x0000000000000000 | D3=FALSE | D4=0x3ff0000000000000		
+A025	Coercion	QUIRK.A025	111	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	"D1=0x4000000000000000 | D2=0x3ff0000000000000 | D3=""x"" | D4=#VALUE!"		
+A026	Coercion	QUIRK.A026	112	partly measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=#VALUE! | D2=0x409f400000000000 | D3=0x3fc0000000000000 | D4=#VALUE!	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+A027	Coercion	QUIRK.A027	113	partly measured	Formula2	3	0	05d85978ac694b7a866ce3b13ec48208	D1=#VALUE! | D2=0x3fe0000000000000 | D3=FALSE	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+A028	Coercion	QUIRK.A028	114	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=0x0000000000000000 | D2=0x4028000000000000 | D3=#N/A | D4=0x0000000000000000		
+A029	Coercion	QUIRK.A029	115	measured	Formula2	3	0	05d85978ac694b7a866ce3b13ec48208	D1=0x40934a0000000000 | D2=#VALUE! | D3=#VALUE!		
+A030	Coercion	QUIRK.A030	116	measured	Formula2	3	0	05d85978ac694b7a866ce3b13ec48208	D1=0x405ec00000000000 | D2=0x3f4d7dbf487fcb92 | D3=0x0000000000000000		
+A031	Numbers at the edges	QUIRK.A031	117	measured	Formula2	4	0	05d85978ac694b7a866ce3b13ec48208	D1=#NUM! | D2=0xbfffffffffffffff | D3=0xbfffffffffffffff | D4=#DIV/0!		
+A032	Numbers at the edges	QUIRK.A032	118	measured	Formula2	3	0	05d85978ac694b7a866ce3b13ec48208	D1=0x3ff921fb54442d18 | D2=0x0000000000000000 | D3=#DIV/0!		
+D001	Dates and times	QUIRK.D001	124	partly measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x409db00000000000 | D2=0x4000000000000000 | D3=0x403d000000000000	Date serial and component cells. Direct display of the formatted fictitious day remains.	dc-m9d0c
+D002	Dates and times	QUIRK.D002	125	measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x4008000000000000 | D2=0x4014000000000000		
+D003	Dates and times	QUIRK.D003	126	measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x404e000000000000 | D2=0x404e000000000000 | D3=0x4000000000000000		
+D004	Dates and times	QUIRK.D004	127	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D2=0x40e61d8000000000 | D1=0x4096d80000000000	1900-system control. The separate 1904 workbook remains.	dc-m9d0c
+D005	Dates and times	QUIRK.D005	128	measured	Formula2	4	0	2b1e8ac525554c63a06e5173d249e8f8	"D1=0x0000000000000000 | D2=0x3ff0000000000000 | D3=0x409db00000000000 | D4=""1900-01-00"""		
+D006	Dates and times	QUIRK.D006	129	partly measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0xbfa5555555555555 | D2=TRUE | D3=0xbff0000000000000	1900 raw negative time case. 1904, number format and displayed text remain.	dc-m9d0c
+D007	Dates and times	QUIRK.D007	130	measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x409e240000000000 | D2=0x40adae0000000000 | D3=0x409db00000000000		
+D008	Dates and times	QUIRK.D008	131	partly measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x40e619a000000000 | D2=0x40e624e000000000 | D3=0x40e6250000000000	Raw DATE serials. Formatted display remains.	dc-m9d0c
+D009	Dates and times	QUIRK.D009	132	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x40e6216000000000 | D2=0x40e61d4000000000	Raw DATE serials. Formatted display remains.	dc-m9d0c
+D010	Dates and times	QUIRK.D010	133	measured	Formula2	5	0	2b1e8ac525554c63a06e5173d249e8f8	D1=#NUM! | D2=#NUM! | D3=0x40c3878000000000 | D4=#NUM! | D5=0x4146924100000000		
+D011	Dates and times	QUIRK.D011	134	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D2=#VALUE! | D1=#VALUE!	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+D012	Dates and times	QUIRK.D012	135	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x409f440000000000 | D2=0x409f440000000000	Worker currency and year-first date profile were observed. The original regional profile remains. Worksheet DATEVALUE in the recorded locale. Typed date and Windows year-pivot settings remain.	dc-m9d0c
+D013	Dates and times	QUIRK.D013	136	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x40e68fe000000000 | D2=0x409fa80000000000	Current-year DATEVALUE result. Host clock and time-zone capture remain. Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+D014	Dates and times	QUIRK.D014	137	partly measured	Formula2	2	0	2b1e8ac525554c63a06e5173d249e8f8	D1=#VALUE! | D2=#VALUE!	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+D015	Dates and times	QUIRK.D015	138	partly measured	Formula2	4	0	2b1e8ac525554c63a06e5173d249e8f8	D1=#VALUE! | D2=0x0000000000000000 | D3=0x3fa5555555555560 | D4=0x0000000000000000	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+D016	Dates and times	QUIRK.D016	139	measured	Formula2	3	0	2b1e8ac525554c63a06e5173d249e8f8	D1=0x3fa5555555555560 | D2=0x3fb0000000000000 | D3=0x0000000000000000		
+D017	Dates and times	QUIRK.D017	140	measured	Formula2	4	0	fad4da97aa17494fae777bd7502e5acf	D1=0x3f95555555555555 | D2=#NUM! | D3=0x3fd2aaaaaaaab000 | D4=#NUM!		
+D018	Dates and times	QUIRK.D018	141	measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	"D1=""12:00"" | D2=""36:00"" | D3=""2160"""		
+D019	Dates and times	QUIRK.D019	142	partly measured	Formula2	4	0	fad4da97aa17494fae777bd7502e5acf	A1=0x3f46c16c10648420 | D1=0x0000000000000000 | D2=0x3ff0000000000000 | D3=0x404dfffff79c8430	Raw arithmetic and time-part result. Clock display remains.	dc-m9d0c
+D020	Dates and times	QUIRK.D020	143	measured	Formula2	2	0	fad4da97aa17494fae777bd7502e5acf	D1=0x0000000000000000 | D2=#NUM!		
+D021	Dates and times	QUIRK.D021	144	measured	Formula2	2	0	fad4da97aa17494fae777bd7502e5acf	D1=0xc000000000000000 | D2=0xbff0000000000000		
+D022	Dates and times	QUIRK.D022	145	measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	D1=0x3fb60b60b60b60b6 | D2=0x3fb6c16c16c16c17 | D3=0x3fb5be123c515be1		
+D023	Dates and times	QUIRK.D023	146	measured	Formula2	2	0	fad4da97aa17494fae777bd7502e5acf	D1=0x403c000000000000 | D2=0x403e000000000000		
+D024	Dates and times	QUIRK.D024	147	partly measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	D1=0x40e624e000000000 | D2=0x40e6252000000000 | D3=0x40e624e000000000	Raw EDATE/DATE result. Formatted display remains.	dc-m9d0c
+D025	Dates and times	QUIRK.D025	148	measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	D1=0x3ff0000000000000 | D2=0x404a800000000000 | D3=0x404a800000000000		
+D026	Dates and times	QUIRK.D026	149	measured	Formula2	4	0	fad4da97aa17494fae777bd7502e5acf	A1=0x40e61d8000000000 | A2=0x40e61d8000000000 | D1=0x3ff0000000000000 | D2=0x4014000000000000		
+D027	Dates and times	QUIRK.D027	150	measured	Formula2	2	0	fad4da97aa17494fae777bd7502e5acf	D1=0x0000000000000000 | D2=#VALUE!		
+D028	Dates and times	QUIRK.D028	151	partly measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	D1=0x40e61e2000000000 | D2=0x40e61e6000000000 | D3=0x40e61e2000000000	Raw WORKDAY.INTL result. Formatted display remains.	dc-m9d0c
+T001	Comparison and collation	QUIRK.T001	157	measured	Formula2	3	0	fad4da97aa17494fae777bd7502e5acf	D1=TRUE | D2=FALSE | D3=FALSE		
+T002	Comparison and collation	QUIRK.T002	158	partly measured	Formula2	4	0	fad4da97aa17494fae777bd7502e5acf	"D1=TRUE | D2=FALSE | D3=""i"" | D4=""\u00df"""	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+T003	Comparison and collation	QUIRK.T003	159	measured	Formula2	6	0	fad4da97aa17494fae777bd7502e5acf	"A1=""\u00e9"" | A2=""e\u0301"" | D1=TRUE | D2=FALSE | D3=0x3ff0000000000000 | D4=0x4000000000000000"		
+T004	Text values and text functions	QUIRK.T004	160	partly measured	Formula2	1	0	fad4da97aa17494fae777bd7502e5acf	D1=0x3ff0000000000000	Current compatibility version. Version 1 still requires its own workbook.	dc-m9d0c
+T005	Text values and text functions	QUIRK.T005	161	measured	Formula2	2	0	a133905054a04af7aeac6d4eb9c6900c	D1=0x4000000000000000 | D2=0x4000000000000000		
+T006	Text values and text functions	QUIRK.T006	162	partly measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	"A1=""\ud83d\ude00Z"" | D1=""Z"" | D2=""\ud83d\ude00"""	Current compatibility version and worksheet text read. Version 1 and UTF-16 transport verification remain.	dc-m9d0c
+T007	Text values and text functions	QUIRK.T007	163	partly measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	"A1=""\ud83d\ude00Z"" | D1=0x4000000000000000 | D2=0x4000000000000000"	Current compatibility version. Version 1 remains.	dc-m9d0c
+T008	Text values and text functions	QUIRK.T008	164	partly measured	Formula2	2	0	a133905054a04af7aeac6d4eb9c6900c	"A1=""\ud83d\ude00Z"" | D1=""XZ"""	Current compatibility version. Version 1 and UTF-16 transport verification remain.	dc-m9d0c
+T009	Text values and text functions	QUIRK.T009	165	partly measured	Formula2	2	0	a133905054a04af7aeac6d4eb9c6900c	D1=0x4000000000000000 | D2=0x4000000000000000	Current English default language. Japanese default language remains.	dc-m9d0c
+T010	Text values and text functions	QUIRK.T010	166	partly measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	"D1=""\u20ac"" | D2=0x4060000000000000 | D3=0x4060000000000000"	Current Windows build and code page. The Mac comparison remains.	dc-m9d0c
+T011	Text values and text functions	QUIRK.T011	167	measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	D1=0x40ff600000000000 | D2=0x4050400000000000 | D3=#VALUE!		
+T012	Text values and text functions	QUIRK.T012	168	measured	Formula2	4	0	a133905054a04af7aeac6d4eb9c6900c	D1=#VALUE! | D2=#VALUE! | D3=#N/A | D4=#VALUE!		
+T013	Text values and text functions	QUIRK.T013	169	measured	Formula2	2	0	a133905054a04af7aeac6d4eb9c6900c	"D1=""a b"" | D2=0x4008000000000000"		
+T014	Text values and text functions	QUIRK.T014	170	measured	Formula2	2	0	a133905054a04af7aeac6d4eb9c6900c	"D1=""ab"" | D2=#VALUE!"		
+T015	Text values and text functions	QUIRK.T015	171	measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	D1=#VALUE! | D2=0x3ff0000000000000 | D3=#VALUE!		
+T016	Text values and text functions	QUIRK.T016	172	measured	Formula2	4	0	a133905054a04af7aeac6d4eb9c6900c	D1=0x4008000000000000 | D2=0x4000000000000000 | D3=0x4000000000000000 | D4=0x4000000000000000		
+T017	Text values and text functions	QUIRK.T017	173	measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	D1=0x4000000000000000 | D2=#VALUE! | D3=#VALUE!		
+T018	Text values and text functions	QUIRK.T018	174	measured	Formula2	3	0	a133905054a04af7aeac6d4eb9c6900c	"D1=""xAx"" | D2=""axa"" | D3=""abc"""		
+T019	Stored value and displayed value	QUIRK.T019	175	measured	Formula2	4	0	a133905054a04af7aeac6d4eb9c6900c	"D1=""12.35"" | D2=FALSE | D3=FALSE | D4=0x4028b33333333333"		
+T020	Stored value and displayed value	QUIRK.T020	176	measured	Formula2	4	0	a133905054a04af7aeac6d4eb9c6900c	"A1=0x40e62566cd76b549 | D1=""3"" | D2=""5:06"" | D3=""06:07"""		
+T021	Stored value and displayed value	QUIRK.T021	177	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""(12)"" | D2=""zero"" | D3=""1.2"""		
+T022	Text values and text functions	QUIRK.T022	178	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	"A3="""" | D1=""a,0"" | D2=""a,,,0"""		
+T023	Text values and text functions	QUIRK.T023	179	measured	Formula2	4	0	4ef8c6ada18443498cb27af6ba20851f	A1=text 16384 code points, sha256 f3336bea752b5a28743033dd2c844a4a63fba08871aaee2586a2bf2d69be83a2 | A2=text 16384 code points, sha256 e33f24140499430b048f6600af4f41f3ccb0cb766d9f7661124cf8ba4b827523 | D1=#CALC! | D2=0x40d0000000000000		
+T024	Text values and text functions	QUIRK.T024	180	measured	Formula2	4	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""abab"" | D2=0x40dfffc000000000 | D3=#VALUE! | D4="""""		
+T025	Text values and text functions	QUIRK.T025	181	partly measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""1234"" | H1=""1"" [spill 2x2]"	Formula2 setup and values. Classic Formula entry remains.	dc-m9d0c
+T026	Text values and text functions	QUIRK.T026	182	measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""a"" [spill 1x4] | H1=""a"" [spill 1x2]"		
+T027	Text values and text functions	QUIRK.T027	183	measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""a"" [spill 2x2] | H1=""a"" [spill 2x2]"		
+T028	Text values and text functions	QUIRK.T028	184	measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""a"" [spill 1x3] | H1=""a"" [spill 1x3]"		
+T029	Text values and text functions	QUIRK.T029	185	measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""a/b"" | D2=""b/c"""		
+T030	Text values and text functions	QUIRK.T030	186	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""abc"" | D2="""" | D3=""missing"""		
+T031	Text values and text functions	QUIRK.T031	187	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	"D1=#N/A | D2=""missing"" | D3=#VALUE!"		
+T032	Text values and text functions	QUIRK.T032	188	measured	Formula2	4	0	4ef8c6ada18443498cb27af6ba20851f	"D1="""" | D2=""abc"" | D3=""abc"" | D4="""""		
+T033	Text values and text functions	QUIRK.T033	189	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	D1=FALSE | D2=TRUE | D3=FALSE		
+T034	Text values and text functions	QUIRK.T034	190	measured	Formula2	3	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""12"" | H1=""12"" [spill 1x2] | L1=""x"" [spill 1x2]"		
+T035	Text values and text functions	QUIRK.T035	191	measured	Formula2	2	0	4ef8c6ada18443498cb27af6ba20851f	"D1=""12-ab 34-cd"" | D2=""a1b2cX"""		
+T036	Text values and text functions	QUIRK.T036	192	measured	Formula2	4	0	4ef8c6ada18443498cb27af6ba20851f	"D1=#VALUE! | D2=#N/A | D3=""Xab"" | H1="""" [spill 1x5]"		
+T037	Comparison and collation	QUIRK.T037	193	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""O'Neill 2Nd-Place"" | D2=""Dnacalc"""		
+T038	Stored value and displayed value	QUIRK.T038	194	partly measured	Formula2	3	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""1,234.50"" | D2=""1234.50"" | D3=FALSE"	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+T039	Text values and text functions	QUIRK.T039	195	measured	Formula2	4	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""\""a\""\""b\"""" | D2=""#N/A"" | D3=TRUE | D4=""TRUE"""		
+T040	Text values and text functions	QUIRK.T040	196	requires Excel session	Excel locale/service configuration					Excel locale/service configuration	dc-m9d0c
+R001	Lookup	QUIRK.R001	206	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x4000000000000000 | D2=#N/A		
+R002	Lookup	QUIRK.R002	207	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x3ff0000000000000 | D2=0x3ff0000000000000		
+R003	Lookup	QUIRK.R003	208	measured	Formula2	1	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x3ff0000000000000		
+R004	Lookup	QUIRK.R004	209	measured	Formula2	1	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x3ff0000000000000		
+R005	Lookup	QUIRK.R005	210	measured	Formula2	1	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x4000000000000000		
+R006	Lookup	QUIRK.R006	211	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	D1=#N/A | D2=0x3ff0000000000000		
+R007	Lookup	QUIRK.R007	212	measured	Formula2	1	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""M"""		
+R008	Lookup	QUIRK.R008	213	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""M"" | D2=""L"""		
+R009	Lookup	QUIRK.R009	214	measured	Formula2	1	0	c9e67ebc525e4f64bdfa1662af057960	"D1=""first"""		
+R010	Lookup	QUIRK.R010	215	measured	Formula2	5	0	c9e67ebc525e4f64bdfa1662af057960	"B2="""" | D1=0x0000000000000000 | D2="""" | E1=0x3ff0000000000000 | E2=0x4000000000000000"		
+R011	Lookup	QUIRK.R011	216	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	D1=#VALUE! | D2=#REF!		
+R012	Lookup	QUIRK.R012	217	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	D1=0x4034000000000000 | D2=0x4034000000000000		
+R013	Lookup	QUIRK.R013	218	measured	Formula2	2	0	c9e67ebc525e4f64bdfa1662af057960	"A3="""" | D1=0x4046000000000000"		
+R014	References and names	QUIRK.R014	219	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	D1=0x404e000000000000 | D2=TRUE		
+R015	Lookup	QUIRK.R015	220	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	"D1=#N/A | D2=""missing"""		
+R016	Lookup	QUIRK.R016	221	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=0x403e000000000000		
+R017	Lookup	QUIRK.R017	222	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4000000000000000 | D2=0x4008000000000000		
+R018	Lookup	QUIRK.R018	223	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	"D1=""missing"" | D2=""missing"""		
+R019	Lookup	QUIRK.R019	224	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4000000000000000		
+R020	Lookup	QUIRK.R020	225	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4035000000000000 | D2=0x4000000000000000		
+R021	Lookup	QUIRK.R021	226	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4000000000000000 | D2=0x3ff0000000000000		
+R022	Lookup	QUIRK.R022	227	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4034000000000000 [spill 1x2]		
+R023	Lookup	QUIRK.R023	228	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	"A3="""" | D1=0x4034000000000000"		
+R024	Lookup	QUIRK.R024	229	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=#VALUE!		
+R025	Lookup	QUIRK.R025	230	measured	Formula2	3	0	6d7e31bb9064435996b3622c1b83696c	D1=0x3ff0000000000000 | D2=0x4000000000000000 | D3=0x3ff0000000000000		
+R026	References and names	QUIRK.R026	231	measured	Formula2	2	0	6d7e31bb9064435996b3622c1b83696c	D1=0x403e000000000000 | D2=TRUE		
+R027	References and names	QUIRK.R027	232	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=0x4000000000000000 [spill 2x1]		
+R028	References and names	QUIRK.R028	233	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	E1=0x4044000000000000		
+R029	References and names	QUIRK.R029	234	measured	Formula2	1	0	6d7e31bb9064435996b3622c1b83696c	D1=#REF!		
+R030	References and names	QUIRK.R030	235	measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D1=#REF! | D2=0x4014000000000000		
+R031	References and names	QUIRK.R031	236	measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D2=0x401c000000000000 | D3=#REF!		
+R032	References and names	QUIRK.R032	237	partly measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D1=0x401c000000000000 | E1=0x401c000000000000	Unedited worksheet result and text. Row insertion remains.	dc-m9d0c
+R033	References and names	QUIRK.R033	238	requires Excel session	Open and close separately generated linked workbooks					Open and close separately generated linked workbooks	dc-m9d0c
+R034	References and names	QUIRK.R034	239	measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D2=0x4034000000000000 | D5=#VALUE!		
+R035	References and names	QUIRK.R035	240	measured	Formula2	3	0	70588bde3d31478fa484c934fcd94816	D2=0x4034000000000000 | F2=#SPILL! | H1=0x4130000000000000		
+R036	References and names	QUIRK.R036	241	partly measured	Formula2	7	0	2f55523ea8884eabaf415829c4ac639e,70588bde3d31478fa484c934fcd94816	"control Result!D1=#VALUE! | control Result!D2=0x4018000000000000 | control Result!D3=0x4018000000000000 | control Result!D4=""=SUM(S1:'S3'!A1)"" | control Result!D5=""=SUM('S1:S3'!A1)"" | Result!D1=#VALUE! | Resultb!D1=0x4030000000000000"	Formula2 controls. Classic Formula and actual sheet insertion remain. Two direct layouts with and without Mid. The live sheet insertion remains.	dc-m9d0c
+R037	References and names	QUIRK.R037	242	requires Excel session	Table or AutoFilter operations					Table or AutoFilter operations	dc-m9d0c
+R038	References and names	QUIRK.R038	243	requires Excel session	Table or AutoFilter operations					Table or AutoFilter operations	dc-m9d0c
+R039	Lookup	QUIRK.R039	244	measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D1=0x4024000000000000 | D2=0x4000000000000000		
+Y001	Arrays, lifting and spills	QUIRK.Y001	252	partly measured	Formula2	3	0	70588bde3d31478fa484c934fcd94816	"D2="""" | D1=#SPILL! | After!D1=0x3ff0000000000000 [spill 3x1]"	Both blocker layouts. ClearContents and recalculation in the same workbook remain.	dc-m9d0c
+Y002	Arrays, lifting and spills	QUIRK.Y002	253	requires Excel session	Merge, unmerge or classic array-entry operations					Merge, unmerge or classic array-entry operations	dc-m9d0c
+Y003	Arrays, lifting and spills	QUIRK.Y003	254	measured	Formula2	1	0	70588bde3d31478fa484c934fcd94816	D1048576=#SPILL!		
+Y004	Arrays, lifting and spills	QUIRK.Y004	255	requires Excel session	Table or AutoFilter operations					Table or AutoFilter operations	dc-m9d0c
+Y005	Arrays, lifting and spills	QUIRK.Y005	256	requires Excel session	Open and close separately generated linked workbooks					Open and close separately generated linked workbooks	dc-m9d0c
+Y006	Arrays, lifting and spills	QUIRK.Y006	257	requires Excel session	Repeated live recalculation and captured worksheet state					Repeated live recalculation and captured worksheet state	dc-m9d0c
+Y007	Arrays, lifting and spills	QUIRK.Y007	258	measured	Formula2	3	0	70588bde3d31478fa484c934fcd94816	A1=0x3ff0000000000000 [spill 3x1] | D1=0x4018000000000000 | D2=#REF!		
+Y008	Arrays, lifting and spills	QUIRK.Y008	259	measured	Formula2	1	0	70588bde3d31478fa484c934fcd94816	D5=0x4024000000000000		
+Y009	Arrays, lifting and spills	QUIRK.Y009	260	partly measured	Formula2	1	0	70588bde3d31478fa484c934fcd94816	G1=0x3ff0000000000000 [spill 3x1]	Formula2 layout only. Classic Formula and readback of both formula properties remain.	dc-m9d0c
+Y010	Arrays, lifting and spills	QUIRK.Y010	261	requires Excel session	Merge, unmerge or classic array-entry operations					Merge, unmerge or classic array-entry operations	dc-m9d0c
+Y011	Arrays, lifting and spills	QUIRK.Y011	262	measured	Formula2	1	0	70588bde3d31478fa484c934fcd94816	D1=0x3ff0000000000000 [spill 3x1]		
+Y012	Arrays, lifting and spills	QUIRK.Y012	263	measured	Formula2	5	0	70588bde3d31478fa484c934fcd94816	A1=0x40e61d8000000000 | A2=0x40e6216000000000 | D1=#VALUE! | G1=0x40e6214000000000 [spill 2x1] | J1=0x40e6214000000000 [spill 2x1]		
+Y013	Arrays, lifting and spills	QUIRK.Y013	264	measured	Formula2	1	0	70588bde3d31478fa484c934fcd94816	D1=0x3ff0000000000000 [spill 2x2]		
+Y014	Arrays, lifting and spills	QUIRK.Y014	265	measured	Formula2	2	0	70588bde3d31478fa484c934fcd94816	D1=0x3fe0000000000000 | D2=#DIV/0!		
+Y015	Arrays, lifting and spills	QUIRK.Y015	266	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	"D1=#CALC! | G1=""none"""		
+Y016	Arrays, lifting and spills	QUIRK.Y016	267	measured	Formula2	1	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=#N/A		
+Y017	Arrays, lifting and spills	QUIRK.Y017	268	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 2x1] | G1=0x3ff0000000000000 [spill 1x2]		
+Y018	Arrays, lifting and spills	QUIRK.Y018	269	measured	Formula2	1	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x4000000000000000 [spill 6x2]		
+Y019	Arrays, lifting and spills	QUIRK.Y019	270	measured	Formula2	1	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=#VALUE!		
+Y020	Arrays, lifting and spills	QUIRK.Y020	271	measured	Formula2	3	0	096b9c29e2c24c0f8a9b4f27848f20b1	"A5="""" | D1=0x0000000000000000 [spill 4x1] | G1=0x0000000000000000 [spill 3x1]"		
+Y021	Arrays, lifting and spills	QUIRK.Y021	272	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=#CALC! | G1=#CALC!		
+Y022	Arrays, lifting and spills	QUIRK.Y022	273	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=#CALC! | G1=0x4000000000000000 [spill 2x1]		
+Y023	Arrays, lifting and spills	QUIRK.Y023	274	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 3x1] | G1=#CALC!		
+Y024	Arrays, lifting and spills	QUIRK.Y024	275	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x4008000000000000 [spill 2x3] | D5=#VALUE!		
+Y025	Arrays, lifting and spills	QUIRK.Y025	276	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 2x2] | G1=0x3ff0000000000000 [spill 2x2]		
+Y026	Arrays, lifting and spills	QUIRK.Y026	277	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff8000000000000 [spill 4x1] | G1=0x3ff8000000000000 [spill 4x1]		
+Y027	Arrays, lifting and spills	QUIRK.Y027	278	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 2x3] | H1=#VALUE!		
+Y028	Arrays, lifting and spills	QUIRK.Y028	279	measured	Formula2	4	0	096b9c29e2c24c0f8a9b4f27848f20b1	"A2="""" | B2=#N/A | D1=0x0000000000000000 [spill 4x1] | G1=0x0000000000000000 [spill 2x1]"		
+Y029	Arrays, lifting and spills	QUIRK.Y029	280	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 1x4] | D3=0x3ff0000000000000 [spill 1x4]		
+Y030	Arrays, lifting and spills	QUIRK.Y030	281	measured	Formula2	2	0	096b9c29e2c24c0f8a9b4f27848f20b1	D1=0x3ff0000000000000 [spill 2x2] | G1=0x3ff0000000000000 [spill 2x2]		
+Y031	Arrays, lifting and spills	QUIRK.Y031	282	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=#VALUE! | D2=#NUM!		
+Y032	Evaluation and laziness	QUIRK.Y032	283	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x4008000000000000 | D2=0x4058c00000000000		
+Y033	Evaluation and laziness	QUIRK.Y033	284	requires Excel session	Repeated live recalculation and captured worksheet state					Repeated live recalculation and captured worksheet state	dc-m9d0c
+Y034	Evaluation and laziness	QUIRK.Y034	285	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=#CALC! | D2=0x4008000000000000		
+Y035	Evaluation and laziness	QUIRK.Y035	286	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=#VALUE! | D2=#VALUE!		
+Y036	Evaluation and laziness	QUIRK.Y036	287	measured	Formula2	3	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x4020000000000000 | D2=0x4080000000000000 | D3=0x40b0000000000000		
+Y037	Evaluation and laziness	QUIRK.Y037	288	measured	Formula2	3	0	87fb6220aa18434386aef59eb6c92c3a	D1=TRUE | D2=FALSE | D3=FALSE		
+Y038	Arrays, lifting and spills	QUIRK.Y038	289	partly measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	D1=#CALC!	Current compatibility version. Beta/CV3 remains.	dc-m9d0c
+Y039	Arrays, lifting and spills	QUIRK.Y039	290	measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x4026000000000000 [spill 2x2]		
+Y040	Arrays, lifting and spills	QUIRK.Y040	291	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x4008000000000000 [spill 2x1] | G1=#CALC!		
+Y041	Arrays, lifting and spills	QUIRK.Y041	292	measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x0000000000000000 [spill 3x1]		
+Y042	Arrays, lifting and spills	QUIRK.Y042	293	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x3ff0000000000000 [spill 3x1] | G1=#CALC!		
+Y043	Arrays, lifting and spills	QUIRK.Y043	294	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	D1=0x4026000000000000 [spill 2x2] | G1=#VALUE!		
+Y044	Arrays, lifting and spills	QUIRK.Y044	295	measured	Formula2	2	0	87fb6220aa18434386aef59eb6c92c3a	"D1=""x"" [spill 2x2] | H1=""Team"" [spill 2x2]"		
+Y045	Arrays, lifting and spills	QUIRK.Y045	296	measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	"D1=""x"" [spill 1x2]"		
+Y046	Arrays, lifting and spills	QUIRK.Y046	297	measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	"E1="""" [spill 3x3]"		
+Y047	Arrays, lifting and spills	QUIRK.Y047	298	measured	Formula2	1	0	87fb6220aa18434386aef59eb6c92c3a	"E1="""" [spill 3x3]"		
+Y048	Arrays, lifting and spills	QUIRK.Y048	299	measured	Formula2	3	0	811ea4093dfc46e48cd129c3fd36aca6	H1=0x3ff0000000000000 [spill 3x3] | H6=0x4008000000000000 | H7=0x4008000000000000		
+Y049	Arrays, lifting and spills	QUIRK.Y049	300	measured	Formula2	3	0	811ea4093dfc46e48cd129c3fd36aca6	"A2="""" | D1=0x4000000000000000 | D2=#REF!"		
+Y050	References and names	QUIRK.Y050	301	measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	H1=0x4008000000000000 | H2=0x4008000000000000 | H3=0x4010000000000000 | H4=0x4014000000000000		
+Y051	Arrays, lifting and spills	QUIRK.Y051	302	partly measured	Formula2	1	2	811ea4093dfc46e48cd129c3fd36aca6	G1=#NAME? | K1=refused(0x800A03EC) | D1=refused(0x800A03EC)	CV2 entry and feature control only. Enabled Beta/CV3 remains.	dc-m9d0c
+Y052	Arrays, lifting and spills	QUIRK.Y052	303	requires Excel session	Enabled Beta/CV3 Lists in Cells					Enabled Beta/CV3 Lists in Cells	dc-m9d0c
+G001	Aggregation and criteria	QUIRK.G001	309	measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	"A2="""" | D1=0x4000000000000000 | D2=0x3ff0000000000000 | D3=0x4000000000000000"		
+G002	Aggregation and criteria	QUIRK.G002	310	measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	"A2="""" | A4=#N/A | D1=0x4010000000000000 | D2=0x4010000000000000"		
+G003	Aggregation and criteria	QUIRK.G003	311	measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	"A3="""" | D1=0x4000000000000000 | D2=0x0000000000000000 | D3=0x3ff0000000000000"		
+G004	Aggregation and criteria	QUIRK.G004	312	measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x4010000000000000 | D2=0x4010000000000000 | D3=0x4010000000000000 | D4=0x3ff0000000000000		
+G005	Aggregation and criteria	QUIRK.G005	313	measured	Formula2	2	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x4000000000000000 | D2=0x3ff0000000000000		
+G006	Aggregation and criteria	QUIRK.G006	314	measured	Formula2	3	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x4000000000000000 | D2=0x4008000000000000 | D3=0x0000000000000000		
+G007	Aggregation and criteria	QUIRK.G007	315	measured	Formula2	3	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x4034000000000000 | D2=0x4024000000000000 | D3=0x403e000000000000		
+G008	Aggregation and criteria	QUIRK.G008	316	partly measured	Formula2	4	0	811ea4093dfc46e48cd129c3fd36aca6	A1=0x40e6790000000000 | A2=0x40e67cc000000000 | D1=0x3ff0000000000000 | D2=0x0000000000000000	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+G009	Aggregation and criteria	QUIRK.G009	317	measured	Formula2	2	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x3ff0000000000000 | D2=0x0000000000000000		
+G010	Aggregation and criteria	QUIRK.G010	318	measured	Formula2	2	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x4000000000000000 [spill 1x2] | D3=0x4008000000000000		
+G011	Aggregation and criteria	QUIRK.G011	319	measured	Formula2	2	0	811ea4093dfc46e48cd129c3fd36aca6	D1=0x404e000000000000 | D2=0x404e000000000000		
+G012	Aggregation and criteria	QUIRK.G012	320	measured	Formula2	1	0	811ea4093dfc46e48cd129c3fd36aca6	D1=#VALUE!		
+G013	Aggregation and criteria	QUIRK.G013	321	measured	Formula2	5	0	338ed8a85f2145c88bbfa3aa68e46e04	A1=text 255 code points, sha256 d22609da3ae3956ca4877056a8e580eed744a6f7d7cfa5b19dd88d52fcc0d435 | A2=text 256 code points, sha256 85e62acd750c4eb56b7b6a1d66dca5bfaac5f062608a1a893410d0288936c09a | D1=0x3ff0000000000000 | D2=#VALUE! | D3=#VALUE!		
+G014	Aggregation and criteria	QUIRK.G014	322	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	A2=#VALUE! | D1=0x4034000000000000 | D2=0x4034000000000000		
+G015	Aggregation and criteria	QUIRK.G015	323	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	B2=#DIV/0! | D1=0x401c000000000000 | D2=#DIV/0!		
+G016	Aggregation and criteria	QUIRK.G016	324	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D1=0x0000000000000000 | D2=0x0000000000000000		
+G017	Aggregation and criteria	QUIRK.G017	325	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	"A2="""" | D1=0x4000000000000000 | D2=0x4000000000000000"		
+G018	Aggregation and criteria	QUIRK.G018	326	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D1=0x404e000000000000 | D2=#VALUE!		
+G019	Aggregation and criteria	QUIRK.G019	327	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D1=0x0000000000000000 | D2=0x4000000000000000		
+G020	Aggregation and criteria	QUIRK.G020	328	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	A1=#DIV/0! | D1=#DIV/0! | D2=0x4010000000000000		
+G021	Aggregation and criteria	QUIRK.G021	329	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D5=0x404e000000000000 | D6=0x4044000000000000		
+G022	Aggregation and criteria	QUIRK.G022	330	requires Excel session	Table or AutoFilter operations					Table or AutoFilter operations	dc-m9d0c
+G023	Aggregation and criteria	QUIRK.G023	331	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	A3=0x4008000000000000 | A4=0x4008000000000000 | D1=0x4018000000000000		
+G024	Aggregation and criteria	QUIRK.G024	332	measured	Formula2	1	0	338ed8a85f2145c88bbfa3aa68e46e04	E1=0x404e000000000000		
+G025	Aggregation and criteria	QUIRK.G025	333	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	Results!D1=#VALUE! | Results!D2=#VALUE!		
+G026	Aggregation and criteria	QUIRK.G026	334	measured	Formula2	3	0	338ed8a85f2145c88bbfa3aa68e46e04	A2=#N/A | D1=0x401c000000000000 | D2=#N/A		
+G027	Aggregation and criteria	QUIRK.G027	335	measured	Formula2	4	0	338ed8a85f2145c88bbfa3aa68e46e04	A3=0x4008000000000000 | A4=0x4008000000000000 | D1=0x4008000000000000 | D2=0x4022000000000000		
+G028	Aggregation and criteria	QUIRK.G028	336	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D5=0x4034000000000000 | D6=0x4058c00000000000		
+G029	Aggregation and criteria	QUIRK.G029	337	measured	Formula2	2	0	338ed8a85f2145c88bbfa3aa68e46e04	D1=#VALUE! | D2=#NUM!		
+G030	Aggregation and criteria	QUIRK.G030	338	measured	Formula2	2	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x403e000000000000 | D2=#DIV/0!		
+E001	Errors and error precedence	QUIRK.E001	344	measured	Formula2	4	0	02ed042d5fa240eca19747be63c1e3a1	D1=FALSE | D2=TRUE | D3=TRUE | D4=TRUE		
+E002	Errors and error precedence	QUIRK.E002	345	measured	Formula2	6	0	02ed042d5fa240eca19747be63c1e3a1	"A2="""" | D1=0x0000000000000000 | D2="""" | D3=0x3ff0000000000000 | D4=0x4000000000000000 | D5=0x0000000000000000"		
+E003	Errors and error precedence	QUIRK.E003	346	measured	Formula2	3	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x401c000000000000 | D2=#DIV/0! | D3=0x401c000000000000		
+E004	Evaluation and laziness	QUIRK.E004	347	measured	Formula2	2	0	02ed042d5fa240eca19747be63c1e3a1	D1=#DIV/0! | D2=0x4014000000000000		
+E005	Evaluation and laziness	QUIRK.E005	348	measured	Formula2	1	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x3ff0000000000000 [spill 1x3]		
+E006	Evaluation and laziness	QUIRK.E006	349	measured	Formula2	3	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x401c000000000000 | D2=0x401c000000000000 | D3=#N/A		
+E007	Evaluation and laziness	QUIRK.E007	350	measured	Formula2	2	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x401c000000000000 | D3=0x401c000000000000 [spill 1x2]		
+E008	Evaluation and laziness	QUIRK.E008	351	measured	Formula2	3	0	02ed042d5fa240eca19747be63c1e3a1	D1=#DIV/0! | D2=#N/A | D3=FALSE		
+E009	Evaluation and laziness	QUIRK.E009	352	partly measured	Formula2	4	0	02ed042d5fa240eca19747be63c1e3a1	D1=#VALUE! | D2=#VALUE! | After!D1=FALSE | After!D2=FALSE	Separate blank and zero layouts measure both states. Recalculation after the edit remains.	dc-m9d0c
+E010	Errors and error precedence	QUIRK.E010	353	measured	Formula2	4	0	02ed042d5fa240eca19747be63c1e3a1	D1=#N/A | D2=#DIV/0! | D3=#N/A | D4=#DIV/0!		
+E011	Errors and error precedence	QUIRK.E011	354	measured	Formula2	8	0	02ed042d5fa240eca19747be63c1e3a1	A1=#N/A | A2=#DIV/0! | B1=#DIV/0! | B2=#N/A | D1=#N/A | D2=#DIV/0! | D3=#N/A | D4=#DIV/0!		
+E012	Errors and error precedence	QUIRK.E012	355	measured	Formula2	2	0	02ed042d5fa240eca19747be63c1e3a1	D1=#NAME? | D2=0x401c000000000000		
+E013	Formula entry and parsing	QUIRK.E013	356	partly measured	Formula2	1	1	02ed042d5fa240eca19747be63c1e3a1	D1=refused(0x800A03EC) | E1=TRUE	Formula2 refusal and ISBLANK readback. The HRESULT is retained.	dc-m9d0c
+E014	Errors and error precedence	QUIRK.E014	357	measured	Formula2	3	0	02ed042d5fa240eca19747be63c1e3a1	D1=#NULL! | D2=0x4053400000000000 | D3=0x4024000000000000		
+E015	Errors and error precedence	QUIRK.E015	358	measured	Formula2	3	0	02ed042d5fa240eca19747be63c1e3a1	D1=0x4000000000000000 | D2=0x401c000000000000 | D3=#N/A		
+E016	Errors and error precedence	QUIRK.E016	359	measured	Formula2	6	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	A1=#SPILL! | B1=#CALC! | D1=0x4022000000000000 | D2=0x402c000000000000 | D3=TRUE | D4=TRUE		
+E017	Errors and error precedence	QUIRK.E017	360	measured	Formula2	5	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	"A2=#N/A | D1=FALSE | D2=TRUE | D3=""#N/A"" | D4=""caught"""		
+E018	Errors and error precedence	QUIRK.E018	361	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	"D1=#N/A | D2=#N/A | D3=0x0000000000000000 | D4="""""		
+E019	Coercion	QUIRK.E019	362	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	A1=#N/A | D1=0x3ff0000000000000 | D2=0x3ff0000000000000 | D3=#N/A		
+E020	Coercion	QUIRK.E020	363	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=0x4018000000000000 | D2=0x0000000000000000 | D3=0x0000000000000000 | D4=#VALUE!		
+E021	Errors and error precedence	QUIRK.E021	364	measured	Formula2	3	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=#NUM! | D2=#VALUE! | D3=#DIV/0!		
+E022	Errors and error precedence	QUIRK.E022	365	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=#N/A | D2=#N/A | D3=TRUE | D4=#N/A		
+E023	Errors and error precedence	QUIRK.E023	366	measured	Formula2	3	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=0x4030000000000000 | D2=0x4050000000000000 | D3=0x4000000000000000		
+E024	Errors and error precedence	QUIRK.E024	367	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=#N/A | D2=#N/A | D3=#DIV/0! | D4=#DIV/0!		
+E025	Errors and error precedence	QUIRK.E025	368	measured	Formula2	2	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=#SPILL! | G1=0x4053400000000000		
+S001	Statistics and numerical algorithms	QUIRK.S001	374	measured	Formula2	3	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	"A4="""" | D1=0x4018000000000000 | D2=0x3ffc000000000000"		
+S002	Statistics and numerical algorithms	QUIRK.S002	375	measured	Formula2	2	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=#DIV/0! | D2=0x3ff6a09e667f3bcd		
+S003	Statistics and numerical algorithms	QUIRK.S003	376	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	A3=#N/A | D1=#N/A | D2=#N/A | D3=#N/A		
+S004	Statistics and numerical algorithms	QUIRK.S004	377	measured	Formula2	4	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=0x0000000000000000 | D2=#DIV/0! | D3=0x0000000000000000 | D4=#DIV/0!		
+S005	Statistics and numerical algorithms	QUIRK.S005	378	measured	Formula2	2	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=0x0000000000000000 | D2=#DIV/0!		
+S006	Statistics and numerical algorithms	QUIRK.S006	379	measured	Formula2	3	0	1cf92c9772aa4bc289c7ceacd9dc2e0f	D1=0x3ff0000000000000 | D2=0x3ff0000000000000 | D3=0x0000000000000000		
+S007	Statistics and numerical algorithms	QUIRK.S007	380	partly measured	Formula2	2	0	e74cf32c560248c49bdee772f8238349	D1=0x3ff0000000000000 | D2=0x3ff0000000000000	Current workbook accuracy setting. Property read and repeat in 0, 1, 2 remain.	dc-m9d0c
+S008	Statistics and numerical algorithms	QUIRK.S008	381	partly measured	Formula2	2	0	e74cf32c560248c49bdee772f8238349	D2=0x3cc669d2c90d559f | D1=0x3cc669d2c90d559f	Current workbook accuracy setting. Property read and repeat in 0, 1, 2 remain.	dc-m9d0c
+S009	Statistics and numerical algorithms	QUIRK.S009	382	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=0x0000000000000000 | D2=0x3c00a7afbb1ee65a | D3=FALSE		
+S010	Statistics and numerical algorithms	QUIRK.S010	383	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=#NUM! | D2=#NUM! | D3=0xc04286074064c26e		
+S011	Statistics and numerical algorithms	QUIRK.S011	384	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=0x4024000000000000 | D2=#NUM! | D3=#NUM!		
+S012	Statistics and numerical algorithms	QUIRK.S012	385	measured	Formula2	2	0	e74cf32c560248c49bdee772f8238349	D1=0x4031800000000000 | D2=0x4029000000000000		
+S013	Statistics and numerical algorithms	QUIRK.S013	386	measured	Formula2	2	0	e74cf32c560248c49bdee772f8238349	D1=0x3ffc000000000000 | D2=0x3ffc000000000000		
+S014	Statistics and numerical algorithms	QUIRK.S014	387	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=0x3fe51eb851eb851f | D2=0x3fe54fdf3b645a1d | D3=#NUM!		
+S015	Statistics and numerical algorithms	QUIRK.S015	388	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=0x4000000000000000 | D3=0x4000000000000000 [spill 2x1] | G3=0x3ff0000000000000 [spill 2x1]		
+S016	Statistics and numerical algorithms	QUIRK.S016	389	measured	Formula2	2	0	e74cf32c560248c49bdee772f8238349	D1=#N/A | D2=#N/A		
+S017	Statistics and numerical algorithms	QUIRK.S017	390	measured	Formula2	0	3	e74cf32c560248c49bdee772f8238349	D1=refused(0x800A03EC) | D2=refused(0x800A03EC) | D3=refused(0x800A03EC)		
+S018	Statistics and numerical algorithms	QUIRK.S018	391	measured	Formula2	4	0	e74cf32c560248c49bdee772f8238349	D1=0x403e000000000000 | D2=0x403e000000000000 | D3=#NUM! | D4=#NUM!		
+S019	Statistics and numerical algorithms	QUIRK.S019	392	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=#DIV/0! | D2=#DIV/0! | D3=0x0000000000000000		
+S020	Statistics and numerical algorithms	QUIRK.S020	393	measured	Formula2	3	0	e74cf32c560248c49bdee772f8238349	D1=#NUM! | D2=#NUM! | D3=0x4010000000000000		
+S021	Statistics and numerical algorithms	QUIRK.S021	394	measured	Formula2	1	0	e74cf32c560248c49bdee772f8238349	D1=0x3ff0000000000000		
+S022	Statistics and numerical algorithms	QUIRK.S022	395	measured	Formula2	1	0	e74cf32c560248c49bdee772f8238349	F1=0x3ff0000000000000 [spill 5x3]		
+S023	Statistics and numerical algorithms	QUIRK.S023	396	measured	Formula2	3	0	33636956367a4a13b4f756520123f136	D1=#DIV/0! | D2=#DIV/0! | D4=0x0000000000000000 [spill 1x2]		
+S024	Statistics and numerical algorithms	QUIRK.S024	397	measured	Formula2	1	0	33636956367a4a13b4f756520123f136	D1=0x4000000000000000 [spill 4x1]		
+S025	Statistics and numerical algorithms	QUIRK.S025	398	measured	Formula2	3	0	33636956367a4a13b4f756520123f136	D1=#N/A | D2=0x3fe1f4f2b1618728 | D3=0x3fe1f4f2b1618728		
+F001	Finance and solver iteration	QUIRK.F001	406	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=0x40222e8ba2e8ba27 | D2=0x4023fffffffffff8		
+F002	Finance and solver iteration	QUIRK.F002	407	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=0x40222e8ba2e8ba27 | D2=0xbd0d1745d1745d17		
+F003	Finance and solver iteration	QUIRK.F003	408	measured	Formula2	5	0	33636956367a4a13b4f756520123f136	A3=#N/A | D1=0x4059400000000000 | D2=0x0000000000000000 | D3=#N/A | D4=#N/A		
+F004	Finance and solver iteration	QUIRK.F004	409	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=#DIV/0! | D2=0x0000000000000000		
+F005	Finance and solver iteration	QUIRK.F005	410	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=0x3fcae147ae147ae0 | D2=0x3fb99999999999a0		
+F006	Finance and solver iteration	QUIRK.F006	411	measured	Formula2	3	0	33636956367a4a13b4f756520123f136	D1=0x3fb9999999999940 | D2=0x3fc999999999d0c0 | D3=0x3fb99999999999a0		
+F007	Finance and solver iteration	QUIRK.F007	412	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=#NUM! | D2=#NUM!		
+F008	Finance and solver iteration	QUIRK.F008	413	measured	Formula2	3	0	33636956367a4a13b4f756520123f136	D1=0xbfefae147ae147ae | D2=0xbfefae147ae147ae | D3=0xbfefae147ae147ae		
+F009	Finance and solver iteration	QUIRK.F009	414	measured	Formula2	3	0	33636956367a4a13b4f756520123f136	D1=0x0000000000000000 | D2=0xbe1dd1d9091ebd2a | D3=0xbe254d9515dd0a12		
+F010	Finance and solver iteration	QUIRK.F010	415	measured	Formula2	2	0	33636956367a4a13b4f756520123f136	D1=0x3fb99999998d19fc | D2=0x3fc99999999c7c76		
+F011	Finance and solver iteration	QUIRK.F011	416	measured	Formula2	4	0	33636956367a4a13b4f756520123f136	B1=0x40e61d8000000000 | B2=0x40e64b4000000000 | D1=0xbf9abc4f40b40000 | D2=0xbf9abc4f40b40000		
+F012	Finance and solver iteration	QUIRK.F012	417	measured	Formula2	6	0	33636956367a4a13b4f756520123f136	B1=0x40e64b5ccccccccd | B2=0x40e678e333333333 | C1=0x40e64b4000000000 | C2=0x40e678e000000000 | D1=0xbd10000000000000 | D2=0xbd10000000000000		
+F013	Finance and solver iteration	QUIRK.F013	418	partly measured	Formula2	8	0	33636956367a4a13b4f756520123f136	B1=0x40e64b4000000000 | B2=0x40e6a68000000000 | B3=0x40e678e000000000 | D1=0x40108767ab5f34d8 | After!B1=0x40e68bc000000000 | After!B2=0x40e6a68000000000 | After!B3=0x40e678e000000000 | After!D1=#NUM!	Before and after date layouts. Editing B1 and recalculation of the same workbook remain.	dc-m9d0c
+F014	Finance and solver iteration	QUIRK.F014	419	measured	Formula2	4	0	7fbe6ab7b066475f82462bc0aae5f5d5	B1=0x40e64b4000000000 | B2=0x40e678e000000000 | D1=0x4069000000000000 | D2=#NUM!		
+F015	Finance and solver iteration	QUIRK.F015	420	measured	Formula2	5	0	7fbe6ab7b066475f82462bc0aae5f5d5	B1=0x40e64b4000000000 | B2=0x40e678e000000000 | D1=0x3e2999999999999a | D2=0x3e34f8b588e368f1 | D3=0xbe30000000000000		
+F016	Finance and solver iteration	QUIRK.F016	421	partly measured	Formula2	8	0	7fbe6ab7b066475f82462bc0aae5f5d5	B1=0x40e64b4000000000 | B2=0x40e64b4000000000 | D1=0x3e2999999999999a | D2=0x3e30000000000000 | After!B1=0x40e64b4000000000 | After!B2=0x40e64b4000000000 | After!D1=#NUM! | After!D2=#NUM!	Before and after cash-flow layouts. Editing A2 and recalculation of the same workbook remain.	dc-m9d0c
+F017	Finance and solver iteration	QUIRK.F017	422	measured	Formula2	3	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0xc024000000000000 | D2=0xc0240000000078f3 | D3=#NUM!		
+F018	Finance and solver iteration	QUIRK.F018	423	measured	Formula2	3	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x0000000000000000 | D2=0xc024000000000000 | D3=#NUM!		
+F019	Finance and solver iteration	QUIRK.F019	424	measured	Formula2	3	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x4080c00000000000 | D2=0x4080beba9b5c3b76 | D3=0x4080c00000000000		
+F020	Finance and solver iteration	QUIRK.F020	425	measured	Formula2	3	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x3ff2000000000000 | D2=#DIV/0! | D3=#NUM!		
+N001	References and names	QUIRK.N001	436	measured	Formula2	2	0	2f55523ea8884eabaf415829c4ac639e	D1=0x4034000000000000 | Sheet2!D1=0x4024000000000000		
+N002	References and names	QUIRK.N002	437	requires Excel session	Workbook name UI, file identity or active-cell entry context					Workbook name UI, file identity or active-cell entry context	dc-m9d0c
+N003	References and names	QUIRK.N003	438	partly measured	Formula2	1	0	2f55523ea8884eabaf415829c4ac639e	D1=0x402c000000000000	Duplicate-name behavior in the New Name dialog remains.	dc-m9d0c
+N004	References and names	QUIRK.N004	439	requires Excel session	Workbook name UI, file identity or active-cell entry context					Workbook name UI, file identity or active-cell entry context	dc-m9d0c
+N005	References and names	QUIRK.N005	440	requires Excel session	Workbook name UI, file identity or active-cell entry context					Workbook name UI, file identity or active-cell entry context	dc-m9d0c
+N006	References and names	QUIRK.N006	441	measured	Formula2	3	0	2f55523ea8884eabaf415829c4ac639e	D1=FALSE | D2=TRUE | D3=0x4055000000000000		
+N007	References and names	QUIRK.N007	442	partly measured	Formula2	4	0	2f55523ea8884eabaf415829c4ac639e	D1=0x4034000000000000 | D2=TRUE | after D1=0x403e000000000000 | after D2=TRUE	Both result states were captured in independent layouts. Editing the same workbook remains.	dc-m9d0c
+N008	References and names	QUIRK.N008	443	partly measured	Formula2	2	0	2f55523ea8884eabaf415829c4ac639e	D1=0x4018000000000000 | after D1=#NAME?	Defined and absent states were captured separately. Live deletion and invalidation remain.	dc-m9d0c
+N009	References and names	QUIRK.N009	444	partly measured	Formula2	1	0	2f55523ea8884eabaf415829c4ac639e	D1=0x4014000000000000	Initial workbook state. Column deletion, moved output and RefersTo readback remain.	dc-m9d0c
+N010	References and names	QUIRK.N010	445	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N011	References and names	QUIRK.N011	446	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N012	References and names	QUIRK.N012	447	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N013	References and names	QUIRK.N013	448	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N014	References and names	QUIRK.N014	449	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	D4=0x4010000000000000	Original formula read. Actual copy and its resulting formula remain.	dc-m9d0c
+N015	Tables and workbook structure	QUIRK.N015	450	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N016	Tables and workbook structure	QUIRK.N016	451	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N017	Tables and workbook structure	QUIRK.N017	452	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N018	Tables and workbook structure	QUIRK.N018	453	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N019	Tables and workbook structure	QUIRK.N019	454	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N020	Tables and workbook structure	QUIRK.N020	455	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N021	Tables and workbook structure	QUIRK.N021	456	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N022	Tables and workbook structure	QUIRK.N022	457	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N023	Tables and workbook structure	QUIRK.N023	458	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N024	Files and host boundaries	QUIRK.N024	459	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N025	Files and host boundaries	QUIRK.N025	460	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N026	Files and host boundaries	QUIRK.N026	461	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N027	Recalculation and iteration	QUIRK.N027	462	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N028	Recalculation and iteration	QUIRK.N028	463	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N029	Recalculation and iteration	QUIRK.N029	464	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N030	Recalculation and iteration	QUIRK.N030	465	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N031	Recalculation and iteration	QUIRK.N031	466	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+N032	Recalculation and iteration	QUIRK.N032	467	requires Excel session	Live workbook structure, name edits or iteration					Live workbook structure, name edits or iteration	dc-m9d0c
+C001	Recalculation and iteration	QUIRK.C001	475	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C002	Recalculation and iteration	QUIRK.C002	476	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C003	Recalculation and iteration	QUIRK.C003	477	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C004	Recalculation and iteration	QUIRK.C004	478	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C005	Recalculation and iteration	QUIRK.C005	479	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C006	Recalculation and iteration	QUIRK.C006	480	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C007	Recalculation and iteration	QUIRK.C007	481	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C008	Recalculation and iteration	QUIRK.C008	482	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C009	Recalculation and iteration	QUIRK.C009	483	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C010	Recalculation and iteration	QUIRK.C010	484	partly measured	Formula2	3	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x40e6a359ed178f41 | D2=0x40e6a34000000000 | D3=TRUE	One clock snapshot and TODAY comparison. Host time-zone and later F9 remain.	dc-m9d0c
+C011	Recalculation and iteration	QUIRK.C011	485	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C012	Recalculation and iteration	QUIRK.C012	486	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C013	Recalculation and iteration	QUIRK.C013	487	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	"D1="""""	Unsaved workbook reading. Save As and F9 remain.	dc-m9d0c
+C014	Recalculation and iteration	QUIRK.C014	488	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C015	Recalculation and iteration	QUIRK.C015	489	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C016	Recalculation and iteration	QUIRK.C016	490	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	"D1=""Manual"""	Worker calculation mode reading. Setting each mode and changing the UI language remain.	dc-m9d0c
+C017	Stored value and displayed value	QUIRK.C017	491	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x4003ae147ae147ae	Raw typed values with default PrecisionAsDisplayed. Applying NumberFormat remains.	dc-m9d0c
+C018	Stored value and displayed value	QUIRK.C018	492	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C019	Stored value and displayed value	QUIRK.C019	493	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C020	Recalculation and iteration	QUIRK.C020	494	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C021	Recalculation and iteration	QUIRK.C021	495	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C022	Recalculation and iteration	QUIRK.C022	496	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C023	Recalculation and iteration	QUIRK.C023	497	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C024	Recalculation and iteration	QUIRK.C024	498	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C025	Recalculation and iteration	QUIRK.C025	499	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C026	Recalculation and iteration	QUIRK.C026	500	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x4000000000000000	Initial defined-name result. Live change of RefersTo remains.	dc-m9d0c
+C027	Recalculation and iteration	QUIRK.C027	501	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+C028	Stored value and displayed value	QUIRK.C028	502	requires Excel session	Live Excel scheduling, settings, display or save sequence					Live Excel scheduling, settings, display or save sequence	dc-m9d0c
+L001	Formula entry and parsing	QUIRK.L001	510	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L002	Formula entry and parsing	QUIRK.L002	511	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L003	Formula entry and parsing	QUIRK.L003	512	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L004	Coercion and locale	QUIRK.L004	513	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L005	Coercion and locale	QUIRK.L005	514	partly measured	Formula2	1	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x4093480000000000	Initial locale worksheet result. Reopen in German Excel remains. Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+L006	Coercion and locale	QUIRK.L006	515	partly measured	Formula2	2	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x40934a0000000000 | D2=0x40934a0000000000	Initial locale with explicit separators. Reopen in German Excel remains. Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+L007	Coercion and locale	QUIRK.L007	516	partly measured	Formula2	4	0	7fbe6ab7b066475f82462bc0aae5f5d5	D1=0x40e67cc000000000 | D2=#VALUE! | D3=#VALUE! | D4=#VALUE!	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+L008	Coercion and locale	QUIRK.L008	517	partly measured	Formula2	1	0	22c3cd7bc5e4400fa46a048e19aa3a26	"D1=""v"""	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+L009	Coercion and locale	QUIRK.L009	518	partly measured	Formula2	2	0	22c3cd7bc5e4400fa46a048e19aa3a26	"D1=""2026-02-03"" | D2=""1234.50"""	Worker currency and year-first date profile were observed. The original regional profile remains.	dc-m9d0c
+L010	Files and host boundaries	QUIRK.L010	519	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L011	Files and host boundaries	QUIRK.L011	520	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L012	Files and host boundaries	QUIRK.L012	521	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L013	Files and host boundaries	QUIRK.L013	522	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L014	Files and host boundaries	QUIRK.L014	523	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L015	Files and host boundaries	QUIRK.L015	524	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L016	Files and host boundaries	QUIRK.L016	525	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L017	Files and host boundaries	QUIRK.L017	526	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L018	Files and host boundaries	QUIRK.L018	527	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L019	Files and host boundaries	QUIRK.L019	528	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L020	Files and host boundaries	QUIRK.L020	529	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L021	Files and host boundaries	QUIRK.L021	530	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L022	Files and host boundaries	QUIRK.L022	531	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L023	Files and host boundaries	QUIRK.L023	532	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L024	Files and host boundaries	QUIRK.L024	533	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L025	Files and host boundaries	QUIRK.L025	534	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L026	Files and host boundaries	QUIRK.L026	535	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L027	Files and host boundaries	QUIRK.L027	536	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L028	Files and host boundaries	QUIRK.L028	537	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L029	Files and host boundaries	QUIRK.L029	538	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c
+L030	Files and host boundaries	QUIRK.L030	539	requires Excel session	File creation/reopen, locale/profile changes or application property readback					File creation/reopen, locale/profile changes or application property readback	dc-m9d0c

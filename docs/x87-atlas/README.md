@@ -62,7 +62,10 @@ Rechecked after the runner fix of dc-gj1cr.11: x87-canary/4 records FPTAN and FS
 underflow of the runner (the same on every host, so it never separated the classes).
 dna-firehorse's version-4 file against dna-koderbot's version 3 has the same 886 argument digests
 and 136 differing lines: the 112 above and the 24 RD and RU lines of version 3, all in the eight
-transcendentals. The other hosts rerun under dc-gj1cr.3. A claim names
+transcendentals. The Ryzen's version-4 canary and `settle` (microcode 8600106) equal dna-firehorse's
+on all 886 lines and all 520 settle lines, and differ from dna-koderbot's version 3 on the same 136
+lines; its `deep` and `map` chunks for F2XM1 and FYL2X equal dna-firehorse's (256 + 256 walks,
+384 + 576 map chunks). dna-koderbot, kode-fi and xladn rerun under dc-gj1cr.3. A claim names
 the CPUID it saw and the host it ran on. More generations, for example
 newer cloud instance types, need the owner's yes before any new host is used. Each probe run
 records CPUID family, model and stepping and the microcode revision.

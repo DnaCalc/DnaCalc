@@ -883,15 +883,6 @@ pub(crate) fn excel_x87_pow10(k: u32) -> f64 {
     Native::store(&result, CW)
 }
 
-/// `RN53(a + RN64(b / c))`: the quotient stays at precision 64 and is added to `a` before the one
-/// store to binary64. DOLLARFR forms `whole + (fraction * denominator stored as binary64) / scale` this way
-/// (live Excel 20430: where a store after the quotient is 1 ULP off on a large whole part,
-/// dc-j9k.363); DOLLARDE does not (pinned W111 rows).
-pub(crate) fn excel_x87_add_quotient(a: f64, b: f64, c: f64) -> f64 {
-    let quotient = Native::div(&load(b), &load(c), CW);
-    Native::store(&Native::add(&load(a), &quotient, CW), CW)
-}
-
 /// `RN53(RN64(a / b))` — the x87 double-rounded quotient (W109: XNPV's
 /// per-term `value / pow`). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
