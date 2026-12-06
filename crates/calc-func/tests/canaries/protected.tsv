@@ -1295,3 +1295,12 @@ NEGBINOM.DIST	58e88cf321ecc899	regression
 NEGBINOM.DIST	b10b80b8067ab71d	regression
 NEGBINOM.DIST	13f5453248f23ea6	regression
 NEGBINOM.DIST	c1ace796ab35498b	regression
+BINOM.DIST	05f8ba01e0190742	prefix regression: a witness of fix ea5d387d9
+BINOM.DIST.RANGE	1c42f8e0ce22bea3	prefix regression: a witness of fix 48540c9ee
+BINOM.DIST.RANGE	1c42f8e0ce22bea3	prefix regression: a witness of fix 1cfd0d99d
+BINOM.DIST	8d470370f641afe5	prefix regression: a witness of fix 2a7f56825
+BINOM.DIST	8d470370f641afe5	prefix regression: a witness of fix 79ef88b08
+BINOM.DIST.RANGE	1c42f8e0ce22bea3	prefix regression: a witness of fix 962f419a3
+BINOM.DIST.RANGE	07352211e69a8b70	prefix regression: a witness of fix 0c4cd68bb
+BINOM.INV	09f5f86fbcc0c81c	prefix regression: a witness of fix f18cfe77b (the build before it does not finish this row)
+NEGBINOM.DIST	20fcbecee3251dec	prefix regression: pinned before the canary prefix replaced the pins (dc-gxevh)
