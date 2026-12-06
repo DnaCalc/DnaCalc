@@ -10355,10 +10355,141 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         Action::Choose("[data-field='number.type']", "[<=9999999]###-####;(###) ###-####")),
     number_format_case!("an identifier with two hyphens", "Special", "999999999", "999-99-9999",
         Action::Choose("[data-field='number.type']", "000-00-0000")),
+    Case {
+        name: "Classic Find All with Within Sheet keeps hits on the active worksheet",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("formula-bar", "North budget"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "North budget")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Sheet2")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "South budget"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "South budget")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}f\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='find.what']", "budget"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Value("[data-field='find.within']", "sheet"),
+            Check::Count("[data-dnacalc=find-result]", 1),
+            Check::Text("[data-dnacalc=find-results] tbody td:first-child", "Sheet2"),
+            Check::Text("[data-dnacalc=find-result]", "$B$3"),
+            Check::Value("name-box", "A1"),
+        ],
+    },
+    Case {
+        name: "Classic Find All with Within Workbook includes hits from both worksheets",
+        actions: &[
+            Action::Choose("[data-field='find.within']", "workbook"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Count("[data-dnacalc=find-result]", 2),
+            Check::Js("both sheet names and their cell addresses are listed",
+                "[...document.querySelectorAll('[data-dnacalc=find-results] tbody tr')].map(row => [...row.cells].slice(0, 2).map(cell => cell.textContent.trim()).join('!')).sort().join(',') === 'Sheet1!$A$1,Sheet2!$B$3'"),
+            Check::Value("name-box", "A1"),
+        ],
+    },
+    Case {
+        name: "Classic activating a Find All result switches to its worksheet and keeps the result list",
+        actions: &[
+            Action::Wait(Check::Text("[data-dnacalc=find-results] tbody tr:last-child td:first-child", "Sheet1")),
+            Action::Click("[data-dnacalc=find-results] tbody tr:last-child [data-dnacalc=find-result]"),
+        ],
+        checks: &[
+            Check::Rendered("[data-dialog='find']", true),
+            Check::Count("[data-dnacalc=find-result]", 2),
+            Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true"),
+            Check::Text("[data-cell=A1]", "North budget"),
+            Check::Value("name-box", "A1"),
+        ],
+    },
+    Case {
+        name: "Classic Shift+F4 repeats the workbook search after the bar closes",
+        actions: &[
+            Action::Keys("[data-field='find.what']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='find']")),
+            Action::Keys("grid", "\u{e008}\u{e034}\u{e000}"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Value("name-box", "B3"),
+            Check::Text("[data-cell=B3]", "South budget"),
+            Check::Js("both searches left the authored entries unchanged", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic workbook Replace All shows both edits in the review before applying them",
+        actions: &[
+            Action::Keys("grid", "\u{e009}h\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='replace'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='find.within']", "workbook"),
+            Action::Into("[data-field='find.what']", "budget"),
+            Action::Into("[data-field='find.replace-with']", "plan"),
+            Action::Click("[data-field='find.replace-all']"),
+            Action::Wait(Check::TextContains("seam-review", "2 cell entries changed")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B3]", "South budget"),
+            Check::Js("review leaves the model untouched", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
+        name: "Classic applies workbook Replace All as one edit across both worksheets",
+        actions: &[
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=B3]", "South plan")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "North plan"),
+            Check::Js("both edits were published together", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
+        name: "Classic one Undo restores both worksheets after workbook Replace All",
+        actions: &[
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Js("Undo published revision five", "__dnaProbe().stamp.model === 5")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=A1]", "North budget")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B3]", "South budget"),
+            Check::Js("one Undo restores both original entries", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic one Redo reapplies workbook Replace All to both worksheets",
+        actions: &[
+            Action::Click("[data-command='edit.redo']"),
+            Action::Wait(Check::Js("Redo published revision six", "__dnaProbe().stamp.model === 6")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B3]", "South plan")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "North plan"),
+            Check::Js("one Redo reapplies the replacement", "__dnaProbe().stamp.model === 6"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 82;
+const DIALOG_CASES: usize = 90;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -12929,8 +13060,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "dialog-format-type-identifier-format",
         start: DIALOGS + 81,
-        end: PREVIEW_CASES.len(),
+        end: DIALOGS + 82,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "dialog-find-workbook",
+        start: DIALOGS + 82,
+        end: PREVIEW_CASES.len(),
+        core: 8,
         setup: &[],
     },
 ];
