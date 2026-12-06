@@ -14,5 +14,10 @@ CalcValue supplies the shared worksheet values, identities and coordinates used 
 - Which numbers, texts and other values Excel can hold, and where it flushes or refuses them, is
   defined by Excel evidence in the semantics atlas ([docs/semantics](../../docs/semantics/README.md));
   the number domain is the topic [numbers at the edges](../../docs/semantics/numbers-at-the-edges.md).
+  In short (Excel 16.0.20625): a number is a finite binary64. A computed subnormal is a value that
+  formulas produce, pass to function arguments and hold in cells (`NUM.SUBNORMAL.*`); typed
+  input, cell writes and file constants hold -0 and subnormals as +0 (`NUM.SUBNORMAL.CELL-WRITE`,
+  `NUM.NEGZERO.CELL`), and no worksheet route produces -0 (`NUM.NEGZERO.PRODUCERS`). NaN appears
+  only as the qualified Excel overflow number (`excel_overflow_number`); infinities never.
 
 Surface: d5c55beafa7e5c79 at 4fb74eaf

@@ -494,25 +494,19 @@ fn text_delim(
     };
     let case_insensitive = binary_flag(site, a, 3, false)?;
     let match_end = binary_flag(site, a, 4, false)?;
-    // An explicitly supplied instance counts possible start positions, rather
-    // than just text units. An omitted instance and an empty delimiter have
-    // different measured rules.
-    if given(a, 2) && delimiters.len() == 1 {
-        // A one-cell array delimiter validates like a scalar one (dc-j9k.159, .160: Excel 20527
-        // #VALUE!, where we answered #N/A for a delimiter longer than the text).
+    // An explicitly supplied instance counts possible start positions of the shortest delimiter,
+    // rather than just text units: beyond len(text) - len(shortest) + 1 it is #VALUE!, for one
+    // delimiter (a one-cell array as a scalar, dc-j9k.159, .160) or several in any order (Excel
+    // 16.0.20625, lt2 dc-6hlvj: 1,512 Touchstone probes; dc-j9k.173, .174 for all longer than the
+    // text). An empty delimiter among them removes the bound. An omitted instance has its own rules.
+    if given(a, 2) && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0) {
         let text_len = text.len_utf16_code_units();
-        let delimiter_len = delimiters[0].len_utf16_code_units();
-        if delimiter_len != 0
-            && (delimiter_len > text_len
-                || instance.unsigned_abs() > text_len - delimiter_len + 1)
-        {
+        let Some(shortest) = delimiters.iter().map(ExcelText::len_utf16_code_units).min() else {
+            return fail(WorksheetErrorCode::Value);
+        };
+        if shortest > text_len || instance.unsigned_abs() > text_len - shortest + 1 {
             return fail(WorksheetErrorCode::Value);
         }
-    } else if given(a, 2) && delimiters.iter().all(|d| d.len_utf16_code_units() > text.len_utf16_code_units()) {
-        // Several delimiters, every one longer than the text: #VALUE! with an explicit instance
-        // (dc-j9k.173, .174: Excel 20527 fuzz sweep). The instance-count limit for several
-        // delimiters is not measured.
-        return fail(WorksheetErrorCode::Value);
     }
     // fn1 Excel 16.0.20527: an explicitly supplied instance is validated against the empty
     // input before fallback/match_end. An empty delimiter still returns empty text.
@@ -708,19 +702,18 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // Excel 20527 en-ZA (dc-7ofm locale answers): whatever separators the call names, a
     // measured non-ASCII space other than the named group separator is #VALUE!, and text the
     // separators cannot read falls back to the host's VALUE grammar (R12 is 12, (12) is -12).
-    // With the separators "." "," " " and U+00A0 the host reads the text as given. With any
-    // other separator (a letter or a digit) it reads the text with the group separator removed
-    // before the first decimal separator and each decimal separator as the host's (dc-iuwct.35,
-    // fresh answers: 19 of 21 then 11 of 11 frozen predictions; ("%1e3", ".", "e") is 0.13 as
-    // "%13", ("1e-3", ".", "e") the date "1-3", ("1e-3", "e", ",") #VALUE! as "1.-3",
-    // ("1e3,0", "e", ",") #VALUE! as "1.3,0", ("12.34", 25569) #VALUE! as "1..34").
+    // The host reads the text with the group separator removed before the first decimal
+    // separator and each decimal separator as the host's (dc-iuwct.35, fresh answers: 19 of 21
+    // then 11 of 11 frozen predictions; ("%1e3", ".", "e") is 0.13 as "%13", ("1e-3", ".", "e")
+    // the date "1-3", ("1e-3", "e", ",") #VALUE! as "1.-3", ("1e3,0", "e", ",") #VALUE! as
+    // "1.3,0", ("12.34", 25569) #VALUE! as "1..34"). The separators "." "," " " and U+00A0 are
+    // no exception (dc-rw9wi, Excel 16.0.20625.20142 on the "." "," host: ("1,5/3", ".", ",") is
+    // the date "15/3", ("R1,5", ",", ".") 1.5 as "R1.5", ("1,234.5", ",", ".") #VALUE! as
+    // "1.234.5").
     let host_reader = site
         .environment()
         .and_then(|environment| environment.profile.as_ref())
         .filter(|profile| value_text::measured_host_reader(profile));
-    let measured_separators = [decimal, group]
-        .iter()
-        .all(|c| matches!(c, Some('.' | ',' | ' ' | '\u{a0}')));
     // The space rule holds with a letter or digit separator too (dc-rw9wi, Excel 16.0.20625.20142:
     // ("12\u{2009}34", "123"), ("1\u{a0}234", "e") and ("1\u{a0}234", "abc") are #VALUE!).
     if host_reader.is_some_and(|profile| {
@@ -752,9 +745,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .chars()
         .filter(|&ch| ch != ' ')
         .filter_map(|ch| {
-            if measured_separators {
-                Some(ch)
-            } else if Some(ch) == decimal {
+            if Some(ch) == decimal {
                 after_decimal = true;
                 Some(host_decimal)
             } else if Some(ch) == group && !after_decimal {

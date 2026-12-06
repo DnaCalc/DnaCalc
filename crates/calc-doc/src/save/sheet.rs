@@ -663,6 +663,9 @@ fn cache_xml(
             b"#VALUE!".to_vec(),
             Some(image_vm.iter().find(|(held, _)| held == image)?.1),
         ),
+        // A subnormal result is cached as 0, as Excel writes it (wh1, Excel 16.0.20625: xlsx and
+        // xlsb caches of computed subnormals hold 0; recalculation restores the value).
+        CachedValue::Number(number) if number.get().is_subnormal() => (None, b"0".to_vec(), None),
         CachedValue::Number(number) => (None, super::text::number(number.get()).into_bytes(), None),
         CachedValue::Text(text) => {
             let mut out = Vec::new();
@@ -1608,5 +1611,30 @@ impl<'j> Rewrite<'_, 'j> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use calc_doc_model::FiniteNumber;
+
+    /// dc-vs2xl.5: Excel 16.0.20625 writes a formula's subnormal result to an xlsx cache as `0`
+    /// (wh1, 2026-12-06: `<v>0</v>` for the least positive and negative subnormal results, while
+    /// a dependent's normal cache kept its value); normal numbers keep their shortest text.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_subnormal_formula_result_is_cached_as_zero() {
+        let cache = |bits: u64| {
+            let value = CachedValue::Number(FiniteNumber::from_bits(bits).expect("finite"));
+            let (kind, text, vm) = cache_xml(&value, &BTreeMap::new(), &[]).expect("a cache");
+            assert_eq!((kind, vm), (None, None));
+            String::from_utf8(text).expect("ASCII")
+        };
+        assert_eq!(cache(0x0000_0000_0000_0001), "0");
+        assert_eq!(cache(0x8000_0000_0000_0001), "0");
+        assert_eq!(cache(0x000f_ffff_ffff_ffff), "0");
+        assert_eq!(cache(0x0010_0000_0000_0000), "2.2250738585072014E-308");
+        assert_eq!(cache(0x0310_0000_0000_0000), "6.26302612502804E-294");
     }
 }
