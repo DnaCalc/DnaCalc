@@ -27,6 +27,8 @@ number crosses matters.
 | `NUM.SUBNORMAL.WRAPPER` | A wrapper can read an inner function's subnormal before that function flushes it: BETAINV publishes 0 where F.INV uses the subnormal root. | measured | last-bit guide entries 51, 53 |
 | `NUM.SUBNORMAL.SCALED-READ` | A subnormal hidden by a final flush can be read by scaling it out with a free argument (BETA.INV with `upper = 2^100`). | measured | last-bit guide entry 51 |
 | `NUM.SUBNORMAL.ARGUMENT` | A computed subnormal reaches worksheet function arguments. For the least positive subnormal, `SQRT`, `^0.5` and `POWER(x,0.5)` all return `1e60000000000000`. The negative input gives `#NUM!`. | measured | na1, roles |
+| `NUM.SUBNORMAL.FUNCTION-ROUTE` | For 26 sampled functions, the least subnormal of either sign gave the same output when passed as inline subtraction or read from a calculated cell. | measured | na4, pilot |
+| `NUM.SUBNORMAL.FUNCTION-OUTPUT` | SIN, TAN, ATAN and ATANH return the least subnormal of either sign and pass it to a multiplication that produces a normal number. | measured | na4, pilot |
 | `NUM.SUBNORMAL.ADD-SUM` | Adding opposite normals, subtracting like-signed normals, and summing opposite normals can produce a signed subnormal that survives multiplication by `2^100`. | measured | pilot, edge, consume |
 | `NUM.SUBNORMAL.PRODUCT-ORDER` | For either sign, multiplication, division by a normal, percent and PRODUCT flushed the tested subnormal results to +0 before a later rescale. Normal results survived. | measured | pilot, edge, paths |
 | `NUM.SUBNORMAL.DIVISOR` | With a computed subnormal as denominator, even the largest subnormal, `2^-1022/x` gives `#DIV/0!`. A subnormal numerator divided by a normal can give a normal result. | measured | magnitude, transition, roles |
@@ -81,6 +83,31 @@ and `ATAN2(x,0)` gave `#DIV/0!`. `TEXT(x,"0;[Red](0);0.0")` selected the zero se
 and returned the string `0.0`. The same consumers of `-EXP(-745)` saw a value greater
 than zero in comparison, zero in SIGN, and a zero divisor in `1/x`. The reads establish
 the observable signs at these boundaries. Other function internals belong to dc-vs2xl.3.
+
+## Function readings
+
+The first catalogue batch obtained 208 Formula2/Value2 readings from Excel
+16.0.20625.20142 on AMD Ryzen 7 4800H (environment `00851215b6f4`, request
+`d5e360e1757a444ea0649e14cf7a15ac`). Each function received the least
+subnormal of both signs, built by subtraction and either passed inline or
+read from a calculated cell. The batch also compared `0` and `0*-1`, and
+scaled both inline results by `2^100`. The raw batch is in
+`dna-firehorse:~/codex-runs/na4/pilot-{request,reply}.json`.
+
+| Functions | Output for positive and negative least subnormal |
+|---|---|
+| SIN, TAN, ATAN, ATANH, N, SUM, PRODUCT, MIN, MAX, MEDIAN, TRUNC, ROUNDUP, ROUNDDOWN | Original bits for both signs. Scaling gave `0310000000000000` and `8310000000000000`. The directed rounding calls used zero digits. |
+| ABS | Positive least subnormal for both signs. |
+| ROUND, zero digits | Positive least subnormal for positive input, +0 for negative input. |
+| SQRT, LN, LOG10 | A finite normal result for positive input, `#NUM!` for negative input. LN and LOG10 gave `#NUM!` on the zero control. |
+| SIGN | +0 for positive input, −1 for negative input. |
+| ASIN, ASINH, SINH, TANH, AVERAGE, INT | +0 for both signs. These observations alone leave input flushing, kernel rounding and output flushing indistinguishable. |
+| EXP | 1 for both signs and both zero controls. |
+
+For all 26 functions, the two input routes agreed for both signs and the
+`0*-1` control agreed with `0`. The latter used a worksheet expression
+whose Value2 readback is +0. Passing an actual binary64 negative-zero value
+through a callable boundary belongs to dc-vs2xl.4.
 
 ## Cell readings
 
