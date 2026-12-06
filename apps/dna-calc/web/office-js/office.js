@@ -208,8 +208,12 @@
           if (r.null_object) { const p = outs.get(ops[r.ordinal].out); if (p) p.isNullObject = true; }
         }
         if (final && !this._workbookTracked) this._workbookLive = false;
-        if (reply.error) throw new OfficeError(reply.error.code, reply.error.message,
-          { errorLocation: "op " + reply.error.ordinal, owner: reply.error.owner });
+        if (reply.error) {
+          const failure = reply.error;
+          const debugInfo = { errorLocation: "op " + failure.ordinal, owner: failure.owner };
+          if (failure.committed) debugInfo.committedRevision = failure.committed_revision;
+          throw new OfficeError(failure.code, failure.message, debugInfo);
+        }
       } finally { this._syncing = false; }
     }
   }

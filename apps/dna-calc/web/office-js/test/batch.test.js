@@ -55,6 +55,35 @@ test("worker envelopes carry one sync, void calls, and explicit release", async 
   assert.deepStrictEqual(sent[1].request.AutomationRelease, { context: sent[0].request.AutomationBatch.context });
 });
 
+test("a rejected sync reports the revision of its committed edit", async () => {
+  const transport = async (json) => {
+    const message = JSON.parse(json);
+    const batch = message.request.AutomationBatch;
+    const reply = batch ? {
+      AutomationBatch: {
+        batch_id: batch.batch_id,
+        results: [],
+        error: {
+          code: "ApiNotFound",
+          message: "synchronous calculation is unfinished",
+          ordinal: batch.ops.findIndex(op => op.op === "set"),
+          committed: true,
+          committed_revision: 17,
+        },
+      },
+    } : "AutomationReleased";
+    return JSON.stringify({ Reply: { id: message.id, reply } });
+  };
+  await assert.rejects(Excel.run(async (ctx) => {
+    ctx.workbook.worksheets.getItem("Sheet1").getRange("A1").formulas = [["=AsyncEcho(1)"]];
+    await ctx.sync();
+  }, transport), error => {
+    assert.strictEqual(error.code, "ApiNotFound");
+    assert.strictEqual(error.debugInfo.committedRevision, 17);
+    return true;
+  });
+});
+
 test("a rejected Excel.run callback discards unsubmitted operations", async () => {
   const sent = [];
   const transport = async (json) => {

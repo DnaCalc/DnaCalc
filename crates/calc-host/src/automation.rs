@@ -1615,6 +1615,7 @@ impl ObjectModel for WorkbookAutomation {
             AutoError::NotAvailableHere { .. } => {
                 ("Automation facility is not available here", "dc-x8vql")
             }
+            AutoError::AfterCommit { cause, .. } => return self.record_refusal(cause),
             _ => return,
         };
         let _ = self.host.with_invocation(&mut |context| {
