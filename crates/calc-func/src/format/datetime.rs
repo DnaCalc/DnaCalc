@@ -59,8 +59,7 @@ pub(crate) enum Calendar {
     Gregorian,
     PackedGregorian { tag: SolarTag, names: GregorianNames },
     Hijri,
-    PackedHijri,
-    UmAlQura,
+    PackedHijri { um_al_qura: bool, preceded_by_b2: bool },
     JapaneseEra(SolarTag),
     Taiwan(SolarTag),
     KoreanDangi(SolarTag),
@@ -93,7 +92,7 @@ impl GregorianNames {
 
 impl Calendar {
     pub(super) fn is_hijri(self) -> bool {
-        matches!(self, Self::Hijri | Self::PackedHijri | Self::UmAlQura)
+        matches!(self, Self::Hijri | Self::PackedHijri { .. })
     }
 
     pub(super) fn has_b2_bounds(self) -> bool {
@@ -209,6 +208,9 @@ pub(crate) fn render_with_datetime_tokens(
     let packed_japanese = matches!(calendar, Some(Calendar::JapaneseEra(_)));
     let packed_taiwan = matches!(calendar, Some(Calendar::Taiwan(_)));
     let packed_saka = matches!(calendar, Some(Calendar::Saka(_)));
+    let packed_hijri = matches!(calendar, Some(Calendar::PackedHijri { .. }));
+    let packed_hijri_b2 = matches!(calendar, Some(Calendar::PackedHijri { preceded_by_b2: true, .. }));
+    let um_al_qura = matches!(calendar, Some(Calendar::PackedHijri { um_al_qura: true, .. }));
     let packed_gregorian = match calendar {
         Some(Calendar::PackedGregorian { names, .. }) => Some(names),
         _ => None,
@@ -229,7 +231,8 @@ pub(crate) fn render_with_datetime_tokens(
     let base_year_offset = if preceded_by_b2 { year_offset } else { 0 };
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
     let parts = classify_minute_tokens(
-        tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts
+        tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts,
+        packed_hijri_b2,
     );
     if !parts
         .iter()
@@ -286,8 +289,6 @@ pub(crate) fn render_with_datetime_tokens(
         0
     };
     let hijri = calendar.is_some_and(Calendar::is_hijri);
-    let um_al_qura = calendar == Some(Calendar::UmAlQura);
-    let packed_hijri = um_al_qura || calendar == Some(Calendar::PackedHijri);
     // With B2 before ID 04 the first supported date is 1912-01-01.
     let minimum_serial = if taiwan_b2 { 4_384 } else { 0 };
     let b2_valid_date = (minimum_serial..=2_958_465).contains(&serial_1900)
@@ -474,8 +475,17 @@ pub(crate) fn render_with_datetime_tokens(
                         if hijri && width >= 3 {
                             let index = (month - 1) as usize;
                             let name = if packed_hijri {
-                                let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
-                                packed_hijri_name(name_lcid, field, index)
+                                // With a leading B2, mmm switches subsequent
+                                // month and weekday fields to the Arabic lists.
+                                if packed_hijri_b2 && width == 3 {
+                                    b2_name_selection = B2NameSelection::Month;
+                                }
+                                if b2_name_selection == B2NameSelection::Month {
+                                    HIJRI_ARABIC.months[index]
+                                } else {
+                                    let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
+                                    packed_hijri_name(name_lcid, field, index)
+                                }
                             } else if width == 3 {
                                 b2_name_selection = B2NameSelection::Month;
                                 HIJRI_ARABIC.months[index]
@@ -539,12 +549,12 @@ pub(crate) fn render_with_datetime_tokens(
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
                         if hijri && width >= 3 {
-                            if packed_hijri {
+                            if b2_name_selection == B2NameSelection::Month {
+                                rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
+                            } else if packed_hijri {
                                 let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
                                 let weekday = weekday_index.ok_or(NotModelled)?;
                                 rendered.push_str(packed_hijri_name(name_lcid, field, weekday));
-                            } else if b2_name_selection == B2NameSelection::Month {
-                                rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()
                                     || b2_name_selection == B2NameSelection::NumericField;
@@ -1092,7 +1102,7 @@ fn elapsed_token_at(chars: &[char], index: usize) -> Option<(DateTimeTokenKind, 
     Some((kind, lower.len(), close - index + 1))
 }
 
-fn classify_minute_tokens(parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
+fn classify_minute_tokens(parts: Vec<DateTimePart>, keep_month_names: bool) -> Vec<DateTimePart> {
     let token_indexes: Vec<usize> = parts
         .iter()
         .enumerate()
@@ -1104,7 +1114,7 @@ fn classify_minute_tokens(parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
         let DateTimePart::Token { kind, width, position } = classified[*part_index].clone() else {
             continue;
         };
-        if kind != DateTimeTokenKind::Month {
+        if kind != DateTimeTokenKind::Month || (keep_month_names && width >= 3) {
             continue;
         }
         let previous_kind = token_position
