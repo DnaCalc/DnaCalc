@@ -171,6 +171,9 @@ mod owners;
 // `cargo xtask capture --pending` and `--split`, through calc-oracle-excel.
 #[cfg(not(target_arch = "wasm32"))]
 mod pending;
+/// The platform class of a judge or batch run (PF.3, dc-cnd41).
+#[cfg(not(target_arch = "wasm32"))]
+mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 use xtask::rust_source;
 #[cfg(not(target_arch = "wasm32"))]

@@ -114,6 +114,14 @@ pub fn text_order(a: &[u16], b: &[u16]) -> Option<std::cmp::Ordering> {
     catalogue::text_order(a, b)
 }
 
+/// The x87 backend this build of the crate was compiled with (docs/design/x87-in-calc-func.md,
+/// "Backends"): `hard`, `hybrid-amd`, `hybrid-intel`, `soft-amd` or `soft-intel`. It is chosen when
+/// the crate is built, never by asking the processor. Witness and batch reports name it with the
+/// platform class they were judged on (docs/design/function-test-portfolio.md, section 7).
+pub fn x87_backend_name() -> &'static str {
+    ported::excel_numeric::backend_name()
+}
+
 /// Whether the digits of a number literal written in a formula (no sign) are within the scale Excel
 /// accepts, 1E-309 up to 9.99E+308: a literal below it makes the formula one Excel does not accept.
 pub fn number_literal_scale_is_readable(text: &str) -> bool {

@@ -94,6 +94,15 @@ class ReferenceTests(unittest.TestCase):
             summarize.summarize(Path(tmp), None)
             self.assertIn('F\t1\t0\t0\t0\tno-reference=1', Path(tmp, 'summary.tsv').read_text())
 
+    def test_error_functions_and_acot(self):
+        self.assertEqual(ref.R['ERF.PRECISE'](0.5), mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERF'](0.5), mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERF'](0.5, 1.0), mp.erf(1) - mp.erf(mp.mpf('0.5')))
+        self.assertEqual(ref.R['ERFC.PRECISE'](2.0), mp.erfc(2))
+        # ACOT is in (0, pi): a negative argument lands above pi/2.
+        self.assertTrue(mp.almosteq(ref.R['ACOT'](-1.0), 3 * mp.pi / 4))
+        self.assertEqual(ref.R['ACOT'](0.0), mp.pi / 2)
+
     def test_pylib_dirs_reads_both_spellings(self):
         argv = ['t', 'o', '--pylib', '/a', '--pylib=/b', '--jobs', '2']
         self.assertEqual(ref.pylib_dirs(argv), ['/a', '/b'])
