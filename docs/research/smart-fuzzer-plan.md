@@ -154,10 +154,7 @@ batch binom.dist/large-n-sampled
 ```
 
 A batch has a name, a claim line, one or more call templates, axes and one space expression. Each
-(batch, function) pair is one run with its own count. A call must use every independent axis of
-the space, directly or through a derived value; otherwise the recipe is refused, because the
-unused axis would repeat invocations (NEGBINOMDIST, which has no mode argument, gets its own
-batch). The first batch enumerates
+(batch, function) pair is one run with its own count. An exhaustive claim means that the batch covers every member of the input set its claim describes. A call may omit a space axis and several rows may yield the same typed invocation. Report total rows and distinct invocations side by side for each function. The first batch enumerates
 2,145 x 1,001 x 2 = 4,294,290 invocations per function in nine lines. The second is the batch that
 detected the dc-j9k.76 fix in section 2.1.
 
@@ -230,9 +227,9 @@ model's `exact-steps` lookup took 9 ms until then), and joining two axes needs i
 
 ### 3.5 Portable reference and conformance
 
-Use the reviewed Python model, six recipe files and both regenerated golden files in `tools/calc-verdict/tests/fixtures/generator/` as test data. Exercise all 39 batches, including appendix examples whose inputs expand correctly but whose exhaustive claims fail the distinct check. The 26-batch run in section 10 describes the earlier prototype. The corrected model supplies canonical text, full SHA-256 identities, golden arguments at specified indices and full-stream and first-chunk input hashes. Fixture digests are of generator inputs only. The 32 counter outputs include indices beyond wasm32 address space.
+Use the reviewed Python model, six recipe files and both regenerated golden files in `tools/calc-verdict/tests/fixtures/generator/` as test data. Exercise all 39 batches, including appendix examples with overlapping exhaustive inputs. The 26-batch run in section 10 describes the earlier prototype. The corrected model supplies canonical text, full SHA-256 identities, golden arguments at specified indices and full-stream and first-chunk input hashes. Fixture digests are of generator inputs only. The 32 counter outputs include indices beyond wasm32 address space.
 
-Both random access and sequential expansion use unsigned 64-bit indices and lengths, checked for overflow. Tables use bitwise numeric keys, so derived sizes distinguish both signed zeros. Arithmetic that yields NaN uses the fixed quiet-NaN bits 7ff8000000000000. Literal payloads and selected operands keep their bits. This keeps intermediate ragged lengths portable even when only finite values reach a call. Scan each call separately for `--check`, streaming length-framed typed argument identities into a set of 128-bit hashes. Keep the hashes only. A repeat invalidates an exhaustive claim, and any sample term forbids that claim at parse time.
+Both random access and sequential expansion use unsigned 64-bit indices and lengths, checked for overflow. Tables use bitwise numeric keys, so derived sizes distinguish both signed zeros. Arithmetic that yields NaN uses the fixed quiet-NaN bits 7ff8000000000000. Literal payloads and selected operands keep their bits. This keeps intermediate ragged lengths portable even when only finite values reach a call. Scan each call separately for `--check`, streaming length-framed typed argument identities into a set of 128-bit hashes. Keep the hashes only. Repeated values keep their original row indices and are allowed in exhaustive claims. Any sample term still forbids such a claim at parse time. For capture, the runner may ask Excel once per identical typed invocation at the same Excel key and restore its returned value at every matching recipe offset before hashing. Fresh serial audits and single confirmations still make independent requests.
 
 | Point | Rule now |
 |---|---|
@@ -844,7 +841,7 @@ Seventeen of the top twenty functions by usage × complexity need more than scal
 | DATEVALUE | 7.6749 | Locale date order and an explicit clock context for partial dates. |
 | XIRR | 6.8906 | Paired dated cash-flow arrays and solver guesses near convergence boundaries. |
 
-Add small array/range shapes and selected result cells using the existing transport, respecting its 1,000-row spill limit. Expose literal S/B and omitted arguments distinctly. Locale/date admission waits for GB.W. Keep subnormals and signed zero in protected sheet-case probes. Bound solver work by the measured ramp. A new language version needs exact typed inputs, reproducible index addressing and input vectors on native and wasm before any wider claim.
+Add small array/range shapes and selected result cells using the existing transport, respecting its 1,000-row spill limit. Expose literal S/B and omitted arguments distinctly. Locale/date admission waits for GB.W. Keep subnormals and signed zero in protected sheet-case probes. Track compound-formula, C API and VBA input construction under dc-rdyv3, including cases Value2 cannot write directly. Bound solver work by the measured ramp. A new language version needs exact typed inputs, reproducible index addressing and input vectors on native and wasm before any wider claim.
 
 ## Appendix A. Recipes for four unlike families
 
@@ -897,8 +894,7 @@ Round 2's reference model parses all four as printed and found that two of them 
 invocations: the PMT recipe has 384,000 rows and 372,480 distinct invocations (a typed rate
 divided by 12 equals another typed rate), and the TEXT recipe 24,456 rows and 24,420 distinct
 (the decimal grid and the powers of ten overlap). They stay as printed, because the golden
-vectors of milestone 1 are made from them. `batch expand --check` refuses their word "exhaustive",
-as required by section 3.5.
+vectors of milestone 1 are made from them. Report both counts for each exhaustive recipe.
 
 ## Appendix B. The 13 rows of the hand-run batch
 
@@ -997,6 +993,4 @@ clusters, four of them on one edge, the count one below the number of trials:
 | G. NEGBINOM.DIST near the mode at large counts | `negbinom.dist/large-near-mode` | 17 | 15 masses and 2 cumulatives, `s` from 795 to 14.3 million, -3 to +2 ulp. 17 per million |
 
 `p-edges` repeats invocations: its ulp walks around 1 - 2^-53 and around 1 overlap, and so do
-those around 2^-52 and 2^-53, so its 972,918 rows are 865,654 distinct invocations. A batch
-labelled exhaustive must not repeat one; the expander now has to report the distinct count for
-every batch and refuse a product that repeats (section 3.5).
+those around 2^-52 and 2^-53, so its 972,918 rows are 865,654 distinct invocations. Both counts describe the exhaustive batch. The capture runner can reuse one returned value at all offsets with identical typed inputs.
