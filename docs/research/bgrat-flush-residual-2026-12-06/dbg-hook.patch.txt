@@ -1,0 +1,24 @@
+diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+index e60f7c4f3..67e9d8d74 100644
+--- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
++++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+@@ -2032,7 +2032,18 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
+     let normalized = F::div(&load(numerator), &denominator, CW);
+     let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &normalized, CW);
+     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
+-    F::mul(&prefactor, &scaled_sum, CW)
++    let fbl5_out = F::mul(&prefactor, &scaled_sum, CW);
++    if std::env::var("FBL5_DBG").is_ok() {
++        let hx = |e: &Ext80| e.0.iter().rev().map(|b| format!("{b:02x}")).collect::<String>();
++        eprintln!(
++            "BG a={:016x} b={:016x} nu={:016x} lnx={:016x} z={:016x} power={:016x} lnbase={:016x} logpower={:016x} lnnu={:016x} lnbeta={:016x} num={:016x} den={} norm={} pref={} sno={} ssum={} corr={}",
++            a.to_bits(), b.to_bits(), nu.to_bits(), lnx.to_bits(), z.to_bits(), power.to_bits(),
++            F::store(&ln_base, CW).to_bits(), log_power.to_bits(), F::store(&ln_nu, CW).to_bits(),
++            F::store(&ln_beta, CW).to_bits(), numerator.to_bits(), hx(&denominator), hx(&normalized),
++            hx(&prefactor), hx(s_no), hx(&scaled_sum), hx(&fbl5_out)
++        );
++    }
++    fbl5_out
+ }
+ 
+ /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
