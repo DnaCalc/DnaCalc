@@ -61,8 +61,7 @@ impl Sha256 {
         self.buffer[..rest.len()].copy_from_slice(rest);
         self.used = rest.len();
     }
-    /// Consume the state and return 64 lower-case hexadecimal digits.
-    pub fn finish_hex(mut self) -> String {
+    fn finish_words(mut self) -> [u32; 8] {
         self.buffer[self.used] = 0x80;
         self.used += 1;
         if self.used > 56 {
@@ -74,7 +73,22 @@ impl Sha256 {
         }
         self.buffer[56..].copy_from_slice(&self.bytes.wrapping_mul(8).to_be_bytes());
         compress(&mut self.h, &self.buffer);
-        self.h.iter().map(|word| format!("{word:08x}")).collect()
+        self.h
+    }
+    /// The full digest as 32 bytes in network order.
+    pub fn finish(self) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        for (chunk, word) in bytes.chunks_exact_mut(4).zip(self.finish_words()) {
+            chunk.copy_from_slice(&word.to_be_bytes());
+        }
+        bytes
+    }
+    /// The full digest as lowercase hexadecimal digits.
+    pub fn finish_hex(self) -> String {
+        self.finish_words()
+            .iter()
+            .map(|word| format!("{word:08x}"))
+            .collect()
     }
 }
 
