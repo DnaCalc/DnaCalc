@@ -356,3 +356,117 @@ fn dc_2lipd_percent_accepts_subnormals() {
         0x0000_0000_0000_0000,
     );
 }
+
+/// dc-qxb8i: worksheet POWER (and ^) accept computed subnormal bases and exponents, matching
+/// Excel 16.0.20625.20142 / AMD Ryzen 7 4800H (NUM.SUBNORMAL.ARGUMENT, NUM.SUBNORMAL.POWER-PATH).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_qxb8i_power_subnormal_base() {
+    // Subnormal base with exponent 1 flushes to +0 (both POWER and ^).
+    assert_bits(
+        "=POWER((2*POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))),1)",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=((2*POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))))^1",
+        0x0000_0000_0000_0000,
+    );
+    assert_bits(
+        "=POWER((POWER(2,-1022)-(POWER(2,-1022)*(1+POWER(2,-52)))),1)",
+        0x0000_0000_0000_0000,
+    );
+    // Exponent 0 transitions at positive 2^-1026 (hi16 == 0 gives #NUM!, else 1).
+    assert_error(
+        "=POWER(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),0)",
+        WorksheetErrorCode::Num,
+    );
+    assert_error(
+        "=(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)))^0",
+        WorksheetErrorCode::Num,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),0)",
+        0x3ff0_0000_0000_0000,
+    );
+    assert_bits(
+        "=POWER((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),0)",
+        0x3ff0_0000_0000_0000,
+    );
+    // Half powers take sqrt directly, even below 2^-1026.
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),0.5)",
+        0x1e60_0000_0000_0000,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),-0.5)",
+        0x6180_0000_0000_0000,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),0.5)",
+        0x1fdf_ffff_ffff_fff0,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),-0.5)",
+        0x6000_0000_0000_0008,
+    );
+    assert_error(
+        "=POWER((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),0.5)",
+        WorksheetErrorCode::Num,
+    );
+    // Negative integer exponents of subnormal bases give #DIV/0!.
+    assert_error(
+        "=POWER(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),-1)",
+        WorksheetErrorCode::Div0,
+    );
+    // Non-half fractional exponents: hi16 == 0 returns base for y > 0 and #DIV/0! for y < 0.
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),0.99)",
+        0x0000_0000_0000_0001,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^(-52)))-POWER(2,-1022)),0.99)",
+        0x0000_ffff_ffff_ffff,
+    );
+    assert_error(
+        "=POWER(((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)),-1/3)",
+        WorksheetErrorCode::Div0,
+    );
+    // At or above 2^-1026 (and negative odd roots), fractional log/exp path runs and retains subnormals.
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(4194304*2^26+0)*2^(-52)))-POWER(2,-1022)),0.99)",
+        0x0073_28df_6e1f_ea1e,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),1.0001)",
+        0x000e_e7e1_3882_34e9,
+    );
+    assert_bits(
+        "=POWER(((POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^(-52)))-POWER(2,-1022)),1.01)",
+        0x0000_036f_2bc7_1be8,
+    );
+    assert_bits(
+        "=POWER((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),1/3)",
+        0xa990_0000_0000_0042,
+    );
+    assert_bits(
+        "=POWER((POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))),-1/3)",
+        0xd64f_ffff_ffff_ff7c,
+    );
+    // Subnormal exponents.
+    assert_bits(
+        "=POWER(2,((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)))",
+        0x3ff0_0000_0000_0000,
+    );
+    assert_bits(
+        "=POWER(0,((POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))-POWER(2,-1022)))",
+        0x0000_0000_0000_0000,
+    );
+    assert_error(
+        "=POWER(0,(POWER(2,-1022)-(POWER(2,-1022)*(1+(0*2^26+1)*2^(-52)))))",
+        WorksheetErrorCode::Div0,
+    );
+    // Existing fractional power path canaries.
+    assert_bits("=POWER(2,-1022.5)", 0x0000_0000_0000_0000);
+    assert_bits("=POWER(0.5,1022.5)", 0x000b_504f_333f_9e95);
+    assert_bits("=(POWER(0.5,1022.5))*POWER(2,100)", 0x0646_a09e_667f_3d2a);
+}

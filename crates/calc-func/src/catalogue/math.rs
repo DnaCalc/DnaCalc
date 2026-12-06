@@ -126,8 +126,8 @@ ported_shared_family! {
         unary(s, a, k::sqrtpi::sqrtpi_kernel)
     }
     31 power |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let y = num(s, a, 1)?;
+        let x = num_with_subnormal(s, a, 0)?;
+        let y = num_with_subnormal(s, a, 1)?;
         super::arithmetic::power_value(s, x, y)
     }
     32 fact |s, a, sv| { unary(s, a, k::fact::fact_kernel) }

@@ -22,6 +22,7 @@ use std::cmp::Ordering;
 
 #[macro_use]
 mod kit;
+pub(crate) use kit::excel_hi16_zero;
 
 mod aggregate;
 mod arithmetic;

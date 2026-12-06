@@ -116,13 +116,7 @@ fn power(
     let zeroed = lotus_zeroed(arguments, services);
     let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(POWER, services);
-    Site::finish(operands(&site, arguments).and_then(|(x, y)| {
-        if x.is_subnormal() {
-            site.number(flushed(raise(&site, x, y)?))
-        } else {
-            power_value(&site, x, y)
-        }
-    }))
+    Site::finish(operands(&site, arguments).and_then(|(x, y)| power_value(&site, x, y)))
 }
 
 /// POWER's kernel distinguishes flushed integer/reciprocal results from retained fractional
@@ -165,10 +159,15 @@ fn operands(site: &Site<'_>, arguments: &[CalcValue]) -> Step<(f64, f64)> {
 /// fractional one, and Excel's real-root rule for a negative base (accepted when `1/y`, read to
 /// 15 significant digits, is an odd integer; #NUM! otherwise). That kernel is an arithmetic site.
 pub(super) fn raise(site: &Site<'_>, x: f64, y: f64) -> Step<f64> {
-    if x == 0.0 {
-        return if y == 0.0 {
+    if y == 0.0 {
+        return if x == 0.0 || super::kit::excel_hi16_zero(x) {
             Err(Exit::Error(WorksheetErrorCode::Num))
-        } else if y < 0.0 {
+        } else {
+            Ok(1.0)
+        };
+    }
+    if x == 0.0 {
+        return if y < 0.0 {
             Err(Exit::Error(WorksheetErrorCode::Div0))
         } else {
             Ok(0.0)
@@ -177,10 +176,11 @@ pub(super) fn raise(site: &Site<'_>, x: f64, y: f64) -> Step<f64> {
     if x < 0.0 && y.fract() != 0.0 {
         return power_algorithm(site, x, y);
     }
-    if y == 0.0 || x == 1.0 {
+    if x == 1.0 {
         Ok(1.0)
     } else if y == 1.0 {
-        Ok(x)
+        // Integer exponent 1 flushes a subnormal base to +0 (dc-qxb8i; Excel 16.0.20625.20142).
+        Ok(flushed(x))
     } else if x == -1.0 {
         // Unit results are exact, but the kernel still owns integer-width admission.
         crate::ported::power_fn::power_kernel(x, y).map_err(Exit::Error)
