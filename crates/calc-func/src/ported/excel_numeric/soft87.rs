@@ -2468,16 +2468,16 @@ const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
 /// Nonconstant coefficients of the small-angle ratio r P(r²) / Q(r²), fitted from hardware
 /// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
 const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
-    (true, -3, 0xc_c3a3_70aa_4a78_9310),
-    (false, -8, 0xb_ae23_c0c0_df88_d5df),
-    (true, -15, 0xa_fa1f_16e4_a5f7_c1c1),
-    (false, -25, 0xb_6a50_3e20_f453_14f9),
+    (true, -3, 0xc_c3a3_70aa_4a78_9270),
+    (false, -8, 0xb_ae23_c0c0_df90_7daa),
+    (true, -15, 0xa_fa1f_16e6_f9e1_c317),
+    (false, -25, 0xb_6a50_3af2_a054_5783),
 ];
 const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
-    (true, -1, 0xa_f057_4ac9_e278_8b8c),
-    (false, -5, 0xa_36f5_651e_07ed_2c02),
-    (true, -11, 0x9_978e_ffe4_652c_0cc7),
-    (false, -19, 0x8_0000_0000_0000_0000),
+    (true, -1, 0xa_f057_4ac9_e278_8b64),
+    (false, -5, 0xa_36f5_651e_07ee_2026),
+    (true, -11, 0x9_978e_ffe4_8a7f_1a87),
+    (false, -20, 0xf_ffff_ffff_5f11_4500),
 ];
 
 fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
@@ -2490,7 +2490,7 @@ fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
 }
 
 /// AMD-23-1 FPTAN uses pi66/2 for large arguments. At reduced magnitudes below 2^-34,
-/// P and Q collapse to their common constant. Below 1/8 the fitted polynomials use
+/// P and Q collapse to their common constant. Below 1/2 the fitted polynomials use
 /// nearest-even rounding at 68 bits. The larger reduced angles use the exact tangent
 /// to approximate the hardware calculation (dc-gj1cr.7).
 fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
@@ -2502,7 +2502,7 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
         return *x;
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    if r.e < -3 {
+    if r.e < -1 {
         let arg = Fp68 { neg: r.neg ^ u.neg, e: r.e, m: r.m >> 60 };
         let (p, denominator) = if r.e < -34 {
             (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)

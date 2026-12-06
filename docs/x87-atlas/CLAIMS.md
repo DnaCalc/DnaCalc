@@ -640,6 +640,35 @@ For input `3fbf8efebfd0a532`, the change moves the stored result from the
 Excel value `3fbfb82baefd8a72` to `3fbfb82baefd8a71`. That loss and
 the ordinary reduced-angle residuals belong to dc-gj1cr.7.
 
+Additional denominator threshold probes isolate the first coefficient's
+68-bit significand `0xaf0574ac9e2788b64` in all 5,295 distinguishing
+inputs across three binades. Independent numerator sweeps isolate
+`0xcc3a370aa4a789270` in 1,230 distinguishing inputs across two
+binades. Holding both fixed while fitting the higher terms extends the
+68-bit ratio to `|r| < 1/2`.
+
+After the freeze, raw seed `4169704329` reduces mismatches from 29,985
+to 16,617 of 4,325,376. Map seed `1068384277` improves
+1,046,739 / 1,046,775 / 1,046,775 to
+1,047,731 / 1,047,775 / 1,047,775 of 1,048,576 per mode.
+The 3,241 raw and 532 map losses cross rounding boundaries of the
+reduced ratio or its reciprocal. See
+`hosts/dna-firehorse/fptan-medium-lost.tsv`.
+
+Live Excel agrees with native AMD on all 156 selected TAN inputs.
+Soft-AMD matches 57 to 101, including 5 to 23 of 59 new discriminants
+from seed `3038437867`. The five worksheet losses crossed the
+binary64 store boundary and stay with dc-gj1cr.7, as do the remaining
+larger reduced angles and exact higher coefficients.
+
+| TAN input | Excel and before | After |
+|---|---|---|
+| `40b2de629b7ce85e` | `c015336696ba1801` | `c015336696ba1802` |
+| `4087e3dd12a695eb` | `3ffda60c07d5e1f6` | `3ffda60c07d5e1f5` |
+| `3fbf021bb21f7921` | `3fbf29289dfd90a5` | `3fbf29289dfd90a4` |
+| `407fe0773b34050b` | `3ffec181126c1e66` | `3ffec181126c1e65` |
+| `3ff4e7099dc236aa` | `400d8cc68590c140` | `400d8cc68590c141` |
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi

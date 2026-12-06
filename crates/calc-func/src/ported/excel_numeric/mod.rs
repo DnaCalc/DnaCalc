@@ -1364,6 +1364,9 @@ mod tests {
             (0x3eb9_15b4_170d_e137, 0x3eb9_15b4_170d_f5c5),
             (0x3f7b_8ff0_4024_ede1, 0x3f7b_900b_83c0_be0d),
             (0x4095_2216_56f7_b19e, 0xc02e_2d52_d02e_38bf),
+            (0x3fc4_67ab_bc64_f8a7, 0x3fc4_945f_e615_0d07),
+            (0x3fd8_9b34_ddbd_7f8b, 0x3fd9_e51b_cf65_99b1),
+            (0x402f_d2c5_becf_93c7, 0x3fca_70c7_2d96_068a),
         ] {
             assert_eq!(
                 tan_with::<SoftAmd>(f64::from_bits(input)).to_bits(),
