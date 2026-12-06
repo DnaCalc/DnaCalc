@@ -1,0 +1,410 @@
+{
+  "excel_version": "16.0",
+  "excel_build": "20625",
+  "calculation_version": 191029,
+  "mtc_enabled": true,
+  "mtc_threads": 16,
+  "automation_security": 1,
+  "started_utc": "2026-12-06T01:47:11.7021882Z",
+  "xll": null,
+  "rows": [
+    {
+      "probe": "x4",
+      "trial": 1,
+      "records": [
+        {
+          "tag": "entry",
+          "op": "enter",
+          "counts": "VAtOne@A1=1;Cnt@B1=1;VAtTwo@A2=1;Cnt@B2=1;VAtThree@A3=1;Cnt@B3=1;VAtFour@A4=1;Cnt@B4=1;VAtFive@A5=1;Cnt@B5=1;VAtTwoB@A6=1;Cnt@B6=1;",
+          "values": {
+            "A1": "1",
+            "A2": "1",
+            "A3": "1",
+            "A4": "1",
+            "A5": "1",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm1",
+          "op": "calc",
+          "counts": "VAtFive@A5=2;VAtFour@A4=2;VAtThree@A3=2;VAtTwo@A2=2;VAtOne@A1=2;VAtTwoB@A6=1;Cnt@B6=1;Cnt@B1=1;Cnt@B4=1;Cnt@B2=1;Cnt@B5=1;Cnt@B3=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm2",
+          "op": "calc",
+          "counts": "VAtTwoB@A6=1;Cnt@B6=1;VAtThree@A3=1;Cnt@B3=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm3",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "clean1",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "edit1",
+          "op": "calc",
+          "counts": "VAtTwo@A2=1;Cnt@B2=1;VAtFour@A4=1;Cnt@B4=1;VAtFive@A5=1;Cnt@B5=1;VAtOne@A1=1;Cnt@B1=1;VAtThree@A3=1;Cnt@B3=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e1",
+          "op": "calc",
+          "counts": "VAtFour@A4=1;Cnt@B4=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e2",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        }
+      ],
+      "saves": [
+        "final"
+      ],
+      "name_errors": [],
+      "entry_errors": [],
+      "formulas": [
+        "A1 =VAtOne()+E3",
+        "B1 =Cnt(A1&\"\")",
+        "A2 =VAtTwo()+E3",
+        "B2 =Cnt(A2&\"\")",
+        "A3 =VAtThree()+E3",
+        "B3 =Cnt(A3&\"\")",
+        "A4 =VAtFour()+E3",
+        "B4 =Cnt(A4&\"\")",
+        "A5 =VAtFive()+E3",
+        "B5 =Cnt(A5&\"\")",
+        "A6 =VAtTwoB()+0",
+        "B6 =Cnt(A6&\"\")",
+        "E1 =C1*2",
+        "E2 =E1+1",
+        "E3 =E2+1"
+      ]
+    },
+    {
+      "probe": "x4",
+      "trial": 2,
+      "records": [
+        {
+          "tag": "entry",
+          "op": "enter",
+          "counts": "VAtOne@A1=1;Cnt@B1=1;VAtTwo@A2=1;Cnt@B2=1;VAtThree@A3=1;Cnt@B3=1;VAtFour@A4=1;Cnt@B4=1;VAtFive@A5=1;Cnt@B5=1;VAtTwoB@A6=1;Cnt@B6=1;",
+          "values": {
+            "A1": "1",
+            "A2": "1",
+            "A3": "1",
+            "A4": "1",
+            "A5": "1",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm1",
+          "op": "calc",
+          "counts": "VAtTwoB@A6=1;VAtFour@A4=2;VAtOne@A1=2;VAtFive@A5=2;VAtTwo@A2=2;VAtThree@A3=2;Cnt@B6=1;Cnt@B2=1;Cnt@B3=1;Cnt@B5=1;Cnt@B4=1;Cnt@B1=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm2",
+          "op": "calc",
+          "counts": "VAtTwoB@A6=1;Cnt@B6=1;VAtThree@A3=1;Cnt@B3=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm3",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "clean1",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "edit1",
+          "op": "calc",
+          "counts": "VAtThree@A3=1;Cnt@B3=1;VAtTwo@A2=1;Cnt@B2=1;VAtFive@A5=1;Cnt@B5=1;VAtOne@A1=1;Cnt@B1=1;VAtFour@A4=1;Cnt@B4=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e1",
+          "op": "calc",
+          "counts": "VAtFour@A4=1;Cnt@B4=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e2",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        }
+      ],
+      "saves": [
+        "final"
+      ],
+      "name_errors": [],
+      "entry_errors": [],
+      "formulas": [
+        "A1 =VAtOne()+E3",
+        "B1 =Cnt(A1&\"\")",
+        "A2 =VAtTwo()+E3",
+        "B2 =Cnt(A2&\"\")",
+        "A3 =VAtThree()+E3",
+        "B3 =Cnt(A3&\"\")",
+        "A4 =VAtFour()+E3",
+        "B4 =Cnt(A4&\"\")",
+        "A5 =VAtFive()+E3",
+        "B5 =Cnt(A5&\"\")",
+        "A6 =VAtTwoB()+0",
+        "B6 =Cnt(A6&\"\")",
+        "E1 =C1*2",
+        "E2 =E1+1",
+        "E3 =E2+1"
+      ]
+    },
+    {
+      "probe": "x4",
+      "trial": 3,
+      "records": [
+        {
+          "tag": "entry",
+          "op": "enter",
+          "counts": "VAtOne@A1=1;Cnt@B1=1;VAtTwo@A2=1;Cnt@B2=1;VAtThree@A3=1;Cnt@B3=1;VAtFour@A4=1;Cnt@B4=1;VAtFive@A5=1;Cnt@B5=1;VAtTwoB@A6=1;Cnt@B6=1;",
+          "values": {
+            "A1": "1",
+            "A2": "1",
+            "A3": "1",
+            "A4": "1",
+            "A5": "1",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm1",
+          "op": "calc",
+          "counts": "VAtThree@A3=2;VAtTwoB@A6=1;VAtFive@A5=2;VAtOne@A1=2;VAtTwo@A2=2;VAtFour@A4=2;Cnt@B6=1;Cnt@B5=1;Cnt@B4=1;Cnt@B2=1;Cnt@B1=1;Cnt@B3=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm2",
+          "op": "calc",
+          "counts": "VAtTwoB@A6=1;Cnt@B6=1;VAtThree@A3=1;Cnt@B3=1;",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "warm3",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "clean1",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "13",
+            "A2": "13",
+            "A3": "13",
+            "A4": "13",
+            "A5": "13",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "edit1",
+          "op": "calc",
+          "counts": "VAtTwo@A2=1;Cnt@B2=1;VAtFive@A5=1;Cnt@B5=1;VAtThree@A3=1;Cnt@B3=1;VAtFour@A4=1;Cnt@B4=1;VAtOne@A1=1;Cnt@B1=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e1",
+          "op": "calc",
+          "counts": "VAtFour@A4=1;Cnt@B4=1;",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        },
+        {
+          "tag": "e2",
+          "op": "calc",
+          "counts": "",
+          "values": {
+            "A1": "15",
+            "A2": "15",
+            "A3": "15",
+            "A4": "15",
+            "A5": "15",
+            "A6": "1"
+          }
+        }
+      ],
+      "saves": [
+        "final"
+      ],
+      "name_errors": [],
+      "entry_errors": [],
+      "formulas": [
+        "A1 =VAtOne()+E3",
+        "B1 =Cnt(A1&\"\")",
+        "A2 =VAtTwo()+E3",
+        "B2 =Cnt(A2&\"\")",
+        "A3 =VAtThree()+E3",
+        "B3 =Cnt(A3&\"\")",
+        "A4 =VAtFour()+E3",
+        "B4 =Cnt(A4&\"\")",
+        "A5 =VAtFive()+E3",
+        "B5 =Cnt(A5&\"\")",
+        "A6 =VAtTwoB()+0",
+        "B6 =Cnt(A6&\"\")",
+        "E1 =C1*2",
+        "E2 =E1+1",
+        "E3 =E2+1"
+      ]
+    }
+  ],
+  "errors": [],
+  "finished_utc": "2026-12-06T01:47:17.9911510Z"
+}

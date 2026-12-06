@@ -68,3 +68,6 @@ A2=7, A3=10, C4=9 in a fresh workbook; `Application.Union(...).Value2` read by V
 - `Union(Range("C4"), Range("A2:A3")).Value2`: VarType 5 (Double) = 9, the first area only.
 - `Union(Range("C4"), Range("A:A")).Value2`: VarType 5 (Double) = 9, the first area only.
 So a multi-area Value2 yields the first area's value (array when it spans several cells, scalar for a single cell). No error was raised. Left: nothing for this read; owner dc-hsa5.4.
+
+## dc-hsa5.20.10 X4 first-calculation trace, VBA-only arm (x4/volatility-x4-3.json), Excel 16.0.20625
+volatility-job.ps1 with specs/x4.json set to 3 trials (x4/x4-3trials-spec.json), owned private-desktop session, no errors, 3 trials complete (records per step: entry, warm1..3, clean1, final save, edit1, e1, e2; VBA call counts per caller cell, watched values). The spec has no XLL (xll null), so the XLL call-order half of the strict capture is NOT covered; that needs the XLL fixture build and spec (owner dc-1nbp.11 / dc-hsa5.20.10). Entry gives each VAt* one call per cell; warm1 shows each VAt* called twice (A1..A5=2) with VAtTwoB once, and the order of calls within a Calculate differs between trials (see the counts strings).
