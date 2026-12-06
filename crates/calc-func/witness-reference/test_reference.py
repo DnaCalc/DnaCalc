@@ -73,6 +73,27 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(ref.numeric_class(true, ref.b2f(0x3ff4a026a8a9a86a),
                                            ref.b2f(0x3ff4a026a8a9a86b))[0], 'ours-wrong')
 
+    def test_summary_reads_distances_beyond_decimal_exponents(self):
+        # A reference of 10^-(10^300) published with mp.nstr has an exponent Decimal refuses.
+        import summarize
+        from decimal import Decimal
+        self.assertEqual(summarize.distance('2.5'), Decimal('2.5'))
+        self.assertEqual(summarize.distance('4.89e-215289108419454620071353086859'), 0)
+        self.assertEqual(summarize.distance('4.89e+215289108419454620071353086859'), Decimal('Infinity'))
+
+    def test_summary_reads_a_table_with_a_long_array_argument(self):
+        # FORECAST.ETS.SEASONALITY rows carry arrays longer than csv's default 131072-byte field.
+        import summarize
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            header = 'id\targs\texcel\tours\treference\texcel_ulp\tours_ulp\tclass\tdetail\tsource\tresult_index\treading\n'
+            args = '[' + ', '.join(['"0x3ff0000000000000"'] * 10000) + ']'
+            row = f'r1\t{args}\t0x4010000000000000\t0x4014000000000000\t\t\t\tno-reference\t\ts\tnull\t{{}}\n'
+            Path(tmp, 'F.tsv').write_text(header + row, encoding='utf-8')
+            summarize.summarize(Path(tmp), None)
+            self.assertIn('F\t1\t0\t0\t0\tno-reference=1', Path(tmp, 'summary.tsv').read_text())
+
     def test_pylib_dirs_reads_both_spellings(self):
         argv = ['t', 'o', '--pylib', '/a', '--pylib=/b', '--jobs', '2']
         self.assertEqual(ref.pylib_dirs(argv), ['/a', '/b'])
