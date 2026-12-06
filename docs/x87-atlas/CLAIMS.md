@@ -299,6 +299,23 @@ differences against the current 23. Each variant matched 1,048,553 deep walk
 results against the current 1,048,555 and had ten differences on seed
 `88281576` against the current eight.
 
+With Horner's products and sums carried at the software float's full precision,
+the 68-bit square, the completed correction, and the final logarithm retain
+their established rounding. The wider Horner evaluation reduces misses from
+184 to 168 in 10,027,008 normal results on seed `994931883` and from 828 to
+806 in 6,899,730 results near 1 on seed `4147934330`. Deep walks improve
+from 1,048,555 to 1,048,558 matches of 1,048,576. Map seed `2288041403`
+has 14 misses both ways across 37,748,736 observations. The 128 raw, two
+deep and three map losses arise when the correction moves across a rounding
+boundary. See `hosts/dna-firehorse/fyl2x-wide-horner-lost.tsv`.
+
+Touchstone Excel 16.0.20625.20142 returned the same 27 LN results before and
+after, all matched by both models. A reciprocal-pair probe matched all
+828,876 native results at 69,073 pairs with the same rounded reduced
+magnitude, supporting one correction for both signs. The residual
+normal-operand calculation remains in dc-gj1cr.5 and extended exceptions
+remain in dc-r8tc9.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
@@ -521,6 +538,21 @@ found on fresh seed `2837923213`. The fit moves the result for
 `3fdad83f26dbb4cb` across the binary64 rounding boundary, from Excel's
 `3fd96b0e858427a1` to `3fd96b0e858427a2`. This row and the remaining
 normal-angle discrepancies belong to dc-gj1cr.6.
+
+For ratios from 1/2 to 1 a degree-six fit in `4q - 3` uses intervals
+bounded by the three hardware rounding modes. The polynomial approximates
+the scaled core-angle residual in that range. On frozen seed `4109052397`
+the model reduces raw mismatches from 12,591 to 12,400 of 14,942,208.
+Map seed `1264278065` improves from 9,435,203 to 9,435,271 matches of
+9,437,184. The 699 raw and 182 map losses crossed rounding boundaries
+and are listed in `hosts/dna-firehorse/fpatan-upper-lost.tsv`.
+
+Live Excel matches native AMD on all 37 worksheet inputs. Software improves
+from 18 to 24 matches, including 1 to 4 on 13 fresh discriminants. The one
+worksheet loss is input `3ff647d3aec59b43`, which changes from the Excel
+answer `3fee56262953bb30` to `3fee56262953bb31`. The angle calculation
+and the worksheet residuals remain in dc-gj1cr.6. Extended exceptions belong
+to dc-r8tc9.
 
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
