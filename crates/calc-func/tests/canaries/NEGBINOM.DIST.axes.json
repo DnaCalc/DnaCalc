@@ -1,0 +1,20 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "NEGBINOM.DIST",
+ "aliases": [],
+ "arity": 4,
+ "inputs": ["number", "number", "number", "flag"],
+ "forms": ["cell"],
+ "let": [["f", "floor(a1)"], ["s", "floor(a2)"], ["p", "a3"]],
+ "axes": [
+  {"name": "f", "strata": [
+   ["f<0", "a1 < 0"], ["f=0", "f == 0"], ["f<=64", "f <= 64"], ["f<=4096", "f <= 4096"], ["f<2^31", "f < pow2(31)"], ["f>=2^31", "true"]]},
+  {"name": "s", "strata": [
+   ["s<1", "s < 1"], ["s=1", "s == 1"], ["s<=64", "s <= 64"], ["s<=4096", "s <= 4096"], ["s<2^31", "s < pow2(31)"], ["s>=2^31", "true"]]},
+  {"name": "p", "strata": [
+   ["p<0", "p < 0"], ["p=0", "p == 0"], ["p<2^-12", "p < pow2(-12)"], ["p<0.5", "p < 0.5"], ["p=0.5", "p == 0.5"],
+   ["p<1-2^-12", "p < 1 - pow2(-12)"], ["p<1", "p < 1"], ["p=1", "p == 1"], ["p>1", "true"]]},
+  {"name": "cumulative", "strata": [["mass", "a4 == 0"], ["cumulative", "true"]]}
+ ],
+ "unreachable": []
+}
