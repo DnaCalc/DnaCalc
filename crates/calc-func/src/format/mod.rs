@@ -1518,8 +1518,8 @@ fn scientific(
 ///   as there are placeholders and takes the last convergent of the number's continued fraction,
 ///   computed in binary64 (`TEXT(0.7,"?/?")` is `2/3`, `TEXT(0.9,"?/?")` is `8/9` since
 ///   1/(1/0.9-1) is 8.999..., and `TEXT(0.1,"?/?")` is `0/1`). A fixed denominator `d` takes the
-///   numerator from the rounded product. After a trailing denominator scale, a mixed fraction
-///   with a positive whole number and a denominator above one rounds its fractional product directly.
+///   numerator from the rounded product. With an integer field and a denominator above one,
+///   a product up to two binary64 steps below a midpoint can round up.
 /// - Without an integer part the fraction is improper (`1234.5678` under `??/??` is `100000/81`);
 ///   a value from 2147483647 up, or a numerator above 32767 over a fixed denominator, shows as a
 ///   row of `#`, which TEXT gives as #VALUE!. With an integer part (`# ?/?`) the integer part is
@@ -1907,8 +1907,8 @@ impl FractionLayout {
                         return Err(Failure::Value);
                     }
                     0
-                } else if trailing_scale && whole > 0.0 && *d > 1 {
-                    product.round() as u64
+                } else if mixed && *d > 1 {
+                    product.next_up().next_up().round() as u64
                 } else {
                     let (digits, _) = digits(product, 0);
                     if digits.is_empty() { 0 } else { digits.parse().map_err(|_| Failure::Value)? }

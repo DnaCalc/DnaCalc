@@ -76,7 +76,12 @@ fn chart_stage(session: Session, chart: leptos::prelude::Signal<Option<calc_skin
     use dna_kit::Live;
     use leptos::prelude::*;
 
-    let objects = session.following::<Objects>();
+    // A chart sheet renders all series together. Give it room for a full chart's points.
+    let objects = session.following_with_budget::<Objects>(calc_skin::Budget {
+        cells: 16_384,
+        millis: 500,
+        ..dna_kit::PAGE_BUDGET
+    });
     view! {
         <section class="dna-classic-chart-sheet" data-dnacalc="chart-sheet" aria-label="Chart sheet">
             {move || match objects.at(chart.get().map(|sheet| Objects { sheet })) {
