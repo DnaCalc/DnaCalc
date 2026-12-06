@@ -136,7 +136,7 @@ pub struct ChartSeries {
     /// only goes up, a deleted series' number is not reused, `SetSourceData` keeps the numbers of the
     /// series it reuses. `None` writes the series' `idx + 2`.
     pub unique_id: Option<u32>,
-    /// Transient runtime filter flag (`Series.IsFiltered`, dc-oxh8w.3); saving a filtered series is refused.
+    /// Chart filter flag (`Series.IsFiltered`, dc-oxh8w.3), including imported filtered series.
     pub filtered: bool,
 }
 

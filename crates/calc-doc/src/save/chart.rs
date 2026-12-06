@@ -752,6 +752,10 @@ fn chart(
     }
     Ok(())
 }
+fn has_filtered_series(plot: &ChartPlot) -> bool {
+    plot.series.iter().any(|series| series.filtered)
+}
+
 pub(super) fn finish(
     package: &Package,
     before: &ModelRoot,
@@ -761,12 +765,25 @@ pub(super) fn finish(
     structural: Option<&super::structural::StructuralEdits>,
     caches: Option<&cache::CacheSource<'_>>,
 ) -> Result<(), SaveRefusal> {
+    let stored: std::collections::BTreeMap<_, _> = before.definitions().all_charts()
+        .flat_map(|(_, charts)| charts)
+        .map(|chart| (chart.part.as_str(), chart))
+        .collect();
     for (_, held) in after.definitions().all_charts() {
         for chart in held {
-            if chart.plots.iter().flat_map(|p| &p.series).any(|s| s.filtered) {
+            let old = stored.get(chart.part.as_str());
+            let contains_filters = chart.plots.iter().any(has_filtered_series)
+                || old.is_some_and(|old| old.plots.iter().any(has_filtered_series));
+            let retains_filters = old.is_some_and(|old| {
+                old.plots.len() == chart.plots.len()
+                    && old.plots.iter().zip(&chart.plots).all(|(old, new)| {
+                        old == new || !(has_filtered_series(old) || has_filtered_series(new))
+                    })
+            });
+            if contains_filters && !retains_filters {
                 return Err(SaveRefusal::ChartNotModelled {
                     part: chart.part.clone(),
-                    detail: "Saving filtered chart series is not modelled".into(),
+                    detail: "Saving changes to filtered chart series is not modelled".into(),
                     owner: "dc-oxh8w.3",
                 });
             }
@@ -998,6 +1015,23 @@ fn plot_series(
     after: &ChartPlot,
     patches: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
+    if has_filtered_series(before) || has_filtered_series(after) {
+        let only_filter_changed = before.series.len() == after.series.len()
+            && before.series.iter().zip(&after.series).all(|(old, new)| {
+                let mut retained = new.clone();
+                retained.filtered = old.filtered;
+                &retained == old
+            });
+        if only_filter_changed && !plot_type_changed(before, after) {
+            reader.element_end()?;
+            return Ok(());
+        }
+        return Err(SaveRefusal::ChartNotModelled {
+            part: xml.name().to_owned(),
+            detail: "Editing a plot with filtered series is not modelled".into(),
+            owner: "dc-oxh8w.3",
+        });
+    }
     let changed = plot_type_changed(before, after);
     let converted = before.kind != after.kind;
     if converted {

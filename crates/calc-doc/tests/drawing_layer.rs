@@ -142,6 +142,57 @@ fn dc_zjsg_1__an_untouched_save_keeps_the_drawing_parts_byte_for_byte() {
     assert!(loaded.sheets().iter().all(|s| s.shapes().shapes.is_empty()));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3__retains_imported_chart_filters_across_edits() {
+    const CHART_PART: &str = "xl/charts/chart1.xml";
+    const SOURCE: &str = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+        xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart">
+        <c:chart><c:plotArea><c:barChart>
+            <c:barDir val="col"/><c:grouping val="clustered"/>
+            <c:ser><c:idx val="7"/><c:order val="0"/><c:tx><c:v>First</c:v></c:tx></c:ser>
+            <c:ser><c:idx val="12"/><c:order val="2"/><c:tx><c:v>Last</c:v></c:tx></c:ser>
+            <c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}">
+                <c15:filteredBarSeries>
+                    <c15:ser><c:idx val="3"/><c:order val="1"/><c:tx><c:v>Middle</c:v></c:tx></c15:ser>
+                </c15:filteredBarSeries>
+            </c:ext></c:extLst>
+        </c:barChart></c:plotArea></c:chart>
+    </c:chartSpace>"#;
+    let bytes = replace_part(CHARTS, CHART_PART, SOURCE.as_bytes());
+    let loaded = load(&bytes);
+    let find_chart = |loaded: &calc_doc::LoadedWorkbook| {
+        loaded.model().definitions().all_charts().find_map(|(sheet, charts)| {
+            let index = charts.iter().position(|chart| chart.part == CHART_PART)?;
+            Some((sheet, index))
+        }).expect("fixture chart")
+    };
+    let check_series = |chart: &calc_doc::model::Chart| {
+        let series: Vec<_> = chart.plots[0].series.iter().map(|series| {
+            (series.index, series.filtered, series.name.as_ref().unwrap().cache[0].as_deref().unwrap())
+        }).collect();
+        assert_eq!(series, [(7, false, "First"), (3, true, "Middle"), (12, false, "Last")]);
+    };
+    let (sheet, index) = find_chart(&loaded);
+    check_series(&loaded.model().definitions().charts(sheet)[index]);
+    let model = edited(&loaded, vec![WorkbookOp::SetCell {
+        at: cdoc_m1_1_support::d1::at(sheet, "H24"),
+        input: number(4.0),
+    }]);
+    let (saved, _) = save_model(&loaded, &model);
+    assert_eq!(part_text(&saved, CHART_PART), SOURCE);
+
+    let mut charts = loaded.model().definitions().charts(sheet).to_vec();
+    charts[index].title = Some("Filtered chart".into());
+    let model = edited(&loaded, vec![WorkbookOp::SetCharts { sheet, charts }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let reloaded = load(&saved);
+    let (sheet, index) = find_chart(&reloaded);
+    let chart = &reloaded.model().definitions().charts(sheet)[index];
+    assert_eq!(chart.title.as_deref(), Some("Filtered chart"));
+    check_series(chart);
+}
+
 fn new_shape(id: u32) -> Shape {
     let mut shape = Shape::new(
         id,
