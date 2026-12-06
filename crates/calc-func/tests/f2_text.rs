@@ -2948,3 +2948,30 @@ fn text_splits_fractional_day_at_each_time_unit() {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
     }
 }
+
+/// Excel 16.0.20625.20142 uses positional East Asian digits in short
+/// date fields and elapsed time, with different leading-one rules for each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_east_asian_date_and_elapsed_units() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45008.0, "[$-1b000409]yy-m-d", "二十三-三-二十三"),
+        (45008.0, "[$-1b000409]yyyy-mm-dd", "二〇二三-〇三-二十三"),
+        (f64::from_bits(0x3fe1_8ec0_d0be_8a34), "[$-1b000409]hh:mm:ss.000", "十三:十:〇五.六〇〇"),
+        (10.0 / 24.0, "[$-1e000409][hhh]", "○一十"),
+        (100_000_000.0, "[$-1b000409][s]", "八兆六千四百億"),
+        (1_000_000_000_000.5, "[$-1b000409][s]", "八六四〇〇兆四万三千二百"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b030411]ggge yyyy yy y m mm d dd", "令和十七 十七 十七 十七 十一 十一 二十一 二十一"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b07041e]yyyy yy y bbbb m mm d dd", "二五七八 三十五 三十五 二五七八 十一 十一 二十一 二十一"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}

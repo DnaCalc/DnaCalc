@@ -2964,7 +2964,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             name_lcid,
             !locale_declared,
             calendar,
-            decimal_digits,
+            numbering,
         )?;
         return Ok(if negative_b2_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
     }

@@ -10,8 +10,10 @@ pub(super) struct NumberingStyle {
 struct Positional {
     small_units: [char; 3],
     large_units: [char; 2],
+    trillion_unit: char,
     fill_gaps: bool,
     omit_one_before_small_unit: bool,
+    calendar_omit_one: Option<bool>,
 }
 
 impl NumberingStyle {
@@ -63,8 +65,14 @@ impl NumberingStyle {
             positional: Some(Positional {
                 small_units,
                 large_units,
+                trillion_unit: if code == 0x27 { '조' } else { '兆' },
                 fill_gaps: (0x1e..=0x23).contains(&code),
                 omit_one_before_small_unit: matches!(code, 0x1b | 0x1d | 0x26),
+                calendar_omit_one: match code {
+                    0x1b | 0x1e | 0x21 | 0x24 | 0x27 => Some(true),
+                    0x1c | 0x1f | 0x22 | 0x25 => Some(false),
+                    _ => None,
+                },
             }),
         })
     }
@@ -85,13 +93,32 @@ impl NumberingStyle {
         out
     }
 
-    fn append_integer(self, out: &mut String, number: &str) {
+    pub(super) fn calendar_uses_units(self) -> bool {
+        self.positional.is_some_and(|style| style.calendar_omit_one.is_some())
+    }
+
+    pub(super) fn append_calendar_integer(style: Option<Self>, out: &mut String, number: &str) {
+        let digits = style.map(|style| style.digits);
+        if let Some(positional) = style.and_then(|style| style.positional)
+            && let Some(omit_one) = positional.calendar_omit_one
+            && let [tens @ b'1'..=b'9', ones @ b'0'..=b'9'] = *number.as_bytes()
+        {
+            if tens != b'1' || !omit_one {
+                out.push(decimal_digit(char::from(tens), digits));
+            }
+            out.push(positional.small_units[0]);
+            if ones != b'0' {
+                out.push(decimal_digit(char::from(ones), digits));
+            }
+        } else {
+            append_decimal_digits(out, number, digits);
+        }
+    }
+
+    pub(super) fn append_integer(self, out: &mut String, number: &str) {
         let unsigned = number.strip_prefix('-').unwrap_or(number);
         let significant = unsigned.trim_start_matches('0');
-        let Some(positional) = self.positional.filter(|positional| {
-            unsigned.bytes().all(|digit| digit.is_ascii_digit())
-                && significant.len() <= 4 * (positional.large_units.len() + 1)
-        }) else {
+        let Some(positional) = self.positional.filter(|_| unsigned.bytes().all(|digit| digit.is_ascii_digit())) else {
             append_decimal_digits(out, number, Some(self.digits));
             return;
         };
@@ -100,6 +127,14 @@ impl NumberingStyle {
         }
         let zero = decimal_digit('0', Some(self.digits));
         out.extend(std::iter::repeat_n(zero, unsigned.len() - significant.len()));
+        let significant = if significant.len() > 16 {
+            let (leading, remainder) = significant.split_at(significant.len() - 12);
+            append_decimal_digits(out, leading, Some(self.digits));
+            out.push(positional.trillion_unit);
+            remainder
+        } else {
+            significant
+        };
         let groups = significant.as_bytes().rchunks(4);
         for (scale, group) in groups.enumerate().rev() {
             let mut written = false;
@@ -123,7 +158,8 @@ impl NumberingStyle {
                 pending_zero = false;
             }
             if written && scale > 0 {
-                out.push(positional.large_units[scale - 1]);
+                let unit = positional.large_units.get(scale - 1).copied().unwrap_or(positional.trillion_unit);
+                out.push(unit);
             }
         }
     }
