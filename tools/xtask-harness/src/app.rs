@@ -1693,6 +1693,11 @@ pub enum Check {
     Highlighted(&'static str, &'static str),
     /// The element's scroll offset from the top, in whole pixels (`body` is the page).
     ScrollTop(&'static str, i64),
+    /// The system clipboard's plain text, read back through a real paste into a probe field, starts
+    /// with this (line ends compared as LF).
+    Clipboard(&'static str),
+    /// The text of a browser download contains this.
+    DownloadedText(&'static str, &'static str),
     /// The assertion in words, followed by a JavaScript expression that should be true.
     Js(&'static str, &'static str),
 }
@@ -1758,13 +1763,23 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
             .map_err(|e| e.to_string())?;
         return Ok(Value::String(text.into()));
     }
+    if let Check::DownloadedText(name, _) = check {
+        let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
+        return Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+    }
+    if let Check::Clipboard(_) = check {
+        return clipboard_text(session);
+    }
     let script = match check {
         Check::PrintRefreshed=>"const h=window.__dcPrintHold,p=document.querySelector('[data-dnacalc=print-workspace]'),c=p?.querySelector('canvas');return !!h&&!!p?.dataset.printEpoch&&p.dataset.printEpoch!==h.epoch&&!!c&&c.getAttribute('aria-label')!==h.values;".into(),
         Check::PrintDocument(pages)=>format!("const d=document.querySelector('#dc-print-frame')?.contentDocument;return !!d&&d.body.dataset.dnacalcPrintReady==='true'&&d.querySelectorAll('[data-dnacalc=print-page]').length==={pages}&&Array.from(d.images).length>0&&Array.from(d.images).every(i=>i.complete&&i.naturalWidth>0)&&Array.from(d.styleSheets).some(s=>Array.from(s.cssRules).some(r=>r.type===6&&r.cssText.includes('size:')));"),
 
         Check::MinHeight(name, pixels) => format!("var e={};return !!e&&e.getBoundingClientRect().height>={};",q(name),pixels),
         Check::Rendered(name, _) => format!("var e={};return e?e.checkVisibility():false;",q(name)),
-        Check::DownloadedSession(..) | Check::DownloadedPartContains(..) => unreachable!(),
+        Check::DownloadedSession(..)
+        | Check::DownloadedPartContains(..)
+        | Check::DownloadedText(..)
+        | Check::Clipboard(_) => unreachable!(),
         Check::HeaderHeightRetained => "var h=document.querySelector('.dc-mast')?.getBoundingClientRect().height,b=window.__dcHeaderHeight;return typeof h==='number'&&typeof b==='number'&&Math.abs(h-b)<1;".to_owned(),
         Check::PainterStable => format!("{READ_PLANS}return JSON.stringify(window.__dcPresentation)===JSON.stringify(plans[0]);"),
         Check::HashMask(address) => {
@@ -2053,6 +2068,10 @@ fn satisfied(check: &Check, seen: &Value) -> bool {
             .as_array()
             .is_some_and(|runs| runs.iter().any(|run| run.as_str() == Some(text))),
         Check::ScrollTop(_, expected) => seen.as_i64() == Some(*expected),
+        Check::Clipboard(prefix) => seen
+            .as_str()
+            .is_some_and(|text| text.replace("\r\n", "\n").starts_with(&prefix.replace("\r\n", "\n"))),
+        Check::DownloadedText(_, part) => seen.as_str().is_some_and(|text| text.contains(part)),
         Check::Js(..) => seen.as_bool() == Some(true),
     }
 }
@@ -2174,8 +2193,21 @@ fn describe(check: &Check) -> String {
         Check::Array(rows) => format!("result-array is {rows:?}"),
         Check::Highlighted(role_name, text) => format!("{text:?} is highlighted as {role_name}"),
         Check::ScrollTop(name, top) => format!("{name} is scrolled {top} px from its top"),
+        Check::Clipboard(text) => format!("the system clipboard's text starts with {text:?}"),
+        Check::DownloadedText(name, part) => format!("download {name} contains {part:?}"),
         Check::Js(what, _) => (*what).to_owned(),
     }
+}
+
+/// The system clipboard's plain text, read back through a real keyboard paste into a probe field
+/// (a paste the keyboard makes needs no clipboard permission).
+fn clipboard_text(session: &Session) -> Result<Value, String> {
+    session.script("var p=document.createElement('textarea');p.id='dc-clipboard-probe';document.body.appendChild(p);window.__dcClipboardSeen=null;window.__dcClipboardPaste=function(e){if(document.activeElement===p){window.__dcClipboardSeen=e.clipboardData.getData('text/plain');e.preventDefault();}};document.addEventListener('paste',window.__dcClipboardPaste,true);p.focus();return null;")?;
+    let pasted = session.keys("#dc-clipboard-probe", "\u{E009}v\u{E000}");
+    let seen = session.script("return window.__dcClipboardSeen;");
+    session.script("document.removeEventListener('paste',window.__dcClipboardPaste,true);delete window.__dcClipboardPaste;delete window.__dcClipboardSeen;document.querySelector('#dc-clipboard-probe')?.remove();return null;")?;
+    pasted?;
+    seen
 }
 
 /// The page's fault record: the app's panic message and every uncaught error it recorded.

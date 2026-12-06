@@ -241,11 +241,19 @@ impl ParsedComplex {
         if self.re != 0.0 && self.im != 0.0 && (sum == 0.0 || !sum.is_finite() || (self.im / self.re).is_infinite()) {
             return Err(WorksheetErrorCode::Num);
         }
-        let mag = self.abs();
+        // A square below the normal range is dropped from the modulus too, so a part that small
+        // stops counting (dc-krfr5, Excel 16.0.20625.20142: IMLN("-3.4085115977066143E-152
+        // +1.8264422038020692E-157i") has real part ln 3.4085115977066143E-152).
+        let dropped = |part: f64| part != 0.0 && square(part) == 0.0;
+        let off_axis = self.re != 0.0 && self.im != 0.0;
+        let mag = if off_axis && (dropped(self.re) || dropped(self.im)) { sum.sqrt() } else { self.abs() };
         if mag == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        let im = crt_atan2(self.im, self.re);
+        // The argument is IMARGUMENT's (atan of the part ratio with the quadrant offset), not
+        // atan2 (dc-krfr5: 800 of 800 random operands; atan2 differed at the 15th digit). Its
+        // error cases (zero, an overflowing ratio) were refused above.
+        let im = self.argument().unwrap_or_else(|_| crt_atan2(self.im, self.re));
         Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), if im.abs() < f64::MIN_POSITIVE { 0.0 } else { im }, None))
     }
     pub(crate) fn sqrt(self) -> Self {

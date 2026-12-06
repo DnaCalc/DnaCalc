@@ -2,12 +2,15 @@
 //! markers for settings that change it, and the words for each state (a syntax problem, `#NAME?`
 //! and a workbook refusal are three different states).
 
+use crate::tools::Port;
 use crate::{Bench, SLOW_MS, refusal_reason};
 use calc_formula_kernel::assist;
+use calc_skin::clipboard::{self, Separator, grouped};
 use calc_skin::{
-    ArrayPosition, CalcMode, FormulaAnswer, Provenance, RawValue, Refusal, Shown, TestInput,
-    TrialCell, TrialValue,
+    ArrayPosition, CalcGeneration, CalcMode, FormulaAnswer, FormulaQuery, Provenance, RawValue,
+    Refusal, Shown, TestInput, TrialCell, TrialValue,
 };
+use dna_formula_ui::web::download_bytes;
 use dna_kit::DataFrame;
 use dna_skin_runtime::Live;
 use leptos::prelude::*;
@@ -72,6 +75,7 @@ fn shown_of(answer: &FormulaAnswer) -> Option<&Shown<TrialValue>> {
 /// The answer line, and the array frame under it for an array.
 pub(crate) fn line(
     bench: Bench,
+    port: Port,
     page: Callback<ArrayPosition>,
     auto_waiting: RwSignal<bool>,
 ) -> impl IntoView {
@@ -159,7 +163,7 @@ pub(crate) fn line(
                 view! { <div class="fx-refusal" data-skin0="refused"><p>{reason}</p></div> }.into_any()
             }
             Live::Ready(answer) => match shown_of(&answer) {
-                Some(shown) => value_view(bench, shown.clone(), page),
+                Some(shown) => value_view(bench, port, shown.clone(), page),
                 None => ().into_any(),
             },
         };
@@ -244,7 +248,185 @@ pub(crate) fn line(
     }
 }
 
-fn value_view(bench: Bench, shown: Shown<TrialValue>, page: Callback<ArrayPosition>) -> AnyView {
+/// Where Copy and Download find every value of an answer (dc-zr6e1).
+#[derive(Clone, Debug, PartialEq)]
+enum Source {
+    /// All of it is on screen: a single value, or an array whose page holds the whole array.
+    Here { array: bool, rows: Vec<Vec<RawValue>> },
+    /// The host holds the rest of the array the answer pinned.
+    Host { calc: CalcGeneration },
+    /// Part of an array that is no longer pinned (a saved or out-of-date value).
+    Partial,
+}
+
+fn source_of(shown: &Shown<TrialValue>) -> Source {
+    match &shown.value {
+        TrialValue::Scalar(cell) => Source::Here { array: false, rows: vec![vec![cell.raw.clone()]] },
+        TrialValue::Array { rows, columns, position, cells } => {
+            let whole = *position == ArrayPosition::default()
+                && cells.len() == *rows
+                && cells.iter().all(|row| row.len() == *columns);
+            match (&shown.provenance, whole) {
+                (_, true) => Source::Here {
+                    array: true,
+                    rows: cells.iter().map(|row| row.iter().map(|cell| cell.raw.clone()).collect()).collect(),
+                },
+                (Provenance::Calculated { calc }, false) => Source::Host { calc: *calc },
+                (_, false) => Source::Partial,
+            }
+        }
+    }
+}
+
+/// Every value of the answer, from the screen or from the host; `Err` says why there is none.
+fn with_values(port: Port, source: Source, done: impl FnOnce(Result<(bool, Vec<Vec<RawValue>>), String>) + 'static) {
+    match source {
+        Source::Here { array, rows } => done(Ok((array, rows))),
+        Source::Partial => done(Err("Calculate again to copy the whole array.".into())),
+        // The host refuses an array above the stated cell limit, saying how many cells it has.
+        Source::Host { calc, .. } => port.with_value(|port| {
+            port.ask(
+                FormulaQuery::ArrayValues { calc },
+                Box::new(move |answer| {
+                    done(match answer {
+                        Ok(FormulaAnswer::Values(rows)) => Ok((true, rows)),
+                        Err(refusal) => Err(refusal_reason(&refusal)),
+                        Ok(_) => Err("Unexpected formula reply".into()),
+                    })
+                }),
+            )
+        }),
+    }
+}
+
+/// What Copy puts on the clipboard: a single value as one field, an array as tab-separated rows
+/// that paste as cells into Excel and into DNA Calc's grid.
+fn copy_text(array: bool, rows: &[Vec<RawValue>]) -> String {
+    match (array, rows) {
+        (false, [row]) if row.len() == 1 => clipboard::field(&clipboard::value_text(&row[0]), Separator::Tab),
+        _ => clipboard::table(rows, Separator::Tab),
+    }
+}
+
+fn size_words(rows: &[Vec<RawValue>]) -> String {
+    let columns = rows.first().map_or(0, Vec::len);
+    format!("{} × {}", grouped(rows.len()), grouped(columns))
+}
+
+/// Copies `text` with the browser's copy command, its `copy` event carrying the text: synchronous
+/// inside the click, so it needs no clipboard permission. False when the browser refused it.
+#[cfg(target_arch = "wasm32")]
+fn copy_by_command(text: &str) -> bool {
+    use leptos::wasm_bindgen::{JsCast, closure::Closure};
+    use leptos::web_sys::{ClipboardEvent, EventTarget, HtmlDocument};
+    let Some(document) = leptos::web_sys::window().and_then(|w| w.document()) else {
+        return false;
+    };
+    let written = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = written.clone();
+    let owned = text.to_owned();
+    let listener = Closure::<dyn FnMut(ClipboardEvent)>::new(move |event: ClipboardEvent| {
+        if let Some(data) = event.clipboard_data() {
+            if data.set_data("text/plain", &owned).is_ok() {
+                event.prevent_default();
+                event.stop_immediate_propagation();
+                seen.set(true);
+            }
+        }
+    });
+    let target: &EventTarget = document.as_ref();
+    let callback = listener.as_ref().unchecked_ref();
+    let _ = target.add_event_listener_with_callback_and_bool("copy", callback, true);
+    let ran = document
+        .dyn_ref::<HtmlDocument>()
+        .and_then(|html| html.exec_command("copy").ok())
+        .unwrap_or(false);
+    let _ = target.remove_event_listener_with_callback_and_bool("copy", callback, true);
+    ran && written.get()
+}
+
+/// Writes `text` to the clipboard and says whether the browser took it: the copy command first,
+/// then the asynchronous Clipboard API (a reply from a worker can arrive after the click).
+fn write_clipboard(text: &str, done: impl FnOnce(bool) + 'static) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use leptos::wasm_bindgen::{JsValue, closure::Closure};
+        if copy_by_command(text) {
+            return done(true);
+        }
+        let Some(window) = leptos::web_sys::window() else {
+            return done(false);
+        };
+        let promise = window.navigator().clipboard().write_text(text);
+        let once = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+        let rejected = once.clone();
+        let ok = Closure::once(move |_: JsValue| {
+            if let Some(done) = once.borrow_mut().take() {
+                done(true);
+            }
+        });
+        let fail = Closure::once(move |_: JsValue| {
+            if let Some(done) = rejected.borrow_mut().take() {
+                done(false);
+            }
+        });
+        let _ = promise.then2(&ok, &fail);
+        ok.forget();
+        fail.forget();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = text;
+        done(false);
+    }
+}
+
+/// Copy beside every answer, and Download CSV and TSV beside an array (dc-zr6e1).
+fn copy_actions(port: Port, source: Source, note: RwSignal<String>) -> impl IntoView {
+    let array = !matches!(source, Source::Here { array: false, .. });
+    let source = StoredValue::new(source);
+    let copy = move |_| {
+        with_values(port, source.get_value(), move |values| match values {
+            Ok((array, rows)) => {
+                let words = if array { format!("Copied the {} array.", size_words(&rows)) } else { "Copied.".to_owned() };
+                write_clipboard(&copy_text(array, &rows), move |ok| {
+                    let _ = note.try_set(if ok { words } else { "The browser did not allow Copy here.".to_owned() });
+                });
+            }
+            Err(reason) => note.set(reason),
+        });
+    };
+    let download = move |separator: Separator| {
+        with_values(port, source.get_value(), move |values| match values {
+            Ok((_, rows)) => {
+                let columns = rows.first().map_or(0, Vec::len);
+                let name = clipboard::file_name(rows.len(), columns, separator);
+                let text = clipboard::file_text(&rows, separator);
+                note.set(match download_bytes(&name, separator.media_type(), text.as_bytes()) {
+                    Ok(()) => format!("Download started: {name}."),
+                    Err(reason) => reason,
+                });
+            }
+            Err(reason) => note.set(reason),
+        });
+    };
+    view! {
+        <span class="fx-copy" role="group" aria-label="Copy the answer">
+            <button type="button" class="fx-link" data-skin0="copy" on:click=copy>"Copy"</button>
+            {array.then(|| view! {
+                <button type="button" class="fx-link" data-skin0="download-csv"
+                    on:click=move |_| download(Separator::Comma)>"Download CSV"</button>
+                <button type="button" class="fx-link" data-skin0="download-tsv" aria-label="Download TSV"
+                    on:click=move |_| download(Separator::Tab)>"TSV"</button>
+            })}
+        </span>
+    }
+}
+
+fn value_view(bench: Bench, port: Port, shown: Shown<TrialValue>, page: Callback<ArrayPosition>) -> AnyView {
+    let note = RwSignal::new(String::new());
+    let actions = copy_actions(port, source_of(&shown), note);
+    let copy_note = view! { <p class="fx-note" aria-live="polite" data-skin0="copy-note">{move || note.get()}</p> };
     let provenance = match &shown.provenance {
         Provenance::Calculated { .. } => None,
         Provenance::Refused { reason, .. } => Some(format!("Refused: {reason}")),
@@ -267,17 +449,18 @@ fn value_view(bench: Bench, shown: Shown<TrialValue>, page: Callback<ArrayPositi
             let text = matches!(cell.raw, RawValue::Text(_));
             let shown_text = if text { visible_spaces(&cell.formatted) } else { cell.formatted.clone() };
             let matched = cell.conditional_match;
-            let _ = bench;
             view! {
                 <div class="fx-value-row" class:fx-error=error.is_some() class:fx-match=matched>
                     <output class="fx-value" data-skin0="formatted" for="formula">{shown_text}</output>
                     <span class="fx-type" data-skin0="answer-type">{kind}</span>
                     {error.map(|meaning| view! { <span class="fx-meaning" data-skin0="error-meaning">{meaning}</span> })}
                     {matched.then(|| view! { <span class="fx-rule-mark" data-skin0="rule-match">"Rule holds"</span> })}
+                    {actions}
                 </div>
                 <p class="fx-raw" class:fx-same=same aria-hidden=same.then_some("true")>
                     "Stored value: " <span data-skin0="raw">{raw}</span>
                 </p>
+                {copy_note}
                 {note}
             }
             .into_any()
@@ -289,11 +472,15 @@ fn value_view(bench: Bench, shown: Shown<TrialValue>, page: Callback<ArrayPositi
             cells,
         } => view! {
             <div class="fx-value-row">
-                <output class="fx-value fx-value-array" for="formula">{format!("Array {rows} × {columns}")}</output>
+                <output class="fx-value fx-value-array" data-skin0="array-size" for="formula">
+                    {format!("Array {} × {}", grouped(rows), grouped(columns))}
+                </output>
                 <span class="fx-type" data-skin0="answer-type">"Array"</span>
+                {actions}
             </div>
+            {copy_note}
             {note}
-            <DataFrame rows columns position cells page/>
+            <DataFrame rows columns position cells page headers=bench.headers/>
         }
         .into_any(),
     }
@@ -308,4 +495,67 @@ fn visible_spaces(text: &str) -> String {
     }
     let middle = text.trim_matches(' ');
     format!("{}{middle}{}", "·".repeat(trimmed_start), "·".repeat(trimmed_end))
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    fn cell(raw: RawValue) -> TrialCell {
+        TrialCell { formatted: raw.display(), raw, conditional_match: false }
+    }
+
+    fn number(value: f64) -> RawValue {
+        RawValue::Number { bits: value.to_bits() }
+    }
+
+    fn calculated(value: TrialValue) -> Shown<TrialValue> {
+        Shown { value, provenance: Provenance::Calculated { calc: CalcGeneration(7) } }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn copy_takes_what_is_on_screen_only_when_it_is_the_whole_answer() {
+        let scalar = calculated(TrialValue::Scalar(cell(number(0.1 + 0.2))));
+        let Source::Here { array: false, rows } = source_of(&scalar) else { panic!("a value is here") };
+        assert_eq!(copy_text(false, &rows), "0.30000000000000004");
+
+        let small = calculated(TrialValue::Array {
+            rows: 2,
+            columns: 2,
+            position: ArrayPosition::default(),
+            cells: vec![
+                vec![cell(number(1.0)), cell(RawValue::Text("a\tb".encode_utf16().collect()))],
+                vec![cell(RawValue::Logical(true)), cell(RawValue::Error("#N/A".into()))],
+            ],
+        });
+        let Source::Here { array: true, rows } = source_of(&small) else { panic!("the whole array is here") };
+        assert_eq!(copy_text(true, &rows), "1\t\"a\tb\"\r\nTRUE\t#N/A\r\n");
+        assert_eq!(size_words(&rows), "2 × 2");
+
+        let page = vec![vec![cell(number(1.0)); 16]; 32];
+        let large = calculated(TrialValue::Array { rows: 1000, columns: 20, position: ArrayPosition::default(), cells: page.clone() });
+        assert_eq!(source_of(&large), Source::Host { calc: CalcGeneration(7) });
+        let saved = Shown { provenance: Provenance::AsSaved, ..large };
+        assert_eq!(source_of(&saved), Source::Partial);
+        // The last page of an array is not the whole array either.
+        let last = calculated(TrialValue::Array {
+            rows: 33,
+            columns: 1,
+            position: ArrayPosition { row: 32, column: 0 },
+            cells: vec![vec![cell(number(33.0))]],
+        });
+        assert_eq!(source_of(&last), Source::Host { calc: CalcGeneration(7) });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_single_text_value_is_quoted_only_when_excel_would_quote_it() {
+        let text = |s: &str| vec![vec![RawValue::Text(s.encode_utf16().collect())]];
+        assert_eq!(copy_text(false, &text("plain words")), "plain words");
+        assert_eq!(copy_text(false, &text("two\nlines")), "\"two\nlines\"");
+        assert_eq!(copy_text(false, &text("say \"hi\"")), "\"say \"\"hi\"\"\"");
+        assert_eq!(copy_text(false, &[vec![RawValue::Logical(false)]]), "FALSE");
+        assert_eq!(copy_text(false, &[vec![RawValue::Error("#DIV/0!".into())]]), "#DIV/0!");
+    }
 }

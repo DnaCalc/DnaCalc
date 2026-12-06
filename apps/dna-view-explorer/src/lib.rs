@@ -184,6 +184,8 @@ pub(crate) struct Bench {
     pub arrival: RwSignal<Arrival>,
     /// A daily puzzle's choice, once the reader made one (`g`).
     pub choice: RwSignal<Option<u32>>,
+    /// Row and column numbers around an array answer (Display, link key `hdr`; dc-zr6e1).
+    pub headers: RwSignal<bool>,
 }
 
 /// The Inputs rows for `inputs`: one empty row when there are none, so there is a row to type in.
@@ -233,6 +235,7 @@ impl Bench {
             assist,
             arrival: RwSignal::new(Arrival::default()),
             choice: RwSignal::new(None),
+            headers: RwSignal::new(false),
         }
     }
 
@@ -243,6 +246,7 @@ impl Bench {
             self.mode.set(calc);
         }
         self.choice.set(link.choice);
+        self.headers.set(link.headers);
         self.arrive_view(link.view.as_deref());
         if let Some(step) = link
             .from
@@ -296,6 +300,9 @@ impl Bench {
         }
         if self.conditional.with(Option::is_some) {
             label.push_str(" · 1 rule");
+        }
+        if self.headers.get() {
+            label.push_str(" · array headers");
         }
         label
     }
