@@ -14743,6 +14743,45 @@ fn dc_oxh8w_49__chart_sheet_active_has_no_selection_and_no_active_cell() {
     );
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chart_tab_activation_is_visible_to_automation() {
+    use calc_host::automation::{Actor, HostRuntime, ViewCommand};
+
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!(
+            "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+        ).to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let data = session.host().sheets()[0].id();
+    let chart = session.host().sheets()[1].id();
+    let (host, model) = setup_session(session);
+    let app = model.application();
+    let workbook = model.workbook_identity().unwrap();
+    let activate = |sheet| {
+        let mut session = host.session.borrow_mut();
+        HostRuntime::apply_view(Actor::User, &mut session, &ViewCommand::Activate {
+            workbook,
+            window: 1,
+            sheet,
+        }).unwrap();
+        model.context_changed(&session);
+    };
+    let active_name = || {
+        let active = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+        text(&model, &active, "Name")
+    };
+    assert_eq!(active_name(), "Data");
+    activate(chart);
+    assert_eq!(active_name(), "Chart1");
+    assert!(matches!(invoke(&model, &app, "Selection", vec![]), Ok(AutoValue::Empty)));
+    assert!(matches!(invoke(&model, &app, "ActiveCell", vec![]), Err(AutoError::Excel { number: 91, .. })));
+    activate(data);
+    assert_eq!(active_name(), "Data");
+}
+
 /// dc-oxh8w.49 (ww21, Excel 16.0.20625): hiding the active (ungrouped) middle sheet activates the following sheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
