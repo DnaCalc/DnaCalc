@@ -11546,10 +11546,185 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         Action::Into("[data-field='number.code']", "[$-40C]dddd");
         "[$-40C]dddd",
     ),
+    validation_entry_case!("includes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-3", "-2"),
+    validation_entry_case!("includes the upper bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "3", "2"),
+    validation_entry_case!("excludes the lower bound of a whole-number interval", "whole", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "-2"),
+        Action::Into("[data-field='dv.maximum']", "2")
+    ], "-2", "-3"),
+    validation_entry_case!("includes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.625", "1.5"),
+    validation_entry_case!("excludes the lower bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.25", "1.125"),
+    validation_entry_case!("excludes the upper bound of a decimal interval", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "1.25"),
+        Action::Into("[data-field='dv.maximum']", "1.5")
+    ], "1.5", "1.625"),
+    validation_entry_case!("refuses equality at the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value above the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.375"),
+    validation_entry_case!("requires a value below the decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.25", "1.125"),
+    validation_entry_case!("includes equality at the lower decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.125", "1.25"),
+    validation_entry_case!("includes equality at the upper decimal limit", "decimal", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "1.25")
+    ], "1.375", "1.25"),
+    validation_entry_case!("includes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45349", "45350"),
+    validation_entry_case!("includes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45353", "45352"),
+    validation_entry_case!("excludes the lower bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45350", "45349"),
+    validation_entry_case!("excludes the upper bound of a date interval", "date", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-date']", "45350"),
+        Action::Into("[data-field='dv.end-date']", "45352")
+    ], "45352", "45353"),
+    validation_entry_case!("accepts equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("refuses equality at the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45351"),
+    validation_entry_case!("requires a value below the date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45350", "45349"),
+    validation_entry_case!("includes equality at the lower date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45349", "45350"),
+    validation_entry_case!("includes equality at the upper date limit", "date", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.date']", "45350")
+    ], "45351", "45350"),
+    validation_entry_case!("includes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.625", "0.5"),
+    validation_entry_case!("excludes the lower bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.25", "0.125"),
+    validation_entry_case!("excludes the upper bound of a time interval", "time", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.start-time']", "0.25"),
+        Action::Into("[data-field='dv.end-time']", "0.5")
+    ], "0.5", "0.625"),
+    validation_entry_case!("accepts equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("refuses equality at the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("requires a value above the time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.25", "0.375"),
+    validation_entry_case!("includes equality at the lower time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.125", "0.25"),
+    validation_entry_case!("includes equality at the upper time limit", "time", [
+        Action::Choose("[data-field='dv.data']", "less-or-equal"),
+        Action::Into("[data-field='dv.value']", "0.25")
+    ], "0.375", "0.25"),
+    validation_entry_case!("includes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "ab", "abc"),
+    validation_entry_case!("includes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcdef", "abcde"),
+    validation_entry_case!("excludes the lower bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abc", "ab"),
+    validation_entry_case!("excludes the upper bound of a text-length interval", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-between"),
+        Action::Into("[data-field='dv.minimum']", "3"),
+        Action::Into("[data-field='dv.maximum']", "5")
+    ], "abcde", "abcdef"),
+    validation_entry_case!("accepts equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abcd", "abc"),
+    validation_entry_case!("refuses equality at the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "not-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value above the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "abcd"),
+    validation_entry_case!("requires a value below the text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "less"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "abc", "ab"),
+    validation_entry_case!("includes equality at the lower text-length limit", "text-length", [
+        Action::Choose("[data-field='dv.data']", "greater-or-equal"),
+        Action::Into("[data-field='dv.value']", "3")
+    ], "ab", "abc"),
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 184;
+const DIALOG_CASES: usize = 223;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -11894,7 +12069,7 @@ pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
     setup: &[],
 }];
 
-const fn number_option_group(name: &'static str, offset: usize) -> CaseGroup {
+const fn dialog_single_case(name: &'static str, offset: usize) -> CaseGroup {
     CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
 }
 
@@ -14552,35 +14727,74 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         core: 8,
         setup: &[],
     },
-    number_option_group("dialog-format-integer-rounded-away-from-zero", 153),
-    number_option_group("dialog-format-ungrouped-number-with-trailing-zeros", 154),
-    number_option_group("dialog-format-grouped-number-with-the-minus-sign", 155),
-    number_option_group("dialog-format-red-negative-number", 156),
-    number_option_group("dialog-format-negative-number-with-parentheses", 157),
-    number_option_group("dialog-format-grouped-negative-number-with-red-parentheses", 158),
-    number_option_group("dialog-format-currency-amount-with-zero-decimal-places", 159),
-    number_option_group("dialog-format-currency-without-a-symbol", 160),
-    number_option_group("dialog-format-negative-currency-with-a-minus-sign", 161),
-    number_option_group("dialog-format-negative-currency-in-red", 162),
-    number_option_group("dialog-format-negative-currency-with-parentheses", 163),
-    number_option_group("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
-    number_option_group("dialog-format-percentage-rounded-to-whole-units", 165),
-    number_option_group("dialog-format-negative-percentage-with-one-decimal-place", 166),
-    number_option_group("dialog-format-percentage-with-four-decimal-places", 167),
-    number_option_group("dialog-format-percentage-greater-than-one-hundred", 168),
-    number_option_group("dialog-format-zero-as-a-percentage", 169),
-    number_option_group("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
-    number_option_group("dialog-format-scientific-notation-with-a-negative-exponent", 171),
-    number_option_group("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
-    number_option_group("dialog-format-zero-in-scientific-notation", 173),
-    number_option_group("dialog-format-custom-thousands-scaler", 174),
-    number_option_group("dialog-format-custom-millions-scaler", 175),
-    number_option_group("dialog-format-custom-zero-section", 176),
-    number_option_group("dialog-format-custom-negative-section", 177),
-    number_option_group("dialog-format-custom-conditional-format-above-the-cutoff", 178),
-    number_option_group("dialog-format-custom-conditional-format-below-the-cutoff", 179),
-    number_option_group("dialog-format-custom-escaped-percent-literal", 180),
-    number_option_group("dialog-format-custom-four-digit-identifier", 181),
-    number_option_group("dialog-format-localised-month-in-a-custom-format", 182),
-    number_option_group("dialog-format-localised-weekday-in-a-custom-format", 183),
+    dialog_single_case("dialog-format-integer-rounded-away-from-zero", 153),
+    dialog_single_case("dialog-format-ungrouped-number-with-trailing-zeros", 154),
+    dialog_single_case("dialog-format-grouped-number-with-the-minus-sign", 155),
+    dialog_single_case("dialog-format-red-negative-number", 156),
+    dialog_single_case("dialog-format-negative-number-with-parentheses", 157),
+    dialog_single_case("dialog-format-grouped-negative-number-with-red-parentheses", 158),
+    dialog_single_case("dialog-format-currency-amount-with-zero-decimal-places", 159),
+    dialog_single_case("dialog-format-currency-without-a-symbol", 160),
+    dialog_single_case("dialog-format-negative-currency-with-a-minus-sign", 161),
+    dialog_single_case("dialog-format-negative-currency-in-red", 162),
+    dialog_single_case("dialog-format-negative-currency-with-parentheses", 163),
+    dialog_single_case("dialog-format-negative-currency-with-red-parentheses-and-no-symbol", 164),
+    dialog_single_case("dialog-format-percentage-rounded-to-whole-units", 165),
+    dialog_single_case("dialog-format-negative-percentage-with-one-decimal-place", 166),
+    dialog_single_case("dialog-format-percentage-with-four-decimal-places", 167),
+    dialog_single_case("dialog-format-percentage-greater-than-one-hundred", 168),
+    dialog_single_case("dialog-format-zero-as-a-percentage", 169),
+    dialog_single_case("dialog-format-scientific-notation-that-rounds-into-the-next-exponent", 170),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-exponent", 171),
+    dialog_single_case("dialog-format-scientific-notation-with-a-negative-mantissa", 172),
+    dialog_single_case("dialog-format-zero-in-scientific-notation", 173),
+    dialog_single_case("dialog-format-custom-thousands-scaler", 174),
+    dialog_single_case("dialog-format-custom-millions-scaler", 175),
+    dialog_single_case("dialog-format-custom-zero-section", 176),
+    dialog_single_case("dialog-format-custom-negative-section", 177),
+    dialog_single_case("dialog-format-custom-conditional-format-above-the-cutoff", 178),
+    dialog_single_case("dialog-format-custom-conditional-format-below-the-cutoff", 179),
+    dialog_single_case("dialog-format-custom-escaped-percent-literal", 180),
+    dialog_single_case("dialog-format-custom-four-digit-identifier", 181),
+    dialog_single_case("dialog-format-localised-month-in-a-custom-format", 182),
+    dialog_single_case("dialog-format-localised-weekday-in-a-custom-format", 183),
+    dialog_single_case("dialog-validation-whole-between-lower", 184),
+    dialog_single_case("dialog-validation-whole-between-upper", 185),
+    dialog_single_case("dialog-validation-whole-not-between-lower", 186),
+    dialog_single_case("dialog-validation-decimal-between-lower", 187),
+    dialog_single_case("dialog-validation-decimal-between-upper", 188),
+    dialog_single_case("dialog-validation-decimal-not-between-lower", 189),
+    dialog_single_case("dialog-validation-decimal-not-between-upper", 190),
+    dialog_single_case("dialog-validation-decimal-not-equal", 191),
+    dialog_single_case("dialog-validation-decimal-greater", 192),
+    dialog_single_case("dialog-validation-decimal-less", 193),
+    dialog_single_case("dialog-validation-decimal-greater-or-equal", 194),
+    dialog_single_case("dialog-validation-decimal-less-or-equal", 195),
+    dialog_single_case("dialog-validation-date-between-lower", 196),
+    dialog_single_case("dialog-validation-date-between-upper", 197),
+    dialog_single_case("dialog-validation-date-not-between-lower", 198),
+    dialog_single_case("dialog-validation-date-not-between-upper", 199),
+    dialog_single_case("dialog-validation-date-equal", 200),
+    dialog_single_case("dialog-validation-date-not-equal", 201),
+    dialog_single_case("dialog-validation-date-less", 202),
+    dialog_single_case("dialog-validation-date-greater-or-equal", 203),
+    dialog_single_case("dialog-validation-date-less-or-equal", 204),
+    dialog_single_case("dialog-validation-time-between-lower", 205),
+    dialog_single_case("dialog-validation-time-between-upper", 206),
+    dialog_single_case("dialog-validation-time-not-between-lower", 207),
+    dialog_single_case("dialog-validation-time-not-between-upper", 208),
+    dialog_single_case("dialog-validation-time-equal", 209),
+    dialog_single_case("dialog-validation-time-not-equal", 210),
+    dialog_single_case("dialog-validation-time-greater", 211),
+    dialog_single_case("dialog-validation-time-greater-or-equal", 212),
+    dialog_single_case("dialog-validation-time-less-or-equal", 213),
+    dialog_single_case("dialog-validation-text-length-between-lower", 214),
+    dialog_single_case("dialog-validation-text-length-between-upper", 215),
+    dialog_single_case("dialog-validation-text-length-not-between-lower", 216),
+    dialog_single_case("dialog-validation-text-length-not-between-upper", 217),
+    dialog_single_case("dialog-validation-text-length-equal", 218),
+    dialog_single_case("dialog-validation-text-length-not-equal", 219),
+    dialog_single_case("dialog-validation-text-length-greater", 220),
+    dialog_single_case("dialog-validation-text-length-less", 221),
+    dialog_single_case("dialog-validation-text-length-greater-or-equal", 222),
 ];
