@@ -2109,6 +2109,11 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     if u.class != Class::Finite || u.exp >= 62 {
         return ext_tan(x, cw);
     }
+    if u.exp < -68 {
+        // Below 2^-68 the operand itself, exact (measured: every operand from 2^-16382 to just
+        // below 2^-68 under RD; from 2^-68 up one unit less, `RC-tiny`).
+        return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
+    }
     let ax = Unpacked { neg: false, ..u };
     let (r, odd) = if u.exp < -1 {
         (Big::from_unpacked(&ax), false)
@@ -2568,12 +2573,29 @@ mod tests {
                 0x3ffc_b244_162d_94df_4797,
             ],
         ];
+        // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
+        // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
+        let tiny: [[u128; 4]; 2] = [
+            [
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+            ],
+            [
+                0x0000_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+            ],
+        ];
         for [x, rn, rd, ru] in rows
             .into_iter()
             .chain(table)
             .chain(corrections)
             .chain(reduced)
             .chain(small)
+            .chain(tiny)
         {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
