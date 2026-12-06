@@ -250,7 +250,10 @@ impl ParsedComplex {
         if mag == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        let im = crt_atan2(self.im, self.re);
+        // The argument is IMARGUMENT's (atan of the part ratio with the quadrant offset), not
+        // atan2 (dc-krfr5: 800 of 800 random operands; atan2 differed at the 15th digit). Its
+        // error cases (zero, an overflowing ratio) were refused above.
+        let im = self.argument().unwrap_or_else(|_| crt_atan2(self.im, self.re));
         Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), if im.abs() < f64::MIN_POSITIVE { 0.0 } else { im }, None))
     }
     pub(crate) fn sqrt(self) -> Self {

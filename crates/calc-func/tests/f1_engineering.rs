@@ -123,10 +123,11 @@ fn imlog2_and_imlog10_multiply_by_the_log_of_e() {
 }
 
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-krfr5): IMLN's modulus drops a square below
-/// the binary64 normal range, as IMPOWER's does, so a part that small stops counting in the log.
+/// the binary64 normal range, as IMPOWER's does, so a part that small stops counting in the log;
+/// its argument is IMARGUMENT's (atan of the part ratio with the quadrant offset), not atan2's.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn imln_drops_a_square_below_the_normal_range_from_the_modulus() {
+fn imln_drops_small_squares_and_takes_imarguments_argument() {
     for (function, z, expected) in [
         ("IMLN", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-348.766658420696+3.14158729511542i"),
         ("IMLN", "1.149707919102765E-159+5.15021261676261E-154i", "-352.959066322451+1.5707940944445i"),
@@ -134,6 +135,12 @@ fn imln_drops_a_square_below_the_normal_range_from_the_modulus() {
         ("IMLOG2", "-3.4085115977066143E-152+1.8264422038020692E-157i", "-503.163928530954+4.53235241118279i"),
         ("IMLOG2", "2.939364051408654E-156-7.484631499769188E-153i", "-505.351067229745-2.26561349582938i"),
         ("IMLOG10", "1.149707919102765E-159+5.15021261676261E-154i", "-153.288174841564+0.682187207423461i"),
+        // The argument is IMARGUMENT's, not atan2's.
+        ("IMLN", "-1.353006512397549E-25+5.099234609601809E-23i", "-51.3303631668176+1.57344967271995i"),
+        ("IMLN", "2.229889128127962E-105-1.1979567021924676E-110i", "-240.969482898453-5.37227024908923E-06i"),
+        ("IMLOG2", "-1.9237903229601492E+82-7.16323312774456E+76i", "273.342055346768-4.53235476995231i"),
+        ("IMLOG2", "-5.659829598507221E+134+1.0203491467268233E+137i", "455.133234097387+2.27418255160901i"),
+        ("IMLOG10", "-5.909539724521535E+72-1.312382726404109E+77i", "77.1180605060032-0.68220773280534i"),
     ] {
         text(call(function, vec![t(z)]), expected);
     }
