@@ -1256,17 +1256,19 @@ fn detect_period(y: &[f64]) -> usize {
     let e = detrended(y);
     let mean = e.iter().sum::<f64>() / n as f64;
     let d: Vec<f64> = e.iter().map(|v| v - mean).collect();
-    let denominator: f64 = d.iter().map(|v| v * v).sum();
+    let lag_product = |samples: &[f64], lag: usize| {
+        samples.iter().zip(&samples[lag..]).map(|(&left, &right)| left * right).sum::<f64>()
+    };
+    let denominator = lag_product(&d, 0);
     if denominator == 0.0 || !denominator.is_finite() {
         return 0;
     }
-    let lag_product = |k: usize| (0..n - k).map(|i| d[i] * d[i + k]).sum::<f64>();
     if n == 5 {
         // Measured five-point boundary (eng21 five_quadric: 22 switch points
         // on 12 residual planes fit one quadric to 7e-7): period two exactly
         // when the residual periodogram at frequency two exceeds 1.4 times
         // the one at frequency one.
-        let r = |k| lag_product(k) / denominator;
+        let r = |k| lag_product(&d, k) / denominator;
         let c1 = r(1) + r(4);
         let c2 = r(2) + r(3);
         let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
@@ -1280,7 +1282,7 @@ fn detect_period(y: &[f64]) -> usize {
     u.push(1.0);
     lag_products.push(denominator);
     for k in 1..n {
-        let product = lag_product(k);
+        let product = lag_product(&d, k);
         lag_products.push(product);
         u.push((product / denominator) * n as f64 / (n - k) as f64);
     }
@@ -1343,9 +1345,15 @@ fn detect_period(y: &[f64]) -> usize {
     let standardized_correlation = |lag: usize| {
         standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
     };
+    let standardized_energy = standardized.as_ref().map(|samples| lag_product(samples, 0));
     let qualifies = |lag: usize| {
+        // The stored standardized samples can have a rounded lag-zero
+        // product other than n. Check the same strict cutoff with that energy.
         u[lag] > MIN_PEAK_CORRELATION
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
+            && standardized.as_ref().zip(standardized_energy).is_none_or(|(samples, energy)| {
+                (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64 > MIN_PEAK_CORRELATION
+            })
     };
 
     let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
