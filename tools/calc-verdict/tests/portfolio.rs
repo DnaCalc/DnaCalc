@@ -261,3 +261,22 @@ fn the_version_2_vector_decodes_with_its_ids_and_writes_back_unchanged() {
         (5, 4, 9, 510, 1, 54)
     );
 }
+
+/// The declared items the canary selector lists as holes count what `measure` declares.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn declared_items_count_as_the_measure_declares() {
+    assert_eq!(portfolio::declared_typed(4, false).len(), 968);
+    assert_eq!(portfolio::declared_typed(3, false).len(), 510);
+    assert_eq!(portfolio::declared_typed(1, true).len(), 24 + 14);
+    assert_eq!(portfolio::declared_strata(4).len(), 72);
+    let one = CalcValue::number(1.0);
+    let items = portfolio::typed_items(&[one.clone(), CalcValue::missing()], None);
+    assert_eq!(
+        items,
+        ["kind 0 number", "pair 0 number 1 missing", "kind 1 missing"]
+    );
+    assert_eq!(portfolio::strata_items(&[one]), ["stratum 0 pos/one"]);
+    let declared = portfolio::declared_typed(2, false);
+    assert!(items.iter().all(|i| declared.contains(i)));
+}
