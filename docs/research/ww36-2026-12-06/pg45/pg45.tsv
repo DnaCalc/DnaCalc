@@ -1,0 +1,32 @@
+meta	16.0 20625	printer=Microsoft Print to PDF on Ne01:
+PaperSize	1
+HPageBreaks.Count	3
+Pages.Count 3-page	4
+Pages.Item(0).LeftHeader.Text	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+Pages.Item(1).LeftHeader.Text	
+Pages.Item(2).LeftHeader.Text	
+Pages.Item(3).LeftHeader.Text	
+Pages.Item(4).LeftHeader.Text	
+Pages(1) default	
+blank sheet Pages.Count	0
+single-cell sheet Pages.Count	1
+flags dfp=False oe=False FirstPage.Left	first=F even=E center=C p1= p2= p3=
+flags dfp=False oe=True FirstPage.Left	first=F even=E center=C p1= p2=E p3=
+flags dfp=True oe=False FirstPage.Left	first=F even=E center=C p1=F p2= p3=
+flags dfp=True oe=True FirstPage.Left	first=F even=E center=C p1=F p2=E p3=
+HeaderFooter.Text put/get	Foo &P
+save	ok
+HPageBreaks auto count	3
+HPageBreaks(1).Type	-4105
+HPageBreaks(1).Location	$A$45
+HPageBreaks(1).Extent	1
+set Type manual on auto	-4135
+auto break Delete	count=3
+add manual HPageBreak at A20	count=3
+manual break Type	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+manual Delete	count=3
+VPageBreaks count	0
+add VPageBreak at C1 then trailing col break at XFD1	count=0
+VPageBreak extents	EXC 0x8002000B Invalid index. (0x8002000B (DISP_E_BADINDEX))
+ResetAllPageBreaks	h=3 v=0
+reopen flags	dfp=True oe=True first=F even=E

@@ -1,0 +1,161 @@
+{
+ "format": "dnacalc-gen-golden-mix/1",
+ "definition": "mix(key, i) = splitmix64 output function of (key + (i + 1) * 0x9E3779B97F4A7C15) mod 2^64; key = first 8 bytes, big-endian, of SHA-256(UTF-8 'dnacalc-gen/1' LF batch LF axis LF decimal seed)",
+ "streams": [
+  {
+   "batch": "binom.dist/large-n-sampled",
+   "axis": "p",
+   "seed": 1,
+   "key_text_utf8": "dnacalc-gen/1\\nbinom.dist/large-n-sampled\\np\\n1",
+   "key": "548e34a56999ae3a",
+   "mix": [
+    {
+     "i": 0,
+     "u": "7588b6927e346d01"
+    },
+    {
+     "i": 1,
+     "u": "b361d1faa5db0f74"
+    },
+    {
+     "i": 2,
+     "u": "da09c8a07826fa90"
+    },
+    {
+     "i": 3,
+     "u": "93fcd788a1d4a5c9"
+    },
+    {
+     "i": 4,
+     "u": "fdad5c82872f15d2"
+    },
+    {
+     "i": 5,
+     "u": "f7277abfe0b875fb"
+    },
+    {
+     "i": 6,
+     "u": "6e76be3698e4a1c1"
+    },
+    {
+     "i": 7,
+     "u": "b6fc84373ba9bef6"
+    },
+    {
+     "i": 8,
+     "u": "09c2546939108280"
+    },
+    {
+     "i": 9,
+     "u": "3167cf686430cc79"
+    },
+    {
+     "i": 10,
+     "u": "d3154a39ce8eec35"
+    },
+    {
+     "i": 11,
+     "u": "401891fb4f161463"
+    },
+    {
+     "i": 65535,
+     "u": "ef9d54f777206915"
+    },
+    {
+     "i": 65536,
+     "u": "608960937a6381b6"
+    },
+    {
+     "i": 3999999,
+     "u": "7a14317def646770"
+    },
+    {
+     "i": 1099511627776,
+     "u": "da06781943b65b39"
+    }
+   ]
+  },
+  {
+   "batch": "kinds/random",
+   "axis": "l",
+   "seed": 7,
+   "key_text_utf8": "dnacalc-gen/1\\nkinds/random\\nl\\n7",
+   "key": "3d2d76271db43675",
+   "mix": [
+    {
+     "i": 0,
+     "u": "3905af6cca3604f4"
+    },
+    {
+     "i": 1,
+     "u": "30abd5e26c858dd5"
+    },
+    {
+     "i": 2,
+     "u": "b583f5c51fa81712"
+    },
+    {
+     "i": 3,
+     "u": "9165ed52f0da3cbc"
+    },
+    {
+     "i": 4,
+     "u": "ce8eb9e40bd8509e"
+    },
+    {
+     "i": 5,
+     "u": "b65f6fc39a8d9b9a"
+    },
+    {
+     "i": 6,
+     "u": "c713b7154e32d0c8"
+    },
+    {
+     "i": 7,
+     "u": "f992b8ceed8276e7"
+    },
+    {
+     "i": 8,
+     "u": "2ac2388c24f3cc3a"
+    },
+    {
+     "i": 9,
+     "u": "5fbfc5dd85fd4936"
+    },
+    {
+     "i": 10,
+     "u": "14c0ac44c6c27508"
+    },
+    {
+     "i": 11,
+     "u": "fe1007a6496a7ed7"
+    },
+    {
+     "i": 65535,
+     "u": "cfa857bb33874972"
+    },
+    {
+     "i": 65536,
+     "u": "dd692f8fbfc443d0"
+    },
+    {
+     "i": 3999999,
+     "u": "f52fe7e31b42df37"
+    },
+    {
+     "i": 1099511627776,
+     "u": "44dd8671ab857469"
+    }
+   ]
+  }
+ ],
+ "reductions": {
+  "u": "f7277abfe0b875fb",
+  "mulhi(u, 6)": 5,
+  "mulhi(u, 3999)": 3860,
+  "mulhi(u, 2^40)": 1061519278048,
+  "uniform 0..1 bits": "3feee4ef57fc170e",
+  "mantissa bits": "3fff7277abfe0b87",
+  "loguniform 2^7..2^31 bits": "41da137fe1b098b4"
+ }
+}
