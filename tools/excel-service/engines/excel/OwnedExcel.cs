@@ -14,6 +14,7 @@ namespace Touchstone.Excel;
 sealed class OwnedExcel
 {
     const int ProtectedPid = 3144;   // the owner's Excel in host.ps1; never touched
+    const int LocaleNameMaxLength = 85;   // LOCALE_NAME_MAX_LENGTH, including the terminator
     public dynamic App;
     public dynamic Book;
     public dynamic SheetS, SheetA, SheetQ;
@@ -32,6 +33,8 @@ sealed class OwnedExcel
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr state);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
     [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint objectId, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object result);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern int GetUserDefaultLocaleName(StringBuilder localeName, int capacity);
 
     static object NativeWindow(int processId)
     {
@@ -332,9 +335,86 @@ sealed class OwnedExcel
             ["com_addins_connected"] = ComConnected(),
             ["addins_installed"] = AddinsInstalled(),
         };
-        // Only a variant names its open add-ins, so the plain workers' environment ids stay as they were.
-        if (AddinsOpen.Count > 0) e["addins_open"] = AddinsOpen.ToList();
+        AddCaptureSettings(e);
         return e;
+    }
+
+    void AddCaptureSettings(Dictionary<string, object> environment)
+    {
+        environment["addins_open"] = AddinsOpen.ToList();
+        environment["user_culture"] = UserCulture();
+        var international = new Dictionary<string, object>();
+        foreach (var setting in Enum.GetValues<InternationalIndex>())
+        {
+            object observed = null;
+            try { observed = App.International[(int)setting]; }
+            catch (COMException) { /* This setting is unavailable in this installation. */ }
+            international[setting.ToString()] = observed switch
+            {
+                string or bool or int or long => observed,
+                sbyte or byte or short or ushort or uint => Convert.ToInt64(observed),
+                _ => null,
+            };
+        }
+        environment["international"] = international;
+    }
+
+    static string UserCulture()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        // The worker runs with invariant .NET globalization. Read the owning user's Windows locale.
+        var name = new StringBuilder(LocaleNameMaxLength);
+        return GetUserDefaultLocaleName(name, name.Capacity) == 0 ? null : name.ToString();
+    }
+
+    // Documented XlApplicationInternational indices. Keep the COM property names in the reply.
+    enum InternationalIndex
+    {
+        xlCountryCode = 1,
+        xlCountrySetting = 2,
+        xlDecimalSeparator = 3,
+        xlThousandsSeparator = 4,
+        xlListSeparator = 5,
+        xlUpperCaseRowLetter = 6,
+        xlUpperCaseColumnLetter = 7,
+        xlLowerCaseRowLetter = 8,
+        xlLowerCaseColumnLetter = 9,
+        xlLeftBracket = 10,
+        xlRightBracket = 11,
+        xlLeftBrace = 12,
+        xlRightBrace = 13,
+        xlColumnSeparator = 14,
+        xlRowSeparator = 15,
+        xlAlternateArraySeparator = 16,
+        xlDateSeparator = 17,
+        xlTimeSeparator = 18,
+        xlYearCode = 19,
+        xlMonthCode = 20,
+        xlDayCode = 21,
+        xlHourCode = 22,
+        xlMinuteCode = 23,
+        xlSecondCode = 24,
+        xlCurrencyCode = 25,
+        xlGeneralFormatName = 26,
+        xlCurrencyDigits = 27,
+        xlCurrencyNegative = 28,
+        xlNoncurrencyDigits = 29,
+        xlMonthNameChars = 30,
+        xlWeekdayNameChars = 31,
+        xlDateOrder = 32,
+        xl24HourClock = 33,
+        xlNonEnglishFunctions = 34,
+        xlMetric = 35,
+        xlCurrencySpaceBefore = 36,
+        xlCurrencyBefore = 37,
+        xlCurrencyMinusSign = 38,
+        xlCurrencyTrailingZeros = 39,
+        xlCurrencyLeadingZeros = 40,
+        xlMonthLeadingZero = 41,
+        xlDayLeadingZero = 42,
+        xl4DigitYears = 43,
+        xlMDY = 44,
+        xlTimeLeadingZero = 45,
     }
 
     List<string> ComConnected()
