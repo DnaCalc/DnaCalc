@@ -356,6 +356,27 @@ across rounding boundaries. The rows are in `hosts/dna-firehorse/f2xm1-active-*-
 The remaining normal-operand differences belong to dc-gj1cr.4. The remaining
 extended exception and encoding cases belong to dc-r8tc9.
 
+A further fit used paired positive and negative probes of the same magnitude.
+An allowed pair of polynomial outputs had to satisfy all six RN, RD and RU
+measurements. Of 196,608 magnitudes, the previous model missed at least one
+rounding on 2,210. Changes of at most two 68-bit units in each polynomial
+output admit all six hardware results on each of those 2,210 pairs. The
+refit used those constraints with an independent sample near rounding boundaries.
+
+The refit raises deep walk RN from 1,048,174 to 1,048,555 of 1,048,576.
+Canary RN rises from 4,093 to 4,096 in random and from 4,063 to 4,096 in walk,
+of 4,096 each. Fresh seed `3877645339` gives EXP
+1,048,567 / 1,048,571 / 1,048,571 and signed pow2
+1,048,573 / 1,048,569 / 1,048,569 (RN/RD/RU of 1,048,576).
+Touchstone re-read the four EXP witnesses and eight ordinary EXP answers
+on build 16.0.20625.20142. All 12 stayed unchanged and the four Soft-AMD
+witnesses still match.
+
+The refit loses one deep row and seven holdout observations by one extended
+ulp. Changes in the coefficients shift those rounding decisions. The rows
+are in `hosts/dna-firehorse/f2xm1-projection2-*-lost.tsv` and belong to
+dc-gj1cr.4.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of

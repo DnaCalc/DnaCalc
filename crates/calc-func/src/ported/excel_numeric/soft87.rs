@@ -1735,17 +1735,17 @@ const F2XM1_AMD_P: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 13,
-        m: 0xe87d6_bda43_7afe2_6a,
+        m: 0xe87d6_bda43_7afe2_47,
     },
     Fp68 {
         neg: false,
         e: 5,
-        m: 0x9be60_d47a5_5398b_78,
+        m: 0x9be60_d47a5_53a6b_59,
     },
     Fp68 {
         neg: false,
         e: -7,
-        m: 0xca971_a0ec2_cb9cd_ba,
+        m: 0xca971_a0ec1_d107f_1e,
     },
 ];
 
@@ -1758,17 +1758,17 @@ const F2XM1_AMD_Q: [Fp68; 4] = [
     Fp68 {
         neg: false,
         e: 17,
-        m: 0x96f2c_97ddd_f7901_bd,
+        m: 0x96f2c_97ddd_f7901_af,
     },
     Fp68 {
         neg: false,
         e: 9,
-        m: 0xea5c0_005e3_c9b03_56,
+        m: 0xea5c0_005e3_c9b5a_5f,
     },
     Fp68 {
         neg: false,
-        e: 0,
-        m: 0x80000_00000_0b571_14,
+        e: -1,
+        m: 0xfffff_fffff_ffcb4_e3,
     },
 ];
 
@@ -2955,7 +2955,7 @@ mod tests {
         }
         // Carry-doubling edge of `x * P0` in 68 bits at 2^-25, tiny x near -2^-80, cross-vendor
         // witness `log2(e)/2`, ±1.0, and inputs from the EXP and signed pow2 maps.
-        let edges: [[u128; 4]; 9] = [
+        let edges: [[u128; 4]; 11] = [
             [
                 0x3fe6_8ae3_cc7c_6d35_2aa2,
                 0x3fe5_c08a_cdcc_37f0_c479,
@@ -3009,6 +3009,18 @@ mod tests {
                 0x3ffc_a876_1a5b_54b9_39d1,
                 0x3ffc_a876_1a5b_54b9_39d0,
                 0x3ffc_a876_1a5b_54b9_39d1,
+            ],
+            [
+                0x3ffb_d88f_9d36_0ff1_6555,
+                0x3ffb_9bbf_258f_aa6e_60f5,
+                0x3ffb_9bbf_258f_aa6e_60f5,
+                0x3ffb_9bbf_258f_aa6e_60f6,
+            ],
+            [
+                0xbffc_ab16_5249_fae4_2111,
+                0xbffb_dff5_6ec8_2b11_a206,
+                0xbffb_dff5_6ec8_2b11_a206,
+                0xbffb_dff5_6ec8_2b11_a205,
             ],
         ];
         for [x, rn, rd, ru] in edges {
