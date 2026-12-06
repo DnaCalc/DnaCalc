@@ -1,0 +1,40 @@
+case 0 fill= PatternColor=255
+  before: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  after: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:255 PatternColorIndex=I4:3
+  reopened: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:255 PatternColorIndex=I4:3
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor indexed="65"/><bgColor rgb="FFFF0000"/></patternFill></fill></fills>
+case 1 fill=65280 PatternColor=255
+  before: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  after: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:255 PatternColorIndex=I4:3
+  reopened: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:255 PatternColorIndex=I4:3
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/><bgColor rgb="FFFF0000"/></patternFill></fill></fills>
+case 2 fill= PatternColorIndex=3
+  before: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  after: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:255 PatternColorIndex=I4:3
+  reopened: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:255 PatternColorIndex=I4:3
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor indexed="65"/><bgColor indexed="10"/></patternFill></fill></fills>
+case 3 fill=65280 PatternColorIndex=3
+  before: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  after: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:255 PatternColorIndex=I4:3
+  reopened: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:255 PatternColorIndex=I4:3
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/><bgColor indexed="10"/></patternFill></fill></fills>
+case 4 fill=65280 PatternColorIndex=-4105
+  before: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  after: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  reopened: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/><bgColor indexed="64"/></patternFill></fill></fills>
+case 5 fill=65280 PatternColorIndex=-4142
+  before: Pattern=I4:1 Color=R8:40efe00000000000(65280) ColorIndex=I4:4 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  after: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  reopened: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  fills: <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+case 6 fill= PatternColorIndex=-4105
+  before: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  after: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  reopened: Pattern=I4:1 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4105 PatternColor=I4:0 PatternColorIndex=I4:-4105
+  fills: <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor indexed="65"/><bgColor indexed="64"/></patternFill></fill></fills>
+case 7 fill= PatternColorIndex=-4142
+  before: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  after: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  reopened: Pattern=I4:-4142 Color=R8:416fffffe0000000(16777215) ColorIndex=I4:-4142 PatternColor=I4:0 PatternColorIndex=I4:-4142
+  fills: <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
