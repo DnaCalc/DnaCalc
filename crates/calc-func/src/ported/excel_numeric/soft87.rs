@@ -2035,8 +2035,31 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
 const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
 
+/// `sum_n (-1)^n z^n / (2n + k)!` (`k` 2: `(1 - cos x)/x^2`; `k` 3: `(x - sin x)/x^3`, both as
+/// functions of `z = x^2`), for `0 <= z <= 1/16`.
+fn big_trig_series(z: Big, k: u64) -> Big {
+    let mut f = 1u64;
+    for i in 2..=k {
+        f *= i;
+    }
+    let mut term = Big::from_u64(1).div_small(f);
+    let mut sum = term;
+    let mut n = k;
+    loop {
+        term = term.mul(z).div_small((n + 1) * (n + 2)).neg();
+        if negligible(&term, &sum) {
+            break;
+        }
+        sum = sum.add(term);
+        n += 2;
+    }
+    sum
+}
+
 /// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
-/// toward zero to 67 bits: below 1/4 the exact values; from 1/4 a table of quarter-binade
+/// toward zero to 67 bits: below 1/4 from `z = r^2` cut to 67 bits, the two series rounded to
+/// 64 bits as multiplier operands and the products cut to 67 bits (`big_trig_series`;
+/// `X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`); from 1/4 a table of quarter-binade
 /// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
 /// place), sin c and cos c rounded to nearest at 67 bits, sin(r - c) rounded to nearest at 64
 /// bits in the products, the corrections cut to 67 bits before they are added.
@@ -2046,8 +2069,17 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         ..b
     };
     let ar = Big { neg: false, ..r };
-    let (s, c) = if ar.e < -2 {
-        (big_sin(ar), big_cos(ar))
+    let (s, c) = if ar.is_zero() {
+        (ar, Big::from_u64(1))
+    } else if ar.e < -2 {
+        // z = r^2 cut to 67 bits; 1 - cos r = cut67(z * RN64((1 - cos)/z)); r - sin r =
+        // cut67(r * RN64(z * RN64((r - sin r)/(r z)))); each difference with 1 or r is exact
+        // (big_add_exact) and cut to 67 bits below.
+        let z = cut67(ar.mul(ar));
+        let w = cut67(z.mul(big_round_nearest(big_trig_series(z, 2), 64)));
+        let p = big_round_nearest(big_trig_series(z, 3), 64);
+        let d = cut67(ar.mul(big_round_nearest(z.mul(p), 64)));
+        (big_add_exact(ar, d.neg()).0, big_add_exact(Big::from_u64(1), w.neg()).0)
     } else {
         let centre = Big {
             m: (ar.m >> 125 << 125) | 1 << 124,
@@ -2077,6 +2109,11 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     if u.class != Class::Finite || u.exp >= 62 {
         return ext_tan(x, cw);
+    }
+    if u.exp < -68 {
+        // Below 2^-68 the operand itself, exact (measured: every operand from 2^-16382 to just
+        // below 2^-68 under RD; from 2^-68 up one unit less, `RC-tiny`).
+        return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
     }
     let ax = Unpacked { neg: false, ..u };
     let (r, odd) = if u.exp < -1 {
@@ -2517,11 +2554,70 @@ mod tests {
                 0xbfff_9474_9b3c_c11c_db3d,
             ],
         ];
+        // Below 1/4: z = x^2 cut to 67 bits; 1 - cos x as z times (1 - cos x)/z rounded to nearest at 64
+        // bits, cut to 67 bits; x - sin x as x times (z times (x - sin x)/(x z) rounded to 64 bits)
+        // rounded to 64 bits, cut to 67 bits (lane x87c, INTEL-6-60, 2026-12-06, `intervals`).
+        let small: [[u128; 4]; 6] = [
+            [
+                0xbffa_d0ff_db97_4f63_4961,
+                0xbffa_d12e_5709_371d_831a,
+                0xbffa_d12e_5709_371d_831b,
+                0xbffa_d12e_5709_371d_831a,
+            ],
+            [
+                0x3ffa_da2b_0b9e_8029_348c,
+                0x3ffa_da5f_ec1a_db8d_58a6,
+                0x3ffa_da5f_ec1a_db8d_58a5,
+                0x3ffa_da5f_ec1a_db8d_58a6,
+            ],
+            [
+                0x3ffb_b2bb_b125_2cca_54aa,
+                0x3ffb_b330_3632_27a5_6900,
+                0x3ffb_b330_3632_27a5_68ff,
+                0x3ffb_b330_3632_27a5_6900,
+            ],
+            [
+                0xbffb_c9a6_41bd_f0f8_95e8,
+                0xbffb_ca4d_ba18_8b59_94a1,
+                0xbffb_ca4d_ba18_8b59_94a2,
+                0xbffb_ca4d_ba18_8b59_94a1,
+            ],
+            [
+                0xbffc_f900_351c_da6e_2724,
+                0xbffc_fe07_0822_c147_8158,
+                0xbffc_fe07_0822_c147_8159,
+                0xbffc_fe07_0822_c147_8158,
+            ],
+            [
+                0x3ffc_b07f_449a_f1b3_7c1c,
+                0x3ffc_b244_162d_94df_4796,
+                0x3ffc_b244_162d_94df_4796,
+                0x3ffc_b244_162d_94df_4797,
+            ],
+        ];
+        // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
+        // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
+        let tiny: [[u128; 4]; 2] = [
+            [
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+                0x3fba_cbb1_6921_bad1_8806,
+            ],
+            [
+                0x0000_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+                0x0001_c000_0000_0000_0001,
+            ],
+        ];
         for [x, rn, rd, ru] in rows
             .into_iter()
             .chain(table)
             .chain(corrections)
             .chain(reduced)
+            .chain(small)
+            .chain(tiny)
         {
             let x = value(x);
             let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];

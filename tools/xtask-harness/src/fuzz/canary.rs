@@ -886,6 +886,9 @@ const ASKED_KINDS: [&str; 7] = [
     "error",
 ];
 
+/// Integers tried either side of a product of two positions (`k` beside `n p`).
+const PRODUCT_OFFSETS: [f64; 9] = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 100.0, 300.0];
+
 /// The most grid points a cell request evaluates.
 const GRID_LIMIT: usize = 2_000_000;
 
@@ -1136,12 +1139,10 @@ fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
                         continue; // each assignment of the other positions once
                     }
                     let product = point[j] * point[k];
-                    for v in [
-                        product,
-                        product.floor(),
-                        product.floor() - 1.0,
-                        product.floor() + 1.0,
-                    ] {
+                    let floor = product.floor();
+                    for v in std::iter::once(product)
+                        .chain(PRODUCT_OFFSETS.iter().flat_map(|d| [floor + d, floor - d]))
+                    {
                         point[i] = v;
                         try_point(&point, &mut wanted)?;
                     }
@@ -1487,11 +1488,11 @@ const CELL_ERRORS: [&str; 7] = ["null", "div0", "value", "ref", "name", "num", "
 fn hole_reason(item: &str) -> &'static str {
     let words: Vec<&str> = item.split(' ').collect();
     if words.contains(&"missing") {
-        "the reading path cannot omit an argument (touchstone/1 has no token for it)"
+        "the reading path cannot omit an argument: touchstone/1 has no token for it (dc-p0pvr)"
     } else if words[0] == "stratum" && (words[2] == "-0" || words[2].ends_with("subnormal")) {
-        "arguments are written through Value2, which carries no -0 and no subnormal"
+        "arguments are written through Value2, which carries no -0 and no subnormal (dc-p0pvr)"
     } else if words[0] == "error" && !CELL_ERRORS.contains(&words[2]) {
-        "touchstone/1 writes only the seven classic errors into argument cells"
+        "touchstone/1 writes only the seven classic errors into argument cells (dc-p0pvr)"
     } else if words.iter().any(|w| w.starts_with("array-")) {
         "array arguments: which worksheet form a version 1 array token stood for is not recorded (dc-7r507)"
     } else {
