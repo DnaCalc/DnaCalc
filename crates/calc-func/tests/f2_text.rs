@@ -1578,6 +1578,37 @@ fn text_renders_the_packed_hijri_name_lists() {
     }
 }
 
+/// Excel 16.0.20625.20142 uses distinct year fields in the packed Thai and
+/// Korean calendars. When B2 comes first, the tag's position affects each y field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_thai_and_dangi_years() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-7041e]yyyy-mm-dd", "2566-03-15"),
+        (45000.5, "[$-50412]yyyy-mm-dd", "4356-03-15"),
+        (45000.5, "[$-70411]e ggg", "2023 "),
+        (0.0, "B2[$-7041e]yyyy-mm-dd dddd", "2986-01-01 เสาร์"),
+        (60.0, "[$-7041e]B2yyyy-mm-dd", "2443-02-29"),
+        (45000.5, "B2yyyy[$-7041e]yyyy", "25663109"),
+        (45000.5, "B2y[$-7041e]y", "6609"),
+        (45000.5, "B2e[$-7041e] yyyy", "2566 3109"),
+        (2958465.0, "B2[$-50412]b bb bbb bbbb", "33 33 12332 12332"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for (number, code) in [(60.0, "B2[$-50412]yyyy"), (45000.5, "B2[$-7041e]B2yyyy")] {
+        error(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), Value);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("[$-50000]yyyy")]), "4356");
+}
+
 /// Excel 16.0.20625.20142 checks the currency and locale tags in every section.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
