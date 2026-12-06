@@ -234,7 +234,9 @@ from the function, the arguments and their forms. A row holds no engine output e
 3. every row's `reading`, and every `other` reading, is listed in the header; a reading without an
    `excel_key` is reported (the key comes with the smart-fuzzer capture runner, dc-t0kqx);
 4. no protected identity is missing: `crates/calc-func/tests/canaries/protected.tsv` (function,
-   row id, reason; append-only) names the rows a canary file must keep.
+   row id, reason; append-only) names the rows a canary file must keep. DnaCalc's selector
+   (`cargo xtask fuzz canary select`) appends every protected row it keeps when it writes a
+   function's canary file, and keeps every row listed there.
 
 ```
 python3 witness_set.py [--axes <F>.axes.json] [--protected protected.tsv] [--formulas] <file>
