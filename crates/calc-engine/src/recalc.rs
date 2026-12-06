@@ -101,7 +101,7 @@ use calc_fml::{
     FormulaEvaluationContext, FormulaForm, FormulaInstance, ResolvedReference,
     compile_loaded_with_bindings, instantiate, parse_formula,
 };
-use calc_value::{CalcValue, CellKey, ExcelText, GridArea, NodeId, NumericMode, SheetId};
+use calc_value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea, NodeId, NumericMode, SheetId};
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
@@ -701,6 +701,31 @@ pub(crate) struct EvalShared<'a> {
 }
 
 impl<'a> EvalShared<'a> {
+    fn uses_displayed_precision(&self) -> bool {
+        self.user_view
+            .as_ref()
+            .and_then(|view| view.settings)
+            .is_some_and(|settings| settings.precision_as_displayed)
+    }
+
+    fn round_cell_result(&self, cell: CellKey, value: CalcValue) -> Result<CalcValue, NotModeled> {
+        if self.uses_displayed_precision()
+            && let CoreRef::Number(number) = value.core_ref()
+            && number.is_finite()
+        {
+            let rounded = self
+                .workbook_facts
+                .and_then(|facts| facts.displayed_precision_number(cell, number))
+                .ok_or_else(|| {
+                    precision_refusal("PrecisionAsDisplayed for this cell number format")
+                })?;
+            if rounded.to_bits() != number.to_bits() {
+                return Ok(CalcValue::number(rounded));
+            }
+        }
+        Ok(value)
+    }
+
     /// The view an evaluation's reader reads through, with `local`'s flag for a read of a kept
     /// formula.
     fn view(
@@ -6265,7 +6290,9 @@ fn evaluate_unstamped(
             }
             return Ok(match outcome {
                 crate::data_table::TableOutcome::Value(value) => {
-                    match NotModeled::publishable(value) {
+                    match NotModeled::publishable(value)
+                        .and_then(|value| shared.round_cell_result(formula, value))
+                    {
                         Ok(value) => Attempt::Done(Done {
                             result: FormulaResult::Calculated { value, calculation },
                             spill: None,
@@ -6682,6 +6709,13 @@ fn evaluate_unstamped(
     )
 }
 
+fn precision_refusal(construct: &'static str) -> NotModeled {
+    NotModeled::Evaluation(EvalFault::NotModelled {
+        construct,
+        owner: "dc-oxh8w.64",
+    })
+}
+
 fn place_value(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -6775,7 +6809,13 @@ fn place_value(
         SpillOutcome::Blocked { extent } => Some(*extent),
         _ => None,
     };
-    let published = outcome.publishable_value();
+    let published = if shared.uses_displayed_precision() && matches!(outcome, SpillOutcome::Fills(_)) {
+        Err(precision_refusal("PrecisionAsDisplayed for an array result"))
+    } else {
+        outcome
+            .publishable_value()
+            .and_then(|value| shared.round_cell_result(formula, value))
+    };
     let spill = match outcome {
         SpillOutcome::Fills(spill) => Some(spill),
         SpillOutcome::Scalar(_) | SpillOutcome::Blocked { .. } => None,

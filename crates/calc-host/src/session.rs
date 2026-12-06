@@ -227,8 +227,10 @@ pub enum SkinIntent {
     SetCalcMode(CalcMode),
     /// Sets `Application.CalculateBeforeSave` (dc-oxh8w.53).
     SetCalculateBeforeSave(bool),
-    /// Sets `Workbook.PrecisionAsDisplayed` to false (dc-oxh8w.53); the engine keeps full precision.
+    /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
+    /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
+    SetDisplayedPrecision,
     /// Moves the selection. A selection interest follows it.
     Select(Selection),
     /// Moves a subscription's interest.
@@ -1725,6 +1727,7 @@ impl HostSession {
                 self.host.options.calculate_before_save = Some(on);
                 Ok(())
             }
+            SkinIntent::SetDisplayedPrecision => self.set_displayed_precision(&mut receipt),
             SkinIntent::SetFullPrecision => {
                 if self.host.precision_as_displayed() {
                     self.host.revoke_calculation_handles();
@@ -1762,6 +1765,44 @@ impl HostSession {
             self.log.drain(..INTENT_LOG_LIMIT);
         }
         receipt
+    }
+
+    fn set_displayed_precision(&mut self, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
+        if self.host.precision_as_displayed() {
+            return Ok(());
+        }
+        if self.host.calc_mode() != CalcMode::Automatic {
+            return Err(IntentError::Command(crate::CommandError::NotModelled {
+                what: "Enabling PrecisionAsDisplayed outside automatic calculation",
+                owner: "dc-oxh8w.64",
+            }));
+        }
+        let mut edits = Vec::new();
+        for sheet in self.host.model().sheets() {
+            for (at, input) in self.host.model().sheet_cells(sheet.id()).into_iter().flatten() {
+                if let calc_doc_model::CellInput::Number(number) = input {
+                    let rounded =
+                        crate::command::displayed_number(self.host.number_format(at), *number)
+                            .map_err(IntentError::Command)?;
+                    if rounded != *number {
+                        edits.push(CellEdit::Set {
+                            at,
+                            input: calc_doc_model::CellInput::Number(rounded),
+                        });
+                    }
+                }
+            }
+        }
+        if !edits.is_empty() {
+            // Excel permanently changes the stored constants. Keep those changes on
+            // the authored document and graph, through the ordinary edit transaction.
+            self.commit_coordinates(&edits, None, receipt)?;
+        }
+        self.host.revoke_calculation_handles();
+        self.host.options.precision_as_displayed = Some(true);
+        calculate_full(&mut self.host);
+        self.recalculate(receipt);
+        Ok(())
     }
 
     fn request_calculation(
