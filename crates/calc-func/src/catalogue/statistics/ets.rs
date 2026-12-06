@@ -1682,13 +1682,16 @@ fn detect_period(y: &[f64]) -> usize {
         // A direct period-three candidate has already competed with this peak.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
-        // lag five toward lag four, retain the nine-lag winner. If both
-        // neighboring bins above the dominant harmonic confirmed lag four,
-        // let the short periods compete on amplitude.
+        // lag five toward lag four, the nine-lag winner still needs more
+        // than half the runner-up power in its own bin. If both neighboring
+        // bins above the dominant harmonic confirmed lag four, let the short
+        // periods compete on amplitude.
+        let nine_bin = (n as f64 / 9.0).round() as usize;
         let short_crest_shifts = best_p == 9
             && dominant_period == 5
             && separate_bin_confirms_four
             && neighboring_four_bins != [true, true]
+            && power[nine_bin] > 0.5 * second
             && u[4] <= u[5]
             && u[13] > u[14];
         if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {
@@ -1696,7 +1699,6 @@ fn detect_period(y: &[f64]) -> usize {
                 // A bin outside the dominant harmonic's immediate neighbors
                 // can support lag four over both competing cycles.
                 let four_bin = (n as f64 / 4.0).round() as usize;
-                let nine_bin = (n as f64 / 9.0).round() as usize;
                 if four_bin > top + 1
                     && power[four_bin] > power[nine_bin]
                     && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)

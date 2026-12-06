@@ -10965,3 +10965,43 @@ fn ets_period_two_phase_sums_add_the_unstored_detrended_value() {
         }
     }
 }
+
+/// Excel 16.0.20625.20142 chooses between periods five and nine when a
+/// separate spectral bin confirms four and the short crest shifts.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_retains_nine_when_its_bin_has_half_the_runner_up_power() {
+    let rows: &[(f64, &[u64])] = &[
+        (5.0, &[
+            0xbfe8c3258eb7f75e, 0xbff556dd68fb63e5, 0xbfa073fed86ca443, 0x3fefdc4f47cebc38,
+            0x3fd6209946be4109, 0xbfe5c871b22db01d, 0xbfc0bb543daa5448, 0x3ff07185653005dd,
+            0x3fe6e6680b5cd7f0, 0xbfe858020848bd1e, 0xbff3ba9167138fe8, 0xbfae2c13400627a9,
+            0x3ff046057a399ab3, 0x3fd29c91e802287c, 0xbfe521ffd7a6093d, 0xbfc16fa9d83425e3,
+            0x3ff096a3555c19f8, 0x3fe664ffa6e7cc21, 0xbfe9363c7384f538, 0xbff44e5fb903bd22,
+            0x3f6e778b31ca0238, 0x3ff065a1fb977447, 0x3fd46becf0d1ff70, 0xbfe35974a5aa6bcb,
+            0xbfbdbd7c91bad944, 0x3fefbf4343e60191, 0x3fe5d752513b73d6, 0xbfe96f0cdaa999b5,
+            0xbff3a5b205eb13ce, 0xbf8b60f7b3bb2f60, 0x3fee3e11a842ccb2, 0x3fd48308a4e302c3,
+            0xbfe301504dd7cc2a, 0xbfb3ac3b879279ec, 0x3ff0ae1e5722bb38, 0x3fe6b23e8a5230f4,
+            0xbfe7bd64d4b74932, 0xbff304602745aee1, 0x3fae87dd73aef1fb, 0x3fef4c1b3b479a47,
+            0x3fd55d1e083437aa, 0xbfe07ccabbbd1d88,
+        ]),
+        (9.0, &[
+            0x3ff3219f9731d43e, 0x3fe789ec06074791, 0xbfe1346abaae3b00, 0xbfea92fa11fff873,
+            0x3fb49e90f4ded70a, 0x3fdd7bf85fd177c1, 0xbfd51c9f3a217a17, 0xbfea14f7da7822ae,
+            0x3fc3c75d9cd5dfd8, 0x3ff32fc4a114f3af, 0x3fe7a5bb051c8a8a, 0xbfe1117cec9d732a,
+            0xbfe9f7c76c7cd9e5, 0x3fbb027f67b51397, 0x3fdaf0b106b7956e, 0xbfd68867f0cfa4fa,
+            0xbfe77ce925eb9506, 0x3fc3d6be85745b93, 0x3ff26a43c1b40575, 0x3fe6a5475f3a13fd,
+            0xbfe161f11d07d22a, 0xbfe85c6bd118f90f, 0x3fc4c07aab67cfb9, 0x3fde5ba73c375ede,
+            0xbfd7f3ce5f25d3fa, 0xbfe69332b05e38d5, 0x3fcd38ca51679a49, 0x3ff2aa7ada86676f,
+            0x3fe76eb636c3275a, 0xbfe06e1ef43287a9, 0xbfe7376f05fdeca0, 0x3fc4bbb0dcdeb1e0,
+            0x3fddddfdb43a2c71, 0xbfd65c003fc5e6e8, 0xbfe6888cbaf4af0e, 0x3fd0c35f16be5b05,
+            0x3ff315d7ceff40b1, 0x3fe4f6e1fb4df227, 0xbfe38ce9c53ce3cf, 0xbfe507b203376b2c,
+            0x3fcb71d36cd0179f, 0x3fddce8acb3bac6a,
+        ]),
+    ];
+    for &(expected, words) in rows {
+        let values: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=values.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), expected);
+    }
+}
