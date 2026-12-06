@@ -6,6 +6,18 @@ impl WorkbookAutomation {
     pub(super) fn register_navigation(handlers: &mut Handlers<Self>) {
         handlers.on("Workbook", "Worksheets", InvokeKind::Get, Self::worksheets);
         handlers.on("Workbook", "Charts", InvokeKind::Get, Self::charts);
+        handlers.on(
+            "Workbook",
+            "DialogSheets",
+            InvokeKind::Get,
+            Self::dialog_sheets,
+        );
+        handlers.on(
+            "Application",
+            "DialogSheets",
+            InvokeKind::Get,
+            Self::dialog_sheets,
+        );
         handlers.on("Workbook", "Sheets", InvokeKind::Get, Self::sheets);
         handlers.on("Workbook", "Names", InvokeKind::Get, Self::names);
         handlers.on("Worksheet", "Names", InvokeKind::Get, Self::worksheet_names);
@@ -140,23 +152,36 @@ impl WorkbookAutomation {
             )))
         })
     }
-    /// The sheets a Sheets-typed collection lists, in workbook order: all, the worksheets (a sheet that is
-    /// neither a chart sheet nor a dialog sheet), or the chart sheets.
+    fn dialog_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| {
+            no_args(call)?;
+            let workbook = match target.key {
+                ObjectKey::Application => self.active_book_id(meta.workbook)?,
+                _ => meta.workbook,
+            };
+            Ok(AutoValue::Object(object(
+                "Sheets",
+                ObjectKey::DialogSheets(workbook),
+            )))
+        })
+    }
+
+    /// The sheets a Sheets-typed collection lists, in workbook order.
     pub(super) fn listed<'a>(
         &self,
         target: &ObjectRef,
         meta: &'a BookView,
     ) -> Vec<&'a calc_doc_model::SheetEntry> {
         let chart = |s: &&calc_doc_model::SheetEntry| meta.chart_sheets.contains(&s.id());
+        let dialog = |s: &&calc_doc_model::SheetEntry| meta.dialog_sheets.contains(&s.id());
         let all = meta.model.sheets().iter();
         match &target.key {
             ObjectKey::SheetGroup { sheets, .. } => {
                 all.filter(|s| sheets.contains(&s.id())).collect()
             }
             ObjectKey::Charts(_) => all.filter(chart).collect(),
-            ObjectKey::Worksheets(_) => all
-                .filter(|s| !chart(s) && !meta.dialog_sheets.contains(&s.id()))
-                .collect(),
+            ObjectKey::DialogSheets(_) => all.filter(dialog).collect(),
+            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !dialog(s)).collect(),
             _ => all.collect(),
         }
     }
@@ -210,6 +235,12 @@ impl WorkbookAutomation {
             }
             let sheets = self.listed(target, meta);
             if let AutoValue::Array(array) = call.arg(0) {
+                if matches!(target.key, ObjectKey::DialogSheets(_)) {
+                    return Err(AutoError::not_modelled(
+                        "DialogSheets.Item with an array",
+                        "dc-oxh8w.57",
+                    ));
+                }
                 // Worksheets(Array(...)): the named or numbered sheets, as one collection.
                 let mut chosen = Vec::new();
                 for item in &array.values {

@@ -809,6 +809,7 @@ impl WorkbookAutomation {
             | ObjectKey::Sheets(id)
             | ObjectKey::Worksheets(id)
             | ObjectKey::Charts(id)
+            | ObjectKey::DialogSheets(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
             | ObjectKey::BookWindow { workbook: id, .. }
