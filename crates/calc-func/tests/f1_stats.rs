@@ -1333,6 +1333,24 @@ fn ets_seasonality_keeps_a_long_peak_after_direct_period_three_competition() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 7.0);
 }
 
+/// Excel 16.0.20625.20142 keeps period three when standardizing the
+/// deviations puts the borderline lag-six correlation back at the cutoff.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_period_six_cutoff_accounts_for_standardizing_deviations() {
+    let history = [
+        0x4020_0000_0000_0000, 0x401c_ec4e_af1d_b0a2, 0x3ff0_0000_0000_0000, 0xc018_0000_0000_0000,
+        0xc020_0000_0000_0000, 0xc000_0000_0000_0000, 0xc02c_ec4e_af1d_b0a2, 0xc03e_0000_0000_0000,
+        0x4037_0000_0000_0000, 0x4035_0000_0000_0000, 0xc024_0000_0000_0000, 0x401c_ec4e_af1d_b0a2,
+        0x4038_0000_0000_0000, 0xc035_0000_0000_0000, 0xc022_0000_0000_0000, 0x4041_8000_0000_0000,
+        0xc030_0000_0000_0000, 0xc034_0000_0000_0000, 0x4014_0000_0000_0000, 0xc034_0000_0000_0000,
+        0x4032_0000_0000_0000, 0x4044_0000_0000_0000, 0xc028_0000_0000_0000, 0xc041_8000_0000_0000,
+        0x402c_0000_0000_0000,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
+}
+
 /// Excel 16.0.20625.20142 chooses period three at an exact lag-six correlation of 9/20.
 /// The zero mean and zero linear trend make the lag product sum and variance exact.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
