@@ -12475,6 +12475,40 @@ fn dc_oxh8w_23__chart_sheets_are_charts_in_sheets_and_charts_collections() {
         obj(item(&sheets, AutoValue::text("Dialog1")).unwrap()),
         dialog
     );
+    // Excel ww23 reports one dialog in the mixed workbook. Both accessors refer to its
+    // dialog-only Sheets collection, whose positions differ from Workbook.Sheets.
+    let dialogs = collection("DialogSheets");
+    assert_ne!(dialogs, sheets);
+    assert_eq!(count(&dialogs), 1);
+    assert_eq!(
+        obj(invoke(&model, &model.application(), "DialogSheets", vec![]).unwrap()),
+        dialogs
+    );
+    for key in [AutoValue::I4(1), AutoValue::text("Dialog1")] {
+        assert_eq!(obj(item(&dialogs, key).unwrap()), dialog);
+    }
+    assert_eq!(
+        obj(
+            invoke_kind(
+                &model,
+                &dialogs,
+                "_Default",
+                InvokeKind::Get,
+                vec![AutoValue::I4(1)],
+            )
+            .unwrap()
+        ),
+        dialog
+    );
+    let add = invoke_kind(&model, &dialogs, "Add", InvokeKind::Method, vec![]);
+    assert!(matches!(
+        add,
+        Err(AutoError::NotModelled {
+            owner: "dc-oxh8w.57",
+            ..
+        })
+    ));
+    assert_eq!(count(&sheets), 4);
     assert_eq!(text_of(invoke(&model, &dialog, "Name", vec![]).unwrap()), "Dialog1");
     assert_eq!(int(invoke(&model, &dialog, "Visible", vec![]).unwrap()), -1);
     invoke_kind(&model, &dialog, "Activate", InvokeKind::Method, vec![]).unwrap();

@@ -86,6 +86,12 @@ impl WorkbookAutomation {
     /// Sheets.Copy / Worksheets.Copy: every worksheet the collection lists is copied, in order, to the
     /// Before or After anchor (each copy lands after the previous one, or before the same anchor).
     fn sheets_copy(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if matches!(target.key, ObjectKey::DialogSheets(_)) {
+            return Err(AutoError::not_modelled(
+                "DialogSheets.Copy",
+                "dc-oxh8w.57",
+            ));
+        }
         let (before, after) = self.copy_anchors(call)?;
         self.with_write(|session| {
             let meta = self.metadata()?;

@@ -33,6 +33,8 @@ pub enum ObjectKey {
     Worksheets(u64),
     /// The Charts collection of a workbook: its chart sheets.
     Charts(u64),
+    /// The DialogSheets collection of a workbook, containing its loaded dialog sheets.
+    DialogSheets(u64),
     /// Some sheets of a workbook chosen together, as `Worksheets(Array("A", "B"))` gives (dc-oxh8w.43).
     SheetGroup {
         /// Host identity of the containing workbook.
