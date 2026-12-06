@@ -46,6 +46,7 @@ NUMBERS = [
     "41dfffffffc00000", "41e0000000000000", "41e0000000100000", "432fffffffffffff", "4340000000000000",
     "c340000000000000", "7e6fffffffffffff", "7e70000000000000", "7fefffffffffffff", "ffefffffffffffff",
     "4330000000000001", "432ffffffffffffe", "3fe0000000000000",
+    "7ff005419221015d", "7ff8000000000000", "fff8000000000001", "7ff0000000000000", "fff0000000000000",
 ]
 
 RESULTS = [num(0.25), num(-0.0), {"error": "num"}, {"logical": False}, text("x"), {"empty": True},

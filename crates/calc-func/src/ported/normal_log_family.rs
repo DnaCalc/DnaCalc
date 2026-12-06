@@ -344,7 +344,9 @@ pub fn norm_dist_kernel(
 ) -> Result<f64, WorksheetErrorCode> {
     validate_positive_sigma(sigma)?;
     if cumulative {
-        let z = (x - mean) / sigma;
+        // The x87 difference and quotient, each stored, as in the density (dc-ifw3z: 119 of 119
+        // rows separating it from binary64 arithmetic).
+        let z = crate::ported::excel_numeric::excel_x87_div(crate::ported::excel_numeric::excel_x87_sub(x, mean), sigma);
         Ok(norm_cdf(z))
     } else {
         // W111 density observations distinguish all these publication points:
@@ -393,8 +395,9 @@ pub fn lognorm_dist_kernel(
     // == NORM.DIST(LN(x),μ,σ,TRUE) on 45/45 mixed (x,μ,σ) rows.
     // The full recorded banks distinguish the internal CRT logarithm at oc3066;
     // the public LN chain differs there. The earlier 45-row identity still holds.
-    let z = (crt_log(x) - mean) / sigma;
     if cumulative {
+        // Standardised on the x87, each operation stored (dc-ifw3z).
+        let z = crate::ported::excel_numeric::excel_x87_div(crate::ported::excel_numeric::excel_x87_sub(crt_log(x), mean), sigma);
         return Ok(norm_cdf(z));
     }
     // The density never multiplies by 1 / x: answers on adjacent x repeat until the stored LN moves.

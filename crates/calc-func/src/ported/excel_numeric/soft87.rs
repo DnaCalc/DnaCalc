@@ -1381,7 +1381,61 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
         return ext_fyl2x(y, x, cw);
     }
-    let log2 = log2_big(&xu);
+    fyl2x_times_cut(&yu, log2_big(&xu), cw, bits)
+}
+
+/// log2(e) cut toward zero to 67 bits, as the Intel FYL2X near-1 path multiplies by it from
+/// |x - 1| = 2^-32 up.
+const LOG2E_CUT67: u128 = 0xB8AA_3B29_5C17_F0BB_A000_0000_0000_0000;
+/// log2(e) rounded to nearest at 66 to 70 bits (the same value), as the Intel FYL2X near-1 path
+/// multiplies `x - 1` by it below 2^-32.
+const LOG2E_NEAR68: u128 = 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000;
+
+/// The Intel FYL2X: `log2(x)` cut toward zero to 67 bits, times `y` exactly, rounded once; from
+/// 7/8 to 9/8 (the near-1 path) the logarithm is `ln x` times log2(e) cut to 67 bits, then cut
+/// to 67 bits. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.5): in the band,
+/// 345,236 of 400,000 random operands with y = 1 under RN, RD and RU together (log2 x cut to 67
+/// bits: 262,470); the band's own shape is still open.
+fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    let near_one = (xu.exp == -1 && xu.sig >= 0xE000_0000_0000_0000)
+        || (xu.exp == 0 && xu.sig < 0x9000_0000_0000_0000);
+    // x = 1 (an exact logarithm), special operands and everything outside the band: the cut.
+    if !near_one
+        || yu.class != Class::Finite
+        || xu.class != Class::Finite
+        || xu.neg
+        || xu.sig == 1 << 63
+    {
+        return fyl2x_log2_chopped(y, x, cw, 67);
+    }
+    let f = Big::from_unpacked(&xu).sub(Big::from_u64(1)); // x - 1, exact
+    let log2 = if f.e < -32 {
+        // Below 2^-32: f times log2(e) rounded to 68 bits, cut to 67 bits, plus the exact
+        // higher-order part log2(x) - f log2(e).
+        let lead = f.mul(Big {
+            neg: false,
+            e: 0,
+            m: LOG2E_NEAR68,
+        });
+        let lead = Big {
+            m: lead.m & !((1u128 << 61) - 1),
+            ..lead
+        };
+        lead.add(log2_big(&xu).sub(f.mul(Big::from_u64(1).div(Big::ln2()))))
+    } else {
+        let l2e = Big {
+            neg: false,
+            e: 0,
+            m: LOG2E_CUT67,
+        };
+        big_ln(Big::from_unpacked(&xu)).mul(l2e)
+    };
+    fyl2x_times_cut(&yu, log2, cw, 67)
+}
+
+/// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
+fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
     let l = log2.m >> (128 - bits);
     // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
@@ -1540,6 +1594,132 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
 }
 
+/// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it, and
+/// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
+/// 32), `c = j/32`, the angle is `T + atan(r)` with `T = atan(c)` rounded to nearest at 67 bits and
+/// `r = (num - c den) / (den + c num)` cut toward zero to 67 bits; below 3/64 the arctangent of
+/// the quotient cut toward zero to 67 bits, and below 2^-40 that cut quotient itself (exact).
+/// Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
+    let (a, b) = (
+        Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
+        Big::from_unpacked(&Unpacked { neg: false, ..*du }),
+    );
+    // 64 num / den = (ns << (en - ed + 6)) / ds; below a shift of 1 the ratio is under 1/32.
+    let shift = nu.exp - du.exp + 6;
+    let j = if shift < 1 {
+        0
+    } else {
+        let num = (nu.sig as u128) << shift;
+        ((num + du.sig as u128) / (2 * du.sig as u128)) as u64
+    };
+    if j < 2 {
+        let q = a.div(b);
+        let q = Big {
+            m: q.m & !((1u128 << 61) - 1),
+            ..q
+        };
+        return if q.e < -40 {
+            (q, true)
+        } else {
+            (big_atan_unit(q), false)
+        };
+    }
+    let c = Big::from_u64(j).scale2(-5);
+    let table = big_round_nearest(big_atan_unit(c), 67);
+    let r = a.sub(c.mul(b)).div(b.add(c.mul(a)));
+    let r = Big {
+        m: r.m & !((1u128 << 61) - 1),
+        ..r
+    };
+    let atan_r = if r.neg {
+        big_atan_unit(r.neg()).neg()
+    } else {
+        big_atan_unit(r)
+    };
+    (table.add(atan_r), false)
+}
+
+/// `FPATAN` for a positive divisor, the Intel paths measured so far: for `|y| <= x` the angle of
+/// `|y| / x`; for `|y| > x`, pi/2 rounded to nearest at 67 bits less the angle of `x / |y|` cut
+/// toward zero to 67 bits. The sign is y's, and the result is rounded once. A negative divisor is
+/// not yet measured (`None`).
+fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
+    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg {
+        return None;
+    }
+    // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
+    // pi/2 less a 67-bit angle is exact.
+    let (v, inexact) = if (yu.exp, yu.sig) <= (xu.exp, xu.sig) {
+        let (angle, exact) = fpatan_angle_intel(yu, xu);
+        (angle, !exact)
+    } else {
+        let (angle, _) = fpatan_angle_intel(xu, yu);
+        let angle = Big {
+            m: angle.m & !((1u128 << 61) - 1),
+            ..angle
+        };
+        (big_round_nearest(Big::pi().scale2(-1), 67).sub(angle), false)
+    };
+    Some(round_pack(
+        yu.neg,
+        v.e,
+        v.m,
+        inexact,
+        precision_of(cw),
+        rc_of(cw),
+    ))
+}
+
+/// The Intel FPATAN: the table path where it is measured, else the exact rounding.
+fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
+}
+
+/// The Intel FPTAN up to pi/4 in magnitude: sin x and cos x each cut toward zero to 67 bits, their
+/// quotient rounded once (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7; it also
+/// gives the hardware's one unit less than the operand toward zero below 2^-32). From 1/4 the
+/// sine and cosine come from a table of 1/16 and 1/8 intervals by the addition formulas. Above
+/// pi/4 (the reduction, not yet measured as a shape): the exact rounding.
+fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
+    let u = unpack(x);
+    if u.class != Class::Finite || u.exp >= 0 {
+        return ext_tan(x, cw);
+    }
+    let cut67 = |b: Big| Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    };
+    let (s, c) = if u.exp < -2 {
+        let r = Big::from_unpacked(&u);
+        (big_sin(r), big_cos(r))
+    } else {
+        // From 1/4 to pi/4: c = |x| cut to 3 significant bits plus half its last place (the
+        // centre of a 1/16 or 1/8 interval), sin c and cos c rounded to nearest at 67 bits, and
+        // the addition formulas with the exact sin r and cos r of r = |x| - c.
+        let ax = Big::from_unpacked(&Unpacked { neg: false, ..u });
+        if !ax.sub(Big::pi().scale2(-2)).neg {
+            return ext_tan(x, cw);
+        }
+        let centre = Big::from_unpacked(&Unpacked {
+            neg: false,
+            sig: (u.sig >> 61 << 61) | 1 << 60,
+            ..u
+        });
+        let (sk, ck) = (
+            big_round_nearest(big_sin(centre), 67),
+            big_round_nearest(big_cos(centre), 67),
+        );
+        let r = ax.sub(centre);
+        let (sr, cr) = (big_sin(r), big_cos(r));
+        let s = sk.mul(cr).add(ck.mul(sr));
+        let c = ck.mul(cr).sub(sk.mul(sr));
+        (if u.neg { s.neg() } else { s }, c)
+    };
+    let v = cut67(s).div(cut67(c));
+    round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
+}
+
 /// Intel (`Soft-Intel`, `Hybrid-Intel`).
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
@@ -1561,19 +1741,21 @@ pub(crate) mod intel {
     /// probe results on INTEL-6-60 (dc-as2q1). Measured state there: see the test
     /// `fyl2x_models_against_this_processor`.
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
-        super::fyl2x_log2_chopped(y, x, transcendental_cw(cw), 67)
+        super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
-    /// First guess: the exact value rounded once. On INTEL-6-60: 3,993 of 4,096 random operands,
-    /// 4,091 of 4,096 as ATAN calls it (`FPATAN(x, 1)`), 3,819 of 4,096 as the reduced ATAN does.
+    /// For a positive divisor: below 3/64 the arctangent of the quotient cut to 67 bits (below
+    /// 2^-40 the cut quotient itself), a table of atan(j/32) from 3/64 to 1, and for `|y| > x`
+    /// pi/2 less the angle of `x / |y|` cut to 67 bits (`fpatan_table32`, dc-gj1cr.6); for a
+    /// negative divisor the exact value rounded once.
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_fpatan(y, x, transcendental_cw(cw))
+        super::fpatan_intel(y, x, transcendental_cw(cw))
     }
 
-    /// First guess: the exact value rounded once. On INTEL-6-60: 3,883 of 4,096 random operands
-    /// below 1 in magnitude, 3,943 of 4,096 walk operands.
+    /// Up to pi/4 in magnitude sin x and cos x each cut to 67 bits, the quotient rounded once,
+    /// from 1/4 with a table (`fptan_intel`, dc-gj1cr.7); above pi/4 the exact value rounded once.
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
-        super::ext_tan(x, transcendental_cw(cw))
+        super::fptan_intel(x, transcendental_cw(cw))
     }
 }
 
@@ -1712,6 +1894,48 @@ mod tests {
             assert_eq!(ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
             assert_eq!(amd::ext_fyl2x(&ext_ln2(), &x, CW_PC64_RN), exact, "{x:?}");
         }
+        // From 7/8 to 9/8 (the near-1 path), y = 1: four operands where log2 x cut to 67 bits is
+        // one unit off under RN; (x, RN, RD, RU) read on INTEL-6-60 (`x87-atlas intervals` on
+        // 400,000 random operands of the band, 2026-12-06, lane x87b).
+        let near_one: [[u128; 4]; 4] = [
+            [
+                0x3fff_8376_49dc_caff_f72a,
+                0x3ffa_9db5_0bc2_6976_0f11,
+                0x3ffa_9db5_0bc2_6976_0f11,
+                0x3ffa_9db5_0bc2_6976_0f12,
+            ],
+            [
+                0x3fff_8f61_d43c_d2ac_efe9,
+                0x3ffc_a7a6_a065_ecbe_1c63,
+                0x3ffc_a7a6_a065_ecbe_1c63,
+                0x3ffc_a7a6_a065_ecbe_1c64,
+            ],
+            [
+                0x3ffe_fde2_aca2_3de6_d968,
+                0xbff8_c40d_8279_ffdd_2d12,
+                0xbff8_c40d_8279_ffdd_2d13,
+                0xbff8_c40d_8279_ffdd_2d12,
+            ],
+            [
+                0x3ffe_e8f2_5465_bf44_8fe4,
+                0xbffc_8b69_7911_98c9_010d,
+                0xbffc_8b69_7911_98c9_010e,
+                0xbffc_8b69_7911_98c9_010d,
+            ],
+        ];
+        let image = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for [x, rn, rd, ru] in near_one {
+            let x = image(x);
+            let one = ext_one();
+            assert_ne!(
+                fyl2x_log2_chopped(&one, &x, CW_PC64_RN | 0x0300, 67),
+                image(rn),
+                "{x:?}"
+            );
+            assert_eq!(intel::ext_fyl2x(&one, &x, CW_PC64_RN), image(rn), "{x:?}");
+            assert_eq!(intel::ext_fyl2x(&one, &x, 0x173f), image(rd), "{x:?}");
+            assert_eq!(intel::ext_fyl2x(&one, &x, 0x1b3f), image(ru), "{x:?}");
+        }
         // Exact cases stay exact: a power of two, and y = 0.
         let eight = ext_from_f64(8.0);
         assert_eq!(
@@ -1736,6 +1960,206 @@ mod tests {
             amd::ext_tan(&third, CW_PC64_RN),
             ext_tan(&third, CW_PC64_RN)
         );
+    }
+
+    /// `FPTAN` on four operands where the Intel hardware's results are not the exact rounding's.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fptan_returns_the_measured_intel_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // (x, RN, RD, RU) read on INTEL-6-60 (`x87-atlas intervals` on random operands,
+        // 2026-12-06, lane x87b): two near 0.024 where the exact rounding is one unit off under
+        // RN, and two below 2^-32 where the hardware returns the operand under RN and one unit
+        // less in magnitude toward zero (`X87.FPTAN.INTEL-6-60.RC-tiny`). The Intel model, sin x
+        // and cos x each cut to 67 bits and their quotient rounded once (dc-gj1cr.7), returns all.
+        let rows: [[u128; 4]; 4] = [
+            [
+                0x3ff9_c65f_c674_9500_e722,
+                0x3ff9_c669_b438_e8cd_bd33,
+                0x3ff9_c669_b438_e8cd_bd33,
+                0x3ff9_c669_b438_e8cd_bd34,
+            ],
+            [
+                0xbff9_b4e1_a9c1_41ef_835f,
+                0xbff9_b4e9_3098_993b_a359,
+                0xbff9_b4e9_3098_993b_a35a,
+                0xbff9_b4e9_3098_993b_a359,
+            ],
+            [
+                0x3fd7_cc3f_e48f_855c_dff8,
+                0x3fd7_cc3f_e48f_855c_dff8,
+                0x3fd7_cc3f_e48f_855c_dff7,
+                0x3fd7_cc3f_e48f_855c_dff8,
+            ],
+            [
+                0xbfd7_f31c_5e52_6bd7_0d89,
+                0xbfd7_f31c_5e52_6bd7_0d89,
+                0xbfd7_f31c_5e52_6bd7_0d89,
+                0xbfd7_f31c_5e52_6bd7_0d88,
+            ],
+        ];
+        // From 1/4 to pi/4, the table path: four operands (x87-atlas intervals, same day) where the
+        // exact rounding is one unit off under RN.
+        let table: [[u128; 4]; 4] = [
+            [
+                0x3ffd_b83f_857e_5fc0_c8b5,
+                0x3ffd_c0a2_ded5_ddc7_984f,
+                0x3ffd_c0a2_ded5_ddc7_984e,
+                0x3ffd_c0a2_ded5_ddc7_984f,
+            ],
+            [
+                0xbffd_929f_61e6_3d53_691f,
+                0xbffd_96c4_471b_00a0_fb3d,
+                0xbffd_96c4_471b_00a0_fb3e,
+                0xbffd_96c4_471b_00a0_fb3d,
+            ],
+            [
+                0x3ffe_9e6c_7906_60c7_9986,
+                0x3ffe_b650_54c4_892d_e545,
+                0x3ffe_b650_54c4_892d_e544,
+                0x3ffe_b650_54c4_892d_e545,
+            ],
+            [
+                0xbffe_b316_b561_1d00_7cdc,
+                0xbffe_d76f_863c_a706_affa,
+                0xbffe_d76f_863c_a706_affa,
+                0xbffe_d76f_863c_a706_aff9,
+            ],
+        ];
+        for [x, rn, rd, ru] in rows.into_iter().chain(table) {
+            let x = value(x);
+            let exact = [ext_tan(&x, CW_PC64_RN), ext_tan(&x, 0x173f), ext_tan(&x, 0x1b3f)];
+            assert_ne!(exact, [value(rn), value(rd), value(ru)], "{x:?}");
+            assert_eq!(intel::ext_tan(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_tan(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_tan(&x, 0x1b3f), value(ru), "{x:?}");
+        }
+    }
+
+    /// `FPATAN` on five operand pairs where the Intel hardware's result is not the exact rounding:
+    /// four as ATAN calls it (`FPATAN(x, 1)`) and one with another divisor, results under RN, RD
+    /// and RU read on INTEL-6-60 (`x87-atlas intervals` on random operands, 2026-12-06, lane
+    /// x87b). The Intel model (a table of atan(j/32), dc-gj1cr.6) returns the hardware's bits.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fpatan_returns_the_measured_intel_results() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        const ONE: u128 = 0x3fff_8000_0000_0000_0000;
+        // (y, x, RN, RD, RU) as 20 hex digits; the result is atan(y / x).
+        let rows: [[u128; 5]; 5] = [
+            [
+                0x3ffb_acb7_c942_0b43_91dc,
+                ONE,
+                0x3ffb_ac4f_679f_2dbe_ee23,
+                0x3ffb_ac4f_679f_2dbe_ee22,
+                0x3ffb_ac4f_679f_2dbe_ee23,
+            ],
+            [
+                0x3ffd_fc64_a0db_f6f8_b1a1,
+                ONE,
+                0x3ffd_ea7e_7148_cb69_8a7c,
+                0x3ffd_ea7e_7148_cb69_8a7c,
+                0x3ffd_ea7e_7148_cb69_8a7d,
+            ],
+            [
+                0xbffc_f3a6_3bd6_900e_7475,
+                ONE,
+                0xbffc_ef33_9105_7e67_16e0,
+                0xbffc_ef33_9105_7e67_16e1,
+                0xbffc_ef33_9105_7e67_16e0,
+            ],
+            [
+                0xbffe_e5f3_1e85_6f24_0b9e,
+                ONE,
+                0xbffe_bb5a_0613_a243_b4c8,
+                0xbffe_bb5a_0613_a243_b4c8,
+                0xbffe_bb5a_0613_a243_b4c7,
+            ],
+            [
+                0xc001_b4a6_4b20_ca40_00f8,
+                0x4002_f06c_7542_5fa0_6128,
+                0xbffd_b800_12b4_f402_778e,
+                0xbffd_b800_12b4_f402_778f,
+                0xbffd_b800_12b4_f402_778e,
+            ],
+        ];
+        // |y| > x: pi/2 less the angle of x/|y| cut to 67 bits; as ATAN calls it above 1 (a table
+        // ratio and a direct one) and with other divisors (same host and day).
+        let above: [[u128; 5]; 4] = [
+            [
+                0x3fff_c53b_1863_5da3_64b6,
+                ONE,
+                0x3ffe_fec1_21ca_e5b9_f2a2,
+                0x3ffe_fec1_21ca_e5b9_f2a2,
+                0x3ffe_fec1_21ca_e5b9_f2a3,
+            ],
+            [
+                0xc003_ad81_89ae_534a_a010,
+                ONE,
+                0xbfff_c32a_0f29_690e_4e62,
+                0xbfff_c32a_0f29_690e_4e63,
+                0xbfff_c32a_0f29_690e_4e62,
+            ],
+            [
+                0xbffd_b791_43c1_7892_d977,
+                0x3ffd_9d2e_b988_506a_f09f,
+                0xbffe_dcd8_5390_5b3b_84f0,
+                0xbffe_dcd8_5390_5b3b_84f0,
+                0xbffe_dcd8_5390_5b3b_84ef,
+            ],
+            [
+                0x400c_a21c_763a_6d1a_ecb1,
+                0x4006_c137_e780_b137_174b,
+                0x3fff_c6ad_ad8a_5ce3_a68c,
+                0x3fff_c6ad_ad8a_5ce3_a68c,
+                0x3fff_c6ad_ad8a_5ce3_a68d,
+            ],
+        ];
+        // Ratios below 3/64: the quotient cut to 67 bits, its arctangent rounded once, and below
+        // 2^-40 the cut quotient itself (exact: as ATAN calls it the operand comes back under RD and
+        // RU too, `RC-chain-atan`); same host and day.
+        let direct: [[u128; 5]; 4] = [
+            [
+                0x3fce_a0c3_cdd5_7945_f000,
+                ONE,
+                0x3fce_a0c3_cdd5_7945_f000,
+                0x3fce_a0c3_cdd5_7945_f000,
+                0x3fce_a0c3_cdd5_7945_f000,
+            ],
+            [
+                0xbfc4_ef95_9720_2264_f7bc,
+                0x3ff7_e95d_be18_c99b_9ceb,
+                0xbfcc_8369_1e89_97d8_5cd6,
+                0xbfcc_8369_1e89_97d8_5cd7,
+                0xbfcc_8369_1e89_97d8_5cd6,
+            ],
+            [
+                0x3fda_c2b9_d0a5_b24c_0165,
+                0x4000_b803_83d0_2992_fe54,
+                0x3fd9_8773_8b72_0396_503b,
+                0x3fd9_8773_8b72_0396_503b,
+                0x3fd9_8773_8b72_0396_503c,
+            ],
+            [
+                0xbfdb_ff81_19ee_9ac8_9321,
+                0x3ffd_b346_9f4f_37ff_837e,
+                0xbfdd_b66d_03c4_1826_f0b3,
+                0xbfdd_b66d_03c4_1826_f0b4,
+                0xbfdd_b66d_03c4_1826_f0b3,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows.into_iter().chain(above).chain(direct) {
+            let (y, x) = (value(y), value(x));
+            let exact = [
+                ext_fpatan(&y, &x, CW_PC64_RN),
+                ext_fpatan(&y, &x, 0x173f),
+                ext_fpatan(&y, &x, 0x1b3f),
+            ];
+            assert_ne!(exact, [value(rn), value(rd), value(ru)], "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
     }
 
     /// `F2XM1` on ten operands where the Intel hardware's result is not the exact rounding:
