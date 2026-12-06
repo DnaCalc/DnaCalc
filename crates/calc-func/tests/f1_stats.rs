@@ -10857,6 +10857,30 @@ fn ets_compares_short_periods_when_neighboring_bins_confirm_four() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625.20142 pairs numeric ETS arguments by row-major
+/// position, including matrices with different shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_pairs_numeric_matrices_in_row_major_order() {
+    let history = arr(vec![
+        vec![2.0, -1.0, -1.0, 2.0],
+        vec![-1.0, -1.0, 2.0, -1.0],
+        vec![-1.0, 2.0, -1.0, -1.0],
+    ]);
+    let timeline = arr(vec![
+        vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0],
+        vec![7.0, 8.0, 9.0], vec![10.0, 11.0, 12.0],
+    ]);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone()]), 3.0);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, n(1.0), n(-1.0)]), Num);
+    let matrix = arr(vec![vec![7.0, 7.0], vec![7.0, 7.0]]);
+    let times = arr(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![matrix.clone(), col(&[1.0, 2.0, 3.0]), n(1.0), n(-1.0)]), NA);
+    exact(call("FORECAST.ETS.STAT", vec![matrix.clone(), times.clone(), n(8.0)]), 1.0);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(5.0), matrix.clone(), times.clone(), n(0.0), n(0.0)]), 0.0);
+    exact(call("FORECAST.ETS", vec![n(5.0), matrix, times, n(0.0)]), 7.0);
+}
+
 /// Excel 16.0.20625.20142 chooses eleven across a standardized crest tie.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
