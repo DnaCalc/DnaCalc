@@ -2546,3 +2546,37 @@ fn text_format_literal_supplementary_character() {
     };
     text(call_in(&env, None, None, "TEXT", vec![n(1.5), t("\u{1F600}0")]), "\u{1F600}2");
 }
+
+/// Excel 16.0.20625.20142 uses Taiwanese names with packed calendar ID 04.
+/// A preceding B2 switches years to the calendar starting in 1912.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_packed_taiwan_years_and_names() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let known = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "[$-40409]y yy yyyy e", "2023 2023 2023 2023"),
+        (45000.5, "[$-40409]mmmm dddd", "三月 星期三"),
+        (45000.5, "[$-40000]mmmm dddd", "March Wednesday"),
+        (45000.5, "[$-40ceb]mmmm dddd", "March Wednesday"),
+        (45000.75, "bbb[$-40404]bbb", "25662023"),
+        (45000.75, "B2bbb[$-40404]bbb", "0601"),
+        (45000.75, "B2[$-40404]yyyy-mm-dd", "01-03-15"),
+        (45000.75, "B2mmm [$-40404]mmmm dddd", "三月 三月 星期二"),
+        (45000.75, "B2mmm [$-40000]mmmm dddd", "三月 三月 الأربعاء"),
+        (45000.75, "m[$-40404]m", "33"),
+        (60.0, "[$-40404]B2yyyy-mm-dd", "1900-02-29"),
+        (4384.0, "B2[$-40404]yyyy-mm-dd", "01-01-01"),
+        (2958465.0, "B2[$-40404]yyyy-mm-dd", "8088-12-31"),
+    ] {
+        text(call_in(&plain, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        text(call_in(&known, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&known, None, None, "TEXT", vec![n(45000.75), t("[$-40404]h:mm AM/PM")]), "6:00 下午");
+    error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("B2[$-40404]yyyy-mm-dd")]), Value);
+}
