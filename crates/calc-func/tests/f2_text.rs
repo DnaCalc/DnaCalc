@@ -1456,6 +1456,29 @@ fn text_rejects_numeric_digits_with_active_calendar_and_time_tokens() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_gregorian_switches_and_buddhist_year_widths() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let plain = CalcEnvironment::dates(DateSystem::System1900);
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..plain.clone()
+    };
+    for (number, code, expected) in [
+        (45000.5, "B1yyyy-mm-dd", "2023-03-15"),
+        (60.0, "b1B1yyyy-mm-dd", "1900-02-29"),
+        (-1.25, r#"B1"word""#, "-word"),
+        (45000.5, "[$-9999]b.00", "23.00"),
+        (45000.5, "bbbbb", "2566"),
+        (45000.5, "[$-41E]B1bbbb", "2023"),
+        (45000.5, r#"B1yyyy "B2""#, "2023 B2"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    text(call_in(&plain, None, None, "TEXT", vec![n(45000.5), t("b1yyyy-mm-dd")]), "2023-03-15");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn char_code_unichar_unicode() {
     assert_excel_capture(
         call("CHAR", vec![n(65.0)]),
