@@ -494,25 +494,19 @@ fn text_delim(
     };
     let case_insensitive = binary_flag(site, a, 3, false)?;
     let match_end = binary_flag(site, a, 4, false)?;
-    // An explicitly supplied instance counts possible start positions, rather
-    // than just text units. An omitted instance and an empty delimiter have
-    // different measured rules.
-    if given(a, 2) && delimiters.len() == 1 {
-        // A one-cell array delimiter validates like a scalar one (dc-j9k.159, .160: Excel 20527
-        // #VALUE!, where we answered #N/A for a delimiter longer than the text).
+    // An explicitly supplied instance counts possible start positions of the shortest delimiter,
+    // rather than just text units: beyond len(text) - len(shortest) + 1 it is #VALUE!, for one
+    // delimiter (a one-cell array as a scalar, dc-j9k.159, .160) or several in any order (Excel
+    // 16.0.20625, lt2 dc-6hlvj: 1,512 Touchstone probes; dc-j9k.173, .174 for all longer than the
+    // text). An empty delimiter among them removes the bound. An omitted instance has its own rules.
+    if given(a, 2) && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0) {
         let text_len = text.len_utf16_code_units();
-        let delimiter_len = delimiters[0].len_utf16_code_units();
-        if delimiter_len != 0
-            && (delimiter_len > text_len
-                || instance.unsigned_abs() > text_len - delimiter_len + 1)
-        {
+        let Some(shortest) = delimiters.iter().map(ExcelText::len_utf16_code_units).min() else {
+            return fail(WorksheetErrorCode::Value);
+        };
+        if shortest > text_len || instance.unsigned_abs() > text_len - shortest + 1 {
             return fail(WorksheetErrorCode::Value);
         }
-    } else if given(a, 2) && delimiters.iter().all(|d| d.len_utf16_code_units() > text.len_utf16_code_units()) {
-        // Several delimiters, every one longer than the text: #VALUE! with an explicit instance
-        // (dc-j9k.173, .174: Excel 20527 fuzz sweep). The instance-count limit for several
-        // delimiters is not measured.
-        return fail(WorksheetErrorCode::Value);
     }
     // fn1 Excel 16.0.20527: an explicitly supplied instance is validated against the empty
     // input before fallback/match_end. An empty delimiter still returns empty text.
