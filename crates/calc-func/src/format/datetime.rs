@@ -426,16 +426,18 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                         if packed_japanese && preceded_by_b2 && width >= 3 {
                             let after_month = b2_name_selection == B2NameSelection::Month;
-                            let neutral = name_lcid == Some(0);
-                            let weekday = if after_month {
+                            let arabic_fallback = !japanese_names
+                                && name_lcid != Some(0x007f)
+                                && super::names::tagged_designator(name_lcid, true).is_none();
+                            let weekday = if after_month && !arabic_fallback {
                                 (month - 1).min(6) as usize
-                            } else if neutral && serial_1900 == 0 {
+                            } else if arabic_fallback && serial_1900 == 0 {
                                 0
                             } else {
                                 weekday_index.ok_or(NotModelled)?
                             };
                             let lcid = if after_month { Some(0x0409) } else { date_name_lcid };
-                            if neutral {
+                            if arabic_fallback {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
                             } else {
                                 rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
@@ -500,14 +502,32 @@ pub(crate) fn render_with_datetime_tokens(
                             .to_string()
                     }
                     DateTimeTokenKind::BuddhistYear => {
-                        let (year, _, _) = date.ok_or(NotModelled)?;
+                        let (year, month, day) = date.ok_or(NotModelled)?;
                         if untagged_locale && !super::measured_host(profile) {
                             return Err(NotModelled);
                         }
-                        let year = if untagged_locale {
+                        let before_tag = solar_tag.is_some_and(|tag| position < tag.position);
+                        let year = if packed_japanese && preceded_by_b2 {
+                            // The b field uses the first era conversion under B2. With
+                            // fewer than four digits, the wide field shows its first digit.
+                            let year_for_b = japanese_era(year, month, day).0 + if before_tag { 543 } else { 0 };
+                            if width > 2 && year_for_b < 1000 {
+                                rendered.push('0');
+                                rendered.push(year_for_b.to_string().chars().next().ok_or(NotModelled)?);
+                                continue;
+                            }
+                            if year_for_b >= 1000 { year_for_b } else { year }
+                        } else if untagged_locale {
                             year + 543
                         } else {
-                            year + base_year_offset + buddhist_offset
+                            let field_offset = if before_tag
+                                && (packed_japanese || matches!(calendar, Some(Calendar::KoreanDangi(_))))
+                            {
+                                543
+                            } else {
+                                buddhist_offset
+                            };
+                            year + base_year_offset + field_offset
                         };
                         if width <= 2 {
                             // Two digits are the third and fourth of the year's digits
