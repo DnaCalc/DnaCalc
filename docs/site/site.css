@@ -119,7 +119,9 @@ body[data-onecalc-standalone] .site-live { border:0; background:transparent; mar
 .site-main .fx-bench p { max-width:none }
 @media (max-width: 600px) {
   body[data-onecalc-standalone] .site-bar { padding-block:.6rem; gap:.4rem }
-  body[data-onecalc-standalone] .site-nav { flex-wrap:nowrap; overflow-x:auto; max-width:100%; padding-bottom:.25rem }
+  body[data-onecalc-standalone] .site-nav { display:flex; flex-wrap:nowrap; overflow-x:auto; max-width:100%; padding-bottom:.25rem }
+  .site-main .fx-page-head h1 { font-size:1.35rem }
+  .site-main .fx-page-head p { font-size:.9rem }
   body[data-onecalc-standalone] .site-nav a { white-space:nowrap }
 }
 /* Gallery rooms (fxi1 pick 16): each plate in "notice, change, observe" form. */
