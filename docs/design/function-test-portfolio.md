@@ -171,7 +171,9 @@ selection rule is range first, and the declared cell list matters more than the 
 ### 3.5 How big, and why
 
 Size = protected history + rows to hold every declared pair + quota x numeric cells, capped by a
-replay budget of 50 ms a row unoptimised in wasm (the limit `witness pin` already applies).
+replay budget of 50 ms a row unoptimised in wasm (the limit `witness pin` already applies). The
+ranges below are estimates from that formula and the counts of section 4.2; the one measured part
+is BINOM.DIST's numeric file at the end of this section.
 
 | Function | What sets the size | Canaries |
 |---|---|---:|
