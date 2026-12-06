@@ -85,7 +85,11 @@ is flat to 1e-3 units, so every row compares the model's own stored-log sawtooth
 - The engine is on the wrong side with a margin above 0.15 units on 137 rows: 95 where Excel is
   zero and 42 where it is not.
 - No single change makes more than one run consistent (`f7.py`: four forms of `d_1`, the numerator
-  store, the stored power, five added stores, exact `ln nu`, exact `ln B`).
+  store, the stored power, five added stores, exact `ln nu`, exact `ln B`), and no pair of them
+  (`f8.py`). Added stores make the crossing worse by about 0.1 units each, as noise would.
+- The same runs confirm the model's stored exponent pieces sharply (`f9.py`): an unstored
+  `b + 1`, a 64-bit `LN(-ln x)`, both, or `b L + L` move the mean crossing from 0.93 to 2.0 ..
+  4.5 units.
 
 So near `b` = 0.864 Excel's correction differs from the model's row by row, by up to about 0.7
 units either way. The 25-row runs of the first part could not see it: they hold two or three
