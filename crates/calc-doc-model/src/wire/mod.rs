@@ -219,6 +219,7 @@ impl std::error::Error for DecodeError {}
 /// Why [`encode_batch`] refused a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodeError {
+    VbaArgumentHelp { operation: usize },
     ViewPart { operation: usize },
     TextSources {
         operation: usize,
@@ -285,6 +286,10 @@ impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ViewPart { operation } => write!(f, "operation {operation} needs the skin change protocol"),
+            EncodeError::VbaArgumentHelp { operation } => write!(
+                f,
+                "operation {operation} writes VBA argument help, which wire version 1 has no form for"
+            ),
             EncodeError::TextSources { operation } => write!(
                 f,
                 "operation {operation} changes retained text records, which wire version 1 does not encode"
@@ -363,6 +368,9 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
     let mut claimed = Vec::new();
     let mut operations = Vec::with_capacity(batch.operations.len());
     for (index, operation) in batch.operations.iter().enumerate() {
+        if matches!(operation, WorkbookOp::SetVbaArgumentHelp { .. }) {
+            return Err(EncodeError::VbaArgumentHelp { operation: index });
+        }
         if matches!(operation, WorkbookOp::EditView(_)) {
             return Err(EncodeError::ViewPart { operation: index });
         }

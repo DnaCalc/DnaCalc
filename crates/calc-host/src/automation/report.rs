@@ -104,6 +104,10 @@ impl WorkbookAutomation {
         on("ChartObjects", "Add", Method, Self::chart_objects_add);
         on("ChartObject", "Name", Get, Self::chart_object_name);
         on("ChartObject", "Name", Put, Self::chart_object_put_name);
+        on("ChartObject", "Visible", Get, Self::chart_object_visible);
+        on("ChartObject", "Visible", Put, Self::chart_object_put_visible);
+        on("ChartObject", "Select", Method, Self::chart_object_select);
+        on("ChartObject", "Activate", Method, Self::chart_object_activate);
         on("ChartObject", "Chart", Get, Self::chart_object_chart);
         for (member, index) in [("Left", 0), ("Top", 1), ("Width", 2), ("Height", 3)] {
             let (get, put): (Handler<Self>, Handler<Self>) = match index {
@@ -131,10 +135,23 @@ impl WorkbookAutomation {
             Method,
             Self::chart_series_collection,
         );
+        on(
+            "Chart",
+            "FullSeriesCollection",
+            Method,
+            Self::chart_full_series_collection,
+        );
+        on("Chart", "Select", Method, Self::chart_select);
+        on("Chart", "Activate", Method, Self::chart_activate);
         on("SeriesCollection", "Count", Get, Self::series_count);
         on("SeriesCollection", "Item", Method, Self::series_item);
         on("SeriesCollection", "_Default", Method, Self::series_item);
+        on("FullSeriesCollection", "Count", Get, Self::full_series_count);
+        on("FullSeriesCollection", "Item", Method, Self::full_series_item);
+        on("FullSeriesCollection", "_Default", Method, Self::full_series_item);
         on("Series", "Name", Get, Self::series_name_get);
+        on("Series", "IsFiltered", Get, Self::series_is_filtered);
+        on("Series", "IsFiltered", Put, Self::series_put_is_filtered);
         on("Series", "Interior", Get, Self::series_interior);
         on("Series", "Format", Get, Self::paint_format);
         on("Chart", "ChartArea", Get, Self::chart_area);
@@ -259,6 +276,7 @@ impl WorkbookAutomation {
         on("Series", "XValues", Put, Self::series_xvalues_put);
         on("Chart", "Axes", Method, Self::chart_axes);
         on("Chart", "HasAxis", Get, Self::chart_has_axis);
+        on("Chart", "HasAxis", Put, Self::chart_put_has_axis);
         on("Chart", "Export", Method, Self::chart_export);
         for (member, kind) in [("MinimumScale", 0), ("MaximumScale", 1), ("MajorUnit", 2)] {
             let (get, put, auto_get, auto_put): (

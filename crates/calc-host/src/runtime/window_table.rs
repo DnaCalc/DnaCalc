@@ -135,6 +135,7 @@ impl WindowTable {
 pub(crate) struct SelectionState {
     pub current: crate::Selection,
     pub chart: Option<calc_doc_model::value::SheetId>,
+    pub embedded_chart: Option<(calc_doc_model::value::SheetId, String)>,
     pub remembered: std::collections::BTreeMap<calc_doc_model::value::SheetId, crate::Selection>,
 }
 
@@ -150,8 +151,9 @@ impl SelectionState {
         selection: crate::Selection,
         chart: Option<calc_doc_model::value::SheetId>,
     ) -> bool {
+        let had_embedded_chart = self.embedded_chart.take().is_some();
         if self.current == selection && self.chart == chart {
-            return false;
+            return had_embedded_chart;
         }
         if let Some(at) = self.current.active
             && !self.current.areas.is_empty()
@@ -165,7 +167,10 @@ impl SelectionState {
 
     /// Nothing was ever selected in it.
     pub(crate) fn is_unset(&self) -> bool {
-        self.current == crate::Selection::default() && self.chart.is_none() && self.remembered.is_empty()
+        self.current == crate::Selection::default()
+            && self.chart.is_none()
+            && self.embedded_chart.is_none()
+            && self.remembered.is_empty()
     }
 }
 

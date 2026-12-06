@@ -136,6 +136,8 @@ pub struct ChartSeries {
     /// only goes up, a deleted series' number is not reused, `SetSourceData` keeps the numbers of the
     /// series it reuses. `None` writes the series' `idx + 2`.
     pub unique_id: Option<u32>,
+    /// Chart filter flag (`Series.IsFiltered`, dc-oxh8w.3), including imported filtered series.
+    pub filtered: bool,
 }
 
 /// One plot of a chart's plot area (`c:barChart`, `c:lineChart`, ...).
@@ -222,6 +224,8 @@ pub struct Chart {
     pub part: String,
     /// The frame's name (`xdr:cNvPr name`, e.g. `Chart 1`).
     pub name: String,
+    /// Whether the frame's `xdr:cNvPr` carries `hidden="1"` (`ChartObject.Visible = False`, dc-oxh8w.3).
+    pub hidden: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one

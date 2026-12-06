@@ -797,6 +797,9 @@ impl super::LoadedProject {
                 });
             }
         };
+        if let Some(tag) = value.observation_tag() {
+            self.session.record_observation_tag(tag);
+        }
         Ok(match value.vtype() {
             calcvba_runtime::VarType::Empty => ProcedureResult::Empty,
             calcvba_runtime::VarType::Boolean => {

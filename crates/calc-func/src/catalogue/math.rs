@@ -53,6 +53,21 @@ fn unary(
     out(site, kernel(x))
 }
 
+/// A reciprocal kernel (ACOT, COT, COTH, CSC, CSCH): it divides by its subnormal argument (or
+/// that argument's sine or tangent, equal to it), which Excel answers #DIV/0! for the least and
+/// largest subnormal of either sign (16.0.20625.20142, na5 sweep1; NUM.SUBNORMAL.DIVISOR).
+fn reciprocal(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
+) -> Step<CalcValue> {
+    let x = num(site, a, 0)?;
+    if x.is_subnormal() {
+        return Err(Exit::Error(WorksheetErrorCode::Div0));
+    }
+    out(site, kernel(x))
+}
+
 /// A two-argument kernel.
 fn binary(
     site: &Site<'_>,
@@ -70,7 +85,7 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 acos |s, a, sv| { unary(s, a, k::acos::acos_kernel) }
     2 acosh |s, a, sv| { unary(s, a, k::acosh::acosh_kernel) }
-    3 acot |s, a, sv| { unary(s, a, k::acot::acot_kernel) }
+    3 acot |s, a, sv| { reciprocal(s, a, k::acot::acot_kernel) }
     4 acoth |s, a, sv| { unary(s, a, k::acoth::acoth_kernel) }
     5 asin |s, a, sv| { unary(s, a, k::asin::asin_kernel) }
     // Every subnormal rounds the ASINH identity to LN(1), hence positive zero.
@@ -93,10 +108,10 @@ ported_shared_family! {
     11 cosh |s, a, sv| {
         raw(s, a, ExcelRealPolicy::FINITE, k::cosh::cosh_kernel)
     }
-    12 cot |s, a, sv| { unary(s, a, k::cot::cot_kernel) }
-    13 coth |s, a, sv| { unary(s, a, k::coth::coth_kernel) }
-    14 csc |s, a, sv| { unary(s, a, k::csc::csc_kernel) }
-    15 csch |s, a, sv| { unary(s, a, k::csch::csch_kernel) }
+    12 cot |s, a, sv| { reciprocal(s, a, k::cot::cot_kernel) }
+    13 coth |s, a, sv| { reciprocal(s, a, k::coth::coth_kernel) }
+    14 csc |s, a, sv| { reciprocal(s, a, k::csc::csc_kernel) }
+    15 csch |s, a, sv| { reciprocal(s, a, k::csch::csch_kernel) }
     16 sec |s, a, sv| { unary(s, a, k::sec::sec_kernel) }
     17 sech |s, a, sv| { unary(s, a, k::sech::sech_kernel) }
     18 sin |s, a, sv| {

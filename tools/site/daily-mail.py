@@ -5,7 +5,10 @@ shows for the UTC date; the shuffle repeats daily.js exactly.
 
   daily-mail.py [--date YYYY-MM-DD] [--dry-run]
 
-No credentials are read here; openclaw holds the sign-in. The recipient is fixed."""
+No credentials are read here; openclaw holds the sign-in. The owner always receives it. Further
+recipients (owner 2026-12-06) come from ~/.config/dnacalc/daily-mail-recipients on the sending host,
+one address per line, '#' comments allowed, so no address beyond the owner's sits in this public
+repository. A subscription database replaces that file later (dc-ocxcp follow-up)."""
 import datetime
 import json
 import subprocess
@@ -14,6 +17,18 @@ import sys
 from pathlib import Path
 
 TO = "govert@dnakode.com"
+EXTRA = Path.home() / ".config/dnacalc/daily-mail-recipients"
+
+
+def recipients():
+    """The owner first, then each address in EXTRA (missing file: the owner only)."""
+    out = [TO]
+    if EXTRA.is_file():
+        for line in EXTRA.read_text(encoding="utf-8").splitlines():
+            addr = line.split("#", 1)[0].strip()
+            if "@" in addr and addr not in out:
+                out.append(addr)
+    return out
 PAGE = "https://dnacalc.com/daily/"
 EXPLORER = "https://dnacalc.com/onecalc/"
 DATA = Path(__file__).resolve().parents[2] / "docs/fun/daily-puzzles.json"
@@ -92,16 +107,22 @@ def main(argv):
     if "--date" in argv:
         date = datetime.date.fromisoformat(argv[argv.index("--date") + 1])
     message = compose(date)
+    to_list = recipients()
     if "--dry-run" in argv:
+        print(f"recipients: {len(to_list)}")
         print(message)
         return 0
-    result = subprocess.run(
-        ["openclaw", "message", "send", "--channel", "outlook", "--target", TO, "--message", message],
-        capture_output=True, text=True, timeout=180,
-    )
-    tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
-    print("\n".join(tail))
-    return result.returncode
+    worst = 0
+    for n, to in enumerate(to_list, 1):
+        result = subprocess.run(
+            ["openclaw", "message", "send", "--channel", "outlook", "--target", to, "--message", message],
+            capture_output=True, text=True, timeout=180,
+        )
+        tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
+        print(f"recipient {n}: exit {result.returncode}")
+        print("\n".join(tail))
+        worst = worst or result.returncode
+    return worst
 
 
 if __name__ == "__main__":

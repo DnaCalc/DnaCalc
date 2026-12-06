@@ -436,6 +436,8 @@ pub struct Definitions {
     hidden_rows: BTreeMap<(SheetId, u32), RowHidden>,
     /// The workbook is macro-enabled (`.xlsm`, `.xltm`), so a VBA project may define functions.
     macro_enabled: bool,
+    /// Edits to the argument help in the retained workbook part, by procedure name.
+    vba_argument_help_edits: BTreeMap<String, Vec<calc_value::ExcelText>>,
     iteration: IterationSettings,
     data_tables: Vec<DataTable>,
     /// The workbook's file name (`Book1.xlsx`), when the package's source knows it.
@@ -449,6 +451,15 @@ pub struct Definitions {
 }
 
 impl Definitions {
+    pub fn vba_argument_help_edits(&self) -> &BTreeMap<String, Vec<calc_value::ExcelText>> {
+        &self.vba_argument_help_edits
+    }
+
+    pub(crate) fn set_vba_argument_help(&mut self, procedure: String, arguments: Vec<calc_value::ExcelText>) {
+        self.vba_argument_help_edits.retain(|held, _| !calc_value::workbook_names_equal(held, &procedure));
+        self.vba_argument_help_edits.insert(procedure, arguments);
+    }
+
     pub fn text_sources(&self) -> &BTreeMap<CellKey, std::sync::Arc<[u8]>> {
         &self.text_sources
     }
@@ -867,6 +878,7 @@ impl Definitions {
             unloaded: unloaded.into_iter().collect(),
             hidden_rows: BTreeMap::new(),
             macro_enabled: false,
+            vba_argument_help_edits: BTreeMap::new(),
             iteration: IterationSettings::EXCEL_DEFAULT,
             data_tables: Vec::new(),
             workbook_name: None,
