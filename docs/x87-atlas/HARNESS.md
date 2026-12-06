@@ -22,10 +22,12 @@ target/release/x87-atlas canary --listed listed/            # the rows a softwar
 target/release/x87-atlas diff a/FYL2X.random.133f.tsv b/FYL2X.random.133f.tsv
 ```
 
-On Windows the same commands run from a native build; the microcode revision is passed as
-`--microcode <hex>` (PowerShell: `(Get-ItemProperty
-'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'Update Revision'`), because the tool
-reads it only from `/proc/cpuinfo`.
+On Windows the same commands run from a native build. The microcode revision is passed as
+`--microcode <hex>`, because the tool reads it only from `/proc/cpuinfo`: it is one dword of the
+8-byte registry value `Update Revision` under
+`HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0` (the run notes say which dword was used).
+Redirect the output through `cmd /c "... > canary.tsv"`, not PowerShell's `>`, which rewrites the
+text; the host files are UTF-8 with LF and are compared byte for byte.
 
 **One execution.** `FNINIT`, load the control word (the six exceptions stay masked), load the
 operands with `FLD m80` (which raises nothing), run the instruction, read the status word, store
