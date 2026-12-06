@@ -2800,6 +2800,31 @@ fn text_renders_packed_saka_dates_and_era_fields() {
     error(call_in(&known, None, None, "TEXT", vec![n(60.0), t("[$-100409]yyyy-mm-dd")]), Value);
 }
 
+/// Excel 16.0.20625.20142 writes the packed decimal digits in date fields.
+/// Named month and weekday text and quoted digits keep their original spelling.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_decimal_digits_in_date_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "[$-82000411]dddd mmmm yyyy \"L123\"", "木曜日 3月 ٢٠٢٣ L123"),
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "[$-9030411]ggge yyyy mm dd \"L123\"", "令和௫ 0௫ 0௩ ௨௩ L123"),
+        (f64::from_bits(0x3ffa_0000_0000_0000), "[$-91010409][h]:mm:ss.000 \"L123\"", "፫፱:00:00.000 L123"),
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "[$-d07041e]yyyy-mm-dd bbbb \"L123\"", "๒๕๖๖-๐๓-๒๓ ๒๕๖๖ L123"),
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "B2[$-13170409]ddd mmm yyyy h:mm AM/PM \"L123\"", "AlKhamis رمضان ᠑᠔᠔᠔ ᠑:᠐᠒ PM L123"),
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "[$-ff000411]dddd mmmm yyyy \"L123\"", "木曜日 3月 2023 L123"),
+        (f64::from_bits(0x40e5_fa11_61f9_f01c), "yyyy-mm-dd hh:mm:ss.000[$-2010409]", "٢٠٢٣-٠٣-٢٣ ١٣:٠٢:١٣.٣٤٤"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &n(number), code).unwrap(), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 splits the fractional day before converting
 /// its remaining fractional second to the display precision.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

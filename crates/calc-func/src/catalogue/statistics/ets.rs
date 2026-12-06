@@ -1774,10 +1774,13 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     }
     let mut phase_sum = vec![0.0; p];
     let mut phase_cnt = vec![0usize; p];
+    // Each detrended value is added to its phase sum from the x87 register, unstored (Excel
+    // 16.0.20625, lt2 dc-mw0yz: five-point period-two histories, 549 of 600 fresh Touchstone
+    // histories on every forecast and STAT 4-7 against 504 with a stored difference).
     for (t, &tr) in trend.iter().enumerate() {
         let pos = t + pivot;
         let q = pos % p;
-        phase_sum[q] += e[pos] - tr;
+        phase_sum[q] = crate::ported::excel_numeric::excel_x87_sub_add(e[pos], tr, phase_sum[q]);
         phase_cnt[q] += 1;
     }
     let mut raw = Vec::with_capacity(p);

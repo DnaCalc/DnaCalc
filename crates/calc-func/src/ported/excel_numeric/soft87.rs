@@ -1663,13 +1663,14 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
         ..t
     };
     // e^t - 1 = t + Q: Q is formed as t64 * R, t64 the cut t rounded to 64 bits with ties away
-    // from zero, R = (e^t - 1 - t) / t cut to 67 bits; the product rounded to nearest at 64 bits
-    // and added to t exactly, then the sum rounded once.
-    let r = big_expm1(t).sub(t).div(t);
-    let r = Big {
-        m: r.m & !((1u128 << 61) - 1),
-        ..r
+    // from zero, R = (e^t - 1 - t) / t cut to 68 bits; the product cut to 68 bits, then rounded
+    // to nearest at 64 bits and added to t exactly, then the sum rounded once
+    // (`X87.F2XM1.INTEL-6-60.VALUE-q64-68`).
+    let cut68 = |b: Big| Big {
+        m: b.m & !((1u128 << 60) - 1),
+        ..b
     };
+    let r = cut68(big_expm1(t).sub(t).div(t));
     let t64 = {
         let keep = t.m >> 64;
         let up = (t.m as u64) >> 63 == 1;
@@ -1682,7 +1683,7 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
             k => Big { m: k << 64, ..t },
         }
     };
-    let p = t64.mul(r);
+    let p = cut68(t64.mul(r));
     let q64 = {
         let keep = p.m >> 64;
         let low = p.m as u64;
@@ -1955,7 +1956,7 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
 /// `c = (2j + 1)/128`, `j = floor(64 |x|)` from 1/4 to 1/2 and `c = (2j + 1)/64`,
 /// `j = floor(32 |x|)` from 1/2 to 1, so `|r|` is at most half the spacing; `t = s r C` (C the
 /// 68-bit ln 2 of the small path); the result is `T + cut67(P * RN64(t64 + Q))` rounded once,
-/// with `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 2^(s c)` rounded to nearest at 64
+/// with `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 1 + T` rounded to nearest at 64
 /// bits, `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
 /// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.4): from 1/4 to 1/2 99,044 of 100,000 random operands
 /// under RN, RD and RU together (exact rounding 93,345); from 1/2 to 1 98,966 of 100,000
@@ -1977,7 +1978,9 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     let sc = if u.neg { c.neg() } else { c };
     let tm1 = big_expm1(sc.mul(Big::ln2())); // 2^(s c) - 1
     let table = big_round_nearest(tm1, 67);
-    let p = big_round_nearest(Big::from_u64(1).add(tm1), 64);
+    // P is 1 + T (the 67-bit table value) rounded to nearest at 64 bits
+    // (`X87.F2XM1.INTEL-6-60.VALUE-table-p`).
+    let p = big_round_nearest(Big::from_u64(1).add(table), 64);
     // The body t64 + Q is a multiplier operand, rounded to nearest at 64 bits; the product is
     // cut toward zero to 67 bits and added to T exactly (`VALUE-table-operand`).
     let body = if t.is_zero() {
@@ -2478,15 +2481,15 @@ const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
 /// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
 const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
     (true, -3, 0xc_c3a3_70aa_4a78_9270),
-    (false, -8, 0xb_ae23_c0c0_df90_7daa),
-    (true, -15, 0xa_fa1f_16e6_f9e1_c317),
-    (false, -25, 0xb_6a50_3af2_a054_5783),
+    (false, -8, 0xb_ae23_c0c0_df90_b21c),
+    (true, -15, 0xa_fa1f_16e6_fb45_0b35),
+    (false, -25, 0xb_6a50_3b05_2c33_ee4f),
 ];
 const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
     (true, -1, 0xa_f057_4ac9_e278_8b64),
-    (false, -5, 0xa_36f5_651e_07ee_2026),
-    (true, -11, 0x9_978e_ffe4_8a7f_1a87),
-    (false, -20, 0xf_ffff_ffff_5f11_4500),
+    (false, -5, 0xa_36f5_651e_07ee_2691),
+    (true, -11, 0x9_978e_ffe4_8a96_4e85),
+    (false, -19, 0x8_0000_0000_0272_1a8d),
 ];
 
 fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
@@ -3543,6 +3546,42 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
+        // Below 1/4, R is carried at 68 bits and the product t64 * R is cut to 68 bits before
+        // it is rounded to 64: four operands where R and the product taken at 67 bits miss
+        // (holdout operands 0x87e1c001, same host, 2026-12-06, lane x87e).
+        let small_operand: [[u128; 4]; 4] = [
+            [
+                0x3ffc_9f11_0133_96f4_c936,
+                0x3ffb_e8d2_7f36_6253_6a5e,
+                0x3ffb_e8d2_7f36_6253_6a5e,
+                0x3ffb_e8d2_7f36_6253_6a5f,
+            ],
+            [
+                0xbffc_cd3c_d645_ddc0_4da2,
+                0xbffc_84d1_fd0b_535d_84d0,
+                0xbffc_84d1_fd0b_535d_84d1,
+                0xbffc_84d1_fd0b_535d_84d0,
+            ],
+            [
+                0x3ffb_db06_8ad3_b135_8cb3,
+                0x3ffb_9d95_ed4f_2233_212a,
+                0x3ffb_9d95_ed4f_2233_212a,
+                0x3ffb_9d95_ed4f_2233_212b,
+            ],
+            [
+                0xbffc_fc31_a14d_a882_8c75,
+                0xbffc_a0b3_644c_e66f_da8c,
+                0xbffc_a0b3_644c_e66f_da8d,
+                0xbffc_a0b3_644c_e66f_da8c,
+            ],
+        ];
+        for [x, rn, rd, ru] in small_operand {
+            let x = value(x);
+            assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
         // From 1/4 to 1/2 in magnitude, the 1/64 table centred at (2j + 1)/128: four operands
         // (j = 16 and 30 above zero, 18 and 28 below) where the exact rounding is one unit off
         // under RN (x87-atlas intervals on 100,000 random operands of that binade, same host,
@@ -3631,7 +3670,30 @@ mod tests {
                 0xbffd_cbcd_72fe_3fec_fcf1,
             ],
         ];
-        for [x, rn, rd, ru] in table.into_iter().chain(half).chain(operand) {
+        // P is 1 + T rounded to 64 bits, not 2^(s c) rounded: the three entries where the two
+        // differ (j = 31 of the 1/32 table, both signs; j = 30 of the 1/64 table above zero)
+        // (holdout operands 0x87e1e001, same host, 2026-12-07, lane x87e).
+        let p_from_t: [[u128; 4]; 3] = [
+            [
+                0x3ffe_fdf0_f44b_a1e9_9c0e,
+                0x3ffe_fd27_6462_b956_9fcc,
+                0x3ffe_fd27_6462_b956_9fcc,
+                0x3ffe_fd27_6462_b956_9fcd,
+            ],
+            [
+                0xbffe_f9e5_eaa2_88c6_7f37,
+                0xbffd_fbbc_409f_37e5_a4a6,
+                0xbffd_fbbc_409f_37e5_a4a7,
+                0xbffd_fbbc_409f_37e5_a4a6,
+            ],
+            [
+                0x3ffd_f6b2_a5d2_1bbc_f24e,
+                0x3ffd_cb04_18db_a1c0_65e8,
+                0x3ffd_cb04_18db_a1c0_65e7,
+                0x3ffd_cb04_18db_a1c0_65e8,
+            ],
+        ];
+        for [x, rn, rd, ru] in table.into_iter().chain(half).chain(operand).chain(p_from_t) {
             let x = value(x);
             assert_ne!(ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
