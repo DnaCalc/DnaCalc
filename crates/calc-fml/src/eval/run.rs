@@ -4690,9 +4690,13 @@ mod tests {
             evaluated("=-EXP(-745)", CalcValue::empty()),
             Ok(CalcValue::number(f64::from_bits(1)))
         );
-        // SIN on a computed subnormal remains unmodelled (dc-vs2xl.3).
-        assert!(matches!(
+        assert_eq!(
             evaluated("=SIN(EXP(-745))", CalcValue::empty()),
+            Ok(CalcValue::number(f64::from_bits(1)))
+        );
+        // LN still refuses the computed subnormal at its argument boundary (dc-vs2xl.5).
+        assert!(matches!(
+            evaluated("=LN(EXP(-745))", CalcValue::empty()),
             Err(EvalFault::Function(FunctionFault::NotImplemented { .. }))
         ));
     }

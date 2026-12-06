@@ -154,6 +154,31 @@ fn assert_bits(formula: &str, expected_bits: u64) {
     }
 }
 
+/// dc-vs2xl.3, Excel 16.0.20625.20142: these trigonometric calls preserve signed
+/// subnormals at their output, including when a caller rescales the result.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn trigonometric_calls_publish_signed_subnormals() {
+    let normal = "POWER(2,-1022)";
+    let adjacent = "POWER(2,-1022)*(1+2^-52)";
+    let cases = [
+        (format!("{adjacent}-{normal}"), 0x0000_0000_0000_0001),
+        (format!("{normal}-{adjacent}"), 0x8000_0000_0000_0001),
+        (format!("2*{normal}-{adjacent}"), 0x000f_ffff_ffff_ffff),
+        (format!("{adjacent}-2*{normal}"), 0x800f_ffff_ffff_ffff),
+    ];
+    for function in ["SIN", "TAN", "ATAN"] {
+        for (producer, bits) in &cases {
+            assert_bits(&format!("={function}({producer})"), *bits);
+            let scaled = f64::from_bits(*bits) * 2_f64.powi(100);
+            assert_bits(
+                &format!("=({function}({producer}))*2^100"),
+                scaled.to_bits(),
+            );
+        }
+    }
+}
+
 #[allow(dead_code)]
 fn assert_error(formula: &str, expected: WorksheetErrorCode) {
     let got = eval_formula(formula).unwrap_or_else(|fault| {
