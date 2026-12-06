@@ -177,6 +177,18 @@ pub(super) fn num_with_subnormal(
     }
 }
 
+/// Whether `x`'s high 16 bits are zero (`0x0000_0000_0000_0000..=0x0000_ffff_ffff_ffff`), i.e.,
+/// `+0.0` or a positive subnormal strictly below `2^-1026`.
+///
+/// Measured on Excel 16.0.20625.20142 (AMD Ryzen 7 4800H; `docs/semantics/numbers-at-the-edges.md`,
+/// `dc-ddpgx`, `dc-ftmyh`, `dc-qxb8i`, `dc-scgtl`, `dc-tfoh7`, `dc-60yms`): unary minus, SIGN,
+/// POWER, ATAN2, TEXT section selection and comparison against blank cells all transition between
+/// `0x0000_ffff_ffff_ffff` and `0x0001_0000_0000_0000` (`2^-1026`), while negative subnormals
+/// have their sign bit set in the top 16 bits and never match this predicate.
+pub(crate) fn excel_hi16_zero(x: f64) -> bool {
+    (x.to_bits() >> 48) == 0
+}
+
 /// Argument `index` as a number, or `default` when the call does not reach it. An argument the
 /// call leaves empty (`f(1,)`) is read as 0, as coercion reads it.
 pub(super) fn opt(
