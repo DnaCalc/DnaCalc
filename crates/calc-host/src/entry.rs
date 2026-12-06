@@ -24,7 +24,18 @@ pub fn interpret_entry_in(
             Entry::Text(text) => {
                 CellInput::Text(CellText::new(text).expect("entry length was checked"))
             }
-            Entry::Formula(formula) => {
+            Entry::Formula(mut formula) => {
+                let entered = text.strip_prefix('=').expect("formula entry starts with =");
+                let limit = calc_doc::FORMULA_MAX_UTF16_CODE_UNITS;
+                // Keep CalcDoc's existing length check on the entered source. If only the
+                // rendered spelling exceeds the file limit, the compact source still calculates.
+                if formula.utf16_code_units().len() > limit
+                    || (entered.len() > limit && entered.encode_utf16().count() > limit)
+                {
+                    formula = calc_value::ExcelText::from_utf16_code_units(
+                        entered.encode_utf16().collect(),
+                    );
+                }
                 CellInput::Formula(FormulaText::new(formula).expect("nonempty entry"))
             }
             Entry::Logical(value) => CellInput::Logical(value),

@@ -51,7 +51,7 @@ pub use compile::{
 };
 /// The spelling a named call resolves by in the catalogue; the editor assistance resolves by it too.
 pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
-pub use entry::{EntryRejection, GrammarRule, Rejection, check_entry};
+pub use entry::{EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry};
 pub use legacy::{
     display_legacy_formula, display_saved_reference_operators, explicit_legacy_intersections,
 };

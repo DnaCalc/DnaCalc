@@ -31,10 +31,10 @@ use super::compile::{
     BindingCall, binding_call, file_function, file_unprefixed, only_token, parameter_key,
     unknown_on_load, without_prefix,
 };
-use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TextSpan, TokenKind};
+use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TextSpan, Token, TokenKind};
 use calc_func::value::WorksheetErrorCode;
 use calc_func::{EntryRule, FunctionCallTarget, FunctionId, Notation, OperandForm, catalogue};
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 /// A formula rule of the grammar that Excel's entry refuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -154,6 +154,150 @@ pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection
         pending.extend(children.into_iter().rev());
     }
     Ok(())
+}
+
+/// Canonical numeric spellings in an admitted worksheet formula, when its text changes.
+/// The syntax walk keeps row references, string contents and nonliteral operators intact.
+pub fn canonicalize_entry_numbers(tree: &SyntaxTree) -> Option<String> {
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut edits = BTreeMap::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            SyntaxKind::NumberLiteralExpr => {
+                if let Some(token) = only_token(node) {
+                    canonicalize_number(token, None, &mut edits);
+                }
+                continue;
+            }
+            SyntaxKind::PrefixExpr => {
+                if let [SyntaxChild::Token(sign), SyntaxChild::Node(number)] = node.children()
+                    && matches!(sign.kind(), TokenKind::Plus | TokenKind::Minus)
+                    && number.kind() == SyntaxKind::NumberLiteralExpr
+                    && let Some(token) = only_token(number)
+                {
+                    canonicalize_number(token, Some(sign), &mut edits);
+                    continue;
+                }
+            }
+            SyntaxKind::RangeExpr | SyntaxKind::TrimRangeExpr => {
+                // Bare numbers here denote whole rows.
+                pending.extend(
+                    node.child_nodes()
+                        .filter(|child| child.kind() != SyntaxKind::NumberLiteralExpr),
+                );
+                continue;
+            }
+            SyntaxKind::ArrayLiteralExpr => {
+                // Excel reprints array constants without whitespace between their elements.
+                for token in node.tokens().into_iter().skip(1) {
+                    omit_leading_trivia(token, &mut edits);
+                }
+            }
+            SyntaxKind::ArgumentList => {
+                // Excel keeps space after an argument separator and drops space before it.
+                for child in node.children() {
+                    if let SyntaxChild::Token(token) = child
+                        && token.kind() == TokenKind::Comma
+                    {
+                        omit_leading_trivia(token, &mut edits);
+                    }
+                }
+            }
+            _ => {}
+        }
+        pending.extend(node.child_nodes());
+    }
+
+    if edits.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    for token in tree.tokens() {
+        for trivia in token.leading_trivia() {
+            text.push_str(
+                edits
+                    .get(&trivia.span().start)
+                    .map_or(trivia.text(), String::as_str),
+            );
+        }
+        text.push_str(
+            edits
+                .get(&token.span().start)
+                .map_or(token.text(), String::as_str),
+        );
+    }
+    Some(text)
+}
+
+fn omit_leading_trivia(token: &Token, edits: &mut BTreeMap<usize, String>) {
+    edits.extend(
+        token
+            .leading_trivia()
+            .iter()
+            .map(|trivia| (trivia.span().start, String::new())),
+    );
+}
+
+fn canonicalize_number(token: &Token, sign: Option<&Token>, edits: &mut BTreeMap<usize, String>) {
+    let Some(value) = super::compile::read_number_literal(token.text()) else {
+        return;
+    };
+    if let Some(sign) = sign
+        && sign.span().end() == token.span().start
+        && (sign.kind() == TokenKind::Plus || value == 0.0)
+    {
+        // An adjacent sign is part of Excel's stored literal. Other signs remain operators.
+        edits.insert(sign.span().start, String::new());
+    }
+    let printed = if value == 0.0 {
+        "0".to_owned()
+    } else {
+        format_entry_number(value)
+    };
+    if printed != token.text() {
+        edits.insert(token.span().start, printed);
+    }
+}
+
+fn format_entry_number(value: f64) -> String {
+    // Recover the 15 decimal digits already read by the compiler. Every admitted nonzero
+    // magnitude is normal, so binary64 precision is sufficient to recover those digits.
+    let precision = super::compile::SIGNIFICANT_DIGITS - 1;
+    let scientific = format!("{value:.precision$E}");
+    let (mantissa, exponent) = scientific.split_once('E').expect("scientific notation");
+    let exponent: i32 = exponent.parse().expect("integer exponent");
+    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+    let digits = mantissa.replace('.', "");
+    let point = exponent + 1;
+    let width = if point <= 0 {
+        (2 - point) as usize + digits.len()
+    } else if point as usize >= digits.len() {
+        point as usize
+    } else {
+        digits.len() + 1
+    };
+
+    // Excel writes up to 21 characters in fixed notation, then uses a signed exponent.
+    if width > 21 {
+        return format!("{mantissa}E{exponent:+03}");
+    }
+    if point <= 0 {
+        let mut text = String::from("0.");
+        text.extend(std::iter::repeat_n('0', (-point) as usize));
+        text.push_str(&digits);
+        return text;
+    }
+    let point = point as usize;
+    let mut text = digits;
+    if point < text.len() {
+        text.insert(point, '.');
+    } else {
+        text.extend(std::iter::repeat_n('0', point - text.len()));
+    }
+    text
 }
 
 /// The rules of one node: a call's or a call postfix's.
