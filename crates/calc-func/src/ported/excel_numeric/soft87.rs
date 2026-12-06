@@ -1601,7 +1601,7 @@ const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
 
 /// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
 /// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
-/// Evaluate P(w) at 68 bits with w = RN68(z²), then round P(w) w z at 68 bits.
+/// Evaluate P(w) in Big precision with w = RN68(z²), then round P(w) w z at 68 bits.
 /// Add the correction to the leading term and round the sum at 68 bits.
 /// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
@@ -1616,9 +1616,10 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let one = Big::from_u64(1);
     let z = round_big68(f.sub(one).div(f.add(one)));
     let w = round_big68(z.mul(z));
-    let correction_factor = FYL2X_AMD_CORRECTION.iter().rev().fold(BIG_ZERO, |sum, &(e, m)| {
-        round_big68(round_big68(sum.mul(w)).add(Big { neg: false, e, m: m << 60 }))
-    });
+    let correction_factor = FYL2X_AMD_CORRECTION
+        .iter()
+        .rev()
+        .fold(BIG_ZERO, |sum, &(e, m)| sum.mul(w).add(Big { neg: false, e, m: m << 60 }));
     let correction = round_big68(correction_factor.mul(w).mul(z));
     let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
     let linear = round_big68(z.mul(l2e).scale2(1));
@@ -2640,6 +2641,13 @@ mod tests {
     fn amd_fyl2x_returns_the_measured_amd_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
         for [y, x, rn, rd, ru] in [
+            [
+                0x3ffd_c35f_5d78_6aca_c0e3,
+                0x3ffd_b300_341a_7422_3691,
+                0xbffe_941c_17ef_a563_6dc5,
+                0xbffe_941c_17ef_a563_6dc6,
+                0xbffe_941c_17ef_a563_6dc5,
+            ],
             [
                 0x3fff_8000_0000_0000_0000,
                 0x3ffe_c000_0000_0000_0019,

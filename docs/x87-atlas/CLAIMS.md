@@ -299,6 +299,23 @@ differences against the current 23. Each variant matched 1,048,553 deep walk
 results against the current 1,048,555 and had ten differences on seed
 `88281576` against the current eight.
 
+With Horner's products and sums carried at the software float's full precision,
+the 68-bit square, the completed correction, and the final logarithm retain
+their established rounding. The wider Horner evaluation reduces misses from
+184 to 168 in 10,027,008 normal results on seed `994931883` and from 828 to
+806 in 6,899,730 results near 1 on seed `4147934330`. Deep walks improve
+from 1,048,555 to 1,048,558 matches of 1,048,576. Map seed `2288041403`
+has 14 misses both ways across 37,748,736 observations. The 128 raw, two
+deep and three map losses arise when the correction moves across a rounding
+boundary. See `hosts/dna-firehorse/fyl2x-wide-horner-lost.tsv`.
+
+Touchstone Excel 16.0.20625.20142 returned the same 27 LN results before and
+after, all matched by both models. A reciprocal-pair probe matched all
+828,876 native results at 69,073 pairs with the same rounded reduced
+magnitude, supporting one correction for both signs. The residual
+normal-operand calculation remains in dc-gj1cr.5 and extended exceptions
+remain in dc-r8tc9.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
