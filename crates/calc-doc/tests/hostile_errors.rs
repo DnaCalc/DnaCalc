@@ -543,7 +543,9 @@ fn dc_pun36_many_shared_string_cells_and_vba_code_names_stay_within_linear_budge
         let archive = build_zip(&entries);
 
         let before = allocation::allocated();
-        let code_names = within(label, 4, 2, || {
+        // The allocation budgets are the regression (115,367,855 bytes before); the 20 s only
+        // catches a hang, as a 2 s wall budget failed under a loaded host's parallel tests.
+        let code_names = within(label, 4, 20, || {
             let doc = open(archive, &OpenPolicy::default()).expect("opens");
             let mut ids =
                 calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
@@ -562,3 +564,48 @@ fn dc_pun36_many_shared_string_cells_and_vba_code_names_stay_within_linear_budge
         );
     }
 }
+
+/// dc-pun36: a chart series' cache keeps a slot for each index up to its last point, so one
+/// `<c:pt idx="1048575">` asked for a million slots (about 25 MB), once per series. The
+/// workbook's charts now share one budget of 8 full columns of slots: a chart whose nine series
+/// each cache a point in the last row is not read (counted unread), and the load allocates no
+/// more than that budget.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_pun36_chart_caches_of_far_points_stay_within_the_workbook_budget() {
+    let series = r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>Sheet1!$A:$A</c:f><c:numCache><c:ptCount val="1048576"/><c:pt idx="1048575"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>"#;
+    let chart = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:lineChart>{}</c:lineChart></c:plotArea></c:chart></c:chartSpace>"#,
+        series.repeat(9)
+    );
+    let base = cdoc_m1_1_support::d1::oxdoc_package("w008-drawing-form-controls");
+    let parsed = cdoc_m1_1_support::parse_zip(&base);
+    let parts: Vec<(String, Vec<u8>)> = parsed
+        .entries
+        .iter()
+        .map(|entry| {
+            let raw = entry.payload(&base);
+            let bytes = if entry.name == "xl/charts/chart1.xml" {
+                chart.clone().into_bytes()
+            } else if entry.method == 8 {
+                miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 4 << 20).expect("inflates")
+            } else {
+                raw.to_vec()
+            };
+            (entry.name.clone(), bytes)
+        })
+        .collect();
+    assert!(parts.iter().any(|(name, _)| name == "xl/charts/chart1.xml"));
+    let entries: Vec<RawEntry> = parts.iter().map(|(name, bytes)| RawEntry::stored(name, bytes)).collect();
+    let archive = build_zip(&entries);
+    let before = allocation::allocated();
+    let doc = open(archive, &OpenPolicy::default()).expect("opens");
+    let mut ids = calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+    let loaded = calc_doc::load(&doc, &mut ids).expect("loads");
+    let total = allocation::allocated() - before;
+    eprintln!("far chart points: {total} bytes allocated");
+    let charts = loaded.sheets()[0].charts();
+    assert_eq!((charts.charts.len(), charts.unread), (0, 1), "the chart is not read");
+    assert!(total <= 256 * MIB, "allocated {total} bytes");
+}
+

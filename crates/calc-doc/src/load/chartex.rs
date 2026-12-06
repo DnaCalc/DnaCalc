@@ -5,6 +5,7 @@
 //! points of their data. The parts stay in the package as stored.
 
 use super::drawing::{Node, alternate_content_branch, part_tree, point};
+use super::chart::PointBudget;
 use crate::opc::Package;
 use calc_doc_model::{Chart, ChartAnchor, ChartData, ChartLabels, ChartPlot, ChartSeries};
 
@@ -77,44 +78,36 @@ pub(super) fn frames(package: &Package, part: &str) -> Vec<(String, ChartAnchor,
     out
 }
 
-/// The points of a dimension's level `level` (0 the first), by index.
-fn level_points(node: &Node, level: usize) -> Vec<Option<String>> {
-    let mut out = Vec::new();
-    if let Some(level) = node.children.iter().filter(|c| c.local == "lvl").nth(level) {
-        let count = level.number("ptCount").and_then(|n| usize::try_from(n).ok()).unwrap_or(0).min(1_000_000);
-        out = vec![None; count];
-        for pt in level.children.iter().filter(|c| c.local == "pt") {
-            if let Some(i) = pt.number("idx").and_then(|i| usize::try_from(i).ok()).filter(|i| *i < 1_000_000) {
-                if i >= out.len() {
-                    out.resize(i + 1, None);
+/// A level's points by index, their slots taken from the workbook's `budget`: `None` when it runs
+/// out (dc-pun36).
+fn points(level: &Node, budget: &mut PointBudget) -> Option<Vec<Option<String>>> {
+    let count = level.number("ptCount").and_then(|n| usize::try_from(n).ok()).unwrap_or(0).min(1_000_000);
+    if !budget.take(count) {
+        return None;
+    }
+    let mut out = vec![None; count];
+    for pt in level.children.iter().filter(|c| c.local == "pt") {
+        if let Some(i) = pt.number("idx").and_then(|i| usize::try_from(i).ok()).filter(|i| *i < 1_000_000) {
+            if i >= out.len() {
+                if !budget.take(i + 1 - out.len()) {
+                    return None;
                 }
-                out[i] = Some(pt.text.clone());
+                out.resize(i + 1, None);
             }
+            out[i] = Some(pt.text.clone());
         }
     }
-    out
+    Some(out)
 }
 
 /// A dimension's formula and its first level's points, by index.
-fn dimension(node: &Node, numeric: bool) -> ChartData {
+fn dimension(node: &Node, numeric: bool, budget: &mut PointBudget) -> Option<ChartData> {
     let formula = node.child("f").map(|f| f.text.trim().to_owned());
-    let mut cache = Vec::new();
-    if let Some(level) = node.child("lvl") {
-        let count = level.number("ptCount").and_then(|n| usize::try_from(n).ok()).unwrap_or(0).min(1_000_000);
-        cache = vec![None; count];
-        for pt in level.children.iter().filter(|c| c.local == "pt") {
-            if let Some(i) = pt.number("idx").and_then(|i| usize::try_from(i).ok()) {
-                if i >= cache.len() {
-                    if i >= 1_000_000 {
-                        continue;
-                    }
-                    cache.resize(i + 1, None);
-                }
-                cache[i] = Some(pt.text.clone());
-            }
-        }
-    }
-    ChartData { formula, cache, numeric }
+    let cache = match node.child("lvl") {
+        Some(level) => points(level, budget)?,
+        None => Vec::new(),
+    };
+    Some(ChartData { formula, cache, numeric })
 }
 
 fn text_of(node: &Node) -> String {
@@ -166,23 +159,33 @@ fn data_labels(node: &Node) -> ChartLabels {
     labels
 }
 
-/// The `cx:chartSpace` part `part` as a chart.
-pub(super) fn read(package: &Package, part: &str, name: String, anchor: ChartAnchor) -> Option<Chart> {
-    read_tree(&part_tree(package, part)?, part, name, anchor)
+/// The `cx:chartSpace` part `part` as a chart, its caches taken from the workbook's `budget`.
+pub(super) fn read(
+    package: &Package,
+    part: &str,
+    name: String,
+    anchor: ChartAnchor,
+    budget: &mut PointBudget,
+) -> Option<Chart> {
+    read_tree(&part_tree(package, part)?, part, name, anchor, budget)
 }
 
-fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor) -> Option<Chart> {
+fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget: &mut PointBudget) -> Option<Chart> {
     if root.local != "chartSpace" {
         return None;
     }
     let data = root.child("chartData")?;
-    let dimensions = |id: &str| -> Option<(Option<ChartData>, Option<ChartData>, Vec<Vec<Option<String>>>)> {
+    let mut dimensions = |id: &str| -> Option<(Option<ChartData>, Option<ChartData>, Vec<Vec<Option<String>>>)> {
         let set = data.children.iter().find(|d| d.local == "data" && d.attribute("id") == Some(id))?;
         let category_node = set.children.iter().find(|d| d.local == "strDim" || (d.local == "numDim" && d.attribute("type") == Some("cat")));
-        let levels = category_node.map_or(0, |d| d.children.iter().filter(|c| c.local == "lvl").count());
-        let outer: Vec<Vec<Option<String>>> = (1..levels).filter_map(|l| category_node.map(|d| level_points(d, l))).collect();
-        let mut categories = category_node.map(|d| dimension(d, d.local == "numDim"));
-        if levels > 1 {
+        // The levels in one pass (each found again by position made many levels quadratic).
+        let levels: Vec<&Node> = category_node.map_or_else(Vec::new, |d| d.children.iter().filter(|c| c.local == "lvl").collect());
+        let outer = levels.iter().skip(1).map(|level| points(level, budget)).collect::<Option<Vec<_>>>()?;
+        let mut categories = match category_node {
+            Some(d) => Some(dimension(d, d.local == "numDim", budget)?),
+            None => None,
+        };
+        if levels.len() > 1 {
             // The formula spans every level's cells: the leaves' points as the file cached them stand for them.
             if let Some(c) = categories.as_mut() {
                 c.formula = None;
@@ -191,8 +194,11 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor) -> Opti
         let values = set
             .children
             .iter()
-            .find(|d| d.local == "numDim" && matches!(d.attribute("type"), Some("val" | "size") | None))
-            .map(|d| dimension(d, true));
+            .find(|d| d.local == "numDim" && matches!(d.attribute("type"), Some("val" | "size") | None));
+        let values = match values {
+            Some(d) => Some(dimension(d, true, budget)?),
+            None => None,
+        };
         Some((categories, values, outer))
     };
     let chart_node = root.child("chart")?;
@@ -276,6 +282,49 @@ mod tests {
     use super::*;
     use crate::xml::{XmlLimits, XmlPart};
 
+    /// A chartex of `series` funnel series all naming data 0, whose categories have `levels`
+    /// levels and whose values cache `points` slots.
+    fn chartex(series: usize, levels: usize, points: usize) -> Node {
+        let xml = format!(
+            concat!(
+                "<cx:chartSpace xmlns:cx=\"{CHARTEX_URI}\">",
+                "<cx:chartData><cx:data id=\"0\">",
+                "<cx:strDim type=\"cat\">{levels}</cx:strDim>",
+                "<cx:numDim type=\"val\"><cx:lvl ptCount=\"{points}\"><cx:pt idx=\"0\">10</cx:pt></cx:lvl></cx:numDim>",
+                "</cx:data></cx:chartData>",
+                "<cx:chart><cx:plotArea><cx:plotAreaRegion>{series}</cx:plotAreaRegion></cx:plotArea></cx:chart></cx:chartSpace>"
+            ),
+            CHARTEX_URI = CHARTEX_URI,
+            levels = "<cx:lvl ptCount=\"1\"><cx:pt idx=\"0\">Mon</cx:pt></cx:lvl>".repeat(levels),
+            points = points,
+            series = "<cx:series layoutId=\"funnel\"><cx:dataId val=\"0\"/></cx:series>".repeat(series),
+        );
+        let part = XmlPart::new("xl/charts/chartEx1.xml".into(), xml.into_bytes(), XmlLimits::default());
+        super::super::drawing::xml_tree(&part).unwrap()
+    }
+
+    /// dc-pun36: every series naming the same data reads its points again, each from the
+    /// workbook's one budget; past it the chart is not read. Many category levels are read in
+    /// one pass (each found again by position was quadratic in their number).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_pun36_chartex_caches_take_the_workbook_budget() {
+        let anchor = || ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 };
+        // Three series of 1 category slot and 300 value slots: 903 of 1,000.
+        let mut budget = PointBudget::new(1_000);
+        let chart = read_tree(&chartex(3, 1, 300), "chartEx1.xml", "A".into(), anchor(), &mut budget).expect("within");
+        assert_eq!(chart.plots[0].series.len(), 3);
+        assert_eq!(chart.plots[0].series[2].values.as_ref().unwrap().cache.len(), 300);
+        assert!(read_tree(&chartex(1, 1, 300), "chartEx1.xml", "B".into(), anchor(), &mut budget).is_none());
+        let levels = 30_000;
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        let chart = read_tree(&chartex(1, levels, 1), "chartEx1.xml", "D".into(), anchor(), &mut PointBudget::default()).expect("levels");
+        assert_eq!(chart.plots[0].series[0].outer_levels.len(), levels - 1);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
     fn parse_funnel(labels_xml: &str) -> Chart {
         let xml = format!(
             concat!(
@@ -293,7 +342,7 @@ mod tests {
         );
         let part = XmlPart::new("xl/charts/chartEx2.xml".into(), xml.into_bytes(), XmlLimits::default());
         let root = super::super::drawing::xml_tree(&part).unwrap();
-        read_tree(&root, "xl/charts/chartEx2.xml", "Funnel".into(), ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 }).unwrap()
+        read_tree(&root, "xl/charts/chartEx2.xml", "Funnel".into(), ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 }, &mut PointBudget::default()).unwrap()
     }
 
     /// dc-zjsg.15: `<cx:dataLabels>` on a chartEx series is read into `ChartSeries::labels`; absent stays `None`.
