@@ -7,6 +7,7 @@ use calc_fml::{EvalFault, FormatProfile, parse_formula};
 use calc_formula_kernel::{parts, result};
 use calc_func::value::fold_defined_name;
 use calc_func::value::{CalcArray, CalcValue, CellKey, CoreValue};
+use calc_skin::clipboard::{COPY_CELL_LIMIT, grouped};
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, CalcGeneration, CallerSnapshot,
     ConditionalRule, FormulaAnswer, FormulaLink, FormulaOperation, FormulaQuery, Provenance,
@@ -77,6 +78,9 @@ impl FormulaRequests {
                 .pinned(calc)?
                 .answer(calc, position)
                 .map(FormulaAnswer::Evaluated),
+            FormulaQuery::ArrayValues { calc } => {
+                self.pinned(calc)?.values().map(FormulaAnswer::Values)
+            }
             FormulaQuery::ConditionalFormat {
                 calc,
                 position,
@@ -327,20 +331,31 @@ impl PinnedResult {
         })
     }
 
-    pub(crate) fn cell(&self, value: &CalcValue) -> Result<TrialCell, Refusal> {
-        let raw = match value.core() {
-            CoreValue::Number(number) => RawValue::Number {
-                bits: number.to_bits(),
-            },
-            CoreValue::Text(text) => RawValue::Text(text.utf16_code_units().to_vec()),
-            CoreValue::Logical(value) => RawValue::Logical(*value),
-            CoreValue::Error(code) => RawValue::Error(display::error_spelling(*code).into()),
-            CoreValue::Empty => RawValue::Blank,
-            _ => RawValue::Other {
-                kind: result::kind(value).into(),
-                display: result::plain(value),
-            },
+    /// Every raw value of the result, row by row: what Copy and Download write (dc-zr6e1).
+    fn values(&self) -> Result<Vec<Vec<RawValue>>, Refusal> {
+        let Some(array) = self.value.as_array() else {
+            return Ok(vec![vec![raw_value(&self.value)]]);
         };
+        let shape = array.shape();
+        let cells = shape.rows.saturating_mul(shape.cols);
+        if cells > COPY_CELL_LIMIT {
+            return Err(invalid(format!(
+                "This array has {} cells; Copy and Download take up to {}.",
+                grouped(cells),
+                grouped(COPY_CELL_LIMIT)
+            )));
+        }
+        Ok((0..shape.rows)
+            .map(|row| {
+                (0..shape.cols)
+                    .map(|col| raw_value(array.get(row, col).expect("cell in the result array")))
+                    .collect()
+            })
+            .collect())
+    }
+
+    pub(crate) fn cell(&self, value: &CalcValue) -> Result<TrialCell, Refusal> {
+        let raw = raw_value(value);
         let formatted =
             if self.format.trim().is_empty() || self.format.eq_ignore_ascii_case("General") {
                 result::shown(value, Some(&self.profile))
@@ -358,6 +373,23 @@ impl PinnedResult {
             formatted,
             conditional_match: false,
         })
+    }
+}
+
+/// A calculated value as the formula port carries it.
+fn raw_value(value: &CalcValue) -> RawValue {
+    match value.core() {
+        CoreValue::Number(number) => RawValue::Number {
+            bits: number.to_bits(),
+        },
+        CoreValue::Text(text) => RawValue::Text(text.utf16_code_units().to_vec()),
+        CoreValue::Logical(value) => RawValue::Logical(*value),
+        CoreValue::Error(code) => RawValue::Error(display::error_spelling(*code).into()),
+        CoreValue::Empty => RawValue::Blank,
+        _ => RawValue::Other {
+            kind: result::kind(value).into(),
+            display: result::plain(value),
+        },
     }
 }
 
@@ -954,6 +986,60 @@ mod tool_tests {
         assert_eq!(cells[1][1].raw.display(), "3333");
         host.handle(FormulaQuery::Evaluate(trial("=1"))).unwrap();
         assert!(matches!(host.handle(query), Err(Refusal::Invalid { .. })));
+    }
+
+    fn pinned_generation(host: &mut FormulaHost, formula: &str) -> calc_skin::CalcGeneration {
+        let FormulaAnswer::Evaluated(shown) = host.handle(FormulaQuery::Evaluate(trial(formula))).unwrap() else {
+            panic!("missing output")
+        };
+        let Provenance::Calculated { calc } = shown.provenance else {
+            panic!("missing generation")
+        };
+        calc
+    }
+
+    /// Copy and Download read the whole result, not the page on screen (dc-zr6e1).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn copy_reads_every_value_of_the_pinned_result() {
+        let mut host = FormulaHost::default();
+        let calc = pinned_generation(&mut host, "=SEQUENCE(1000,20)");
+        let FormulaAnswer::Values(rows) = host.handle(FormulaQuery::ArrayValues { calc }).unwrap() else {
+            panic!("missing values")
+        };
+        assert_eq!(rows.len(), 1000);
+        assert!(rows.iter().all(|row| row.len() == 20));
+        assert_eq!(rows[0][0], RawValue::Number { bits: 1f64.to_bits() });
+        assert_eq!(rows[999][19], RawValue::Number { bits: 20000f64.to_bits() });
+        let text = calc_skin::clipboard::table(&rows, calc_skin::clipboard::Separator::Tab);
+        assert!(text.starts_with("1\t2\t3\t"), "{}", &text[..40]);
+        assert!(text.ends_with("\t19999\t20000\r\n"));
+
+        let calc = pinned_generation(&mut host, "={1,\"a\tb\";TRUE,#N/A}");
+        let FormulaAnswer::Values(rows) = host.handle(FormulaQuery::ArrayValues { calc }).unwrap() else {
+            panic!("missing values")
+        };
+        assert_eq!(
+            calc_skin::clipboard::table(&rows, calc_skin::clipboard::Separator::Tab),
+            "1\t\"a\tb\"\r\nTRUE\t#N/A\r\n"
+        );
+
+        let calc = pinned_generation(&mut host, "=0.1+0.2");
+        let FormulaAnswer::Values(rows) = host.handle(FormulaQuery::ArrayValues { calc }).unwrap() else {
+            panic!("missing values")
+        };
+        assert_eq!(rows, vec![vec![RawValue::Number { bits: (0.1f64 + 0.2).to_bits() }]]);
+
+        // An older generation is not read, and a result above the stated limit is refused whole.
+        let calc = pinned_generation(&mut host, "=SEQUENCE(501,500)");
+        assert!(501 * 500 > calc_skin::clipboard::COPY_CELL_LIMIT);
+        let Err(Refusal::Invalid { reason }) = host.handle(FormulaQuery::ArrayValues { calc }) else {
+            panic!("a result above the limit is refused")
+        };
+        assert_eq!(reason, "This array has 250,500 cells; Copy and Download take up to 250,000.");
+        let later = pinned_generation(&mut host, "=SEQUENCE(2,2)");
+        assert!(matches!(host.handle(FormulaQuery::ArrayValues { calc }), Err(Refusal::Invalid { .. })));
+        assert!(host.handle(FormulaQuery::ArrayValues { calc: later }).is_ok());
     }
 }
 
