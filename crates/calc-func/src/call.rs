@@ -905,8 +905,7 @@ fn admit_argument(
 /// modelled until the kernel follows Excel's arithmetic, so the call never publishes a value
 /// Excel does not give. Everywhere else a computed subnormal reaches the kernel as it is
 /// (NUM.SUBNORMAL.ARGUMENT). Owners: dc-hlpbw (division and product) and dc-0nrwp (the rest):
-/// - a kernel division by the subnormal, which Excel answers #DIV/0! (ACOT, COT, COTH, CSC,
-///   CSCH, RRI, the significance of CEILING.MATH, CEILING.PRECISE, FLOOR.MATH, FLOOR.PRECISE and
+/// - a kernel division by the subnormal, which Excel answers #DIV/0! (RRI, the significance of CEILING.MATH, CEILING.PRECISE, FLOOR.MATH, FLOOR.PRECISE and
 ///   ISO.CEILING (na5 rounding3),
 ///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
 ///   LOGNORM.DIST, STANDARDIZE and WEIBULL);
@@ -919,7 +918,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
     use SubnormalSign::{Any, Negative, Positive};
     &[
         ("ACCRINT", &[(3, Positive)]),
-        ("ACOT", &[(0, Any)]),
         ("BESSELJ", &[(0, Any)]),
         ("BESSELY", &[(0, Positive)]),
         ("BETA.INV", &[(0, Positive)]),
@@ -935,11 +933,7 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("CONFIDENCE", &[(1, Positive)]),
         ("CONFIDENCE.NORM", &[(1, Positive)]),
         ("CONFIDENCE.T", &[(1, Positive)]),
-        ("COT", &[(0, Any)]),
-        ("COTH", &[(0, Any)]),
         ("CRITBINOM", &[(1, Positive), (2, Positive)]),
-        ("CSC", &[(0, Any)]),
-        ("CSCH", &[(0, Any)]),
         ("DB", &[(2, Positive), (3, Positive)]),
         ("DDB", &[(3, Positive)]),
         ("ERF", &[(0, Any)]),
