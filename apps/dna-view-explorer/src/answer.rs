@@ -62,6 +62,20 @@ pub(crate) fn names_without_value(formula: &str, inputs: &[TestInput]) -> Vec<St
     names
 }
 
+/// Up to this a calculation's time is not shown: formulas are rarely slow, and the time is
+/// clutter (owner, dc-rgudu). Apart from `SLOW_MS`, which pauses Auto.
+const SHOW_TIME_ABOVE_MS: f64 = 100.0;
+
+/// The state words under a settled answer: 'calculated', with the time only above 100 ms (as
+/// shown, in whole milliseconds), marked slow above `SLOW_MS`.
+fn settled_words(elapsed: Option<f64>) -> String {
+    match elapsed {
+        Some(ms) if ms > SLOW_MS => format!("calculated · {ms:.0} ms (slow)"),
+        Some(ms) if ms.round() > SHOW_TIME_ABOVE_MS => format!("calculated · {ms:.0} ms"),
+        _ => "calculated".to_owned(),
+    }
+}
+
 /// The shown result inside an answer.
 fn shown_of(answer: &FormulaAnswer) -> Option<&Shown<TrialValue>> {
     match answer {
@@ -107,11 +121,7 @@ pub(crate) fn line(
             return "Make your guess to see the answer".to_owned();
         }
         if !pending {
-            return match elapsed.get() {
-                Some(ms) if ms > SLOW_MS => format!("calculated · {ms:.0} ms (slow)"),
-                Some(ms) if ms >= 1.0 => format!("calculated · {ms:.0} ms"),
-                _ => "calculated".to_owned(),
-            };
+            return settled_words(elapsed.get());
         }
         if paused.get() {
             return "Slow formula: Automatic calculation paused. Press Calculate.".to_owned();
@@ -557,5 +567,25 @@ mod copy_tests {
         assert_eq!(copy_text(false, &text("say \"hi\"")), "\"say \"\"hi\"\"\"");
         assert_eq!(copy_text(false, &[vec![RawValue::Logical(false)]]), "FALSE");
         assert_eq!(copy_text(false, &[vec![RawValue::Error("#DIV/0!".into())]]), "#DIV/0!");
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    /// dc-rgudu (owner 2026-12-06): the time under the answer is clutter for a fast formula; it
+    /// shows only above 100 ms, and above SLOW_MS (150, Auto's pause) it is marked slow.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_rgudu_the_time_shows_only_above_100_ms() {
+        assert_eq!(settled_words(None), "calculated");
+        assert_eq!(settled_words(Some(0.4)), "calculated");
+        assert_eq!(settled_words(Some(29.0)), "calculated");
+        assert_eq!(settled_words(Some(100.0)), "calculated");
+        assert_eq!(settled_words(Some(100.4)), "calculated", "shown as 100 ms, so not above 100");
+        assert_eq!(settled_words(Some(101.0)), "calculated · 101 ms");
+        assert_eq!(settled_words(Some(150.0)), "calculated · 150 ms");
+        assert_eq!(settled_words(Some(412.0)), "calculated · 412 ms (slow)");
     }
 }

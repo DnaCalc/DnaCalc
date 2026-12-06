@@ -2127,9 +2127,10 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     },
     // fxi1 pick 6: Automatic calculation, the slow-formula pause, On Enter, and the Enter keys.
     Case {
-        name: "skin 0 Automatic: typing =1+2 shows 3 with no key pressed",
+        name: "skin 0 Automatic: typing =1+2 shows 3 with no key pressed, and no time for a fast formula",
         actions: &[Action::Window(1280, 900), Action::Formula("=1+2")],
-        checks: &[Check::Text("[data-skin0=raw]", "3"), Check::Starts("[data-skin0=answer-state]", "calculated")],
+        // dc-rgudu: the time shows only above 100 ms (the next case keeps the slow path's time).
+        checks: &[Check::Text("[data-skin0=raw]", "3"), Check::Text("[data-skin0=answer-state]", "calculated")],
     },
     Case {
         name: "skin 0 Automatic pauses after a slow calculation and keeps the last answer",
