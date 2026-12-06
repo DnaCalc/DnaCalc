@@ -842,6 +842,13 @@ pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::add(&product, &load(c), CW), CW)
 }
 
+/// `RN53(RN64(RN64(a - b) + c))`: the difference stays in the register and is added to `c`,
+/// one store to binary64 (an accumulator `c += a - b` compiled for the x87).
+pub(crate) fn excel_x87_sub_add(a: f64, b: f64, c: f64) -> f64 {
+    let difference = Native::sub(&load(a), &load(b), CW);
+    Native::store(&Native::add(&difference, &load(c), CW), CW)
+}
+
 /// `RN53(RN64(RN64(a - b) - c))`: both differences in the register, one store to binary64.
 pub(crate) fn excel_x87_sub_sub(a: f64, b: f64, c: f64) -> f64 {
     let first = Native::sub(&load(a), &load(b), CW);
