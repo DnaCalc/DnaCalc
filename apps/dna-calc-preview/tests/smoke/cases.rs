@@ -6548,7 +6548,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic opens the saved chart tab and switches to a visible worksheet",
+        name: "Classic traverses the saved chart tab by click and Ctrl+Page keys",
         actions: &[
             Action::WriteCast("ClassicSavedChartTab"),
             Action::UploadDownloadTo("ClassicSavedChartTab.xlsx", "open-file"),
@@ -6561,6 +6561,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[aria-label='Worksheets'] button:first-of-type"),
             Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Text("[data-cell=B2]", "15")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Click("[data-dnacalc=chart-tab]"),
+            Action::Wait(Check::Js(
+                "reselecting the chart restores its image",
+                "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
+            )),
+            Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
+            Action::Wait(Check::Js("a chart sheet has no active cell", "__dnaProbe().active == null")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
+            Action::Wait(Check::Js(
+                "Ctrl+PageDown renders the chart again",
+                "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0",
+            )),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-sheet]")),
+            Action::Wait(Check::Text("[data-cell=B1]", "22")),
         ],
         checks: &[
             Check::Value("name-box", "A1"),

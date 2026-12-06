@@ -199,7 +199,7 @@ impl Connection {
         // An output needs a carrier that can display and deliver the file. No export is
         // delivered by the skin carrier as a side effect of confirming a macro review.
         let outputs = project.take_output_files();
-        if state.selection != state.window_selection() {
+        if state.selection_moved() {
             state.update_selection(SelectionCause::Macro {
                 procedure: result.entry.clone(),
             });

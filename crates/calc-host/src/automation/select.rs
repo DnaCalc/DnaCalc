@@ -88,10 +88,7 @@ impl WorkbookAutomation {
     /// The sheet the user is on: the selection's sheet, else the document's active sheet, else the first.
     pub(crate) fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
         session
-            .selection()
-            .active
-            .map(|at| at.sheet())
-            .or_else(|| session.selection().areas.first().map(|area| area.sheet()))
+            .selected_sheet()
             .or_else(|| session.host().loaded().active_sheet())
             .or_else(|| session.host().sheets().first().map(|s| s.id()))
     }

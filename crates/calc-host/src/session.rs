@@ -995,17 +995,41 @@ impl HostSession {
         self.view.borrow().borrow().current.clone()
     }
 
+    /// The chart sheet shown in this window. A chart sheet has no cell selection.
+    pub fn active_chart(&self) -> Option<SheetId> {
+        self.view.borrow().borrow().chart
+    }
+
+    pub(crate) fn selected_sheet(&self) -> Option<SheetId> {
+        self.view.borrow().borrow().sheet()
+    }
+
     /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
     pub fn select_default(&mut self) {
-        if self.selection().active.is_some() || self.host.saved_active_chart().is_some() {
+        if self.selected_sheet().is_some() {
             return;
         }
-        let Some(sheet) = self.host.sheets().iter().find(|sheet| {
+        let visible = |sheet: &&calc_doc_model::SheetEntry| {
             sheet.visibility() == calc_doc_model::SheetVisibility::Visible
-                && sheet.kind() == calc_doc_model::SheetKind::Worksheet
-        }) else {
+        };
+        let sheets = self.host.sheets();
+        let worksheet = sheets.iter().filter(visible)
+            .find(|sheet| sheet.kind() == calc_doc_model::SheetKind::Worksheet);
+        let chart = self.host.saved_active_chart().or_else(|| {
+            if worksheet.is_some() {
+                return None;
+            }
+            sheets.iter().filter(visible)
+                .find(|sheet| sheet.kind() == calc_doc_model::SheetKind::Chart)
+                .map(calc_doc_model::SheetEntry::id)
+        });
+        if let Some(chart) = chart {
+            self.view.borrow().borrow_mut().chart = Some(chart);
+            return;
+        }
+        let Some(sheet) = worksheet else {
             return;
         };
         let at = calc_value::CellKey::new(sheet.id(), 1, 1).expect("A1 is in the worksheet");
@@ -1217,11 +1241,9 @@ impl HostSession {
             .and_then(|prepared| prepared.write(out))
     }
 
-    /// Starts an ordinary Save with the session’s active worksheet and save settings.
+    /// Starts an ordinary Save with the session’s active sheet and save settings.
     pub fn begin_save(&mut self, policy: &SavePolicy) -> Result<crate::OrdinarySave, SaveFailed> {
-        let active_sheet = self.selection()
-            .active
-            .map(|at| at.sheet())
+        let active_sheet = self.selected_sheet()
             .filter(|sheet| self.host.model.sheet_by_id(*sheet).is_some())
             .or_else(|| {
                 self.host
@@ -1251,7 +1273,24 @@ impl HostSession {
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
         let demand = self.normalize_save_context(context)?;
-        crate::OrdinarySave::begin(self, policy, demand)
+        let mut policy = policy.clone();
+        if let Some(active) = self.selected_sheet()
+            && (self.active_chart().is_some() || self.host.saved_active_chart().is_some())
+            && self.host.loaded.active_sheet() != Some(active)
+            && self.host.model.sheet_by_id(active).is_some_and(|sheet| {
+                sheet.visibility() == calc_doc_model::SheetVisibility::Visible
+            })
+        {
+            let views = policy.views.get_or_insert_with(|| Arc::new(calc_doc::SaveViews {
+                revision: self.host.revision().get(),
+                active_sheet: None,
+                display_objects: None,
+                sheets: BTreeMap::new(),
+                protections: BTreeMap::new(),
+            }));
+            Arc::make_mut(views).active_sheet.get_or_insert(active);
+        }
+        crate::OrdinarySave::begin(self, &policy, demand)
     }
 
     /// Synchronous convenience over the same cooperative save. A provider wait
@@ -3011,10 +3050,10 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection() != selection {
-            let left = self.selection().active.map(|at| at.sheet());
+        if self.selection() != selection || self.active_chart().is_some() {
+            let left = self.selected_sheet();
             self.select_quietly(selection, receipt);
-            let entered = self.selection().active.map(|at| at.sheet());
+            let entered = self.selected_sheet();
             let switched = matches!((left, entered), (Some(old), Some(new)) if old != new);
             if let (Some(old), Some(new)) = (left, entered)
                 && old != new
@@ -3049,18 +3088,25 @@ impl HostSession {
 
     /// Moves the selection and delivers the selection interests' new cells.
     fn select_quietly(&mut self, selection: Selection, receipt: &mut IntentReceipt) {
-        if self.selection() == selection {
+        receipt.deltas += self.set_view_selection(selection, None);
+    }
+
+    pub(crate) fn activate_chart(&mut self, chart: SheetId) {
+        if self.active_chart() == Some(chart) {
             return;
         }
-        if let Some(sheet) = self.selection()
-            .active
-            .map(|at| at.sheet())
-            .filter(|_| !self.selection().areas.is_empty())
-        {
-            let held = self.selection();
-            self.view.borrow().borrow_mut().remembered.insert(sheet, held);
+        let left = crate::automation::WorkbookAutomation::session_active_sheet(self);
+        self.set_view_selection(Selection::default(), Some(chart));
+        if let Some(sheet) = left.filter(|sheet| *sheet != chart) {
+            self.notify_document_event(crate::DocumentEvent::SheetDeactivate { sheet });
         }
-        self.set_selection(selection);
+        self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: chart });
+    }
+
+    fn set_view_selection(&mut self, selection: Selection, chart: Option<SheetId>) -> usize {
+        if !self.view.borrow().borrow_mut().set(selection, chart) {
+            return 0;
+        }
         self.notify_workbook_context();
         self.host.user_view = self.selection().active.map(|at| calc_func::UserView {
             active_sheet: at.sheet(),
@@ -3074,10 +3120,11 @@ impl HostSession {
             .filter(|(_, subscription)| subscription.interest == Interest::Selection)
             .map(|(id, _)| *id)
             .collect();
+        let count = following.len();
         for id in following {
             self.deliver_reset(id, DeltaCause::InterestMoved);
-            receipt.deltas += 1;
         }
+        count
     }
 
     fn set_interest(

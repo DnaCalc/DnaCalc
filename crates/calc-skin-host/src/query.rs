@@ -500,10 +500,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::ResolveBound { .. } => authored || presentation,
         WorkbookQuery::ConsistentBindings { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::BoundInput { .. } => authored || presentation || recalculated,
-        WorkbookQuery::Summary => {
-            authored || presentation
-                || selection_changed && state.session().host().saved_active_chart().is_some()
-        }
+        WorkbookQuery::Summary => authored || presentation,
         WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
         WorkbookQuery::Proposals => false,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
@@ -1133,19 +1130,6 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Summary => {
             let visible = |sheet: &calc_doc_model::SheetEntry| sheet.visibility() == SheetVisibility::Visible;
             let sheets = host.sheets();
-            let only_charts = sheets.iter().filter(|sheet| visible(sheet))
-                .all(|sheet| sheet.kind() == SheetKind::Chart);
-            let chart_sheet = if only_charts {
-                host.saved_active_chart().or_else(|| {
-                    sheets.iter().find(|sheet| visible(sheet) && sheet.kind() == SheetKind::Chart)
-                        .map(calc_doc_model::SheetEntry::id)
-                })
-            } else if state.selection.active.is_none() {
-                host.saved_active_chart()
-            } else {
-                None
-            }
-            .map(Sheet::of);
             query::Summary::encode(&WorkbookSummary {
                 name: host
                     .model()
@@ -1158,8 +1142,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     name: sheet.name().text().to_string_lossy(),
                     visible: visible(sheet),
                     worksheet: sheet.kind() == SheetKind::Worksheet,
+                    chart: sheet.kind() == SheetKind::Chart,
                 }).collect(),
-                chart_sheet,
+                chart_sheet: held.active_chart().map(Sheet::of),
                 edited: stamp.model != state.opened_at.model,
                 layout_edited: stamp.view != state.opened_at.view,
                 date1904: host.declared_date1904(),
