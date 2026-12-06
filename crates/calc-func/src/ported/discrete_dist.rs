@@ -323,6 +323,12 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
         if !two_pi_x.is_finite() {
             return Err(WorksheetErrorCode::Div0);
         }
+        // The deviance's ratio x / lambda stored below DBL_MIN is #NUM! (Excel 16.0.20625, lt2
+        // dc-6hlvj: POISSON.DIST density bisected to the double at lambda = x / DBL_MIN for x = 2, 3;
+        // GAMMA.DIST density sweep rows). The series range never reaches such a ratio.
+        if excel_x87_div(x, lambda) < f64::MIN_POSITIVE {
+            return Err(NUM);
+        }
         let exponent = excel_x87_sub(-stirling_error(x), deviance(x, lambda));
         if !exponent.is_finite() {
             return Err(NUM);
