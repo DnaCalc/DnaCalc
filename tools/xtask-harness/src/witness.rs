@@ -3215,6 +3215,20 @@ fn write_status(
     only: Option<&str>,
     platform_class: &str,
 ) -> Result<(), String> {
+    let statuses: Vec<&Status> = statuses.iter().collect();
+    write_status_keeping(root, bank, &statuses, only, platform_class, &BTreeSet::new())
+}
+
+/// As [`write_status`], keeping the existing lines of the functions in `kept` (judged in this
+/// run but written to class-status.tsv instead).
+fn write_status_keeping(
+    root: &Path,
+    bank: &str,
+    statuses: &[&Status],
+    only: Option<&str>,
+    platform_class: &str,
+    kept: &BTreeSet<String>,
+) -> Result<(), String> {
     let path = root.join(STATUS);
     let commit = calc_func_commit(root);
     let mut lines: BTreeMap<(String, String), String> = BTreeMap::new();
@@ -3224,7 +3238,7 @@ fn write_status(
             let (Some(f), Some(b)) = (cols.next(), cols.next()) else {
                 continue;
             };
-            let replaced = b == bank && only.is_none_or(|o| o == f);
+            let replaced = b == bank && only.is_none_or(|o| o == f) && !kept.contains(f);
             if !replaced {
                 let mut line = line.to_owned();
                 let columns = line.split('\t').count();
@@ -3282,6 +3296,44 @@ const CLASS_STATUS_HEADER: &str = "function\tlayer\tplatform_class\tbackend\trow
 /// Hard x87 on the Ryzen that runs Excel: the class whose counts are the reference (design
 /// section 7). No other class is credited to it yet (GB.W, dc-sjhqw, decides `hard/AMD-23-1`).
 const REFERENCE_CLASS: &str = "hard/AMD-23-96";
+
+/// The functions measured class-sensitive: those with a line in class-status.tsv. Until dc-xado4
+/// tags every function that reaches F2XM1, FYL2X, FPATAN or FPTAN, these are the ones whose
+/// reference lines a run on another class must leave alone (design section 6).
+fn class_sensitive(root: &Path) -> BTreeSet<String> {
+    fs::read_to_string(root.join(CLASS_STATUS))
+        .map(|text| {
+            text.lines()
+                .skip(1)
+                .filter_map(|line| line.split('\t').next())
+                .filter(|f| !f.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Which judged lines go to witness-status.tsv and which to class-status.tsv: all to
+/// class-status with `--class-status`; on a full-bank run on a class other than the reference,
+/// the class-sensitive functions' lines; otherwise none.
+fn route_lines<'a>(
+    root: &Path,
+    bank: Bank,
+    class_status: bool,
+    platform_class: &str,
+    statuses: &'a [Status],
+) -> (Vec<&'a Status>, Vec<&'a Status>) {
+    if class_status {
+        return (Vec::new(), statuses.iter().collect());
+    }
+    if bank != Bank::Full || platform_class == REFERENCE_CLASS {
+        return (statuses.iter().collect(), Vec::new());
+    }
+    let sensitive = class_sensitive(root);
+    statuses
+        .iter()
+        .partition(|s| !sensitive.contains(&s.function))
+}
 
 /// The bead that owns a class's differences (design section 7's table).
 fn class_owner(class: &str) -> &'static str {
@@ -4946,27 +4998,52 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
         fs::write(path, serde_json::to_vec_pretty(&summary).unwrap())
             .map_err(|e| format!("{}: {e}", path.display()))?;
         println!("xtask witness: wrote read-only report {}", path.display());
-    } else if request.class_status {
-        if platform_class == REFERENCE_CLASS {
+    } else {
+        if request.class_status && platform_class == REFERENCE_CLASS {
             return Err(format!(
                 "this run is on the reference class {REFERENCE_CLASS}: its lines belong in {STATUS}; judge without --class-status"
             ));
         }
+        let (reference, class) = route_lines(
+            &ws.root,
+            request.bank,
+            request.class_status,
+            &platform_class,
+            &statuses,
+        );
+        if !request.class_status {
+            let kept: BTreeSet<String> = class.iter().map(|s| s.function.clone()).collect();
+            write_status_keeping(&ws.root, bank, &reference, only, &platform_class, &kept)?;
+            println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
+            if !kept.is_empty() {
+                println!(
+                    "xtask witness: {} measured class-sensitive (class-status.tsv): their {STATUS} lines are left as they were and their {platform_class} lines go to {CLASS_STATUS}",
+                    kept.iter().cloned().collect::<Vec<_>>().join(", ")
+                );
+            }
+            if request.bank == Bank::Full {
+                // `pin` judged the full banks too, so it writes their status as judge does.
+                write_differences(&ws.root, &differences, only)?;
+                println!("xtask witness: wrote {DIFFERENCES}");
+            }
+        }
         let brand = platform_report["fingerprint"]["brand"]
             .as_str()
             .filter(|_| platform_class.starts_with("hard/"));
-        let lines: Vec<ClassLine> = statuses
+        let lines: Vec<ClassLine> = class
             .iter()
             .map(|s| class_line(s, &judged[&s.function], &banks.sources, brand))
             .collect();
-        write_class_status(
-            &ws.root,
-            "full",
-            &lines,
-            only,
-            &platform_class,
-            calc_func::x87_backend_name(),
-        )?;
+        if !lines.is_empty() {
+            write_class_status(
+                &ws.root,
+                "full",
+                &lines,
+                only,
+                &platform_class,
+                calc_func::x87_backend_name(),
+            )?;
+        }
         for line in &lines {
             println!(
                 "xtask witness: {} on {platform_class}: {} rows, {} equal the reference reading, {} differ, {} read on this class ({} matched); owner {}",
@@ -4979,14 +5056,8 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
                 class_owner(&platform_class)
             );
         }
-        println!("xtask witness: wrote {CLASS_STATUS} ({platform_class})");
-    } else {
-        write_status(&ws.root, bank, &statuses, only, &platform_class)?;
-        println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
-        if request.bank == Bank::Full {
-            // `pin` judged the full banks too, so it writes their status as judge does.
-            write_differences(&ws.root, &differences, only)?;
-            println!("xtask witness: wrote {DIFFERENCES}");
+        if !lines.is_empty() {
+            println!("xtask witness: wrote {CLASS_STATUS} ({platform_class})");
         }
     }
     if request.bank == Bank::Full && !request.intel_studies {
@@ -7206,6 +7277,72 @@ mod tests {
         assert!(lines[2].starts_with("LN\tfull\tsoft-amd\t"));
         assert_eq!(class_owner("hard/AMD-23-1"), "dc-sjhqw");
         assert_eq!(class_owner(REFERENCE_CLASS), "-");
+    }
+
+    /// PF.3: on a class other than the reference, a full-bank judge writes the lines of functions
+    /// measured class-sensitive (those with a class-status.tsv line) to class-status.tsv and keeps
+    /// their reference lines in witness-status.tsv as they are; every other function is written
+    /// as before. On the reference class, and for the pinned bank, every line is written as before.
+    #[test]
+    fn judge_on_another_class_keeps_class_sensitive_lines_out_of_witness_status() {
+        let root = std::env::temp_dir().join(format!("xtask-class-route-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(STATUS).parent().unwrap()).unwrap();
+        fs::write(
+            root.join(CLASS_STATUS),
+            format!("{CLASS_STATUS_HEADER}\nLN\tfull\thard/INTEL-6-60\thard\t1685\t1672\t13\t0\t0\tdc-ymjf.7\tc\n"),
+        )
+        .unwrap();
+        let reading = Reading {
+            function: "LN".into(),
+            id: "r".into(),
+            args: vec![],
+            index: None,
+            expected: "0x3ff0000000000000".into(),
+            source: 0,
+        };
+        let row = |actual: &str| {
+            let (severity, ulp) = judge(&reading.expected, actual);
+            Row {
+                reading: &reading,
+                slow: false,
+                builds: BTreeSet::new(),
+                actual: actual.into(),
+                severity,
+                ulp,
+            }
+        };
+        let rows = [row("0x3ff0000000000001"), row("0x3ff0000000000000")];
+        let statuses = [status_of("ABS", &rows), status_of("LN", &rows)];
+        let names = |list: &[&Status]| list.iter().map(|s| s.function.clone()).collect::<Vec<_>>();
+
+        let (reference, class) = route_lines(&root, Bank::Full, false, "hard/INTEL-6-60", &statuses);
+        assert_eq!((names(&reference), names(&class)), (vec!["ABS".to_owned()], vec!["LN".to_owned()]));
+        for (bank, run_class) in [(Bank::Full, REFERENCE_CLASS), (Bank::Pinned, "hard/INTEL-6-60")] {
+            let (reference, class) = route_lines(&root, bank, false, run_class, &statuses);
+            assert_eq!((reference.len(), class.len()), (2, 0), "{run_class}");
+        }
+        let (reference, class) = route_lines(&root, Bank::Full, true, "soft-amd", &statuses);
+        assert_eq!((reference.len(), class.len()), (0, 2));
+
+        // LN's reference line stays as it was while ABS's is rewritten.
+        fs::write(
+            root.join(STATUS),
+            "function\tbank\texcel_builds\trows\tmatched\tworst_ulp\tclass\tcalc_func_commit\texcluded\n\
+             ABS\tfull\t20527\t9\t9\t-\texact\told\t0\n\
+             LN\tfull\t20527\t1685\t1672\t1\tlast_bit\t0377801bcd\t0\n",
+        )
+        .unwrap();
+        let (reference, class) = route_lines(&root, Bank::Full, false, "hard/INTEL-6-60", &statuses);
+        let kept: BTreeSet<String> = class.iter().map(|s| s.function.clone()).collect();
+        write_status_keeping(&root, "full", &reference, None, "hard/INTEL-6-60", &kept).unwrap();
+        let text = fs::read_to_string(root.join(STATUS)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        let line = |f: &str| text.lines().find(|l| l.starts_with(&format!("{f}\t"))).unwrap().to_owned();
+        assert!(line("LN").starts_with("LN\tfull\t20527\t1685\t1672\t1\tlast_bit\t0377801bcd\t0\t"));
+        assert!(line("LN").ends_with("\t-"));
+        assert!(line("ABS").starts_with("ABS\tfull\t?\t2\t1\t"));
+        assert!(line("ABS").ends_with("\thard/INTEL-6-60"));
     }
 
     #[test]
