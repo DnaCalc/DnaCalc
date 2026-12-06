@@ -157,5 +157,229 @@
   "uniform 0..1 bits": "3feee4ef57fc170e",
   "mantissa bits": "3fff7277abfe0b87",
   "loguniform 2^7..2^31 bits": "41da137fe1b098b4"
- }
+ },
+ "wide_integer_inputs": [
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = randint 0..9223372036854775808\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "43c2d15cbdd0c013"
+    },
+    {
+     "i": 1,
+     "arg": "43a8a9656d300226"
+    },
+    {
+     "i": 65536,
+     "arg": "437d7d7277753ba9"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "43dd6b3a3075f8e5"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "43b8bbd7be295d13"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = randint 0..18446744073709551615\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "43d2d15cbdd0c013"
+    },
+    {
+     "i": 1,
+     "arg": "43b8a9656d300226"
+    },
+    {
+     "i": 65536,
+     "arg": "438d7d7277753ba9"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "43ed6b3a3075f8e5"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "43c8bbd7be295d13"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = randint -170141183460469231731687303715884105728..170141183460469231731687303715884105727\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "c7ca5d46845e7fd9"
+    },
+    {
+     "i": 1,
+     "arg": "c7d9d5a6a4b3ff76"
+    },
+    {
+     "i": 65536,
+     "arg": "c7df14146c445623"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "47dad67460ebf1c9"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "c7d3a21420eb5177"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = randint -85070591730234615865843651857942052871..1208925819614629174706179\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "c7c69751a1179fd1"
+    },
+    {
+     "i": 1,
+     "arg": "c7ccead35259ffaf"
+    },
+    {
+     "i": 65536,
+     "arg": "c7cf8a0a36222b10"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "c794a62e7c50352e"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "c7c9d10a1075a8a3"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = randint -1267650600228229401496703205569..-1267650600228229401496703205569\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "c630000000000000"
+    },
+    {
+     "i": 1,
+     "arg": "c630000000000000"
+    },
+    {
+     "i": 65536,
+     "arg": "c630000000000000"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "c630000000000000"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "c630000000000000"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = strat 0..1 in 9223372036854775809\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "3be2d15cbdd0c012"
+    },
+    {
+     "i": 1,
+     "arg": "3c018a9656d30022"
+    },
+    {
+     "i": 65536,
+     "arg": "3d0000003afae4ef"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "3ff0000000000000"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "3ff0000000000000"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = strat 0..1 in 202914184810805067795\nspace sample 18446744073709551615 of (a) seed 1",
+   "length": 18446744073709551615,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "3b9b5f1288757477"
+    },
+    {
+     "i": 1,
+     "arg": "3bb983c367045d49"
+    },
+    {
+     "i": 65536,
+     "arg": "3cb745d1ca271e73"
+    },
+    {
+     "i": 9223372036854775808,
+     "arg": "3fa745d1745d1746"
+    },
+    {
+     "i": 18446744073709551614,
+     "arg": "3fb745d1745d1746"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/grid\nclaim finite\ncall F(a)\na = around 0xffefffffffffffff 9223372036854775808..9223372036854775808\nspace a",
+   "length": 1,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "002fffffffffffff"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/grid\nclaim finite\ncall F(a)\na = pow10 -18446744073709551616..-18446744073709551616\nspace a",
+   "length": 1,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "0000000000000000"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/grid\nclaim finite\ncall F(a)\na = list 10^-10000000000000000000000000000000000000000\nspace a",
+   "length": 1,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "0000000000000000"
+    }
+   ]
+  },
+  {
+   "source": "gen 1\nbatch limits/grid\nclaim finite\ncall F(a)\na = ints -1..1 step 10000000000000000000000000000000000000000\nspace a",
+   "length": 1,
+   "vectors": [
+    {
+     "i": 0,
+     "arg": "bff0000000000000"
+    }
+   ]
+  }
+ ]
 }

@@ -243,3 +243,34 @@ space a * x * z"
         }
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn wide_integer_operands_match_the_reference_at_u64_indices() {
+    let golden: Value =
+        serde_json::from_slice(include_bytes!("fixtures/generator/golden-mix.json")).unwrap();
+    let mut count = 0;
+    for case in golden["wide_integer_inputs"].as_array().unwrap() {
+        let src = case["source"].as_str().unwrap();
+        let batch = generator::parse(src).unwrap().remove(0);
+        assert_eq!(batch.len(), case["length"].as_u64().unwrap());
+        for vector in case["vectors"].as_array().unwrap() {
+            let i = vector["i"].as_u64().unwrap();
+            assert_eq!(
+                batch.at(i, 0).unwrap()[0].token(),
+                vector["arg"],
+                "index {i} in {src}"
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, 39);
+    let src = "gen 1\nbatch limits/refusal\nclaim finite\ncall F(a)\na = around 2 170141183460469231731687303715884105727..170141183460469231731687303715884105727\nspace a";
+    let batch = generator::parse(src).unwrap().remove(0);
+    assert!(
+        batch
+            .at(0, 0)
+            .unwrap_err()
+            .contains("an ulp step leaves the finite doubles")
+    );
+}

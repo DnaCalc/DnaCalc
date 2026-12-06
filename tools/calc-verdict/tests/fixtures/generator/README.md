@@ -27,4 +27,4 @@ Run `cargo test -p calc-verdict --test generator` for the 39 recipe identities, 
 Add `--features generator-conformance` to check first-chunk and full-stream SHA-256 for all 55 calls. They expand 35,057,762 rows into 63,244,238 invocations including sibling functions.
 The same tests run on wasm32 using wasm-bindgen-test-runner.
 
-Lengths and indices support the full unsigned 64-bit range. Static integer axis operands such as `randint` bounds currently use signed 64-bit storage in Rust. The Python reference also accepts larger bounds. The 39 reviewed batches fit both interpreters.
+Lengths and indices use unsigned 64-bit integers. Rust accepts signed 128-bit endpoints for `randint`, `around` and decimal exponent ranges. Stratum counts can exceed the largest index, and a positive grid step can exceed the entire grid. Eleven supplemental recipes exercise those cases in 39 reference vectors. The Python model also accepts static endpoints beyond the signed 128-bit range.

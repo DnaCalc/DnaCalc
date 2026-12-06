@@ -256,7 +256,12 @@ Both random access and sequential expansion use unsigned 64-bit indices and leng
 
 One count in section 9.1 is now exact: `p-edges` is 972,918 invocations with the 72 values of `n`
 taken as 1..64 and 2^7..2^14. The model expands 199,000 rows per second by plain loops and 44,000
-by `at(i)` in Python; the Rust interpreter has to be faster only than Excel's route.
+by `at(i)` in Python. At 93001da2f, the single-thread Rust CLI expanded and hashed the 4,294,290
+small-exhaustive inputs at 1,086,839 rows per second on Linux EPYC. All 55 call templates matched
+their first-chunk and full input hashes on Linux, Chromium and Firefox, covering 63,244,238 generated
+invocations on each platform. Four recipes had repeated exhaustive inputs across five call templates.
+The [fixture guide](../../tools/calc-verdict/tests/fixtures/generator/README.md) records the distinct
+counts and the supported static integer bounds.
 
 ### 3.6 Relation to what exists
 

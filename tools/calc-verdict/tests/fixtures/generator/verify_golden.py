@@ -23,8 +23,11 @@ for s in m["streams"]:
     ok = hashlib.sha256(s["key_text_utf8"].encode()).hexdigest()[:16] == s["key"] == f"{k:016x}"
     ok &= all(f"{mix(k, x['i']):016x}" == x["u"] for x in s["mix"])
     bad += not ok
+for case in m["wide_integer_inputs"]:
+    batch, = parse(case["source"])
+    bad += batch.length() != case["length"] or not all(batch.args(row["i"]) == [row["arg"]] for row in case["vectors"])
 print(f"{len(g['batches'])} batches, {nvec} vectors, {sum(r['chunk0_rows'] for r in g['batches']):,d} chunk-0 rows rehashed by at(i), "
-      f"{sum(len(s['mix']) for s in m['streams'])} mix outputs; failures: {bad}")
+      f"{sum(len(s['mix']) for s in m['streams'])} mix outputs, {sum(len(c['vectors']) for c in m['wide_integer_inputs'])} wide-integer vectors; failures: {bad}")
 
 expected = {(f, b.name) for f in glob.glob("recipes/*.gen") for b in load(f)}
 actual = [(r["file"], r["name"]) for r in g["batches"]]

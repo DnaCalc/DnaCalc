@@ -31,6 +31,29 @@ def work(job):
     return out
 
 
+def wide_integer_vectors():
+    # Integer reductions use unbounded Python arithmetic as the reference for the Rust word operations.
+    axes = [
+        f"randint 0..{2**63}", f"randint 0..{2**64-1}",
+        f"randint {-2**127}..{2**127-1}", f"randint {-2**126-7}..{2**80+3}",
+        f"randint {-2**100-193}..{-2**100-193}",
+        f"strat 0..1 in {2**63+1}", f"strat 0..1 in {11*2**64+19}",
+    ]
+    indices = [0, 1, 65536, 2**63, 2**64-2]
+    cases = []
+    for axis in axes:
+        src = f"gen 1\nbatch limits/word\nclaim sampled\ncall F(a)\na = {axis}\nspace sample {M64} of (a) seed 1"
+        batch, = parse(src)
+        cases.append({"source": src, "length": batch.length(), "vectors": [{"i": i, "arg": batch.args(i)[0]} for i in indices]})
+    for axis in [f"around 0xffefffffffffffff {2**63}..{2**63}",
+                 f"pow10 {-2**64}..{-2**64}", f"list 10^{-10**40}",
+                 f"ints -1..1 step {10**40}"]:
+        src = f"gen 1\nbatch limits/grid\nclaim finite\ncall F(a)\na = {axis}\nspace a"
+        batch, = parse(src)
+        cases.append({"source": src, "length": batch.length(), "vectors": [{"i": 0, "arg": batch.args(0)[0]}]})
+    return cases
+
+
 def write_mix_vectors():
     triples = [("binom.dist/large-n-sampled", "p", 1), ("kinds/random", "l", 7)]
     mixv = [{"batch": bn, "axis": ax, "seed": sd, "key_text_utf8": f"dnacalc-gen/1\n{bn}\n{ax}\n{sd}", "key": f"{key_of(bn, ax, sd):016x}",
@@ -41,7 +64,7 @@ def write_mix_vectors():
            "uniform 0..1 bits": f"{f2b((u >> 11) * 2.0 ** -53):016x}", "mantissa bits": f"{0x3FF0000000000000 | (u >> 12):016x}",
            "loguniform 2^7..2^31 bits": f"{((7 + mulhi(u, 24) + 1023) << 52) | (v & ((1 << 52) - 1)):016x}"}
     json.dump({"format": "dnacalc-gen-golden-mix/1", "definition": "mix(key, i) = splitmix64 output function of (key + (i + 1) * 0x9E3779B97F4A7C15) mod 2^64; "
-               "key = first 8 bytes, big-endian, of SHA-256(UTF-8 'dnacalc-gen/1' LF batch LF axis LF decimal seed)", "streams": mixv, "reductions": red},
+               "key = first 8 bytes, big-endian, of SHA-256(UTF-8 'dnacalc-gen/1' LF batch LF axis LF decimal seed)", "streams": mixv, "reductions": red, "wide_integer_inputs": wide_integer_vectors()},
               open("golden-mix.json", "w"), indent=1)
 
 

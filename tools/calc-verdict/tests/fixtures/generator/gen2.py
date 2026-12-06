@@ -40,6 +40,8 @@ def mulhi(x, n):                     # floor(x * n / 2^64): the range reduction,
 # ---- doubles ----
 def f2b(x): return struct.unpack(">Q", struct.pack(">d", x))[0]
 def b2f(b): return struct.unpack(">d", struct.pack(">Q", b))[0]
+CANONICAL_NAN = b2f(0x7FF8000000000000)
+
 def isnum(v): return isinstance(v, float)
 
 
@@ -75,7 +77,7 @@ def cache_key(values):
 
 def arithmetic(x):
     # Only arithmetic NaNs are canonical. Literal bits and operations that select an operand retain it.
-    return math.nan if math.isnan(x) else x
+    return CANONICAL_NAN if math.isnan(x) else x
 
 
 def ffloor(x):
@@ -86,10 +88,10 @@ def ftrunc(x):
     return math.copysign(float(math.trunc(x)), x)
 def fdiv(a, b):
     if b == 0:
-        if a == 0 or a != a: return math.nan
+        if a == 0 or a != a: return CANONICAL_NAN
         return math.copysign(math.inf, a) * math.copysign(1.0, b)
     return arithmetic(a / b)
-def fsqrt(x): return math.sqrt(x) if x >= 0 else (x if x == 0 else math.nan)
+def fsqrt(x): return math.sqrt(x) if x >= 0 else (x if x == 0 else CANONICAL_NAN)
 def fmin(a, b): return b if b < a else a      # defined by comparison: ties and NaN return the first argument
 def fmax(a, b): return b if b > a else a
 def pow2(i):

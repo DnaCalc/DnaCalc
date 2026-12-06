@@ -95,7 +95,9 @@ fn bit_step(value: f64, delta: i128) -> Result<f64> {
     if !is_value2_exact(value) {
         return Err("a bit step needs a Value2-exact centre".into());
     }
-    compact_to_f64(f64_to_compact(value) + delta)
+    f64_to_compact(value)
+        .checked_add(delta)
+        .and_then(compact_to_f64)
         .ok_or_else(|| "an ulp step leaves the finite doubles".into())
 }
 
@@ -202,8 +204,8 @@ pub(super) enum Axis {
     },
     Dyadic(i64, i64, Expr),
     Binades(i64, i64),
-    Decades(i64, i64, Vec<String>),
-    Around(Expr, i64, i64),
+    Decades(i128, i128, Vec<String>),
+    Around(Expr, i128, i128),
     Distinct(Vec<Expr>),
     Cat(Vec<Axis>),
     Random(Draw),
@@ -214,9 +216,9 @@ pub(super) enum Axis {
 pub(super) enum Draw {
     Uniform(f64, f64),
     LogUniform(i64, i64),
-    RandInt(i64, i64),
+    RandInt(i128, i128),
     Mantissa,
-    Strat(f64, f64, u64),
+    Strat(f64, f64, Option<u64>, f64),
 }
 
 impl Draw {
@@ -228,11 +230,24 @@ impl Draw {
                 f64::from_bits(((exponent as u64) << 52) | (mantissa & ((1 << 52) - 1)))
             }
             Self::RandInt(lo, hi) => {
-                let width = (i128::from(hi) - i128::from(lo) + 1) as u128;
-                (i128::from(lo) + ((u128::from(u) * width) >> 64) as i128) as f64
+                // Bias signed coordinates into u128 order. Split the width into two words so
+                // floor(u * width / 2^64) is exact even when the interval spans all of i128.
+                let sign = 1u128 << 127;
+                let lower = (lo as u128) ^ sign;
+                let distance = ((hi as u128) ^ sign) - lower;
+                let offset = match distance.checked_add(1) {
+                    Some(width) => {
+                        u128::from(u) * (width >> 64) + u128::from(position(u, width as u64))
+                    }
+                    None => u128::from(u) << 64,
+                };
+                (((lower + offset) ^ sign) as i128) as f64
             }
             Self::Mantissa => f64::from_bits(0x3ff0_0000_0000_0000 | (u >> 12)),
-            Self::Strat(lo, hi, k) => lo + (hi - lo) * (((i % k) as f64 + unit(u)) / k as f64),
+            Self::Strat(lo, hi, period, denominator) => {
+                let stratum = period.map_or(i, |k| i % k);
+                lo + (hi - lo) * ((stratum as f64 + unit(u)) / denominator)
+            }
         };
         Argument::number(arithmetic(v))
     }
@@ -244,6 +259,16 @@ pub(super) fn count(first: i64, last: i64, step: i64) -> Result<u64> {
     }
     u64::try_from((i128::from(last) - i128::from(first)) / i128::from(step) + 1)
         .map_err(|_| "space length exceeds u64".into())
+}
+
+fn inclusive_len(first: i128, last: i128) -> Result<u64> {
+    if last < first {
+        return Ok(0);
+    }
+    u64::try_from(last.abs_diff(first))
+        .ok()
+        .and_then(|d| d.checked_add(1))
+        .ok_or_else(|| "space length exceeds u64".into())
 }
 
 fn dyadic_scale(lo: i64, hi: i64, exponent: f64) -> Result<i64> {
@@ -303,8 +328,9 @@ impl Axis {
                 let s = dyadic_scale(*lo, *hi, m.eval(env)?)?;
                 count(lo * s, hi * s, 1)
             }
-            Self::Binades(lo, hi) | Self::Around(_, lo, hi) => count(*lo, *hi, 1),
-            Self::Decades(lo, hi, ms) => count(*lo, *hi, 1)?
+            Self::Binades(lo, hi) => count(*lo, *hi, 1),
+            Self::Around(_, lo, hi) => inclusive_len(*lo, *hi),
+            Self::Decades(lo, hi, ms) => inclusive_len(*lo, *hi)?
                 .checked_mul(ms.len() as u64)
                 .ok_or_else(|| "space length exceeds u64".into()),
             Self::Distinct(xs) => Ok(distinct(xs, env)?.len() as u64),
@@ -332,15 +358,11 @@ impl Axis {
             Self::Binades(lo, _) => pow2_f64((*lo + i as i64) as i32),
             Self::Decades(lo, _, ms) => {
                 let len = ms.len() as u64;
-                format!(
-                    "{}e{}",
-                    ms[(i % len) as usize],
-                    i128::from(*lo) + i128::from(i / len)
-                )
-                .parse()
-                .map_err(|_| "invalid decimal power")?
+                format!("{}e{}", ms[(i % len) as usize], *lo + i128::from(i / len))
+                    .parse()
+                    .map_err(|_| "invalid decimal power")?
             }
-            Self::Around(c, lo, _) => bit_step(c.eval(env)?, i128::from(*lo) + i128::from(i))?,
+            Self::Around(c, lo, _) => bit_step(c.eval(env)?, *lo + i128::from(i))?,
             Self::Distinct(xs) => f64::from_bits(distinct(xs, env)?[i as usize]),
             Self::Cat(parts) => {
                 let mut offset = i;

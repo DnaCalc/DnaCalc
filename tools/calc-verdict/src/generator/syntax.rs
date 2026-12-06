@@ -188,6 +188,16 @@ pub(super) fn axis_name(t: &str) -> bool {
         )
 }
 
+// Both integer and decimal grids have exact binary64 integer bounds. A step greater
+// than i64::MAX crosses every possible grid after the first point.
+fn positive_grid_step(text: &str) -> Result<i64> {
+    let digits = text.trim_start_matches('0');
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("step must be positive".into());
+    }
+    Ok(digits.parse().unwrap_or(i64::MAX))
+}
+
 pub(super) struct Parser<'a> {
     t: &'a [&'a str],
     names: &'a [String],
@@ -239,19 +249,15 @@ impl<'a> Parser<'a> {
             .ok_or_else(|| format!("{n} is not an earlier axis"))
     }
     fn sint(&mut self) -> Result<i64> {
-        let neg = self.eat("-");
-        let s = self.take()?;
-        if !s.bytes().all(|c| c.is_ascii_digit()) {
-            return Err(format!("expected an integer, found {s}"));
-        }
-        let v = s.parse::<i128>().map_err(|_| "integer out of range")?;
-        i64::try_from(if neg { -v } else { v }).map_err(|_| "integer out of range".into())
+        self.integer_text()?
+            .parse()
+            .map_err(|_| "integer out of range".into())
     }
-    fn seed(&mut self) -> Result<String> {
+    fn integer_text(&mut self) -> Result<String> {
         let negative = self.eat("-");
         let text = self.take()?;
         if !text.bytes().all(|c| c.is_ascii_digit()) {
-            return Err("expected integer seed".into());
+            return Err("expected an integer literal".into());
         }
         let digits = text.trim_start_matches('0');
         Ok(if digits.is_empty() {
@@ -277,10 +283,17 @@ impl<'a> Parser<'a> {
         let value = if let Some(hex) = s.strip_prefix("0x") {
             f64::from_bits(u64::from_str_radix(hex, 16).map_err(|_| "invalid bits")?)
         } else if self.eat("^") {
-            let e = self.sint()?;
+            let exp = self.integer_text()?;
             match s {
-                "2" if (-1022..=1023).contains(&e) => pow2_f64(e as i32),
-                "10" => format!("1e{e}")
+                "2" => {
+                    let e = exp
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|e| (-1022..=1023).contains(e))
+                        .ok_or("invalid power literal")?;
+                    pow2_f64(e)
+                }
+                "10" => format!("1e{exp}")
                     .parse()
                     .map_err(|_| "invalid decimal power")?,
                 _ => return Err("invalid power literal".into()),
@@ -375,6 +388,16 @@ impl<'a> Parser<'a> {
         self.expect("..")?;
         Ok((lo, self.sint()?))
     }
+    fn wide_range(&mut self) -> Result<(i128, i128)> {
+        let bound = |p: &mut Self| -> Result<i128> {
+            p.integer_text()?
+                .parse()
+                .map_err(|_| "integer axis bound outside i128".into())
+        };
+        let lo = bound(self)?;
+        self.expect("..")?;
+        Ok((lo, bound(self)?))
+    }
     fn end_list(&self) -> bool {
         matches!(self.peek(), "" | "," | ")")
     }
@@ -390,10 +413,11 @@ impl<'a> Parser<'a> {
                 let lo = self.expr(0)?;
                 self.expect("..")?;
                 let hi = self.expr(0)?;
-                let step = if self.eat("step") { self.sint()? } else { 1 };
-                if step <= 0 {
-                    return Err("step must be positive".into());
-                }
+                let step = if self.eat("step") {
+                    positive_grid_step(&self.integer_text()?)?
+                } else {
+                    1
+                };
                 Axis::Ints(lo, hi, step)
             }
             "list" => {
@@ -431,7 +455,7 @@ impl<'a> Parser<'a> {
             }
             "pow10" => {
                 self.take()?;
-                let (lo, hi) = self.range()?;
+                let (lo, hi) = self.wide_range()?;
                 let mut ms = vec![];
                 if self.eat("x") {
                     ms.push(self.decimal()?);
@@ -452,7 +476,7 @@ impl<'a> Parser<'a> {
                 } else {
                     Expr::Number(self.number()?)
                 };
-                let (lo, hi) = self.range()?;
+                let (lo, hi) = self.wide_range()?;
                 Axis::Around(centre, lo, hi)
             }
             "uniform" | "strat" => {
@@ -464,11 +488,13 @@ impl<'a> Parser<'a> {
                     Draw::Uniform(lo, hi)
                 } else {
                     self.expect("in")?;
-                    let k = self.sint()?;
-                    if k < 1 {
-                        return Err("strat needs at least one stratum".into());
+                    let digits = self.integer_text()?;
+                    let denominator: f64 = digits.parse().map_err(|_| "invalid stratum count")?;
+                    if denominator < 1.0 || !denominator.is_finite() {
+                        return Err("strat needs a finite positive stratum count".into());
                     }
-                    Draw::Strat(lo, hi, k as u64)
+                    // Every possible row index is in the first period when K exceeds u64.
+                    Draw::Strat(lo, hi, digits.parse::<u64>().ok(), denominator)
                 };
                 Axis::Random(kind)
             }
@@ -492,7 +518,7 @@ impl<'a> Parser<'a> {
             }
             "randint" => {
                 self.take()?;
-                let (lo, hi) = self.range()?;
+                let (lo, hi) = self.wide_range()?;
                 if hi < lo {
                     return Err("empty randint range".into());
                 }
@@ -547,20 +573,11 @@ impl<'a> Parser<'a> {
         };
         let first = scaled(&a)?;
         let last = scaled(&b)?;
-        // A positive step wider than every legal span yields just the first point.
-        if s.starts_with('-') {
-            return Err("decimal step must be positive".into());
-        }
         let mut step_digits = s.replace('.', "");
         step_digits.push_str(&"0".repeat(digits - decimals(&s)));
-        let step = step_digits.trim_start_matches('0');
-        let step = if step.is_empty() {
-            0
-        } else {
-            step.parse::<i64>().unwrap_or(i64::MAX)
-        };
-        if step <= 0 || first.unsigned_abs().max(last.unsigned_abs()) >= 1 << 53 {
-            return Err("invalid decimal grid bounds or step".into());
+        let step = positive_grid_step(&step_digits)?;
+        if first.unsigned_abs().max(last.unsigned_abs()) >= 1 << 53 {
+            return Err("scaled decimal bounds must be below 2^53".into());
         }
         Ok(Axis::Decimal {
             first,
@@ -592,7 +609,7 @@ impl<'a> Parser<'a> {
                 SpaceSpec::Sample {
                     count,
                     axes,
-                    seed: self.seed()?,
+                    seed: self.integer_text()?,
                 }
             } else {
                 let mut groups = Vec::new();
