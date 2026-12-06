@@ -2167,85 +2167,138 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// vol. 1 8.3.8; `X87.FPTAN.INTEL-6-60.VALUE-reduction`).
 const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
 
-/// `sum_n (-1)^n z^n / (2n + k)!` (`k` 2: `(1 - cos x)/x^2`; `k` 3: `(x - sin x)/x^3`, both as
-/// functions of `z = x^2`), for `0 <= z <= 1/16`.
-fn big_trig_series(z: Big, k: u64) -> Big {
-    let mut f = 1u64;
-    for i in 2..=k {
-        f *= i;
-    }
-    let mut term = Big::from_u64(1).div_small(f);
-    let mut sum = term;
-    let mut n = k;
-    loop {
-        term = term.mul(z).div_small((n + 1) * (n + 2)).neg();
-        if negligible(&term, &sum) {
-            break;
-        }
-        sum = sum.add(term);
-        n += 2;
-    }
-    sum
-}
-
-/// The table path's polynomials in `z = d^2` (`|d|` up to 1/16), 67-bit coefficients: `1 - cos d =
-/// z P(z)` and `d - sin d = d z Q(z)`, P and Q cubics. They are minimax approximations on `|d| <=
-/// 65/1024` (P for the absolute error of cos d, Q for the relative error of sin d; Remez, not
-/// fitted): the error curves read from probes on INTEL-6-60 equioscillate as those do (lane x87d,
-/// dc-gj1cr.7, `X87.FPTAN.INTEL-6-60.VALUE-table-minimax`).
+/// The polynomials of the Intel FPTAN, minimax approximations (Remez, not fitted) whose error
+/// curves read from probes on INTEL-6-60 equioscillate as these do (lane x87d, dc-gj1cr.7,
+/// `X87.FPTAN.INTEL-6-60.VALUE-table-minimax`, `VALUE-small-minimax`), carried at 128 bits (the
+/// small path's sine loses rows when its coefficients are rounded to 67 or 70 bits). With
+/// `z = d^2`:
+/// in the table path (`|d|` up to 1/16) `1 - cos d = z P(z)` and `d - sin d = d z Q(z)`, P and Q
+/// cubics on `|d| <= 65/1024`, P of least absolute error in cos d, Q of least relative error in
+/// sin d; below 1/4 `(1 - cos x)/x^2` and `(x - sin x)/x^3` are H and G, quintics on `|x| <=
+/// 65/256` with the same criteria.
 const FPTAN_TABLE_P: [Big; 4] = [
     Big {
         neg: false,
         e: -2,
-        m: 0xffff_ffff_ffff_ff45_0000_0000_0000_0000,
+        m: 0xffff_ffff_ffff_ff44_ff8c_c6bd_0f40_0000,
     },
     Big {
         neg: true,
         e: -5,
-        m: 0xaaaa_aaaa_aa73_9f4b_6000_0000_0000_0000,
+        m: 0xaaaa_aaaa_aa73_9f4b_601b_e388_aaaa_aaab,
     },
     Big {
         neg: false,
         e: -10,
-        m: 0xb60b_60a1_e633_2abd_2000_0000_0000_0000,
+        m: 0xb60b_60a1_e633_2ac8_d381_0b60_b60b_60b6,
     },
     Big {
         neg: true,
         e: -16,
-        m: 0xd007_311a_4f21_f445_4000_0000_0000_0000,
+        m: 0xd007_311a_4f23_73a2_80d0_0d00_d00d_00d0,
     },
 ];
 const FPTAN_TABLE_Q: [Big; 4] = [
     Big {
         neg: false,
         e: -3,
-        m: 0xaaaa_aaaa_aaaa_aa88_a000_0000_0000_0000,
+        m: 0xaaaa_aaaa_aaaa_aa88_aa78_f00c_8b54_aaab,
     },
     Big {
         neg: true,
         e: -7,
-        m: 0x8888_8888_8874_8456_4000_0000_0000_0000,
+        m: 0x8888_8888_8874_8456_4cad_d277_8888_8889,
     },
     Big {
         neg: false,
         e: -13,
-        m: 0xd00d_00c1_664a_0e0c_6000_0000_0000_0000,
+        m: 0xd00d_00c1_664a_0df1_a096_8d00_d00d_00d0,
     },
     Big {
         neg: true,
         e: -19,
-        m: 0xb8ea_e330_0820_7431_e000_0000_0000_0000,
+        m: 0xb8ea_e330_081d_8922_960e_4472_800b_8ef2,
+    },
+];
+const FPTAN_SMALL_H: [Big; 6] = [
+    Big {
+        neg: false,
+        e: -2,
+        m: 0xffff_ffff_ffff_ffff_bfa2_5103_1650_9c00,
+    },
+    Big {
+        neg: true,
+        e: -5,
+        m: 0xaaaa_aaaa_aaaa_a84c_0791_ca74_640a_aaab,
+    },
+    Big {
+        neg: false,
+        e: -10,
+        m: 0xb60b_60b6_0b42_f753_f4aa_908e_b60b_60b6,
+    },
+    Big {
+        neg: true,
+        e: -16,
+        m: 0xd00d_00ce_b5b1_1345_04e1_3d00_d00d_00d0,
+    },
+    Big {
+        neg: false,
+        e: -22,
+        m: 0x93f2_75e8_7113_0fa2_c44b_69f5_333c_725b,
+    },
+    Big {
+        neg: true,
+        e: -29,
+        m: 0x8f49_d9a4_c89d_d100_26d4_c3d6_7f42_5f60,
+    },
+];
+const FPTAN_SMALL_G: [Big; 6] = [
+    Big {
+        neg: false,
+        e: -3,
+        m: 0xaaaa_aaaa_aaaa_aaaa_a215_6082_b137_602b,
+    },
+    Big {
+        neg: true,
+        e: -7,
+        m: 0x8888_8888_8888_87e6_bea3_75cd_89b0_8889,
+    },
+    Big {
+        neg: false,
+        e: -13,
+        m: 0xd00d_00d0_0cf0_f26b_b981_fd54_d00d_00d0,
+    },
+    Big {
+        neg: true,
+        e: -19,
+        m: 0xb8ef_1d29_ff1b_5784_a745_4c72_800b_8ef2,
+    },
+    Big {
+        neg: false,
+        e: -26,
+        m: 0xd732_22e6_968a_24e8_133f_25c1_bee3_8f10,
+    },
+    Big {
+        neg: true,
+        e: -33,
+        m: 0xb062_4323_93c6_abf3_1c19_8e91_d7b4_269e,
     },
 ];
 
+/// `k[0] + k[1] z + k[2] z^2 + ...` by Horner's rule in the 128-bit software float.
+fn big_poly(k: &[Big], z: Big) -> Big {
+    k[..k.len() - 1].iter().rev().fold(k[k.len() - 1], |acc, &c| acc.mul(z).add(c))
+}
+
 /// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
-/// toward zero to 67 bits: below 1/4 from `z = r^2` cut to 67 bits, the two series rounded to
-/// 64 bits as multiplier operands and the products cut to 67 bits (`big_trig_series`;
-/// `X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`); from 1/4 a table of quarter-binade
-/// intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus half its last
-/// place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`, sin d as
-/// `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`, `FPTAN_TABLE_Q`),
-/// the four products cut to 67 bits and the corrections cut to 67 bits before they are added.
+/// toward zero to 67 bits. Below 1/4: `z = r^2` cut to 67 bits, the two polynomials
+/// (`FPTAN_SMALL_H`, `FPTAN_SMALL_G`) rounded to 64 bits as multiplier operands and the products
+/// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`). From 1/4 a table of
+/// quarter-binade intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus
+/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`,
+/// sin d as `RN64(d - d z Q(z))` and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`,
+/// `FPTAN_TABLE_Q`), the four products cut to 67 bits and the corrections cut to 67 bits before
+/// they are added.
 fn fptan_sincos_intel(r: Big) -> (Big, Big) {
     let cut67 = |b: Big| Big {
         m: b.m & !((1u128 << 61) - 1),
@@ -2259,8 +2312,8 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         // cut67(r * RN64(z * RN64((r - sin r)/(r z)))); each difference with 1 or r is exact
         // (big_add_exact) and cut to 67 bits below.
         let z = cut67(ar.mul(ar));
-        let w = cut67(z.mul(big_round_nearest(big_trig_series(z, 2), 64)));
-        let p = big_round_nearest(big_trig_series(z, 3), 64);
+        let w = cut67(z.mul(big_round_nearest(big_poly(&FPTAN_SMALL_H, z), 64)));
+        let p = big_round_nearest(big_poly(&FPTAN_SMALL_G, z), 64);
         let d = cut67(ar.mul(big_round_nearest(z.mul(p), 64)));
         (big_add_exact(ar, d.neg()).0, big_add_exact(Big::from_u64(1), w.neg()).0)
     } else {
@@ -2274,10 +2327,9 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         );
         let d = ar.sub(centre);
         let z = d.mul(d);
-        let poly = |k: &[Big; 4]| k[..3].iter().rev().fold(k[3], |acc, &c| acc.mul(z).add(c));
-        let sd = big_round_nearest(d.sub(d.mul(z.mul(poly(&FPTAN_TABLE_Q)))), 64);
+        let sd = big_round_nearest(d.sub(d.mul(z.mul(big_poly(&FPTAN_TABLE_Q, z)))), 64);
         // 1 - cos d
-        let w = big_round_nearest(z.mul(big_round_nearest(poly(&FPTAN_TABLE_P), 64)), 64);
+        let w = big_round_nearest(z.mul(big_round_nearest(big_poly(&FPTAN_TABLE_P, z), 64)), 64);
         let ds = cut67(cut67(ck.mul(sd)).sub(cut67(sk.mul(w))));
         let dc = cut67(cut67(sk.mul(sd)).add(cut67(ck.mul(w))));
         (sk.add(ds), ck.sub(dc))
@@ -2835,6 +2887,22 @@ mod tests {
                 0xbffe_c42d_c98e_cb89_ec42,
             ],
         ];
+        // Below 1/4 the two series are degree-5 minimax polynomials in z on |x| <= 65/256: two
+        // operands the series miss (lane x87d, same host and day).
+        let small_minimax: [[u128; 4]; 2] = [
+            [
+                0xbffc_9a7f_df07_c753_30b1,
+                0xbffc_9bae_c0c2_a8fd_2524,
+                0xbffc_9bae_c0c2_a8fd_2525,
+                0xbffc_9bae_c0c2_a8fd_2524,
+            ],
+            [
+                0xbffc_fdcb_82fe_fd16_6104,
+                0xbffd_818f_b1d9_9315_5fcf,
+                0xbffd_818f_b1d9_9315_5fd0,
+                0xbffd_818f_b1d9_9315_5fcf,
+            ],
+        ];
         // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
         // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
@@ -2859,6 +2927,7 @@ mod tests {
             .chain(small)
             .chain(polynomial)
             .chain(minimax)
+            .chain(small_minimax)
             .chain(tiny)
         {
             let x = value(x);
