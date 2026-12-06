@@ -756,6 +756,31 @@ fn weibull_cumulative_publishes_subnormal_results() {
     }
 }
 
+/// The cumulative normal and lognormal standardise as the densities do: `(x - mean) / sd` on the
+/// x87 with the difference stored and the quotient stored. A binary64 difference or quotient
+/// lands one ulp of `z` away on double-rounding midpoints, hundreds of ulp far in the tail.
+/// Excel 16.0.20625.20142 (dc-ifw3z, lane fbl5): on 119 rows where the two give different
+/// NORM.S.DIST answers, LOGNORM.DIST, LOGNORMDIST and NORM.DIST equal the x87 one on 119.
+/// Columns: x, mean, sd, the cumulative, LN(x).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn normal_and_lognormal_cumulative_standardise_on_the_x87() {
+    for (x, mean, sd, expected, ln_x) in [
+        (0x3e58_03e5_bd6b_142a_u64, 0x4004_5242_22ac_882c_u64, 0x3ff0_2991_1155_0e8b_u64, 0x2da1_d3c5_d92b_6bf1_u64, 0xc031_9da0_5048_f538_u64),
+        (0x3f37_8d7c_d0db_7b72, 0x3fed_1e33_a920_3749, 0x3fd8_0cd4_9309_7c6b, 0x269c_8b1a_700e_09d4, 0xc01f_b976_37d5_84ec),
+        (0x3fc3_2f56_c0bc_9ee0, 0x4000_74d3_140a_ce0f, 0x3fd2_8587_aa1c_5d1d, 0x3732_1036_6269_6678, 0xbffe_5dd2_83d0_e260),
+        (0x3fb4_c9f1_a8b7_9774, 0x3fed_119a_363f_3e63, 0x3fd8_0514_dd5a_9a71, 0x3be8_43be_5dae_7f71, 0xc004_1609_d811_62c0),
+        (0x3f48_735c_6ce8_7dee, 0x4005_ce5f_b779_48ca, 0x3fe0_dc7b_365c_7224, 0x2f95_9ced_139f_83e9, 0xc01c_cd5d_711b_be5e),
+    ] {
+        let (x, mean, sd, expected, ln_x) =
+            (f64::from_bits(x), f64::from_bits(mean), f64::from_bits(sd), f64::from_bits(expected), f64::from_bits(ln_x));
+        exact(call("LOGNORM.DIST", vec![n(x), n(mean), n(sd), b(true)]), expected);
+        exact(call("LOGNORMDIST", vec![n(x), n(mean), n(sd)]), expected);
+        exact(call("NORM.DIST", vec![n(ln_x), n(mean), n(sd), b(true)]), expected);
+        exact(call("NORMDIST", vec![n(ln_x), n(mean), n(sd), b(true)]), expected);
+    }
+}
+
 /// Excel 20527 validates the signed-32-bit limit after truncating count arguments.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

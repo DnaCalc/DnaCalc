@@ -890,8 +890,9 @@ fn root<F: Fpu>(product: f64, count: usize) -> f64 {
 mod tests {
     use super::super::soft87::ext_pi;
     use super::super::{
-        Counting, Four, FourCall, Soft, SoftAmd, SoftIntel, atan_reduced_with, atan_with,
-        atan2_with, backend_name, cos_with, sin_with, take_counts, take_four_calls, tan_with,
+        Counting, Four, FourCall, Soft, SoftAmd, SoftIntel, SoftTwin, atan_reduced_with,
+        atan_with, atan2_with, backend_name, cos_with, sin_with, take_counts, take_four_calls,
+        tan_with,
     };
     use super::*;
 
@@ -1193,11 +1194,11 @@ mod tests {
         let exact = 4.0 * (4.0_f64 / 3.0).ln() + 3.0 - 4.0;
         assert!((deviance_series::<Soft>(4.0, 3.0) - exact).abs() < 1e-15);
         assert_eq!(
-            beta_fraction::<Soft>(333.0, 668.0, 0.02, 0.98, 1.0).to_bits(),
+            beta_fraction::<SoftTwin>(333.0, 668.0, 0.02, 0.98, 1.0).to_bits(),
             excel_beta_fraction(333.0, 668.0, 0.02, 0.98, 1.0).to_bits()
         );
         assert_eq!(
-            beta_fraction::<Soft>(
+            beta_fraction::<SoftTwin>(
                 f64::from_bits(0x4058c00000000000),
                 f64::from_bits(0x4051400000000000),
                 f64::from_bits(0x3fdb5a1acae6e132),
@@ -1215,7 +1216,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            beta_fraction::<Soft>(
+            beta_fraction::<SoftTwin>(
                 f64::from_bits(0x4052c6332067e1c5),
                 f64::from_bits(0x4075a08eb4a012f8),
                 f64::from_bits(0x3fc0f909c78ccfab),
@@ -1233,7 +1234,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            beta_fraction::<Soft>(
+            beta_fraction::<SoftTwin>(
                 f64::from_bits(0x4059000000000029),
                 f64::from_bits(0x405e000000000000),
                 f64::from_bits(0x3fd999999999999a),
@@ -1273,19 +1274,19 @@ mod tests {
             .is_nan()
         );
         assert_eq!(
-            beta_up_sum::<Soft>(3.5, 0.5, 0.875, 0.125, 20).to_bits(),
+            beta_up_sum::<SoftTwin>(3.5, 0.5, 0.875, 0.125, 20).to_bits(),
             excel_beta_up_sum(3.5, 0.5, 0.875, 0.125, 20).to_bits()
         );
         assert_eq!(
-            beta_up_sum::<Soft>(7.25, 0.24, 0.79, 0.21, 20).to_bits(),
+            beta_up_sum::<SoftTwin>(7.25, 0.24, 0.79, 0.21, 20).to_bits(),
             excel_beta_up_sum(7.25, 0.24, 0.79, 0.21, 20).to_bits()
         );
         assert_eq!(
-            rlog1::<Soft>(-0.0215).to_bits(),
+            rlog1::<SoftTwin>(-0.0215).to_bits(),
             excel_rlog1(-0.0215).to_bits()
         );
         assert_eq!(
-            rlog1::<Soft>(0.0269).to_bits(),
+            rlog1::<SoftTwin>(0.0269).to_bits(),
             excel_rlog1(0.0269).to_bits()
         );
         for rate in [
@@ -1296,12 +1297,12 @@ mod tests {
             0.375,
         ] {
             assert_eq!(
-                log1p_times::<Soft>(&ext_one(), rate).to_bits(),
+                log1p_times::<SoftTwin>(&ext_one(), rate).to_bits(),
                 excel_log1p_times(1.0, rate).to_bits()
             );
         }
         assert_eq!(
-            beta_power_series::<Soft>(
+            beta_power_series::<SoftTwin>(
                 401.5,
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac17),
@@ -1312,7 +1313,7 @@ mod tests {
             0
         );
         assert_eq!(
-            beta_power_series::<Soft>(
+            beta_power_series::<SoftTwin>(
                 401.5,
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac18),
@@ -1330,7 +1331,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            beta_bgrat::<Soft>(
+            beta_bgrat::<SoftTwin>(
                 22_500.0,
                 0.5,
                 -0.5,
@@ -1360,7 +1361,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            beta_bgrat::<Soft>(
+            beta_bgrat::<SoftTwin>(
                 31.755268574212185,
                 0.7241509281178736,
                 -0.2758490718821264,
@@ -1390,7 +1391,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            beta_bup160_rescaled::<Soft>(
+            beta_bup160_rescaled::<SoftTwin>(
                 933.0,
                 1.0,
                 f64::from_bits(0x3fddc2cf0abec727),
@@ -1412,7 +1413,7 @@ mod tests {
             .to_bits()
         );
         assert_eq!(
-            stirling_recurrence::<Soft>(f64::from_bits(0x3e57_cc21_e400_0000), 6.0).to_bits(),
+            stirling_recurrence::<SoftTwin>(f64::from_bits(0x3e57_cc21_e400_0000), 6.0).to_bits(),
             excel_stirling_recurrence(f64::from_bits(0x3e57_cc21_e400_0000), 6.0).to_bits()
         );
         let terms_1499 = [
@@ -1421,7 +1422,7 @@ mod tests {
             f64::from_bits(0xc034_deb2_9cc1_007c),
         ];
         assert_eq!(
-            exp_running::<Soft>(std::f64::consts::LN_2, &terms_1499).to_bits(),
+            exp_running::<SoftTwin>(std::f64::consts::LN_2, &terms_1499).to_bits(),
             excel_exp_running(std::f64::consts::LN_2, &terms_1499).to_bits()
         );
     }
@@ -1478,7 +1479,7 @@ mod tests {
             let probe_x = if b < 1.0 { 1.0 - x } else { x };
             let lnb = crate::ported::special_math_common::excel_ln_beta(a, b);
             assert_eq!(
-                beta_power_series::<Soft>(a, b, probe_x, lnb, true).to_bits(),
+                beta_power_series::<SoftTwin>(a, b, probe_x, lnb, true).to_bits(),
                 excel_beta_power_series(a, b, probe_x, lnb, true).to_bits(),
             );
         }
