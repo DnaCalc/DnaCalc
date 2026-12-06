@@ -132,6 +132,15 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if matches!(a[1].core_ref(), CoreRef::Logical(_)) {
         return fail(WorksheetErrorCode::Value);
     }
+    if let CoreRef::Text(code) = a[1].core_ref()
+        && code.utf16_code_units().windows(2)
+            .filter(|pair| *pair == [u16::from(b'['), u16::from(b'$')])
+            .nth(1)
+            .is_some()
+        && format::has_repeated_currency_tag(&code.to_string_lossy())
+    {
+        return fail(WorksheetErrorCode::Value);
+    }
     // Excel 16.0.20527: a numeric format argument has no text section, so a
     // logical value is returned as text without consulting the host locale.
     if let (CoreRef::Logical(value), CoreRef::Number(code)) =
