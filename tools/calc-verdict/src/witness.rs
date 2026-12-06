@@ -18,6 +18,12 @@
 //! set was pinned, encoded like a result, or `fault:<name>` for a refusal. A pinned set therefore
 //! fails on any change of a calculated result, a regression or a gain.
 //!
+//! A `dnacalc-witness-set/2` file (one JSON object per line, typed values; `witness_v2.rs`) decodes
+//! into the same rows. Where version 1 has no token for a value (text that reads as `0x` and 16
+//! hex digits, text with a lone surrogate, an omitted argument), a row holds the typed form
+//! (`{"text": "<code units>"}`, `{"missing": true}`), and a result its typed form's JSON text;
+//! [`decode_argument`] and [`decode_result`] read those too.
+//!
 //! [`Severity`] is OxFunc's ODR-FN-005 classing of one row: exact, last bit (1 to 4 units in the
 //! last place, or +0 against -0), numeric (5 to 1024), gross (opposite signs, a non-finite value, or
 //! more than 1024) and structural (a different kind of value, or a different error or text). A text
@@ -164,7 +170,12 @@ fn error_from_variant(name: &str) -> Option<WorksheetErrorCode> {
     WorksheetErrorCode::all()
         .into_iter()
         .find(|code| format!("{code:?}").eq_ignore_ascii_case(name))
+        .or_else(|| crate::typed::error_from_name(name))
 }
+
+/// The one-member objects of the typed form (version 2's values), which a row holds where
+/// version 1 has no token.
+const TYPED_KINDS: [&str; 6] = ["number", "text", "logical", "empty", "missing", "array"];
 
 fn scalar(node: &Value, path: &str) -> Result<CalcValue, String> {
     match node {
@@ -174,6 +185,11 @@ fn scalar(node: &Value, path: &str) -> Result<CalcValue, String> {
         }),
         Value::Bool(b) => Ok(CalcValue::logical(*b)),
         Value::Null => Ok(CalcValue::empty()),
+        Value::Object(fields)
+            if fields.len() == 1 && fields.keys().all(|k| TYPED_KINDS.contains(&k.as_str())) =>
+        {
+            crate::portfolio::typed_value(node).map_err(|e| format!("{path}: {e}"))
+        }
         Value::Object(fields) if fields.len() == 1 => fields
             .get("error")
             .and_then(Value::as_str)
@@ -221,6 +237,16 @@ pub fn decode_argument(node: &Value, path: &str) -> Result<CalcValue, String> {
 /// A witness result as a value: Excel's reading or a pinned calculated result. A pinned refusal
 /// (`fault:...`) is not a value and is an error here.
 pub fn decode_result(text: &str) -> Result<CalcValue, String> {
+    if text.starts_with('{') {
+        let value = crate::portfolio::typed_value(
+            &serde_json::from_str(text).map_err(|e| format!("witness result {text}: {e}"))?,
+        )?;
+        return if value.is_missing() {
+            Err("a witness result is never missing".to_owned())
+        } else {
+            Ok(value)
+        };
+    }
     if text == "empty" {
         return Ok(CalcValue::empty());
     }
@@ -228,9 +254,11 @@ pub fn decode_result(text: &str) -> Result<CalcValue, String> {
         let path = "witness result";
         let node = crate::json::parse(body.as_bytes(), path).map_err(|e| e.to_string())?;
         let value = crate::typed::decode_value(&node, path).map_err(|e| e.to_string())?;
-        return value.as_array().is_some().then_some(value).ok_or_else(|| {
-            "an array witness result must hold a rectangular array".to_owned()
-        });
+        return value
+            .as_array()
+            .is_some()
+            .then_some(value)
+            .ok_or_else(|| "an array witness result must hold a rectangular array".to_owned());
     }
     if let Some(b) = bits(text) {
         return Ok(CalcValue::number(f64::from_bits(b)));
@@ -261,9 +289,10 @@ pub fn encode_result(value: &CalcValue) -> Option<String> {
         CoreValue::Logical(b) => Some(if *b { "logical:True" } else { "logical:False" }.to_owned()),
         CoreValue::Text(t) => Some(format!("text:{}", t.to_string_lossy())),
         CoreValue::Empty => Some("empty".into()),
-        CoreValue::Array(_) if crate::typed::representable(value) => {
-            Some(format!("array:{}", crate::typed::value_out(value).compact()))
-        }
+        CoreValue::Array(_) if crate::typed::representable(value) => Some(format!(
+            "array:{}",
+            crate::typed::value_out(value).compact()
+        )),
         _ => None,
     }
 }
@@ -483,6 +512,8 @@ pub struct WitnessRow {
     pub reading: String,
     /// The calculated result when the set was pinned, for a row it did not match.
     pub calc_func: Option<String>,
+    /// What a version 2 row adds: forms, further readings, reasons and provenance.
+    pub v2: Option<crate::witness_v2::RowV2>,
 }
 
 /// A pinned witness set of one function.
@@ -492,6 +523,9 @@ pub struct WitnessSet {
     pub selection: String,
     pub readings: Vec<ReadingSource>,
     pub witnesses: Vec<WitnessRow>,
+    /// A version 2 file's header fields other than `format` and `function`, as written (the
+    /// readings among them); `None` for version 1.
+    pub header: Option<Map<String, Value>>,
 }
 
 fn text_field(node: &Map<String, Value>, name: &str, path: &str) -> Result<String, String> {
@@ -515,8 +549,17 @@ pub fn result_index(row: &Map<String, Value>) -> Option<(usize, usize)> {
 }
 
 impl WitnessSet {
-    /// Reads a `dnacalc-witness-set/1` file.
+    /// Reads a `dnacalc-witness-set/1` file, or a `dnacalc-witness-set/2` file (whose first line is
+    /// its header).
     pub fn decode(bytes: &[u8]) -> Result<WitnessSet, String> {
+        let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
+        if serde_json::from_slice::<Value>(first).is_ok_and(|header| {
+            header.get("format").and_then(Value::as_str)
+                == Some(crate::witness_v2::WITNESS_SET_FORMAT_2)
+        }) {
+            let text = std::str::from_utf8(bytes).map_err(|e| format!("witness set: {e}"))?;
+            return crate::witness_v2::decode(text);
+        }
         let root: Value = serde_json::from_slice(bytes).map_err(|e| format!("witness set: {e}"))?;
         let root = root.as_object().ok_or("witness set: not an object")?;
         if root.get("format").and_then(Value::as_str) != Some(WITNESS_SET_FORMAT) {
@@ -574,6 +617,7 @@ impl WitnessSet {
                 expected: text_field(node, "expected_bits", &path)?,
                 reading,
                 calc_func: optional_text(node, "calc_func"),
+                v2: None,
             });
         }
         Ok(WitnessSet {
@@ -581,6 +625,7 @@ impl WitnessSet {
             selection,
             readings,
             witnesses,
+            header: None,
         })
     }
 
@@ -849,7 +894,9 @@ mod tests {
                 expected: "0x4005bf0a8b145769".into(),
                 reading: "r0".into(),
                 calc_func: Some("0x4005bf0a8b14576a".into()),
+                v2: None,
             }],
+            header: None,
         };
         let text = set.encode();
         assert_eq!(WitnessSet::decode(text.as_bytes()).unwrap(), set);
