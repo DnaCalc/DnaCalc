@@ -1647,6 +1647,21 @@ fn ets_short_cycle_uses_the_unrounded_bin_period() {
     }
 }
 
+/// Excel 16.0.20625.20142 keeps period four at this adjacent-input
+/// boundary, where standardizing the deviations changes the crest order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_displaced_period_four_checks_standardized_crests() {
+    let history = [
+        0x4007_b2a3_def7_0765, 0x3fdf_b011_d6b4_0fd0, 0x3ff9_dd7e_a5a9_628a, 0x3fd2_4d25_aeff_0956,
+        0x4004_e5cf_c31a_1462, 0xbfd0_0e91_c051_be1e, 0x3f90_1f4e_18a8_5590, 0x3fd6_efc4_89e0_d862,
+        0x3ff0_aee2_c656_c3b6, 0xbfd0_91ba_2f4b_bf26, 0xbff5_1dd8_5d44_8067, 0xbfea_fa43_2c6a_8ada,
+        0xbfda_9ab1_a8f8_0116, 0x3fe4_1b5f_eeb2_8abc, 0xbfeb_5e80_298d_0cb7,
+    ].map(f64::from_bits);
+    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 4.0);
+}
+
 /// Excel 16.0.20625.20142 includes the wider competing window when
 /// checking the second autocorrelation crest of the period-three candidate.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
