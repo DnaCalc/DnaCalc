@@ -104,6 +104,8 @@ const FUZZ_STATUS: &str = crate::fuzz::coverage::FUZZ_STATUS_PATH;
 const CANARIES: &str = "crates/calc-func/tests/canaries";
 const CLASS_STATUS: &str = "crates/calc-func/class-status.tsv";
 const BATCH_STATUS: &str = "crates/calc-func/batch-status.tsv";
+/// Hard x87 on the Ryzen that runs Excel: the class whose counts the page shows (design section 7).
+const REFERENCE_CLASS: &str = "hard/AMD-23-96";
 const RELEASES: &str = "docs/plan/RELEASES.md";
 const VBA: &str = "crates/calc-vba/tests/corpus/baseline.json";
 const SAMPLE: &str = "crates/calc-doc/tests/fixtures/cdoc_m1_2/d1.xlsx";
@@ -1380,25 +1382,54 @@ fn portfolio_section(root: &Path) -> Result<String, String> {
             }
         }
     }
-    let batched: std::collections::BTreeSet<String> = fs::read_to_string(root.join(BATCH_STATUS))
-        .map(|table| {
-            table
-                .lines()
-                .skip(1)
-                .filter_map(|line| line.split('\t').next())
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
+    // Verified generator batches (GB.8): every captured function, and the reference class's
+    // distinct invocations and distinct discrepancies (plan section 6.2: counts, never a rate).
+    let mut batched = std::collections::BTreeSet::new();
+    let mut batch_functions = std::collections::BTreeSet::new();
+    let (mut batch_distinct, mut batch_discrepancies) = (0u64, 0u64);
+    if let Ok(table) = fs::read_to_string(root.join(BATCH_STATUS)) {
+        let mut rows = table.lines().map(|line| line.split('\t').collect::<Vec<_>>());
+        let headers = rows.next().ok_or("missing batch-status header")?;
+        let col = |name: &str| {
+            headers
+                .iter()
+                .position(|label| *label == name)
+                .ok_or_else(|| format!("{BATCH_STATUS}: missing {name} column"))
+        };
+        let [function, class, distinct, discrepancies] = [
+            col("function")?,
+            col("platform_class")?,
+            col("distinct")?,
+            col("distinct_discrepancies")?,
+        ];
+        for row in rows.filter(|row| row.len() > 1) {
+            let name = row[function].to_owned();
+            batched.insert(name.clone());
+            if row.get(class).copied() != Some(REFERENCE_CLASS) {
+                continue;
+            }
+            let count = |i: usize| {
+                row.get(i)
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .ok_or_else(|| format!("{BATCH_STATUS}: invalid row {row:?}"))
+            };
+            batch_distinct += count(distinct)?;
+            batch_discrepancies += count(discrepancies)?;
+            batch_functions.insert(name);
+        }
+    }
     let in_place = functions.iter().filter(|f| batched.contains(*f)).count() as u64;
     let mut html = String::from("<h2>Per-function test portfolio</h2>");
     let _ = write!(
         html,
-        r#"<div class="site-table"><table><thead><tr><th>Total</th><th>Count</th><th>From</th></tr></thead><tbody><tr><th scope="row">Functions with a portfolio in place</th><td>{}</td><td>a canary file and batches captured at the reference key (<code>batch-status.tsv</code>, GB.8): no function has captured batches yet</td></tr><tr><th scope="row">Canary rows</th><td>{}</td><td>{} canary files, {} functions with their aliases (<code>crates/calc-func/tests/canaries</code>)</td></tr><tr><th scope="row">Rows awaiting an Intel Excel reading</th><td>{}</td><td>{} functions (<code>crates/calc-func/class-status.tsv</code>, Intel class lines)</td></tr></tbody></table></div>"#,
+        r#"<div class="site-table"><table><thead><tr><th>Total</th><th>Count</th><th>From</th></tr></thead><tbody><tr><th scope="row">Functions with a portfolio in place</th><td>{}</td><td>a canary file and batches captured at the reference key (<code>batch-status.tsv</code>, GB.8): no function has captured batches yet</td></tr><tr><th scope="row">Canary rows</th><td>{}</td><td>{} canary files, {} functions with their aliases (<code>crates/calc-func/tests/canaries</code>)</td></tr><tr><th scope="row">Distinct invocations in verified generator batches</th><td>{}</td><td>{} functions with at least one batch; {} distinct discrepancies beside them (<code>crates/calc-func/batch-status.tsv</code>, reference class)</td></tr><tr><th scope="row">Rows awaiting an Intel Excel reading</th><td>{}</td><td>{} functions (<code>crates/calc-func/class-status.tsv</code>, Intel class lines)</td></tr></tbody></table></div>"#,
         number(in_place),
         number(canary_rows),
         number(files),
         number(functions.len() as u64),
+        number(batch_distinct),
+        number(batch_functions.len() as u64),
+        number(batch_discrepancies),
         number(awaiting),
         number(awaiting_functions.len() as u64),
     );
@@ -1725,10 +1756,20 @@ mod tests {
         assert!(html.contains("with a portfolio in place</th><td>0</td>"));
         assert!(html.contains(r#"Canary rows</th><td>3</td><td>1 canary files, 2 functions"#));
         assert!(html.contains("Rows awaiting an Intel Excel reading</th><td>13</td><td>1 functions"));
-        fs::write(base.join(BATCH_STATUS), "function\tbatch\nBINOMDIST\tx\nPOWER\ty\n").unwrap();
+        assert!(html.contains("verified generator batches</th><td>0</td><td>0 functions with at least one batch; 0 distinct discrepancies"));
+        fs::write(
+            base.join(BATCH_STATUS),
+            "function\tbatch\tdistinct\tdistinct_discrepancies\tplatform_class\n\
+             BINOMDIST\ta\t4294290\t9\thard/AMD-23-96\n\
+             BINOMDIST\tb\t1000000\t0\thard/AMD-23-96\n\
+             BINOMDIST\ta\t4294290\t66\tsoft-amd\n\
+             POWER\ty\t10\t1\thard/INTEL-6-60\n",
+        )
+        .unwrap();
         let html = portfolio_section(&base).unwrap();
         fs::remove_dir_all(&base).unwrap();
         assert!(html.contains("with a portfolio in place</th><td>1</td>"));
+        assert!(html.contains("verified generator batches</th><td>5,294,290</td><td>1 functions with at least one batch; 9 distinct discrepancies"));
     }
 
     /// Native-only: writes a temporary fuzz-status.tsv and checks /status fuzz rendering.
