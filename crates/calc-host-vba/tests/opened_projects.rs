@@ -263,8 +263,7 @@ fn local_books_calculate_as_excel_reopened_them() {
         eprintln!("{label}: {} of {} B cells as Excel", excel.len() - differ.len(), excel.len());
         all.extend(differ.into_iter().map(|row| format!("{label} {row}")));
     }
-    // Unknown calls in a macro-enabled book stay refused where Excel gives #NAME? (dc-ahd1e);
-    // an own-workbook-qualified call with no VBA stays refused (dc-snz.9).
+    // Unknown calls in a macro-enabled book stay refused where Excel gives #NAME? (dc-ahd1e).
     let refused = |book: &str, rows: &[u32]| {
         rows.iter()
             .map(|row| format!("{book} B{row}: excel Some(\"#NAME?\") ours Some(\"refused\")"))
@@ -274,7 +273,6 @@ fn local_books_calculate_as_excel_reopened_them() {
         refused("local.xlsm", &[5, 6, 7, 8, 18, 27]),
         refused("local.xlsb", &[5, 6, 7, 8, 10, 14, 18, 27]),
         refused("loaded-xml.xlsb", &[5, 6, 7, 8, 18, 27]),
-        refused("stripped.xlsx", &[3, 4]),
     ]
     .concat();
     assert_eq!(all, known);

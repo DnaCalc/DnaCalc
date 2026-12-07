@@ -1753,7 +1753,11 @@ impl<'c> Lowering<'c> {
                 block,
                 tasks,
             );
-        } else if self.complete_registry {
+        } else if self.complete_registry || (own && self.catalog.unknown_calls_are_names()) {
+            // A workbook that can hold no function of its own gives its own qualified call
+            // #NAME?, as it does an unqualified one (Excel 16.0.20527 reopening stripped.xlsx,
+            // local.xlsm without its VBA: `stripped.xlsx!MyFunc(2)` and
+            // `stripped.xlsx!Module1.MyFunc(2)` are #NAME?; VBA_UDF_NAMES_IN_FILES.md section 3).
             self.blocks[block].push(Instruction::Literal(Literal::Error(
                 WorksheetErrorCode::Name,
             )));
