@@ -23,7 +23,6 @@
 }
 
 .dna-fe-mast-title {
-    border-inline-start: 1px solid currentColor;
     padding-inline-start: var(--dna-gap-3);
     font-weight: 450;
 }
@@ -73,7 +72,6 @@
 .dna-fe-section {
     box-sizing: border-box;
     background: var(--dna-paper);
-    border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-panel);
     padding: var(--dna-gap-5);
     margin-block-end: var(--dna-gap-4);
@@ -81,7 +79,6 @@
 
 .dna-fe-editor {
     background: var(--dna-paper);
-    border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-panel);
     padding: var(--dna-gap-3);
 }
@@ -116,8 +113,10 @@
     font: inherit;
 }
 
-.dna-fe-workbench button { cursor: pointer; }
-.dna-fe-workbench button:hover { background: var(--dna-paper-2); }
+/* dc-cj2p5: a button is set apart by its fill, not a line. The transparent border keeps its size
+   and is drawn in forced colours; inputs and selects keep their line. */
+.dna-fe-workbench button { cursor: pointer; background: var(--dna-paper-2); border-color: transparent; }
+.dna-fe-workbench button:hover { background: var(--dna-line); }
 
 .dna-fe-workbench button.dna-fe-primary {
     background: var(--dna-chrome);
@@ -257,7 +256,8 @@
 .dna-fe-steps button { text-align: start; }
 
 .dna-fe-rule, .dna-fe-trust {
-    border: 1px solid var(--dna-line);
+    background: var(--dna-paper-2);
+    border-radius: var(--dna-radius-chip);
     margin-block: var(--dna-gap-3);
     min-inline-size: 0;
     padding: var(--dna-gap-3);
@@ -266,8 +266,7 @@
 
 .dna-fe-rule-match {
     display: block;
-    border-inline-start: 2px solid currentColor;
-    padding-inline-start: var(--dna-gap-2);
+    font-weight: 600;
     color: var(--dna-accent-ink);
     font-size: 0.8125rem;
 }
@@ -284,7 +283,7 @@
     padding: 0;
 }
 .dna-fe-word, .dna-fe-call {
-    border: 1px solid var(--dna-line);
+    background: var(--dna-paper-2);
     border-radius: var(--dna-radius-panel);
     min-inline-size: 0;
     overflow-wrap: anywhere;
@@ -336,7 +335,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--dna-gap-4);
-    border-inline-start: 1px solid var(--dna-line);
     padding-inline-start: var(--dna-gap-5);
 }
 .fx-rail h2, .fx-steps h2, .fx-start h2, .fx-more h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dna-ink-2); margin: 0 0 var(--dna-gap-2); }
@@ -349,7 +347,6 @@
 .fx-note, .fx-hint { color: var(--dna-ink-2); font-size: 0.8125rem; margin: 0; }
 .fx-card {
     background: var(--dna-paper);
-    border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-panel);
     padding: var(--dna-gap-3);
     display: flex;
@@ -357,9 +354,9 @@
     gap: var(--dna-gap-2);
 }
 .fx-card .dna-fe-editor { border: 0; padding: 0; }
-.fx-answer { border-block-start: 1px solid var(--dna-line); padding-block-start: var(--dna-gap-2); min-inline-size: 0; }
-.fx-answer-body { border-inline-start: 3px solid transparent; padding-inline-start: var(--dna-gap-2); }
-.fx-answer-body.fx-dim { border-inline-start-color: var(--dna-line); }
+.fx-answer { padding-block-start: var(--dna-gap-3); min-inline-size: 0; }
+/* The value lines up with the formula's text; a pending answer is dimmed by its colour. */
+.fx-answer-body { padding-inline-start: calc(var(--dna-gap-2) + 3px); }
 .fx-answer-body.fx-dim .fx-value { color: var(--dna-ink-2); }
 .fx-value-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dna-gap-2) var(--dna-gap-3); }
 .fx-value { font: 600 1.75rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--dna-ink); overflow-wrap: anywhere; }
@@ -370,12 +367,12 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--dna-ink);
-    border: 1px solid var(--dna-line);
+    background: var(--dna-paper-2);
     border-radius: var(--dna-radius-chip);
     padding: 0 0.45em;
 }
 .fx-meaning { color: var(--dna-ink-2); }
-.fx-match { background: var(--dna-accent-soft); outline: 2px solid var(--dna-accent-ink); outline-offset: 2px; border-radius: 4px; }
+.fx-match { background: var(--dna-accent-soft); box-shadow: 0 0 0 0.25em var(--dna-accent-soft); border-radius: 4px; }
 .fx-rule-mark { font-size: 0.8125rem; color: var(--dna-ink); }
 .fx-raw { margin: var(--dna-gap-1) 0 0; color: var(--dna-ink-2); font: 0.8125rem ui-monospace, monospace; overflow-wrap: anywhere; }
 .fx-same, .fx-sr {
@@ -404,13 +401,16 @@
 .fx-held { margin: 0; color: var(--dna-ink); font-weight: 600; }
 .fx-refusal p { margin: 0 0 var(--dna-gap-1); }
 .fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
-.dna-fe-workbench button.fx-offer { border-color: var(--dna-accent-ink); }
+.dna-fe-workbench button.fx-offer { background: var(--dna-accent-soft); color: var(--dna-accent-ink); font-weight: 600; }
 .fx-dline { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
-.dna-fe-workbench button.fx-quiet { background: transparent; color: var(--dna-ink); border-style: dashed; font-size: 0.875rem; text-align: start; }
-.dna-fe-workbench button.fx-quiet[aria-expanded="true"] { border-style: solid; background: var(--dna-paper-2); }
+/* A quiet button opens a shelf: a disclosure set by type, its state in its triangle. */
+.dna-fe-workbench button.fx-quiet { background: transparent; color: var(--dna-ink); font-size: 0.875rem; text-align: start; padding-inline: 0.2em; }
+.dna-fe-workbench button.fx-quiet::before { content: "▸ "; color: var(--dna-ink-2); }
+.dna-fe-workbench button.fx-quiet[aria-expanded="true"] { font-weight: 600; }
+.dna-fe-workbench button.fx-quiet[aria-expanded="true"]::before { content: "▾ "; }
+.dna-fe-workbench button.fx-quiet:hover { background: var(--dna-paper-2); }
 .fx-display {
     background: var(--dna-paper);
-    border: 1px solid var(--dna-line);
     border-radius: var(--dna-radius-panel);
     padding: var(--dna-gap-4);
     display: grid;
@@ -424,11 +424,11 @@
 .fx-check { display: flex; gap: var(--dna-gap-2); align-items: flex-start; font-size: 0.875rem; margin-block-end: var(--dna-gap-2); }
 .fx-chips, .fx-starters, .fx-choices { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); list-style: none; padding: 0; margin: 0; }
 .dna-fe-workbench button.fx-chip { font: 0.8125rem ui-monospace, monospace; padding: 0.2em 0.55em; }
-.dna-fe-workbench button.fx-chip[aria-pressed="true"] { background: var(--dna-accent-soft); border-color: var(--dna-accent-ink); }
+.dna-fe-workbench button.fx-chip[aria-pressed="true"] { background: var(--dna-accent-soft); color: var(--dna-accent-ink); }
 .fx-look h3 { margin: 0 0 var(--dna-gap-2); }
 .fx-start h2 { margin-block-end: var(--dna-gap-2); }
 .dna-fe-workbench button.fx-starter { display: inline-flex; align-items: center; gap: var(--dna-gap-2); }
-.dna-fe-workbench button.fx-starter[aria-current="step"] { background: var(--dna-accent-soft); border-color: var(--dna-accent-ink); }
+.dna-fe-workbench button.fx-starter[aria-current="step"] { background: var(--dna-accent-soft); color: var(--dna-accent-ink); }
 .fx-num {
     display: inline-grid;
     place-items: center;
@@ -439,7 +439,7 @@
     color: var(--dna-chrome-ink);
     font-size: 0.75rem;
 }
-.fx-story { margin-block-start: var(--dna-gap-2); border-inline-start: 3px solid var(--dna-accent-ink); padding-inline-start: var(--dna-gap-3); }
+.fx-story { margin-block-start: var(--dna-gap-2); background: var(--dna-accent-soft); border-radius: var(--dna-radius-chip); padding: var(--dna-gap-2) var(--dna-gap-3); }
 .fx-story p { margin: 0 0 var(--dna-gap-1); }
 .fx-tabs { display: none; }
 .fx-steps h2 { margin: 0; }
@@ -473,7 +473,7 @@
 .fx-used { list-style: none; padding: 0; margin: 0 0 var(--dna-gap-3); display: grid; gap: var(--dna-gap-2); }
 .fx-used li { display: grid; gap: var(--dna-gap-1); }
 .dna-fe-workbench button.fx-fn { justify-self: start; font: 600 0.875rem ui-monospace, monospace; }
-.fx-fncard { border: 1px solid var(--dna-line); border-radius: var(--dna-radius-panel); padding: var(--dna-gap-3); margin-block-end: var(--dna-gap-3); }
+.fx-fncard { background: var(--dna-paper); border-radius: var(--dna-radius-panel); padding: var(--dna-gap-3); margin-block-end: var(--dna-gap-3); }
 .fx-fncard .oc-help { border: 0; padding: 0; margin: 0 0 var(--dna-gap-2); background: transparent; }
 .fx-handbook { font-weight: 600; }
 .fx-context {
@@ -481,11 +481,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--dna-gap-2) var(--dna-gap-4);
-    border: 1px solid var(--dna-line);
-    border-inline-start: 3px solid var(--dna-accent-ink);
     border-radius: var(--dna-radius-panel);
     padding: var(--dna-gap-3);
-    background: var(--dna-paper);
+    background: var(--dna-accent-soft);
 }
 .fx-daily { display: grid; }
 /* dc-5z659: an Inputs panel with nothing in it is one line: "Inputs · none" and Add. */
@@ -524,7 +522,7 @@
     .fx-context { order: 1; } .fx-caption { order: 2; } .fx-toolbar { order: 3; } .fx-note { order: 3; }
     .fx-card { order: 4; }
     .fx-dline { display: none; }
-    .fx-tabs { order: 6; display: flex; gap: 0; border-block-end: 1px solid var(--dna-line); overflow-x: auto; }
+    .fx-tabs { order: 6; display: flex; gap: 0; overflow-x: auto; }
     .dna-fe-workbench .fx-tabs button { border: 0; border-block-end: 3px solid transparent; border-radius: 0; background: transparent; flex: 1 0 auto; }
     .dna-fe-workbench .fx-tabs button[aria-selected="true"] { border-block-end-color: var(--dna-accent-ink); font-weight: 650; }
     .fx-display, .fx-inputs, .fx-functions, .fx-steps { order: 7; display: none; }
@@ -538,7 +536,6 @@
         display: flex;
         gap: var(--dna-gap-1);
         align-items: center;
-        border-block-start: 1px solid var(--dna-line);
         padding-block-start: var(--dna-gap-2);
     }
     .fx-keybar-keys { display: flex; gap: var(--dna-gap-1); overflow-x: auto; flex: 1 1 auto; min-inline-size: 0; }
@@ -571,7 +568,7 @@ h1.dna-fe-mast-title { font-size: 1rem; margin: 0; font-weight: 450; }
 .fx-outline li[data-current="true"] :is(.fx-step-text, .fx-step-value, .fx-step-kind) { color: var(--dna-ink); }
 
 /* The action row sits in the card under the answer, so the formula starts high on the page. */
-.fx-card .fx-toolbar { border-block-start: 1px solid var(--dna-line); padding-block-start: var(--dna-gap-2); }
+.fx-card .fx-toolbar { padding-block-start: var(--dna-gap-2); }
 .fx-card .fx-note { margin-block-start: var(--dna-gap-1); }
 @container fxbench (max-width: 520px) {
     .fx-mode-label, .fx-more-label {

@@ -15,9 +15,9 @@
 .oc-pop li{padding:2px 8px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
 .oc-pop li.oc-sel{background:var(--dna-accent-ink);color:var(--dna-paper)}
 .oc-pop li small{opacity:.75}
-.oc-sig{margin:6px 0;font:13px ui-monospace,Consolas,monospace;background:var(--dna-paper-2);border:1px solid var(--dna-line);border-radius:6px;padding:4px 8px}
+.oc-sig{margin:6px 0;font:13px ui-monospace,Consolas,monospace;background:var(--dna-paper-2);border-radius:6px;padding:4px 8px}
 .oc-sig strong{color:var(--dna-accent);text-decoration:underline}
-.oc-help{border:1px solid var(--dna-line);border-radius:6px;padding:8px 10px;margin:8px 0;background:var(--dna-paper-2);font-size:13px}
+.oc-help{border-radius:6px;padding:8px 10px;margin:8px 0;background:var(--dna-paper-2);font-size:13px}
 .oc-help h3{margin:0 0 4px;font:600 14px ui-monospace,Consolas,monospace}
 .oc-help code{font-size:13px}
 .oc-help p{margin:4px 0}
