@@ -2797,7 +2797,12 @@ impl HostSession {
         if receipt.ingress == CommandIngress::UserInterface
             && let Some(committed) = &receipt.committed
         {
-            self.notify_workbook_change(committed);
+            if self.host.calc_mode() == CalcMode::Manual {
+                // Excel's Manual Change sees the values as they were (ww13 E4).
+                self.notify_workbook_change(committed);
+            } else {
+                self.defer_workbook_change(committed);
+            }
         }
         if self.host.calc_mode() != CalcMode::Manual {
             let budget = self.recalc_budget;
@@ -2816,6 +2821,10 @@ impl HostSession {
                 }
             }
             self.recalc_budget = budget;
+        }
+        if receipt.ingress == CommandIngress::UserInterface && !self.has_unfinished_calculation() {
+            // An entry that started no calculation, or whose calculation ended in this step.
+            self.raise_pending_changes();
         }
         if receipt.ingress == CommandIngress::Automation
             && let Some(committed) = &receipt.committed

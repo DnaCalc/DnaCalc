@@ -291,6 +291,9 @@ pub(crate) struct WorkbookEventState {
     owner_open_delivered: bool,
     observer_open_delivered: bool,
     calculation: Option<(crate::CalcCommandId, BTreeSet<SheetId>)>,
+    /// The input areas of person-entered commits whose Change waits for the automatic calculation
+    /// the entry started (ww8: SheetCalculate and AfterCalculate, then SheetChange).
+    pending_changes: Vec<Vec<GridArea>>,
 }
 impl Default for WorkbookEventState {
     fn default() -> Self {
@@ -309,6 +312,7 @@ impl Default for WorkbookEventState {
             owner_open_delivered: false,
             observer_open_delivered: false,
             calculation: None,
+            pending_changes: Vec::new(),
         }
     }
 }
@@ -518,12 +522,31 @@ impl HostSession {
         });
     }
     pub(crate) fn notify_workbook_change(&mut self, receipt: &CommandReceipt) {
+        self.notify_change_of(receipt.input_writes());
+    }
+    /// A person's entry in Automatic calculation raises its Change after the calculation it
+    /// starts, which then sees the calculated values: Excel 16.0.20527 committed B3
+    /// `=X0.Hello("single")` through its grid and raised SheetCalculate, AfterCalculate, then
+    /// SheetChange whose Target held the new result (ww8); a VBA A1 Change saw the recalculated
+    /// value (ww13 E4). Raised by [`Self::raise_pending_changes`].
+    pub(crate) fn defer_workbook_change(&mut self, receipt: &CommandReceipt) {
+        self.workbook_events
+            .pending_changes
+            .push(receipt.input_writes().to_vec());
+    }
+    /// Raises the deferred Changes, oldest first, once their calculation has ended.
+    pub(crate) fn raise_pending_changes(&mut self) {
+        for areas in std::mem::take(&mut self.workbook_events.pending_changes) {
+            self.notify_change_of(&areas);
+        }
+    }
+    fn notify_change_of(&mut self, areas: &[GridArea]) {
         if !self.workbook_events_enabled() {
             return;
         }
         let owner = self.event_owner();
         let mut targets: BTreeMap<SheetId, Vec<GridArea>> = BTreeMap::new();
-        for area in receipt.input_writes().iter().copied() {
+        for area in areas.iter().copied() {
             targets.entry(area.sheet()).or_default().push(area);
         }
         for (sheet, target) in targets {
@@ -609,6 +632,21 @@ impl HostSession {
         let HostProgress::Published(delta) = progress else {
             if matches!(progress, HostProgress::Failed(_) | HostProgress::Cancelled) {
                 self.workbook_events.calculation = None;
+                for areas in std::mem::take(&mut self.workbook_events.pending_changes) {
+                    let mut targets: BTreeMap<SheetId, Vec<GridArea>> = BTreeMap::new();
+                    for area in areas {
+                        targets.entry(area.sheet()).or_default().push(area);
+                    }
+                    for (sheet, target) in targets {
+                        self.record_event_failure(
+                            WorkbookEvent::WorksheetChange {
+                                sheet,
+                                target: crate::copy_metadata::merge(target),
+                            },
+                            "Change of an entry whose calculation did not complete is not modelled (dc-hsa5.12)".into(),
+                        );
+                    }
+                }
             }
             return;
         };
@@ -668,6 +706,7 @@ impl HostSession {
                 observer.after_calculate(session)
             });
         }
+        self.raise_pending_changes();
     }
     /// Raise a document event: the owning handler, then the observers. Returns whether any
     /// of them cancelled (only BeforeClose can be cancelled).

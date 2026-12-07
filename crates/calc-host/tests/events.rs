@@ -224,6 +224,35 @@ fn native_after_calculate_follows_only_a_calculation_that_ran() {
     assert_eq!(after(&log), before + 1);
 }
 
+/// dc-1nbp.3.1: Excel 16.0.20527's native grid entry of B3 `=X0.Hello("single")` raised
+/// SheetCalculate, AfterCalculate, then SheetChange (ww8, appevents-native). A person's formula
+/// entry in Automatic raises AfterCalculate before SheetChange, and so does a value entry once the
+/// workbook holds a formula (the rule of the test below).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn native_entry_raises_after_calculate_before_its_sheet_change() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    session.set_workbook_event_observer(Some(Rc::new(NativeProbe {
+        log: log.clone(),
+        targets: RefCell::default(),
+        switch: RefCell::default(),
+    })));
+    enter(&mut session, 2, "=1+1");
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert_eq!(&*log.borrow(), &["after", "native 2"]);
+    log.borrow_mut().clear();
+    enter(&mut session, 5, "note");
+    assert_eq!(&*log.borrow(), &["after", "native 5"]);
+}
+
 /// dc-1nbp.3.1 (b): the Excel-DNA X0 trace's first write (A1 = 7, a sheet with no formula) raises SheetChange and no
 /// AfterCalculate; a write that recalculates a formula raises AfterCalculate; and once the workbook holds a formula a value
 /// write with nothing dependent raises one too, before its SheetChange (the xlOil X4 reads 5, 8, 11, 12, 13, 16 and the
@@ -581,7 +610,11 @@ impl WorkbookEventHandler for Probe {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn change_precedes_automatic_calculation_and_calculate_waits_for_terminal_publication() {
+/// dc-1nbp.3.1: a person's entry in Automatic calculation raises Change after the calculation it
+/// starts, which the handler then sees: Excel 16.0.20527 committed B3 through its grid and raised
+/// SheetCalculate, AfterCalculate, then SheetChange with the new Target value (ww8); a VBA A1
+/// Change saw the recalculated value (ww13 E4). In Manual the Change follows the commit.
+fn change_follows_automatic_calculation_and_calculate_waits_for_terminal_publication() {
     let mut book = book();
     enter(&mut book, 1, "1");
     enter(&mut book, 2, "=A1+1");
@@ -601,9 +634,10 @@ fn change_precedes_automatic_calculation_and_calculate_waits_for_terminal_public
     let probe = Probe::new(&book);
     book.set_workbook_event_handler(Some(probe.clone()));
     enter(&mut book, 1, "10");
-    assert_eq!(
-        *probe.log.borrow(),
-        ["change Some(10.0)/Some(2.0)/Some(4.0)"]
+    assert!(
+        probe.log.borrow().is_empty(),
+        "the Change waits for the calculation: {:?}",
+        probe.log.borrow()
     );
     let mut partial = false;
     for _ in 0..1000 {
@@ -615,10 +649,9 @@ fn change_precedes_automatic_calculation_and_calculate_waits_for_terminal_public
             && delta.completion().is_none()
         {
             partial = true;
-            assert_eq!(
-                probe.log.borrow().len(),
-                1,
-                "a prefix publication is not Worksheet_Calculate"
+            assert!(
+                probe.log.borrow().is_empty(),
+                "a prefix publication is not Worksheet_Calculate, and the Change still waits"
             );
         }
         assert!(!matches!(progress, HostProgress::Failed(_)), "{progress:?}");
@@ -631,8 +664,8 @@ fn change_precedes_automatic_calculation_and_calculate_waits_for_terminal_public
     assert_eq!(
         *probe.log.borrow(),
         [
-            "change Some(10.0)/Some(2.0)/Some(4.0)",
-            "calculate Some(11.0)/Some(22.0)"
+            "calculate Some(11.0)/Some(22.0)",
+            "change Some(10.0)/Some(11.0)/Some(22.0)"
         ]
     );
     assert!(book.take_workbook_event_failures().failures.is_empty());
