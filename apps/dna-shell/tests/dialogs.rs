@@ -1231,3 +1231,103 @@ fn group_and_ungroup_ask_rows_or_columns_for_a_cell_range() {
     page.settle();
     assert!(geometry(&page).column_groups.is_empty());
 }
+
+fn key_tip(page: &Page, keys: &[&str]) {
+    assert!(page.press("F10", Focus::Stage));
+    for key in keys {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+}
+
+/// Native-only: drives Home > Merge & Center through the Classic key tips and the workbook
+/// service (dc-971p.73), with the warning Excel gives before it discards values, Undo and a saved XLSX.
+#[test]
+fn classic_merge_key_tips_merge_center_across_and_unmerge_with_a_warning() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 2, 3, "East");
+    enter(&page, 3, 2, "7");
+    let area = select(&page, (2, 2), (3, 4));
+    let before = session.stamp().unwrap().model;
+
+    // Merge & Center over values outside the upper-left cell asks first; Escape changes nothing.
+    key_tip(&page, &["h", "m", "c"]);
+    dialog::poll(session);
+    assert_eq!(dialog::open(session), Some("merge-warning"));
+    let warning = dialog::state(session).unwrap();
+    assert_eq!(warning.spec.tabs[0].fields[0].label,
+        "Merging cells only keeps the upper-left value and discards other values.");
+    assert_eq!(dialog::key(session, &key("Escape", false, false), DialogFocus::Frame), KeyAction::Cancel);
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert_eq!(format_of(&page, area).common.merge, Some(false));
+
+    // OK merges B2:D3 into B2, centred, and clears the other values.
+    key_tip(&page, &["h", "m", "c"]);
+    dialog::poll(session);
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    let merged = format_of(&page, area).common;
+    assert_eq!((merged.merge, merged.horizontal), (Some(true), Some(HorizontalAlignment::Center)));
+    assert_eq!(geometry(&page).merges, vec![area]);
+    assert_eq!(page.shown(page.at(2, 2)), "North");
+    assert_eq!((page.shown(page.at(2, 3)), page.shown(page.at(3, 2))), (String::new(), String::new()));
+
+    // Merge & Center over a merged cell splits it, without a question.
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(dialog::open(session), None);
+    assert!(geometry(&page).merges.is_empty());
+
+    // One Undo merges again, the next restores the values the merge cleared.
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, vec![area]);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!((page.shown(page.at(2, 3)), page.shown(page.at(3, 2))), ("East".to_owned(), "7".to_owned()));
+    assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::General));
+
+    // Merge Across keeps the first value of each row: only C2 is lost, so it asks once.
+    key_tip(&page, &["h", "m", "a"]);
+    dialog::poll(session);
+    assert_eq!(dialog::open(session), Some("merge-warning"));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let rows = vec![Area(page.at(2, 2), page.at(2, 4)), Area(page.at(3, 2), page.at(3, 4))];
+    assert_eq!(geometry(&page).merges, rows);
+    assert_eq!((page.shown(page.at(2, 3)), page.shown(page.at(3, 2))), (String::new(), "7".to_owned()));
+    assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::General));
+
+    // Unmerge Cells splits every merged cell the selection meets.
+    key_tip(&page, &["h", "m", "u"]);
+    assert_eq!(dialog::open(session), None);
+    assert!(geometry(&page).merges.is_empty());
+
+    // Merge Cells needs no question when only the upper-left cell holds a value, and does not centre.
+    let empty = select(&page, (5, 2), (6, 3));
+    enter(&page, 5, 2, "South");
+    select(&page, (5, 2), (6, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(geometry(&page).merges, vec![empty]);
+    assert_eq!(format_of(&page, empty).common.horizontal, Some(HorizontalAlignment::General));
+
+    // The merged cell survives save and reopen.
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Merged.xlsx".into(), bytes);
+    page.settle();
+    let Some(calc_skin::grid::Key(sheet, generation, _, _)) = session.active() else { panic!("an active cell") };
+    let reopened = calc_skin::grid::Sheet(sheet, generation);
+    let request = query::Geometry { sheet: reopened };
+    let merges = query::Geometry::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.merges;
+    assert_eq!(merges.len(), 1);
+    assert_eq!((merges[0].0.2, merges[0].0.3, merges[0].1.2, merges[0].1.3), (5, 2, 6, 3));
+}

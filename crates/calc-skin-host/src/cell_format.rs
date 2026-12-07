@@ -525,6 +525,8 @@ pub(crate) fn facts(
             (font.name.unwrap_or_else(|| "Calibri".into()), font.size.unwrap_or_else(|| "11".into()))
         },
         date1904: host.declared_date1904(),
+        merge_discards: calc_host::merge_discards(host, &areas, false),
+        merge_across_discards: calc_host::merge_discards(host, &areas, true),
     })
 }
 

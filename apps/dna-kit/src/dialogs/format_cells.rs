@@ -901,6 +901,8 @@ mod tests {
             custom_formats: vec!["0.00 \"kg\"".into()],
             normal_font: ("Calibri".into(), "11".into()),
             date1904: false,
+            merge_discards: false,
+            merge_across_discards: false,
         }
     }
 

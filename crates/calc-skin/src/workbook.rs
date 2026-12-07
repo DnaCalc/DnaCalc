@@ -871,6 +871,10 @@ pub enum ModelChange {
         areas: Vec<Area>,
         format: Box<crate::CellFormatting>,
     },
+    /// Merge Across: each row of each area becomes one merged cell holding its first value.
+    MergeAcross {
+        areas: Vec<Area>,
+    },
     SetAllBorders {
         selected: Area,
     },

@@ -333,6 +333,13 @@ pub struct CellFormatFacts {
     /// The Normal style's font and size, which the Font tab's Normal font box restores.
     pub normal_font: (String, String),
     pub date1904: bool,
+    /// Merging the selection (Merge Cells, Merge & Center) would clear a value outside the
+    /// upper-left cell of a merged area, so Excel asks first.
+    #[serde(default)]
+    pub merge_discards: bool,
+    /// The same for Merge Across, which keeps the first cell of each row.
+    #[serde(default)]
+    pub merge_across_discards: bool,
 }
 
 /// One number format applied to the Sample value.

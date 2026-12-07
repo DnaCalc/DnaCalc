@@ -10,6 +10,7 @@ pub mod format_cells;
 pub mod go_to;
 mod hyperlink;
 pub mod insert_delete;
+pub mod merge;
 pub mod create_table;
 pub mod outline_group;
 pub mod number_format;
@@ -59,6 +60,7 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     let mut commands = crate::dialog::commands(view, session, FAMILIES);
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
+    commands.extend(merge::commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));

@@ -118,6 +118,27 @@ pub(crate) fn prepare_merge(
     Ok(edits)
 }
 
+/// Whether merging the areas would clear a value outside the cell each merged area keeps, so that
+/// Excel's Merge commands ask first (dc-971p.73). With `across`, each row keeps its first cell.
+/// A merge the workbook would refuse discards nothing.
+pub fn merge_discards(host: &HostState, areas: &[GridArea], across: bool) -> bool {
+    let Ok(edits) = prepare_merge(host, areas, across) else {
+        return false;
+    };
+    let cleared: Vec<GridArea> = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            CellEdit::Clear { area } => Some(*area),
+            _ => None,
+        })
+        .collect();
+    !cleared.is_empty()
+        && host
+            .input_cells(cleared[0].sheet())
+            .into_iter()
+            .any(|at| cleared.iter().any(|area| area.contains(at)))
+}
+
 /// Unmerge every merged area that meets an area.
 pub(crate) fn prepare_unmerge(
     host: &HostState,

@@ -1377,6 +1377,17 @@ pub(crate) fn prepare(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::MergeAcross { areas: selected } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Merge Across as one workbook change"));
+                    }
+                    let selected = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let command = calc_host::WorkbookCommand::MergeCells { areas: selected.clone(), across: true };
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    areas.extend(selected.iter().copied());
+                    ranges_with_metadata.extend(selected);
+                }
                 ModelChange::SetAllBorders { selected }
                 | ModelChange::SetOutlineBorder { selected }
                 | ModelChange::SetThickOutlineBorder { selected }

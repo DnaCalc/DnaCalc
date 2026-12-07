@@ -142,6 +142,7 @@ pub use filter::{
     prepare_filter_toggle,
 };
 mod merge;
+pub use merge::merge_discards;
 mod model_clock;
 mod name_calculation;
 mod names;
