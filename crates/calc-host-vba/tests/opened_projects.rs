@@ -374,6 +374,85 @@ fn a_binary_literal_name_saves_as_excel_saves_it() {
     assert_eq!(value(&reopened, 14, 2).as_number(), Some(302.0));
 }
 
+/// dc-snz.14: an edited .xlsb saves as .xlsb. Replacing the label in A1 with a number rewrites
+/// only the first worksheet part: A1's record and the cached results of its formulas, written
+/// from DNA Calc's VBA results; every formula keeps its parsed tokens (VBA calls through
+/// PtgName, the literal `_xludf.` names), and every other part keeps its bytes. A formula edit is
+/// still refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
+    const SOURCE: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+    let mut session = opened(SOURCE, "local.xlsb");
+    session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+    session.set_workbook_events_enabled(false);
+    calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(),
+        &grant(),
+        &mut session,
+        "local.xlsb",
+        100_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| calc_host::value::CellKey::new(sheet, row, column).unwrap();
+    let edits = session.prepare_cell_entry(at(1, 1), "42").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let binary = calc_host::SavePolicy {
+        format: calc_host::SaveFormat::Xlsb,
+        ..Default::default()
+    };
+    let mut saved = Vec::new();
+    let receipt = session.save(&binary, &mut saved).unwrap();
+    // The formulas DNA Calc refused (B5 to B8 and others, dc-ahd1e) keep their records; the
+    // workbook part asks Excel to calculate on open (fFullCalcOnLoad).
+    assert!(receipt.values_written > 0 && receipt.values_left_to_excel > 0, "{receipt:?}");
+
+    let (before, after) = (support::parse_zip(SOURCE), support::parse_zip(&saved));
+    let names = |zip: &support::Zip| zip.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&before), names(&after));
+    for entry in &before.entries {
+        let same = entry.payload(SOURCE) == after.entry(&entry.name).payload(&saved);
+        let rewritten = ["xl/worksheets/sheet1.bin", "xl/workbook.bin"].contains(&entry.name.as_str());
+        assert_eq!(same, !rewritten, "{}", entry.name);
+    }
+    let reopened = opened(&saved, "local.xlsb");
+    let model = |s: &HostSession, key| s.host().model().cell(key).cloned();
+    assert_eq!(
+        model(&reopened, at(1, 1)),
+        Some(calc_host::CellInput::Number(
+            calc_host::FiniteNumber::new(42.0).unwrap()
+        ))
+    );
+    let source = opened(SOURCE, "local.xlsb");
+    let project = |s: &HostSession, key| {
+        calc_host::project(s.host(), &calc_host::ProjectionRequest { cells: vec![key] })
+            .unwrap()
+            .cells()[0]
+            .value()
+            .clone()
+    };
+    for row in 1..=36 {
+        assert_eq!(model(&reopened, at(row, 2)), model(&source, at(row, 2)), "B{row}");
+        // The file now caches what DNA Calc calculated (B1 MyFunc(2) 102; refusals keep none).
+        if let calc_host::ProjectedValue::Calculated { value, .. } = project(&session, at(row, 2)) {
+            let cached = match project(&reopened, at(row, 2)) {
+                calc_host::ProjectedValue::FileCached(cache) => cache.value().clone(),
+                other => panic!("B{row}: {other:?}"),
+            };
+            assert_eq!(cached.to_value(), value, "B{row}");
+        }
+    }
+
+    // A formula edit is beyond this writer.
+    let edits = session.prepare_cell_entry(at(1, 3), "=1+1").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let refused = session.save(&binary, &mut Vec::new()).unwrap_err();
+    assert!(format!("{refused:?}").contains("BinaryChangesNotModelled"), "{refused:?}");
+}
+
 /// An already admitted provider can be bound under the consumer's retained link target.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
