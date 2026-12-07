@@ -1058,7 +1058,14 @@ pub fn prepare_save(
 ) -> Result<SavePlan, SaveRefusal> {
     let converted = &snapshot.package;
     let mut changes = match &snapshot.edit {
-        Some(edit) => author::plan(converted, edit, policy.views.as_deref())?,
+        // A binary save keeps the source's records; only an XML one writes held literal-name
+        // calls as Excel's XML save does (dc-snz.10).
+        Some(edit) => author::plan(
+            converted,
+            edit,
+            policy.views.as_deref(),
+            policy.format != SaveFormat::Xlsb,
+        )?,
         None if policy.views.is_some() => {
             return Err(SaveRefusal::WindowView {
                 detail: "Window saving needs a loaded model".into(),

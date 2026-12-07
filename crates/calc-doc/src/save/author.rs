@@ -370,6 +370,7 @@ pub(super) fn plan(
     package: &Package,
     edit: &Edited,
     views: Option<&super::SaveViews>,
+    literal_calls: bool,
 ) -> Result<Changes, SaveRefusal> {
     let Edited {
         workbook_part,
@@ -446,7 +447,7 @@ pub(super) fn plan(
         .zip(&moves)
         .map(|(sheet, moves)| match moves {
             Some(moves) => structural::sheet_changes(base, model, sheet.id(), moves),
-            None => sheet_changes(base, model, sheet.id()),
+            None => sheet_changes(base, model, sheet.id(), literal_calls),
         })
         .collect();
     if model.revision() != base.revision() {
