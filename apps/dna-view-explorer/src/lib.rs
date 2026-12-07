@@ -162,6 +162,8 @@ pub(crate) struct Bench {
     pub date_1904: RwSignal<bool>,
     pub legacy: RwSignal<bool>,
     pub inputs: RwSignal<Vec<TestInput>>,
+    /// The reader asked for the Inputs form with Add (dc-5z659); a new trial closes it again.
+    pub inputs_open: RwSignal<bool>,
     pub result: RwSignal<RequestState<FormulaAnswer>>,
     /// The last answer that arrived, kept (dimmed) while an edit is pending.
     pub last: RwSignal<Live<FormulaAnswer>>,
@@ -216,6 +218,7 @@ impl Bench {
             date_1904: RwSignal::new(draft.date_1904),
             legacy: RwSignal::new(draft.legacy),
             inputs: RwSignal::new(input_rows(draft.inputs.clone())),
+            inputs_open: RwSignal::new(false),
             result: RwSignal::new(RequestState::default()),
             last: RwSignal::new(Live::Idle),
             last_formula: RwSignal::new(String::new()),
@@ -572,6 +575,7 @@ impl FormulaView for Explorer {
             culture.set(trial.culture);
             format.set(trial.number_format);
             inputs.set(input_rows(trial.inputs));
+            bench.inputs_open.set(false);
             caller.set(trial.caller);
             date_1904.set(trial.date_1904);
             legacy.set(trial.legacy);

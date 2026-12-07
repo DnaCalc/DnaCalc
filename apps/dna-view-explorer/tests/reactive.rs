@@ -240,3 +240,53 @@ async fn dc_hmmmg__an_edit_after_a_plate_link_names_the_plates_formula() {
     assert!(text.contains("for this formula."), "{text}");
     assert!(find(&page, PLATE_EDITED).is_none(), "restored");
 }
+
+const INPUTS_NONE: &str = "[data-skin0=inputs-none]";
+const INPUT_ROW: &str = "[data-skin0=input-row]";
+
+/// dc-5z659: on a cold visit the Inputs panel is one line, 'Inputs · none', with its Add control;
+/// Add opens the form on an empty row with its Name field focused.
+#[wasm_bindgen_test]
+async fn dc_5z659__a_cold_visit_shows_inputs_as_one_line_until_add() {
+    let page = page();
+    settle().await;
+    let panel = must(&page, "[data-panel=inputs]");
+    assert_eq!(panel.query_selector("h2").unwrap().unwrap().text_content().unwrap(), "Inputs · none");
+    assert!(find(&page, INPUTS_NONE).is_some());
+    assert_eq!(count(&page, INPUT_ROW), 0, "no empty form on a cold visit");
+    must(&page, "[data-skin0=add-input]").unchecked_into::<web_sys::HtmlElement>().click();
+    settle().await;
+    assert!(find(&page, INPUTS_NONE).is_none());
+    assert_eq!(count(&page, INPUT_ROW), 1, "Add opens one empty row");
+    must(&page, "[data-skin0=add-input]").unchecked_into::<web_sys::HtmlElement>().click();
+    settle().await;
+    assert_eq!(count(&page, INPUT_ROW), 2, "Add on the open form adds a row");
+}
+
+/// dc-5z659: the form opens when the formula uses a name, not while a function name is typed.
+#[wasm_bindgen_test]
+async fn dc_5z659__a_name_in_the_formula_opens_the_inputs_form() {
+    let page = page();
+    settle().await;
+    for typing in ["=SU", "=SUM(1,2)", "=1+TRUE", "=A1*2"] {
+        type_into(&page, "[data-onecalc=formula]", typing);
+        settle().await;
+        assert!(find(&page, INPUTS_NONE).is_some(), "{typing} uses no name");
+    }
+    type_into(&page, "[data-onecalc=formula]", "=TaxRate*2");
+    settle().await;
+    assert!(find(&page, INPUTS_NONE).is_none(), "TaxRate is a name");
+    assert_eq!(count(&page, INPUT_ROW), 1);
+}
+
+/// dc-5z659: a link that carries an input (`in.<name>`) opens on the form with that input.
+#[wasm_bindgen_test]
+async fn dc_5z659__a_link_with_an_input_opens_the_form() {
+    let link = calc_skin::ExplorerLink::parse("#f=%3DRate%2A2&in.Rate=0.05").unwrap();
+    let page = page_with(Some(link));
+    settle().await;
+    assert!(find(&page, INPUTS_NONE).is_none());
+    assert_eq!(count(&page, INPUT_ROW), 1);
+    let name = must(&page, "[data-skin0=input-row] input").unchecked_into::<web_sys::HtmlInputElement>();
+    assert_eq!(name.value(), "Rate");
+}

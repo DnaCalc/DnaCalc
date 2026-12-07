@@ -1492,6 +1492,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             // Implicit intersection would reduce the array.
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::SetChecked("[data-skin0=date-1904]", false),
+            // dc-5z659: the Inputs form opens with Add.
+            Action::Click("[data-skin0=add-input]"),
             Action::Into("[placeholder=TaxRate]", "Figures"),
             Action::Into("[placeholder='0.065']", "{1,2;3,4}"),
             Action::Formula("=Figures*2"),
@@ -1631,6 +1633,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::ClearDownloads,
             Action::Click("[data-skin0=new-draft]"),
+            Action::Click("[data-skin0=add-input]"),
             Action::Into("[placeholder=TaxRate]", "Figures"),
             Action::Into("[placeholder='0.065']", "{1,2;3,4}"),
             Action::Formula("=SUM(Figures)"),
@@ -2057,13 +2060,18 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::Click("[data-skin0=more]"),
             Action::Click("[data-skin0=new-draft]"),
             Action::Wait(Check::Value("formula", "")),
+            // dc-5z659: the first Add opens the form on one empty row, the second adds a row.
+            Action::Click("[data-skin0=add-input]"),
+            Action::Wait(Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 1)),
             Action::Click("[data-skin0=add-input]"),
             Action::Wait(Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 2)),
             Action::Click("[data-skin0=new-draft]"),
         ],
         checks: &[
             Check::Absent("[data-skin0=draft-replacement][open]"),
-            Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 1),
+            // The new scratchpad is a cold page again: Inputs · none.
+            Check::Count("[aria-labelledby=dna-fe-inputs-heading] .dna-fe-input-row", 0),
+            Check::Rendered("[data-skin0=inputs-none]", true),
         ],
     },
     // fxi1: the first screen (picks 3-5). On the bundle's own page (the mast, not the site header)
@@ -2106,10 +2114,12 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "skin 0 at 390x844: the Inputs tab shows the inputs, Steps hides",
+        name: "skin 0 at 390x844: the Inputs tab shows Inputs · none and Add, Steps hides",
         actions: &[Action::Click("[data-skin0=tab-inputs]")],
         checks: &[
-            Check::Rendered("[placeholder=TaxRate]", true),
+            Check::Rendered("[data-skin0=inputs-none]", true),
+            Check::Rendered("[data-skin0=add-input]", true),
+            Check::Absent("[placeholder=TaxRate]"),
             Check::Rendered("[data-skin0=steps]", false),
             Check::Attr("[data-skin0=tab-inputs]", "aria-selected", "true"),
         ],

@@ -67,7 +67,7 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
         name: String::new(),
         constant: String::new(),
     };
-    let input_rows = view! {
+    let input_rows = move || view! {
         <For each=move || 0..inputs.with(Vec::len) key=|index| *index children=move |index| {
             let value = move || inputs.with(|rows| rows.get(index).map(|r| r.constant.clone()).unwrap_or_default());
             let name = move || inputs.with(|rows| rows.get(index).map(|r| r.name.clone()).unwrap_or_default());
@@ -91,12 +91,30 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
             }
         }/>
     };
+    // dc-5z659: one line, 'Inputs · none', until an input has a name or value (a link's
+    // `in.<name>` included), the formula uses a name, or the reader asks with Add.
+    let open = Memo::new(move |_| {
+        bench.inputs_open.get()
+            || inputs.with(|rows| rows.iter().any(|row| !row.name.trim().is_empty() || !row.constant.trim().is_empty()))
+            || formula.with(|text| uses_a_name(text))
+    });
+    let form = move || open.get().then(|| view! {
+        <p class="fx-hint">"Give a name a value, such as 6.5%, \"text\", TRUE or {1,2;3,4}, and use the name in the formula."</p>
+        {input_rows()}
+    });
+    let add = move |_| {
+        if open.get_untracked() {
+            inputs.update(|rows| rows.push(empty()));
+        } else {
+            bench.inputs_open.set(true);
+        }
+        focus_last_input_name();
+    };
     let inputs_panel = view! {
         <section class="fx-panel fx-inputs" aria-labelledby="dna-fe-inputs-heading" data-panel="inputs">
-            <h2 id="dna-fe-inputs-heading">"Inputs"</h2>
-            <p class="fx-hint">"Give a name a value, such as 6.5%, \"text\", TRUE or {1,2;3,4}, and use the name in the formula."</p>
-            {input_rows}
-            <button type="button" data-skin0="add-input" on:click=move |_| inputs.update(|rows| rows.push(empty()))>"Add input"</button>
+            <h2 id="dna-fe-inputs-heading">"Inputs"{move || (!open.get()).then(|| view! { <span class="fx-none" data-skin0="inputs-none">" · none"</span> })}</h2>
+            {form}
+            <button type="button" data-skin0="add-input" on:click=add>"Add input"</button>
         </section>
     };
     // The function under the caret: its help, with the Handbook link (F1 opens it too).
@@ -170,6 +188,64 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
             </section>
         </aside>
     }
+}
+
+/// After Add, the Name field of the last input row takes focus once the row is drawn.
+fn focus_last_input_name() {
+    #[cfg(target_arch = "wasm32")]
+    request_animation_frame(|| {
+        use leptos::wasm_bindgen::JsCast;
+        if let Some(field) = leptos::web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.query_selector("[data-skin0=input-row]:last-of-type input").ok().flatten())
+            .and_then(|e| e.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+        {
+            let _ = field.focus();
+        }
+    });
+}
+
+/// A1-style cell reference such as `B2` or `$XFD$1048576` (in capitals): a column up to XFD and
+/// a row from 1 to 1048576.
+fn is_cell_reference(upper: &str) -> bool {
+    let text = upper.strip_prefix('$').unwrap_or(upper);
+    let letters = text.chars().take_while(char::is_ascii_uppercase).count();
+    let rest = &text[letters..];
+    let digits = rest.strip_prefix('$').unwrap_or(rest);
+    if !(1..=3).contains(&letters) || digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let column = text[..letters].bytes().fold(0_u32, |n, b| n * 26 + u32::from(b - b'A' + 1));
+    let row = digits.parse::<u32>().unwrap_or(0);
+    column <= 16_384 && (1..=1_048_576).contains(&row)
+}
+
+/// Whether `formula` uses a name an input could give a value (dc-5z659): a name that is not
+/// TRUE or FALSE, a cell reference, a sheet's name or a side of a range, nor, as the last thing
+/// typed, the start of a function's name (so typing `=SU` on the way to `=SUM(` opens nothing).
+pub(crate) fn uses_a_name(formula: &str) -> bool {
+    let runs: Vec<_> = assist::highlight(formula)
+        .into_iter()
+        .filter(|run| run.role != assist::TokenRole::Whitespace)
+        .collect();
+    let functions = std::cell::OnceCell::new();
+    runs.iter().enumerate().any(|(index, run)| {
+        if run.role != assist::TokenRole::Name {
+            return false;
+        }
+        let upper = run.text.to_ascii_uppercase();
+        let next = runs.get(index + 1).map(|run| run.text.as_str());
+        let before = index.checked_sub(1).and_then(|i| runs.get(i)).map(|run| run.text.as_str());
+        if upper == "TRUE" || upper == "FALSE" || is_cell_reference(&upper) || next == Some("!") || next == Some(":") || before == Some(":") {
+            return false;
+        }
+        let typing = next.is_none()
+            && functions
+                .get_or_init(|| dna_formula_ui::editor::browse(""))
+                .iter()
+                .any(|target| target.spelling().starts_with(upper.as_str()));
+        !typing
+    })
 }
 
 /// Where the bench's link came from, as (kind, id): `daily:<puzzle>`, `handbook:<function>`,
@@ -536,6 +612,19 @@ mod tests {
             ("0.30000000000000004".to_owned(), Some("=0.1+0.2".to_owned())),
             "another formula"
         );
+    }
+
+    /// dc-5z659: a formula uses a name an input could give a value; a function name being typed,
+    /// TRUE, FALSE and cell references are not such names.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_5z659_which_formulas_use_a_name() {
+        for formula in ["", "=0.3", "=SU", "=sum", "=SUM(1,2)", "=1+TRUE", "=false", "=A1*2", "=$B$2+XFD1048576", "=Sheet1!A1"] {
+            assert!(!uses_a_name(formula), "{formula}");
+        }
+        for formula in ["=TaxRate*2", "=Rate2+1", "=XFE1+1", "=A1048577", "=SUM(cost,1)", "=price*2"] {
+            assert!(uses_a_name(formula), "{formula}");
+        }
     }
 
     /// dc-4lz0c: each bar's close button says what it closes.

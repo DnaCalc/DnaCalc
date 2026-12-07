@@ -488,6 +488,8 @@
     background: var(--dna-paper);
 }
 .fx-daily { display: grid; }
+/* dc-5z659: an Inputs panel with nothing in it is one line: "Inputs · none" and Add. */
+.fx-none { font-weight: 400; color: var(--dna-ink-2); }
 /* dc-hmmmg: the edited-plate note takes its own line under the recorded answer. */
 .fx-context-note { margin: 0; flex-basis: 100%; }
 .fx-daily-head { margin: 0; }
