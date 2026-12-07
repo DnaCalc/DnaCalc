@@ -912,6 +912,10 @@ pub fn workbook(
 
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
+    // What a person has typed in the Name Box and not yet entered: it stays shown when the
+    // workbook service publishes a selection meanwhile (dc-9k7y4); Enter, Escape or leaving the
+    // box shows the active cell again.
+    let name_box_typed = RwSignal::new(None::<String>);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = NodeRef::<leptos::html::Main>::new();
@@ -1102,9 +1106,16 @@ pub fn workbook(
                 chrome.views.with_value(|views| views.iter().any(|view| view.spec().id == id && !view.cell_editor()))
             }>
                 <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
-                    prop:value=move || session.active().map(a1).unwrap_or_default()
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                        if event.key() == "Enter" { session.go_to(event_target_value(&event)); }
+                    prop:value=move || name_box_typed.get().unwrap_or_else(|| session.active().map(a1).unwrap_or_default())
+                    on:input=move |event| name_box_typed.set(Some(event_target_value(&event)))
+                    on:blur=move |_| name_box_typed.set(None)
+                    on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
+                        "Enter" => {
+                            name_box_typed.set(None);
+                            session.go_to(event_target_value(&event));
+                        }
+                        "Escape" => name_box_typed.set(None),
+                        _ => {}
                     }/>
                 <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
                 <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=formula_input
