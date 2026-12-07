@@ -1804,6 +1804,11 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         // Both sides consume the same stored a * LN(x). At x > 0.9 the
         // corrected exponential is published through the opposite tail.
         let exponent = mul(a, excel_log(x));
+        // Excel 16.0.20625.20174 (pt9a, dc-hq2ec): a stored product that overflows is #NUM!
+        // (BETA.DIST(0.1, 8e307, 1, TRUE)), where its exponential would give 0.
+        if !exponent.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         if x <= 0.9 {
             let w = excel_exp(exponent);
             return Ok((w, add(0.5, sub(0.5, w))));
@@ -1816,7 +1821,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             // Like the half/half arcsine arm above, Excel's unit first-shape arm forms
             // its own stored `1 - x` rather than retaining a caller's second argument
             // (`F.TEST` / `FTEST` at `df2 = 2` and `FDIST` at `d2 = 2`; dc-j9k.641).
-            let w1 = excel_exp(mul(b, excel_log(sub(1.0, x))));
+            let exponent = mul(b, excel_log(sub(1.0, x)));
+            // The mirror of the overflow above: BETA.DIST(0.9, 1, 8e307, TRUE) is #NUM!.
+            if !exponent.is_finite() {
+                return Err(WorksheetErrorCode::Num);
+            }
+            let w1 = excel_exp(exponent);
             return Ok((add(0.5, sub(0.5, w1)), w1));
         }
         let w = -excel_expm1_spilled(excel_log1p_times(b, -x));
