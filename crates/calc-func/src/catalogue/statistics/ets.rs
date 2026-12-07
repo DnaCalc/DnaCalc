@@ -1685,14 +1685,16 @@ fn detect_period(y: &[f64]) -> usize {
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
         // lag five toward lag four, the nine-lag winner still needs more
-        // than half the runner-up power in its own bin. If both neighboring
-        // bins above the dominant harmonic confirmed lag four, let the short
-        // periods compete on amplitude.
+        // than half the runner-up power in its own bin. With five complete
+        // cycles, an exact spectral second harmonic leaves the short cycles
+        // competing, as do two neighboring bins that both confirmed four.
         let nine_bin = (n as f64 / 9.0).round() as usize;
+        let exact_long_harmonic = n >= 5 * 9 && top == 2 * nine_bin;
         let short_crest_shifts = best_p == 9
             && dominant_period == 5
             && separate_bin_confirms_four
             && neighboring_four_bins != [true, true]
+            && !exact_long_harmonic
             && power[nine_bin] > 0.5 * second
             && u[4] <= u[5]
             && u[13] > u[14];
