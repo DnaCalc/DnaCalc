@@ -29,6 +29,7 @@ mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
+mod headings;
 mod object_menu;
 mod objects;
 mod outline;
@@ -2417,8 +2418,12 @@ fn worksheet(
                     _ => "normal",
                 };
                 let page_breaks = geometry.as_ref().and_then(|g| g.page_breaks.clone()).unwrap_or_default();
-                let layout = geometry.as_ref().map(|g| worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)))
+                // The row headings fit the largest row number this window shows (dc-971p.43.3).
+                let last_shown_row = row_bands.iter().map(|&(_, bottom)| bottom).max().unwrap_or(last.2);
+                let layout = geometry.as_ref().map(|g| headings::excel_headings(
+                    worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)), g.default_digit_px, last_shown_row))
                     .unwrap_or_default();
+                let heading_digit = format!("{}px", headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px)));
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
@@ -2823,11 +2828,11 @@ fn worksheet(
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
-                        style:width=table_width data-view-mode=view_mode
+                        style:width=table_width style=("--dna-sheet-digit", heading_digit) data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}
-                        <thead><tr style:height=paned.then(|| pixels(layout.header_h))>
+                        <thead><tr style:height=pixels(layout.header_h)>
                             <th class="dna-sheet-corner" aria-label="Row headings"
                                 title=editable.then_some("Select all cells")
                                 on:pointerdown=move |event| {
