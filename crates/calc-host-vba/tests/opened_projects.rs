@@ -478,8 +478,30 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         }
     }
 
-    // A formula edit is beyond this writer.
+    // A formula entered over a constant is written with the tokens Excel writes for it and DNA
+    // Calc's result (calc-doc's encoder, dc-snz.14).
     let edits = session.prepare_cell_entry(at(1, 3), "=1+1").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    match model(&reopened, at(1, 3)) {
+        Some(calc_host::CellInput::Formula(held)) => {
+            assert_eq!(held.rendered().to_string_lossy(), "1+1")
+        }
+        other => panic!("C1: {other:?}"),
+    }
+    match project(&reopened, at(1, 3)) {
+        calc_host::ProjectedValue::FileCached(cache) => {
+            assert_eq!(cache.value().to_value(), calc_value::CalcValue::number(2.0))
+        }
+        other => panic!("C1: {other:?}"),
+    }
+    // An entered VBA call is beyond this writer: Excel stores one as a single-cell array formula
+    // calling a name record (local.xlsb B1: PtgName to MyFunc, PtgFuncVar 255), which it does not
+    // add yet.
+    let edits = session.prepare_cell_entry(at(1, 4), "=MyFunc(3)").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     full(&mut session);
     let refused = session.save(&binary, &mut Vec::new()).unwrap_err();

@@ -70,6 +70,35 @@ impl CellValue {
     }
 }
 
+/// What a written cell holds: a constant, or a formula's tokens (rgce, MS-XLSB 2.5.98.4; no
+/// extra data) with the result DNA Calc calculated for it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Content {
+    Constant(CellValue),
+    Formula { tokens: Vec<u8>, result: CellValue },
+}
+
+impl Content {
+    /// The record that holds the content and its bytes after the Cell structure: a constant
+    /// record, or a formula record (BrtFmlaNum, BrtFmlaString, BrtFmlaBool, BrtFmlaError) with its
+    /// GrbitFmla flags (fAlwaysCalc for a volatile formula, its tokens led by PtgAttrSemi, as
+    /// Excel sets it; 0 otherwise) and a CellParsedFormula without extra data.
+    fn record(&self) -> (u16, Vec<u8>) {
+        match self {
+            Content::Constant(value) => (value.constant_kind(), value.bytes()),
+            Content::Formula { tokens, result } => {
+                let mut out = result.bytes();
+                let volatile = tokens.starts_with(&[0x19, 0x01]);
+                out.extend_from_slice(&(if volatile { 0x0002u16 } else { 0 }).to_le_bytes());
+                out.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+                out.extend_from_slice(tokens);
+                out.extend_from_slice(&0u32.to_le_bytes());
+                (result.formula_kind(), out)
+            }
+        }
+    }
+}
+
 /// The BErr code Excel writes for an error, by its spelling.
 pub(crate) fn error_code(spelling: &str) -> Option<u8> {
     (0..=u8::MAX).find(|code| super::formula::error_text(*code) == Some(spelling))
@@ -169,7 +198,7 @@ fn cached_length(kind: u16, body: &[u8]) -> Option<usize> {
 /// no record and changes no formula.
 pub(crate) fn rewrite_cells(
     part: &[u8],
-    constants: &BTreeMap<(u32, u32), Option<CellValue>>,
+    constants: &BTreeMap<(u32, u32), Option<Content>>,
     cached: &BTreeMap<(u32, u32), CellValue>,
 ) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(part.len() + 64);
@@ -223,8 +252,9 @@ pub(crate) fn rewrite_cells(
                 let mut new = body[..8].to_vec();
                 match value {
                     Some(value) => {
-                        new.extend(value.bytes());
-                        Some((value.constant_kind(), new))
+                        let (kind, bytes) = value.record();
+                        new.extend(bytes);
+                        Some((kind, new))
                     }
                     None => Some((BRT_CELL_BLANK, new)),
                 }
@@ -359,7 +389,7 @@ fn row_header(fixed: &[u8], spans: &[(u32, u32)]) -> Vec<u8> {
 /// record, more than 16 column blocks, or a part without its sheet data.
 pub(crate) fn insert_cells(
     part: &[u8],
-    added: &BTreeMap<(u32, u32), (CellValue, u32)>,
+    added: &BTreeMap<(u32, u32), (Content, u32)>,
 ) -> Result<Vec<u8>, String> {
     if added.is_empty() {
         return Ok(part.to_vec());
@@ -429,15 +459,16 @@ pub(crate) fn insert_cells(
             }
         }
     }
-    let cell = |(value, style): &(CellValue, u32), column: u32| {
+    let cell = |(value, style): &(Content, u32), column: u32| {
         let mut body = column.to_le_bytes().to_vec();
         body.extend_from_slice(&(style & 0x00FF_FFFF).to_le_bytes());
-        body.extend(value.bytes());
-        let mut out = header(value.constant_kind(), body.len());
+        let (kind, bytes) = value.record();
+        body.extend(bytes);
+        let mut out = header(kind, body.len());
         out.extend(body);
         out
     };
-    let mut by_row: BTreeMap<u32, BTreeMap<u32, &(CellValue, u32)>> = BTreeMap::new();
+    let mut by_row: BTreeMap<u32, BTreeMap<u32, &(Content, u32)>> = BTreeMap::new();
     for (&(row, column), new) in added {
         if row >= 1_048_576 || column >= 16_384 {
             return Err(format!("the cell {row}:{column} lies outside the grid"));
@@ -636,7 +667,7 @@ mod tests {
         ]
         .concat();
         let constants =
-            BTreeMap::from([((2, 0), Some(CellValue::Text("ab".encode_utf16().collect())))]);
+            BTreeMap::from([((2, 0), Some(Content::Constant(CellValue::Text("ab".encode_utf16().collect()))))]);
         let cached = BTreeMap::from([((2, 1), CellValue::Error(0x0F))]);
         let out = rewrite_cells(&part, &constants, &cached).unwrap();
         let read = super::super::records::records(&out).unwrap();
@@ -660,7 +691,7 @@ mod tests {
         assert!(
             rewrite_cells(
                 &part,
-                &BTreeMap::from([((5, 0), Some(CellValue::Logical(true)))]),
+                &BTreeMap::from([((5, 0), Some(Content::Constant(CellValue::Logical(true))))]),
                 &BTreeMap::new()
             )
             .is_err()
@@ -678,7 +709,7 @@ mod tests {
         );
         let filled = rewrite_cells(
             &cleared,
-            &BTreeMap::from([((2, 0), Some(CellValue::Number(7.0)))]),
+            &BTreeMap::from([((2, 0), Some(Content::Constant(CellValue::Number(7.0))))]),
             &BTreeMap::new(),
         )
         .unwrap();
@@ -735,10 +766,10 @@ mod tests {
         ]
         .concat();
         let added = BTreeMap::from([
-            ((1, 3), (CellValue::Number(9.0), 4)),
-            ((1, 2000), (CellValue::Logical(true), 0)),
-            ((2, 1), (CellValue::Text(vec![0x41]), 0)),
-            ((9, 7), (CellValue::Error(0x2A), 0)),
+            ((1, 3), (Content::Constant(CellValue::Number(9.0)), 4)),
+            ((1, 2000), (Content::Constant(CellValue::Logical(true)), 0)),
+            ((2, 1), (Content::Constant(CellValue::Text(vec![0x41])), 0)),
+            ((9, 7), (Content::Constant(CellValue::Error(0x2A)), 0)),
         ]);
         let out = insert_cells(&part, &added).unwrap();
         let read = super::super::records::records(&out).unwrap();
@@ -791,7 +822,7 @@ mod tests {
         assert!(
             insert_cells(
                 &part,
-                &BTreeMap::from([((4, 2), (CellValue::Number(1.0), 0))])
+                &BTreeMap::from([((4, 2), (Content::Constant(CellValue::Number(1.0)), 0))])
             )
             .is_err()
         );
@@ -838,7 +869,7 @@ mod tests {
                 .concat()
                 .concat()
         };
-        let five = BTreeMap::from([((0, 0), Some(CellValue::Number(5.0)))]);
+        let five = BTreeMap::from([((0, 0), Some(Content::Constant(CellValue::Number(5.0))))]);
         let plain = part(&[formula(0, 0x1E)]);
         let out = rewrite_cells(&plain, &five, &BTreeMap::new()).unwrap();
         let read = super::super::records::records(&out).unwrap();
