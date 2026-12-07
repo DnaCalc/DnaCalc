@@ -43,19 +43,15 @@ pub fn display_formula(text: &str) -> String {
             && let Some(SyntaxChild::Token(token)) = node.children().first()
         {
             let spelling = token.text();
-            // A typed forced call is stored `_xludf._xludf.X` (a literal name) and shown as
-            // typed, `_xludf.X` ([`crate::eval::canonicalize_entry_numbers`]).
-            if let Some(typed) =
+            // A forced user-function call is shown without its `_xludf.`: Excel's Range.Formula
+            // of a loaded `_xludf.SUM(2)` is `=SUM(2)`, and of the literal name a typed
+            // `=_xludf.SUM(2)` leaves (held `_xludf._xludf.SUM`,
+            // [`crate::eval::literal_forced_calls`]) `=_xludf.SUM(2)` (excel-observations.json,
+            // local.xlsm and local.xlsb B6, B10, B14).
+            if let Some(shown) =
                 crate::eval::without_prefix(spelling, calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
-                    .filter(|rest| {
-                        crate::eval::without_prefix(
-                            rest,
-                            calc_catalogue::USER_DEFINED_FUNCTION_PREFIX,
-                        )
-                        .is_some()
-                    })
             {
-                changes.insert(token.span().start, typed.to_owned());
+                changes.insert(token.span().start, shown.to_owned());
                 pending.extend(node.child_nodes());
                 continue;
             }
@@ -100,6 +96,23 @@ pub fn display_formula(text: &str) -> String {
 #[cfg(test)]
 mod formula_display_tests {
     use super::display_formula;
+
+    /// Excel's Range.Formula of forced user-function calls (excel-observations.json, local.xlsm
+    /// and local.xlsb B6, B10, B14): a loaded `_xludf.SUM(2)` shows as `=SUM(2)`; the literal name
+    /// a typed `=_xludf.SUM(2)` leaves (held `_xludf._xludf.SUM`) as typed. One prefix goes, so
+    /// showing a shown literal again is not the same text: display reads stored text only.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn forced_user_function_calls_show_as_excel_shows_them() {
+        for (stored, shown) in [
+            ("=_xludf.SUM(2)", "=SUM(2)"),
+            ("=_xludf.NotThere(2)+_XLUDF.acot(1)", "=NotThere(2)+acot(1)"),
+            ("=_xludf._xludf.SUM(2)+1", "=_xludf.SUM(2)+1"),
+            ("=\"_xludf.SUM(2)\"", "=\"_xludf.SUM(2)\""),
+        ] {
+            assert_eq!(display_formula(stored), shown, "{stored}");
+        }
+    }
 
     /// A typed forced call is stored as a literal name (dc-snz.10).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -150,10 +163,6 @@ mod formula_display_tests {
                 "=SUM(_xlfn.Table[_xlfn.SEQUENCE])",
             ),
             ("=_xlfn.UNKNOWN(1)", "=_xlfn.UNKNOWN(1)"),
-            // A typed forced call is held as a literal name and shown as typed (dc-snz.10); a
-            // loaded one keeps its file spelling.
-            ("=_xludf._xludf.SUM(2)+1", "=_xludf.SUM(2)+1"),
-            ("=_xludf.SUM(2)", "=_xludf.SUM(2)"),
             ("=_xlfn.SEQUENCE(", "=_xlfn.SEQUENCE("),
             ("_xlfn.SEQUENCE(3)", "_xlfn.SEQUENCE(3)"),
             (
