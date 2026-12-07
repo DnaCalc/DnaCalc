@@ -498,10 +498,30 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         }
         other => panic!("C1: {other:?}"),
     }
-    // An entered VBA call is beyond this writer: Excel stores one as a single-cell array formula
-    // calling a name record (local.xlsb B1: PtgName to MyFunc, PtgFuncVar 255), which it does not
-    // add yet.
+    // An entered VBA call is written as Excel stores one: a single-cell array formula calling
+    // the function's name record (local.xlsb B1: BrtCellMeta 1, BrtFmlaNum with PtgExp,
+    // BrtArrFmla with PtgName to MyFunc and PtgFuncVar 255, the form of B1's own call copied),
+    // its cached value DNA Calc's: MyFunc(3) = 103.
     let edits = session.prepare_cell_entry(at(1, 4), "=MyFunc(3)").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    match model(&reopened, at(1, 4)) {
+        Some(calc_host::CellInput::Formula(held)) => {
+            assert_eq!(held.rendered().to_string_lossy(), "MyFunc(3)")
+        }
+        other => panic!("D1: {other:?}"),
+    }
+    match project(&reopened, at(1, 4)) {
+        calc_host::ProjectedValue::FileCached(cache) => {
+            assert_eq!(cache.value().to_value(), calc_value::CalcValue::number(103.0))
+        }
+        other => panic!("D1: {other:?}"),
+    }
+    // A call with a reference argument is beyond this writer: no Excel file showed its class.
+    let edits = session.prepare_cell_entry(at(1, 5), "=MyFunc(A1)").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     full(&mut session);
     let refused = session.save(&binary, &mut Vec::new()).unwrap_err();

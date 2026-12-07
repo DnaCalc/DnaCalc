@@ -417,6 +417,60 @@ pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The tokens of `text` when it is one call of a user function (a VBA procedure, or a function
+/// the workbook defines a name for) with arguments that hold no reference, name or call, as
+/// Excel writes such a call in its dynamic-array formula: PtgName (reference class) to the
+/// function's name record, the arguments, and PtgFuncVar (value class) of the arguments and the
+/// name, function number 255 (local.xlsb B1 `MyFunc(2)`, loaded-xml.xlsb B36 `NamedLambda(2)`).
+/// `None` for anything else, for a function the workbook has no name record of, and for a
+/// spelling with Excel's prefixes (`_xlfn.`, `_xludf.`, `_xll.`).
+pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
+    if context.layout != Layout::Xlsb {
+        return None;
+    }
+    let parsed = calc_fml::parse_formula(&format!("={text}"));
+    if !parsed.diagnostics().is_empty()
+        || parsed.tokens().iter().any(|token| {
+            !token.leading_trivia().is_empty() || token.kind() == TokenKind::Whitespace
+        })
+    {
+        return None;
+    }
+    let call = parsed.expression()?;
+    let name = first_token(call)?;
+    if call.kind() != SyntaxKind::CallExpr
+        || name.kind() != TokenKind::Identifier
+        || name.text().starts_with('_')
+        || calc_catalogue::EXCEL_FUNCTION_IDS
+            .iter()
+            .any(|(_, spelling, _)| spelling.eq_ignore_ascii_case(name.text()))
+    {
+        return None;
+    }
+    let mut encoder = Encoder {
+        context,
+        volatile: false,
+        classed: 0,
+    };
+    let index = encoder.name_index(name.text())?;
+    let arguments: Vec<&SyntaxNode> = call.child_nodes().next()?.child_nodes().collect();
+    let mut out = vec![0x23];
+    out.extend_from_slice(&index.to_le_bytes());
+    for argument in &arguments {
+        if argument.kind() == SyntaxKind::OmittedArgExpr {
+            out.push(0x16);
+        } else {
+            out.extend(encoder.lower(argument, Class::Value)?);
+        }
+    }
+    // Excel's files show no user call with a reference argument: its class is unverified.
+    if encoder.classed != 0 || encoder.volatile {
+        return None;
+    }
+    out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
+    Some(out)
+}
+
 struct Encoder<'a> {
     context: &'a Context<'a>,
     volatile: bool,
@@ -1046,6 +1100,42 @@ mod tests {
             assert_eq!(features.tokens(text, "Data"), None, "{text}");
         }
         assert_eq!(features.tokens("A1", "No Such Sheet"), None);
+    }
+
+    /// A VBA call as Excel wrote it in its single-cell array formulas (local.xlsb, sheet Cases;
+    /// loaded-xml.xlsb B36 a name holding a LAMBDA): PtgName to the function's name record, the
+    /// arguments, PtgFuncVar 255. Anything but one call with constant arguments of a function the
+    /// workbook names is refused.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn user_calls_are_written_with_the_tokens_excel_wrote() {
+        let local = writer(include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"));
+        for (text, excel) in [
+            ("MyFunc(2)", "23180000001e02004202ff00"),
+            ("Module1.MyFunc(2)", "23120000001e02004202ff00"),
+            ("cAsEfUnC(2)", "230c0000001e02004202ff00"),
+            ("SecretFunc(2)", "231c0000001e02004202ff00"),
+        ] {
+            assert_eq!(local.user_call(text, "Cases"), Some(hex(excel)), "{text}");
+        }
+        let loaded = writer(include_bytes!("../../tests/fixtures/vba_udf_names/loaded-xml.xlsb"));
+        assert_eq!(
+            loaded.user_call("NamedLambda(2)", "Cases"),
+            Some(hex("23160000001e02004202ff00"))
+        );
+        for text in [
+            "MyFunc(A1)",
+            "MyFunc(SUM(2))",
+            "MyFunc(2)+1",
+            "SUM(2)",
+            "NoSuchFunction(2)",
+            "_xludf.MyFunc(2)",
+            "[0]!MyFunc(2)",
+            "MyFunc( 2)",
+        ] {
+            assert_eq!(local.user_call(text, "Cases"), None, "{text}");
+        }
+        assert_eq!(local.tokens("MyFunc(2)", "Cases"), None);
     }
 
     /// The parameter table's names agree with the function numbers the reader uses.
