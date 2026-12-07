@@ -143,8 +143,11 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             }
         })
     };
-    let toolbar = view! {
-        <div class="fx-toolbar" role="group" aria-label="Formula actions">
+    // The actions under the band, on one row with Display & settings (dc-scfr4): the toggle sits
+    // between the calculation buttons and Share and takes the room left, its label cut short with
+    // an ellipsis (the whole label in its title) rather than pushing the row onto two lines.
+    let action_row = view! {
+        <div class="fx-dline fx-toolbar" role="group" aria-label="Formula actions" data-skin0="action-row">
             {calc_options}
             {calculate}
             {apply.map(|apply| view! {
@@ -154,7 +157,12 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                         apply.run(formula.get_untracked());
                     }>"Apply to cell"</button>
             })}
-            <span class="fx-spacer"></span>
+            <button type="button" class="fx-quiet fx-display-toggle" data-skin0="display-toggle"
+                aria-expanded=move || display_open.get().to_string() aria-controls="fx-display"
+                title=move || bench.display_label()
+                on:click=move |_| display_open.update(|open| *open = !*open)>
+                {move || bench.display_label()}
+            </button>
             {(!docked).then(|| view! {
                 <button type="button" data-skin0="share" on:click=share>"Share"</button>
             })}
@@ -165,6 +173,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                 <small>{move || match provider_catalogue.with(|c| c.functions.len()) { 0 => String::new(), n => format!(" · {n}") }}</small>
             </button>
         </div>
+        <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
     };
     let keybar_open = RwSignal::new(false);
     let workbench = NodeRef::<leptos::html::Div>::new();
@@ -210,18 +219,6 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             {keybar}
             {answer::line(bench, port, page, auto_waiting)}
         </section>
-    };
-    // The actions under the band, on the row with Display & settings (dc-scfr4).
-    let action_row = view! {
-        <div class="fx-dline" data-skin0="action-row">
-            <button type="button" class="fx-quiet" data-skin0="display-toggle"
-                aria-expanded=move || display_open.get().to_string() aria-controls="fx-display"
-                on:click=move |_| display_open.update(|open| *open = !*open)>
-                {move || bench.display_label()}
-            </button>
-            {toolbar}
-        </div>
-        <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
     };
     let rule_type = RwSignal::new("greater".to_owned());
     let rule_operand = RwSignal::new(String::new());
