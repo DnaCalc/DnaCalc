@@ -105,20 +105,28 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             .with(|text| text == COLD_START)
             .then(|| view! { <p class="fx-caption" data-skin0="caption">{COLD_CAPTION}</p> })
     };
-    let calc_mode = view! {
-        <label class="fx-mode">
-            <span class="fx-mode-label">"Calculate"</span>
-            <select data-skin0="calc-mode" prop:value=move || mode.get().key()
-                on:change=move |event| {
-                    let chosen = CalcMode::from_key(&event_target_value(&event)).unwrap_or_default();
-                    mode.set(chosen);
-                    bench.paused.set(false);
-                    crate::remember(crate_mode_key(), chosen.key());
-                }>
-                <option value="auto">"Automatically"</option>
-                <option value="enter">"On Enter"</option>
-            </select>
-        </label>
+    let calc_options = calc_options(bench);
+    // F9 calculates, as Calculate Now (dc-scfr4): in the formula with nothing selected (with a
+    // selection the field evaluates that part, as Excel's formula bar does), and anywhere else on
+    // the bench.
+    let f9 = move |event: &leptos::ev::KeyboardEvent| {
+        event.key() == "F9" && !event.shift_key() && !event.ctrl_key() && !event.alt_key() && !event.meta_key()
+    };
+    let f9_in_formula = move |event: leptos::ev::KeyboardEvent| {
+        let (start, end) = assist.selection();
+        if f9(&event) && start >= end {
+            event.prevent_default();
+            event.stop_propagation();
+            commit.run(());
+            write_link(bench);
+        }
+    };
+    let f9_on_bench = move |event: leptos::ev::KeyboardEvent| {
+        if f9(&event) {
+            event.prevent_default();
+            commit.run(());
+            write_link(bench);
+        }
     };
     let share_note = RwSignal::new(String::new());
     let share = move |_| {
@@ -127,11 +135,18 @@ pub(crate) fn view(parts: Parts) -> AnyView {
         copy_text(&url);
         share_note.set("Link copied: it holds the formula, its inputs and any changed setting.".into());
     };
+    let calculate = move || {
+        answer::calculate_button(mode.get(), answer::current_phase(bench, auto_waiting)).map(|label| {
+            view! {
+                <button type="button" class="fx-primary" data-skin0="evaluate" aria-keyshortcuts="F9"
+                    on:click=move |_| { commit.run(()); write_link(bench); }>{label}</button>
+            }
+        })
+    };
     let toolbar = view! {
         <div class="fx-toolbar" role="group" aria-label="Formula actions">
-            <button type="button" class="fx-primary" data-skin0="evaluate"
-                on:click=move |_| { commit.run(()); write_link(bench); }>"Calculate"</button>
-            {calc_mode}
+            {calc_options}
+            {calculate}
             {apply.map(|apply| view! {
                 <button type="button" data-command="explorer.apply"
                     on:click=move |_| {
@@ -150,7 +165,6 @@ pub(crate) fn view(parts: Parts) -> AnyView {
                 <small>{move || match provider_catalogue.with(|c| c.functions.len()) { 0 => String::new(), n => format!(" · {n}") }}</small>
             </button>
         </div>
-        <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
     };
     let keybar_open = RwSignal::new(false);
     let workbench = NodeRef::<leptos::html::Div>::new();
@@ -185,24 +199,29 @@ pub(crate) fn view(parts: Parts) -> AnyView {
         })
     };
     assist.set_dom_id("formula");
+    // dc-scfr4: the formula, then the answer band directly under it; the key bar (narrow layout,
+    // while editing) belongs to the formula.
     let card = view! {
         <section class="fx-card" aria-label="Formula and answer">
-            <div class="dna-fe-editor" on:focusin=move |_| keybar_open.set(true)>
+            <div class="dna-fe-editor" on:focusin=move |_| keybar_open.set(true)
+                on:keydown:capture=f9_in_formula>
                 {assist.anchored_field(Signal::derive(Vec::new), Some(keys), 3, "=SUM(1,2,3)")}
             </div>
             {keybar}
             {answer::line(bench, port, page, auto_waiting)}
-            {toolbar}
         </section>
     };
-    let display_toggle = view! {
-        <div class="fx-dline">
+    // The actions under the band, on the row with Display & settings (dc-scfr4).
+    let action_row = view! {
+        <div class="fx-dline" data-skin0="action-row">
             <button type="button" class="fx-quiet" data-skin0="display-toggle"
                 aria-expanded=move || display_open.get().to_string() aria-controls="fx-display"
                 on:click=move |_| display_open.update(|open| *open = !*open)>
                 {move || bench.display_label()}
             </button>
+            {toolbar}
         </div>
+        <p class="fx-note" aria-live="polite" data-skin0="share-note">{move || share_note.get()}</p>
     };
     let rule_type = RwSignal::new("greater".to_owned());
     let rule_operand = RwSignal::new(String::new());
@@ -350,7 +369,7 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     let start = (!docked).then(|| {
         view! {
             <section class="fx-start" aria-labelledby="fx-start-heading" data-skin0="start">
-                <h2 id="fx-start-heading">"Start here"</h2>
+                <h2 id="fx-start-heading">"Formula Examples - Start Here"</h2>
                 <ol class="fx-starters">{start_items}</ol>
                 {story_line}
             </section>
@@ -405,12 +424,12 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     view! {
         <div class="fx-wrap">
             <div class="dna-fe-workbench fx-bench" data-skin0="bench" data-tab=move || tab.get().key()
-                class:fx-docked=docked node_ref=workbench on:focusout=leave_workbench>
+                class:fx-docked=docked node_ref=workbench on:focusout=leave_workbench on:keydown=f9_on_bench>
                 <div class="fx-main">
                     {crate::rail::context_bar(bench, open)}
                     {caption}
                     {card}
-                    {display_toggle}
+                    {action_row}
                     {tabs}
                     {display}
                     {start}
@@ -441,6 +460,14 @@ pub(crate) fn box_view(parts: Parts) -> AnyView {
             commit.run(());
         }
     });
+    let f9_in_formula = move |event: leptos::ev::KeyboardEvent| {
+        let (start, end) = bench.assist.selection();
+        if event.key() == "F9" && !event.shift_key() && !event.ctrl_key() && !event.alt_key() && !event.meta_key() && start >= end {
+            event.prevent_default();
+            event.stop_propagation();
+            commit.run(());
+        }
+    };
     Effect::new(move |_| {
         let fragment = ExplorerLink { formula: Some(bench.formula.get()), ..ExplorerLink::default() }.fragment();
         #[cfg(target_arch = "wasm32")]
@@ -457,7 +484,7 @@ pub(crate) fn box_view(parts: Parts) -> AnyView {
         <div class="fx-wrap">
             <div class="dna-fe-workbench fx-bench fx-boxed" data-skin0="box">
                 <section class="fx-card" aria-label="Formula and answer">
-                    <div class="dna-fe-editor">
+                    <div class="dna-fe-editor" on:keydown:capture=f9_in_formula>
                         {bench.assist.anchored_field(Signal::derive(Vec::new), Some(keys), 2, "=SUM(1,2,3)")}
                     </div>
                     {answer::line(bench, port, page, auto_waiting)}
@@ -470,6 +497,99 @@ pub(crate) fn box_view(parts: Parts) -> AnyView {
 
 fn crate_mode_key() -> &'static str {
     "dna-formula-explorer:calc"
+}
+
+/// The Calculation Options button and its menu (dc-scfr4), as on Excel's Formulas tab: Automatic
+/// and Manual, the current one checked. Manual is the mode the link calls `calc=enter`: an edit
+/// leaves the answer out of date until Enter, F9 or Calculate Now.
+fn calc_options(bench: Bench) -> impl IntoView {
+    let mode = bench.mode;
+    let open = RwSignal::new(false);
+    let button = NodeRef::<leptos::html::Button>::new();
+    let auto_item = NodeRef::<leptos::html::Button>::new();
+    let manual_item = NodeRef::<leptos::html::Button>::new();
+    let wrapper = NodeRef::<leptos::html::Div>::new();
+    let item_of = move |which: CalcMode| if which == CalcMode::Auto { auto_item } else { manual_item };
+    let focus = move |item: NodeRef<leptos::html::Button>| {
+        if let Some(element) = item.get_untracked() {
+            let _ = element.focus();
+        }
+    };
+    let close = move |refocus: bool| {
+        open.set(false);
+        if refocus {
+            focus(button);
+        }
+    };
+    let choose = move |chosen: CalcMode| {
+        mode.set(chosen);
+        bench.paused.set(false);
+        crate::remember(crate_mode_key(), chosen.key());
+        close(true);
+    };
+    let toggle = move |_| {
+        let opening = !open.get_untracked();
+        open.set(opening);
+        if opening {
+            // The menu is shown by the time a later task runs; the checked item takes focus.
+            crate::later(0, move || focus(item_of(mode.get_untracked())));
+        }
+    };
+    let keys = move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
+        "Escape" => {
+            event.prevent_default();
+            event.stop_propagation();
+            close(true);
+        }
+        "ArrowDown" | "ArrowUp" if !open.get_untracked() => {
+            event.prevent_default();
+            open.set(true);
+            crate::later(0, move || focus(item_of(mode.get_untracked())));
+        }
+        "ArrowDown" | "ArrowUp" | "Home" | "End" => {
+            event.prevent_default();
+            let on_auto = auto_item
+                .get_untracked()
+                .zip(leptos::web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element()))
+                .is_some_and(|(item, active)| {
+                    let item: &leptos::web_sys::Element = item.as_ref();
+                    item == &active
+                });
+            focus(if on_auto { manual_item } else { auto_item });
+        }
+        "Tab" => close(false),
+        _ => {}
+    };
+    let leave = move |event: FocusEvent| {
+        let next = event.related_target().and_then(|target| target.dyn_into::<Node>().ok());
+        if !wrapper.get_untracked().is_some_and(|w| w.contains(next.as_ref())) {
+            open.set(false);
+        }
+    };
+    let item = move |which: CalcMode, label: &'static str, key: &'static str| {
+        view! {
+            <button type="button" role="menuitemradio" class="fx-menu-item" data-skin0=format!("calc-{key}")
+                node_ref=item_of(which) tabindex="-1"
+                aria-checked=move || (mode.get() == which).to_string()
+                on:click=move |_| choose(which)>
+                <span class="fx-menu-check" aria-hidden="true">{move || if mode.get() == which { "✓" } else { "" }}</span>
+                {label}
+            </button>
+        }
+    };
+    view! {
+        <div class="fx-calc" node_ref=wrapper on:focusout=leave on:keydown=keys>
+            <button type="button" class="fx-calc-options" data-skin0="calc-options" node_ref=button
+                aria-haspopup="menu" aria-controls="fx-calc-menu"
+                aria-expanded=move || open.get().to_string()
+                on:click=toggle>"Calculation Options"<span aria-hidden="true">" ▾"</span></button>
+            <div class="fx-menu" role="menu" id="fx-calc-menu" data-skin0="calc-menu"
+                aria-label="Calculation Options" hidden=move || !open.get()>
+                {item(CalcMode::Auto, "Automatic", "auto")}
+                {item(CalcMode::OnEnter, "Manual", "manual")}
+            </div>
+        </div>
+    }
 }
 
 /// Inserts `text` at the caret of the formula field (the key bar, Alt+Enter).

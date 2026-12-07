@@ -524,7 +524,11 @@ impl FormulaView for Explorer {
                     return;
                 };
                 let _ = current;
-                if authored() != now || bench.assist.composing.get_untracked() {
+                // Manual chosen during the pause (dc-scfr4) leaves the edit out of date.
+                if authored() != now
+                    || bench.assist.composing.get_untracked()
+                    || mode.get_untracked() != CalcMode::Auto
+                {
                     return;
                 }
                 if calculated.with_value(|done| done.as_ref() == Some(&now)) {

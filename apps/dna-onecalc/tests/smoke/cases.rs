@@ -3,6 +3,8 @@ use super::*;
 
 /// WebDriver's code for F1.
 const F1: &str = "\u{E031}";
+/// WebDriver's code for F9: Calculate Now in the formula with nothing selected (dc-scfr4).
+const F9: &str = "\u{E039}";
 
 /// DNA OneCalc's original case order; ONECALC_GROUPS marks fresh-page boundaries.
 /// The formulas group starts with A1 = 1.5, A2 = 2, B1 = hello, B2 = TRUE, A3 blank.
@@ -1381,7 +1383,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Formula("=1/3"),
             Action::Into("[data-skin0=format]", "0.00"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[
             Check::Text("[data-skin0=raw]", "0.3333333333333333"),
@@ -1394,7 +1396,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Formula("=DATE(1904,1,2)"),
             Action::SetChecked("[data-skin0=date-1904]", true),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "1")],
     },
@@ -1404,7 +1406,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::Formula("={7,8}"),
             Action::SetChecked("[data-skin0=date-1904]", false),
             Action::SetChecked("[data-skin0=legacy-form]", true),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "7")],
     },
@@ -1417,7 +1419,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=0.1+0.2"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=raw]", "0.30000000000000004")),
             Action::Click("[data-skin0=look-closer]"),
         ],
@@ -1456,7 +1458,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=0.5-0.4-0.1"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=scope-bits]", "0000000000000000")],
     },
@@ -1467,7 +1469,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::SetChecked("[data-skin0=legacy-form]", false),
             Action::Into("[data-skin0=format]", "General"),
             Action::Formula("=(0.5-0.4-0.1)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=scope-17]", "-2.7755575615628914e-17")],
     },
@@ -1475,7 +1477,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 refuses a workbook-dependent formula without publishing a cell value",
         actions: &[
             Action::Formula("=ROW()"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[
             Check::Absent("[data-skin0=raw]"),
@@ -1497,7 +1499,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::Into("[placeholder=TaxRate]", "Figures"),
             Action::Into("[placeholder='0.065']", "{1,2;3,4}"),
             Action::Formula("=Figures*2"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Js(
             "the named array retains its shape and the last cell is formatted",
@@ -1520,7 +1522,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 pages both dimensions of a large array",
         actions: &[
             Action::Formula("=SEQUENCE(35,18)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Click("[data-skin0=next-rows]"),
             Action::Click("[data-skin0=next-columns]"),
         ],
@@ -1572,7 +1574,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
                 "!document.querySelector('[data-skin0=unload-vba]')?.disabled",
             )),
             Action::Formula("=Twice(3)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "6")],
     },
@@ -1616,7 +1618,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
                 "provider unloaded",
                 "document.querySelector('[data-skin0=unload-vba]')?.disabled === true",
             )),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "#NAME?")],
     },
@@ -1641,7 +1643,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::Click("[data-skin0=new-draft]"),
             Action::UploadDownloadTo("formula-explorer.xlsx", "[data-skin0=open-workbook]"),
             Action::Wait(Check::Value("formula", "=SUM(Figures)")),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Text("[data-skin0=raw]", "10")],
     },
@@ -1797,7 +1799,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::Window(1280, 1000),
             Action::Formula("={1,\"text\";TRUE,#N/A}"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[
             Check::Text("[data-skin0=array-size]", "Array 2 × 2"),
@@ -1863,7 +1865,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "explorer answer: Copy beside a single value copies it whole, 17 digits and not the 15 shown",
         actions: &[
             Action::Formula("=0.1+0.2"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=answer-type]", "Number")),
             Action::Click("[data-skin0=copy]"),
         ],
@@ -1877,7 +1879,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "explorer array: a long value ends in an ellipsis and shows whole on hover and focus",
         actions: &[
             Action::Formula("=REPT(\"long words \",6)&{1,2}"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1 × 2")),
             Action::Click("[data-skin0=array] td"),
         ],
@@ -1899,7 +1901,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "explorer array: Copy above the stated cell limit says so and copies nothing",
         actions: &[
             Action::Formula("=SEQUENCE(501,500)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 501 × 500")),
             Action::Click("[data-skin0=copy]"),
         ],
@@ -1913,7 +1915,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         actions: &[
             Action::Window(1280, 900),
             Action::Formula("=SEQUENCE(1000,20)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1,000 × 20")),
         ],
         checks: &[
@@ -1963,7 +1965,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "explorer array: Download CSV saves the whole 1000 x 20 array, not the page on screen",
         actions: &[
             Action::Formula("=SEQUENCE(1000,20)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::Wait(Check::Text("[data-skin0=array-size]", "Array 1,000 × 20")),
             Action::ClearDownloads,
             Action::Click("[data-skin0=download-csv]"),
@@ -1988,7 +1990,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         name: "skin 0 keeps the primary array pageable after a Compare evaluation",
         actions: &[
             Action::Formula("=SEQUENCE(33)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
             Action::OpenDetails("[data-skin0=compare-tool]"),
             Action::Into("[data-skin0=compare-formula]", "=1+2"),
             Action::Click("[data-skin0=compare]"),
@@ -2031,7 +2033,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::UploadDownloadTo("formula-explorer.xlsx", "[data-skin0=open-workbook]"),
             Action::Wait(Check::Rendered("[data-skin0=draft-replacement][open]", true)),
             Action::Click("[data-skin0=replace-draft]"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[Check::Value("formula", "=6*7"), Check::Text("[data-skin0=raw]", "42")],
     },
@@ -2045,7 +2047,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Action::Wait(Check::Value("formula", "=SUM(")),
             Action::Wait(Check::Text("active-parameter", "number1")),
             Action::Keys("formula", "1,2,3)"),
-            Action::Click("[data-skin0=evaluate]"),
+            Action::Keys("formula", F9),
         ],
         checks: &[
             Check::Value("formula", "=SUM(1,2,3)"),
@@ -2145,12 +2147,34 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             ),
         ],
     },
-    // fxi1 pick 6: Automatic calculation, the slow-formula pause, On Enter, and the Enter keys.
+    // fxi1 pick 6: Automatic calculation, the slow-formula pause, Manual, and the Enter keys.
     Case {
         name: "skin 0 Automatic: typing =1+2 shows 3 with no key pressed, and no time for a fast formula",
         actions: &[Action::Window(1280, 900), Action::Formula("=1+2")],
         // dc-rgudu: the time shows only above 100 ms (the next case keeps the slow path's time).
-        checks: &[Check::Text("[data-skin0=raw]", "3"), Check::Text("[data-skin0=answer-state]", "calculated")],
+        // dc-scfr4: the band is straight under the formula, tinted, with no line; the actions
+        // follow it on the Display & settings row; Automatic shows no Calculate button; the band
+        // glowed for the new answer.
+        checks: &[
+            Check::Text("[data-skin0=raw]", "3"),
+            Check::Text("[data-skin0=answer-state]", "calculated"),
+            Check::Absent("[data-skin0=evaluate]"),
+            Check::Absent("[data-skin0=calc-mode]"),
+            Check::Text("#fx-start-heading", "Formula Examples - Start Here"),
+            Check::Js(
+                "formula, then the band, then the action row holding Display & settings, Calculation Options, Share and Add-ins",
+                "(function(){var q=function(s){return document.querySelector(s);};var ed=q('.fx-card .dna-fe-editor'),b=q('[data-skin0=answer]'),row=q('[data-skin0=action-row]');var under=ed.nextElementSibling===b;var r=function(e){return e.getBoundingClientRect();};var inRow=['[data-skin0=display-toggle]','[data-skin0=calc-options]','[data-skin0=share]','[data-skin0=more]'].every(function(s){return row.contains(q(s));});return under&&inRow&&!q('.fx-card').contains(row)&&r(row).top>=r(b).bottom&&r(b).top>=r(ed).bottom;})()",
+            ),
+            Check::Js(
+                "the band is tinted, about 20 px of space above and below the value, no border, and the value is monospace in the strongest ink",
+                "(function(){var b=document.querySelector('[data-skin0=answer]'),c=getComputedStyle(b),v=getComputedStyle(document.querySelector('[data-skin0=formatted]'));var tint=c.backgroundColor!=='rgba(0, 0, 0, 0)'&&c.backgroundColor!=='transparent';var pad=Math.abs(parseFloat(c.paddingTop)-20)<=4&&Math.abs(parseFloat(c.paddingBottom)-20)<=4;var line=['Top','Right','Bottom','Left'].some(function(k){return c['border'+k+'Style']!=='none'&&parseFloat(c['border'+k+'Width'])>0;});return tint&&pad&&!line&&c.boxShadow==='none'&&/mono|Consolas/i.test(v.fontFamily)&&parseFloat(v.fontSize)>=27;})()",
+            ),
+            Check::Js(
+                "the type is a small note on the line under the value, and the stored value is not shown when it is the value shown",
+                "(function(){var q=function(s){return document.querySelector(s);};var n=q('[data-skin0=answer-notes]'),v=q('[data-skin0=formatted]').getBoundingClientRect(),t=q('[data-skin0=answer-type]');return n.contains(t)&&n.contains(q('[data-skin0=answer-state]'))&&t.getBoundingClientRect().top>=v.bottom-1&&parseFloat(getComputedStyle(t).fontSize)<14&&q('[data-skin0=raw]').getBoundingClientRect().width<=1;})()",
+            ),
+            Check::Js("the band glowed for the new answer", "/^fx-glow-[ab]$/.test(getComputedStyle(document.querySelector('[data-skin0=answer]')).animationName)"),
+        ],
     },
     Case {
         name: "skin 0 Automatic pauses after a slow calculation and keeps the last answer",
@@ -2168,6 +2192,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Text("[data-skin0=answer-state]", "Slow formula: Automatic calculation paused. Press Calculate."),
             Check::Text("[data-skin0=raw]", "4"),
             Check::Count("[data-skin0=answer] .fx-dim", 1),
+            // dc-scfr4: Automatic shows Calculate when it will not run the formula itself.
+            Check::Text("[data-skin0=evaluate]", "Calculate"),
         ],
     },
     Case {
@@ -2180,21 +2206,31 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-skin0=raw]", "9")],
     },
+    // dc-scfr4: Calculation Options, as on Excel's Formulas tab: Automatic and Manual, the current
+    // one checked; Manual puts Calculate Now beside it and shows an edited answer as out of date.
     Case {
-        name: "skin 0 On Enter: an edit dims the answer until Enter",
+        name: "skin 0 Manual: Calculation Options checks the mode, and an edit leaves the answer out of date",
         actions: &[
-            Action::Choose("[data-skin0=calc-mode]", "enter"),
+            Action::Click("[data-skin0=calc-options]"),
+            Action::Wait(Check::Rendered("[data-skin0=calc-menu]", true)),
+            Action::Wait(Check::Attr("[data-skin0=calc-auto]", "aria-checked", "true")),
+            Action::Wait(Check::Attr("[data-skin0=calc-manual]", "aria-checked", "false")),
+            Action::Click("[data-skin0=calc-manual]"),
             Action::Formula("=5*5"),
             Action::PauseMillis(600),
         ],
         checks: &[
-            Check::Text("[data-skin0=answer-state]", "Formula changed: press Enter or Calculate"),
+            Check::Rendered("[data-skin0=calc-menu]", false),
+            Check::Attr("[data-skin0=calc-manual]", "aria-checked", "true"),
+            Check::Text("[data-skin0=evaluate]", "Calculate Now"),
+            Check::Attr("[data-skin0=answer]", "data-phase", "stale"),
+            Check::Text("[data-skin0=answer-state]", "Out of date: Manual calculation. Press F9 or Calculate Now."),
             Check::Text("[data-skin0=raw]", "9"),
             Check::Count("[data-skin0=answer] .fx-dim", 1),
         ],
     },
     Case {
-        name: "skin 0 On Enter: Enter calculates and writes the link",
+        name: "skin 0 Manual: Enter calculates and writes the link",
         actions: &[Action::Keys("formula", "\u{E007}")],
         checks: &[
             Check::Text("[data-skin0=raw]", "25"),
@@ -2214,20 +2250,36 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Value("formula", "=1+\n2\n+3")],
     },
     Case {
-        name: "skin 0 remembers On Enter in this browser",
-        actions: &[Action::Reload],
-        checks: &[Check::Value("[data-skin0=calc-mode]", "enter")],
+        name: "skin 0 remembers Manual in this browser; F9 and Calculate Now calculate",
+        actions: &[
+            Action::Reload,
+            Action::Wait(Check::Attr("[data-skin0=calc-manual]", "aria-checked", "true")),
+            Action::Formula("=6*6"),
+            Action::PauseMillis(400),
+            Action::Wait(Check::Attr("[data-skin0=answer]", "data-phase", "stale")),
+            Action::Keys("formula", F9),
+            Action::Wait(Check::Text("[data-skin0=raw]", "36")),
+            Action::Formula("=6*7"),
+            Action::Wait(Check::Attr("[data-skin0=answer]", "data-phase", "stale")),
+            Action::Click("[data-skin0=evaluate]"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "42"), Check::Attr("[data-skin0=answer]", "data-phase", "settled")],
     },
     Case {
         name: "skin 0 switches back to Automatic",
-        actions: &[Action::Choose("[data-skin0=calc-mode]", "auto"), Action::Formula("=4+4")],
-        checks: &[Check::Text("[data-skin0=raw]", "8")],
+        actions: &[
+            Action::Click("[data-skin0=calc-options]"),
+            Action::Click("[data-skin0=calc-auto]"),
+            Action::Formula("=4+4"),
+        ],
+        checks: &[Check::Text("[data-skin0=raw]", "8"), Check::Absent("[data-skin0=evaluate]")],
     },
     // fxi1 picks 7, 8: the steps come from the pass that gave the answer.
     Case {
         name: "skin 0 steps: =IF(TRUE,1,RAND()) answers 1 and RAND is not evaluated",
         actions: &[
-            Action::Choose("[data-skin0=calc-mode]", "auto"),
+            Action::Click("[data-skin0=calc-options]"),
+            Action::Click("[data-skin0=calc-auto]"),
             Action::Formula("=IF(TRUE,1,RAND())"),
             Action::Click("[data-skin0=steps-toggle]"),
             Action::Wait(Check::Rendered("[data-skin0=outline]", true)),
@@ -2380,7 +2432,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     // fxi1 pick 11: a syntax problem, #NAME? and a workbook refusal are three states.
     Case {
         name: "skin 0 states: a syntax problem has its own words",
-        actions: &[Action::Formula("=1+"), Action::Click("[data-skin0=evaluate]")],
+        actions: &[Action::Formula("=1+"), Action::Keys("formula", F9)],
         checks: &[Check::Starts("[data-skin0=syntax]", "This formula has a problem."), Check::Absent("[data-skin0=raw]")],
     },
     Case {
@@ -2398,7 +2450,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     },
     Case {
         name: "skin 0 states: a cell reference needs a workbook, with Copy formula and no named input for A1",
-        actions: &[Action::Formula("=A1*2"), Action::Click("[data-skin0=evaluate]")],
+        actions: &[Action::Formula("=A1*2"), Action::Keys("formula", F9)],
         checks: &[
             Check::Starts("[data-skin0=workbook-required]", "Needs a workbook."),
             Check::Absent("[data-skin0=give-value]"),

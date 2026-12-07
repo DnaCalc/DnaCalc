@@ -86,99 +86,155 @@ fn shown_of(answer: &FormulaAnswer) -> Option<&Shown<TrialValue>> {
     }
 }
 
-/// The answer line, and the array frame under it for an array.
-pub(crate) fn line(
-    bench: Bench,
-    port: Port,
-    page: Callback<ArrayPosition>,
-    auto_waiting: RwSignal<bool>,
-) -> impl IntoView {
-    let Bench {
-        result,
-        last,
-        last_formula,
-        formula,
-        mode,
-        paused,
-        elapsed,
-        inputs,
-        ..
-    } = bench;
-    // The live answer, or the last one kept while an edit is pending.
-    let shown = move || {
-        let live = result.with(|state| state.live().clone());
-        match live {
-            Live::Ready(_) | Live::Refused(_) => (live, false),
-            _ => (last.get(), !matches!(last.get(), Live::Idle)),
+/// Where the answer stands (dc-scfr4): what the band's note says, and whether a Calculate button
+/// is shown beside the Calculation Options button.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Phase {
+    /// No formula yet.
+    Empty,
+    /// A daily puzzle holds the answer back until the reader guesses.
+    Held,
+    /// The answer is the formula's, calculated in this many milliseconds.
+    Settled(Option<f64>),
+    /// A calculation is on its way.
+    Calculating,
+    /// Automatic: waiting for the typing to pause.
+    Waiting,
+    /// Automatic paused after a slow calculation (fxi1 pick 6).
+    Paused,
+    /// Automatic does not run this formula: it calls a registered add-in function, or an edit
+    /// came back to the text last calculated.
+    NotAutomatic,
+    /// Manual: the answer is out of date until Enter, F9 or Calculate Now.
+    Stale,
+}
+
+impl Phase {
+    /// The band's `data-phase`.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Phase::Empty => "empty",
+            Phase::Held => "held",
+            Phase::Settled(_) => "settled",
+            Phase::Calculating => "calculating",
+            Phase::Waiting => "waiting",
+            Phase::Paused => "paused",
+            Phase::NotAutomatic => "not-automatic",
+            Phase::Stale => "stale",
         }
-    };
-    let state_words = move || {
-        let pending = !matches!(result.with(|s| s.live().clone()), Live::Ready(_) | Live::Refused(_));
-        if formula.with(String::is_empty) {
-            return "Type a formula, starting with =".to_owned();
+    }
+}
+
+/// What [`phase`] reads off the bench.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Situation {
+    pub empty: bool,
+    pub held: bool,
+    /// The answer (or refusal) on screen is the current formula's.
+    pub settled: bool,
+    pub loading: bool,
+    pub paused: bool,
+    pub mode: CalcMode,
+    /// Automatic has a calculation waiting for the typing to pause.
+    pub waiting: bool,
+    pub elapsed: Option<f64>,
+}
+
+pub(crate) fn phase(s: Situation) -> Phase {
+    if s.empty {
+        Phase::Empty
+    } else if s.held {
+        Phase::Held
+    } else if s.settled {
+        Phase::Settled(s.elapsed)
+    } else if s.loading {
+        Phase::Calculating
+    } else if s.paused {
+        Phase::Paused
+    } else {
+        match s.mode {
+            CalcMode::OnEnter => Phase::Stale,
+            CalcMode::Auto if s.waiting => Phase::Waiting,
+            CalcMode::Auto => Phase::NotAutomatic,
         }
-        if bench.guess_held() {
-            return "Make your guess to see the answer".to_owned();
+    }
+}
+
+pub(crate) fn phase_words(phase: Phase) -> String {
+    match phase {
+        Phase::Empty => "Type a formula, starting with =".to_owned(),
+        Phase::Held => "Make your guess to see the answer".to_owned(),
+        Phase::Settled(elapsed) => settled_words(elapsed),
+        Phase::Calculating => "calculating…".to_owned(),
+        Phase::Waiting => "calculating when you pause…".to_owned(),
+        Phase::Paused => "Slow formula: Automatic calculation paused. Press Calculate.".to_owned(),
+        Phase::NotAutomatic => "Press Calculate to run this formula".to_owned(),
+        Phase::Stale => "Out of date: Manual calculation. Press F9 or Calculate Now.".to_owned(),
+    }
+}
+
+/// The Calculate button beside Calculation Options, by its label. Manual always has Calculate
+/// Now (Excel's Formulas tab has it beside Calculation Options). Automatic shows Calculate only
+/// when it will not calculate the formula itself: after a slow formula paused it, and for a
+/// formula that calls a registered add-in function, which Automatic never runs.
+pub(crate) fn calculate_button(mode: CalcMode, phase: Phase) -> Option<&'static str> {
+    match (mode, phase) {
+        (CalcMode::OnEnter, _) => Some("Calculate Now"),
+        (CalcMode::Auto, Phase::Paused | Phase::NotAutomatic) => Some("Calculate"),
+        (CalcMode::Auto, _) => None,
+    }
+}
+
+/// The phase of `bench`'s answer, read reactively.
+pub(crate) fn current_phase(bench: Bench, auto_waiting: RwSignal<bool>) -> Phase {
+    let settled = bench.result.with(|state| matches!(state.live(), Live::Ready(_) | Live::Refused(_)));
+    let loading = bench.result.with(|state| matches!(state.live(), Live::Loading))
+        || bench.steps.with(|state| matches!(state.live(), Live::Loading));
+    phase(Situation {
+        empty: bench.formula.with(String::is_empty),
+        held: bench.guess_held(),
+        settled,
+        loading,
+        paused: bench.paused.get(),
+        mode: bench.mode.get(),
+        waiting: auto_waiting.get(),
+        elapsed: bench.elapsed.get(),
+    })
+}
+
+/// What the band shows, for its glow: a value or a refusal, without the calculation that gave it.
+#[derive(Clone, Debug, PartialEq)]
+enum Seen {
+    Value(TrialValue),
+    Refused(Refusal),
+}
+
+fn seen(live: &Live<FormulaAnswer>) -> Option<Seen> {
+    match live {
+        Live::Ready(answer) => shown_of(answer).map(|shown| Seen::Value(shown.value.clone())),
+        Live::Refused(refusal) => Some(Seen::Refused(refusal.clone())),
+        _ => None,
+    }
+}
+
+/// The answer, or the last one kept while an edit is pending, and whether it is kept (dimmed).
+fn shown_now(bench: Bench) -> (Live<FormulaAnswer>, bool) {
+    let live = bench.result.with(|state| state.live().clone());
+    match live {
+        Live::Ready(_) | Live::Refused(_) => (live, false),
+        _ => {
+            let last = bench.last.get();
+            let kept = !matches!(last, Live::Idle);
+            (last, kept)
         }
-        if !pending {
-            return settled_words(elapsed.get());
-        }
-        if paused.get() {
-            return "Slow formula: Automatic calculation paused. Press Calculate.".to_owned();
-        }
-        match mode.get() {
-            CalcMode::OnEnter => "Formula changed: press Enter or Calculate".to_owned(),
-            CalcMode::Auto if auto_waiting.get() => "calculating when you pause…".to_owned(),
-            CalcMode::Auto => "Press Calculate to run this formula".to_owned(),
-        }
-    };
-    let body = move || {
-        if bench.guess_held() {
-            return view! { <p class="fx-held" data-skin0="answer-held">"The answer is held back until you guess."</p> }.into_any();
-        }
-        let (live, dim) = shown();
-        let dim_class = if dim { "fx-answer-body fx-dim" } else { "fx-answer-body" };
-        let inner = match live {
-            Live::Idle | Live::Loading | Live::Outdated => ().into_any(),
-            Live::Refused(Refusal::RequiresWorkbook { reason, .. }) => {
-                let text = last_formula.get_untracked();
-                view! {
-                    <div class="fx-refusal" data-skin0="workbook-required">
-                        <p><b>"Needs a workbook. "</b>{reason}</p>
-                        <p class="fx-hint">"This page works on values only: no cells, no sheet. A reference, CELL or OFFSET needs a workbook."</p>
-                        <div class="fx-row">
-                            <button type="button" data-skin0="copy-formula"
-                                on:click=move |_| crate::bench::copy_text(&text)>"Copy formula"</button>
-                            <a href=calc_skin::site::SitePage::App.url()>"Open DNA Calc"</a>
-                        </div>
-                    </div>
-                }
-                .into_any()
-            }
-            Live::Refused(Refusal::Invalid { reason }) => view! {
-                <div class="fx-refusal" data-skin0="syntax">
-                    <p><b>"This formula has a problem. "</b>{reason}</p>
-                </div>
-            }
-            .into_any(),
-            Live::Refused(Refusal::NotModelled { owner, what }) => view! {
-                <div class="fx-refusal" data-skin0="refused">
-                    <p><b>"Not available yet. "</b>{what}</p>
-                    <p class="fx-hint">{format!("DNA Calc does not calculate this yet ({owner}); it counts as a failure in our measurements.")}</p>
-                </div>
-            }
-            .into_any(),
-            Live::Refused(refusal) => {
-                let reason = refusal_reason(&refusal);
-                view! { <div class="fx-refusal" data-skin0="refused"><p>{reason}</p></div> }.into_any()
-            }
-            Live::Ready(answer) => match shown_of(&answer) {
-                Some(shown) => value_view(bench, port, shown.clone(), page),
-                None => ().into_any(),
-            },
-        };
-        view! { <div class=dim_class>{inner}</div> }.into_any()
-    };
+    }
+}
+
+/// The band's notes line (dc-scfr4): small muted notes under the value, on one line. `lead` holds
+/// the value's own notes (its type, an error's meaning, the stored value when it differs); the
+/// state, the setting markers and the offers for names without a value follow.
+fn notes(bench: Bench, auto_waiting: RwSignal<bool>, lead: AnyView) -> AnyView {
+    let state = move || phase_words(current_phase(bench, auto_waiting));
     let markers = move || {
         bench
             .markers()
@@ -199,6 +255,108 @@ pub(crate) fn line(
             })
             .collect_view()
     };
+    let give_value = move || {
+        let names = bench.formula.with(|text| bench.inputs.with(|rows| names_without_value(text, rows)));
+        let is_name_error = matches!(
+            shown_now(bench).0,
+            Live::Ready(ref answer) if shown_of(answer).is_some_and(|s| matches!(&s.value, TrialValue::Scalar(TrialCell { raw: RawValue::Error(code), .. }) if code == "#NAME?"))
+        );
+        (is_name_error && !names.is_empty()).then(|| {
+            names
+                .into_iter()
+                .take(3)
+                .map(|name| {
+                    let label = format!("Give {name} a value");
+                    view! {
+                        <button type="button" class="fx-offer" data-skin0="give-value"
+                            on:click=move |_| {
+                                let name = name.clone();
+                                bench.inputs.update(|rows| {
+                                    rows.retain(|row| !(row.name.is_empty() && row.constant.is_empty()));
+                                    rows.push(TestInput { name, constant: String::new() });
+                                });
+                                bench.tab.set(crate::Tab::Inputs);
+                            }>{label}</button>
+                    }
+                })
+                .collect_view()
+        })
+    };
+    view! {
+        <div class="fx-meta" data-skin0="answer-notes">
+            {lead}
+            <span class="fx-state fx-n" data-skin0="answer-state">{state}</span>
+            {markers}
+            {give_value}
+        </div>
+    }
+    .into_any()
+}
+
+/// The answer band under the formula (dc-scfr4): the value in its large monospace type, the notes
+/// line under it, then an array's frame. The band takes the same place for a value, an error, an
+/// array and a refusal.
+pub(crate) fn line(
+    bench: Bench,
+    port: Port,
+    page: Callback<ArrayPosition>,
+    auto_waiting: RwSignal<bool>,
+) -> impl IntoView {
+    let Bench { result, last, last_formula, .. } = bench;
+    let body = move || {
+        if bench.guess_held() {
+            return view! {
+                <div class="fx-answer-body">
+                    <p class="fx-held" data-skin0="answer-held">"The answer is held back until you guess."</p>
+                    {notes(bench, auto_waiting, ().into_any())}
+                </div>
+            }
+            .into_any();
+        }
+        let (live, dim) = shown_now(bench);
+        let dim_class = if dim { "fx-answer-body fx-dim" } else { "fx-answer-body" };
+        let plain = move |head: AnyView| view! { {head} {notes(bench, auto_waiting, ().into_any())} }.into_any();
+        let inner = match live {
+            Live::Idle | Live::Loading | Live::Outdated => plain(().into_any()),
+            Live::Refused(Refusal::RequiresWorkbook { reason, .. }) => {
+                let text = last_formula.get_untracked();
+                plain(view! {
+                    <div class="fx-refusal" data-skin0="workbook-required">
+                        <p><b>"Needs a workbook. "</b>{reason}</p>
+                        <p class="fx-hint">"This page works on values only: no cells, no sheet. A reference, CELL or OFFSET needs a workbook."</p>
+                        <div class="fx-row">
+                            <button type="button" data-skin0="copy-formula"
+                                on:click=move |_| crate::bench::copy_text(&text)>"Copy formula"</button>
+                            <a href=calc_skin::site::SitePage::App.url()>"Open DNA Calc"</a>
+                        </div>
+                    </div>
+                }
+                .into_any())
+            }
+            Live::Refused(Refusal::Invalid { reason }) => plain(view! {
+                <div class="fx-refusal" data-skin0="syntax">
+                    <p><b>"This formula has a problem. "</b>{reason}</p>
+                </div>
+            }
+            .into_any()),
+            Live::Refused(Refusal::NotModelled { owner, what }) => plain(view! {
+                <div class="fx-refusal" data-skin0="refused">
+                    <p><b>"Not available yet. "</b>{what}</p>
+                    <p class="fx-hint">{format!("DNA Calc does not calculate this yet ({owner}); it counts as a failure in our measurements.")}</p>
+                </div>
+            }
+            .into_any()),
+            Live::Refused(refusal) => {
+                let reason = refusal_reason(&refusal);
+                plain(view! { <div class="fx-refusal" data-skin0="refused"><p>{reason}</p></div> }.into_any())
+            }
+            Live::Ready(answer) => match shown_of(&answer) {
+                Some(shown) => value_view(bench, port, shown.clone(), page, auto_waiting),
+                None => plain(().into_any()),
+            },
+        };
+        view! { <div class=dim_class>{inner}</div> }.into_any()
+    };
     // Said once per settled answer (the visible line changes while typing; this does not).
     let announcement = move || {
         if bench.guess_held() {
@@ -218,41 +376,25 @@ pub(crate) fn line(
             _ => String::new(),
         }
     };
-    let give_value = move || {
-        let names = formula.with(|text| inputs.with(|rows| names_without_value(text, rows)));
-        let is_name_error = matches!(
-            shown().0,
-            Live::Ready(ref answer) if shown_of(answer).is_some_and(|s| matches!(&s.value, TrialValue::Scalar(TrialCell { raw: RawValue::Error(code), .. }) if code == "#NAME?"))
-        );
-        (is_name_error && !names.is_empty()).then(|| {
-            names
-                .into_iter()
-                .take(3)
-                .map(|name| {
-                    let label = format!("Give {name} a value");
-                    view! {
-                        <button type="button" class="fx-offer" data-skin0="give-value"
-                            on:click=move |_| {
-                                let name = name.clone();
-                                inputs.update(|rows| {
-                                    rows.retain(|row| !(row.name.is_empty() && row.constant.is_empty()));
-                                    rows.push(TestInput { name, constant: String::new() });
-                                });
-                                bench.tab.set(crate::Tab::Inputs);
-                            }>{label}</button>
-                    }
-                })
-                .collect_view()
-        })
-    };
+    // A short glow when what the band shows changes (owner: about 400 ms; none under
+    // prefers-reduced-motion, formula.css). `last` changes only when a calculation answers, so
+    // paging an array or applying a rule does not glow. Two names restart the animation.
+    let glow = RwSignal::new("");
+    Effect::new(move |before: Option<Option<Seen>>| {
+        let now = last.with(seen);
+        if let Some(before) = before
+            && now.is_some()
+            && now != before
+        {
+            glow.update(|name| *name = if *name == "a" { "b" } else { "a" });
+        }
+        now
+    });
     view! {
-        <div class="fx-answer" data-skin0="answer">
+        <div class="fx-answer" data-skin0="answer"
+            data-phase=move || current_phase(bench, auto_waiting).key()
+            data-glow=move || glow.get()>
             {body}
-            <div class="fx-meta">
-                <span class="fx-state" data-skin0="answer-state">{state_words}</span>
-                {markers}
-                {give_value}
-            </div>
             <p class="fx-sr" role="status" data-skin0="announce">{announcement}</p>
         </div>
     }
@@ -433,7 +575,13 @@ fn copy_actions(port: Port, source: Source, note: RwSignal<String>) -> impl Into
     }
 }
 
-fn value_view(bench: Bench, port: Port, shown: Shown<TrialValue>, page: Callback<ArrayPosition>) -> AnyView {
+fn value_view(
+    bench: Bench,
+    port: Port,
+    shown: Shown<TrialValue>,
+    page: Callback<ArrayPosition>,
+    auto_waiting: RwSignal<bool>,
+) -> AnyView {
     let note = RwSignal::new(String::new());
     let actions = copy_actions(port, source_of(&shown), note);
     let copy_note = view! { <p class="fx-note" aria-live="polite" data-skin0="copy-note">{move || note.get()}</p> };
@@ -459,17 +607,23 @@ fn value_view(bench: Bench, port: Port, shown: Shown<TrialValue>, page: Callback
             let text = matches!(cell.raw, RawValue::Text(_));
             let shown_text = if text { visible_spaces(&cell.formatted) } else { cell.formatted.clone() };
             let matched = cell.conditional_match;
+            // The stored value is a note only when it differs from what is shown; it stays in the
+            // page (hidden) for the smoke's reading of the value.
+            let lead = view! {
+                <span class="fx-type fx-n" data-skin0="answer-type">{kind}</span>
+                {error.map(|meaning| view! { <span class="fx-meaning fx-n" data-skin0="error-meaning">{meaning}</span> })}
+                {matched.then(|| view! { <span class="fx-rule-mark fx-n" data-skin0="rule-match">"Rule holds"</span> })}
+                <span class="fx-raw fx-n" class:fx-same=same aria-hidden=same.then_some("true")>
+                    "stored value " <span data-skin0="raw">{raw}</span>
+                </span>
+            }
+            .into_any();
             view! {
                 <div class="fx-value-row" class:fx-error=error.is_some() class:fx-match=matched>
                     <output class="fx-value" data-skin0="formatted" for="formula">{shown_text}</output>
-                    <span class="fx-type" data-skin0="answer-type">{kind}</span>
-                    {error.map(|meaning| view! { <span class="fx-meaning" data-skin0="error-meaning">{meaning}</span> })}
-                    {matched.then(|| view! { <span class="fx-rule-mark" data-skin0="rule-match">"Rule holds"</span> })}
                     {actions}
                 </div>
-                <p class="fx-raw" class:fx-same=same aria-hidden=same.then_some("true")>
-                    "Stored value: " <span data-skin0="raw">{raw}</span>
-                </p>
+                {notes(bench, auto_waiting, lead)}
                 {copy_note}
                 {note}
             }
@@ -485,9 +639,9 @@ fn value_view(bench: Bench, port: Port, shown: Shown<TrialValue>, page: Callback
                 <output class="fx-value fx-value-array" data-skin0="array-size" for="formula">
                     {format!("Array {} × {}", grouped(rows), grouped(columns))}
                 </output>
-                <span class="fx-type" data-skin0="answer-type">"Array"</span>
                 {actions}
             </div>
+            {notes(bench, auto_waiting, view! { <span class="fx-type fx-n" data-skin0="answer-type">"Array"</span> }.into_any())}
             {copy_note}
             {note}
             <DataFrame rows columns position cells page headers=bench.headers/>
@@ -587,5 +741,66 @@ mod state_tests {
         assert_eq!(settled_words(Some(101.0)), "calculated · 101 ms");
         assert_eq!(settled_words(Some(150.0)), "calculated · 150 ms");
         assert_eq!(settled_words(Some(412.0)), "calculated · 412 ms (slow)");
+    }
+
+    fn situation(mode: CalcMode) -> Situation {
+        Situation { empty: false, held: false, settled: false, loading: false, paused: false, mode, waiting: false, elapsed: None }
+    }
+
+    /// dc-scfr4 (owner 2026-12-07): Manual (Excel's word; the link keeps `calc=enter`) shows a
+    /// stale answer as out of date with Calculate Now beside the Calculation Options button.
+    /// Automatic shows no Calculate button unless Automatic will not run the formula itself: a
+    /// slow formula paused it (fxi1 pick 6), or the formula calls a registered add-in function,
+    /// which Automatic never runs.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_scfr4_manual_shows_stale_and_automatic_shows_calculate_only_when_it_cannot_run() {
+        let manual = situation(CalcMode::OnEnter);
+        assert_eq!(phase(manual), Phase::Stale);
+        assert_eq!(phase_words(Phase::Stale), "Out of date: Manual calculation. Press F9 or Calculate Now.");
+        assert_eq!(calculate_button(CalcMode::OnEnter, Phase::Stale), Some("Calculate Now"));
+        let settled = Situation { settled: true, elapsed: Some(3.0), ..manual };
+        assert_eq!(phase(settled), Phase::Settled(Some(3.0)));
+        assert_eq!(calculate_button(CalcMode::OnEnter, phase(settled)), Some("Calculate Now"), "Manual keeps Calculate Now");
+
+        let auto = situation(CalcMode::Auto);
+        let waiting = Situation { waiting: true, ..auto };
+        assert_eq!(phase(waiting), Phase::Waiting);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Waiting), None);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Settled(None)), None);
+        assert_eq!(phase(Situation { loading: true, ..auto }), Phase::Calculating);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Calculating), None, "no flash while a reply is on its way");
+        assert_eq!(phase(Situation { paused: true, ..auto }), Phase::Paused);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Paused), Some("Calculate"));
+        assert_eq!(phase(auto), Phase::NotAutomatic);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::NotAutomatic), Some("Calculate"));
+        assert_eq!(phase_words(Phase::NotAutomatic), "Press Calculate to run this formula");
+
+        assert_eq!(phase(Situation { empty: true, ..auto }), Phase::Empty);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Empty), None);
+        assert_eq!(phase(Situation { held: true, ..auto }), Phase::Held);
+        assert_eq!(calculate_button(CalcMode::Auto, Phase::Held), None);
+        for phase in [Phase::Empty, Phase::Held, Phase::Settled(None), Phase::Calculating, Phase::Waiting, Phase::Paused, Phase::NotAutomatic, Phase::Stale] {
+            assert!(!phase.key().is_empty());
+        }
+        assert_eq!(Phase::Stale.key(), "stale");
+    }
+
+    /// dc-scfr4: the band glows when what it shows changes, not when the same value arrives again
+    /// (a new calculation generation of the same value is the same answer on screen).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_scfr4_the_glow_follows_what_the_band_shows() {
+        let three = |calc| {
+            Live::Ready(FormulaAnswer::Evaluated(Shown {
+                value: TrialValue::Scalar(TrialCell { raw: RawValue::Number { bits: 3f64.to_bits() }, formatted: "3".into(), conditional_match: false }),
+                provenance: Provenance::Calculated { calc: CalcGeneration(calc) },
+            }))
+        };
+        assert_eq!(seen(&Live::Idle), None);
+        assert_eq!(seen(&three(1)), seen(&three(2)));
+        assert!(seen(&three(1)).is_some());
+        let refused = Live::Refused(Refusal::Invalid { reason: "x".into() });
+        assert_ne!(seen(&refused), seen(&three(1)));
     }
 }

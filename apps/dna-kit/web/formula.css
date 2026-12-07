@@ -341,7 +341,34 @@
 .fx-panel { min-inline-size: 0; }
 .fx-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
 .fx-spacer { flex: 1 1 auto; }
-.fx-mode { display: inline-flex; align-items: center; gap: var(--dna-gap-2); color: var(--dna-ink-2); font-size: 0.875rem; }
+/* Calculation Options (dc-scfr4): a menu button as on Excel's Formulas tab. The open menu floats
+   over the page, so it keeps a soft drop shadow to read as lifted; it draws no border. */
+.fx-calc { position: relative; display: inline-flex; }
+.fx-menu {
+    position: absolute;
+    inset-block-start: calc(100% + 4px);
+    inset-inline-start: 0;
+    z-index: 20;
+    display: grid;
+    min-inline-size: 11rem;
+    padding: var(--dna-gap-1);
+    background: var(--dna-paper);
+    border-radius: var(--dna-radius-chip);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+.fx-menu[hidden] { display: none; }
+.dna-fe-workbench .fx-menu button.fx-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--dna-gap-1);
+    inline-size: 100%;
+    background: transparent;
+    color: var(--dna-ink);
+    text-align: start;
+}
+.dna-fe-workbench .fx-menu button.fx-menu-item:hover,
+.dna-fe-workbench .fx-menu button.fx-menu-item:focus-visible { background: var(--dna-paper-2); }
+.fx-menu-check { display: inline-block; inline-size: 1.2em; color: var(--dna-accent-ink); font-weight: 700; }
 .dna-fe-workbench button.fx-primary { background: var(--dna-chrome); color: var(--dna-chrome-ink); font-weight: 650; }
 .fx-note:empty { display: none; }
 .fx-note, .fx-hint { color: var(--dna-ink-2); font-size: 0.8125rem; margin: 0; }
@@ -354,7 +381,22 @@
     gap: var(--dna-gap-2);
 }
 .fx-card .dna-fe-editor { border: 0; padding: 0; }
-.fx-answer { padding-block-start: var(--dna-gap-3); min-inline-size: 0; }
+/* dc-scfr4 (owner 2026-12-07): the answer is a band straight under the formula, the bottom of the
+   card: about 20 px above and below, a faint tint of the site's link colour, no border, stripe or
+   frame. A changed answer glows for 400 ms (none under prefers-reduced-motion, below). */
+.fx-answer {
+    --fx-band: color-mix(in srgb, var(--dna-accent-ink) 10%, transparent);
+    --fx-band-glow: color-mix(in srgb, var(--dna-accent-ink) 26%, transparent);
+    min-inline-size: 0;
+    margin: 0 calc(-1 * var(--dna-gap-3)) calc(-1 * var(--dna-gap-3));
+    padding: 20px var(--dna-gap-3);
+    background: var(--fx-band);
+    border-radius: 0 0 var(--dna-radius-panel) var(--dna-radius-panel);
+}
+.fx-answer[data-glow="a"] { animation: fx-glow-a 400ms ease-out; }
+.fx-answer[data-glow="b"] { animation: fx-glow-b 400ms ease-out; }
+@keyframes fx-glow-a { from { background-color: var(--fx-band-glow); } }
+@keyframes fx-glow-b { from { background-color: var(--fx-band-glow); } }
 /* The value lines up with the formula's text; a pending answer is dimmed by its colour. */
 .fx-answer-body { padding-inline-start: calc(var(--dna-gap-2) + 3px); }
 .fx-answer-body.fx-dim .fx-value { color: var(--dna-ink-2); }
@@ -362,19 +404,15 @@
 .fx-value { font: 600 1.75rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--dna-ink); overflow-wrap: anywhere; }
 .fx-value-array { font-size: 1.25rem; }
 .fx-error .fx-value { color: var(--dna-red-ink); }
-.fx-type {
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--dna-ink);
-    background: var(--dna-paper-2);
-    border-radius: var(--dna-radius-chip);
-    padding: 0 0.45em;
-}
+/* The notes under the value: its type, an error's meaning, the stored value when it differs, the
+   state and timing, small and muted, on one line, a dot between each. */
+.fx-type { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.fx-n + .fx-n::before { content: "·"; margin-inline-end: var(--dna-gap-2); color: var(--dna-ink-2); }
 .fx-meaning { color: var(--dna-ink-2); }
 .fx-match { background: var(--dna-accent-soft); box-shadow: 0 0 0 0.25em var(--dna-accent-soft); border-radius: 4px; }
 .fx-rule-mark { font-size: 0.8125rem; color: var(--dna-ink); }
-.fx-raw { margin: var(--dna-gap-1) 0 0; color: var(--dna-ink-2); font: 0.8125rem ui-monospace, monospace; overflow-wrap: anywhere; }
+.fx-raw { color: var(--dna-ink-2); overflow-wrap: anywhere; }
+.fx-raw [data-skin0=raw] { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .fx-same, .fx-sr {
     position: absolute;
     inline-size: 1px;
@@ -385,8 +423,18 @@
     margin: 0;
     padding: 0;
 }
-.fx-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-1); }
-.fx-state { color: var(--dna-ink-2); font-size: 0.8125rem; }
+.fx-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dna-gap-1) var(--dna-gap-2);
+    margin-block-start: var(--dna-gap-1);
+    color: var(--dna-ink-2);
+    font-size: 0.8125rem;
+}
+.fx-state { color: var(--dna-ink-2); }
+/* Manual: the answer on screen is out of date (dc-scfr4). */
+.fx-answer[data-phase="stale"] .fx-state { color: var(--dna-ink); background: var(--dna-amber-soft); border-radius: var(--dna-radius-chip); padding: 0 0.45em; }
 .fx-marker {
     display: inline-flex;
     align-items: center;
@@ -402,7 +450,9 @@
 .fx-refusal p { margin: 0 0 var(--dna-gap-1); }
 .fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
 .dna-fe-workbench button.fx-offer { background: var(--dna-accent-soft); color: var(--dna-accent-ink); font-weight: 600; }
-.fx-dline { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
+/* Display & settings and the formula's actions share the row under the band (dc-scfr4). */
+.fx-dline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
+.fx-dline .fx-toolbar { flex: 1 1 auto; }
 /* A quiet button opens a shelf: a disclosure set by type, its state in its triangle. */
 .dna-fe-workbench button.fx-quiet { background: transparent; color: var(--dna-ink); font-size: 0.875rem; text-align: start; padding-inline: 0.2em; }
 .dna-fe-workbench button.fx-quiet::before { content: "▸ "; color: var(--dna-ink-2); }
@@ -519,9 +569,11 @@
     .fx-bench.dna-fe-workbench { display: flex; flex-direction: column; align-items: stretch; gap: var(--dna-gap-3); }
     .fx-card, .fx-keybar-keys { min-inline-size: 0; }
     .fx-main, .fx-rail { display: contents; }
-    .fx-context { order: 1; } .fx-caption { order: 2; } .fx-toolbar { order: 3; } .fx-note { order: 3; }
+    .fx-context { order: 1; } .fx-caption { order: 2; }
     .fx-card { order: 4; }
-    .fx-dline { display: none; }
+    /* The actions stay under the band (dc-scfr4); Display is a tab here. */
+    .fx-dline, .fx-main > .fx-note { order: 5; }
+    .fx-dline [data-skin0=display-toggle] { display: none; }
     .fx-tabs { order: 6; display: flex; gap: 0; overflow-x: auto; }
     .dna-fe-workbench .fx-tabs button { border: 0; border-block-end: 3px solid transparent; border-radius: 0; background: transparent; flex: 1 0 auto; }
     .dna-fe-workbench .fx-tabs button[aria-selected="true"] { border-block-end-color: var(--dna-accent-ink); font-weight: 650; }
@@ -555,6 +607,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .fx-bench *, .dna-fe-cold * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    .fx-answer[data-glow] { animation: none !important; }
 }
 
 .dna-fe-frame > .dna-fe-stage { padding: clamp(12px, 4vw, 48px); display: block; }
@@ -567,11 +620,9 @@ h1.dna-fe-mast-title { font-size: 1rem; margin: 0; font-weight: 450; }
 /* On the amber of the current step every label is full ink (ink-2 measured 4.23:1 in the dark theme). */
 .fx-outline li[data-current="true"] :is(.fx-step-text, .fx-step-value, .fx-step-kind) { color: var(--dna-ink); }
 
-/* The action row sits in the card under the answer, so the formula starts high on the page. */
-.fx-card .fx-toolbar { padding-block-start: var(--dna-gap-2); }
-.fx-card .fx-note { margin-block-start: var(--dna-gap-1); }
+.fx-answer .fx-note { margin-block-start: var(--dna-gap-1); }
 @container fxbench (max-width: 520px) {
-    .fx-mode-label, .fx-more-label {
+    .fx-more-label {
         position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
 }

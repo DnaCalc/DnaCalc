@@ -2328,13 +2328,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic Explorer applies an explicitly reviewed formula to its pinned caller",
         actions: &[
-            // Auto must not mask a missed click on Calculate while the editor has focus.
-            Action::Choose("[data-skin0='calc-mode']", "enter"),
+            // Automatic must not mask a missed click on Calculate Now while the editor has focus:
+            // Manual, from the Calculation Options menu (dc-scfr4).
+            Action::Click("[data-skin0='calc-options']"),
+            Action::Click("[data-skin0='calc-manual']"),
             Action::Into("[data-onecalc='formula']", "=A1*A2"),
             Action::Wait(Check::Rendered("[data-skin0='keybar']", true)),
             Action::Click("[data-skin0='evaluate']"),
             Action::Wait(Check::Text("[data-skin0='raw']", "12")),
-            Action::Choose("[data-skin0='calc-mode']", "auto"),
+            Action::Click("[data-skin0='calc-options']"),
+            Action::Click("[data-skin0='calc-auto']"),
             Action::Click("[data-command='explorer.apply']"),
             Action::Wait(Check::TextContains("seam-review", "=A1*A2")),
             Action::Wait(Check::Text("[data-cell=H1]", "7")),

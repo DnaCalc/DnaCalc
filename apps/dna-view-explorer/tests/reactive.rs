@@ -290,3 +290,128 @@ async fn dc_5z659__a_link_with_an_input_opens_the_form() {
     let name = must(&page, "[data-skin0=input-row] input").unchecked_into::<web_sys::HtmlInputElement>();
     assert_eq!(name.value(), "Rate");
 }
+
+fn click(page: &web_sys::Element, selector: &str) {
+    must(page, selector).unchecked_into::<web_sys::HtmlElement>().click();
+}
+
+fn text(page: &web_sys::Element, selector: &str) -> String {
+    must(page, selector).text_content().unwrap_or_default()
+}
+
+fn inside(outer: &web_sys::Element, inner: &web_sys::Element) -> bool {
+    outer.contains(Some(inner.unchecked_ref::<web_sys::Node>()))
+}
+
+fn key(element: &web_sys::Element, name: &str) {
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_key(name);
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    let event = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init).unwrap();
+    element.dispatch_event(&event).unwrap();
+}
+
+/// The mode the Explorer remembers in this browser (`MODE_KEY` in the crate).
+fn forget_mode() {
+    let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
+    storage.remove_item("dna-formula-explorer:calc").unwrap();
+}
+
+/// dc-scfr4 (owner 2026-12-07): the answer band comes straight after the formula; the actions
+/// (Calculation Options, Share, Add-ins and tools) follow the band, on the row with Display &
+/// settings; the examples heading reads 'Formula Examples - Start Here'.
+#[wasm_bindgen_test]
+async fn dc_scfr4__the_band_follows_the_formula_and_the_actions_follow_the_band() {
+    forget_mode();
+    let page = page();
+    settle().await;
+    let editor = must(&page, ".fx-card .dna-fe-editor");
+    let band = must(&page, "[data-skin0=answer]");
+    assert_eq!(editor.next_element_sibling().as_ref(), Some(&band), "the band is directly under the formula");
+    let row = must(&page, "[data-skin0=action-row]");
+    for part in ["[data-skin0=display-toggle]", "[data-skin0=calc-options]", "[data-skin0=share]", "[data-skin0=more]"] {
+        assert!(inside(&row, &must(&page, part)), "{part} is on the action row");
+    }
+    assert!(!inside(&must(&page, ".fx-card"), &row), "the actions are not in the formula card");
+    let after = band.compare_document_position(row.unchecked_ref::<web_sys::Node>());
+    assert_ne!(after & web_sys::Node::DOCUMENT_POSITION_FOLLOWING, 0, "the action row comes after the band");
+    assert!(find(&page, "[data-skin0=calc-mode]").is_none(), "the Calculate select is gone");
+    assert!(find(&page, "[data-skin0=evaluate]").is_none(), "Automatic shows no Calculate button");
+    assert_eq!(text(&page, "#fx-start-heading"), "Formula Examples - Start Here");
+    // The notes line sits in the band: the type, then the state.
+    let notes = must(&page, "[data-skin0=answer-notes]");
+    assert!(inside(&band, &notes));
+    assert!(inside(&notes, &must(&page, "[data-skin0=answer-state]")));
+}
+
+/// dc-scfr4: the Calculation Options button opens a menu with Automatic and Manual, the current
+/// one checked. Manual adds Calculate Now beside it; an edit leaves the answer out of date until
+/// Calculate Now or F9 (in the formula with nothing selected, or anywhere on the bench).
+#[wasm_bindgen_test]
+async fn dc_scfr4__calculation_options_switch_to_manual_with_calculate_now_and_f9() {
+    forget_mode();
+    let page = page();
+    settle().await;
+    let menu = must(&page, "[data-skin0=calc-menu]");
+    assert_eq!(menu.get_attribute("role").as_deref(), Some("menu"));
+    assert!(menu.has_attribute("hidden"), "the menu starts closed");
+    assert_eq!(text(&page, "[data-skin0=calc-options]").trim_end_matches(" ▾"), "Calculation Options");
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    assert!(!menu.has_attribute("hidden"), "the button opens the menu");
+    assert_eq!(must(&page, "[data-skin0=calc-options]").get_attribute("aria-expanded").as_deref(), Some("true"));
+    assert_eq!(count(&page, "[data-skin0=calc-menu] [role=menuitemradio]"), 2);
+    assert_eq!(must(&page, "[data-skin0=calc-auto]").get_attribute("aria-checked").as_deref(), Some("true"));
+    assert_eq!(must(&page, "[data-skin0=calc-manual]").get_attribute("aria-checked").as_deref(), Some("false"));
+    click(&page, "[data-skin0=calc-manual]");
+    settle().await;
+    assert!(menu.has_attribute("hidden"), "choosing closes the menu");
+    assert_eq!(must(&page, "[data-skin0=calc-manual]").get_attribute("aria-checked").as_deref(), Some("true"));
+    assert_eq!(must(&page, "[data-skin0=calc-auto]").get_attribute("aria-checked").as_deref(), Some("false"));
+    assert_eq!(text(&page, "[data-skin0=evaluate]"), "Calculate Now");
+
+    click(&page, "[data-skin0=evaluate]");
+    settle().await;
+    assert_eq!(text(&page, "[data-skin0=raw]"), "0.3");
+    assert_eq!(must(&page, "[data-skin0=answer]").get_attribute("data-phase").as_deref(), Some("settled"));
+
+    type_into(&page, "[data-onecalc=formula]", "=1+2");
+    settle().await;
+    let band = must(&page, "[data-skin0=answer]");
+    assert_eq!(band.get_attribute("data-phase").as_deref(), Some("stale"));
+    assert_eq!(text(&page, "[data-skin0=answer-state]"), "Out of date: Manual calculation. Press F9 or Calculate Now.");
+    assert_eq!(text(&page, "[data-skin0=raw]"), "0.3", "the last answer stays, dimmed");
+    assert_eq!(count(&page, "[data-skin0=answer] .fx-dim"), 1);
+
+    // F9 in the formula with nothing selected calculates.
+    let field = must(&page, "[data-onecalc=formula]");
+    let area = field.unchecked_ref::<web_sys::HtmlTextAreaElement>();
+    area.set_selection_range(4, 4).unwrap();
+    key(&field, "F9");
+    settle().await;
+    assert_eq!(text(&page, "[data-skin0=raw]"), "3");
+    assert_eq!(band.get_attribute("data-phase").as_deref(), Some("settled"));
+    assert_eq!(field.unchecked_ref::<web_sys::HtmlTextAreaElement>().value(), "=1+2", "F9 left the formula alone");
+
+    // F9 elsewhere on the bench calculates too.
+    type_into(&page, "[data-onecalc=formula]", "=1+2+4");
+    settle().await;
+    assert_eq!(band.get_attribute("data-phase").as_deref(), Some("stale"));
+    key(&must(&page, "[data-skin0=display-toggle]"), "F9");
+    settle().await;
+    assert_eq!(text(&page, "[data-skin0=raw]"), "7");
+
+    // Escape closes the menu; Automatic takes Calculate Now away.
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    key(&must(&page, "[data-skin0=calc-manual]"), "Escape");
+    settle().await;
+    assert!(menu.has_attribute("hidden"), "Escape closes the menu");
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    click(&page, "[data-skin0=calc-auto]");
+    settle().await;
+    assert!(find(&page, "[data-skin0=evaluate]").is_none(), "Automatic shows no Calculate button");
+    forget_mode();
+}
