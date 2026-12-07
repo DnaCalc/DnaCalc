@@ -186,6 +186,104 @@ fn linked_workbook_qualified_formulas_use_exact_provider_registrations() {
     }
 }
 
+/// The route a desktop host takes: each open providing file publishes its functions under the
+/// path it was opened from ([`calc_host::CallableTable::add_provided_by`]), and the consumer's
+/// links (`file:///C:\...\provider.xlsm`, `...\probe.xlam`) bind them when they name that file.
+/// Excel (VBA_UDF_NAMES_IN_FILES.md section 2): B1/B2/B4/B5 2002/2002/2102/2202 and B6:B8 3002
+/// with both providers open where the links say; unqualified B3 #NAME?; the add-in calls #NAME?
+/// with probe.xlam loaded from a moved folder. DNA Calc binds nothing there: the calls stay a
+/// typed refusal, since it cannot yet tell an absent provider from one it does not publish.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_paths() {
+    let exports = |bytes: &[u8], name: &str| {
+        let provider = opened(bytes, name);
+        calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(),
+            &grant(),
+            provider.host(),
+            name,
+            100_000,
+            Some(calc_vba::Backend::Interpreter),
+            false,
+        )
+        .unwrap()
+        .unwrap()
+        .functions()
+    };
+    let workbook = exports(
+        include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"),
+        "provider.xlsm",
+    );
+    // An add-in is read as the desktop's add-in host reads one (`AddinHost::load_vba_addin`).
+    let file = calc_host::read_vba_file(
+        include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/probe.xlam").to_vec(),
+    )
+    .unwrap()
+    .unwrap();
+    let addin = calc_vba::events::load_office_project(
+        &calc_vba::read_office_project(&file.project).unwrap(),
+        "probe.xlam",
+        100_000,
+        Some(calc_vba::Backend::Interpreter),
+        calc_vba::Profile::Full,
+    )
+    .unwrap()
+    .project
+    .functions();
+    let folder = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
+    let name = || Some(calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Name));
+    let number = |n: f64| Some(calc_value::CalcValue::number(n));
+    for bytes in [
+        include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx").as_slice(),
+        include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsb").as_slice(),
+    ] {
+        for (addin_folder, addin_calls) in [
+            (folder.to_owned(), number(3002.0)),
+            (format!(r"{folder}\moved"), None),
+        ] {
+            let mut consumer = opened(bytes, "consumer.xlsx");
+            consumer.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+            let mut registry = calc_host::CallableTable::new();
+            registry
+                .add_provided_by(&format!(r"{folder}\provider.xlsm"), &workbook)
+                .unwrap();
+            registry
+                .add_provided_by(&format!(r"{addin_folder}\probe.xlam"), &addin)
+                .unwrap();
+            consumer.set_user_functions(registry);
+            full(&mut consumer);
+            // A calculated number or error; None for a refusal.
+            let got: Vec<_> = (1..=8)
+                .map(|row| {
+                    let at = calc_host::value::CellKey::new(consumer.host().sheets()[0].id(), row, 2)
+                        .unwrap();
+                    let page = calc_host::project(
+                        consumer.host(),
+                        &calc_host::ProjectionRequest { cells: vec![at] },
+                    )
+                    .unwrap();
+                    match page.cells()[0].value() {
+                        calc_host::ProjectedValue::Calculated { value, .. } => Some(value.clone()),
+                        calc_host::ProjectedValue::NotModeled { .. } => None,
+                        other => panic!("B{row}: {other:?}"),
+                    }
+                })
+                .collect();
+            let want = vec![
+                number(2002.0),
+                number(2002.0),
+                name(),
+                number(2102.0),
+                number(2202.0),
+                addin_calls.clone(),
+                addin_calls.clone(),
+                addin_calls,
+            ];
+            assert_eq!(got, want, "add-in loaded from {addin_folder}");
+        }
+    }
+}
+
 fn mutable_owner(
     session: &mut HostSession,
     sheet_source: &str,

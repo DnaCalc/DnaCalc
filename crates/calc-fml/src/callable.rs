@@ -217,6 +217,8 @@ pub enum CallableProvider {
 struct Registration {
     /// Retain the inventory spelling separately from its shared comparison key.
     name: String,
+    /// The provider as it was registered ([`CallableTable::key`] compares it as a path).
+    provider: Option<String>,
     handle: CallableHandle,
     parallel: usize,
     kind: Option<CallableProvider>,
@@ -325,6 +327,7 @@ impl CallableTable {
                 key,
                 Registration {
                     name: registration.name,
+                    provider: registration.provider,
                     parallel: registration.parallel,
                     kind: registration.kind,
                     handle: CallableHandle {
@@ -430,6 +433,7 @@ impl CallableTable {
             key,
             Registration {
                 name: name.to_ascii_uppercase(),
+                provider: provider.map(str::to_owned),
                 handle,
                 parallel,
                 kind,
@@ -447,13 +451,13 @@ impl CallableTable {
                 return Err(format!("duplicate or empty user function: {name}"));
             }
         }
-        for ((provider, _), registration) in &other.entries {
+        for registration in other.entries.values() {
             let function = other
                 .resolve(registration.handle)
                 .expect("live registration")
                 .clone();
             self.register_at(
-                provider.as_deref(),
+                registration.provider.as_deref(),
                 &registration.name,
                 function,
                 registration.kind,
@@ -461,6 +465,43 @@ impl CallableTable {
         }
         self.descriptors.extend(other.descriptors.clone());
         self.non_functions.extend(other.non_functions.iter().cloned());
+        Ok(())
+    }
+
+    /// Adds the workbook's own registrations of `other` (no provider) under `provider`, the path
+    /// a host opened the providing file from: a workbook-qualified call whose link names that file
+    /// (`[2]!AddFunc(2)` with a link to `file:///C:\...\probe.xlam`) binds them. Excel ran such a
+    /// call with probe.xlam open at the link's location and left it #NAME? with a file of the same
+    /// name open elsewhere (VBA_UDF_NAMES_IN_FILES.md section 2). A name already registered under
+    /// the provider is refused, and the table remains as it was.
+    pub fn add_provided_by(&mut self, provider: &str, other: &CallableTable) -> Result<(), String> {
+        let own = || {
+            other
+                .entries
+                .values()
+                .filter(|registration| registration.provider.is_none())
+        };
+        for registration in own() {
+            if self
+                .entries
+                .contains_key(&Self::key(Some(provider), &registration.name))
+            {
+                let name = &registration.name;
+                return Err(format!("duplicate or empty user function: {name}"));
+            }
+        }
+        for registration in own() {
+            let function = other
+                .resolve(registration.handle)
+                .expect("live registration")
+                .clone();
+            self.register_at(
+                Some(provider),
+                &registration.name,
+                function,
+                registration.kind,
+            )?;
+        }
         Ok(())
     }
 
@@ -561,7 +602,7 @@ impl CallableTable {
     pub fn register_rtd(&mut self) {
         let provider = crate::rtd::RTD_PROVIDER;
         self.entries
-            .retain(|(held, _), _| held.as_deref() != Some(provider));
+            .retain(|_, held| held.provider.as_deref() != Some(provider));
         let spelling = calc_catalogue::declaration(calc_catalogue::unheld::RTD_ID)
             .expect("RTD declaration")
             .spelling();
@@ -573,7 +614,7 @@ impl CallableTable {
     pub fn register_fetch_route(&mut self, route: &Rc<dyn calc_func::FetchRoute>) {
         let provider = calc_func::FETCH_PROVIDER;
         self.entries
-            .retain(|(held, _), _| held.as_deref() != Some(provider));
+            .retain(|_, held| held.provider.as_deref() != Some(provider));
         for name in calc_func::FETCH_FUNCTIONS {
             let function = calc_func::FetchFunction::new(name, route.clone())
                 .expect("a fetching function's spelling");
@@ -586,7 +627,7 @@ impl CallableTable {
     pub fn register_import_route(&mut self, route: &Rc<dyn calc_func::ImportRoute>) {
         let provider = calc_func::IMPORT_PROVIDER;
         self.entries
-            .retain(|(held, _), _| held.as_deref() != Some(provider));
+            .retain(|_, held| held.provider.as_deref() != Some(provider));
         for name in calc_func::IMPORT_FUNCTIONS {
             let function = calc_func::ImportFunction::new(name, route.clone())
                 .expect("an import function's spelling");
@@ -597,9 +638,27 @@ impl CallableTable {
 
     fn key(provider: Option<&str>, name: &str) -> (Option<String>, String) {
         (
-            provider.map(str::to_owned),
+            provider.map(Self::provider_key),
             calc_func::value::fold_workbook_name(name),
         )
+    }
+
+    /// A provider compared as the file it names, with either slash, in Excel's workbook-name case
+    /// folding: `file:///C:/x` names `C:/x`, `file:///home/x` names `/home/x` and
+    /// `file://host/share/x` names `//host/share/x`.
+    fn provider_key(provider: &str) -> String {
+        let path = match calc_catalogue::strip_ascii_prefix(provider, "file://") {
+            Some(rest) => {
+                let rest = rest.replace('\\', "/");
+                match rest.strip_prefix('/') {
+                    Some(local) if local.as_bytes().get(1) == Some(&b':') => local.to_owned(),
+                    Some(_) => rest,
+                    None => format!("//{rest}"),
+                }
+            }
+            None => provider.replace('\\', "/"),
+        };
+        calc_func::value::fold_workbook_name(&path)
     }
 
     /// Names registered in this workbook, including explicit module qualifications.
@@ -612,8 +671,8 @@ impl CallableTable {
     /// All registrations, retaining external provider identity for host inventories.
     pub fn registrations(&self) -> impl Iterator<Item = (Option<&str>, &str)> {
         self.entries
-            .iter()
-            .map(|((provider, _), entry)| (provider.as_deref(), entry.name.as_str()))
+            .values()
+            .map(|entry| (entry.provider.as_deref(), entry.name.as_str()))
     }
 
     /// Invoke with live reference/caller services. A missing function remains #NAME?.
@@ -754,6 +813,61 @@ mod tests {
         assert_eq!(off.descriptors().count(), 0);
         assert!(!off.contains("addin.scriptfn"));
         assert!(off.resolve(script).is_none());
+    }
+
+    /// A workbook-qualified call names its provider by the link's saved target
+    /// (`file:///C:\...\probe.xlam`), a host by the path it opened the file from: the two are one
+    /// provider when they name the same file, whatever the slashes, the `file:///` scheme or the
+    /// letter case. A file of the same name elsewhere is another provider: Excel left `[2]!AddFunc`
+    /// #NAME? with probe.xlam loaded from a moved folder (VBA_UDF_NAMES_IN_FILES.md section 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn provider_targets_compare_as_paths_and_keep_their_spelling() {
+        let function = || {
+            Rc::new(Permission {
+                early: false,
+                cached: false,
+                lane: false,
+            })
+        };
+        let loaded = r"C:\Work\Books\probe.xlam";
+        let saved = r"file:///C:\Work\Books\probe.xlam";
+        let mut addin = CallableTable::new();
+        addin.register("AddFunc", function()).unwrap();
+        let mut table = CallableTable::new();
+        table.add_from(&addin).unwrap();
+        table.add_provided_by(loaded, &addin).unwrap();
+        for provider in [
+            saved,
+            loaded,
+            "file:///c:/work/books/PROBE.XLAM",
+            "C:/Work/Books/probe.xlam",
+        ] {
+            assert!(table.bind(Some(provider), "addfunc").is_some(), "{provider}");
+            assert!(table.bindings().bind(Some(provider), "AddFunc").is_some());
+        }
+        assert!(table.bind(None, "AddFunc").is_some());
+        for elsewhere in [
+            r"file:///C:\Work\Books\moved\probe.xlam",
+            "probe.xlam",
+            r"C:\Work\probe.xlam",
+        ] {
+            assert!(table.bind(Some(elsewhere), "AddFunc").is_none(), "{elsewhere}");
+        }
+        for (loaded, saved) in [
+            ("/home/books/probe.xlam", "file:///home/books/probe.xlam"),
+            (r"\\server\share\probe.xlam", "file://server/share/probe.xlam"),
+        ] {
+            let mut table = CallableTable::new();
+            table.add_provided_by(loaded, &addin).unwrap();
+            assert!(table.bind(Some(saved), "AddFunc").is_some(), "{saved}");
+            assert!(table.bind(Some("file:///books/probe.xlam"), "AddFunc").is_none());
+        }
+        let mut providers: Vec<_> = table.registrations().map(|(provider, _)| provider).collect();
+        providers.sort();
+        assert_eq!(providers, [None, Some(loaded)]);
+        // The same file under another spelling is the same provider.
+        assert!(table.add_provided_by(saved, &addin).is_err());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
