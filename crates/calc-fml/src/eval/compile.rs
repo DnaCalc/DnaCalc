@@ -1761,11 +1761,16 @@ impl<'c> Lowering<'c> {
             || (own
                 && (self.catalog.unknown_calls_are_names()
                     || self.functions.is_some_and(|f| f.holds_workbook_project())))
+            || (target.is_some() && self.functions.is_some_and(|f| f.holds_open_workbooks()))
         {
             // A workbook that can hold no function of its own gives its own qualified call
             // #NAME?, as it does an unqualified one (Excel 16.0.20527 reopening stripped.xlsx,
             // local.xlsm without its VBA: `stripped.xlsx!MyFunc(2)` and
             // `stripped.xlsx!Module1.MyFunc(2)` are #NAME?; VBA_UDF_NAMES_IN_FILES.md section 3).
+            // A call whose link names a file no open workbook publishes the function from is
+            // #NAME? where the host publishes every open workbook's project (section 2: with
+            // neither provider open, all of consumer.xlsx's qualified calls). The miss is
+            // watched: the provider opening at that path binds it.
             self.blocks[block].push(Instruction::Literal(Literal::Error(
                 WorksheetErrorCode::Name,
             )));

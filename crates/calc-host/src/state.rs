@@ -170,6 +170,18 @@ pub struct HostState {
     pub(crate) cube_cache:
         std::cell::RefCell<Option<(Arc<calc_doc_model::DataModel>, calc_func::CubeLookup)>>,
     pub(crate) functions: calc_fml::CallableTable,
+    /// The functions the host set ([`HostState::set_user_functions`]), before the projects of the
+    /// other open workbooks are added to them (dc-snz.9).
+    pub(crate) base_functions: calc_fml::CallableTable,
+    /// The workbook's own VBA project, as it publishes it to the other open workbooks.
+    pub(crate) project_functions: Option<calc_fml::CallableTable>,
+    /// The runtime register of open workbooks this one is among, with its identity there.
+    pub(crate) open_books:
+        std::cell::RefCell<Option<(std::rc::Rc<crate::open_books::OpenProviders>, u64)>>,
+    /// The other open workbooks' projects added to `functions`, by full name, with the identity
+    /// of the table added; and the register generation they were read at (`None`: not yet read).
+    pub(crate) provided: std::collections::BTreeMap<String, u64>,
+    pub(crate) provided_generation: Option<u64>,
     /// The host's way to fetch a URL a workbook names; none gives Excel's failed-fetch results.
     pub(crate) fetch_route: Option<std::rc::Rc<dyn calc_func::FetchRoute>>,
     /// The pictures the opened file cached, by wire URL (see `CachedPictureRoute`).
@@ -377,7 +389,9 @@ impl HostState {
         self.functions.descriptors().cloned().collect()
     }
     /// Replaces user-function registrations while preserving the host’s installed service routes.
-    pub fn set_user_functions(&mut self, mut functions: calc_fml::CallableTable) {
+    pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
+        self.base_functions = functions.clone();
+        let mut functions = self.with_open_books(functions);
         if self.fetch_route.is_some() || !self.picture_cache.is_empty() {
             let mediated: Option<std::rc::Rc<dyn calc_func::FetchRoute>> =
                 self.fetch_route.as_ref().map(|route| {
@@ -413,6 +427,91 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
         self.published = None;
         self.last_failure = None;
+    }
+
+    /// `functions` with the projects the other open workbooks publish, each under its full name
+    /// (dc-snz.9), where the workbook is open in a runtime; a provider `functions` already holds
+    /// keeps its own registrations.
+    fn with_open_books(&mut self, functions: calc_fml::CallableTable) -> calc_fml::CallableTable {
+        let Some((register, book)) = self.open_books.borrow().clone() else {
+            return functions;
+        };
+        let mut functions = functions.with_open_workbooks();
+        self.provided.clear();
+        for (path, project) in register.others(book) {
+            if !functions.provides(&path) && functions.add_provided_by(&path, &project).is_ok() {
+                self.provided.insert(path, project.identity());
+            }
+        }
+        self.provided_generation = Some(register.generation());
+        functions
+    }
+
+    /// Bring the other open workbooks' projects up to date before a calculation (dc-snz.9): a
+    /// provider that opened, closed or was renamed since the last one replaces only the
+    /// registrations under its full name, so only the calls that name it are bound again.
+    pub(crate) fn refresh_open_books(&mut self) {
+        let Some((register, book)) = self.open_books.borrow().clone() else {
+            return;
+        };
+        let generation = register.generation();
+        if self.provided_generation == Some(generation) {
+            return;
+        }
+        if self.provided_generation.is_none() {
+            let functions = std::mem::take(&mut self.functions);
+            self.functions = functions.with_open_workbooks();
+        }
+        let others = register.others(book);
+        let paths: std::collections::BTreeSet<String> =
+            self.provided.keys().chain(others.keys()).cloned().collect();
+        for path in paths {
+            let now = others.get(&path);
+            if now.map(calc_fml::CallableTable::identity) == self.provided.get(&path).copied()
+                || self.base_functions.provides(&path)
+            {
+                continue;
+            }
+            if self.functions.set_provided_by(&path, now).is_ok() {
+                match now {
+                    Some(project) => self.provided.insert(path, project.identity()),
+                    None => self.provided.remove(&path),
+                };
+            }
+        }
+        self.provided_generation = Some(generation);
+        self.engine
+            .set_callable_bindings(&self.model, self.functions.bindings());
+    }
+
+    /// Join the runtime register `register` as workbook `book`, publishing its project under
+    /// `full_name`; the other workbooks' projects are added when it next calculates.
+    pub(crate) fn join_open_books(
+        &self,
+        register: std::rc::Rc<crate::open_books::OpenProviders>,
+        book: u64,
+        full_name: &str,
+    ) {
+        register.publish(book, full_name, self.project_functions.as_ref());
+        *self.open_books.borrow_mut() = Some((register, book));
+    }
+
+    /// Publish this workbook's own VBA project to the other open workbooks under `full_name`
+    /// (`None`: it publishes none).
+    pub(crate) fn set_project_functions(
+        &mut self,
+        project: Option<calc_fml::CallableTable>,
+        full_name: &str,
+    ) {
+        self.project_functions = project;
+        self.publish_project(full_name);
+    }
+
+    /// Publish the project again, as under a new full name.
+    pub(crate) fn publish_project(&self, full_name: &str) {
+        if let Some((register, book)) = self.open_books.borrow().as_ref() {
+            register.publish(*book, full_name, self.project_functions.as_ref());
+        }
     }
 
     /// The execution policy currently enforced on formula outside-reach routes (`dc-hk7im`).
@@ -451,7 +550,7 @@ impl HostState {
     /// Bind IMPORTCSV and IMPORTTEXT to `route`, which reads the file a path names.
     pub fn set_import_route(&mut self, route: std::rc::Rc<dyn calc_func::ImportRoute>) {
         self.import_route = Some(route);
-        let functions = self.functions.clone();
+        let functions = self.base_functions.clone();
         self.set_user_functions(functions);
     }
 
@@ -459,7 +558,7 @@ impl HostState {
     /// delivers [`calc_func::FetchReply::into_value`] through the request's token.
     pub fn set_fetch_route(&mut self, route: std::rc::Rc<dyn calc_func::FetchRoute>) {
         self.fetch_route = Some(route);
-        let functions = self.functions.clone();
+        let functions = self.base_functions.clone();
         self.set_user_functions(functions);
     }
 
@@ -512,7 +611,7 @@ impl HostState {
         let mut host = Self::from_parts(loaded, model, sheet_ids, engine, options);
         host.picture_cache = std::rc::Rc::new(pictures);
         if !host.picture_cache.is_empty() {
-            let functions = host.functions.clone();
+            let functions = host.base_functions.clone();
             host.set_user_functions(functions);
         }
         Ok(host)
@@ -550,6 +649,11 @@ impl HostState {
             ),
             cube_cache: Default::default(),
             functions: calc_fml::CallableTable::new(),
+            base_functions: calc_fml::CallableTable::new(),
+            project_functions: None,
+            open_books: Default::default(),
+            provided: Default::default(),
+            provided_generation: None,
             fetch_route: None,
             picture_cache: Default::default(),
             import_route: None,

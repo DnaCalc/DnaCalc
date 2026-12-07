@@ -161,6 +161,7 @@ pub use names::{NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_p
 pub mod chart;
 mod command;
 mod domain;
+mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
 mod envelope;
 mod events;

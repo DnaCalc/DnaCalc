@@ -69,6 +69,10 @@ impl HostRuntime {
     pub(crate) fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
         // A workbook is a domain member from the moment the runtime holds its session. Busy (a domain
         // calculation in progress) cannot happen on the thread that is adopting.
+        // It publishes its project to the other open workbooks and reads theirs (dc-snz.9).
+        if let Ok(held) = session.try_borrow() {
+            held.join_open_books(self.open_providers.clone(), workbook);
+        }
         let _ = self.domain.borrow_mut().insert_shared(crate::DomainWorkbookId::of_book(workbook), session);
     }
 
@@ -107,6 +111,8 @@ impl HostRuntime {
 
     /// Stop holding workbook `workbook`'s session (it closed).
     pub fn release_session(&self, workbook: u64) {
+        // What it published to the other open workbooks closes with it (dc-snz.9).
+        self.open_providers.withdraw(workbook);
         let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
         // The workbook's window, selection and view records leave with its session (dc-svebc).
         self.windows.forget(workbook);
