@@ -408,3 +408,11 @@ fn check(backend: calc_vba::Backend) {
 fn interpreter_replays_excels_recalculation_sequence() {
     check(calc_vba::Backend::Interpreter);
 }
+
+/// The same sequence on the native JIT backend.
+/// Native-only: the JIT compiles to machine code, which wasm32 does not run.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn jit_replays_excels_recalculation_sequence() {
+    check(calc_vba::Backend::Jit);
+}
