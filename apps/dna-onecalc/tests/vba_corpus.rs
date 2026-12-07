@@ -26,6 +26,11 @@
 //! allowed or denied); `O minus P` must be empty, `P minus O` is unconfirmed, not wrong.
 //!
 //! Native-only: reads the corpus files from the checkout and uses a large stack.
+//!
+//! The tests that execute third-party corpus projects (riff, wasabi, VBA-JSON and the others) are
+//! `#[ignore]`d, so a plain `cargo test` or `cargo xtask check` never runs corpus VBA (dc-gqu65).
+//! Our own workbooks (dna-simple, dna-examples) also run in the worker, CLI and OneCalc tests.
+//! Run the corpus with `-- --ignored`.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::BTreeMap;
@@ -732,6 +737,7 @@ fn run_all() -> BTreeMap<String, Outcome> {
 }
 
 #[test]
+#[ignore = "runs third-party corpus VBA: opt in with --ignored (dc-gqu65)"]
 fn a_raised_vba_error_matches_excels_value_error_only_when_the_entry_ran() {
     // Before dc-tey4.3 every VBA-JSON entry was a typed refusal (dc-hsa5.23), including the case
     // whose Excel answer is #VALUE!; a refusal never matched it. Now the entries run on both
@@ -757,6 +763,7 @@ fn a_raised_vba_error_matches_excels_value_error_only_when_the_entry_ran() {
 }
 
 #[test]
+#[ignore = "runs third-party corpus VBA: opt in with --ignored (dc-gqu65)"]
 fn the_vba_corpus_runs_headless_and_its_counts_are_the_reviewed_ones() {
     let all = run_all();
     let mut counts = serde_json::Map::new();
