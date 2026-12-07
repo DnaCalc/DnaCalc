@@ -4287,6 +4287,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='inspector.overview']"),
             Action::Wait(Check::Attr("[data-command='inspector.atlas']", "aria-expanded", "false")),
             Action::Click("[data-command='inspector.atlas']"),
+            // The whole card, so a wait that runs out shows what the card said instead of the counts
+            // (Loading, Updating, a budget refusal); the counts line is what the wait looks for.
+            Action::Wait(Check::TextContains("[data-inspector='dependency-atlas']", "sheet links")),
             Action::Wait(Check::TextContains("[data-inspector='atlas-counts']", "sheet links")),
             Action::Keys(
                 "[data-atlas-reader='Report'][data-atlas-source='Orders'] td:nth-child(2) button",
@@ -11384,7 +11387,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "The workbook engine stopped. Unsaved edits recovered (2 committed changes, 0 held drafts)",
             )),
             Action::Click("[data-command='recovery.restore']"),
-            Action::Wait(Check::Text(
+            // Restore after the engine stopped reloads the page and replays the journal into a new
+            // engine: a workbook load, as RECOVERY_WORKBOOK_READY waits for one (dc-9k7y4).
+            Action::WaitWorkbook(Check::Text(
                 "recovery-outcome-text",
                 "Restored 2 committed changes and 0 held drafts.",
             )),

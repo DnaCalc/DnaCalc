@@ -1256,6 +1256,25 @@ impl Session {
     fn end(&self) {
         let _ = webdriver(self.port, "DELETE", &format!("/session/{}", self.id), None);
     }
+
+    /// Moves the session to a new tab and closes the one it was in. Chromium keeps one renderer
+    /// process for every same-site page a tab loads, so a run that loads hundreds of pages in one
+    /// tab loads each in an ever older process; a closed tab's process ends.
+    fn fresh_tab(&self) -> Result<(), String> {
+        let old = webdriver(self.port, "GET", &format!("/session/{}/window", self.id), None)?;
+        let new = self.post("/window/new", json!({ "type": "tab" }))?;
+        let handle = new
+            .get("handle")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("the driver opened no tab: {new}"))?
+            .to_owned();
+        webdriver(self.port, "DELETE", &format!("/session/{}/window", self.id), None)?;
+        self.post("/window", json!({ "handle": handle }))?;
+        if old.as_str() == Some(handle.as_str()) {
+            return Err("the new tab has the old tab's handle".to_owned());
+        }
+        Ok(())
+    }
 }
 
 /// Chrome's launch arguments. A host that restricts unprivileged user namespaces (Ubuntu 23.10+
@@ -4187,14 +4206,72 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The page setup's steps and their times. A setup over [`SLOW_SETUP`] is printed with the new
+/// document's own navigation timing, so a slow group start says whether the browser was slow to
+/// begin the navigation (leaving the old document), to load the new one, or the app to start.
+struct SetupPhases {
+    started: Instant,
+    last: Instant,
+    steps: Vec<(&'static str, Duration)>,
+}
+
+const SLOW_SETUP: Duration = Duration::from_secs(2);
+
+impl SetupPhases {
+    fn new() -> Self {
+        let now = Instant::now();
+        SetupPhases { started: now, last: now, steps: Vec::new() }
+    }
+
+    fn mark(&mut self, step: &'static str) {
+        let now = Instant::now();
+        self.steps.push((step, now - self.last));
+        self.last = now;
+    }
+
+    fn report(&self, app: &App, session: &Session) {
+        let total = self.started.elapsed();
+        if total < SLOW_SETUP {
+            return;
+        }
+        let steps = self
+            .steps
+            .iter()
+            .map(|(step, took)| format!("{step} {:.0} ms", took.as_secs_f64() * 1000.))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // The document's age and its navigation entry, in ms from its time origin.
+        let document = session
+            .script("const n=performance.getEntriesByType('navigation')[0];return JSON.stringify({age:Math.round(performance.now()),unload:n&&Math.round(n.unloadEventEnd),response:n&&Math.round(n.responseEnd),interactive:n&&Math.round(n.domInteractive),load:n&&Math.round(n.loadEventEnd)});")
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        println!(
+            "{} SLOW page setup: {:.0} ms ({steps}); new document {document}",
+            app.label,
+            total.as_secs_f64() * 1000.
+        );
+    }
+}
+
 /// Navigate each group to a new document, clear retained browser storage and downloads, and
 /// restore the desktop viewport. Only cases inside a group may share page state.
 fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
+    let mut phases = SetupPhases::new();
     session.script(
         "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {} return true;",
     )?;
+    phases.mark("storage cleared");
+    // dc-9k7y4: in one Chromium tab the app's start grew from 0.4 s to over 30 s across a run's
+    // 330 groups (WebDriver's script timeout then stopped the browser); each group in a new tab
+    // starts in a new renderer process. Firefox's starts do not grow; it keeps its tab.
+    if session.bidi.is_none() && !session.attached {
+        session.fresh_tab()?;
+        phases.mark("new tab");
+    }
     session.post("/window/rect", json!({"width":1280,"height":1000}))?;
     session.viewport(1280, 1000)?;
+    phases.mark("window sized");
     for entry in fs::read_dir(&session.downloads).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         if entry.file_type().map_err(|e| e.to_string())?.is_file() {
@@ -4206,6 +4283,7 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
         session.post("/url", json!({ "url": "about:blank" }))?;
     }
     session.post("/url", json!({ "url": page }))?;
+    phases.mark("navigated");
     let started = Instant::now();
     loop {
         let ready = session.script(&format!(
@@ -4222,6 +4300,8 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             // A heartbeat records every stretch the page's main thread was blocked, so a slow
             // step can say whether the page or the worker was busy (see `note_slow_step`).
             session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
+            phases.mark("app ready");
+            phases.report(app, session);
             return Ok(());
         }
         if started.elapsed() > Duration::from_secs(30) {
