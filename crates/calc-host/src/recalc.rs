@@ -86,6 +86,9 @@ pub fn step(
     if host.calculation_cancelled && !host.calculate_requested && host.work.is_none() {
         return HostProgress::Cancelled;
     }
+    // A workbook that opened or closed beside this one since its last calculation changes
+    // only the calls that name it (dc-snz.9); a recalculation in progress is superseded.
+    host.refresh_open_books();
     let force = std::mem::take(&mut host.full_calculate_requested);
     let mut work = match host.work.take() {
         Some(work)
@@ -489,7 +492,7 @@ impl HostState {
     /// Install a connector for RTD subscriptions and refresh the function bindings.
     pub fn set_rtd_connector(&mut self, connector: std::rc::Rc<dyn calc_fml::RtdConnector>) {
         self.rtd_connector = Some(connector);
-        let functions = self.functions.clone();
+        let functions = self.base_functions.clone();
         self.set_user_functions(functions);
     }
     pub(crate) fn attach_rtd_connector(

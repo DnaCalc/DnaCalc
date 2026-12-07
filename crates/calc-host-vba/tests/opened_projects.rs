@@ -633,6 +633,115 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
     }
 }
 
+/// The product route of a provider workbook (dc-snz.9): a macro opens consumer.xlsx, and later
+/// provider.xlsm, with `Workbooks.Open` from the folder the consumer's links name, and closes the
+/// provider again; between the macros the consumer is calculated in full, as F9 does. Excel
+/// (VBA_UDF_NAMES_IN_FILES.md section 2, reopen table): with neither provider open every
+/// qualified call is #NAME?; with only the original workbook open only its calls work
+/// (B1/B2/B4/B5 2002/2002/2102/2202; the add-in's B6:B8 and the unqualified B3 #NAME?).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_provider_workbook_opened_beside_its_consumer_supplies_its_qualified_calls() {
+    use std::rc::Rc;
+    const FOLDER: &str = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
+    let driver_source = format!(
+        r#"
+Public Sub OpenConsumer()
+ Workbooks.Open "{FOLDER}\consumer.xlsx", 0
+End Sub
+
+Public Sub OpenProvider()
+ Workbooks.Open "{FOLDER}\provider.xlsm", 0
+End Sub
+
+Public Sub CloseProvider()
+ Workbooks("provider.xlsm").Close False
+End Sub
+"#
+    );
+    let mut driver_session = opened(LOCAL, "Driver.xlsm");
+    let driver = calc_host_vba::prepare(
+        &calc_host_vba::Placement::thread_default(),
+        driver_session.host(),
+        "Driver.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Driver".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: driver_source,
+        }],
+        1_000_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        max_steps: 1_000_000,
+        backend: Some(calc_vba::Backend::Interpreter),
+        loader: Some(Rc::new(move |path: &str| {
+            match path.strip_prefix(FOLDER).unwrap_or("") {
+                r"\consumer.xlsx" => Ok(include_bytes!(
+                    "../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx"
+                )
+                .to_vec()),
+                r"\provider.xlsm" => Ok(include_bytes!(
+                    "../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"
+                )
+                .to_vec()),
+                _ => Err(format!("missing {path}")),
+            }
+        })),
+        saver: None,
+        grant: Some(grant()),
+    });
+    let mut run = |procedure: &str| {
+        let record = driver.run_procedure(&mut driver_session, procedure, &[]);
+        assert!(
+            matches!(record.outcome, calc_host_vba::Outcome::Success(_)),
+            "{procedure}: {:?}",
+            record.outcome
+        );
+    };
+    let runtime = calc_host::automation::HostRuntime::thread_default();
+    // The consumer's B1:B8 after a full calculation: a calculated value, or None for a refusal.
+    let calculated = || {
+        let id = {
+            let domain = runtime.calculation_domain();
+            domain
+                .workbook_ids()
+                .find(|id| domain.session(*id).unwrap().file_full_name().ends_with("consumer.xlsx"))
+                .expect("consumer.xlsx is open")
+        };
+        let session = runtime.session_of(id.get()).unwrap();
+        let mut consumer = session.borrow_mut();
+        full(&mut consumer);
+        (1..=8)
+            .map(|row| {
+                let at = calc_host::value::CellKey::new(consumer.host().sheets()[0].id(), row, 2).unwrap();
+                let page = calc_host::project(
+                    consumer.host(),
+                    &calc_host::ProjectionRequest { cells: vec![at] },
+                )
+                .unwrap();
+                match page.cells()[0].value() {
+                    calc_host::ProjectedValue::Calculated { value, .. } => Some(value.clone()),
+                    calc_host::ProjectedValue::NotModeled { .. } => None,
+                    other => panic!("B{row}: {other:?}"),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let name = || Some(calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Name));
+    let number = |n: f64| Some(calc_value::CalcValue::number(n));
+    let absent = vec![name(); 8];
+    run("Driver.OpenConsumer");
+    assert_eq!(calculated(), absent, "neither provider open");
+    run("Driver.OpenProvider");
+    let open = vec![number(2002.0), number(2002.0), name(), number(2102.0), number(2202.0), name(), name(), name()];
+    assert_eq!(calculated(), open, "provider.xlsm open where the links name it");
+    run("Driver.CloseProvider");
+    assert_eq!(calculated(), absent, "provider.xlsm closed");
+    calc_host::automation::set_book_factory(None);
+}
+
 fn mutable_owner(
     session: &mut HostSession,
     sheet_source: &str,

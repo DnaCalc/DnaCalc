@@ -509,6 +509,8 @@ impl WorkbookEvents {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
         self.sync_current_directory(session);
+        // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
+        session.set_project_functions(Some(self.functions()));
         session.set_user_functions(functions);
         session.set_workbook_event_handler(Some(self));
     }

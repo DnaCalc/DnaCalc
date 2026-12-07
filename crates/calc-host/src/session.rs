@@ -690,6 +690,7 @@ impl HostSession {
             self.host.set_file(None);
         }
         self.host.model = self.host.model.with_file_identity(name, macro_enabled);
+        self.host.publish_project(self.file_full_name());
         self.notify_file_identity(name);
         self.host.engine.rebuild_bindings();
         self.host.published = None;
@@ -716,7 +717,26 @@ impl HostSession {
             name: name.to_owned(),
         }));
         self.file_location = Some(full_name);
+        self.host.publish_project(self.file_full_name());
         self.notify_workbook_context();
+    }
+
+    /// Publish the workbook's own VBA project to the other workbooks open in the same runtime,
+    /// under the workbook's full name (dc-snz.9): a workbook-qualified call whose link names that
+    /// file (`[1]!OtherFunc(2)`) binds its functions. `None` publishes none. The host installing
+    /// the project calls this beside [`Self::set_user_functions`].
+    pub fn set_project_functions(&mut self, project: Option<calc_fml::CallableTable>) {
+        let full_name = self.file_full_name().to_owned();
+        self.host.set_project_functions(project, &full_name);
+    }
+
+    /// Join the runtime register of open workbooks as workbook `book` (dc-snz.9).
+    pub(crate) fn join_open_books(
+        &self,
+        register: std::rc::Rc<crate::open_books::OpenProviders>,
+        book: u64,
+    ) {
+        self.host.join_open_books(register, book, self.file_full_name());
     }
 
     /// Update the Windows directory text that INFO reads in this session.

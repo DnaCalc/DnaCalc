@@ -125,6 +125,8 @@ pub struct HostRuntime {
     /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
     /// The one registry of open workbooks' sessions: the runtime's linked-calculation domain.
     pub(crate) domain: RefCell<crate::CalculationDomain>,
+    /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
+    pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -155,6 +157,7 @@ impl HostRuntime {
             app: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
+            open_providers: Default::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),

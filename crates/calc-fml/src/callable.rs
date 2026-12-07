@@ -22,6 +22,7 @@ pub struct CallableBindings {
     parallel: BTreeMap<CallableHandle, usize>,
     unread_references: BTreeMap<CallableHandle, Vec<bool>>,
     workbook_project: bool,
+    open_workbooks: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 /// Evidence for a binding or a miss in the callable namespace.
@@ -68,6 +69,10 @@ impl CallableBindings {
     /// Whether the bindings hold the workbook's own VBA project ([`CallableTable::with_workbook_project`]).
     pub fn holds_workbook_project(&self) -> bool {
         self.workbook_project
+    }
+    /// Whether the bindings hold every open workbook's project ([`CallableTable::with_open_workbooks`]).
+    pub fn holds_open_workbooks(&self) -> bool {
+        self.open_workbooks
     }
     /// Checks that the same lookup still resolves to the recorded identity or miss.
     pub fn validates(&self, proof: &CallableBindingProof) -> bool {
@@ -171,6 +176,7 @@ pub struct CallableTable {
     descriptors: BTreeMap<(Option<String>, String), CallableDescriptor>,
     non_functions: BTreeSet<String>,
     workbook_project: bool,
+    open_workbooks: bool,
 }
 impl Default for CallableTable {
     fn default() -> Self {
@@ -191,6 +197,7 @@ impl Default for CallableTable {
             descriptors: BTreeMap::new(),
             non_functions: BTreeSet::new(),
             workbook_project: false,
+            open_workbooks: false,
         }
     }
 }
@@ -275,6 +282,7 @@ impl CallableTable {
                 .collect(),
             non_functions: self.non_functions.clone(),
             workbook_project: self.workbook_project,
+            open_workbooks: self.open_workbooks,
             unread_references: self
                 .entries
                 .values()
@@ -355,6 +363,7 @@ impl CallableTable {
         self.descriptors = replacement.descriptors;
         self.non_functions = replacement.non_functions;
         self.workbook_project = replacement.workbook_project;
+        self.open_workbooks = replacement.open_workbooks;
     }
 
     /// The table marked as holding the workbook's own VBA project, every procedure of it
@@ -369,6 +378,22 @@ impl CallableTable {
     /// Whether the table holds the workbook's own VBA project ([`Self::with_workbook_project`]).
     pub fn holds_workbook_project(&self) -> bool {
         self.workbook_project
+    }
+
+    /// The table marked as holding the project of every workbook open beside this one, each
+    /// under the path it was opened from ([`Self::add_provided_by`]): a workbook-qualified call
+    /// whose link names a file it holds no function of names no open provider, and Excel gives
+    /// it #NAME? (VBA_UDF_NAMES_IN_FILES.md section 2: with neither provider open every
+    /// qualified call of consumer.xlsx is #NAME? after `CalculateFullRebuild`; with only
+    /// provider.xlsm open, the add-in's calls are).
+    pub fn with_open_workbooks(mut self) -> Self {
+        self.open_workbooks = true;
+        self
+    }
+
+    /// Whether the table holds every open workbook's project ([`Self::with_open_workbooks`]).
+    pub fn holds_open_workbooks(&self) -> bool {
+        self.open_workbooks
     }
 
     /// Records an unqualified procedure name without registering an executable worksheet function.
@@ -489,6 +514,7 @@ impl CallableTable {
         self.descriptors.extend(other.descriptors.clone());
         self.non_functions.extend(other.non_functions.iter().cloned());
         self.workbook_project |= other.workbook_project;
+        self.open_workbooks |= other.open_workbooks;
         Ok(())
     }
 
@@ -527,6 +553,49 @@ impl CallableTable {
             )?;
         }
         Ok(())
+    }
+
+    /// Withdraws every registration published under `provider` and publishes the own
+    /// registrations of `other` there (`None` only withdraws). Registrations under any other
+    /// provider, and the workbook's own, keep their handles: a binding that names none of
+    /// `provider`'s functions stays valid, so an open workbook arriving or leaving reaches only
+    /// the calls that name it.
+    pub fn set_provided_by(
+        &mut self,
+        provider: &str,
+        other: Option<&CallableTable>,
+    ) -> Result<(), String> {
+        let key = Self::provider_key(provider);
+        let held: Vec<_> = self
+            .entries
+            .keys()
+            .filter(|(p, _)| p.as_deref() == Some(key.as_str()))
+            .cloned()
+            .collect();
+        for entry in held {
+            if let Some(old) = self.entries.remove(&entry) {
+                self.slots[old.handle.slot as usize] = None;
+            }
+            self.descriptors.remove(&entry);
+        }
+        match other {
+            Some(other) => self.add_provided_by(provider, other),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether any registration is published under `provider` (compared as a path).
+    pub fn provides(&self, provider: &str) -> bool {
+        let key = Self::provider_key(provider);
+        self.entries
+            .keys()
+            .any(|(p, _)| p.as_deref() == Some(key.as_str()))
+    }
+
+    /// The table's callable identity, kept by its clones: two tables with one identity were
+    /// built as one.
+    pub fn identity(&self) -> u64 {
+        self.identity
     }
 
     /// The refusal [`Self::add_from`] would give for `other`, found without copying anything.
@@ -892,6 +961,68 @@ mod tests {
         assert_eq!(providers, [None, Some(loaded)]);
         // The same file under another spelling is the same provider.
         assert!(table.add_provided_by(saved, &addin).is_err());
+    }
+
+    /// An open workbook arriving or leaving (dc-snz.9) replaces only what is published under its
+    /// path: every other registration keeps its handle, so a formula that names none of its
+    /// functions keeps its binding and is not calculated again for it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_provider_published_again_leaves_the_other_bindings_valid() {
+        let function = || {
+            Rc::new(Permission {
+                early: false,
+                cached: false,
+                lane: false,
+            })
+        };
+        let provider = r"C:\Work\Books\provider.xlsm";
+        let linked = r"file:///C:\Work\Books\provider.xlsm";
+        let mut project = CallableTable::new().with_workbook_project();
+        project.register("OtherFunc", function()).unwrap();
+        let mut table = CallableTable::new();
+        table.register("Own", function()).unwrap();
+        table
+            .add_provided_by(r"C:\Work\Books\probe.xlam", &{
+                let mut addin = CallableTable::new();
+                addin.register("AddFunc", function()).unwrap();
+                addin
+            })
+            .unwrap();
+        let before = table.bindings();
+        let own = before.bind(None, "Own").unwrap();
+        let addin = before.bind(Some(r"C:\Work\Books\probe.xlam"), "AddFunc").unwrap();
+        let missing = CallableBindingProof {
+            provider: Some(linked.to_owned()),
+            name: "OTHERFUNC".into(),
+            bound: None,
+            non_function: false,
+        };
+        assert!(before.validates(&missing));
+        assert!(!table.provides(linked));
+
+        table.set_provided_by(provider, Some(&project)).unwrap();
+        assert!(table.provides(linked));
+        let opened = table.bindings();
+        assert_eq!(opened.bind(None, "Own"), Some(own));
+        assert_eq!(opened.bind(Some(r"C:\Work\Books\probe.xlam"), "AddFunc"), Some(addin));
+        // The call that named the provider while it was closed binds now.
+        assert!(!opened.validates(&missing));
+        let other = opened.bind(Some(linked), "OtherFunc").unwrap();
+        assert!(table.resolve(other).is_some());
+        // Only the workbook's own registrations are published: not the provider's own provider.
+        assert!(opened.bind(None, "OtherFunc").is_none());
+
+        table.set_provided_by(linked, None).unwrap();
+        let closed = table.bindings();
+        assert!(!table.provides(provider));
+        assert!(closed.bind(Some(provider), "OtherFunc").is_none());
+        assert!(table.resolve(other).is_none());
+        assert_eq!(closed.bind(None, "Own"), Some(own));
+        assert_eq!(closed.bind(Some(r"C:\Work\Books\probe.xlam"), "AddFunc"), Some(addin));
+        assert!(closed.validates(&missing));
+        assert!(!closed.holds_open_workbooks());
+        assert!(table.clone().with_open_workbooks().bindings().holds_open_workbooks());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,0 +1,53 @@
+//! What the workbooks open in one runtime publish to each other (dc-snz.9): each workbook's own
+//! VBA project, under the workbook's full name. A workbook-qualified call names its provider by
+//! the path its link saved (`[1]!OtherFunc(2)` with a link to `file:///C:\...\provider.xlsm`);
+//! Excel ran it with provider.xlsm open at that path, gave #NAME? with it closed, and gave #NAME?
+//! for a file of the same name open elsewhere (VBA_UDF_NAMES_IN_FILES.md section 2).
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+
+/// The runtime's register of open workbooks' projects. Each member reads it when it next
+/// calculates ([`crate::HostState`] keeps the generation it last applied).
+#[derive(Debug, Default)]
+pub(crate) struct OpenProviders {
+    generation: Cell<u64>,
+    books: RefCell<BTreeMap<u64, (String, calc_fml::CallableTable)>>,
+}
+
+impl OpenProviders {
+    /// Publish workbook `book`'s project under `full_name` (`None`: it publishes nothing).
+    pub(crate) fn publish(&self, book: u64, full_name: &str, project: Option<&calc_fml::CallableTable>) {
+        let mut books = self.books.borrow_mut();
+        let changed = match project {
+            Some(project) => books
+                .insert(book, (full_name.to_owned(), project.clone()))
+                .is_none_or(|(name, held)| name != full_name || held.identity() != project.identity()),
+            None => books.remove(&book).is_some(),
+        };
+        if changed {
+            self.generation.set(self.generation.get() + 1);
+        }
+    }
+
+    /// Workbook `book` closed: what it published goes with it.
+    pub(crate) fn withdraw(&self, book: u64) {
+        self.publish(book, "", None);
+    }
+
+    /// Advances whenever a publication changes.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.get()
+    }
+
+    /// The projects the workbooks other than `book` publish, by full name. Of two workbooks
+    /// with one full name, the first opened publishes.
+    pub(crate) fn others(&self, book: u64) -> BTreeMap<String, calc_fml::CallableTable> {
+        let mut others = BTreeMap::new();
+        for (id, (name, project)) in self.books.borrow().iter() {
+            if *id != book {
+                others.entry(name.clone()).or_insert_with(|| project.clone());
+            }
+        }
+        others
+    }
+}
