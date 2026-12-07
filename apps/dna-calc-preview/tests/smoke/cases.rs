@@ -14349,6 +14349,31 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Text("[data-cell=E1]", "2"),
         ],
     },
+    // dc-9k7y4: a selection the workbook service publishes while a person types in the Name Box
+    // (the first publication after a slow start, here a Go To that lands late) replaced the
+    // typed address, so Enter went to the published cell instead.
+    Case {
+        name: "Classic Name Box keeps a typed address while a selection lands",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E5]", true)),
+            Action::HoldWorkerReplies(true),
+            Action::Into("name-box", "C3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("name-box", "E5"),
+            Action::Wait(Check::Js("a reply is in flight", "window.__dcHeldReplies.length > 0")),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Js(
+                "the Go To to C3 has landed",
+                "window.__dnaProbe().active?.slice(2).join(',') === '3,3'",
+            )),
+            Action::Wait(Check::Value("name-box", "E5")),
+            Action::Keys("name-box", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Value("name-box", "E5"),
+            Check::Attr("[data-cell=E5]", "aria-selected", "true"),
+        ],
+    },
 ];
 
 pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
