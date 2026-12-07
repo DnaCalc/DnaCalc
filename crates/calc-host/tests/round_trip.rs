@@ -581,6 +581,42 @@ fn dc_snz_14__host_save_preserves_unchanged_xlsb_and_refuses_edits() {
     assert!(rejected.is_empty());
 }
 
+/// dc-snz.14: a plain formula overwritten by a constant is written into the binary package;
+/// the calculation chain goes, as an XML save drops it when the formula cells change, and so does
+/// the rewritten sheet's binary index; the other sheets keep theirs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_snz_14__binary_save_replaces_a_plain_formula_and_drops_the_chain() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
+    let mut host = open(bytes);
+    let first = host.sheets()[0].id();
+    let c4 = CellKey::new(first, 8, 6).unwrap();
+    assert!(matches!(host.model().cell(c4), Some(CellInput::Formula(_))));
+    edit(
+        &mut host,
+        vec![CellEdit::Set {
+            at: c4,
+            input: number(5.0),
+        }],
+    );
+    let policy = SavePolicy {
+        format: calc_host::SaveFormat::Xlsb,
+        ..Default::default()
+    };
+    let mut saved = Vec::new();
+    save(&host, &policy, &mut saved).unwrap();
+    assert_eq!(open(&saved).model().cell(c4), Some(&number(5.0)));
+    let names: Vec<String> = existing_wire_support::parse_zip(&saved)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    let has = |name: &str| names.iter().any(|held| held == name);
+    assert!(has("xl/workbook.bin") && has("xl/worksheets/sheet1.bin"));
+    assert!(!has("xl/calcChain.bin"), "{names:?}");
+    assert!(!has("xl/worksheets/binaryIndex1.bin"), "{names:?}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_snz_15__project_reading_leaves_host_file_caches_unexecuted() {

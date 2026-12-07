@@ -1059,7 +1059,7 @@ impl From<SourceError> for WriteError {
 fn binary_changes(
     original: &Package,
     edit: &Edited,
-) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize)> {
+) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize, bool)> {
     use crate::xlsb::write::{
         CellValue, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
     };
@@ -1093,14 +1093,20 @@ fn binary_changes(
         CachedValue::Image(_) => None,
     };
     let mut sheets = Vec::with_capacity(edit.sheets.len());
+    let mut formulas_removed = false;
     for sheet in edit.sheets.iter() {
         let mut constants = BTreeMap::new();
         for ((row, column), new) in diff::sheet_changes(base, model, sheet.id(), false) {
             let at = CellKey::new(sheet.id(), row, column).ok()?;
-            // A constant before, or nothing (the part must hold a styled blank record there);
+            // A constant before, a plain formula the edit replaced (the part's record says
+            // whether it is one), or nothing (the part must hold a styled blank record there);
             // a constant after, or nothing (written as a blank record).
-            if let Some(old) = base.cell(at) {
-                constant(old)?;
+            match base.cell(at) {
+                Some(CellInput::Formula(_)) => formulas_removed = true,
+                Some(old) => {
+                    constant(old)?;
+                }
+                None => {}
             }
             let value = match new {
                 Some(input) => Some(constant(&input)?),
@@ -1156,43 +1162,50 @@ fn binary_changes(
         let source = original.read_part(&workbook).ok()?;
         parts.insert(workbook, full_calc_on_load(&source).ok()?);
     }
-    Some((parts, written, left))
+    Some((parts, written, left, formulas_removed))
 }
 
-/// Leaves out the binary index of each rewritten worksheet part (MS-XLSB's Binary Index part:
-/// where the rows of the sheet part lie, offsets a rewritten part no longer keeps), with its
-/// relationship from the sheet part and its content type. The index only speeds up reading
-/// (the converter reads none of it); Excel's own files without it open as any other.
-fn drop_binary_indexes(
+/// A worksheet part's binary index (MS-XLSB's Binary Index part: where the rows of the sheet
+/// part lie, offsets a rewritten part no longer keeps). It only speeds up reading (the converter
+/// reads none of it).
+const XL_BINARY_INDEX: &str = "http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex";
+
+/// Leaves out the part `source` relates to by `kind` (a rewritten sheet's binary index, the
+/// calculation chain), with that relationship and the part's content type; nothing when there is
+/// none.
+fn drop_related_part(
     original: &Package,
-    sheets: &[String],
+    source: &str,
+    kind: &str,
     changes: &mut author::Changes,
 ) -> Option<()> {
-    const XL_BINARY_INDEX: &str =
-        "http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex";
-    for sheet in sheets {
-        let Some(index) = crate::load::workbook_part_of(original, sheet, XL_BINARY_INDEX).ok()?
-        else {
-            continue;
-        };
-        let relationships = original.relationships_of(Some(sheet))?;
-        let xml = original.read_xml(relationships.part()).ok()?;
-        changes.rewritten.insert(
+    let Some(part) = crate::load::workbook_part_of(original, source, kind).ok()? else {
+        return Some(());
+    };
+    let relationships = original.relationships_of(Some(source))?;
+    let xml = match changes.rewritten.get(relationships.part()) {
+        Some(bytes) => crate::xml::XmlPart::new(
             relationships.part().to_owned(),
-            parts::relationships(&xml, Some(XL_BINARY_INDEX), &[]).ok()?,
-        );
-        let types = match changes.content_types.take() {
-            Some(bytes) => crate::xml::XmlPart::new(
-                crate::opc::CONTENT_TYPES_ENTRY.into(),
-                bytes,
-                crate::xml::XmlLimits::default(),
-            ),
-            None => original.content_types_xml().ok()?,
-        };
-        changes.content_types = Some(parts::content_types(&types, Some(&index), &[]).ok()?);
-        if original.part(&index).is_some() {
-            changes.removed.push(index);
-        }
+            bytes.clone(),
+            crate::xml::XmlLimits::default(),
+        ),
+        None => original.read_xml(relationships.part()).ok()?,
+    };
+    changes.rewritten.insert(
+        relationships.part().to_owned(),
+        parts::relationships(&xml, Some(kind), &[]).ok()?,
+    );
+    let types = match changes.content_types.take() {
+        Some(bytes) => crate::xml::XmlPart::new(
+            crate::opc::CONTENT_TYPES_ENTRY.into(),
+            bytes,
+            crate::xml::XmlLimits::default(),
+        ),
+        None => original.content_types_xml().ok()?,
+    };
+    changes.content_types = Some(parts::content_types(&types, Some(&part), &[]).ok()?);
+    if original.part(&part).is_some() {
+        changes.removed.push(part);
     }
     Some(())
 }
@@ -1281,7 +1294,7 @@ pub fn prepare_save(
                 || !changes.removed.is_empty()
                 || !changes.added.is_empty()
             {
-                let (rewritten, values_written, values_left_to_excel) = snapshot
+                let (rewritten, values_written, values_left_to_excel, formulas_removed) = snapshot
                     .edit
                     .as_ref()
                     .and_then(|edit| binary_changes(original, edit))
@@ -1297,7 +1310,20 @@ pub fn prepare_save(
                     values_left_to_excel,
                     ..Default::default()
                 };
-                drop_binary_indexes(original, &sheets, &mut changes)
+                let workbook = crate::xlsb::binary_workbook(original);
+                sheets
+                    .iter()
+                    .map(|sheet| (sheet.as_str(), XL_BINARY_INDEX))
+                    // A formula cell gone, the calculation chain goes, as an XML save drops it.
+                    .chain(
+                        workbook
+                            .as_deref()
+                            .filter(|_| formulas_removed)
+                            .map(|workbook| (workbook, author::CALC_CHAIN)),
+                    )
+                    .try_for_each(|(source, kind)| {
+                        drop_related_part(original, source, kind, &mut changes)
+                    })
                     .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
             }
             original

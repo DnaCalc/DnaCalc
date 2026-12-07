@@ -175,7 +175,8 @@ pub(crate) fn rewrite_cells(
     let mut out = Vec::with_capacity(part.len() + 64);
     let mut row: Option<u32> = None;
     let mut written = 0usize;
-    for span in spans(part)? {
+    let spans = spans(part)?;
+    for (position, span) in spans.iter().enumerate() {
         let body = &part[span.body..span.end];
         if span.kind == BRT_ROW_HDR {
             row = Some(u32::from_le_bytes(
@@ -193,7 +194,7 @@ pub(crate) fn rewrite_cells(
         let result = key.and_then(|key| cached.get(&key));
         let replaced = match (constant, result) {
             (Some(value), _) => {
-                if !matches!(
+                let constant = matches!(
                     span.kind,
                     BRT_CELL_BLANK
                         | BRT_CELL_RK
@@ -202,8 +203,22 @@ pub(crate) fn rewrite_cells(
                         | BRT_CELL_REAL
                         | BRT_CELL_ST
                         | BRT_CELL_ISST
-                ) {
-                    return Err(format!("the cell {key:?} holds no constant record"));
+                );
+                // A formula the edit replaced: only a plain one, which no record before it
+                // describes (cell or value metadata) and none after it extends (an array,
+                // shared formula or data table), and not a member of a shared formula (its
+                // tokens a PtgExp).
+                let plain_formula = cached_length(span.kind, body).is_some_and(|length| {
+                    let before = position.checked_sub(1).map(|at| spans[at].kind);
+                    let after = spans.get(position + 1).map(|next| next.kind);
+                    !matches!(before, Some(BRT_CELL_META | BRT_VALUE_META))
+                        && !matches!(after, Some(BRT_ARR_FMLA | BRT_SHR_FMLA | BRT_TABLE))
+                        && body.get(8 + length + 2 + 4) != Some(&PTG_EXP)
+                });
+                if !constant && !plain_formula {
+                    return Err(format!(
+                        "the cell {key:?} holds no constant or plain formula record"
+                    ));
                 }
                 let mut new = body[..8].to_vec();
                 match value {
@@ -284,6 +299,11 @@ pub(crate) fn cell_keys(part: &[u8]) -> Result<std::collections::BTreeSet<(u32, 
 }
 
 const BRT_AC_BEGIN: u16 = 37;
+const BRT_ARR_FMLA: u16 = 426;
+const BRT_SHR_FMLA: u16 = 427;
+const BRT_TABLE: u16 = 428;
+/// PtgExp: a shared or array formula member's one token.
+const PTG_EXP: u8 = 0x01;
 const BRT_AC_END: u16 = 38;
 const BRT_CELL_META: u16 = 49;
 const BRT_VALUE_META: u16 = 50;
@@ -636,7 +656,7 @@ mod tests {
             .concat()
         );
         assert!(out.ends_with(&other));
-        // A cell with no record, or a formula named as a constant, is refused.
+        // A cell with no record is refused.
         assert!(
             rewrite_cells(
                 &part,
@@ -645,14 +665,7 @@ mod tests {
             )
             .is_err()
         );
-        assert!(
-            rewrite_cells(
-                &part,
-                &BTreeMap::from([((2, 1), Some(CellValue::Logical(true)))]),
-                &BTreeMap::new()
-            )
-            .is_err()
-        );
+        // A plain formula may take a constant (only_a_plain_formula_record_takes_a_constant).
         assert_eq!(error_code("#N/A"), Some(0x2A));
         // A cleared constant becomes a blank record with its column and style; a blank record
         // takes a constant.
@@ -806,5 +819,41 @@ mod tests {
         assert_eq!(&read[1].body[..24], &body[..24]);
         assert_eq!(out.len(), part.len());
         assert!(full_calc_on_load(&record(0x0083, &[])).is_err());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn only_a_plain_formula_record_takes_a_constant() {
+        let mut row = 0u32.to_le_bytes().to_vec();
+        row.extend_from_slice(&[0; 13]);
+        // A formula `=2` (PtgInt) or a shared member (PtgExp): cached 2, flags, cce, rgce, cb.
+        let formula = |column: u32, first: u8| {
+            let mut body = cell(column, 0);
+            body.extend_from_slice(&2f64.to_le_bytes());
+            body.extend_from_slice(&[0, 0, 3, 0, 0, 0, first, 2, 0, 0, 0, 0, 0]);
+            record(BRT_FMLA_NUM, &body)
+        };
+        let part = |records: &[Vec<u8>]| {
+            [vec![record(BRT_ROW_HDR, &row)], records.to_vec()]
+                .concat()
+                .concat()
+        };
+        let five = BTreeMap::from([((0, 0), Some(CellValue::Number(5.0)))]);
+        let plain = part(&[formula(0, 0x1E)]);
+        let out = rewrite_cells(&plain, &five, &BTreeMap::new()).unwrap();
+        let read = super::super::records::records(&out).unwrap();
+        assert_eq!(read[1].kind, BRT_CELL_REAL);
+        assert_eq!(
+            read[1].body,
+            [cell(0, 0), 5f64.to_le_bytes().to_vec()].concat()
+        );
+        for refused in [
+            part(&[formula(0, 0x1E), record(BRT_ARR_FMLA, &[0; 20])]),
+            part(&[formula(0, 0x1E), record(BRT_SHR_FMLA, &[0; 20])]),
+            part(&[record(BRT_CELL_META, &[0; 4]), formula(0, 0x1E)]),
+            part(&[formula(0, PTG_EXP)]),
+        ] {
+            assert!(rewrite_cells(&refused, &five, &BTreeMap::new()).is_err());
+        }
     }
 }

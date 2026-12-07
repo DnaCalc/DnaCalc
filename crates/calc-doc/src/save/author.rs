@@ -25,7 +25,7 @@ use calc_doc_model::{CachedValue, CellInput, DefinedName, NameScope, SheetName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-const CALC_CHAIN: &str =
+pub(super) const CALC_CHAIN: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain";
 const TABLE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
 
