@@ -14,7 +14,7 @@ use leptos::{
 const COMPONENT: &str = "worksheet-cell-menu";
 const COPY: &str = "classic.copy-cells";
 /// The actions of Excel's cell menu that the Classic skin has, in Excel's order (dc-971p.74).
-const ITEMS: [(&str, &str); 10] = [
+const ITEMS: [(&str, &str); 11] = [
     ("classic.cut-cells", "Cut"),
     (COPY, "Copy"),
     ("classic.paste-all", "Paste"),
@@ -24,6 +24,7 @@ const ITEMS: [(&str, &str); 10] = [
     ("grid.clear-contents", "Clear Contents"),
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
     (super::column_entries::OPEN, "Pick From Drop-down List…"),
+    (dna_kit::dialogs::define_name::OPEN, "Define Name…"),
     (dna_kit::dialogs::hyperlink::OPEN, "Link"),
 ];
 

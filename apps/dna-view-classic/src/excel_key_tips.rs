@@ -142,6 +142,8 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     pending("A W G", "Goal Seek"),
     command("A W S", "Scenario Manager", dna_kit::scenario_manager::OPEN),
     command("M N", "Name Manager", dna_kit::name_manager::OPEN),
+    group("M M", "Define Name"),
+    command("M M D", "Define Name", dna_kit::dialogs::define_name::OPEN),
     command("M H", "Show Formulas", "grid.toggle-formulas"),
     command("M P", "Trace Precedents", "grid.trace-precedents"),
     command("M D", "Trace Dependents", "grid.trace-dependents"),

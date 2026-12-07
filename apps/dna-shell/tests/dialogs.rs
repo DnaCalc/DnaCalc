@@ -1143,6 +1143,68 @@ fn create_names_from_the_top_row_reviews_one_batch_and_undoes_both_names() {
     assert_eq!(session.stamp().unwrap().model.0, base.0 + 2);
 }
 
+/// Native-only: drives Define Name (Excel's New Name dialog) against the workbook service and its
+/// Undo history.
+#[test]
+fn define_name_opens_on_the_selection_and_defines_one_name_in_one_edit() {
+    use calc_skin::{InventoryItem, InventoryKind, NameScope};
+    use dna_kit::Live;
+
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "3");
+    select(&page, (2, 2), (3, 3));
+    let base = session.stamp().unwrap().model;
+    let inventory = session.watch(query::Inventory { kinds: vec![InventoryKind::Names] });
+    page.settle();
+    let names = || {
+        let Live::Ready(answer) = session.read(inventory) else { panic!("the names arrived") };
+        answer
+            .body
+            .into_iter()
+            .filter_map(|item| match item {
+                InventoryItem::Name { name, formula, scope, hidden: false, .. } => Some((scope, name, formula)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(names().is_empty());
+    let workbook = serde_json::to_string(&NameScope::Workbook).unwrap();
+    let state = open(&page, "classic.define-name");
+    assert_eq!(state.spec.title, "New Name");
+    assert_eq!(state.text("define-name.name"), "");
+    assert_eq!(state.text("define-name.refers-to"), "=Sheet1!$B$2:$C$3");
+    assert_eq!(state.choice("define-name.scope"), Some(workbook.as_str()));
+    // OK without a name keeps the dialog open and changes nothing.
+    assert!(dialog::accept(session).is_err());
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some("The name that you entered is not valid."));
+    assert_eq!(session.stamp().unwrap().model, base);
+    set(&page, "define-name.name", Value::Text("Revenue".into()));
+    assert_eq!(dialog::key(session, &key("Enter", false, false), DialogFocus::Field("define-name.name")), KeyAction::Accept);
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(names(), vec![(NameScope::Workbook, "Revenue".to_owned(), "=Sheet1!$B$2:$C$3".to_owned())]);
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 1);
+
+    // A worksheet scope and a typed reference without its equals sign.
+    open(&page, "classic.define-name");
+    set(&page, "define-name.scope", Value::Choice(Some(serde_json::to_string(&NameScope::Sheet(page.sheet)).unwrap())));
+    set(&page, "define-name.name", Value::Text("Local".into()));
+    set(&page, "define-name.refers-to", Value::Text("Sheet1!$B$2".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert!(names().contains(&(NameScope::Sheet(page.sheet), "Local".to_owned(), "=Sheet1!$B$2".to_owned())));
+    assert_eq!(session.stamp().unwrap().model.0, base.0 + 2);
+
+    // Each name is one Undo step.
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    assert_eq!(names(), vec![(NameScope::Workbook, "Revenue".to_owned(), "=Sheet1!$B$2:$C$3".to_owned())]);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    assert!(names().is_empty());
+}
+
 /// Native-only: previews worksheet names from all four sides through the shell's workbook port.
 #[test]
 fn create_names_excludes_all_header_bands_and_cancel_preserves_the_sheet() {

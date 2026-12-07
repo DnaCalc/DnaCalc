@@ -10947,7 +10947,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js(
                 "the menu lists Excel's cell actions in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,grid.open-column-entry-list,classic.hyperlink'",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink'",
             )),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert']"),
             Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
@@ -10970,6 +10970,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
             Check::Value("name-box", "B3"),
             Check::Js("the three dialogs made no edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic cell menu Define Name opens New Name on the selection and defines one name",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Js("remember the revision", "(window.cellMenuNameModel = __dnaProbe().stamp.model) >= 0")),
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.define-name']"),
+            Action::Wait(Check::Rendered("[data-dialog='define-name'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("New Name refers to the selected cell",
+                "document.querySelector(\"[data-field='define-name.refers-to']\").value.endsWith('!$B$2')")),
+            Action::Into("[data-field='define-name.name']", "Revenue"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='define-name']")),
+        ],
+        checks: &[
+            Check::Js("OK defined the name in one edit", "__dnaProbe().stamp.model === window.cellMenuNameModel + 1"),
+            Check::Value("name-box", "B2"),
         ],
     },
     Case {
@@ -14041,7 +14062,7 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     HEADINGS: 2,
-    CELL_CONTEXT: 7,
+    CELL_CONTEXT: 8,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -16190,7 +16211,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-cell-context",
         start: CELL_CONTEXT,
         end: HEADINGS,
-        core: 7,
+        core: 8,
         setup: &[],
     },
     CaseGroup {
