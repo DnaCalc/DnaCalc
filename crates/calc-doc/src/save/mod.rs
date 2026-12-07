@@ -1075,9 +1075,19 @@ fn binary_changes(
         || !edit.custom_xml.is_empty()
         || edit.calc_overrides != (None, None)
         || !edit.pivot_outputs.is_empty()
-        || !Arc::ptr_eq(base.definitions(), model.definitions())
+        || (!Arc::ptr_eq(base.definitions(), model.definitions())
+            && base.definitions().without_arrays() != model.definitions().without_arrays())
+        || base.definitions().arrays().any(|array| model.definitions().array(array.anchor()) != Some(array))
         || base.sheets() != model.sheets()
-        || edit.spills.values().any(|area| area.cell_count() > 1)
+        // A spill of more than one cell is written only where it fills the area of an array
+        // formula the file holds unchanged: its members' records (formula records holding a
+        // PtgExp to the anchor, for a legacy array and a dynamic one alike, features.xlsb D2 and
+        // E2) take DNA Calc's values as their cached results.
+        || edit.spills.iter().any(|(anchor, area)| {
+            area.cell_count() > 1
+                && !(base.definitions().array(*anchor).map(|array| array.area()) == Some(*area)
+                    && base.definitions().array(*anchor) == model.definitions().array(*anchor))
+        })
     {
         return None;
     }
@@ -1102,6 +1112,9 @@ fn binary_changes(
     let mut writer: Option<crate::xlsb::FormulaWriter> = None;
     for sheet in edit.sheets.iter() {
         let mut constants = BTreeMap::new();
+        // The sheet's dynamic-array forms (cell metadata index, BrtArrFmla flags) by the function
+        // their call names, read once.
+        let mut dynamic_forms: Option<BTreeMap<u32, (u32, u8)>> = None;
         for ((row, column), new) in diff::sheet_changes(base, model, sheet.id(), false) {
             let at = CellKey::new(sheet.id(), row, column).ok()?;
             let was_formula = matches!(base.cell(at), Some(CellInput::Formula(_)));
@@ -1122,21 +1135,39 @@ fn binary_changes(
                         &model.definitions().external_file_names(),
                     )
                     .ok()?;
-                    if form.dynamic {
-                        return None;
-                    }
                     if writer.is_none() {
                         writer = Some(crate::xlsb::FormulaWriter::new(original)?);
                     }
+                    let writer = writer.as_ref()?;
                     let name = model.sheet_by_id(sheet.id())?.name().text().to_string_lossy();
-                    let tokens = writer
-                        .as_ref()?
-                        .tokens(&String::from_utf16(&form.text).ok()?, &name)?;
+                    let text = String::from_utf16(&form.text).ok()?;
+                    let result = result(values.get(&at)?)?;
                     formulas_removed |= !was_formula;
-                    Some(Content::Formula {
-                        tokens,
-                        result: result(values.get(&at)?)?,
-                    })
+                    if form.dynamic {
+                        // Excel stores it as a dynamic array: written only as one call of a user
+                        // function, in the single-cell array form of the sheet's own (a VBA call).
+                        if dynamic_forms.is_none() {
+                            let part = format!("{}.bin", sheet.part().name().strip_suffix(".xml")?);
+                            dynamic_forms = Some(crate::xlsb::write::dynamic_array_forms(
+                                &original.read_part(&part).ok()?,
+                            ));
+                        }
+                        let tokens = writer.user_call(&text, &name)?;
+                        // The form of the sheet's own call of the same function (its name record).
+                        let called = u32::from_le_bytes(tokens.get(1..5)?.try_into().ok()?);
+                        let (metadata, flags) = *dynamic_forms.as_ref()?.get(&called)?;
+                        Some(Content::Array {
+                            tokens,
+                            result,
+                            metadata,
+                            flags,
+                        })
+                    } else {
+                        Some(Content::Formula {
+                            tokens: writer.tokens(&text, &name)?,
+                            result,
+                        })
+                    }
                 }
                 Some(input) => {
                     formulas_removed |= was_formula;
@@ -1154,10 +1185,49 @@ fn binary_changes(
     if sheets.iter().all(|(_, constants)| constants.is_empty()) {
         return None;
     }
+    // An array formula the edit added is a single cell the save writes in Excel's array form.
+    for array in model.definitions().arrays() {
+        if base.definitions().array(array.anchor()) == Some(array) {
+            continue;
+        }
+        let at = array.anchor();
+        let written = array.area().cell_count() == 1
+            && sheets.iter().any(|(sheet, constants)| {
+                sheet.id() == at.sheet()
+                    && matches!(
+                        constants.get(&(at.row() - 1, at.column() - 1)),
+                        Some(Some(Content::Array { .. }))
+                    )
+            });
+        if !written {
+            return None;
+        }
+    }
     let mut parts = BTreeMap::new();
     let (mut written, mut left) = (0, 0);
     for (sheet, constants) in sheets {
         let mut cached = BTreeMap::new();
+        // The members of the sheet's spills, past their anchors.
+        for (anchor, area) in edit.spills.iter() {
+            if anchor.sheet() != sheet.id() || area.cell_count() < 2 {
+                continue;
+            }
+            let (first, last) = (area.first(), area.last());
+            for row in first.row()..=last.row() {
+                for column in first.column()..=last.column() {
+                    let member = CellKey::new(sheet.id(), row, column).ok()?;
+                    if member == *anchor || constants.contains_key(&(row - 1, column - 1)) {
+                        continue;
+                    }
+                    match values.get(&member) {
+                        Some(value) => {
+                            cached.insert((row - 1, column - 1), result(value)?);
+                        }
+                        None => left += 1,
+                    }
+                }
+            }
+        }
         for page in model.pages(sheet.id()).into_iter().flatten() {
             for (row, column, input) in page.iter() {
                 // A formula the edit entered is written whole, its result with it.
@@ -1192,7 +1262,7 @@ fn binary_changes(
             .values()
             .flatten()
             .chain(added.values().map(|(content, _)| content))
-            .filter(|content| matches!(content, Content::Formula { .. }))
+            .filter(|content| matches!(content, Content::Formula { .. } | Content::Array { .. }))
             .count();
         let rewritten = rewrite_cells(&source, &replaced, &cached).ok()?;
         let rewritten = insert_cells(&rewritten, &added).ok()?;

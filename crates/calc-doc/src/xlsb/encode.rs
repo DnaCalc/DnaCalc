@@ -355,6 +355,118 @@ const VERIFIED: &[(u16, &str)] = &[
     (483, "r"), // AVERAGEIF
 ];
 
+/// The future functions (by their file name) whose formulas in Excel-written binary workbooks the
+/// encoder reproduced token for token, with no formula of them written otherwise, and the
+/// parameter kinds in which those formulas held a reference, a name or a call (as [`VERIFIED`]).
+/// Oracle: as [`VERIFIED`]; FORMULATEXT (whose leading PtgAttrSemi Excel writes with 5 in its
+/// data), SHEET and SHEETS are not in it.
+const VERIFIED_FUTURE: &[(&str, &str)] = &[
+    ("_xlfn.ACOT", ""),
+    ("_xlfn.ACOTH", ""),
+    ("_xlfn.AGGREGATE", "x"),
+    ("_xlfn.ARABIC", ""),
+    ("_xlfn.BASE", ""),
+    ("_xlfn.BETA.DIST", ""),
+    ("_xlfn.BETA.INV", ""),
+    ("_xlfn.BINOM.DIST", ""),
+    ("_xlfn.BINOM.DIST.RANGE", ""),
+    ("_xlfn.BINOM.INV", ""),
+    ("_xlfn.BITAND", ""),
+    ("_xlfn.BITLSHIFT", ""),
+    ("_xlfn.BITOR", ""),
+    ("_xlfn.BITRSHIFT", ""),
+    ("_xlfn.BITXOR", ""),
+    ("_xlfn.CEILING.MATH", ""),
+    ("_xlfn.CEILING.PRECISE", ""),
+    ("_xlfn.CHISQ.DIST", ""),
+    ("_xlfn.CHISQ.DIST.RT", ""),
+    ("_xlfn.CHISQ.INV", ""),
+    ("_xlfn.CHISQ.INV.RT", ""),
+    ("_xlfn.CHISQ.TEST", ""),
+    ("_xlfn.COMBINA", ""),
+    ("_xlfn.CONCAT", ""),
+    ("_xlfn.CONFIDENCE.NORM", ""),
+    ("_xlfn.CONFIDENCE.T", ""),
+    ("_xlfn.COT", ""),
+    ("_xlfn.COTH", ""),
+    ("_xlfn.COVARIANCE.P", ""),
+    ("_xlfn.COVARIANCE.S", ""),
+    ("_xlfn.CSC", ""),
+    ("_xlfn.CSCH", ""),
+    ("_xlfn.DAYS", ""),
+    ("_xlfn.DECIMAL", ""),
+    ("_xlfn.ERF.PRECISE", ""),
+    ("_xlfn.ERFC.PRECISE", ""),
+    ("_xlfn.EXPON.DIST", ""),
+    ("_xlfn.F.DIST", ""),
+    ("_xlfn.F.DIST.RT", ""),
+    ("_xlfn.F.INV", ""),
+    ("_xlfn.F.INV.RT", ""),
+    ("_xlfn.FLOOR.MATH", ""),
+    ("_xlfn.FLOOR.PRECISE", ""),
+    ("_xlfn.FORECAST.LINEAR", ""),
+    ("_xlfn.GAMMA", ""),
+    ("_xlfn.GAMMA.DIST", ""),
+    ("_xlfn.GAMMA.INV", ""),
+    ("_xlfn.GAMMALN.PRECISE", ""),
+    ("_xlfn.GAUSS", ""),
+    ("_xlfn.HYPGEOM.DIST", ""),
+    ("_xlfn.IFNA", "v"),
+    ("_xlfn.IMCOSH", ""),
+    ("_xlfn.IMCOT", ""),
+    ("_xlfn.IMCSC", ""),
+    ("_xlfn.IMCSCH", ""),
+    ("_xlfn.IMSEC", ""),
+    ("_xlfn.IMSECH", ""),
+    ("_xlfn.IMSINH", ""),
+    ("_xlfn.IMTAN", ""),
+    ("_xlfn.ISFORMULA", "r"),
+    ("_xlfn.ISOMITTED", ""),
+    ("_xlfn.ISOWEEKNUM", ""),
+    ("_xlfn.LOGNORM.DIST", ""),
+    ("_xlfn.LOGNORM.INV", ""),
+    ("_xlfn.MODE.SNGL", ""),
+    ("_xlfn.NEGBINOM.DIST", ""),
+    ("_xlfn.NORM.DIST", ""),
+    ("_xlfn.NORM.INV", ""),
+    ("_xlfn.NORM.S.DIST", ""),
+    ("_xlfn.NORM.S.INV", ""),
+    ("_xlfn.NUMBERVALUE", ""),
+    ("_xlfn.PDURATION", ""),
+    ("_xlfn.PERCENTILE.EXC", ""),
+    ("_xlfn.PERCENTILE.INC", ""),
+    ("_xlfn.PERCENTRANK.EXC", ""),
+    ("_xlfn.PERCENTRANK.INC", ""),
+    ("_xlfn.PERMUTATIONA", ""),
+    ("_xlfn.PHI", ""),
+    ("_xlfn.POISSON.DIST", ""),
+    ("_xlfn.QUARTILE.EXC", ""),
+    ("_xlfn.QUARTILE.INC", ""),
+    ("_xlfn.RRI", ""),
+    ("_xlfn.SEC", ""),
+    ("_xlfn.SECH", ""),
+    ("_xlfn.SKEW.P", ""),
+    ("_xlfn.STDEV.P", ""),
+    ("_xlfn.STDEV.S", ""),
+    ("_xlfn.T.DIST", ""),
+    ("_xlfn.T.DIST.2T", ""),
+    ("_xlfn.T.DIST.RT", ""),
+    ("_xlfn.T.INV", ""),
+    ("_xlfn.T.INV.2T", ""),
+    ("_xlfn.T.TEST", ""),
+    ("_xlfn.TEXTAFTER", ""),
+    ("_xlfn.TEXTBEFORE", ""),
+    ("_xlfn.TEXTJOIN", ""),
+    ("_xlfn.UNICHAR", ""),
+    ("_xlfn.UNICODE", ""),
+    ("_xlfn.VAR.P", ""),
+    ("_xlfn.VAR.S", ""),
+    ("_xlfn.WEIBULL.DIST", ""),
+    ("_xlfn.XLOOKUP", "x"),
+    ("_xlfn.XOR", ""),
+    ("_xlfn.Z.TEST", ""),
+];
+
 /// The functions whose result may be a reference (MS-XLSB 2.2.2: a PtgFunc or PtgFuncVar of
 /// reference class): IF, INDEX, OFFSET, CHOOSE, INDIRECT.
 const REFERENCE_RESULTS: &[u16] = &[1, 29, 78, 100, 148];
@@ -395,20 +507,19 @@ pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
         return None;
     }
     let parsed = calc_fml::parse_formula(&format!("={text}"));
-    // Spaces and line breaks are PtgAttrSpace tokens, which the encoder does not write yet.
-    if !parsed.diagnostics().is_empty()
-        || parsed.tokens().iter().any(|token| {
-            !token.leading_trivia().is_empty() || token.kind() == TokenKind::Whitespace
-        })
-    {
+    if !parsed.diagnostics().is_empty() || !spaces_admitted(&parsed) {
         return None;
     }
     let mut encoder = Encoder {
         context,
         volatile: false,
         classed: 0,
+        spaced: Vec::new(),
     };
     let body = encoder.lower(parsed.expression()?, Class::Value)?;
+    if !encoder.spaces_written(&parsed) {
+        return None;
+    }
     let mut out = Vec::with_capacity(body.len() + 4);
     if encoder.volatile {
         out.extend_from_slice(&[0x19, 0x01, 0, 0]);
@@ -417,11 +528,82 @@ pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The tokens of `text` when it is one call of a user function (a VBA procedure, or a function
+/// the workbook defines a name for) with arguments that hold no reference, name or call, as
+/// Excel writes such a call in its dynamic-array formula: PtgName (reference class) to the
+/// function's name record, the arguments, and PtgFuncVar (value class) of the arguments and the
+/// name, function number 255 (local.xlsb B1 `MyFunc(2)`, loaded-xml.xlsb B36 `NamedLambda(2)`).
+/// `None` for anything else, for a function the workbook has no name record of, and for a
+/// spelling with Excel's prefixes (`_xlfn.`, `_xludf.`, `_xll.`).
+pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
+    if context.layout != Layout::Xlsb {
+        return None;
+    }
+    let parsed = calc_fml::parse_formula(&format!("={text}"));
+    if !parsed.diagnostics().is_empty() || !spaces_admitted(&parsed) {
+        return None;
+    }
+    let call = parsed.expression()?;
+    let name = first_token(call)?;
+    if call.kind() != SyntaxKind::CallExpr
+        || name.kind() != TokenKind::Identifier
+        || name.text().starts_with('_')
+        || calc_catalogue::EXCEL_FUNCTION_IDS
+            .iter()
+            .any(|(_, spelling, _)| spelling.eq_ignore_ascii_case(name.text()))
+    {
+        return None;
+    }
+    let mut encoder = Encoder {
+        context,
+        volatile: false,
+        classed: 0,
+        spaced: Vec::new(),
+    };
+    let index = encoder.name_index(name.text())?;
+    let arguments: Vec<&SyntaxNode> = call.child_nodes().next()?.child_nodes().collect();
+    let mut out = vec![0x23];
+    out.extend_from_slice(&index.to_le_bytes());
+    for argument in &arguments {
+        if argument.kind() == SyntaxKind::OmittedArgExpr {
+            out.push(0x16);
+        } else {
+            out.extend(encoder.lower(argument, Class::Value)?);
+        }
+    }
+    // Excel's files show no user call with a reference argument: its class is unverified.
+    if encoder.classed != 0 || encoder.volatile || !encoder.spaces_written(&parsed) {
+        return None;
+    }
+    out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
+    Some(out)
+}
+
 struct Encoder<'a> {
     context: &'a Context<'a>,
     volatile: bool,
     /// How many tokens with a class (references, names, function calls) were written.
     classed: usize,
+    /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
+    spaced: Vec<usize>,
+}
+
+/// Whether the formula's whitespace is only spaces the encoder may place: none at its start or
+/// its end (where Excel's place for them is unseen), no line break and no intersection.
+fn spaces_admitted(parsed: &calc_fml::syntax::SyntaxTree) -> bool {
+    let tokens = parsed.tokens();
+    tokens.iter().all(|token| token.kind() != TokenKind::Whitespace)
+        && tokens.get(1).is_none_or(|first| first.leading_trivia().is_empty())
+        && tokens
+            .iter()
+            .find(|token| token.kind() == TokenKind::Eof)
+            .is_none_or(|end| end.leading_trivia().is_empty())
+        && tokens.iter().all(|token| {
+            token
+                .leading_trivia()
+                .iter()
+                .all(|trivia| trivia.text().chars().all(|c| c == ' '))
+        })
 }
 
 /// One corner of a reference: a row, a column, or both, each with whether it is relative.
@@ -528,6 +710,42 @@ fn sheet_name(qualifier: &Token) -> Option<String> {
 }
 
 impl Encoder<'_> {
+    /// The spaces written before `token` (its leading whitespace), as the PtgAttrSpace tokens
+    /// (type 0, spaces before a base expression, MS-XLSB 2.5.98.32; runs of up to 255) Excel
+    /// writes ahead of the operand or binary operator the token is: Excel's
+    /// `IF('3b DTC_SC'!AF55 = "","-",...)` is AF55, a space, `""`, a space, the `=`, and its
+    /// `SUM(...!AC225:AC234, ...!AC225:AC234)` a space before the second area. No Excel file
+    /// showed spaces before a call, a sign, a percent or a parenthesis, nor line breaks: the
+    /// encoder writes none there and refuses the formula.
+    fn spaces(&mut self, token: &Token) -> Vec<u8> {
+        let mut out = Vec::new();
+        let text: String = token.leading_trivia().iter().map(|trivia| trivia.text()).collect();
+        if text.is_empty() {
+            return out;
+        }
+        self.spaced.push(token.span().start);
+        let mut characters = text.chars().peekable();
+        while let Some(character) = characters.next() {
+            let mut count: u8 = 1;
+            while count < u8::MAX && characters.peek() == Some(&character) {
+                characters.next();
+                count += 1;
+            }
+            out.extend_from_slice(&[0x19, 0x40, u8::from(character == '\n'), count]);
+        }
+        out
+    }
+
+    /// Whether every token's leading whitespace was written: whitespace before a comma, a
+    /// parenthesis or a qualified reference's parts has no place the encoder knows.
+    fn spaces_written(&self, parsed: &calc_fml::syntax::SyntaxTree) -> bool {
+        parsed
+            .tokens()
+            .iter()
+            .filter(|token| !token.leading_trivia().is_empty())
+            .all(|token| self.spaced.contains(&token.span().start))
+    }
+
     /// The XTI of one sheet of this workbook (by tab index).
     fn own_xti(&self, tab: u32) -> Option<u16> {
         let tab = i32::try_from(tab).ok()?;
@@ -601,13 +819,19 @@ impl Encoder<'_> {
 
     fn lower(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         match node.kind() {
-            SyntaxKind::NumberLiteralExpr => number(first_token(node)?.text().parse().ok()?),
+            SyntaxKind::NumberLiteralExpr => {
+                let token = first_token(node)?;
+                let mut out = self.spaces(token);
+                out.extend(number(token.text().parse().ok()?)?);
+                Some(out)
+            }
             SyntaxKind::StringLiteralExpr => {
-                let text = first_token(node)?.text();
-                let inner = text.strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
+                let token = first_token(node)?;
+                let inner = token.text().strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
                 let units: Vec<u16> = inner.encode_utf16().collect();
                 let count = u16::try_from(units.len()).ok().filter(|n| *n <= 255)?;
-                let mut out = vec![0x17];
+                let mut out = self.spaces(token);
+                out.push(0x17);
                 out.extend_from_slice(&count.to_le_bytes());
                 for unit in units {
                     out.extend_from_slice(&unit.to_le_bytes());
@@ -615,13 +839,19 @@ impl Encoder<'_> {
                 Some(out)
             }
             SyntaxKind::ErrorLiteralExpr => {
-                let code = super::write::error_code(first_token(node)?.text())?;
-                Some(vec![0x1C, code])
+                let token = first_token(node)?;
+                let code = super::write::error_code(token.text())?;
+                let mut out = self.spaces(token);
+                out.extend_from_slice(&[0x1C, code]);
+                Some(out)
             }
             SyntaxKind::IdentifierExpr => {
-                let text = first_token(node)?.text();
+                let token = first_token(node)?;
+                let text = token.text();
                 if text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") {
-                    return Some(vec![0x1D, u8::from(text.eq_ignore_ascii_case("TRUE"))]);
+                    let mut out = self.spaces(token);
+                    out.extend_from_slice(&[0x1D, u8::from(text.eq_ignore_ascii_case("TRUE"))]);
+                    return Some(out);
                 }
                 if let Some(Corner {
                     row: Some((row, row_relative)),
@@ -632,7 +862,8 @@ impl Encoder<'_> {
                         return None;
                     }
                     self.classed += 1;
-                    let mut out = vec![want.bits() | 0x04];
+                    let mut out = self.spaces(token);
+                    out.push(want.bits() | 0x04);
                     out.extend_from_slice(&row.to_le_bytes());
                     out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
                     return Some(out);
@@ -645,7 +876,8 @@ impl Encoder<'_> {
                     return None;
                 }
                 self.classed += 1;
-                let mut out = vec![want.bits() | 0x03];
+                let mut out = self.spaces(token);
+                out.push(want.bits() | 0x03);
                 out.extend_from_slice(&index.to_le_bytes());
                 Some(out)
             }
@@ -667,7 +899,8 @@ impl Encoder<'_> {
                     return None;
                 }
                 self.classed += 1;
-                let mut out = vec![want.bits() | 0x1A];
+                let mut out = self.spaces(qualifier);
+                out.push(want.bits() | 0x1A);
                 out.extend_from_slice(&xti.to_le_bytes());
                 out.extend_from_slice(&row.to_le_bytes());
                 out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
@@ -709,12 +942,13 @@ impl Encoder<'_> {
             SyntaxKind::BinaryExpr => {
                 let mut operands = node.child_nodes();
                 let (left, right) = (operands.next()?, operands.next()?);
-                let code = node.children().iter().find_map(|child| match child {
-                    SyntaxChild::Token(token) => binary_code(token.kind()),
+                let (operator, code) = node.children().iter().find_map(|child| match child {
+                    SyntaxChild::Token(token) => Some((token, binary_code(token.kind())?)),
                     _ => None,
                 })?;
                 let mut out = self.lower(left, operand_class(want))?;
                 out.extend(self.lower(right, operand_class(want))?);
+                out.extend(self.spaces(operator));
                 out.push(code);
                 Some(out)
             }
@@ -727,9 +961,10 @@ impl Encoder<'_> {
     fn area(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let mut sides = node.child_nodes();
         let (first, last) = (sides.next()?, sides.next()?);
+        let leading = first_token(first)?;
         let (xti, first) = match first.kind() {
             SyntaxKind::QualifiedReferenceExpr => {
-                (Some(self.qualifier_xti(first_token(first)?)?), first.child_nodes().next()?)
+                (Some(self.qualifier_xti(leading)?), first.child_nodes().next()?)
             }
             _ => (None, first),
         };
@@ -755,7 +990,8 @@ impl Encoder<'_> {
             return None;
         }
         self.classed += 1;
-        let mut out = vec![want.bits() | if xti.is_some() { 0x1B } else { 0x05 }];
+        let mut out = self.spaces(leading);
+        out.push(want.bits() | if xti.is_some() { 0x1B } else { 0x05 });
         if let Some(xti) = xti {
             out.extend_from_slice(&xti.to_le_bytes());
         }
@@ -766,6 +1002,51 @@ impl Encoder<'_> {
         Some(out)
     }
 
+    /// A call of a future function (`_xlfn.IFNA(...)`), as Excel writes one: PtgName (reference
+    /// class) to the workbook's name record of the function, the arguments in the classes their
+    /// parameter kinds ask for ([`super::parameters::FUTURE_PARAMETERS`]), PtgFuncVar (value
+    /// class) of the arguments and the name, function number 255 (features.xlsb F1
+    /// `_xlfn.XLOOKUP(2.5,A1:A5,A1:A5)`, local.xlsb B13 `_xlfn.ACOT(2)`). Written only for a
+    /// function in [`VERIFIED_FUTURE`], in a value place, in a workbook that already names it.
+    fn future_call(&mut self, spelling: &str, arguments: &[&SyntaxNode], want: Class) -> Option<Vec<u8>> {
+        let (_, fixed, repeat) = super::parameters::FUTURE_PARAMETERS
+            .iter()
+            .find(|(name, ..)| name.eq_ignore_ascii_case(spelling))
+            .copied()?;
+        let verified = VERIFIED_FUTURE
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(spelling))
+            .map(|(_, kinds)| kinds.as_bytes())?;
+        if want != Class::Value {
+            return None;
+        }
+        let index = self.name_index(spelling)?;
+        self.classed += 1;
+        let mut out = vec![0x23];
+        out.extend_from_slice(&index.to_le_bytes());
+        let (fixed, repeat) = (fixed.as_bytes(), repeat.as_bytes());
+        for (at, argument) in arguments.iter().enumerate() {
+            let kind = fixed.get(at).copied().or_else(|| {
+                (!repeat.is_empty()).then(|| repeat[(at - fixed.len()) % repeat.len()])
+            })?;
+            let place = match kind {
+                b'r' | b'x' => Class::Reference,
+                _ => Class::Value,
+            };
+            let classed = self.classed;
+            if argument.kind() == SyntaxKind::OmittedArgExpr {
+                out.push(0x16);
+            } else {
+                out.extend(self.lower(argument, place)?);
+            }
+            if self.classed != classed && !verified.contains(&kind) {
+                return None;
+            }
+        }
+        out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
+        Some(out)
+    }
+
     fn call(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let name = first_token(node)?;
         if name.kind() != TokenKind::Identifier {
@@ -773,6 +1054,9 @@ impl Encoder<'_> {
         }
         let list = node.child_nodes().next()?;
         let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
+        if calc_catalogue::strip_ascii_prefix(name.text(), "_xlfn.").is_some() {
+            return self.future_call(name.text(), &arguments, want);
+        }
         let (index, _, arity) = calc_catalogue::EXCEL_FUNCTION_IDS
             .iter()
             .find(|(_, spelling, _)| spelling.eq_ignore_ascii_case(name.text()))
@@ -1026,8 +1310,9 @@ mod tests {
     }
 
     /// What the encoder does not write: a range between a name and a reference (Excel wraps it
-    /// in PtgMemFunc), a function name with Excel's `_xlfn.` prefix, spaces (PtgAttrSpace), a
-    /// union, an array parameter's class no Excel file showed (MDETERM's), IFERROR's second
+    /// in PtgMemFunc), spaces where no Excel file
+    /// showed them (after a function's name, before a `)`, at either end, before a sign or a
+    /// parenthesis) and line breaks, a union, an array parameter's class no Excel file showed (MDETERM's), IFERROR's second
     /// argument holding a reference (unseen), a sheet with no XTI, an unknown name.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1035,8 +1320,13 @@ mod tests {
         let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
         for text in [
             "SUM(Data:'Other Sheet'!A1)",
-            "_xlfn.XLOOKUP(2.5,A1:A5,A1:A5)",
-            "SUM( A1)",
+            "SUM (A1)",
+            "SUM(A1 )",
+            " A1+1",
+            "A1+1 ",
+            "(A1 )",
+            "A1+ -A2",
+            "A1+\nA2",
             "SUM((A1,A2))",
             "MDETERM(A1:B2)",
             "IFERROR(A1/B1,C1)",
@@ -1046,6 +1336,120 @@ mod tests {
             assert_eq!(features.tokens(text, "Data"), None, "{text}");
         }
         assert_eq!(features.tokens("A1", "No Such Sheet"), None);
+    }
+
+    /// A VBA call as Excel wrote it in its single-cell array formulas (local.xlsb, sheet Cases;
+    /// loaded-xml.xlsb B36 a name holding a LAMBDA): PtgName to the function's name record, the
+    /// arguments, PtgFuncVar 255. Anything but one call with constant arguments of a function the
+    /// workbook names is refused.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn user_calls_are_written_with_the_tokens_excel_wrote() {
+        let local = writer(include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"));
+        for (text, excel) in [
+            ("MyFunc(2)", "23180000001e02004202ff00"),
+            ("Module1.MyFunc(2)", "23120000001e02004202ff00"),
+            ("cAsEfUnC(2)", "230c0000001e02004202ff00"),
+            ("SecretFunc(2)", "231c0000001e02004202ff00"),
+        ] {
+            assert_eq!(local.user_call(text, "Cases"), Some(hex(excel)), "{text}");
+        }
+        let loaded = writer(include_bytes!("../../tests/fixtures/vba_udf_names/loaded-xml.xlsb"));
+        assert_eq!(
+            loaded.user_call("NamedLambda(2)", "Cases"),
+            Some(hex("23160000001e02004202ff00"))
+        );
+        for text in [
+            "MyFunc(A1)",
+            "MyFunc(SUM(2))",
+            "MyFunc(2)+1",
+            "SUM(2)",
+            "NoSuchFunction(2)",
+            "_xludf.MyFunc(2)",
+            "[0]!MyFunc(2)",
+            "MyFunc (2)",
+        ] {
+            assert_eq!(local.user_call(text, "Cases"), None, "{text}");
+        }
+        assert_eq!(local.tokens("MyFunc(2)", "Cases"), None);
+    }
+
+    /// Future functions as Excel wrote them: PtgName to the workbook's `_xlfn.` name record, the
+    /// arguments, PtgFuncVar 255 (features.xlsb F1, local.xlsb B13, oracle.xlsb A29 and A46).
+    /// One the oracle did not verify (FORMULATEXT), one the workbook has no name record of, and
+    /// one in a reference place are refused.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn future_functions_are_written_with_the_tokens_excel_wrote() {
+        let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
+        assert_eq!(
+            features.tokens("_xlfn.XLOOKUP(2.5,A1:A5,A1:A5)", "Data"),
+            Some(hex("23040000001f000000000000044025000000000400000000c000c025000000000400000000c000c04204ff00"))
+        );
+        assert_eq!(features.tokens("_xlfn.IFNA(1,1)", "Data"), None);
+        let local = writer(include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"));
+        assert_eq!(local.tokens("_xlfn.ACOT(2)", "Cases"), Some(hex("23020000001e02004202ff00")));
+        let oracle = writer(include_bytes!("../../../calc-host/tests/fixtures/dc_ylr/oracle.xlsb"));
+        for (text, excel) in [
+            ("_xlfn.ISFORMULA([1]Sheet1!D1)", "23050000003a00000000000003c04202ff00"),
+            (
+                "_xlfn.AGGREGATE(9,6,[1]Sheet1!A1:B3)",
+                "23010000001e09001e06003b0000000000000200000000c001c04204ff00",
+            ),
+        ] {
+            assert_eq!(oracle.tokens(text, "Main"), Some(hex(excel)), "{text}");
+        }
+        for text in [
+            "_xlfn.FORMULATEXT([1]Sheet1!D1)",
+            "ISREF(_xlfn.ISFORMULA([1]Sheet1!D1))",
+        ] {
+            assert_eq!(oracle.tokens(text, "Main"), None, "{text}");
+        }
+    }
+
+    /// Spaces as Excel wrote them (PtgAttrSpace type 0 before an operand or a binary operator) in
+    /// the corpus's Default-tariff-cap-level-v1.31.xlsb (R2 dnacalc-corpus windows/corpus/
+    /// dc5sr-ofgem), against a workbook whose XTIs 10, 13 and 17 name its sheets
+    /// `3b DTC_SC`, `ElecSingle_Other_Benchmark` and `Gas_Other_Benchmark`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn spaces_are_written_where_excel_wrote_them() {
+        use super::super::formula::{Context, Layout, SupBook, Xti};
+        let mut sheets: Vec<String> = (0..18).map(|n| format!("S{n}")).collect();
+        sheets[10] = "3b DTC_SC".into();
+        sheets[13] = "ElecSingle_Other_Benchmark".into();
+        sheets[17] = "Gas_Other_Benchmark".into();
+        let xti: Vec<Xti> = (0..18)
+            .map(|n| Xti {
+                supbook: 0,
+                first: n,
+                last: n,
+            })
+            .collect();
+        let tables = std::collections::BTreeMap::new();
+        let context = Context {
+            layout: Layout::Xlsb,
+            code_page: 0,
+            sheets: &sheets,
+            unavailable_sheets: &[],
+            xti: &xti,
+            supbooks: &[SupBook::This],
+            names: &[],
+            tables: &tables,
+            sheet: Some(0),
+        };
+        for (text, excel) in [
+            (
+                "SUM(ElecSingle_Other_Benchmark!AC225:AC234, Gas_Other_Benchmark!AC225:AC234)",
+                "3b0d00e0000000e90000001cc01cc0194000013b1100e0000000e90000001cc01cc042020400",
+            ),
+            (
+                "IF('3b DTC_SC'!AF55 = \"\",\"-\",'3b DTC_SC'!AF55)",
+                "5a0a00360000001fc019400001170000194000010b190209001701002d00190810003a0a00360000001fc01908030042030100",
+            ),
+        ] {
+            assert_eq!(super::encode(text, &context), Some(hex(excel)), "{text}");
+        }
     }
 
     /// The parameter table's names agree with the function numbers the reader uses.

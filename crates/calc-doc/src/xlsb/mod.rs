@@ -288,6 +288,17 @@ impl FormulaWriter {
             .position(|name| name == sheet)?;
         encode::encode(text, &self.shared.context(Some(u32::try_from(tab).ok()?)))
     }
+
+    /// The tokens of `text` as one call of a user function ([`encode::encode_user_call`]) in a
+    /// cell of the sheet named `sheet`, for the array formula Excel stores it in.
+    pub(crate) fn user_call(&self, text: &str, sheet: &str) -> Option<Vec<u8>> {
+        let tab = self
+            .shared
+            .sheet_names
+            .iter()
+            .position(|name| name == sheet)?;
+        encode::encode_user_call(text, &self.shared.context(Some(u32::try_from(tab).ok()?)))
+    }
 }
 
 pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, OpenError> {

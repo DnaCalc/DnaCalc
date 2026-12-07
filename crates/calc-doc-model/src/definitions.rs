@@ -1142,6 +1142,14 @@ impl Definitions {
         self.arrays.values()
     }
 
+    /// These definitions without their array formulas: what an edit that only adds or removes
+    /// array formulas leaves equal (an edited binary save compares them so, dc-snz.14).
+    pub fn without_arrays(&self) -> Self {
+        let mut out = self.clone();
+        out.arrays.clear();
+        out
+    }
+
     /// The array formula anchored at `anchor`.
     pub fn array(&self, anchor: CellKey) -> Option<&ArrayFormula> {
         self.arrays.get(&anchor)

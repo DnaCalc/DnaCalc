@@ -76,27 +76,125 @@ impl CellValue {
 pub(crate) enum Content {
     Constant(CellValue),
     Formula { tokens: Vec<u8>, result: CellValue },
+    /// A formula Excel stores as a dynamic array over the cell alone (a VBA call, local.xlsb B1):
+    /// the cell's metadata (BrtCellMeta, the index `metadata`), the cell's formula record holding
+    /// only a PtgExp to itself, and a BrtArrFmla over the cell with the flags byte `flags` and the
+    /// tokens; both copied from the sheet's own dynamic-array formulas.
+    Array {
+        tokens: Vec<u8>,
+        result: CellValue,
+        metadata: u32,
+        flags: u8,
+    },
 }
 
 impl Content {
-    /// The record that holds the content and its bytes after the Cell structure: a constant
-    /// record, or a formula record (BrtFmlaNum, BrtFmlaString, BrtFmlaBool, BrtFmlaError) with its
-    /// GrbitFmla flags (fAlwaysCalc for a volatile formula, its tokens led by PtgAttrSemi, as
-    /// Excel sets it; 0 otherwise) and a CellParsedFormula without extra data.
-    fn record(&self) -> (u16, Vec<u8>) {
+    /// The records that hold the content in the cell at `row` and `column` whose Cell structure
+    /// (column and style) is `cell`: a constant record; a formula record (BrtFmlaNum,
+    /// BrtFmlaString, BrtFmlaBool, BrtFmlaError) with its GrbitFmla flags (fAlwaysCalc for a
+    /// volatile formula, its tokens led by PtgAttrSemi, as Excel sets it; 0 otherwise) and a
+    /// CellParsedFormula without extra data; or, for an array, BrtCellMeta, the formula record
+    /// with a PtgExp to the cell (its column in the extra data) and the BrtArrFmla over it.
+    fn records(&self, cell: &[u8], row: u32, column: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut push = |kind: u16, body: &[u8]| {
+            out.extend(header(kind, body.len()));
+            out.extend_from_slice(body);
+        };
+        let mut body = cell.to_vec();
         match self {
-            Content::Constant(value) => (value.constant_kind(), value.bytes()),
+            Content::Constant(value) => {
+                body.extend(value.bytes());
+                push(value.constant_kind(), &body);
+            }
             Content::Formula { tokens, result } => {
-                let mut out = result.bytes();
+                body.extend(result.bytes());
                 let volatile = tokens.starts_with(&[0x19, 0x01]);
-                out.extend_from_slice(&(if volatile { 0x0002u16 } else { 0 }).to_le_bytes());
-                out.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
-                out.extend_from_slice(tokens);
-                out.extend_from_slice(&0u32.to_le_bytes());
-                (result.formula_kind(), out)
+                body.extend_from_slice(&(if volatile { 0x0002u16 } else { 0 }).to_le_bytes());
+                body.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+                body.extend_from_slice(tokens);
+                body.extend_from_slice(&0u32.to_le_bytes());
+                push(result.formula_kind(), &body);
+            }
+            Content::Array {
+                tokens,
+                result,
+                metadata,
+                flags,
+            } => {
+                push(BRT_CELL_META, &metadata.to_le_bytes());
+                body.extend(result.bytes());
+                body.extend_from_slice(&0u16.to_le_bytes());
+                body.extend_from_slice(&5u32.to_le_bytes());
+                body.push(PTG_EXP);
+                body.extend_from_slice(&row.to_le_bytes());
+                body.extend_from_slice(&4u32.to_le_bytes());
+                body.extend_from_slice(&column.to_le_bytes());
+                push(result.formula_kind(), &body);
+                let mut array = Vec::new();
+                for bound in [row, row, column, column] {
+                    array.extend_from_slice(&bound.to_le_bytes());
+                }
+                array.push(*flags);
+                array.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+                array.extend_from_slice(tokens);
+                array.extend_from_slice(&0u32.to_le_bytes());
+                push(BRT_ARR_FMLA, &array);
             }
         }
+        out
     }
+}
+
+/// The cell metadata index and BrtArrFmla flags byte of the sheet part's dynamic-array formulas
+/// over one cell (a BrtCellMeta, a formula record, then its BrtArrFmla), by the name record
+/// their tokens call first (a user function's PtgName): what Excel wrote for its own calls of
+/// that function. A name whose calls carry different forms is left out. Excel's flags byte is
+/// not the same for every call (local.xlsb: 0x08 for calls of the workbook's VBA functions, 0x07
+/// for calls of names that resolve to nothing; MS-XLSB 2.4.6 leaves those bits unused), so a
+/// new call copies the form of an existing call of the same function.
+pub(crate) fn dynamic_array_forms(part: &[u8]) -> BTreeMap<u32, (u32, u8)> {
+    let mut forms: BTreeMap<u32, Option<(u32, u8)>> = BTreeMap::new();
+    let Ok(spans) = spans(part) else {
+        return BTreeMap::new();
+    };
+    for window in spans.windows(3) {
+        let [meta, cell, array] = window else { continue };
+        if meta.kind != BRT_CELL_META
+            || cached_length(cell.kind, &part[cell.body..cell.end]).is_none()
+            || array.kind != BRT_ARR_FMLA
+            || meta.end - meta.body != 4
+        {
+            continue;
+        }
+        let body = &part[array.body..array.end];
+        let Ok(bounds) = (0..4).map(|at| read_u32(body, 4 * at)).collect::<Result<Vec<_>, _>>() else {
+            continue;
+        };
+        // One cell; its tokens (after the flags byte and their length) open with a PtgName.
+        if bounds[0] != bounds[1] || bounds[2] != bounds[3] || body.get(21) != Some(&0x23) {
+            continue;
+        }
+        let (Some(&flags), Ok(name)) = (body.get(16), read_u32(body, 22)) else {
+            continue;
+        };
+        let Ok(metadata) = read_u32(part, meta.body) else {
+            continue;
+        };
+        let form = (metadata, flags);
+        forms
+            .entry(name)
+            .and_modify(|held| {
+                if *held != Some(form) {
+                    *held = None;
+                }
+            })
+            .or_insert(Some(form));
+    }
+    forms
+        .into_iter()
+        .filter_map(|(name, form)| Some((name, form?)))
+        .collect()
 }
 
 /// The BErr code Excel writes for an error, by its spelling.
@@ -249,14 +347,14 @@ pub(crate) fn rewrite_cells(
                         "the cell {key:?} holds no constant or plain formula record"
                     ));
                 }
-                let mut new = body[..8].to_vec();
+                let column = key.map(|(_, column)| column).unwrap_or_default();
                 match value {
-                    Some(value) => {
-                        let (kind, bytes) = value.record();
-                        new.extend(bytes);
-                        Some((kind, new))
+                    Some(value) => Some(value.records(&body[..8], row.unwrap_or_default(), column)),
+                    None => {
+                        let mut new = header(BRT_CELL_BLANK, 8);
+                        new.extend_from_slice(&body[..8]);
+                        Some(new)
                     }
-                    None => Some((BRT_CELL_BLANK, new)),
                 }
             }
             (None, Some(value)) => {
@@ -268,15 +366,16 @@ pub(crate) fn rewrite_cells(
                 let mut new = body[..8].to_vec();
                 new.extend(value.bytes());
                 new.extend_from_slice(rest);
-                Some((value.formula_kind(), new))
+                let mut record = header(value.formula_kind(), new.len());
+                record.extend(new);
+                Some(record)
             }
             (None, None) => None,
         };
         match replaced {
-            Some((kind, new)) => {
+            Some(records) => {
                 written += 1;
-                out.extend(header(kind, new.len()));
-                out.extend(new);
+                out.extend(records);
             }
             None => out.extend_from_slice(&part[span.start..span.end]),
         }
@@ -459,14 +558,10 @@ pub(crate) fn insert_cells(
             }
         }
     }
-    let cell = |(value, style): &(Content, u32), column: u32| {
-        let mut body = column.to_le_bytes().to_vec();
-        body.extend_from_slice(&(style & 0x00FF_FFFF).to_le_bytes());
-        let (kind, bytes) = value.record();
-        body.extend(bytes);
-        let mut out = header(kind, body.len());
-        out.extend(body);
-        out
+    let cell = |(value, style): &(Content, u32), row: u32, column: u32| {
+        let mut structure = column.to_le_bytes().to_vec();
+        structure.extend_from_slice(&(style & 0x00FF_FFFF).to_le_bytes());
+        value.records(&structure, row, column)
     };
     let mut by_row: BTreeMap<u32, BTreeMap<u32, &(Content, u32)>> = BTreeMap::new();
     for (&(row, column), new) in added {
@@ -526,7 +621,7 @@ pub(crate) fn insert_cells(
             fixed.extend_from_slice(&[0, 0, 0]);
             out.extend(row_header(&fixed, &spans));
             for (&column, new) in new_cells {
-                out.extend(cell(new, column));
+                out.extend(cell(new, row, column));
             }
             continue;
         };
@@ -597,14 +692,14 @@ pub(crate) fn insert_cells(
                     if new_column > column {
                         break;
                     }
-                    out.extend(cell(new, new_column));
+                    out.extend(cell(new, row, new_column));
                     pending.next();
                 }
             }
             out.extend_from_slice(bytes(span));
         }
         for (&column, new) in pending {
-            out.extend(cell(new, column));
+            out.extend(cell(new, row, column));
         }
     }
     for span in &spans[end..] {
@@ -887,4 +982,45 @@ mod tests {
             assert!(rewrite_cells(&refused, &five, &BTreeMap::new()).is_err());
         }
     }
+    /// local.xlsb's VBA calls are dynamic-array formulas over their cells alone, each led by
+    /// cell metadata 1 (B1: BrtCellMeta 1, BrtFmlaNum with a PtgExp, BrtArrFmla); a sheet
+    /// without such formulas has no form to copy.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_sheets_dynamic_array_forms_are_read_from_its_own_calls() {
+        let sheet = |bytes: &[u8], name: &str| {
+            let package = crate::opc::Package::open(
+                std::sync::Arc::new(crate::MemorySource::new(bytes.to_vec())),
+                &crate::OpenPolicy::default(),
+            )
+            .unwrap();
+            package.read_part(name).unwrap()
+        };
+        let local = sheet(
+            include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"),
+            "xl/worksheets/sheet1.bin",
+        );
+        let forms = dynamic_array_forms(&local);
+        // B1 MyFunc(2) (name 0x18), B2 Module1.MyFunc(2) (0x12): 0x08; B5 NotThere(2) (0x1A): 0x07.
+        assert_eq!(forms.get(&0x18), Some(&(1, 0x08)));
+        assert_eq!(forms.get(&0x12), Some(&(1, 0x08)));
+        assert_eq!(forms.get(&0x1A), Some(&(1, 0x07)));
+        let features = sheet(
+            include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"),
+            "xl/worksheets/sheet3.bin",
+        );
+        assert!(dynamic_array_forms(&features).is_empty());
+        // Written: the metadata, the formula record holding PtgExp, the array formula.
+        let array = Content::Array {
+            tokens: vec![0x23, 0x18, 0, 0, 0, 0x1E, 3, 0, 0x42, 2, 0xFF, 0],
+            result: CellValue::Number(103.0),
+            metadata: 1,
+            flags: 0x08,
+        };
+        let written = array.records(&[3, 0, 0, 0, 0, 0, 0, 0], 0, 3);
+        let kinds: Vec<u16> = spans(&written).unwrap().iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [BRT_CELL_META, BRT_FMLA_NUM, BRT_ARR_FMLA]);
+        assert_eq!(dynamic_array_forms(&written).get(&0x18), Some(&(1, 0x08)));
+    }
+
 }

@@ -618,8 +618,8 @@ fn dc_snz_14__binary_save_replaces_a_plain_formula_and_drops_the_chain() {
     assert!(!has("xl/worksheets/binaryIndex1.bin"), "{names:?}");
 }
 
-/// dc-snz.14: formulas entered in an opened .xlsb are written into the binary package, in a new
-/// cell, over a formula and over a constant: their tokens are those Excel writes for the same text
+/// dc-snz.14: formulas entered in an opened .xlsb are written into the binary package, in new
+/// cells, over a formula and over a constant (with a space, and a future function): their tokens are those Excel writes for the same text
 /// (calc-doc's encoder, checked against the formulas of Excel's own binary files) and their cached
 /// values are DNA Calc's results. Reopened,
 /// each reads back as entered with DNA Calc's value cached. A formula Excel stores as a dynamic
@@ -640,7 +640,18 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     assert_eq!(host.model().cell(h1), None);
     assert!(matches!(host.model().cell(b9), Some(CellInput::Formula(_))));
     assert!(matches!(host.model().cell(a1), Some(input) if !matches!(input, CellInput::Formula(_))));
-    let entered = [(h1, "A1*2"), (b9, "SUM(A1:A3)"), (a1, "ROUND(7/3,2)+1")];
+    // H2: a future function whose name record the workbook holds (B13 `_xlfn.ACOT(2)`, which
+    // the model holds with Excel's prefix, as it reads it back); a space after a comma.
+    let b13 = at(cases, "B13");
+    assert!(matches!(host.model().cell(b13),
+        Some(CellInput::Formula(held)) if held.rendered().to_string_lossy() == "_xlfn.ACOT(2)"));
+    let entered = [
+        (h1, "A1*2"),
+        (b9, "SUM(A1:A3)"),
+        (a1, "ROUND(7/3, 2)+1"),
+        (at(cases, "H2"), "ACOT(3)"),
+    ];
+    let read_back = |text: &str| if text == "ACOT(3)" { "_xlfn.ACOT(3)" } else { text }.to_owned();
     edit(
         &mut host,
         entered
@@ -664,7 +675,7 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     for ((at, text), result) in entered.iter().zip(&results) {
         match reopened.model().cell(*at) {
             Some(CellInput::Formula(held)) => {
-                assert_eq!(held.rendered().to_string_lossy(), *text)
+                assert_eq!(held.rendered().to_string_lossy(), read_back(text))
             }
             other => panic!("{text}: {other:?}"),
         }
@@ -713,6 +724,44 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
             ),
             "{text}"
         );
+    }
+}
+
+/// dc-snz.14: a workbook with spills of more than one cell saves as .xlsb after a calculation
+/// when each spill fills the area of the array formula the file holds: the members' records
+/// (formula records holding a PtgExp to the anchor) take DNA Calc's values. features.xlsb: D1
+/// `{=A1:A2*10}` over D1:D2 (a legacy array) and E1 `=SEQUENCE(3)` over E1:E3 (a dynamic one).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_snz_14__binary_save_writes_the_members_of_unchanged_spills() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
+    let mut host = open(bytes);
+    let data = sheet(&host, "Data");
+    let a1 = at(data, "A1");
+    assert!(matches!(host.model().cell(a1), Some(CellInput::Number(_))));
+    edit(&mut host, vec![CellEdit::Set { at: a1, input: number(7.0) }]);
+    calc_host::calculate_full(&mut host);
+    settle(&mut host);
+    let members = ["D1", "D2", "E1", "E2", "E3"].map(|address| at(data, address));
+    let results: Vec<CalcValue> = members
+        .iter()
+        .map(|at| calculated(&host, *at).unwrap_or_else(|| panic!("{at:?}: {:?}", value(&host, *at))))
+        .collect();
+    assert_eq!(results[0], CalcValue::number(70.0));
+    let policy = SavePolicy {
+        format: calc_host::SaveFormat::Xlsb,
+        ..Default::default()
+    };
+    let mut saved = Vec::new();
+    save(&host, &policy, &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(reopened.model().cell(a1), Some(&number(7.0)));
+    for (at, result) in members.iter().zip(&results) {
+        let cached = match value(&reopened, *at) {
+            ProjectedValue::FileCached(cache) => cache.value().to_value(),
+            other => panic!("{at:?}: {other:?}"),
+        };
+        assert_eq!(&cached, result, "{at:?}");
     }
 }
 
