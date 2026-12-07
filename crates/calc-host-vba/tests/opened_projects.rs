@@ -405,6 +405,11 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
     };
     let mut saved = Vec::new();
     let receipt = session.save(&binary, &mut saved).unwrap();
+    // For Excel to open on Windows (RUN-ON-WINDOWS, dc-snz.14).
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(path) = std::env::var("DNACALC_SNZ14_SAVED") {
+        std::fs::write(path, &saved).unwrap();
+    }
     // The formulas DNA Calc refused (B5 to B8 and others, dc-ahd1e) keep their records; the
     // workbook part asks Excel to calculate on open (fFullCalcOnLoad).
     assert!(receipt.values_written > 0 && receipt.values_left_to_excel > 0, "{receipt:?}");
