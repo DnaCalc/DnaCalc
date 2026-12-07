@@ -395,20 +395,19 @@ pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
         return None;
     }
     let parsed = calc_fml::parse_formula(&format!("={text}"));
-    // Spaces and line breaks are PtgAttrSpace tokens, which the encoder does not write yet.
-    if !parsed.diagnostics().is_empty()
-        || parsed.tokens().iter().any(|token| {
-            !token.leading_trivia().is_empty() || token.kind() == TokenKind::Whitespace
-        })
-    {
+    if !parsed.diagnostics().is_empty() || !spaces_admitted(&parsed) {
         return None;
     }
     let mut encoder = Encoder {
         context,
         volatile: false,
         classed: 0,
+        spaced: Vec::new(),
     };
     let body = encoder.lower(parsed.expression()?, Class::Value)?;
+    if !encoder.spaces_written(&parsed) {
+        return None;
+    }
     let mut out = Vec::with_capacity(body.len() + 4);
     if encoder.volatile {
         out.extend_from_slice(&[0x19, 0x01, 0, 0]);
@@ -429,11 +428,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         return None;
     }
     let parsed = calc_fml::parse_formula(&format!("={text}"));
-    if !parsed.diagnostics().is_empty()
-        || parsed.tokens().iter().any(|token| {
-            !token.leading_trivia().is_empty() || token.kind() == TokenKind::Whitespace
-        })
-    {
+    if !parsed.diagnostics().is_empty() || !spaces_admitted(&parsed) {
         return None;
     }
     let call = parsed.expression()?;
@@ -451,6 +446,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         context,
         volatile: false,
         classed: 0,
+        spaced: Vec::new(),
     };
     let index = encoder.name_index(name.text())?;
     let arguments: Vec<&SyntaxNode> = call.child_nodes().next()?.child_nodes().collect();
@@ -464,7 +460,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         }
     }
     // Excel's files show no user call with a reference argument: its class is unverified.
-    if encoder.classed != 0 || encoder.volatile {
+    if encoder.classed != 0 || encoder.volatile || !encoder.spaces_written(&parsed) {
         return None;
     }
     out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
@@ -476,6 +472,26 @@ struct Encoder<'a> {
     volatile: bool,
     /// How many tokens with a class (references, names, function calls) were written.
     classed: usize,
+    /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
+    spaced: Vec<usize>,
+}
+
+/// Whether the formula's whitespace is only spaces the encoder may place: none at its start or
+/// its end (where Excel's place for them is unseen), no line break and no intersection.
+fn spaces_admitted(parsed: &calc_fml::syntax::SyntaxTree) -> bool {
+    let tokens = parsed.tokens();
+    tokens.iter().all(|token| token.kind() != TokenKind::Whitespace)
+        && tokens.get(1).is_none_or(|first| first.leading_trivia().is_empty())
+        && tokens
+            .iter()
+            .find(|token| token.kind() == TokenKind::Eof)
+            .is_none_or(|end| end.leading_trivia().is_empty())
+        && tokens.iter().all(|token| {
+            token
+                .leading_trivia()
+                .iter()
+                .all(|trivia| trivia.text().chars().all(|c| c == ' '))
+        })
 }
 
 /// One corner of a reference: a row, a column, or both, each with whether it is relative.
@@ -582,6 +598,42 @@ fn sheet_name(qualifier: &Token) -> Option<String> {
 }
 
 impl Encoder<'_> {
+    /// The spaces written before `token` (its leading whitespace), as the PtgAttrSpace tokens
+    /// (type 0, spaces before a base expression, MS-XLSB 2.5.98.32; runs of up to 255) Excel
+    /// writes ahead of the operand or binary operator the token is: Excel's
+    /// `IF('3b DTC_SC'!AF55 = "","-",...)` is AF55, a space, `""`, a space, the `=`, and its
+    /// `SUM(...!AC225:AC234, ...!AC225:AC234)` a space before the second area. No Excel file
+    /// showed spaces before a call, a sign, a percent or a parenthesis, nor line breaks: the
+    /// encoder writes none there and refuses the formula.
+    fn spaces(&mut self, token: &Token) -> Vec<u8> {
+        let mut out = Vec::new();
+        let text: String = token.leading_trivia().iter().map(|trivia| trivia.text()).collect();
+        if text.is_empty() {
+            return out;
+        }
+        self.spaced.push(token.span().start);
+        let mut characters = text.chars().peekable();
+        while let Some(character) = characters.next() {
+            let mut count: u8 = 1;
+            while count < u8::MAX && characters.peek() == Some(&character) {
+                characters.next();
+                count += 1;
+            }
+            out.extend_from_slice(&[0x19, 0x40, u8::from(character == '\n'), count]);
+        }
+        out
+    }
+
+    /// Whether every token's leading whitespace was written: whitespace before a comma, a
+    /// parenthesis or a qualified reference's parts has no place the encoder knows.
+    fn spaces_written(&self, parsed: &calc_fml::syntax::SyntaxTree) -> bool {
+        parsed
+            .tokens()
+            .iter()
+            .filter(|token| !token.leading_trivia().is_empty())
+            .all(|token| self.spaced.contains(&token.span().start))
+    }
+
     /// The XTI of one sheet of this workbook (by tab index).
     fn own_xti(&self, tab: u32) -> Option<u16> {
         let tab = i32::try_from(tab).ok()?;
@@ -655,13 +707,19 @@ impl Encoder<'_> {
 
     fn lower(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         match node.kind() {
-            SyntaxKind::NumberLiteralExpr => number(first_token(node)?.text().parse().ok()?),
+            SyntaxKind::NumberLiteralExpr => {
+                let token = first_token(node)?;
+                let mut out = self.spaces(token);
+                out.extend(number(token.text().parse().ok()?)?);
+                Some(out)
+            }
             SyntaxKind::StringLiteralExpr => {
-                let text = first_token(node)?.text();
-                let inner = text.strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
+                let token = first_token(node)?;
+                let inner = token.text().strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
                 let units: Vec<u16> = inner.encode_utf16().collect();
                 let count = u16::try_from(units.len()).ok().filter(|n| *n <= 255)?;
-                let mut out = vec![0x17];
+                let mut out = self.spaces(token);
+                out.push(0x17);
                 out.extend_from_slice(&count.to_le_bytes());
                 for unit in units {
                     out.extend_from_slice(&unit.to_le_bytes());
@@ -669,13 +727,19 @@ impl Encoder<'_> {
                 Some(out)
             }
             SyntaxKind::ErrorLiteralExpr => {
-                let code = super::write::error_code(first_token(node)?.text())?;
-                Some(vec![0x1C, code])
+                let token = first_token(node)?;
+                let code = super::write::error_code(token.text())?;
+                let mut out = self.spaces(token);
+                out.extend_from_slice(&[0x1C, code]);
+                Some(out)
             }
             SyntaxKind::IdentifierExpr => {
-                let text = first_token(node)?.text();
+                let token = first_token(node)?;
+                let text = token.text();
                 if text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") {
-                    return Some(vec![0x1D, u8::from(text.eq_ignore_ascii_case("TRUE"))]);
+                    let mut out = self.spaces(token);
+                    out.extend_from_slice(&[0x1D, u8::from(text.eq_ignore_ascii_case("TRUE"))]);
+                    return Some(out);
                 }
                 if let Some(Corner {
                     row: Some((row, row_relative)),
@@ -686,7 +750,8 @@ impl Encoder<'_> {
                         return None;
                     }
                     self.classed += 1;
-                    let mut out = vec![want.bits() | 0x04];
+                    let mut out = self.spaces(token);
+                    out.push(want.bits() | 0x04);
                     out.extend_from_slice(&row.to_le_bytes());
                     out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
                     return Some(out);
@@ -699,7 +764,8 @@ impl Encoder<'_> {
                     return None;
                 }
                 self.classed += 1;
-                let mut out = vec![want.bits() | 0x03];
+                let mut out = self.spaces(token);
+                out.push(want.bits() | 0x03);
                 out.extend_from_slice(&index.to_le_bytes());
                 Some(out)
             }
@@ -721,7 +787,8 @@ impl Encoder<'_> {
                     return None;
                 }
                 self.classed += 1;
-                let mut out = vec![want.bits() | 0x1A];
+                let mut out = self.spaces(qualifier);
+                out.push(want.bits() | 0x1A);
                 out.extend_from_slice(&xti.to_le_bytes());
                 out.extend_from_slice(&row.to_le_bytes());
                 out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
@@ -763,12 +830,13 @@ impl Encoder<'_> {
             SyntaxKind::BinaryExpr => {
                 let mut operands = node.child_nodes();
                 let (left, right) = (operands.next()?, operands.next()?);
-                let code = node.children().iter().find_map(|child| match child {
-                    SyntaxChild::Token(token) => binary_code(token.kind()),
+                let (operator, code) = node.children().iter().find_map(|child| match child {
+                    SyntaxChild::Token(token) => Some((token, binary_code(token.kind())?)),
                     _ => None,
                 })?;
                 let mut out = self.lower(left, operand_class(want))?;
                 out.extend(self.lower(right, operand_class(want))?);
+                out.extend(self.spaces(operator));
                 out.push(code);
                 Some(out)
             }
@@ -781,9 +849,10 @@ impl Encoder<'_> {
     fn area(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let mut sides = node.child_nodes();
         let (first, last) = (sides.next()?, sides.next()?);
+        let leading = first_token(first)?;
         let (xti, first) = match first.kind() {
             SyntaxKind::QualifiedReferenceExpr => {
-                (Some(self.qualifier_xti(first_token(first)?)?), first.child_nodes().next()?)
+                (Some(self.qualifier_xti(leading)?), first.child_nodes().next()?)
             }
             _ => (None, first),
         };
@@ -809,7 +878,8 @@ impl Encoder<'_> {
             return None;
         }
         self.classed += 1;
-        let mut out = vec![want.bits() | if xti.is_some() { 0x1B } else { 0x05 }];
+        let mut out = self.spaces(leading);
+        out.push(want.bits() | if xti.is_some() { 0x1B } else { 0x05 });
         if let Some(xti) = xti {
             out.extend_from_slice(&xti.to_le_bytes());
         }
@@ -1080,8 +1150,9 @@ mod tests {
     }
 
     /// What the encoder does not write: a range between a name and a reference (Excel wraps it
-    /// in PtgMemFunc), a function name with Excel's `_xlfn.` prefix, spaces (PtgAttrSpace), a
-    /// union, an array parameter's class no Excel file showed (MDETERM's), IFERROR's second
+    /// in PtgMemFunc), a function name with Excel's `_xlfn.` prefix, spaces where no Excel file
+    /// showed them (after a function's name, before a `)`, at either end, before a sign or a
+    /// parenthesis) and line breaks, a union, an array parameter's class no Excel file showed (MDETERM's), IFERROR's second
     /// argument holding a reference (unseen), a sheet with no XTI, an unknown name.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1090,7 +1161,13 @@ mod tests {
         for text in [
             "SUM(Data:'Other Sheet'!A1)",
             "_xlfn.XLOOKUP(2.5,A1:A5,A1:A5)",
-            "SUM( A1)",
+            "SUM (A1)",
+            "SUM(A1 )",
+            " A1+1",
+            "A1+1 ",
+            "(A1 )",
+            "A1+ -A2",
+            "A1+\nA2",
             "SUM((A1,A2))",
             "MDETERM(A1:B2)",
             "IFERROR(A1/B1,C1)",
@@ -1131,11 +1208,56 @@ mod tests {
             "NoSuchFunction(2)",
             "_xludf.MyFunc(2)",
             "[0]!MyFunc(2)",
-            "MyFunc( 2)",
+            "MyFunc (2)",
         ] {
             assert_eq!(local.user_call(text, "Cases"), None, "{text}");
         }
         assert_eq!(local.tokens("MyFunc(2)", "Cases"), None);
+    }
+
+    /// Spaces as Excel wrote them (PtgAttrSpace type 0 before an operand or a binary operator) in
+    /// the corpus's Default-tariff-cap-level-v1.31.xlsb (R2 dnacalc-corpus windows/corpus/
+    /// dc5sr-ofgem), against a workbook whose XTIs 10, 13 and 17 name its sheets
+    /// `3b DTC_SC`, `ElecSingle_Other_Benchmark` and `Gas_Other_Benchmark`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn spaces_are_written_where_excel_wrote_them() {
+        use super::super::formula::{Context, Layout, SupBook, Xti};
+        let mut sheets: Vec<String> = (0..18).map(|n| format!("S{n}")).collect();
+        sheets[10] = "3b DTC_SC".into();
+        sheets[13] = "ElecSingle_Other_Benchmark".into();
+        sheets[17] = "Gas_Other_Benchmark".into();
+        let xti: Vec<Xti> = (0..18)
+            .map(|n| Xti {
+                supbook: 0,
+                first: n,
+                last: n,
+            })
+            .collect();
+        let tables = std::collections::BTreeMap::new();
+        let context = Context {
+            layout: Layout::Xlsb,
+            code_page: 0,
+            sheets: &sheets,
+            unavailable_sheets: &[],
+            xti: &xti,
+            supbooks: &[SupBook::This],
+            names: &[],
+            tables: &tables,
+            sheet: Some(0),
+        };
+        for (text, excel) in [
+            (
+                "SUM(ElecSingle_Other_Benchmark!AC225:AC234, Gas_Other_Benchmark!AC225:AC234)",
+                "3b0d00e0000000e90000001cc01cc0194000013b1100e0000000e90000001cc01cc042020400",
+            ),
+            (
+                "IF('3b DTC_SC'!AF55 = \"\",\"-\",'3b DTC_SC'!AF55)",
+                "5a0a00360000001fc019400001170000194000010b190209001701002d00190810003a0a00360000001fc01908030042030100",
+            ),
+        ] {
+            assert_eq!(super::encode(text, &context), Some(hex(excel)), "{text}");
+        }
     }
 
     /// The parameter table's names agree with the function numbers the reader uses.
