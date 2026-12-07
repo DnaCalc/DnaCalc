@@ -1459,6 +1459,49 @@ and engine plans may retain prior allocations. Host/worker save/reopen controls 
 masters, holes, raw attributes, exact cosmetics, dialects, arrays, tables, intersecting rectangles
 and a parked provider. New live Excel-open validation remains for the Windows lane.
 
+### Shared-range readers in the dependency closure (dc-1nbp.10)
+
+**What grows.** `closure_with` (`calc-engine/src/recalc.rs`) gives every member its readers, found by
+`readers_into` from the reverse index: the nodes whose rectangle, axis or span edges cover the member's anchor,
+plus those that read the member's published areas. A range that N formulas share therefore gives each of its M
+cells N edges: `=B[r]/SUM(B$1:B$N)` has N squared, `=SUMIF(A:A,A[r],B:B)` twice that. px1 (2026-11-21, one
+thread, HostState bench) measured 100M edges at 10k rows of the first shape (1.6 GB resident, unfinished at 75 s)
+and an allocation abort near 900M at 30k. Since 19685cb87 the recalculation start refuses, typed and owned here,
+a closure past `CLOSURE_EDGE_LIMIT` (2^27 edges) instead of running out of memory; nothing below the limit changes.
+
+**Design.** A closure may hold group subjects beside its member nodes. A group is one shared read, keyed by what
+the index already keeps together: `GroupKey::Rect(sheet, rect)` for the nodes filed under one rectangle in
+`rect_blocks` (the index keeps the readers of one rectangle in one `NodeSet`), `GroupKey::Axis(sheet, axis,
+first, last)` for the axis edges of one span (collected once per closure by grouping `row_values` and
+`column_values` by span), and `GroupKey::Span` for 3-D spans. A member's readers become its direct readers
+(cell edges, and every reader found through its published areas) plus the group keys whose subject covers its
+anchor; a group's readers are its `NodeSet`, data-table cells removed while tables are deferred, materialized once
+per closure. Edges then grow as M + N per shared range, not M x N.
+
+**Invariants the change must keep.**
+- Membership: a group reached from any member adds all its readers, as each member's expanded list did.
+- Order: `order` runs the same ready queue over members, with a group processed the moment its last producer is
+  (it holds no rank and is never queued), so a reader becomes ready exactly when its last real producer is
+  ordered, and the order of real nodes is unchanged. A reader reached both directly and through a group, or through
+  two groups, has one count per path and one decrement per path, so readiness is unchanged.
+- Self-reads: readers found through a member's published areas exclude the member itself today
+  (`out.retain(|reader| *reader != node)`); those stay direct (never grouped). A group found through the anchor
+  keeps a member that reads a range holding itself, which is a real cycle today as well.
+- Reach filters (`edit_closure`, `cone_closure`, the volatile cone at start) decide per producer and reader pair
+  (`reads_unread_only`); with a filter the closure is built ungrouped, as now.
+- Cycles: when `order` fails, `schedule` takes `closure.to_map()`, which expands groups into per-member readers
+  before its placed-reference filter, `order_map` and Tarjan; only cyclic workbooks pay the square there.
+- The readers cache keys a member's direct readers and its group keys by slot and anchor as now; a group's
+  readers come from the index under the same `ReadersKey`, so its validation is unchanged. The debug assertion
+  compares the expanded lists.
+- Levels (`parallel::levels`) and entry counts read the order and the nodes' prerequisites, not closure edges,
+  so they are unchanged.
+
+**Acceptance.** Closure edge counts on px1's two shapes at 10k, 30k and 100k rows grow with M + N; identical
+order and entry logs on the calc-engine and calc-host suites and on the oracle corpus (78367 of 78392 passing at
+3342c9e91, every workbook's counts equal); Ofgem 209,272 of 209,272. The edit-time closures (one changed cell
+reaches N readers) and spill re-waves stay ungrouped and unbounded until a measurement shows them grow.
+
 ## 10. First slice: the eight demonstrations and their oracles
 
 Fixture, Manual mode, independent clone per demo: A1=1, B1=`=A1+1` (2), C1=`=B1*2` (4), D1=`=PeekB1()` (2; typed,

@@ -1239,9 +1239,56 @@ fn number(value: f64) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::FormulaWriter;
     use std::sync::Arc;
+
+    type Observed = (String, Vec<u8>, bool, Option<Vec<u8>>);
+    thread_local! {
+        /// The cell formulas the reader decodes while a test collects them: the text, Excel's
+        /// tokens, whether they had no extra data, and the encoder's tokens for the text.
+        static OBSERVED: std::cell::RefCell<Option<Vec<Observed>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Called by the reader for each cell formula it decodes (test builds only).
+    pub(crate) fn observe(text: &str, rgce: &[u8], rgcb: &[u8], context: &super::Context<'_>) {
+        OBSERVED.with(|held| {
+            if let Some(held) = held.borrow_mut().as_mut() {
+                held.push((text.to_owned(), rgce.to_vec(), rgcb.is_empty(), super::encode(text, context)));
+            }
+        });
+    }
+
+    /// Every cell formula of the Excel-written binary fixtures that the encoder writes, it writes
+    /// as Excel wrote it (the round trip of dc-snz.14's oracle, over the files in the repository).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_fixture_formula_the_encoder_writes_is_written_as_excel_wrote_it() {
+        let fixtures: [&[u8]; 10] = [
+            include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"),
+            include_bytes!("../../tests/fixtures/dc_xuw/macro-sheet.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/collision.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/consumer.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/loaded-xml.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/metadata-after.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/metadata-custom-vba.xlsb"),
+            include_bytes!("../../tests/fixtures/vba_udf_names/metadata-unqualified.xlsb"),
+            include_bytes!("../../../calc-host/tests/fixtures/dc_ylr/oracle.xlsb"),
+        ];
+        OBSERVED.with(|held| *held.borrow_mut() = Some(Vec::new()));
+        for bytes in fixtures {
+            crate::open(Arc::new(crate::MemorySource::new(bytes.to_vec())), &crate::OpenPolicy::default())
+                .unwrap();
+        }
+        let observed = OBSERVED.with(|held| held.borrow_mut().take()).unwrap();
+        let written: Vec<_> = observed.iter().filter(|(.., mine)| mine.is_some()).collect();
+        for (text, excel, plain, mine) in &written {
+            assert!(*plain && mine.as_deref() == Some(excel.as_slice()), "{text}");
+        }
+        // Measured 2026-12-07 (0022c4c76 .. ee0a4feb4): 98 cell formulas decoded, 86 written.
+        assert_eq!((observed.len(), written.len()), (98, 86));
+    }
 
     fn writer(bytes: &[u8]) -> FormulaWriter {
         let package = crate::opc::Package::open(

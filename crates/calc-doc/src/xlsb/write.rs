@@ -197,6 +197,28 @@ pub(crate) fn dynamic_array_forms(part: &[u8]) -> BTreeMap<u32, (u32, u8)> {
         .collect()
 }
 
+/// Whether the formula record at `position` (of the cell at `row`, `column`) is the anchor of an
+/// array formula over that cell alone: its tokens a PtgExp to itself, the next record a
+/// BrtArrFmla whose area is the cell.
+fn array_alone(part: &[u8], spans: &[Span], position: usize, row: u32, column: u32) -> bool {
+    let span = &spans[position];
+    let body = &part[span.body..span.end];
+    let Some(length) = cached_length(span.kind, body) else {
+        return false;
+    };
+    let at = 8 + length + 2;
+    body.get(at + 4) == Some(&PTG_EXP)
+        && read_u32(body, at + 5).ok() == Some(row)
+        && read_u32(body, at + 9).ok() == Some(4)
+        && read_u32(body, at + 13).ok() == Some(column)
+        && spans.get(position + 1).filter(|a| a.kind == BRT_ARR_FMLA).is_some_and(|a| {
+            (0..4)
+                .map(|n| read_u32(&part[a.body..a.end], 4 * n).ok())
+                .collect::<Vec<_>>()
+                == [Some(row), Some(row), Some(column), Some(column)]
+        })
+}
+
 /// The BErr code Excel writes for an error, by its spelling.
 pub(crate) fn error_code(spelling: &str) -> Option<u8> {
     (0..=u8::MAX).find(|code| super::formula::error_text(*code) == Some(spelling))
@@ -303,7 +325,39 @@ pub(crate) fn rewrite_cells(
     let mut row: Option<u32> = None;
     let mut written = 0usize;
     let spans = spans(part)?;
+    // The BrtArrFmla after an array anchor whose formula the edit re-entered, written already.
+    let mut skip = None;
+    // The records of single-cell array formulas whose cell the edit gives other content: the
+    // cell's metadata before it and its BrtArrFmla after it go with the formula.
+    let mut dropped = std::collections::BTreeSet::new();
+    {
+        let mut row = None;
+        for (position, span) in spans.iter().enumerate() {
+            let body = &part[span.body..span.end];
+            if span.kind == BRT_ROW_HDR {
+                row = read_u32(body, 0).ok();
+            }
+            let Some(row) = row else { continue };
+            if cached_length(span.kind, body).is_none() {
+                continue;
+            }
+            let column = read_u32(body, 0)?;
+            let replaced = matches!(
+                constants.get(&(row, column)),
+                Some(None | Some(Content::Constant(_) | Content::Formula { .. }))
+            );
+            if replaced && array_alone(part, &spans, position, row, column) {
+                dropped.insert(position + 1);
+                if let Some(meta) = position.checked_sub(1).filter(|at| spans[*at].kind == BRT_CELL_META) {
+                    dropped.insert(meta);
+                }
+            }
+        }
+    }
     for (position, span) in spans.iter().enumerate() {
+        if skip == Some(position) || dropped.contains(&position) {
+            continue;
+        }
         let body = &part[span.body..span.end];
         if span.kind == BRT_ROW_HDR {
             row = Some(u32::from_le_bytes(
@@ -342,12 +396,46 @@ pub(crate) fn rewrite_cells(
                         && !matches!(after, Some(BRT_ARR_FMLA | BRT_SHR_FMLA | BRT_TABLE))
                         && body.get(8 + length + 2 + 4) != Some(&PTG_EXP)
                 });
-                if !constant && !plain_formula {
+                let column = key.map(|(_, column)| column).unwrap_or_default();
+                // A dynamic-array formula over the cell alone re-entered as another: its cell
+                // metadata stays, its formula record takes the new result (its PtgExp kept) and
+                // its BrtArrFmla the new tokens and flags.
+                if let (Some(Content::Array { tokens, result, metadata, flags }), Some(length)) =
+                    (value, cached_length(span.kind, body))
+                {
+                    let row = row.unwrap_or_default();
+                    let meta = position.checked_sub(1).map(|at| &spans[at]);
+                    let array = spans.get(position + 1);
+                    let held_meta = meta
+                        .filter(|meta| meta.kind == BRT_CELL_META && meta.end - meta.body == 4)
+                        .and_then(|meta| read_u32(part, meta.body).ok());
+                    if !(array_alone(part, &spans, position, row, column) && held_meta == Some(*metadata)) {
+                        return Err(format!("the cell {key:?} holds no array formula over itself alone"));
+                    }
+                    let mut new = body[..8].to_vec();
+                    new.extend(result.bytes());
+                    new.extend_from_slice(&body[8 + length..]);
+                    let mut records = header(result.formula_kind(), new.len());
+                    records.extend(new);
+                    let array = array.expect("checked above");
+                    let mut formula = part[array.body..array.body + 16].to_vec();
+                    formula.push(*flags);
+                    formula.extend_from_slice(&(tokens.len() as u32).to_le_bytes());
+                    formula.extend_from_slice(tokens);
+                    formula.extend_from_slice(&0u32.to_le_bytes());
+                    records.extend(header(BRT_ARR_FMLA, formula.len()));
+                    records.extend(formula);
+                    skip = Some(position + 1);
+                    written += 1;
+                    out.extend(records);
+                    continue;
+                }
+                let alone = row.is_some_and(|row| array_alone(part, &spans, position, row, column));
+                if !constant && !plain_formula && !alone {
                     return Err(format!(
                         "the cell {key:?} holds no constant or plain formula record"
                     ));
                 }
-                let column = key.map(|(_, column)| column).unwrap_or_default();
                 match value {
                     Some(value) => Some(value.records(&body[..8], row.unwrap_or_default(), column)),
                     None => {
@@ -1021,6 +1109,80 @@ mod tests {
         let kinds: Vec<u16> = spans(&written).unwrap().iter().map(|s| s.kind).collect();
         assert_eq!(kinds, [BRT_CELL_META, BRT_FMLA_NUM, BRT_ARR_FMLA]);
         assert_eq!(dynamic_array_forms(&written).get(&0x18), Some(&(1, 0x08)));
+    }
+
+    /// An array formula over its cell alone re-entered: the cell metadata stays, the formula
+    /// record (its PtgExp kept) takes the new result and the BrtArrFmla the new tokens and flags
+    /// (local.xlsb B1). An anchor of a larger array (features.xlsb D1 over D1:D2) is refused.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_array_formula_over_its_cell_alone_is_written_again_in_place() {
+        let sheet = |bytes: &[u8], name: &str| {
+            let package = crate::opc::Package::open(
+                std::sync::Arc::new(crate::MemorySource::new(bytes.to_vec())),
+                &crate::OpenPolicy::default(),
+            )
+            .unwrap();
+            package.read_part(name).unwrap()
+        };
+        let local = sheet(
+            include_bytes!("../../tests/fixtures/vba_udf_names/local.xlsb"),
+            "xl/worksheets/sheet1.bin",
+        );
+        let tokens = vec![0x23, 0x18, 0, 0, 0, 0x1E, 5, 0, 0x42, 2, 0xFF, 0];
+        let entered = |metadata| {
+            BTreeMap::from([(
+                (0, 1),
+                Some(Content::Array {
+                    tokens: tokens.clone(),
+                    result: CellValue::Number(105.0),
+                    metadata,
+                    flags: 0x08,
+                }),
+            )])
+        };
+        let out = rewrite_cells(&local, &entered(1), &BTreeMap::new()).unwrap();
+        let (before, after) = (spans(&local).unwrap(), spans(&out).unwrap());
+        assert_eq!(before.len(), after.len());
+        let at = after
+            .iter()
+            .position(|s| s.kind == BRT_ARR_FMLA)
+            .unwrap();
+        let array = &out[after[at].body..after[at].end];
+        assert_eq!(&array[21..33], tokens.as_slice());
+        let cell = &out[after[at - 1].body..after[at - 1].end];
+        assert_eq!(&cell[8..16], &105.0f64.to_le_bytes());
+        assert_eq!(after[at - 2].kind, BRT_CELL_META);
+        // Metadata other than the cell's, and a larger array's anchor, are refused.
+        assert!(rewrite_cells(&local, &entered(2), &BTreeMap::new()).is_err());
+        let features = sheet(
+            include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"),
+            "xl/worksheets/sheet1.bin",
+        );
+        let d1 = BTreeMap::from([(
+            (0, 3),
+            Some(Content::Array {
+                tokens,
+                result: CellValue::Number(1.0),
+                metadata: 1,
+                flags: 0x08,
+            }),
+        )]);
+        assert!(rewrite_cells(&features, &d1, &BTreeMap::new()).is_err());
+        // B2 overwritten by a constant and B3 cleared: each cell's metadata record and
+        // BrtArrFmla go, a constant record and a blank one stand in their place.
+        let replaced = BTreeMap::from([
+            ((1, 1), Some(Content::Constant(CellValue::Number(9.0)))),
+            ((2, 1), None),
+        ]);
+        let out = rewrite_cells(&local, &replaced, &BTreeMap::new()).unwrap();
+        let after = spans(&out).unwrap();
+        assert_eq!(after.len(), before.len() - 4);
+        let kinds: Vec<u16> = after.iter().map(|s| s.kind).collect();
+        let arrays = |k: &[u16]| k.iter().filter(|kind| **kind == BRT_ARR_FMLA).count();
+        let before_kinds: Vec<u16> = before.iter().map(|s| s.kind).collect();
+        assert_eq!(arrays(&kinds), arrays(&before_kinds) - 2);
+        assert!(kinds.contains(&BRT_CELL_REAL) && kinds.contains(&BRT_CELL_BLANK));
     }
 
 }

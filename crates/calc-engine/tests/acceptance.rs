@@ -8178,3 +8178,40 @@ fn node_tracing_shows_a_calls_operands_and_result() {
     assert!(operands.contains(&CalcValue::number(10.0)), "{operands:?}");
     assert_eq!(calculated(&state, at).0, CalcValue::number(1024.0));
 }
+
+/// dc-1nbp.10: a recalculation whose dependency closure would hold more reader edges than the
+/// engine's limit is refused, typed and before it holds them, rather than running out of memory
+/// (px1, 2026-11-21: the share-of-total shape at 30k rows aborted allocating some 900M edges). The
+/// refusal leaves the formulas pending, and they calculate once the limit allows the closure.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().unwrap();
+    const ROWS: u32 = 40;
+    let mut operations = Vec::new();
+    for row in 1..=ROWS {
+        operations.push(set(key(sheet, row, 1), number(f64::from(row))));
+        operations.push(set(key(sheet, row, 2), formula(&format!("A{row}*2"))));
+        operations.push(set(key(sheet, row, 3), formula(&format!("B{row}/SUM(B$1:B${ROWS})"))));
+    }
+    let root = ModelRoot::new(rev(0), vec![sheet_entry(sheet, 1, "Sheet1")])
+        .unwrap()
+        .apply(&batch(0, operations))
+        .unwrap();
+    let mut state = EngineState::new(&root);
+    // Each B cell is read by all 40 C cells: some 1,640 edges.
+    state.set_closure_edge_limit(100);
+    assert!(matches!(
+        begin_recalc(&mut state, &root, NumericMode::Fast),
+        Err(StartError::NotModeledScope {
+            owner: "dc-1nbp.10",
+            ..
+        })
+    ));
+    state.set_closure_edge_limit(10_000);
+    let mut recorder = Recorder::default();
+    recalc(&mut state, &root, &mut recorder);
+    let (value, _, _) = calculated(&state, key(sheet, 1, 3));
+    assert_eq!(value, CalcValue::number(1.0 / 820.0));
+}

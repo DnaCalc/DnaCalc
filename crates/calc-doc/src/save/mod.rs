@@ -1077,7 +1077,12 @@ fn binary_changes(
         || !edit.pivot_outputs.is_empty()
         || (!Arc::ptr_eq(base.definitions(), model.definitions())
             && base.definitions().without_arrays() != model.definitions().without_arrays())
-        || base.definitions().arrays().any(|array| model.definitions().array(array.anchor()) != Some(array))
+        // An array formula gone is one over its cell alone (the cell's new content is checked
+        // below); any other changed or removed array refuses the save.
+        || base.definitions().arrays().any(|array| {
+            let now = model.definitions().array(array.anchor());
+            now != Some(array) && (now.is_some() || array.area().cell_count() != 1)
+        })
         || base.sheets() != model.sheets()
         // A spill of more than one cell is written only where it fills the area of an array
         // formula the file holds unchanged: its members' records (formula records holding a
@@ -1184,6 +1189,24 @@ fn binary_changes(
     }
     if sheets.iter().all(|(_, constants)| constants.is_empty()) {
         return None;
+    }
+    // An array formula the edit removed is a single cell the save writes other content in (its
+    // metadata and BrtArrFmla records go with it).
+    for array in base.definitions().arrays() {
+        if model.definitions().array(array.anchor()).is_some() {
+            continue;
+        }
+        let at = array.anchor();
+        let replaced = sheets.iter().any(|(sheet, constants)| {
+            sheet.id() == at.sheet()
+                && matches!(
+                    constants.get(&(at.row() - 1, at.column() - 1)),
+                    Some(None | Some(Content::Constant(_) | Content::Formula { .. }))
+                )
+        });
+        if !replaced {
+            return None;
+        }
     }
     // An array formula the edit added is a single cell the save writes in Excel's array form.
     for array in model.definitions().arrays() {

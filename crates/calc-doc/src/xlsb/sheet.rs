@@ -905,6 +905,10 @@ impl Writer<'_> {
                         a1(row + 1, head.column + 1)
                     ))
                 })?;
+                #[cfg(test)]
+                if let Ok(text) = printed.as_ref() {
+                    super::encode::tests::observe(text, rgce, rgcb, &context);
+                }
                 match printed {
                     Ok(text) => {
                         if calc {

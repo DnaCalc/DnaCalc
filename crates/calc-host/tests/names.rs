@@ -1140,3 +1140,139 @@ fn names_memo_candidates_follow_transitive_edits_history_and_keep_inspection_pas
     assert!(!book.has_pending_calculation());
     assert_eq!(calls.get(), 1);
 }
+
+/// dc-1nbp.23 (answer 17 E3 and E7): the Touchstone sheet cases Excel 16.0.20625.20174 answered
+/// (lane pt10, 2026-12-07; `fixtures/dc_1nbp_23/`), each built here as Excel's worker built it
+/// (its sheets in order, its names, a `Sheet!Name` key a sheet-local name), its probes entered and
+/// calculated, and every probe and spilled cell compared with Excel's answer. Dotted names bind
+/// as names, a LET or LAMBDA parameter shadows a workbook name, a sheet-local name wins on its
+/// sheet or, when that sheet holds none, names the workbook's, an array name spills from the cell
+/// that reads it, and a name whose evaluation reaches itself is #NAME? while an untaken or unused
+/// self-use and LAMBDA recursion through a name are not (docs/architecture/ideas/NAME_FACTS.md).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nbp_23__dotted_names_bind_as_excel_and_name_cycles_are_name_errors() {
+    let captures = [
+        &include_bytes!("fixtures/dc_1nbp_23/e3-touchstone.json")[..],
+        &include_bytes!("fixtures/dc_1nbp_23/e7-touchstone.json")[..],
+        &include_bytes!("fixtures/dc_1nbp_23/e7b-touchstone.json")[..],
+    ];
+    let cell = |address: &str| -> (String, u32, u32) {
+        let (sheet, a1) = address.split_once('!').unwrap();
+        let split = a1.find(|c: char| c.is_ascii_digit()).unwrap();
+        let column = a1[..split]
+            .bytes()
+            .fold(0u32, |n, b| n * 26 + u32::from(b - b'A' + 1));
+        (sheet.to_owned(), a1[split..].parse().unwrap(), column)
+    };
+    let (mut compared, mut differ) = (0, Vec::new());
+    for capture in captures {
+        let doc: serde_json::Value = serde_json::from_slice(capture).unwrap();
+        for (case, answer) in doc["cases"].as_array().unwrap().iter().zip(doc["values"].as_array().unwrap()) {
+            let mut session = calc_host::HostSession::open(
+                Arc::new(MemorySource::new(calc_host::blank_package())),
+                &OpenPolicy::default(),
+                HostOptions {
+                    calc_mode: Some(CalcMode::Automatic),
+                    ..HostOptions::default()
+                },
+            )
+            .unwrap();
+            let names: Vec<&str> = case["sheets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sheet| sheet["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(session.host().sheets()[0].name().text().to_string_lossy(), names[0]);
+            for name in names.iter().skip(1) {
+                let added = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
+                    sheet: None,
+                    change: calc_host::SheetChange::Add { name: (*name).to_owned() },
+                }));
+                assert!(added.accepted(), "{added:?}");
+            }
+            let sheets: Vec<_> = session.host().sheets().iter().map(|sheet| sheet.id()).collect();
+            let sheet = |name: &str| sheets[names.iter().position(|n| *n == name).unwrap()];
+            for (name, formula) in case["names"].as_object().unwrap() {
+                let (scope, name) = match name.split_once('!') {
+                    Some((local, name)) => (calc_doc_model::NameScope::Sheet(sheet(local)), name),
+                    None => (calc_doc_model::NameScope::Workbook, name.as_str()),
+                };
+                let defined = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Name(
+                    calc_host::NameEdit {
+                        id: None,
+                        version: None,
+                        scope,
+                        name: name.to_owned(),
+                        formula: Some(formula.as_str().unwrap().to_owned()),
+                    },
+                )));
+                assert!(defined.accepted(), "{name}: {defined:?}");
+            }
+            let mut probes = Vec::new();
+            for (probe, excel) in case["probes"].as_array().unwrap().iter().zip(answer["probes"].as_array().unwrap()) {
+                let (name, row, column) = cell(probe["at"].as_str().unwrap());
+                let at = CellKey::new(sheet(&name), row, column).unwrap();
+                let formula = probe["formula"].as_str().unwrap();
+                let entered = session.dispatch(calc_host::SkinIntent::EnterCell { at, text: formula.to_owned() });
+                assert!(entered.accepted(), "{formula}: {entered:?}");
+                // The answer of each cell: the anchor's, then a spill's members in row order.
+                let mut expected = vec![(at, excel["ty"].as_str().unwrap().to_owned(), excel["v"].clone())];
+                if let Some(spill) = excel["spill"].as_object() {
+                    let columns = spill["c"].as_u64().unwrap() as u32;
+                    expected = spill["ty"]
+                        .as_str()
+                        .unwrap()
+                        .chars()
+                        .zip(spill["v"].as_array().unwrap())
+                        .enumerate()
+                        .map(|(i, (ty, v))| {
+                            let i = i as u32;
+                            let at = CellKey::new(at.sheet(), row + i / columns, column + i % columns).unwrap();
+                            (at, ty.to_string(), v.clone())
+                        })
+                        .collect();
+                }
+                probes.push((formula.to_owned(), expected));
+            }
+            while session.has_pending_calculation() {
+                session.advance_calculation();
+            }
+            let host = session.host();
+            for (formula, expected) in probes {
+                for (at, ty, v) in expected {
+                    let projection = project(host, &ProjectionRequest { cells: vec![at] }).unwrap();
+                    let shown = projection.cells()[0].value().clone();
+                    let value = match &shown {
+                        ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => Some(value.clone()),
+                        _ => None,
+                    };
+                    let same = value.as_ref().is_some_and(|value| match (ty.as_str(), value.core_ref()) {
+                        ("n", calc_host::value::CoreRef::Number(n)) => {
+                            format!("{:016x}", n.to_bits()) == v.as_str().unwrap()
+                        }
+                        ("t", calc_host::value::CoreRef::Text(t)) => t.to_string_lossy() == v.as_str().unwrap(),
+                        ("b", calc_host::value::CoreRef::Logical(b)) => Some(b) == v.as_bool(),
+                        ("e", calc_host::value::CoreRef::Error(code)) => code.excel_spelling() == v.as_str().unwrap(),
+                        _ => false,
+                    });
+                    compared += 1;
+                    if !same {
+                        differ.push(format!("{formula} at {at:?}: Excel {ty} {v}, DNA {shown:?}"));
+                    }
+                }
+            }
+        }
+    }
+    // A LAMBDA value as an operand (`H` = LAMBDA(x,x+H): `=H(1)` is 1 plus a LAMBDA) or as the
+    // argument of an IS function is dc-effu3's: Excel #VALUE!, FALSE and #N/A; DNA Calc #CALC!
+    // and two refusals. Every other answer matches.
+    let owned = ["=ISERROR(G(1))", "=ERROR.TYPE(G(1))", "=H(1)"];
+    let (known, other): (Vec<_>, Vec<_>) = differ
+        .iter()
+        .partition(|line| owned.iter().any(|formula| line.starts_with(&format!("{formula} at"))));
+    assert!(other.is_empty(), "{} of {compared} differ:\n{}", other.len(), differ.join("\n"));
+    assert_eq!(known.len(), owned.len(), "{differ:?}");
+    assert_eq!(compared, 51);
+}

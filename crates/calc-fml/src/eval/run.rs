@@ -275,6 +275,8 @@ struct PendingBlock {
     cost: usize,
     cursor: BlockCursor,
     name: Option<Arc<ActiveName>>,
+    /// Whether this is the block of a defined name (its frame is on [`Run::name_blocks`]).
+    named: bool,
     /// For a LAMBDA body: the function whose kernel called it back and which call that is.
     lambda: Option<LambdaMark>,
 }
@@ -616,6 +618,7 @@ fn evaluate_slice(
     let mut run = Run {
         held: None,
         current_name: None,
+        name_blocks: Vec::new(),
         random: random.as_ref(),
         week: week.as_ref(),
         instance,
@@ -709,6 +712,9 @@ fn evaluate_slice(
 
 struct Run<'a, 'r> {
     current_name: Option<Arc<ActiveName>>,
+    /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
+    /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
+    name_blocks: Vec<usize>,
     external_inputs: Option<&'a dyn calc_func::RtdCut>,
     rtd_connector: Option<&'a dyn calc_func::RtdConnector>,
     user_view: Option<calc_func::UserView>,
@@ -1392,6 +1398,14 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::Name(target) => {
+                        if cursor.child.is_none() && self.name_blocks.contains(&target.block) {
+                            // A name whose evaluation reaches itself is #NAME? (Excel 16.0.20625,
+                            // dc-1nbp.23: `M` = M, `K` = Sheet1!$A$1+K, `NA` = NB+1 with `NB` =
+                            // NA/2); a LAMBDA a name holds calls it after that evaluation ends, and
+                            // an untaken or unused use (`IF(FALSE,X,1)`, `LET(a,Z,1)`) is 1.
+                            self.stack.push(CalcValue::error(WorksheetErrorCode::Name));
+                            return Ok(true);
+                        }
                         if cursor.child.is_none() {
                             self.check_depth()?;
                             if self.instance.plan().name_body_volatile(target.block) {
@@ -1410,6 +1424,7 @@ impl Run<'_, '_> {
                                 cost: 0,
                                 cursor: BlockCursor::default(),
                                 name,
+                                named: true,
                                 lambda: None,
                             }));
                         }
@@ -2564,6 +2579,9 @@ impl Run<'_, '_> {
         }
         let caller = std::mem::replace(&mut self.base, call.frame);
         let caller_stack = std::mem::replace(&mut self.block_base, call.stack_base);
+        if call.named {
+            self.name_blocks.push(call.block);
+        }
         self.depth += 1;
         self.budget += call.cost;
         if let (Some(mark), Some(observer)) = (call.lambda, self.observer.as_deref_mut()) {
@@ -2594,6 +2612,9 @@ impl Run<'_, '_> {
         }
         self.budget -= call.cost;
         self.depth -= 1;
+        if call.named {
+            self.name_blocks.pop();
+        }
         self.base = caller;
         self.block_base = caller_stack;
         self.current_name = previous_name;
@@ -2706,6 +2727,7 @@ impl Run<'_, '_> {
             cost,
             cursor: BlockCursor::default(),
             name: None,
+            named: false,
             lambda: Some(LambdaMark {
                 caller: None,
                 iteration: 0,
@@ -3296,6 +3318,7 @@ mod tests {
             let run = Run {
                 held: None,
                 current_name: None,
+                name_blocks: Vec::new(),
                 instance: &instance,
                 stack: &mut scratch.stack,
                 calls: &mut scratch.calls,
@@ -5646,6 +5669,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let mut child = Run {
             held: None,
             current_name: self.run.current_name.clone(),
+            name_blocks: self.run.name_blocks.clone(),
             instance: &instance,
             stack: &mut scratch.stack,
             calls: &mut scratch.calls,

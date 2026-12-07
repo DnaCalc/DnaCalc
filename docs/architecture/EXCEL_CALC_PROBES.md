@@ -301,6 +301,8 @@ B1=10, C1=20, D1="B1"; F1=`=INDIRECT(D1)`, G1=`=F1+1`; OFFSET, reference-valued 
 explicit UDF argument, a hidden-read UDF. Change selector, calculate narrowly, edit old and new targets. Outcome:
 whether old targets keep invalidating (today filed as dynamic prerequisites at publish, `recalc.rs:9-17`); an unused
 explicit argument that still invokes refutes an executed-read-only graph.
+Answer 15's X1 measured this (section 5): untaken and unused references dirty; a formula holding INDIRECT or OFFSET
+whose volatility a user function cleared is dirtied by none of its precedents.
 
 ### P17 Volatility matrix (E12)
 Every volatile built-in, each CELL/INFO argument, matched/mismatched SUMIF ranges, INDEX control, with dependent
@@ -411,3 +413,45 @@ stay as measured; the Calculate-kind rows of P17 are X1 here).
 | X5 outside a cell (`x5`, `x5x`) | Sub, Run, Evaluate, `Application.Run` of `#` and ordinary XLL | no error, no cell effect; XLL ordinary status 0 | none to record |
 | X6 round trip (`x6`) | saved clean, reopened twice, Manual | `ca` written for all kinds; open calls nothing; first Calculate calls the `ca` cells only | seed from `ca` |
 | X7 dependents (`x7`) | dependents of volatile VBA/RAND/INDIRECT cells, then cleared | dependents carry `ca`, recalculate each Calculate, clear with the source; bare-reference UDF dependents do not | dependents need no state of their own |
+
+## 5. Answer 15 batch (ww4, 2026-11-22; bead dc-1nbp.11)
+
+Excel 16.0 build 20527 x64, Manual, owned sessions on a private desktop, three trials per arm (X4: five arms of
+three after a worker reset). Every step is a `Range.Value2` or `Names` edit followed by `Application.Calculate`,
+read back with entry logs (`Tk`, `Cnt`, `VFalse`/`VTrue` counters). Recipes and raw trials: R2
+`dnacalc-evidence/excel/ww4-answer15-20261122T140704Z/evidence.zip` (`research/calculation-experiments-*.ps1`,
+`experiment-*/result.json`); the X2 arms are also in
+`crates/calc-engine/tests/fixtures/excel-calc-probes/P12/ww4-answer15-20261122/`. Predictions are those of answer 15
+section 4 (harvest 15, section 4). Trials agree on every value and entry count; with MTC on, the order of entries
+inside one Calculate differs between trials, and RAND values differ.
+
+| Arm | Formula and steps | Excel | Prediction |
+|---|---|---|---|
+| X1 (a) | `D1=Cnt(IF(A2,B1,C1)&"")`, A2 TRUE; edit the untaken C1 | D1 entered, 2 then 3 | structural edge **confirmed**: an untaken reference dirties |
+| X1 (b) | `=IF(TRUE,1,C1)+Tk("i",0)`; edit C1 | entered once | **confirmed** |
+| X1 (c) | `=LET(f,LAMBDA(x,C1+x),1)+Tk("l",0)`; edit C1 | entered once | **confirmed**: the reference in an unused LAMBDA dirties |
+| X1 (d) | `=INDIRECT(A1)+VFalse()+Tk("d",0)`, A1 `B1`; A1 to `C1` (and A3 to 2), then edit B1, then C1 | no entry at any of the three Calculates; D1 stays 12 | neither overlay nor accumulate: with its volatility cleared by `VFalse`, the formula is not dirtied by its own argument A1 either |
+| X1 (e) | `=IFERROR(INDIRECT(A1),0)+VFalse()+Tk("err",0)`; A1 to `#REF!`, then B1, C1 | no entry; 12 | as (d) |
+| X1 (f) | `=B1+INDIRECT(A1)+VFalse()+Tk("o",0)`; as (d) | no entry, even on the B1 edit; 23 | **refuted** ("must run on B1 either way"): the formula's static `B1` does not dirty it |
+| X1 (g) OFFSET | `=OFFSET(B1,0,A3-1)+VFalse()+Tk("offset",0)`; A3 1 to 2, then B1, C1 | no entry; 12 | as (d): no precedent of an OFFSET formula dirties it once its volatility is cleared |
+| X1 (g) INDEX | `=INDEX(B1:C1,1,A3)+VFalse()+Tk("index",0)`; same steps | entered at each step: 23, 23, 24 | INDEX's range and A3 dirty as ordinary references |
+| X1 (g) INDEX overlap | `=B1+INDEX(B1:C1,1,A3)+VFalse()+Tk("index2",0)` | entered at each step: 34, 35, 36 | as INDEX |
+| X1b | A1 `=IF(FALSE,A1,1)`, iteration off; separately `=IF(TRUE,A1,1)` | 1; 0 | "executed path" **confirmed**: an untaken self-reference is no cycle |
+| X2 shadow | `D1=Tk("D",0)+Pick`, workbook `Pick` = A1; add local `Sheet1!Pick` = C1; delete; recreate; redefine the global to A2 | 11, 22, 11, 22, 31; one D entry each | miss proofs **confirmed** (owner dc-hsa5.6; the last step reads the redefined global) |
+| X2 missing | `=Tk("m",0)+Nm`, then define `Nm` | #NAME?, then 11, one entry | **confirmed** (dc-hsa5.6) |
+| X2 nested missing | `=Tk("n",0)+OuterPick`, then define the inner name | #NAME?, then 22 | **confirmed** (dc-hsa5.6) |
+| X2 relative | `RelPick` relative, callers D1 and D2; edit D2's input | 31, 32; then only D2 entered, 45 | per-caller binding (dc-hsa5.6) |
+| X2 stateful | `NmCount` = `NextName()`; D1 `=NmCount+NmCount`, D2 `=NmCount` | NextName runs once per use (D1 two, D2 one) | "per use" **confirmed** (dc-hsa5.6) |
+| X3 blocked spill | `=SEQUENCE(2)+VFalse()` and `=VFalse()+SEQUENCE(2)`, A2 = 99 | #SPILL!; VFalse entered at every clean Calculate in both orders; clearing A2 spills 2, 3 | blocked spill is volatile whatever the order (owner dc-1nbp.9) |
+| X3 free spill | same without the blocker | entered at warm only | not volatile (dc-1nbp.9) |
+| X3 error | `=VTrue()+1/Z1` and control `=VTrue()+1` | entered at every clean Calculate in both | an error completion keeps the request (dc-1nbp.9) |
+| X4 VBA source | A1 `=VTrue()`; C1 `=Cnt(A1)`, C2 `=Cnt(A1&"")`, C3 `=Cnt(A1:A2)`, C4 `=Cnt(NamedA1)`, C5 `=Cnt(+A1)`, `=VariantRead(A1)`, `=DoubleRead(A1)` | clean Calculate re-enters A1, C2, C5 and the Double reader only; entering A1 again re-enters all | reference-argument rule **confirmed**: a reference, a range and a name passed to a user function skip a volatile source; `&""` and unary `+` (values) do not; a Double parameter coerces at entry and recalculates |
+| X4 RAND source | A1 `=RAND()`, same consumers | same split | **confirmed** |
+| X4 `!` XLL source | A1 `=Bang()`, same consumers | same split | **confirmed** (the XLL `#` arm was not run; dc-1nbp.11) |
+| X5 retarget | A1 `D1`, B1 `=INDIRECT(A1)+VFalse()+Cnt(1&"")`, C1 `=B1/2`; A1 to `C1`, then back; iteration on and off | B1 entered at warm only; 13 and 6.5 throughout | as X1 (d): the retarget never dirties B1, so no cycle forms (owner dc-hsa5.14) |
+| X6 3-D | `D!A1=SUM('A:C'!A1)+Tk`, A/B/C A1 = 1/2/4; edit B to 2, move B out, insert a sheet with 8 between (independent books) | 8, 5, 15; one entry each | current membership **confirmed** (the insert gives 15 = 7 + 8) |
+| X6 table | `=SUM(T[Amount])+Tk`; append 30; rename the column; delete T; recreate T | 30, 60 (entered), 60 (no entry, formula re-spelled `T[Renamed]`), #REF! (`SUM(#REF!)`), #REF! | table identity **confirmed**; a deleted table's reference stays #REF! after the table is recreated |
+| X6 facts | `=CELL("format",A1)&…VFalse()`, `=SHEET()+0*VFalse()`, `=CELL("filename")&…VFalse()`; change format, rename, reorder, SaveAs | Calculate: old value, no entry; CalculateFull: new value (P2, 2 after reorder, the new file name) | "full-only" **confirmed** once the volatility is cleared |
+
+Not run: X4 with an XLL `#` source, and the X6 steps applied cumulatively to one book (each ran in its own
+book). Both stay with dc-1nbp.11 (Windows).

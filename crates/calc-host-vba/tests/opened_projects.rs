@@ -520,6 +520,43 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         }
         other => panic!("D1: {other:?}"),
     }
+    // An existing call re-entered (B1 =MyFunc(2) -> =MyFunc(5)) keeps its cell metadata; its
+    // formula record takes the new result and its BrtArrFmla the new tokens.
+    let edits = session.prepare_cell_entry(at(1, 2), "=MyFunc(5)").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    match model(&reopened, at(1, 2)) {
+        Some(calc_host::CellInput::Formula(held)) => {
+            assert_eq!(held.rendered().to_string_lossy(), "MyFunc(5)")
+        }
+        other => panic!("B1: {other:?}"),
+    }
+    match project(&reopened, at(1, 2)) {
+        calc_host::ProjectedValue::FileCached(cache) => {
+            assert_eq!(cache.value().to_value(), calc_value::CalcValue::number(105.0))
+        }
+        other => panic!("B1: {other:?}"),
+    }
+    // A call overwritten by a constant (B2) and one cleared (B3): the cell's metadata record and
+    // its BrtArrFmla go, a constant record and a blank one stand in their place.
+    let edits = session.prepare_cell_entry(at(2, 2), "9").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    let clear = vec![calc_host::CellEdit::Clear {
+        area: calc_value::GridArea::cell(at(3, 2)),
+    }];
+    assert!(session.dispatch(SkinIntent::Edit { edits: clear }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    assert_eq!(
+        model(&reopened, at(2, 2)),
+        Some(calc_host::CellInput::Number(calc_host::FiniteNumber::new(9.0).unwrap()))
+    );
+    assert_eq!(model(&reopened, at(3, 2)), None);
     // A call with a reference argument is beyond this writer: no Excel file showed its class.
     let edits = session.prepare_cell_entry(at(1, 5), "=MyFunc(A1)").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
@@ -1535,7 +1572,9 @@ fn mutable_owner_calculate_write_completes_nested_calculate_and_change_before_re
                 .as_text()
                 .unwrap()
                 .to_string_lossy(),
-            "change:10;outer>inner;change:20;returned:21;"
+            // The person's A1 Change follows its calculation (Excel ww8 and ww13 E4,
+            // dc-1nbp.3.1), so it sees the handler's write: 20.
+            "outer>inner;change:20;returned:21;change:20;"
         );
     }
 }
@@ -2813,9 +2852,10 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
         enter(&mut session, 1, 4, "=Probe()");
         session.dispatch(SkinIntent::Recalculate);
         drain(&mut session);
+        // The entry calculates before its own Change (Excel ww8, dc-1nbp.3.1).
         assert_eq!(
             value(&session, 1, 4).as_text().unwrap().to_string_lossy(),
-            "1:1:0:0"
+            "1:0:0:0"
         );
         full(&mut session);
         assert_eq!(
@@ -2848,7 +2888,7 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
         drain(&mut reopened);
         assert_eq!(
             value(&reopened, 1, 4).as_text().unwrap().to_string_lossy(),
-            "1:1:0:0"
+            "1:0:0:0"
         );
     }
 }
