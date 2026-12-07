@@ -193,12 +193,20 @@ fn prepare_project(
         if needs_workbook(&metadata) {
             continue;
         }
+        // A Variant parameter receives a reference argument as a Range, unread (measured for
+        // ByVal and ByRef Variant; typed, object and ParamArray parameters are not measured).
+        let unread_references = metadata
+            .parameters
+            .iter()
+            .map(|parameter| parameter.type_name == "Variant" && !parameter.param_array)
+            .collect();
         let function = Rc::new(VbaFunction {
             session: session.clone(),
             sheets: sheets.clone(),
             name: metadata.qualified_name.clone(),
             index,
             max_steps,
+            unread_references,
         });
         let descriptor = calc_fml::CallableDescriptor {
             name: metadata.name.clone(),
@@ -295,6 +303,7 @@ struct VbaFunction {
     name: String,
     index: usize,
     max_steps: u64,
+    unread_references: Vec<bool>,
 }
 
 impl fmt::Debug for VbaFunction {
@@ -362,6 +371,9 @@ impl UserFunction for VbaFunction {
     }
     fn cached_reads(&self) -> bool {
         true
+    }
+    fn unread_reference_parameters(&self) -> &[bool] {
+        &self.unread_references
     }
     fn begin_call(
         &self,

@@ -705,11 +705,9 @@ pub fn prepare_edit<'s, 'r>(
     if schema_changed || dimensions_pending.is_some() {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let mut invalidated = crate::recalc::dirty_closure(state, inputs, roots, &|node| {
-        crate::recalc::invalidation_areas(state, inputs, node)
-    })
-    .members()
-    .to_vec();
+    let mut invalidated = crate::recalc::edit_closure(state, inputs, roots)
+        .members()
+        .to_vec();
     invalidated.extend(node_changes.iter().filter_map(|change| {
         if let NodeChange::Added { node, .. } = change {
             Some(*node)

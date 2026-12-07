@@ -404,6 +404,59 @@ impl CompiledPlan {
             .collect()
     }
 
+    /// References written only alone as arguments of bound user calls whose parameter in that
+    /// position receives the reference unread
+    /// ([`crate::CallableBindings::receives_unread_reference`]), and nowhere else in the
+    /// formula or its names. Excel's volatile recalculation does not reach the formula through
+    /// them (VOLATILITY.md section 1); an edit still does.
+    pub fn unread_reference_arguments(&self, functions: &crate::CallableBindings) -> Vec<usize> {
+        let mut unread = vec![false; self.references.len()];
+        let mut ordinary = vec![false; self.references.len()];
+        for block in &self.blocks {
+            let mut admitted = vec![false; block.len()];
+            for (at, instruction) in block.iter().enumerate() {
+                if let Instruction::UserCall {
+                    binding: Some(binding),
+                    argc,
+                    ..
+                } = instruction
+                    && let Some(first) = at.checked_sub(*argc)
+                    // Every argument is one instruction, so position k is `first + k`; an
+                    // expression argument ends in an operator or call, which is none of these.
+                    && block[first..at].iter().all(|argument| {
+                        matches!(
+                            argument,
+                            Instruction::Reference(_)
+                                | Instruction::Literal(_)
+                                | Instruction::Omitted
+                        )
+                    })
+                {
+                    for position in 0..*argc {
+                        if functions.receives_unread_reference(*binding, position) {
+                            admitted[first + position] = true;
+                        }
+                    }
+                }
+            }
+            for (at, instruction) in block.iter().enumerate() {
+                if let Instruction::Reference(index) = instruction {
+                    if admitted[at] {
+                        unread[*index] = true;
+                    } else {
+                        ordinary[*index] = true;
+                    }
+                }
+            }
+        }
+        unread
+            .iter()
+            .zip(ordinary)
+            .enumerate()
+            .filter_map(|(index, (unread, ordinary))| (*unread && !ordinary).then_some(index))
+            .collect()
+    }
+
     /// Checks whether any bound user call advertises a reevaluation policy.
     pub fn has_provisional_calls(&self, functions: &crate::CallableTable) -> bool {
         self.blocks.iter().flatten().any(|instruction| matches!(instruction,

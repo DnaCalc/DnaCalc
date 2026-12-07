@@ -1546,6 +1546,75 @@ fn call_syntax_resolves_builtins_and_workbook_names_before_providers() {
     }
 }
 
+/// A reference is an unread argument only where it stands alone in a position whose parameter
+/// receives it unread (a VBA Variant): VOLATILITY.md section 1 (X7 `=Cnt(A1)`, the recalculation
+/// probe's `=PlainProbe(17,B16)`). A typed position, an expression and a lazy branch's call are
+/// told apart per reference; a second use of the same cell is its own ordinary reference.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn unread_reference_arguments_are_lone_references_in_variant_positions() {
+    use calc_fml::{CallableProvider, CallableTable};
+
+    #[derive(Debug)]
+    struct SecondVariant;
+    impl calc_func::UserFunction for SecondVariant {
+        fn unread_reference_parameters(&self) -> &[bool] {
+            &[false, true]
+        }
+        fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(1.0))
+        }
+    }
+    let book = Book::new();
+    let mut functions = CallableTable::new();
+    functions
+        .register_provider(
+            CallableProvider::Vba,
+            None,
+            "Cnt",
+            std::rc::Rc::new(SecondVariant),
+            None,
+        )
+        .unwrap();
+    functions
+        .register_provider(
+            CallableProvider::Vba,
+            None,
+            "Plain",
+            std::rc::Rc::new(Identity),
+            None,
+        )
+        .unwrap();
+    let bindings = functions.bindings();
+    assert!(bindings.any_unread_references());
+    for (formula, expected) in [
+        ("=Cnt(1,A1)", vec![0]),
+        ("=Cnt(A1,B1)", vec![1]),
+        ("=Cnt(1,A1&\"\")", vec![]),
+        ("=Cnt(1,A1)+A1", vec![0]),
+        ("=IF(TRUE,Cnt(1,A1),A2)", vec![0]),
+        ("=Plain(A1)", vec![]),
+        // An argument list holding an expression is not split into positions: ordinary reach.
+        ("=Cnt(A1+1,B1)", vec![]),
+    ] {
+        let plan = calc_fml::compile_with_functions(
+            &parse_formula(formula),
+            ReferenceNotation::A1,
+            FormulaAnchor::new(book.at("Z100")),
+            &book.catalog,
+            &mut PlanCache::new(),
+            FormulaForm::Dynamic,
+            &functions,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.unread_reference_arguments(&bindings),
+            expected,
+            "{formula}"
+        );
+    }
+}
+
 /// UI30 (Excel 16.0.20527, measured by COM): a built-in typed bare where a LAMBDA value is taken
 /// works (`=MAP({1,2,3},SUM)`); `=SUM` alone is #CALC!; a named LAMBDA passed bare works (6, 30,
 /// 60); an unknown name passed bare is #VALUE!; a VBA function passed bare is #VALUE!, and one

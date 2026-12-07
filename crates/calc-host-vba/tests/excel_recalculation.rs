@@ -67,10 +67,26 @@ fn enter(session: &mut HostSession, cell: &str, text: &str) {
     let column = u32::from(cell.as_bytes()[0] - b'A') + 1;
     let row: u32 = cell[1..].parse().unwrap();
     let at = at(session, 0, row, column);
-    // The Edit path leaves a formula uncalculated under Manual calculation (EnterCell calculates it, dc-hpng4);
-    // the recorded sequence enters its formulas without calculating them.
-    let edits = session.prepare_cell_entry(at, text).unwrap();
-    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted(), "{cell} = {text}");
+    if text.starts_with('=') {
+        // `Range.Formula2 = ...` under Manual calculation calls the formula once as it is entered
+        // (VOLATILITY.md section 6, X4 and cal1: every Excel baseline count is 2, entry and first
+        // Calculate). EnterCell is the entry route that calculates the entered formula (dc-hpng4).
+        drain(session);
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted(),
+            "{cell} = {text}"
+        );
+        drain(session);
+    } else {
+        // `Range.Value2 = ...` calculates nothing under Manual calculation.
+        let edits = session.prepare_cell_entry(at, text).unwrap();
+        assert!(session.dispatch(SkinIntent::Edit { edits }).accepted(), "{cell} = {text}");
+    }
 }
 
 fn drain(session: &mut HostSession) {

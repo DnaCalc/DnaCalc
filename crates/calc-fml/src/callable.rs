@@ -20,6 +20,7 @@ pub struct CallableBindings {
     cached_readers: Vec<CallableHandle>,
     early: Vec<CallableHandle>,
     parallel: BTreeMap<CallableHandle, usize>,
+    unread_references: BTreeMap<CallableHandle, Vec<bool>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 /// Evidence for a binding or a miss in the callable namespace.
@@ -49,6 +50,19 @@ impl CallableBindings {
     /// Reports whether the binding can participate in a provisional evaluation.
     pub fn permits_provisional(&self, handle: CallableHandle) -> bool {
         self.provisional.contains(&handle)
+    }
+    /// Whether a reference written alone as argument `position` reaches the callable unread
+    /// ([`calc_func::UserFunction::unread_reference_parameters`]).
+    pub fn receives_unread_reference(&self, handle: CallableHandle, position: usize) -> bool {
+        self.unread_references
+            .get(&handle)
+            .and_then(|parameters| parameters.get(position))
+            .copied()
+            .unwrap_or(false)
+    }
+    /// Whether any binding receives a reference argument unread.
+    pub fn any_unread_references(&self) -> bool {
+        !self.unread_references.is_empty()
     }
     /// Checks that the same lookup still resolves to the recorded identity or miss.
     pub fn validates(&self, proof: &CallableBindingProof) -> bool {
@@ -251,6 +265,16 @@ impl CallableTable {
                 .map(|(key, r)| (key.clone(), r.handle))
                 .collect(),
             non_functions: self.non_functions.clone(),
+            unread_references: self
+                .entries
+                .values()
+                .filter_map(|entry| {
+                    let parameters = self.resolve(entry.handle)?.unread_reference_parameters();
+                    parameters
+                        .contains(&true)
+                        .then(|| (entry.handle, parameters.to_vec()))
+                })
+                .collect(),
             // A cached reader (an XLL `#` registration) may also be entered before a producer it
             // names directly: Excel's `Range.Calculate` entered `QU#` once, first, and it read the
             // producer's previous value without status 64 (P03 `BU#`, x17 MyUcReadMacro).

@@ -382,6 +382,15 @@ pub trait UserFunction: fmt::Debug {
     fn cached_reads(&self) -> bool {
         false
     }
+    /// Per declared parameter, whether a reference written alone as that argument reaches the
+    /// function as a reference object the worksheet does not read first (a VBA `Variant` or
+    /// object parameter: the procedure receives a `Range`). Excel does not recalculate such a
+    /// call when the referenced cell is recalculated because it is volatile or reads a volatile
+    /// cell (VOLATILITY.md section 1, probes X7 and instr; the 23-cell recalculation probe,
+    /// cells B5, B15 and B17). Empty, the default, claims no such parameter.
+    fn unread_reference_parameters(&self) -> &[bool] {
+        &[]
+    }
     /// Invoke the synchronous entry with the supplied worksheet arguments.
     fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String>;
 

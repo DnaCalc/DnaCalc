@@ -8215,6 +8215,139 @@ End Function
     }
 }
 
+/// Excel does not recalculate a VBA call whose only dependence on a volatile cell, or on a cell
+/// reading one, is that cell written alone as a Variant argument (the procedure gets a Range the
+/// worksheet never read): VOLATILITY.md section 1, probes X7 (`F3 =Cnt(A1)` with `A1 =VSeq()`,
+/// `F6 =Cnt(F5)` with `F5 =A2*0`) and instr (`B3 =Cnt(A3)` recalculated when `A3`'s precedent is
+/// edited), and the 23-cell recalculation probe's B17 (`=PlainProbe(17,B16)`, `B16` volatile and
+/// reading the edited `A1`, held through every Calculate until CalculateFull). An expression
+/// argument (`A1&""`) and a typed parameter keep the ordinary dependence.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_vba_bare_variant_reference_is_not_reached_by_volatile_recalculation() {
+    let mut backends = vec![calc_vba::Backend::Interpreter];
+    #[cfg(not(target_arch = "wasm32"))]
+    backends.push(calc_vba::Backend::Jit);
+    let source = r#"
+Private calls(1 To 20) As Long
+Public Function Cnt(ByVal id As Long, ByVal x As Variant) As Long
+    calls(id) = calls(id) + 1
+    Cnt = calls(id)
+End Function
+Public Function VSeq() As Long
+    Application.Volatile True
+    VSeq = 1
+End Function
+Public Function StableVol(x As Variant) As Long
+    Application.Volatile
+    StableVol = 0
+End Function
+"#;
+    // Every counter, in the order `check` lists counts.
+    let counters = [
+        ("F3", "=Cnt(3,A1)"),
+        ("F4", "=Cnt(4,A1&\"\")"),
+        ("F6", "=Cnt(6,F5)"),
+        ("F7", "=Cnt(7,F5&\"\")"),
+        ("F10", "=Cnt(10,A3&\"\")"),
+        ("F11", "=Cnt(11,A4&\"\")"),
+        ("F12", "=Cnt(12,A3)"),
+        ("F13", "=Cnt(13,G1)"),
+    ];
+    for backend in backends {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
+        book.set_user_functions(
+            calc_vba::load_module_with_backend("Probe", source, 100_000, backend).unwrap(),
+        );
+        for (cell, input) in [
+            ("C1", "1"),
+            ("A1", "=VSeq()"),
+            ("A2", "=RAND()"),
+            ("A3", "=C1+0"),
+            ("A4", "=INDIRECT(\"C1\")"),
+            ("F5", "=A2*0"),
+            ("G1", "=StableVol(C1)"),
+        ]
+        .into_iter()
+        .chain(counters)
+        {
+            assert!(enter_held(&mut book, at(s, cell), input).accepted());
+        }
+        let full = || SkinIntent::Calculate {
+            scope: calc_engine::CalcScope::Workbook,
+            selection: calc_engine::EvalSelection::ForceAll,
+        };
+        let check = |book: &mut HostSession, intent, step: &str, expected: [f64; 8]| {
+            assert!(book.dispatch(intent).accepted());
+            while book.has_pending_calculation() {
+                assert!(!matches!(
+                    book.advance_calculation(),
+                    HostProgress::Failed(_)
+                ));
+            }
+            let got: Vec<_> = counters
+                .iter()
+                .map(|(cell, _)| calculated(book.host(), at(s, cell)))
+                .collect();
+            let want: Vec<_> = expected
+                .iter()
+                .map(|count| Some(CalcValue::number(*count)))
+                .collect();
+            assert_eq!(got, want, "{backend:?}: {step}");
+        };
+        // Counts of F3, F4, F6, F7, F10, F11, F12, F13.
+        check(
+            &mut book,
+            full(),
+            "full",
+            [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        );
+        check(
+            &mut book,
+            SkinIntent::Recalculate,
+            "clean1",
+            [1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 1.0],
+        );
+        check(
+            &mut book,
+            SkinIntent::Recalculate,
+            "clean2",
+            [1.0, 3.0, 1.0, 3.0, 1.0, 3.0, 1.0, 1.0],
+        );
+        // The application advances the clock NOW reads; a Calculate after it is a clean one.
+        book.set_clock(Some(46000.5));
+        check(
+            &mut book,
+            SkinIntent::Recalculate,
+            "clock",
+            [1.0, 4.0, 1.0, 4.0, 1.0, 4.0, 1.0, 1.0],
+        );
+        // An edit reaches a Variant reference through a nonvolatile precedent (instr B3), and
+        // not through a volatile one that read the edited cell (probe B17).
+        assert!(enter_held(&mut book, at(s, "C1"), "2").accepted());
+        check(
+            &mut book,
+            SkinIntent::Recalculate,
+            "edit",
+            [1.0, 5.0, 1.0, 5.0, 2.0, 5.0, 2.0, 1.0],
+        );
+        check(
+            &mut book,
+            SkinIntent::Recalculate,
+            "clean3",
+            [1.0, 6.0, 1.0, 6.0, 2.0, 6.0, 2.0, 1.0],
+        );
+        check(
+            &mut book,
+            full(),
+            "full2",
+            [2.0, 7.0, 2.0, 7.0, 3.0, 7.0, 3.0, 2.0],
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_vba_new_registration_rebinds_an_unknown_call_and_preserves_unrelated_results() {

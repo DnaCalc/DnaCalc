@@ -1451,14 +1451,15 @@ fn begin_with_scope(
             None => bind_table_cell(state, inputs, node, at),
         }
     }
+    // A clock or random-seed change requires the volatile formulas again (the facility roots);
+    // what that reaches is the volatile cone ([`cone_closure`]).
+    let unread_arguments = state.callables.any_unread_references();
     let facility_roots = std::mem::take(&mut state.contract.facility_roots);
     for root in facility_roots {
         let version = state.contract.requirement(root).required;
-        let members = dirty_closure(state, inputs, BTreeSet::from([root]), &|node| {
-            invalidation_areas(state, inputs, node)
-        })
-        .members()
-        .to_vec();
+        let members = cone_closure(state, inputs, &BTreeSet::from([root]))
+            .members()
+            .to_vec();
         state.contract.require_at(members, version);
     }
     let volatile_roots: BTreeSet<_> = state
@@ -1467,12 +1468,17 @@ fn begin_with_scope(
         .copied()
         .filter(|node| scope.contains(live_anchor(state, *node)))
         .collect();
+    // The volatile cone: the volatile formulas and what their recalculation reaches. It does not
+    // reach a reader through a reference that reader's user call receives unread
+    // ([`reads_unread_only`]), and neither does an edit through a member of the cone.
+    let mut volatile_cone = BTreeSet::new();
     if !volatile_roots.is_empty() {
-        let members = dirty_closure(state, inputs, volatile_roots.clone(), &|node| {
-            invalidation_areas(state, inputs, node)
-        })
-        .members()
-        .to_vec();
+        let members = cone_closure(state, inputs, &volatile_roots)
+            .members()
+            .to_vec();
+        if unread_arguments {
+            volatile_cone.extend(members.iter().copied());
+        }
         state.contract.invalidate(members.iter().copied());
         state.pending.extend(members);
     }
@@ -1526,9 +1532,19 @@ fn begin_with_scope(
                 // The table cells the recalculation would reach stay pending, for the
                 // recalculation that calculates tables.
                 state.tables_deferred = false;
-                let reached: Vec<NodeId> = dirty_closure(state, inputs, roots.clone(), &|node| {
-                    published_areas(state, inputs, node)
-                })
+                let cone_reach = |node: NodeId, reader: NodeId| {
+                    !volatile_cone.contains(&node)
+                        || !reads_unread_only(state, inputs, node, reader)
+                };
+                let reached: Vec<NodeId> = closure_with(
+                    state,
+                    inputs,
+                    &roots,
+                    None,
+                    &|node| published_areas(state, inputs, node),
+                    (!volatile_cone.is_empty())
+                        .then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
+                )
                 .members()
                 .iter()
                 .copied()
@@ -1553,10 +1569,20 @@ fn begin_with_scope(
         }
     };
     roots.extend(force_roots);
+    let cone_reach = |node: NodeId, reader: NodeId| {
+        !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
+    };
+    let reach: ReachFilter<'_> =
+        (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool);
     if roots.len() != state.node_count() || roots.iter().any(|node| state.node(*node).is_none()) {
-        roots = dirty_closure(state, inputs, roots, &|node| {
-            invalidation_areas(state, inputs, node)
-        })
+        roots = closure_with(
+            state,
+            inputs,
+            &roots,
+            None,
+            &|node| invalidation_areas(state, inputs, node),
+            reach,
+        )
         .members()
         .iter()
         .copied()
@@ -1564,12 +1590,20 @@ fn begin_with_scope(
     }
     let mut cache = std::mem::take(&mut state.readers_cache);
     cache.validate(state, inputs);
+    let cone_reach = |node: NodeId, reader: NodeId| {
+        !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
+    };
     let Scheduled {
         mut order,
         mut cyclic,
-    } = schedule(state, inputs, roots, Some(&mut cache), &|node| {
-        published_areas(state, inputs, node)
-    });
+    } = schedule(
+        state,
+        inputs,
+        roots,
+        Some(&mut cache),
+        &|node| published_areas(state, inputs, node),
+        (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
+    );
     state.readers_cache = cache;
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
@@ -3582,7 +3616,9 @@ pub(crate) fn published_areas(
 /// Puts into `out`, in ID order and each once, the nodes that read the anchor of `node` or a cell
 /// of one of `areas`. A formula that reads its own anchor is among them, a cycle; one that reads
 /// only the cells its own result fills is not (its spill's own dynamic prerequisites are those
-/// cells), and an evaluation that reads them finds the circular reference itself.
+/// cells), and an evaluation that reads them finds the circular reference itself. Through the
+/// unknown-shape reach of a dynamic array ([`invalidation_areas`]) only a reader that may read a
+/// blank cell of it counts ([`may_read_blank_in`]).
 fn readers_into(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -3591,8 +3627,21 @@ fn readers_into(
     out: &mut Vec<NodeId>,
 ) {
     out.clear();
+    let anchor = live_anchor(state, node);
     for area in areas {
-        state.index.dependents_of_area(inputs, *area, out);
+        if *area == unknown_shape_reach(anchor) {
+            let mut reached = Vec::new();
+            state.index.dependents_of_area(inputs, *area, &mut reached);
+            reached.sort_unstable();
+            reached.dedup();
+            out.extend(
+                reached
+                    .into_iter()
+                    .filter(|reader| may_read_blank_in(state, inputs, *reader, *area)),
+            );
+        } else {
+            state.index.dependents_of_area(inputs, *area, out);
+        }
     }
     out.retain(|reader| *reader != node);
     state
@@ -3657,14 +3706,59 @@ pub(crate) fn invalidation_areas(
         .array(at)
         .is_some_and(|array| matches!(array.kind(), ArrayKind::Dynamic { .. }))
     {
-        let end = CellKey::new(at.sheet(), calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)
-            .expect("the grid corner");
-        let reach = GridArea::new(at, end).expect("a southeast area");
+        let reach = unknown_shape_reach(at);
         if !areas.contains(&reach) {
             areas.push(reach);
         }
     }
     areas
+}
+
+/// The area southeast of a dynamic array's anchor its next result may spill into.
+fn unknown_shape_reach(at: CellKey) -> GridArea {
+    let end = CellKey::new(at.sheet(), calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)
+        .expect("the grid corner");
+    GridArea::new(at, end).expect("a southeast area")
+}
+
+/// Whether `reader` may read a blank cell of `reach`, one a spill can fill. A cell that holds a
+/// constant or a formula stops a spill (#SPILL!) and keeps its own value, so a reader of such
+/// cells alone is not reached through a spill's unknown shape: Excel's X7 probe (VOLATILITY.md
+/// section 6) recalculated neither `A3 =C1+0` nor its reader `=Cnt(A3&"")` with `A1 =VSeq()`
+/// volatile, though `C1` lies southeast of `A1`. Whole rows or columns, 3D spans, an unbound
+/// reader and a large area count as reaching a blank cell.
+fn may_read_blank_in(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    reader: NodeId,
+    reach: GridArea,
+) -> bool {
+    /// Above this many cells an area is taken to hold a blank one without counting.
+    const COUNTED: u64 = 1 << 16;
+    let Some(node) = state.node(reader) else {
+        return true;
+    };
+    let Some(prerequisites) = node.prerequisites() else {
+        return true;
+    };
+    let blank_in = |area: GridArea| {
+        let count = area.cell_count();
+        count > COUNTED
+            || inputs
+                .cells(area)
+                .is_none_or(|cells| (cells.count() as u64) < count)
+    };
+    prerequisites
+        .iter()
+        .chain(node.dynamic_prerequisites())
+        .any(|prerequisite| match *prerequisite {
+            Prerequisite::Name(_) => false,
+            Prerequisite::Cell(at) => reach.contains(at) && inputs.cell(at).is_none(),
+            Prerequisite::Area(area) => area.intersection(reach).is_some_and(blank_in),
+            Prerequisite::AxisValue(_) | Prerequisite::SheetSpan(_) => {
+                prerequisite.meets_area(reach)
+            }
+        })
 }
 
 pub(crate) fn dirty_closure(
@@ -3673,7 +3767,113 @@ pub(crate) fn dirty_closure(
     roots: BTreeSet<NodeId>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
 ) -> Closure {
-    closure_with(state, inputs, &roots, None, areas)
+    closure_with(state, inputs, &roots, None, areas, None)
+}
+
+/// An edge filter of a closure: whether the dirtiness of `node` reaches its reader `reader`.
+type ReachFilter<'a> = Option<&'a dyn Fn(NodeId, NodeId) -> bool>;
+
+/// The volatile cone of `roots`: they and what their recalculation reaches, which is not a reader
+/// that receives a member unread ([`reads_unread_only`]).
+fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Closure {
+    let unread_only =
+        |node: NodeId, reader: NodeId| !reads_unread_only(state, inputs, node, reader);
+    closure_with(
+        state,
+        inputs,
+        roots,
+        None,
+        &|node| invalidation_areas(state, inputs, node),
+        state
+            .callables
+            .any_unread_references()
+            .then_some(&unread_only as &dyn Fn(NodeId, NodeId) -> bool),
+    )
+}
+
+/// What an edit's `roots` make stale ([`dirty_closure`] with the invalidation areas), except a
+/// reader that receives a member of the volatile cone unread ([`reads_unread_only`]): Excel's
+/// recalculation probe edited `A1`, which the volatile `B16 =StableVolProbe(A1)` reads, and
+/// `B17 =PlainProbe(17,B16)` stayed uncalculated through the same-input and changed-input stages,
+/// while `B3 =PlainProbe(3,A3)` with the nonvolatile `A3 =A1*0` was calculated at both.
+pub(crate) fn edit_closure(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: BTreeSet<NodeId>,
+) -> Closure {
+    let areas = |node| invalidation_areas(state, inputs, node);
+    if !state.callables.any_unread_references() || state.volatile.is_empty() {
+        return dirty_closure(state, inputs, roots, &areas);
+    }
+    let volatile: BTreeSet<NodeId> = state
+        .volatile
+        .iter()
+        .copied()
+        .filter(|node| state.node(*node).is_some())
+        .collect();
+    let cone: BTreeSet<NodeId> = cone_closure(state, inputs, &volatile)
+        .members()
+        .iter()
+        .copied()
+        .collect();
+    let reach = |node: NodeId, reader: NodeId| {
+        !cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
+    };
+    closure_with(state, inputs, &roots, None, &areas, Some(&reach))
+}
+
+/// Whether `reader` reads `producer` only through single-cell references written alone as
+/// arguments its user calls receive unread ([`calc_fml::CompiledPlan::unread_reference_arguments`]:
+/// a VBA `Variant` parameter gets a `Range` and the worksheet reads nothing). Excel does not
+/// recalculate such a reader when `producer` is recalculated because it is volatile or reads a
+/// volatile cell, whether or not an edit also dirtied `producer` (VOLATILITY.md section 1: X7
+/// `=Cnt(A1)` and `=Cnt(F5)`, instr; the 23-cell recalculation probe: B5, B15 and B17 hold through
+/// every Calculate, also after B17's volatile precedent read an edited cell).
+fn reads_unread_only(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    producer: NodeId,
+    reader: NodeId,
+) -> bool {
+    let Some(Binding::Placed(instance, _)) = state.bindings.get(&reader) else {
+        return false;
+    };
+    let plan = instance.plan();
+    // A defined name's body is not measured; it keeps the ordinary reach.
+    if !plan.has_user_calls() || plan.has_names() {
+        return false;
+    }
+    let unread = plan.unread_reference_arguments(&state.callables);
+    if unread.is_empty() {
+        return false;
+    }
+    let anchor = live_anchor(state, producer);
+    let footprint = invalidation_areas(state, inputs, producer);
+    if state.node(reader).is_some_and(|node| {
+        node.dynamic_prerequisites().iter().any(|prerequisite| {
+            prerequisite.covers(anchor)
+                || footprint.iter().any(|area| prerequisite.meets_area(*area))
+        })
+    }) {
+        return false;
+    }
+    let mut through_unread = false;
+    for (index, area) in instance.areas().iter().enumerate() {
+        let Ok(area) = *area else {
+            continue;
+        };
+        if area.contains(anchor)
+            || footprint
+                .iter()
+                .any(|filled| crate::contract::meets(area, *filled))
+        {
+            if area.cell_count() != 1 || !unread.contains(&index) {
+                return false;
+            }
+            through_unread = true;
+        }
+    }
+    through_unread
 }
 
 /// What the readers of every node depend on beside the node itself: the graph's edges, the
@@ -3793,6 +3993,7 @@ fn closure_with(
     roots: &BTreeSet<NodeId>,
     mut cache: Option<&mut ReadersCache>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    reach: ReachFilter<'_>,
 ) -> Closure {
     let slots = state.nodes.len();
     let mut member = crate::slots::Slots::new(slots, roots.len());
@@ -3805,6 +4006,7 @@ fn closure_with(
     }
     let mut stack = members.clone();
     let mut found = Vec::new();
+    let mut held_back = false;
     while let Some(node) = stack.pop() {
         let anchor = live_anchor(state, node);
         match cache.as_deref().and_then(|cache| cache.get(node, anchor)) {
@@ -3828,6 +4030,10 @@ fn closure_with(
         for &reader in &found {
             let slot = reader.slot();
             if member.get(slot).is_none() {
+                if reach.is_some_and(|reach| !reach(node, reader)) {
+                    held_back = true;
+                    continue;
+                }
                 member.insert(slot, ());
                 members.push(reader);
                 stack.push(reader);
@@ -3837,6 +4043,24 @@ fn closure_with(
         let count = u32::try_from(found.len()).expect("fewer than 2^32 readers of a node");
         readers.insert(node.slot(), (start, count));
         edges.extend_from_slice(&found);
+    }
+    if held_back {
+        // A reader the filter held back stays out unless another member reached it; the edges
+        // to readers that stayed out go.
+        let mut kept = Vec::with_capacity(edges.len());
+        for node in &members {
+            let &(start, count) = readers.get(node.slot()).expect("a closure member");
+            let first = u32::try_from(kept.len()).expect("fewer than 2^32 edges in a closure");
+            kept.extend(
+                edges[start as usize..(start + count) as usize]
+                    .iter()
+                    .copied()
+                    .filter(|reader| member.get(reader.slot()).is_some()),
+            );
+            let count = u32::try_from(kept.len()).expect("fewer than 2^32 edges") - first;
+            readers.insert(node.slot(), (first, count));
+        }
+        edges = kept;
     }
     members.sort_unstable();
     Closure {
@@ -3863,6 +4087,7 @@ fn schedule(
     roots: BTreeSet<NodeId>,
     cache: Option<&mut ReadersCache>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    reach: ReachFilter<'_>,
 ) -> Scheduled {
     let acyclic = |order| Scheduled {
         order,
@@ -3884,7 +4109,7 @@ fn schedule(
                 }
                 return acyclic(kept.clone());
             }
-            let closure = closure_with(state, inputs, &roots, Some(&mut *cache), areas);
+            let closure = closure_with(state, inputs, &roots, Some(&mut *cache), areas, reach);
             let ordered = order(
                 &closure,
                 |node| cache.rank(node),
@@ -3897,7 +4122,7 @@ fn schedule(
             (closure, ordered)
         }
         None => {
-            let closure = dirty_closure(state, inputs, roots, areas);
+            let closure = closure_with(state, inputs, &roots, None, areas, reach);
             let ordered = order(
                 &closure,
                 |node| live_anchor(state, node),
@@ -4934,7 +5159,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
     let ordered = if work.waves > MAX_WAVES {
         Err(())
     } else {
-        Ok(schedule(state, inputs, roots.clone(), None, &areas))
+        Ok(schedule(state, inputs, roots.clone(), None, &areas, None))
     };
     match ordered {
         Ok(Scheduled {
