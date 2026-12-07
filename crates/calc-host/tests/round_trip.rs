@@ -544,12 +544,31 @@ fn dc_snz_14__host_save_preserves_unchanged_xlsb_and_refuses_edits() {
     );
     assert_eq!(receipt.parts_written, 0);
     assert_eq!(receipt.values_written, 0);
+    // A new constant is written into the binary package (2c818faf4); a formula edit is not.
     let id = sheet(&host, "Cases");
+    let d50 = CellKey::new(id, 50, 4).unwrap();
     edit(
         &mut host,
         vec![CellEdit::Set {
-            at: CellKey::new(id, 50, 4).unwrap(),
+            at: d50,
             input: number(7.0),
+        }],
+    );
+    let mut written = Vec::new();
+    save(&host, &policy, &mut written).unwrap();
+    let reopened = open(&written);
+    assert_eq!(reopened.model().cell(d50), Some(&number(7.0)));
+    assert!(
+        existing_wire_support::parse_zip(&written)
+            .entries
+            .iter()
+            .any(|entry| entry.name == "xl/workbook.bin")
+    );
+    edit(
+        &mut host,
+        vec![CellEdit::Set {
+            at: CellKey::new(id, 51, 4).unwrap(),
+            input: formula("1+1"),
         }],
     );
     let mut rejected = Vec::new();
