@@ -1045,9 +1045,10 @@ impl From<SourceError> for WriteError {
 }
 
 /// The parts an edited binary save rewrites (dc-snz.14), with the count of formula results
-/// written and of those left to Excel: an edit that replaces constants with constants or clears
-/// them, in cells the source part holds as constant or styled blank records, is written by
-/// replacing those records (a cleared one by a blank record, its style kept) and every
+/// written and of those left to Excel: an edit that sets or clears constants (never a formula)
+/// is written by replacing the cells' constant or styled blank records (a cleared one by a blank
+/// record, its style kept), adding records for new constants ([`crate::xlsb::write::insert_cells`]),
+/// and replacing every
 /// formula record's cached result with the caller's value
 /// ([`crate::xlsb::write::rewrite_cells`]); every other record, the formulas' tokens and the
 /// workbook part's name records among them, keeps its bytes. A formula the caller has no value
@@ -1059,7 +1060,9 @@ fn binary_changes(
     original: &Package,
     edit: &Edited,
 ) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize)> {
-    use crate::xlsb::write::{CellValue, error_code, full_calc_on_load, rewrite_cells};
+    use crate::xlsb::write::{
+        CellValue, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
+    };
     let (base, model) = (&edit.base, &edit.model);
     if edit
         .structural
@@ -1129,7 +1132,20 @@ fn binary_changes(
         }
         let name = format!("{}.bin", sheet.part().name().strip_suffix(".xml")?);
         let source = original.read_part(&name).ok()?;
-        let rewritten = rewrite_cells(&source, &constants, &cached).ok()?;
+        // A cell the part holds a record of has it replaced; a new constant elsewhere is added
+        // with the style the sheet gives the cell (its row's or column's).
+        let held = cell_keys(&source).ok()?;
+        let (replaced, new): (BTreeMap<_, _>, BTreeMap<_, _>) = constants
+            .into_iter()
+            .partition(|(at, _)| held.contains(at));
+        let added: BTreeMap<_, _> = new
+            .into_iter()
+            .filter_map(|((row, column), value)| {
+                Some(((row, column), (value?, sheet.style(row + 1, column + 1))))
+            })
+            .collect();
+        let rewritten = rewrite_cells(&source, &replaced, &cached).ok()?;
+        let rewritten = insert_cells(&rewritten, &added).ok()?;
         if rewritten != source {
             written += cached.len();
             parts.insert(name, rewritten);

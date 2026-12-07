@@ -372,8 +372,9 @@ fn a_binary_literal_name_saves_as_excel_saves_it() {
     assert_eq!(value(&reopened, 14, 2).as_number(), Some(302.0));
 }
 
-/// dc-snz.14: an edited .xlsb saves as .xlsb. Replacing the label in A1 with a number and clearing
-/// A2 rewrites only the first worksheet part: those records and the cached results of its formulas, written
+/// dc-snz.14: an edited .xlsb saves as .xlsb. Replacing the label in A1 with a number, clearing A2
+/// and adding C1 and A40 rewrites only the first worksheet part: those records (new ones in
+/// column and row order) and the cached results of its formulas, written
 /// from DNA Calc's VBA results; every formula keeps its parsed tokens (VBA calls through
 /// PtgName, the literal `_xludf.` names), and every other part keeps its bytes. A formula edit is
 /// still refused.
@@ -401,6 +402,11 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         area: calc_value::GridArea::cell(at(2, 1)),
     }];
     assert!(session.dispatch(SkinIntent::Edit { edits: clear }).accepted());
+    // New constants: C1 beside row 1's cells, and A40 in a row of its own.
+    for (row, column, text) in [(1, 3, "new"), (40, 1, "7")] {
+        let edits = session.prepare_cell_entry(at(row, column), text).unwrap();
+        assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    }
     full(&mut session);
     let binary = calc_host::SavePolicy {
         format: calc_host::SaveFormat::Xlsb,
@@ -434,6 +440,13 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         ))
     );
     assert_eq!(model(&reopened, at(2, 1)), None);
+    assert_eq!(model(&reopened, at(1, 3)), model(&session, at(1, 3)));
+    assert_eq!(
+        model(&reopened, at(40, 1)),
+        Some(calc_host::CellInput::Number(
+            calc_host::FiniteNumber::new(7.0).unwrap()
+        ))
+    );
     let source = opened(SOURCE, "local.xlsb");
     let project = |s: &HostSession, key| {
         calc_host::project(s.host(), &calc_host::ProjectionRequest { cells: vec![key] })
