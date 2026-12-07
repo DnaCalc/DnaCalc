@@ -35,3 +35,8 @@ each (and of +42.31532344371169) and 4,096 uniform points in +-(20, 171) agree.
 Not asked: B.3c (crossings to compute), B.5b, B.6 (trimmed by the harvest to the a == x edge), B.8a and
 B.8b (need the R3 quantities), and the .13 rows B.5c, B.9, B.10, C.7 (B.9 and the inverses are settled by
 dc-6332.18's Halley route: CHIINV 5919/5919, CHISQ.INV 3794/3794 on the full bank).
+
+Later the same day: the three GAMMA points and GAMMA.DIST(1.517, 3) are Intel/AMD x87 class rows, not
+engine faults. The probe built with `--features x87-amd` gives Excel's bits on all four (and on
+GAMMA.DIST(1e-100, 0.733) and LN at its x); this host's x87 is Intel, Excel's host AMD (dc-ymjf.7;
+dc-r3k4b closed).

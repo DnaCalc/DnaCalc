@@ -26,3 +26,11 @@ one full-bank row left, cb11 GAMMA.INV(0x3fe889f4a2504455, 0x3fc084b11dfcfa99, 1
 ...4bf), lies on a plateau of the rounded CDF: across 1,280 neighbouring inputs 11 differ by 1, 7 or 14
 ulp, and at every one the residual GAMMA.DIST(x) - p is the same at Excel's x and at ours (0 or one ulp
 of p), so the two solvers stop at different points of the same plateau.
+
+## Later the same day: the plateau rows are the Intel/AMD x87 class
+
+The calc-func probe built with `--features x87-amd` (hardware arithmetic, the software AMD model for
+F2XM1, FYL2X, FPATAN and FPTAN) gives Excel's bits on the cb11 row and all 11 plateau neighbours, while
+the 3,000 random and 4,000 island controls stay equal. This host's x87 is Intel and Excel's host is AMD:
+one vendor-dependent last bit in an exponential or logarithm moves the Halley path on the flat plateau.
+So the remaining GAMMA.INV row is a CPU-class row (dc-ymjf.7), not a solver difference; dc-y8e6r is closed.
