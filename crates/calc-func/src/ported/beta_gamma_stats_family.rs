@@ -936,6 +936,25 @@ pub fn gamma_inv_kernel(
 mod tests {
     use super::*;
 
+    /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec): the unit-shape cumulative arms
+    /// store `a * LN(x)` (and `b * LN(1 - x)`); when that product overflows, BETA.DIST is #NUM!, not
+    /// the 0 or 1 its exponential would give. Where the product stays finite the answer is 0 or 1.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_dist_unit_shape_overflowing_log_power_is_num() {
+        let num = Err(WorksheetErrorCode::Num);
+        for huge in [8e307, 9e307, 1.2e308, 1.7e308] {
+            assert_eq!(beta_dist_kernel(0.1, huge, 1.0, true, 0.0, 1.0), num, "x 0.1, a {huge}");
+            assert_eq!(beta_dist_kernel(0.9, 1.0, huge, true, 0.0, 1.0), num, "x 0.9, b {huge}");
+            assert_eq!(beta_dist_kernel(0.5, huge, 1.0, true, 0.0, 1.0), Ok(0.0), "x 0.5, a {huge}");
+            assert_eq!(beta_dist_kernel(0.5, 1.0, huge, true, 0.0, 1.0), Ok(1.0), "x 0.5, b {huge}");
+            assert_eq!(beta_dist_kernel(0.1, 1.0, huge, true, 0.0, 1.0), Ok(1.0), "x 0.1, b {huge}");
+            assert_eq!(beta_dist_kernel(0.9, huge, 1.0, true, 0.0, 1.0), Ok(0.0), "x 0.9, a {huge}");
+        }
+        assert_eq!(beta_dist_kernel(0.1, 6e307, 1.0, true, 0.0, 1.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(0.9, 1.0, 6e307, true, 0.0, 1.0), Ok(1.0));
+    }
+
     /// Excel 16.0.20625.20142 BETA.INV(p, 1e-12, DBL_MIN) for p far above the cdf at the start
     /// (dc-j9k.782, fzd4 probes grid2). The rule is the one of `beta_newton_lower` (dc-j9k.676): 0.5
     /// when the scaled residual flushes before a step is admitted, #NUM! when the step lands in the
