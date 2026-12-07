@@ -11070,3 +11070,17 @@ fn ets_keeps_short_competition_at_the_exact_harmonic_after_five_cycles() {
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), 5.0);
     }
 }
+
+/// Excel 16.0.20625.20142 counts text and logical matrix observations
+/// when the ETS aggregation is COUNTA.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_counta_counts_mixed_matrix_observations() {
+    use calc_func::value::{CalcArray, CalcValue};
+
+    let history = CalcValue::array(CalcArray::from_rows(vec![vec![n(2.0), t("sample")], vec![b(false), n(2.0)]]).unwrap());
+    let timeline = arr(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    exact(call("FORECAST.ETS", vec![n(6.0), history.clone(), timeline.clone(), n(0.0), n(1.0), n(3.0)]), 1.0);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0), n(1.0), n(3.0)]), 0.0);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, n(1.0), n(3.0)]), 0.0);
+}

@@ -43,12 +43,14 @@ fn is_matrix(value: &CalcValue) -> bool {
     }
 }
 
-fn vector(site: &Site<'_>, data: Grid) -> Step<Vec<f64>> {
+fn vector(site: &Site<'_>, data: Grid, count_nonempty: bool) -> Step<Vec<f64>> {
     data.cells
         .into_iter()
         .map(|v| match v.core_ref() {
             CoreRef::Number(v) => Ok(v),
             CoreRef::Error(e) => fail(e),
+            // COUNTA uses the number of admitted observations for each time.
+            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(1.0),
             _ => Err(unfinished(site)),
         })
         .collect()
@@ -2016,8 +2018,8 @@ pub(super) fn evaluate(
     let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
         Observations::MatrixPair(history, grid(site, args, offset + 1, sv)?)
     } else {
-        let y = vector(site, history)?;
-        let t = vector(site, grid(site, args, offset + 1, sv)?)?;
+        let y = vector(site, history, false)?;
+        let t = vector(site, grid(site, args, offset + 1, sv)?, false)?;
         Observations::Vectors(y, t)
     };
     let statistic = if output == Output::Statistic {
@@ -2074,7 +2076,7 @@ pub(super) fn evaluate(
             if let Some(error) = error {
                 return fail(error);
             }
-            (vector(site, y)?, vector(site, t)?)
+            (vector(site, y, aggregation == 3.0)?, vector(site, t, false)?)
         }
     };
     let series = prepare(site, y, t, completion, aggregation)?;
