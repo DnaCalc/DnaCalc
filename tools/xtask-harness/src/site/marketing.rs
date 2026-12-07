@@ -419,7 +419,6 @@ pub(super) fn build(
     let layout = Layout { prefix, explorer };
     let corpus = corpus_counts(root)?;
     let (bank_counts, bank_functions, bank_clean) = bank_counts(root)?;
-    let proof = proof(&corpus, &bank_counts);
     let bank_clean = format!(
         "{} of the {} functions in the bank match on every row.",
         number(bank_clean),
@@ -456,7 +455,6 @@ pub(super) fn build(
             ("live", live.as_str()),
             ("live:box", small.as_str()),
             ("metrics", &metrics),
-            ("proof", &proof),
             ("bank_clean", &bank_clean),
             ("bank", &bank),
             ("cards", &cards),
@@ -1208,17 +1206,6 @@ pub(crate) fn bank_totals(table: &str) -> Result<(u64, u64, u64, u64), String> {
     Ok((matched, total, functions, clean))
 }
 
-/// The home page's one sentence of proof, from the same counts as the Status page.
-fn proof(corpus: &Measured, bank: &Measured) -> String {
-    format!(
-        r#"Measured against Excel today: {} of {} workbook formula cells and {} of {} recorded function answers match. <a href="/status/">The rest are counted as failures.</a>"#,
-        number(corpus.matched),
-        number(corpus.total),
-        number(bank.matched),
-        number(bank.total)
-    )
-}
-
 /// `{{explore:FORMULA}}` becomes a link that opens the formula in Formula Explorer, encoded by
 /// the same `FormulaLink` the application reads.
 fn explore_links(mut contents: String) -> Result<String, String> {
@@ -1598,10 +1585,27 @@ mod tests {
                 let explorer = source(&dir, "onecalc/index.html")?;
                 assert!(explorer.contains(r#"<body class="site" data-onecalc-standalone>"#));
                 let home = source(&dir, "index.html")?;
-                assert!(home.contains(
-                    "Excel workbooks, without Excel. Every mismatch counted and published."
-                ));
-                assert!(home.contains("recorded function answers match."));
+                // dc-dya55: the hero is a short h1 and a lede without figures; the figures come
+                // where the reader asks whether workbooks calculate as Excel does.
+                assert!(home.contains(r#"<h1 id="home-heading">Excel workbooks, without Excel.</h1>"#));
+                let copy = home
+                    .split(r#"<div class="site-copy">"#)
+                    .nth(1)
+                    .and_then(|rest| rest.split(r#"<div class="site-sheet""#).next())
+                    .expect("the hero copy");
+                let words: String = copy
+                    .split('<')
+                    .filter_map(|part| part.split_once('>').map(|(_, text)| text))
+                    .collect();
+                assert!(!words.chars().any(|c| c.is_ascii_digit()), "a figure in the hero: {words}");
+                let evidence = home
+                    .split(r#"aria-labelledby="evidence-heading""#)
+                    .nth(1)
+                    .and_then(|rest| rest.split("</section>\n<section").next())
+                    .expect("the Compared with Excel section");
+                assert!(evidence.contains("Does DNA Calc calculate a workbook as Excel does?"));
+                assert!(evidence.contains("Every mismatch is counted and published."));
+                assert!(evidence.contains(" matched · "), "the figures: {evidence}");
                 assert!(home.contains(r#"href="/onecalc/#f=%3DNORM.S.INV%280.975%29""#));
                 for pillar in ["views", "automation", "engine", "platforms", "agents"] {
                     assert!(home.contains(&format!(r#"href="/{pillar}/""#)), "{pillar}");
