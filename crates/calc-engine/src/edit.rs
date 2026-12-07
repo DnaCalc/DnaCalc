@@ -61,6 +61,16 @@ pub enum InputSeed<'r> {
         /// Formula nodes affected by this cell change.
         dependents: Vec<NodeId>,
     },
+    /// A cell the batch sets to the literal it already holds in the base snapshot. No input
+    /// changes, but Excel calls the cell's dependents again, a VBA function that receives it as a
+    /// Range it never reads among them (EXCEL_CALC_PROBES.md P02/P03; the recalculation probe's
+    /// same-input stage).
+    Rewrite {
+        /// Cell written with its own literal.
+        at: CellKey,
+        /// Formula nodes that read the cell.
+        dependents: Vec<NodeId>,
+    },
     /// A cleared area that empties at least one cell holding an input in the base snapshot. Its
     /// dependents are the nodes reading a cell of the area that holds an input in the snapshot
     /// and none after the batch; a node that reads only cells of the area that were already empty
@@ -237,8 +247,9 @@ impl Drop for PreparedEngineChange<'_, '_> {
 /// - A cell set to a formula adds a node, or replaces the node already there; a cell set to a
 ///   literal, or cleared, removes its node.
 /// - A cell whose input after the batch differs from its input in the snapshot seeds the nodes
-///   that read it; a cell set to the literal it already holds changes no calculation input and
-///   seeds nothing.
+///   that read it ([`InputSeed::Cell`]); a cell set to the literal it already holds changes no
+///   input but seeds them too ([`InputSeed::Rewrite`]): Excel calls every dependent of a
+///   rewritten cell again (EXCEL_CALC_PROBES.md P02/P03).
 /// - A cleared area that empties a cell holding an input in the snapshot seeds the nodes that read
 ///   a cell it empties, and only those: a node that reads only cells of the area that were
 ///   already empty is not seeded by the clear. Clearing cells that are already empty seeds
@@ -434,6 +445,7 @@ pub fn prepare_edit<'s, 'r>(
     let mut kept = Vec::new();
     let mut leaving = BTreeSet::new();
     let mut set_cells = Vec::new();
+    let mut rewritten = Vec::new();
     let mut emptied = BTreeSet::new();
     for (&at, &input) in &after {
         let before = inputs.cell(at);
@@ -457,6 +469,10 @@ pub fn prepare_edit<'s, 'r>(
                     emptied.insert(at);
                 }
             }
+        } else if input.is_some() && !formula {
+            // A literal written over the same literal; the same formula entered again replaces
+            // its node above.
+            rewritten.push(at);
         }
     }
 
@@ -468,6 +484,10 @@ pub fn prepare_edit<'s, 'r>(
             dependents: state.dependents_of_cell(inputs, at, &leaving),
         })
         .collect();
+    seeds.extend(rewritten.into_iter().map(|at| InputSeed::Rewrite {
+        at,
+        dependents: state.dependents_of_cell(inputs, at, &leaving),
+    }));
     for area in cleared {
         let empties: Vec<CellKey> = emptied
             .range(area.first()..=area.last())
@@ -693,6 +713,7 @@ pub fn prepare_edit<'s, 'r>(
         .iter()
         .flat_map(|seed| match seed {
             InputSeed::Cell { dependents, .. }
+            | InputSeed::Rewrite { dependents, .. }
             | InputSeed::Area { dependents, .. }
             | InputSeed::Spill { dependents, .. }
             | InputSeed::Name { dependents, .. } => dependents.iter().copied(),
@@ -994,6 +1015,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     for seed in &change.seeds {
         match seed {
             InputSeed::Cell { dependents, .. }
+            | InputSeed::Rewrite { dependents, .. }
             | InputSeed::Area { dependents, .. }
             | InputSeed::Spill { dependents, .. }
             | InputSeed::Name { dependents, .. } => {

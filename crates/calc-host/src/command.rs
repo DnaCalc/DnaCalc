@@ -1260,9 +1260,13 @@ fn stage_slice<T>(
             WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetAutoFilter { .. }
         )
     });
+    // A cell rewritten with its own literal changes no input; its readers are still pending.
     let changes_inputs = tables_changed
         || facts_changed
-        || !engine.seeds().is_empty()
+        || engine
+            .seeds()
+            .iter()
+            .any(|seed| !matches!(seed, InputSeed::Rewrite { .. }))
         || !engine.node_changes().is_empty();
     let (mut added, mut replaced, mut removed) = (0usize, 0usize, 0usize);
     for change in engine.node_changes() {
@@ -1316,9 +1320,9 @@ fn stage_slice<T>(
             }
             // The cells a removed array formula filled change though no input of theirs did;
             // the anchor's own cell is among the changed or cleared cells already.
-            InputSeed::Spill { dependents, .. } | InputSeed::Name { dependents, .. } => {
-                seeded += dependents.len()
-            }
+            InputSeed::Spill { dependents, .. }
+            | InputSeed::Name { dependents, .. }
+            | InputSeed::Rewrite { dependents, .. } => seeded += dependents.len(),
         }
     }
     // After the commit the pending nodes are those pending before, the added and replaced nodes

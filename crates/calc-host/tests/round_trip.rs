@@ -8348,6 +8348,72 @@ End Function
     }
 }
 
+/// Excel calls every dependent of a cell again when a write gives the cell the value it already
+/// holds (EXCEL_CALC_PROBES.md: a nonvolatile VBA UDF is re-invoked by a same-value input rewrite,
+/// P02/P03; the 23-cell recalculation probe's same-input stage, where `B1 =PlainProbe(1,A1)`, which
+/// receives `A1` as a Range it never reads, goes from 2 to 3, as does `B3 =PlainProbe(3,A3)` with
+/// `A3 =A1*0`). A write to a cell nothing reads calls nothing.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_vba_same_value_write_calls_a_variant_reference_reader_again() {
+    let mut backends = vec![calc_vba::Backend::Interpreter];
+    #[cfg(not(target_arch = "wasm32"))]
+    backends.push(calc_vba::Backend::Jit);
+    let source = r#"
+Private calls(1 To 3) As Long
+Public Function Cnt(ByVal id As Long, x As Variant) As Long
+    calls(id) = calls(id) + 1
+    Cnt = calls(id)
+End Function
+"#;
+    for backend in backends {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
+        book.set_user_functions(
+            calc_vba::load_module_with_backend("Probe", source, 100_000, backend).unwrap(),
+        );
+        for (cell, input) in [
+            ("A1", "10"),
+            ("A2", "=A1*0"),
+            ("B1", "=Cnt(1,A1)"),
+            ("B2", "=Cnt(2,A2)"),
+            // A9 lies outside every formula's spill reach.
+            ("B3", "=Cnt(3,A9)"),
+        ] {
+            assert!(enter_held(&mut book, at(s, cell), input).accepted());
+        }
+        let check = |book: &mut HostSession, intent, step: &str, expected: [f64; 3]| {
+            assert!(book.dispatch(intent).accepted());
+            while book.has_pending_calculation() {
+                assert!(!matches!(
+                    book.advance_calculation(),
+                    HostProgress::Failed(_)
+                ));
+            }
+            for (cell, count) in ["B1", "B2", "B3"].into_iter().zip(expected) {
+                assert_eq!(
+                    calculated(book.host(), at(s, cell)),
+                    Some(CalcValue::number(count)),
+                    "{backend:?}: {step} {cell}"
+                );
+            }
+        };
+        let full = SkinIntent::Calculate {
+            scope: calc_engine::CalcScope::Workbook,
+            selection: calc_engine::EvalSelection::ForceAll,
+        };
+        check(&mut book, full, "full", [1.0, 1.0, 1.0]);
+        check(&mut book, SkinIntent::Recalculate, "clean", [1.0, 1.0, 1.0]);
+        assert!(enter_held(&mut book, at(s, "C9"), "99").accepted());
+        check(&mut book, SkinIntent::Recalculate, "unrelated", [1.0, 1.0, 1.0]);
+        assert!(enter_held(&mut book, at(s, "A1"), "10").accepted());
+        check(&mut book, SkinIntent::Recalculate, "same value", [2.0, 2.0, 1.0]);
+        assert!(enter_held(&mut book, at(s, "A1"), "11").accepted());
+        check(&mut book, SkinIntent::Recalculate, "changed", [3.0, 3.0, 1.0]);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_vba_new_registration_rebinds_an_unknown_call_and_preserves_unrelated_results() {

@@ -154,6 +154,7 @@ fn seed_dependents(seeds: &[InputSeed<'_>]) -> Vec<Vec<NodeId>> {
         .iter()
         .map(|seed| match seed {
             InputSeed::Cell { dependents, .. }
+            | InputSeed::Rewrite { dependents, .. }
             | InputSeed::Area { dependents, .. }
             | InputSeed::Spill { dependents, .. }
             | InputSeed::Name { dependents, .. } => dependents.clone(),
@@ -167,6 +168,7 @@ fn cell_seed_map(seeds: &[InputSeed<'_>]) -> BTreeMap<CellKey, Vec<NodeId>> {
         .iter()
         .map(|seed| match seed {
             InputSeed::Cell { at, dependents, .. } => (*at, dependents.clone()),
+            InputSeed::Rewrite { at, .. } => panic!("unexpected rewrite seed {at:?}"),
             InputSeed::Name { key, .. } => panic!("unexpected name seed {key:?}"),
             InputSeed::Area { area, .. } | InputSeed::Spill { area, .. } => {
                 panic!("unexpected area seed {area:?}")
@@ -215,7 +217,9 @@ fn clear_readers(
         .iter()
         .map(|seed| match seed {
             InputSeed::Area { area, dependents } => (*area, dependents.clone()),
-            InputSeed::Cell { at, .. } => panic!("unexpected cell seed {at:?}"),
+            InputSeed::Cell { at, .. } | InputSeed::Rewrite { at, .. } => {
+                panic!("unexpected cell seed {at:?}")
+            }
             InputSeed::Spill { anchor, .. } => panic!("unexpected spill seed {anchor:?}"),
             InputSeed::Name { key, .. } => panic!("unexpected name seed {key:?}"),
         })
@@ -1096,8 +1100,10 @@ fn ceng_m1_1__input_sharing() {
 
     // 2. An edit changes Alpha!A1's literal, sets Alpha!B1 to the text it already holds, gives
     //    Gamma!B2 a literal, clears an empty area of Gamma and adds a formula at Alpha!D1. The
-    //    engine reads each cell's prior input from the base snapshot's page: Alpha!B1 and the
-    //    empty area change no calculation input and seed nothing.
+    //    engine reads each cell's prior input from the base snapshot's page. Alpha!B1 changes no
+    //    input, but its readers are seeded as a rewrite (Excel calls the dependents of a cell
+    //    rewritten with its own value again: EXCEL_CALC_PROBES.md P02/P03); the empty area seeds
+    //    nothing.
     let edit = batch(
         1,
         vec![
@@ -1129,11 +1135,15 @@ fn ceng_m1_1__input_sharing() {
             before: None,
             ..
         },
+        InputSeed::Rewrite { at: seed_b1, .. },
     ] = prepared.seeds()
     else {
-        panic!("expected three cell seeds, got {:?}", prepared.seeds());
+        panic!("expected three cell seeds and a rewrite, got {:?}", prepared.seeds());
     };
-    assert_eq!((*seed_a1, *seed_d1, *seed_gamma_b2), (a1, d1, gamma_b2));
+    assert_eq!(
+        (*seed_a1, *seed_d1, *seed_gamma_b2, *seed_b1),
+        (a1, d1, gamma_b2, b1)
+    );
     assert_eq!(**before_a1, number(5.0));
     let page_a1 = root1.page_of(a1).unwrap();
     let in_page_a1 = page_a1.get(1, 1).unwrap();
