@@ -123,7 +123,7 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
     };
     let used = move || {
         formula.with(|text| functions_in(text)).into_iter().map(|(name, span)| {
-            let description = one_line_description(&name).unwrap_or_else(|| "Not a function in DNA Calc's catalogue".to_owned());
+            let description = one_line_description(&name).unwrap_or_else(|| "DNA Calc knows no function by this name".to_owned());
             let page = handbook_for(&name);
             let label = name.clone();
             view! {

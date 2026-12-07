@@ -1527,7 +1527,7 @@ impl FormulaAssist {
                     }
                     None => view! {
                         <div class="oc-sig oc-err" data-onecalc="signature">
-                            {format!("{} is not a function in calc-func's catalogue", site.callee)}
+                            {format!("DNA Calc knows no function named {}", site.callee)}
                         </div>
                     }
                     .into_any(),
@@ -1722,32 +1722,60 @@ pub fn registered_help_view(descriptor: calc_fml::CallableDescriptor) -> impl In
     }
 }
 
+/// What a reader needs to know about a function beyond its description (dc-404gp): whether DNA
+/// Calc calculates it and where Excel holds it, in reader words. `None` when there is nothing to
+/// say: DNA Calc calculates it and nothing limits where Excel runs it.
+pub fn status_words(target: FunctionCallTarget<'_>) -> Option<String> {
+    let name = target.spelling();
+    let calculated = match target.implementation() {
+        calc_func::Implementation::Held | calc_func::Implementation::Binding => None,
+        calc_func::Implementation::NotHeld { .. } => Some(format!(
+            "DNA Calc does not calculate {name} yet: a formula that uses it is refused."
+        )),
+        calc_func::Implementation::Deferred { class } => Some(match class {
+            calc_func::Deferral::ExternalService => format!(
+                "DNA Calc does not calculate {name}: it fetches data from an online service, which DNA Calc does not call."
+            ),
+            calc_func::Deferral::Python => format!(
+                "DNA Calc does not calculate {name}: it runs in Excel's Python service, which DNA Calc does not have."
+            ),
+            calc_func::Deferral::ListsInCells => format!(
+                "DNA Calc does not calculate {name} yet: it works on lists in cells, an Excel Insider Beta feature."
+            ),
+        }),
+    };
+    let excel = match target.availability() {
+        calc_func::Availability::Unspecified => None,
+        calc_func::Availability::ListsInCellsBeta => {
+            Some("In Excel, only in the Insider Beta, for workbooks at compatibility version 3.")
+        }
+        calc_func::Availability::AbsentOnWindows => {
+            Some("Excel for Windows does not have it: there the name gives #NAME?.")
+        }
+        calc_func::Availability::MacroSheetOnly => {
+            Some("Excel runs it only on a macro sheet: a worksheet formula that uses it is refused.")
+        }
+    };
+    match (calculated, excel) {
+        (None, None) => None,
+        (Some(words), None) => Some(words),
+        (None, Some(excel)) => Some(excel.to_owned()),
+        (Some(words), Some(excel)) => Some(format!("{words} {excel}")),
+    }
+}
+
+/// How many arguments a function takes, as a sentence: "SUM takes 1 to 255 arguments."
+pub fn arity_line(target: FunctionCallTarget<'_>) -> String {
+    format!("{} {}.", target.spelling(), arity_text(target))
+}
+
 /// The function help panel for one function.
 pub fn help_view(target: FunctionCallTarget<'static>) -> impl IntoView {
     let signature = target.signature_help().display;
-    let status = match target.implementation() {
-        calc_func::Implementation::Held => "Held".to_owned(),
-        calc_func::Implementation::Binding => "Formula binding".to_owned(),
-        calc_func::Implementation::NotHeld { owner } => format!("Not held; owned by {owner}"),
-        calc_func::Implementation::Deferred { class } => {
-            format!("Deferred ({class:?}); owned by {}", class.owner())
-        }
-    };
-    let availability = match target.availability() {
-        calc_func::Availability::Unspecified => "Availability not established",
-        calc_func::Availability::ListsInCellsBeta => {
-            "Insider Beta; workbook compatibility version 3"
-        }
-        calc_func::Availability::AbsentOnWindows => {
-            "Not in Excel for Windows (the name gives #NAME?)"
-        }
-        calc_func::Availability::MacroSheetOnly => {
-            "Macro sheets only (refused in a worksheet formula)"
-        }
-    };
+    let status = status_words(target)
+        .map(|words| view! { <p data-onecalc="help-status">{words}</p> });
     let description = help::description(target)
-        .unwrap_or("No description in calc-func's help text.")
-        .to_owned();
+        .map(|text| view! { <p data-onecalc="help-description">{text}</p> });
     // Our own description, with a link to Microsoft's article where there is one.
     let source = help::help(target)
         .and_then(|h| h.source)
@@ -1765,10 +1793,10 @@ pub fn help_view(target: FunctionCallTarget<'static>) -> impl IntoView {
         <aside class="oc-help" data-onecalc="function-help">
             <h3 data-onecalc="help-name">{target.spelling()}</h3>
             <code data-onecalc="help-signature">{signature}</code>
-            <p data-onecalc="help-description">{description}</p>
-            <p data-onecalc="help-status">{status}"; "{availability}</p>
+            {description}
+            {status}
             {source}
-            <p>{format!("{}; in calc-func's catalogue.", arity_text(target))}</p>
+            <p data-onecalc="help-arity">{arity_line(target)}</p>
         </aside>
     }
 }
@@ -1820,5 +1848,37 @@ mod tests {
             .collect();
         assert!(classes[1].ends_with("oc-diag"));
         assert!(!classes[classes.len() - 1].ends_with("oc-diag"));
+    }
+
+    /// dc-404gp: the function card speaks to a reader. SUM, which DNA Calc calculates and Excel
+    /// holds everywhere, needs no status line; no function's card shows tracker words (a bead
+    /// id, "Held", "Availability", the crate's name or its catalogue).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_404gp_the_function_card_has_no_tracker_words() {
+        let sum = catalogue()
+            .resolve_surface(Notation::Call, "SUM")
+            .expect("SUM");
+        assert_eq!(status_words(sum), None, "nothing to say about SUM");
+        assert_eq!(arity_line(sum), "SUM takes 1 to 255 arguments.");
+        let call = catalogue()
+            .resolve_surface(Notation::Call, "CALL")
+            .expect("CALL");
+        let words = status_words(call).expect("CALL is not calculated here");
+        assert!(words.starts_with("DNA Calc does not calculate CALL"), "{words}");
+        let jargon = ["dc-", "Held", "held", "Availability", "calc-func", "catalogue", "Deferred", "owned by"];
+        let mut seen = Vec::new();
+        for target in catalogue()
+            .surfaces()
+            .filter(|target| target.notation() == Notation::Call)
+        {
+            let lines = [status_words(target).unwrap_or_default(), arity_line(target)];
+            for line in lines {
+                if let Some(word) = jargon.iter().find(|word| line.contains(**word)) {
+                    seen.push(format!("{}: {word} in {line:?}", target.spelling()));
+                }
+            }
+        }
+        assert!(seen.is_empty(), "{} lines with tracker words, first {:?}", seen.len(), seen.first());
     }
 }

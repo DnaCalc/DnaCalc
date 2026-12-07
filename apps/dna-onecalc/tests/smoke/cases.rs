@@ -690,17 +690,17 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         checks: &[Check::Text("completion-label", "Module1.Add2")],
     },
     Case {
-        name: "function status: a held function says so with its availability",
+        name: "function status: a function DNA Calc calculates needs no status line (dc-404gp)",
         actions: &[Action::Formula("=SUM")],
-        checks: &[Check::Starts(
-            "help-status",
-            "Held; Availability not established",
-        )],
+        checks: &[
+            Check::Text("help-arity", "SUM takes 1 to 255 arguments."),
+            Check::Absent("help-status"),
+        ],
     },
     Case {
-        name: "function status: a function this build does not hold names its owner",
+        name: "function status: a function DNA Calc does not calculate says so in reader words (dc-404gp)",
         actions: &[Action::Formula("=CALL")],
-        checks: &[Check::Starts("help-status", "Not held; owned by dc-snz.2")],
+        checks: &[Check::Starts("help-status", "DNA Calc does not calculate CALL yet")],
     },
     Case {
         name: "F9: the selected part is replaced by its value, selected, and the result follows",
