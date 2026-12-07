@@ -2294,29 +2294,69 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
         log,
         "shape refusals are atomic"
     );
-    for text in ["=1+1", "123", "TRUE", "'literal"] {
-        let AutoValue::Array(mut ambiguous) = array() else {
+    // A text that reads as a date is refused (dc-ye8dd) before any cell is written.
+    let AutoValue::Array(mut dated) = array() else {
+        unreachable!()
+    };
+    dated.values[3] = AutoValue::text("1/2");
+    assert!(matches!(
+        invoke_kind(
+            &model,
+            &block,
+            "Value2",
+            InvokeKind::Put,
+            vec![AutoValue::Array(dated)]
+        ),
+        Err(AutoError::NotModelled {
+            owner: "dc-ye8dd",
+            ..
+        })
+    ));
+    assert_eq!(
+        host.session.borrow().intent_log().len(),
+        log,
+        "a refused text refuses before any cell is written"
+    );
+    // A formula through Range.Value in Manual calculation is not measured (E11 ran Automatic).
+    let AutoValue::Array(mut formula) = array() else {
+        unreachable!()
+    };
+    formula.values[3] = AutoValue::text("=1+1");
+    assert!(matches!(
+        invoke_kind(
+            &model,
+            &block,
+            "Value2",
+            InvokeKind::Put,
+            vec![AutoValue::Array(formula)]
+        ),
+        Err(AutoError::NotModelled {
+            owner: "dc-1nbp.6",
+            ..
+        })
+    ));
+    assert_eq!(host.session.borrow().intent_log().len(), log);
+    // Other texts read as Excel's E11 puts read them (ww17): a number, a logical, and the text
+    // after an apostrophe.
+    for (text, expected) in [
+        ("123", AutoValue::R8(123.)),
+        ("TRUE", AutoValue::Bool(true)),
+        ("'literal", AutoValue::text("literal")),
+    ] {
+        let AutoValue::Array(mut typed) = array() else {
             unreachable!()
         };
-        ambiguous.values[3] = AutoValue::text(text);
-        assert!(matches!(
-            invoke_kind(
-                &model,
-                &block,
-                "Value2",
-                InvokeKind::Put,
-                vec![AutoValue::Array(ambiguous)]
-            ),
-            Err(AutoError::NotModelled {
-                owner: "dc-1nbp.6",
-                ..
-            })
-        ));
-        assert_eq!(
-            host.session.borrow().intent_log().len(),
-            log,
-            "ambiguous text refuses before any cell is written"
-        );
+        typed.values[3] = AutoValue::text(text);
+        invoke_kind(
+            &model,
+            &block,
+            "Value2",
+            InvokeKind::Put,
+            vec![AutoValue::Array(typed)],
+        )
+        .unwrap();
+        let read = invoke(&model, &range(&model, "B21"), "Value2", vec![]).unwrap();
+        assert_eq!(format!("{read:?}"), format!("{expected:?}"), "{text}");
     }
     invoke_kind(
         &model,
@@ -4854,6 +4894,117 @@ fn dc_1nbp_6_e11_value2_arrays_repeat_across_areas() {
         let actual = invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
         assert!(matches!(actual, AutoValue::Empty), "{address}: {actual:?}");
     }
+}
+
+/// E11 in ww17 (Excel 16.0.20625.20108, en-US, `ww17-e11-text-assignment.jsonl`): 136 puts of a
+/// text through Range.Value and Range.Value2 into cells formatted General, `@`, `0.00` and
+/// `yyyy-mm-dd`, each read back as Value, Value2, Formula and NumberFormat. A case either reads
+/// back exactly as Excel's did or its put is a typed refusal; the count of exact cases is asserted.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nbp_6_e11_text_puts_read_back_as_excel() {
+    let trace = std::str::from_utf8(include_bytes!(
+        "../../calc-xll-reference/traces/2026-11-14-om-probes/ww17-e11-text-assignment.jsonl"
+    ))
+    .unwrap();
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            locale: Some(calc_func::locale::format_profile(
+                calc_func::locale::LocaleId::EnUs,
+            )),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (host, model) = setup_session(session);
+    // The capture ran on 2026-11-25 local time; a date typed without a year takes that year.
+    host.session.borrow_mut().set_clock(Some(46351.0));
+    let units = |value: &serde_json::Value| -> Vec<u16> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|unit| u16::from_str_radix(unit.as_str().unwrap(), 16).unwrap())
+            .collect()
+    };
+    let excel = |reading: &serde_json::Value| -> AutoValue {
+        let bits = || {
+            let bits = reading["bits"].as_str().unwrap();
+            f64::from_bits(u64::from_str_radix(bits.trim_start_matches("0x"), 16).unwrap())
+        };
+        match reading["variantType"].as_i64().unwrap() {
+            0 => AutoValue::Empty,
+            5 => AutoValue::R8(bits()),
+            7 => AutoValue::Date(bits()),
+            8 => AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(units(
+                &reading["utf16"],
+            ))),
+            10 => AutoValue::Error(reading["value"].as_i64().unwrap() as i32 & 0xffff),
+            11 => AutoValue::Bool(reading["value"].as_bool().unwrap()),
+            other => panic!("variant type {other}"),
+        }
+    };
+    let same = |ours: &AutoValue, theirs: &AutoValue| match (ours, theirs) {
+        (AutoValue::R8(a), AutoValue::R8(b)) | (AutoValue::Date(a), AutoValue::Date(b)) => {
+            a.to_bits() == b.to_bits()
+        }
+        (AutoValue::Text(a), AutoValue::Text(b)) => {
+            a.utf16_code_units() == b.utf16_code_units()
+        }
+        (AutoValue::Empty, AutoValue::Empty) => true,
+        (AutoValue::Bool(a), AutoValue::Bool(b)) => a == b,
+        (AutoValue::Error(a), AutoValue::Error(b)) => a == b,
+        _ => false,
+    };
+    let (mut exact, mut refused, mut differ) = (0, 0, Vec::new());
+    for (row, line) in trace.lines().enumerate() {
+        let case: serde_json::Value = serde_json::from_str(line).unwrap();
+        let name = case["case"].as_str().unwrap();
+        let cell = range(&model, &format!("A{}", row + 1));
+        invoke_kind(
+            &model,
+            &cell,
+            "NumberFormat",
+            InvokeKind::Put,
+            vec![AutoValue::text(case["format"].as_str().unwrap())],
+        )
+        .unwrap();
+        let typed = AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(units(
+            &case["input_utf16"],
+        )));
+        let setter = case["setter"].as_str().unwrap();
+        match invoke_kind(&model, &cell, setter, InvokeKind::Put, vec![typed]) {
+            Err(AutoError::NotModelled { owner, .. }) => {
+                assert!(owner.starts_with("dc-"), "{name}: {owner}");
+                refused += 1;
+                continue;
+            }
+            Err(other) => panic!("{name}: {other:?}"),
+            Ok(_) => {}
+        }
+        let mut wrong = Vec::new();
+        for (member, key) in [
+            ("Value", "value"),
+            ("Value2", "value2"),
+            ("Formula", "formula"),
+            ("NumberFormat", "format_after"),
+        ] {
+            let ours = invoke(&model, &cell, member, vec![]).unwrap();
+            let theirs = excel(&case[key]);
+            if !same(&ours, &theirs) {
+                wrong.push(format!("{member} {ours:?} against {theirs:?}"));
+            }
+        }
+        if wrong.is_empty() {
+            exact += 1;
+        } else {
+            differ.push(format!("{name}: {}", wrong.join("; ")));
+        }
+    }
+    assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
+    assert_eq!((exact, refused), (124, 12));
 }
 
 // --- dc-piw0.10: the recorded Excel answers Q11-Q17 (one test each) ---------------------------------

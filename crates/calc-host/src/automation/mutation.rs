@@ -520,16 +520,15 @@ impl WorkbookAutomation {
         }
         // Convert every element before the first mutation: a refused element
         // cannot leave a partially written rectangle or emit an event.
-        let environment = session.host().entry_environment();
         let values = if let Some(a) = array {
-            a.values
-                .iter()
-                .map(|value| input(value, &environment))
-                .collect::<Result<Vec<_>, _>>()?
+            a.values.iter().map(put_value).collect::<Result<Vec<_>, _>>()?
         } else {
-            vec![input(value, &environment)?]
+            vec![put_value(value)?]
         };
+        let environment = session.host().entry_environment();
         let mut edits = Vec::new();
+        // Cells a text put gives Excel's scientific format (E11 `1E3` into General).
+        let mut scientific = Vec::new();
         let mut array_targets = (multi_area && array.is_some() && !broadcast).then(HashSet::new);
         for area in areas {
             for row in 0..area.row_count() {
@@ -554,17 +553,60 @@ impl WorkbookAutomation {
                     } else {
                         0
                     }];
-                    edits.push(match value {
-                        Some(input) => CellEdit::Set {
-                            at,
-                            input: input.clone(),
-                        },
+                    let input = match value {
+                        Put::Input(input) => input.clone(),
+                        Put::Text(text) => {
+                            let (input, exponent) =
+                                text_put(text, session.host().number_format(at), &environment)?;
+                            if exponent {
+                                scientific.push(GridArea::cell(at));
+                            }
+                            input
+                        }
+                    };
+                    edits.push(match input {
+                        Some(input @ CellInput::Formula(_)) => {
+                            // Whether Excel calculates a formula entered through Range.Value
+                            // in Manual mode, as it does a typed one (dc-hpng4), is unmeasured.
+                            if session.host().calc_mode() == crate::CalcMode::Manual {
+                                return Err(AutoError::not_modelled(
+                                    "Range.Value text that enters a formula in Manual calculation (E11)",
+                                    "dc-1nbp.6",
+                                ));
+                            }
+                            let edit = CellEdit::Set { at, input };
+                            // Which form Range.Value enters a formula that can return an
+                            // array in (legacy or dynamic) has not been measured.
+                            if matches!(session.authored(edit.clone()), CellEdit::SetArray { .. }) {
+                                return Err(AutoError::not_modelled(
+                                    "Range.Value text that enters a formula able to return an array (E11)",
+                                    "dc-1nbp.6",
+                                ));
+                            }
+                            edit
+                        }
+                        Some(input) => CellEdit::Set { at, input },
                         None => CellEdit::Clear {
                             area: GridArea::cell(at),
                         },
                     });
                 }
             }
+        }
+        if !scientific.is_empty() {
+            let patch = crate::FormatPatch {
+                number_format: Some("0.00E+00".to_owned()),
+                ..Default::default()
+            };
+            let mut formats = crate::format::prepare(session.host(), &scientific, &patch)
+                .map_err(|error| {
+                    AutoError::not_modelled(
+                        format!("Range.Value scientific number format: {error}"),
+                        "dc-1nbp.6",
+                    )
+                })?;
+            formats.append(&mut edits);
+            edits = formats;
         }
         Ok(SessionCommand::Edit { edits })
     }
@@ -818,12 +860,16 @@ fn xl_set_edits(area: GridArea, source: &CalcValue) -> Result<Vec<CellEdit>, Aut
     Ok(edits)
 }
 
-fn input(
-    value: &AutoValue,
-    environment: &calc_func::locale::CalcEnvironment,
-) -> Result<Option<CellInput>, AutoError> {
+/// A value of a `Range.Value` or `Value2` put: an input every cell takes, or a text each
+/// cell reads by its own number format ([`text_put`]).
+enum Put {
+    Input(Option<CellInput>),
+    Text(calc_value::ExcelText),
+}
+
+fn put_value(value: &AutoValue) -> Result<Put, AutoError> {
     let value = worksheet_function::to_calc(value)?;
-    Ok(match value.core_ref() {
+    Ok(Put::Input(match value.core_ref() {
         CoreRef::Empty => None,
         CoreRef::Number(v) => {
             // Excel's Range.Value2 writes flush -0.0 and signed subnormals to +0.0
@@ -844,26 +890,82 @@ fn input(
                     OWNER,
                 ));
             }
-            // Value assignment's entry/format coercions have not been measured by E11.
-            // Use the existing entry parser only to detect that ambiguity, never to invent
-            // Automation's conversion. Admit a string only when it remains identical text.
-            let text = String::from_utf16(v.utf16_code_units()).map_err(|_| {
-                AutoError::not_modelled("Range.Value text assignment conversion (E11)", "dc-1nbp.6")
-            })?;
-            match crate::interpret_entry_in(&text, Some(environment)) {
-                Ok(Some(CellInput::Text(input))) if input.text() == v => {
-                    Some(CellInput::Text(input))
-                }
-                _ => {
-                    return Err(AutoError::not_modelled(
-                        "Range.Value text assignment conversion (E11)",
-                        "dc-1nbp.6",
-                    ));
-                }
-            }
+            return Ok(Put::Text(v.clone()));
         }
         CoreRef::Logical(v) => Some(CellInput::Logical(v)),
         CoreRef::Error(v) => Some(CellInput::Error(v)),
         _ => return Err(geometry::type_mismatch()),
-    })
+    }))
+}
+
+/// What a text put through `Range.Value` or `Value2` stores in a cell of number format `format`,
+/// and whether the cell takes the scientific format `0.00E+00`. Excel 16.0.20625.20108 (ww17 E11,
+/// 136 puts, both members alike, `ww17-e11-text-assignment.jsonl`):
+/// - a cell formatted as text (`@`) keeps the text, the empty text too; a leading apostrophe is
+///   dropped (`'00123` is the text `00123`);
+/// - elsewhere the empty text clears the cell, a leading apostrophe makes the rest text (a lone
+///   `'` is the empty text), and other text reads as a typed entry: `TRUE`, `#N/A`, `=2+3` (a
+///   formula), `00123`, `+00123` and ` 23 ` (numbers; the format stays), `1E3` (1000, and a
+///   General cell becomes `0.00E+00`); a lone UTF-16 surrogate stays text.
+///
+/// A text that reads as a date, time, percentage or fraction (`1/2`, `2024-03-07`) is refused:
+/// the number format Excel gives a General cell then (`d-mmm`, `m/d/yyyy`) and the reading under
+/// other formats (`1/2` is 0.5 in a `0.00` cell) belong to dc-ye8dd.
+fn text_put(
+    text: &calc_value::ExcelText,
+    format: Option<&str>,
+    environment: &calc_func::locale::CalcEnvironment,
+) -> Result<(Option<CellInput>, bool), AutoError> {
+    let cell_text = |units: &[u16]| {
+        calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
+            units.to_vec(),
+        ))
+        .map(CellInput::Text)
+        .ok_or_else(|| AutoError::not_modelled("Range.Value text assignment (E11)", "dc-1nbp.6"))
+    };
+    let units = text.utf16_code_units();
+    if units.first() == Some(&u16::from(b'\'')) {
+        return Ok((Some(cell_text(&units[1..])?), false));
+    }
+    if format == Some("@") {
+        return Ok((Some(cell_text(units)?), false));
+    }
+    if units.is_empty() {
+        return Ok((None, false));
+    }
+    let Ok(typed) = String::from_utf16(units) else {
+        // An unpaired surrogate reads as no number, logical or error.
+        if units.first() == Some(&u16::from(b'=')) {
+            return Err(AutoError::not_modelled(
+                "Range.Value formula text with an unpaired surrogate (E11)",
+                "dc-1nbp.6",
+            ));
+        }
+        return Ok((Some(cell_text(units)?), false));
+    };
+    match crate::interpret_entry_in(&typed, Some(environment)) {
+        Ok(Some(CellInput::Number(number))) => {
+            let plain = typed.trim_matches(' ');
+            if !crate::entry::is_plain_number(plain) {
+                return Err(AutoError::not_modelled(
+                    "Range.Value text that reads as a date, time, percentage or fraction (E11)",
+                    "dc-ye8dd",
+                ));
+            }
+            let general = format.is_none_or(|format| format.eq_ignore_ascii_case("General"));
+            Ok((
+                Some(CellInput::Number(number)),
+                general && plain.contains(['e', 'E']),
+            ))
+        }
+        Ok(input) => Ok((input, false)),
+        Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
+            "Range.Value text that may read as a number, date or formula (E11)",
+            "dc-ye8dd",
+        )),
+        Err(refusal) => Err(AutoError::not_modelled(
+            format!("Range.Value text Excel's entry would not take: {refusal}"),
+            "dc-1nbp.6",
+        )),
+    }
 }

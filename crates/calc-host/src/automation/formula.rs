@@ -124,6 +124,9 @@ impl WorkbookAutomation {
                                     FORMULA_OWNER,
                                 )),
                             }
+                        } else if let Some(CellInput::Text(text)) = input {
+                            // The stored code units, an unpaired surrogate too (ww17 E11).
+                            Ok(AutoValue::Text(text.text().clone()))
                         } else {
                             Ok(AutoValue::text(&constant_entry_text(input)))
                         };

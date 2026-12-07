@@ -2295,7 +2295,7 @@ impl HostSession {
     /// return an array is authored as a dynamic array over that cell, as Excel stores a formula
     /// typed or pasted into a cell, so the engine spills its result. A formula whose text the
     /// parser does not read is left as typed, for the edit to refuse.
-    fn authored(&self, edit: CellEdit) -> CellEdit {
+    pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
         Self::authored_with_names(&self.host.model, edit, &BTreeMap::new())
     }
 
