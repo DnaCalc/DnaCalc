@@ -7,6 +7,8 @@ use calc_skin::{Coverage, HyperlinkTarget, Interest, ModelChange, RawValue, Refu
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
 
+pub const OPEN: &str = "classic.hyperlink";
+
 const DISPLAY: FieldId = "hyperlink.display";
 const INTERNAL_DISPLAY: FieldId = "hyperlink.internal-display";
 const ADDRESS: FieldId = "hyperlink.address";
@@ -18,7 +20,7 @@ const OPENED_TAB: FieldId = "hyperlink.opened-tab";
 
 pub static FAMILY: Family = Family {
     id: "hyperlink",
-    command: "classic.hyperlink",
+    command: OPEN,
     label: "Insert/Edit Hyperlink",
     chords: &["Ctrl+K"],
     when: "mode:ready && writable",

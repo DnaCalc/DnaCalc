@@ -10934,6 +10934,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Paste is the only edit", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic worksheet context menu opens Insert, Delete and Link in Excel's order",
+        actions: &[
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Wait(Check::Js(
+                "the menu lists Excel's cell actions in order",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,classic.hyperlink'",
+            )),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert']"),
+            Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='insert']")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.delete']"),
+            Action::Wait(Check::Rendered("[data-dialog='delete'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='delete']")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.hyperlink']"),
+            Action::Wait(Check::Rendered("[data-dialog='hyperlink'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+        ],
+        checks: &[
+            Check::Absent("[data-dialog='hyperlink']"),
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Value("name-box", "B3"),
+            Check::Js("the three dialogs made no edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -13891,7 +13923,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
-    CELL_CONTEXT: 5,
+    CELL_CONTEXT: 6,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -16015,7 +16047,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-cell-context",
         start: CELL_CONTEXT,
         end: DIALOGS,
-        core: 5,
+        core: 6,
         setup: &[],
     },
     CaseGroup {

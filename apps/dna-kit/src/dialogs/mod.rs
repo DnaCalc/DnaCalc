@@ -8,7 +8,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
-mod hyperlink;
+pub mod hyperlink;
 pub mod insert_delete;
 pub mod merge;
 pub mod create_table;
