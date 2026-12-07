@@ -618,8 +618,8 @@ fn dc_snz_14__binary_save_replaces_a_plain_formula_and_drops_the_chain() {
     assert!(!has("xl/worksheets/binaryIndex1.bin"), "{names:?}");
 }
 
-/// dc-snz.14: formulas entered in an opened .xlsb are written into the binary package, in a new
-/// cell, over a formula and over a constant: their tokens are those Excel writes for the same text
+/// dc-snz.14: formulas entered in an opened .xlsb are written into the binary package, in new
+/// cells, over a formula and over a constant (with a space, and a future function): their tokens are those Excel writes for the same text
 /// (calc-doc's encoder, checked against the formulas of Excel's own binary files) and their cached
 /// values are DNA Calc's results. Reopened,
 /// each reads back as entered with DNA Calc's value cached. A formula Excel stores as a dynamic
@@ -640,7 +640,18 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     assert_eq!(host.model().cell(h1), None);
     assert!(matches!(host.model().cell(b9), Some(CellInput::Formula(_))));
     assert!(matches!(host.model().cell(a1), Some(input) if !matches!(input, CellInput::Formula(_))));
-    let entered = [(h1, "A1*2"), (b9, "SUM(A1:A3)"), (a1, "ROUND(7/3,2)+1")];
+    // H2: a future function whose name record the workbook holds (B13 `_xlfn.ACOT(2)`, which
+    // the model holds with Excel's prefix, as it reads it back); a space after a comma.
+    let b13 = at(cases, "B13");
+    assert!(matches!(host.model().cell(b13),
+        Some(CellInput::Formula(held)) if held.rendered().to_string_lossy() == "_xlfn.ACOT(2)"));
+    let entered = [
+        (h1, "A1*2"),
+        (b9, "SUM(A1:A3)"),
+        (a1, "ROUND(7/3, 2)+1"),
+        (at(cases, "H2"), "ACOT(3)"),
+    ];
+    let read_back = |text: &str| if text == "ACOT(3)" { "_xlfn.ACOT(3)" } else { text }.to_owned();
     edit(
         &mut host,
         entered
@@ -664,7 +675,7 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     for ((at, text), result) in entered.iter().zip(&results) {
         match reopened.model().cell(*at) {
             Some(CellInput::Formula(held)) => {
-                assert_eq!(held.rendered().to_string_lossy(), *text)
+                assert_eq!(held.rendered().to_string_lossy(), read_back(text))
             }
             other => panic!("{text}: {other:?}"),
         }

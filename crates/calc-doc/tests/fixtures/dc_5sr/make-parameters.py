@@ -1,6 +1,6 @@
 """Generates crates/calc-doc/src/xlsb/parameters.rs (dc-snz.14): the parameter kinds of the
-worksheet functions by function number, from the Ftab table of the published MS-XLSB
-specification (the .docx of v20251113), IF in its worksheet form.
+worksheet functions by function number, and of the future functions by name, from the Ftab
+tables of the published MS-XLSB specification (the .docx of v20251113), IF in its worksheet form.
 
     python3 -I make-parameters.py "[MS-XLSB]-251113.docx" > ../../../src/xlsb/parameters.rs
 """
@@ -112,5 +112,30 @@ print('pub(crate) const PARAMETERS: &[(u16, &str, &str, &str)] = &[')
 for n, name, p, r in rows:
     print(f'    ({n}, "{name}", "{p}", "{r}"),')
 print('];')
-print(len(rows), len(bad), file=sys.stderr)
+future = []
+for key, value in d.items():
+    if key.isdigit(): continue
+    if 'takes no parameters' in value['params'] and not re.search(r'params\s*=', value['params']):
+        future.append((key, '', '')); continue
+    g = grammar(value['name'], value['params'])
+    if g is None: bad.append(key); continue
+    try:
+        items, _ = parse(tokens(g))
+        p, r = flatten(items)
+        # A grammar whose fixed kinds run past 64 (LET's name and value pairs) is left out.
+        if len(p) <= 64:
+            future.append((key, p, r))
+        else:
+            bad.append((key, 'more than 64 fixed parameters'))
+    except Exception as e:
+        bad.append((key, g, str(e)))
+future.sort()
+print('')
+print('/// The future functions (MS-XLSB 2.5.98.10, the table of functions a formula calls through a')
+print('/// name with Excel\'s `_xlfn.` prefix): (file name, fixed parameter kinds, repeating kinds).')
+print('pub(crate) const FUTURE_PARAMETERS: &[(&str, &str, &str)] = &[')
+for name, p, r in future:
+    print(f'    ("{name}", "{p}", "{r}"),')
+print('];')
+print(len(rows), len(future), len(bad), file=sys.stderr)
 for b in bad[:40]: print(b, file=sys.stderr)
