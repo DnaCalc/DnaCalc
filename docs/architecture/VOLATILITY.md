@@ -18,8 +18,12 @@ Two facts about the instrument itself:
 - `ca` is also set on dependents of volatile cells (X7), so it is the whole volatile cone's bit, not the formula's
   own. The token is the formula's own.
 - A user function cell whose only dependence is a bare reference argument (`=Cnt(A1)`) is not recalculated when
-  `A1` is volatile (`instr`, X7 F3/F6; recalculated when `A1` is edited). Not explained; it is a dependent
-  behaviour the evaluator does not model today. Concatenation (`Cnt(A1&"")`) makes the dependence normal.
+  `A1` is volatile (`instr`, X7 F3/F6; recalculated when `A1` is edited). It is a dependent behaviour the
+  evaluator does not model today. Concatenation (`Cnt(A1&"")`) makes the dependence normal. Answer 15's X4
+  (EXCEL_CALC_PROBES.md section 5) gives the rule: a reference, a range or a name passed to a user function is
+  skipped (`Cnt(A1)`, `Cnt(A1:A2)`, `Cnt(NamedA1)`, a Variant parameter never read); a value (`Cnt(A1&"")`,
+  `Cnt(+A1)`) or a Double parameter, which coerces at entry, recalculates; the same for a VBA, RAND or `!` XLL
+  source.
 
 ## 2. The rule that holds: one flag, set by the formula's token, overwritten by ordered events (F2)
 
@@ -175,7 +179,12 @@ accepts; `#` volatility needs a reference passed; a name use is an event.
   every trial).
 - Automatic-mode calculation on open and Open-event behaviour; `CalculateFull` in Automatic mode; workbooks with
   `fullCalcOnLoad`; iteration mode; data tables.
-- The reference-only dependents quirk (section 1): its cause and its rule for ranges and names.
+- The reference-only dependents quirk (section 1): its rule is measured (answer 15 X4), its cause is not; the `#`
+  XLL source was not run.
+- A formula holding INDIRECT or OFFSET whose volatility a user function cleared (`=INDIRECT(A1)+VFalse()`,
+  `=B1+INDIRECT(A1)+VFalse()`) is dirtied by none of its precedents, its own argument cell and a static `B1`
+  included (answer 15 X1 (d)-(g), X5); an INDEX formula is dirtied as usual. Why, and whether a `#` XLL request
+  does the same, is not measured.
 - Why Excel died between trials in some multi-trial runs (`RPC failed`, three times, no pattern found); each
   affected reading was repeated in its own run (`x4r2`, `x4r3`, `p5r2`, `p5r3`).
 - Behaviour on other builds, on Mac, and with Excel's calculation version other than 191029.

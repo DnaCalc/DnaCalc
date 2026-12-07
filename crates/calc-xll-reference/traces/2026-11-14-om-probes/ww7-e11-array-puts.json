@@ -1,0 +1,688 @@
+{
+ "source": "ww7 Windows lane, R2 dnacalc-evidence/excel/ww7-windows-evidence-20261122T224504Z: evidence/range-qualified/observations.json (cells) and bank-rows/range-value2.json (input arrays); equal-areas used the same 2x2 array as unequal-height",
+ "member": "Range.Value2 put of a VT_ARRAY|VT_VARIANT of R8 into Application.Union of the ranges, through IDispatch",
+ "excel_file_version": "16.0.20527.20196",
+ "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+ "started": "2026-11-22T22:36:28.3024738Z",
+ "cases": [
+  {
+   "id": "equal-areas",
+   "ranges": [
+    "A1:B2",
+    "E1:F2"
+   ],
+   "array": {
+    "rows": 2,
+    "columns": 2,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000"
+     ],
+     [
+      "4035000000000000",
+      "4036000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "kind": "empty"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$F$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "kind": "empty"
+    },
+    "$C$3": {
+     "kind": "empty"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "kind": "empty"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "broadcast",
+   "ranges": [
+    "A1:B2",
+    "E1:E3"
+   ],
+   "array": {
+    "rows": 1,
+    "columns": 1,
+    "bits": [
+     [
+      "4026000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$1": {
+     "kind": "empty"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "kind": "empty"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$2": {
+     "kind": "empty"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "kind": "empty"
+    },
+    "$C$3": {
+     "kind": "empty"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "unequal-height",
+   "ranges": [
+    "A1:B2",
+    "E1:F3"
+   ],
+   "array": {
+    "rows": 2,
+    "columns": 2,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000"
+     ],
+     [
+      "4035000000000000",
+      "4036000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "kind": "empty"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$F$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "kind": "empty"
+    },
+    "$C$3": {
+     "kind": "empty"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "code": 2042,
+     "kind": "error"
+    },
+    "$F$3": {
+     "code": 2042,
+     "kind": "error"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "unequal-width",
+   "ranges": [
+    "A1:B2",
+    "E1:G2"
+   ],
+   "array": {
+    "rows": 2,
+    "columns": 2,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000"
+     ],
+     [
+      "4035000000000000",
+      "4036000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$G$1": {
+     "code": 2042,
+     "kind": "error"
+    },
+    "$A$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "kind": "empty"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$F$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$G$2": {
+     "code": 2042,
+     "kind": "error"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "kind": "empty"
+    },
+    "$C$3": {
+     "kind": "empty"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "kind": "empty"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "wide-payload",
+   "ranges": [
+    "A1:B2",
+    "E1:F2"
+   ],
+   "array": {
+    "rows": 1,
+    "columns": 3,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000",
+      "402a000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$F$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "kind": "empty"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$F$2": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "kind": "empty"
+    },
+    "$C$3": {
+     "kind": "empty"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "kind": "empty"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "overlap",
+   "ranges": [
+    "A1:B2",
+    "B2:C3"
+   ],
+   "array": {
+    "rows": 2,
+    "columns": 2,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000"
+     ],
+     [
+      "4035000000000000",
+      "4036000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "kind": "empty"
+    },
+    "$F$1": {
+     "kind": "empty"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "kind": "empty"
+    },
+    "$F$2": {
+     "kind": "empty"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$C$3": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "kind": "empty"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  },
+  {
+   "id": "overlap-reversed",
+   "ranges": [
+    "B2:C3",
+    "A1:B2"
+   ],
+   "array": {
+    "rows": 2,
+    "columns": 2,
+    "bits": [
+     [
+      "4026000000000000",
+      "4028000000000000"
+     ],
+     [
+      "4035000000000000",
+      "4036000000000000"
+     ]
+    ]
+   },
+   "put": {
+    "ok": true,
+    "answer": null
+   },
+   "cells": {
+    "$A$1": {
+     "bits": "4026000000000000",
+     "kind": "R8"
+    },
+    "$B$1": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$C$1": {
+     "kind": "empty"
+    },
+    "$D$1": {
+     "kind": "empty"
+    },
+    "$E$1": {
+     "kind": "empty"
+    },
+    "$F$1": {
+     "kind": "empty"
+    },
+    "$G$1": {
+     "kind": "empty"
+    },
+    "$A$2": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$B$2": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$C$2": {
+     "bits": "4028000000000000",
+     "kind": "R8"
+    },
+    "$D$2": {
+     "kind": "empty"
+    },
+    "$E$2": {
+     "kind": "empty"
+    },
+    "$F$2": {
+     "kind": "empty"
+    },
+    "$G$2": {
+     "kind": "empty"
+    },
+    "$A$3": {
+     "kind": "empty"
+    },
+    "$B$3": {
+     "bits": "4035000000000000",
+     "kind": "R8"
+    },
+    "$C$3": {
+     "bits": "4036000000000000",
+     "kind": "R8"
+    },
+    "$D$3": {
+     "kind": "empty"
+    },
+    "$E$3": {
+     "kind": "empty"
+    },
+    "$F$3": {
+     "kind": "empty"
+    },
+    "$G$3": {
+     "kind": "empty"
+    }
+   }
+  }
+ ]
+}

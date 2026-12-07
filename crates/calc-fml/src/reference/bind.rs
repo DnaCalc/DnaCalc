@@ -222,7 +222,8 @@ pub enum NameScope {
     /// An unqualified name in a formula on this sheet: the sheet's own name of that spelling,
     /// else the workbook's.
     Formula(SheetId),
-    /// A name qualified by this sheet (`Sheet2!TaxRate`): that sheet's own name.
+    /// A name qualified by this sheet (`Sheet2!TaxRate`): that sheet's own name, else the
+    /// workbook's (Excel 16.0.20625, dc-1nbp.23).
     Sheet(SheetId),
 }
 

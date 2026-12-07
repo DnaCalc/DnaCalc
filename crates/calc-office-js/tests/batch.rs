@@ -176,13 +176,15 @@ fn worksheet_notifications_stay_with_their_workbook_incarnation() {
             kind,
         })
     };
+    // The host raises a person's Change after the calculation it starts (Excel's COM order,
+    // ww8, dc-1nbp.3.1); Office.js's own order is not measured (dc-1nbp.30).
     assert_eq!(
         events.drain(),
         vec![
+            packet(WorksheetEvent::Calculated),
             packet(WorksheetEvent::Changed {
                 address: WireValue::text("$A$1")
             }),
-            packet(WorksheetEvent::Calculated),
         ],
     );
     assert!(events.drain().is_empty());

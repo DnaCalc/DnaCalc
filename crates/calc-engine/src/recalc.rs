@@ -1575,14 +1575,15 @@ fn begin_with_scope(
     let reach: ReachFilter<'_> =
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool);
     if roots.len() != state.node_count() || roots.iter().any(|node| state.node(*node).is_none()) {
-        roots = closure_with(
+        roots = bounded_closure(
             state,
             inputs,
             &roots,
             None,
             &|node| invalidation_areas(state, inputs, node),
             reach,
-        )
+            Some(state.closure_edge_limit),
+        )?
         .members()
         .iter()
         .copied()
@@ -1593,18 +1594,20 @@ fn begin_with_scope(
     let cone_reach = |node: NodeId, reader: NodeId| {
         !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
-    let Scheduled {
-        mut order,
-        mut cyclic,
-    } = schedule(
+    let scheduled = schedule(
         state,
         inputs,
         roots,
         Some(&mut cache),
         &|node| published_areas(state, inputs, node),
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
+        Some(state.closure_edge_limit),
     );
     state.readers_cache = cache;
+    let Scheduled {
+        mut order,
+        mut cyclic,
+    } = scheduled?;
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
     let mut range_refused = BTreeSet::new();
@@ -3991,10 +3994,47 @@ fn closure_with(
     state: &EngineState,
     inputs: &ModelRoot,
     roots: &BTreeSet<NodeId>,
-    mut cache: Option<&mut ReadersCache>,
+    cache: Option<&mut ReadersCache>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
     reach: ReachFilter<'_>,
 ) -> Closure {
+    match bounded_closure(state, inputs, roots, cache, areas, reach, None) {
+        Ok(closure) => closure,
+        Err(ClosureTooLarge) => unreachable!("an unbounded closure has no limit"),
+    }
+}
+
+/// The most reader edges a recalculation's closure may hold (dc-1nbp.10): some 1 GiB of node IDs,
+/// with as many again in the readers cache. Past it the recalculation is refused before memory
+/// runs out. A formula over a range that other formulas share gives the range's cells one edge
+/// to each of them (px1, 2026-11-21: 100M edges at 10k rows of `=B[r]/SUM(B$1:B$N)`, which
+/// calculated; some 900M at 30k rows, which aborted allocating); grouping such readers is the
+/// rest of dc-1nbp.10.
+pub(crate) const CLOSURE_EDGE_LIMIT: usize = 1 << 27;
+
+/// A closure that would hold more reader edges than its limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ClosureTooLarge;
+
+impl From<ClosureTooLarge> for StartError {
+    fn from(_: ClosureTooLarge) -> Self {
+        StartError::NotModeledScope {
+            construct: "a dependency closure with more reader edges than the engine holds",
+            owner: "dc-1nbp.10",
+        }
+    }
+}
+
+/// [`closure_with`] that stops once its edges would pass `limit`.
+fn bounded_closure(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: &BTreeSet<NodeId>,
+    mut cache: Option<&mut ReadersCache>,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    reach: ReachFilter<'_>,
+    limit: Option<usize>,
+) -> Result<Closure, ClosureTooLarge> {
     let slots = state.nodes.len();
     let mut member = crate::slots::Slots::new(slots, roots.len());
     let mut readers = crate::slots::Slots::new(slots, roots.len());
@@ -4039,6 +4079,9 @@ fn closure_with(
                 stack.push(reader);
             }
         }
+        if limit.is_some_and(|limit| edges.len() + found.len() > limit) {
+            return Err(ClosureTooLarge);
+        }
         let start = u32::try_from(edges.len()).expect("fewer than 2^32 edges in a closure");
         let count = u32::try_from(found.len()).expect("fewer than 2^32 readers of a node");
         readers.insert(node.slot(), (start, count));
@@ -4063,12 +4106,12 @@ fn closure_with(
         edges = kept;
     }
     members.sort_unstable();
-    Closure {
+    Ok(Closure {
         slots,
         members,
         readers,
         edges,
-    }
+    })
 }
 
 /// The order a recalculation evaluates its nodes in, and the nodes on a cycle.
@@ -4088,7 +4131,8 @@ fn schedule(
     cache: Option<&mut ReadersCache>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
     reach: ReachFilter<'_>,
-) -> Scheduled {
+    limit: Option<usize>,
+) -> Result<Scheduled, ClosureTooLarge> {
     let acyclic = |order| Scheduled {
         order,
         cyclic: BTreeSet::new(),
@@ -4107,9 +4151,10 @@ fn schedule(
                     );
                     debug_assert_eq!(fresh.as_ref(), Ok(kept), "the kept order stands");
                 }
-                return acyclic(kept.clone());
+                return Ok(acyclic(kept.clone()));
             }
-            let closure = closure_with(state, inputs, &roots, Some(&mut *cache), areas, reach);
+            let closure =
+                bounded_closure(state, inputs, &roots, Some(&mut *cache), areas, reach, limit)?;
             let ordered = order(
                 &closure,
                 |node| cache.rank(node),
@@ -4122,7 +4167,7 @@ fn schedule(
             (closure, ordered)
         }
         None => {
-            let closure = closure_with(state, inputs, &roots, None, areas, reach);
+            let closure = bounded_closure(state, inputs, &roots, None, areas, reach, limit)?;
             let ordered = order(
                 &closure,
                 |node| live_anchor(state, node),
@@ -4131,7 +4176,7 @@ fn schedule(
             (closure, ordered)
         }
     };
-    match ordered {
+    Ok(match ordered {
         Ok(order) => acyclic(order),
         Err(_) => {
             let readers_of = closure.to_map();
@@ -4173,7 +4218,7 @@ fn schedule(
                 ),
             }
         }
-    }
+    })
 }
 
 /// The same graph's temporary integer indices for Tarjan, used by initial
@@ -5159,7 +5204,7 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
     let ordered = if work.waves > MAX_WAVES {
         Err(())
     } else {
-        Ok(schedule(state, inputs, roots.clone(), None, &areas, None))
+        schedule(state, inputs, roots.clone(), None, &areas, None, None).map_err(|_| ())
     };
     match ordered {
         Ok(Scheduled {

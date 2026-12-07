@@ -1,0 +1,351 @@
+{
+ "cases": [
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.Q": "=5",
+    "Box.P": "=Box.Q+1"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.P"
+    },
+    {
+     "at": "Sheet1!C2",
+     "formula": "=Box.Q"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.P": "=Box.Q+1",
+    "Box.Q": "=5"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.P"
+    },
+    {
+     "at": "Sheet1!C2",
+     "formula": "=Box.Q"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.B": "=Box.A/2",
+    "Box.A": "=Box.B+1"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.A"
+    },
+    {
+     "at": "Sheet1!C2",
+     "formula": "=Box.B"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.S": "=Box.S+1"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.S"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Plain.A": "=Plain.B+1",
+    "Plain.B": "=2"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Plain.A"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Cyc": "=Sheet1!$A$1+1"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Cyc"
+    },
+    {
+     "at": "Sheet1!C2",
+     "formula": "=ISERROR(Cyc)"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "NA": "=NB+1",
+    "NB": "=NA/2"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=NA"
+    },
+    {
+     "at": "Sheet1!C2",
+     "formula": "=NB"
+    },
+    {
+     "at": "Sheet1!C3",
+     "formula": "=ISERROR(NA)"
+    },
+    {
+     "at": "Sheet1!C4",
+     "formula": "=ERROR.TYPE(NA)"
+    }
+   ]
+  }
+ ],
+ "letters": [
+  "c",
+  "c",
+  "c",
+  "c",
+  "c",
+  "c",
+  "c"
+ ],
+ "values": [
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "4018000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4014000000000000",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "4018000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4014000000000000",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    },
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "4008000000000000",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "3ff0000000000000",
+     "spill": null
+    },
+    {
+     "ty": "b",
+     "v": false,
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    },
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    },
+    {
+     "ty": "b",
+     "v": true,
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4014000000000000",
+     "spill": null
+    }
+   ]
+  }
+ ],
+ "env_ids": [
+  "13c35cedefc3"
+ ],
+ "envs": {
+  "13c35cedefc3": {
+   "env": {
+    "engine": "excel",
+    "version": "16.0",
+    "build": "20625",
+    "file_version": "16.0.20625.20174",
+    "machine": "x86-64",
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "cpu_id": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+    "logical_cpus": 16,
+    "mt_calc": "manual:4",
+    "mt_enabled": true,
+    "mt_threads_reported": 4,
+    "calculation": -4135,
+    "iteration": false,
+    "max_iterations": 100,
+    "max_change": "3f50624dd2f1a9fc",
+    "precision_as_displayed": false,
+    "date1904": false,
+    "compatibility_version": 2,
+    "use_system_separators": true,
+    "decimal_separator": ".",
+    "thousands_separator": "\u00a0",
+    "automation_security": 1,
+    "scratch_sheets": "S,A,Q",
+    "com_addins_connected": [
+     "VS15ExcelAdaptor"
+    ],
+    "addins_installed": [],
+    "addins_open": [],
+    "user_culture": "en-ZA",
+    "international": {
+     "xlCountryCode": null,
+     "xlCountrySetting": null,
+     "xlDecimalSeparator": ".",
+     "xlThousandsSeparator": " ",
+     "xlListSeparator": ",",
+     "xlUpperCaseRowLetter": "R",
+     "xlUpperCaseColumnLetter": "C",
+     "xlLowerCaseRowLetter": "r",
+     "xlLowerCaseColumnLetter": "c",
+     "xlLeftBracket": "[",
+     "xlRightBracket": "]",
+     "xlLeftBrace": "{",
+     "xlRightBrace": "}",
+     "xlColumnSeparator": ",",
+     "xlRowSeparator": ";",
+     "xlAlternateArraySeparator": "@",
+     "xlDateSeparator": "/",
+     "xlTimeSeparator": ":",
+     "xlYearCode": "y",
+     "xlMonthCode": "m",
+     "xlDayCode": "d",
+     "xlHourCode": "h",
+     "xlMinuteCode": "m",
+     "xlSecondCode": "s",
+     "xlCurrencyCode": "R",
+     "xlGeneralFormatName": "General",
+     "xlCurrencyDigits": null,
+     "xlCurrencyNegative": null,
+     "xlNoncurrencyDigits": null,
+     "xlMonthNameChars": null,
+     "xlWeekdayNameChars": null,
+     "xlDateOrder": null,
+     "xl24HourClock": true,
+     "xlNonEnglishFunctions": false,
+     "xlMetric": true,
+     "xlCurrencySpaceBefore": false,
+     "xlCurrencyBefore": true,
+     "xlCurrencyMinusSign": true,
+     "xlCurrencyTrailingZeros": true,
+     "xlCurrencyLeadingZeros": true,
+     "xlMonthLeadingZero": true,
+     "xlDayLeadingZero": true,
+     "xl4DigitYears": true,
+     "xlMDY": false,
+     "xlTimeLeadingZero": true
+    },
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics"
+   }
+  }
+ }
+}
