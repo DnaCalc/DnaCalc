@@ -327,12 +327,32 @@ pub(crate) fn read(
 }
 
 /// The names a formula of the workbook can name, by their 1-based index.
+///
+/// A name spelled like a forced user-function call (`_xludf.SUM`) that is no VBA procedure (none
+/// of fFunc, fOB and fProc, bits 1 to 3) is the literal name a typed `=_xludf.SUM(2)` leaves.
+/// Excel reopening the binary file gives such a call #NAME? (local.xlsb B6, B10 and B14), where an
+/// XML file's `_xludf.SUM(2)` runs the VBA procedure SUM (local.xlsm, 202). Its call is written
+/// as a forced call of a procedure named `_xludf.SUM`, which no VBA project can define, so it
+/// binds nothing (dc-snz.10).
 pub(crate) fn name_refs(book: &Book) -> Vec<NameRef> {
     book.names
         .iter()
-        .map(|name| NameRef {
-            name: name.full_name(),
-            sheet: name.scope,
+        .map(|name| {
+            let full = name.full_name();
+            let literal = name.flags & 0b1110 == 0
+                && calc_catalogue::strip_ascii_prefix(
+                    &full,
+                    calc_catalogue::USER_DEFINED_FUNCTION_PREFIX,
+                )
+                .is_some();
+            NameRef {
+                name: if literal {
+                    format!("{}{full}", calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
+                } else {
+                    full
+                },
+                sheet: name.scope,
+            }
         })
         .collect()
 }

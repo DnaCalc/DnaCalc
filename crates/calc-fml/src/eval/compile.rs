@@ -1191,6 +1191,11 @@ impl<'c> Lowering<'c> {
         };
         let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
         let argc = arguments.len();
+        if let Some(procedure) =
+            without_prefix(name.text(), calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
+        {
+            return self.forced_user_call(name, procedure, &arguments, block, tasks);
+        }
         let spelling = file_unprefixed(name.text());
         let prefixed = spelling.len() != name.text().len();
         match binding_call(spelling) {
@@ -1444,6 +1449,43 @@ impl<'c> Lowering<'c> {
             self.callable_bindings.push(proof);
         }
     }
+    /// A call written `_xludf.<procedure>(...)`. In a loaded file it names the user function
+    /// `procedure` and never the built-in of that name (Excel 16.0.20527 reopening local.xlsm:
+    /// `_xludf.SUM(2)` and `_xludf.ACOT(2)` run the VBA procedures, 202 and 302, beside the
+    /// built-ins' 2 and 0.4636; stripped.xlsx, the same book without VBA, gives #NAME?). With no
+    /// such registration it is an unknown call. Entered, the prefix is part of an unknown name:
+    /// Excel gives #NAME? for a typed `=_xludf.SUM(2)` (VBA_UDF_NAMES_IN_FILES.md section 3).
+    fn forced_user_call<'t>(
+        &mut self,
+        name: &Token,
+        procedure: &str,
+        arguments: &[&'t SyntaxNode],
+        block: usize,
+        tasks: &mut Vec<Task<'t>>,
+    ) -> Result<(), CompileError> {
+        if self.loaded {
+            self.watch_callable(None, procedure);
+            if self
+                .functions
+                .is_some_and(|functions| functions.contains_for(None, procedure))
+            {
+                self.user_call(procedure, None, arguments, block, tasks);
+                return Ok(());
+            }
+        }
+        if !self.loaded
+            || self.complete_registry
+            || self.catalog.unknown_calls_are_names()
+            || self.functions.is_some_and(|f| f.is_non_function(procedure))
+        {
+            self.blocks[block].push(Instruction::Literal(Literal::Error(
+                WorksheetErrorCode::Name,
+            )));
+            return Ok(());
+        }
+        Err(unknown(name.span(), name.text().to_owned()))
+    }
+
     fn named_call<'t>(
         &mut self,
         name: &Token,

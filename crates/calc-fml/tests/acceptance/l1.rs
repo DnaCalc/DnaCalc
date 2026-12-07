@@ -1615,6 +1615,70 @@ fn unread_reference_arguments_are_lone_references_in_variant_positions() {
     }
 }
 
+/// A forced user-function call (`_xludf.SUM(2)`) in a loaded file names the user function SUM and
+/// never the built-in (Excel reopening local.xlsm: 202 from VBA SUM beside the built-in's 2); with
+/// no such registration it is an unknown call; entered, it is #NAME? (Excel, typed
+/// `=_xludf.SUM(2)`). VBA_UDF_NAMES_IN_FILES.md sections 1 and 3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn forced_user_function_calls_bind_only_user_functions_and_only_when_loaded() {
+    use calc_fml::{CallableProvider, CallableTable};
+
+    let book = Book::new();
+    let mut functions = CallableTable::new();
+    functions
+        .register_provider(
+            CallableProvider::Vba,
+            None,
+            "SUM",
+            std::rc::Rc::new(Identity),
+            None,
+        )
+        .unwrap();
+    let compile = |formula: &str, loaded: bool| {
+        let tree = parse_formula(formula);
+        let anchor = FormulaAnchor::new(book.at("Z100"));
+        let mut cache = PlanCache::new();
+        if loaded {
+            calc_fml::compile_loaded_with_functions(
+                &tree,
+                ReferenceNotation::A1,
+                anchor,
+                &book.catalog,
+                &mut cache,
+                FormulaForm::Dynamic,
+                &functions,
+            )
+        } else {
+            calc_fml::compile_with_functions(
+                &tree,
+                ReferenceNotation::A1,
+                anchor,
+                &book.catalog,
+                &mut cache,
+                FormulaForm::Dynamic,
+                &functions,
+            )
+        }
+    };
+    let user_calls = |formula: &str, loaded: bool| -> Vec<String> {
+        compile(formula, loaded)
+            .unwrap()
+            .user_call_sources()
+            .map(|(name, _)| name.to_ascii_uppercase())
+            .collect()
+    };
+    assert_eq!(user_calls("=_xludf.SUM(2)", true), ["SUM"]);
+    assert_eq!(user_calls("=_XLUDF.sum(2)+SUM(2)", true), ["SUM"]);
+    assert!(user_calls("=SUM(2)", true).is_empty());
+    assert!(user_calls("=_xludf.SUM(2)", false).is_empty());
+    // An unregistered procedure is never the built-in of its name.
+    match compile("=_xludf.ACOT(2)", true) {
+        Ok(plan) => assert!(plan.user_call_sources().next().is_none()),
+        Err(error) => assert!(format!("{error:?}").contains("_xludf.ACOT"), "{error:?}"),
+    }
+}
+
 /// UI30 (Excel 16.0.20527, measured by COM): a built-in typed bare where a LAMBDA value is taken
 /// works (`=MAP({1,2,3},SUM)`); `=SUM` alone is #CALC!; a named LAMBDA passed bare works (6, 30,
 /// 60); an unknown name passed bare is #VALUE!; a VBA function passed bare is #VALUE!, and one

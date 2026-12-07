@@ -137,6 +137,134 @@ fn local_workbook_qualified_formulas_use_the_installed_vba_project() {
     }
 }
 
+/// Excel's fresh reopen of a measured book (`excel-observations.json`, scenario `scenario`): each
+/// B cell's text as Excel showed an error, or its number, in row order (None for an empty cell).
+fn excel_reopen(scenario: &str) -> Vec<Option<String>> {
+    const OBSERVED: &str =
+        include_str!("../../calc-doc/tests/fixtures/vba_udf_names/excel-observations.json");
+    let start = OBSERVED
+        .find(&format!("\"scenario\": \"{scenario}\""))
+        .expect("the scenario");
+    let block = &OBSERVED[start..];
+    let block = &block[..block[1..].find("\"scenario\"").map_or(block.len(), |end| end + 1)];
+    let field = |entry: &str, name: &str| -> Option<String> {
+        let at = entry.find(&format!("\"{name}\": "))? + name.len() + 4;
+        let rest = &entry[at..];
+        let end = rest.find([',', '\n']).unwrap_or(rest.len());
+        Some(rest[..end].trim().trim_matches('"').to_owned())
+    };
+    block
+        .split("\"cell\": ")
+        .skip(1)
+        .map(|entry| {
+            let text = field(entry, "text")?;
+            if text.is_empty() {
+                None
+            } else if text.starts_with('#') {
+                Some(text)
+            } else {
+                field(entry, "value")
+            }
+        })
+        .collect()
+}
+
+/// The B cells of a session, as [`excel_reopen`] gives Excel's: an error's text, a number's
+/// shortest decimal, a refusal as `refused`.
+fn b_cells(session: &HostSession, rows: usize) -> Vec<Option<String>> {
+    (1..=rows as u32)
+        .map(|row| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, 2).unwrap();
+            let page = calc_host::project(
+                session.host(),
+                &calc_host::ProjectionRequest { cells: vec![at] },
+            )
+            .unwrap();
+            match page.cells()[0].value() {
+                calc_host::ProjectedValue::Calculated { value, .. } => Some(
+                    match (value.as_number(), value.as_error()) {
+                        (Some(n), _) => format!("{n:?}"),
+                        (_, Some(code)) => code.excel_spelling().to_owned(),
+                        _ => format!("{value:?}"),
+                    },
+                ),
+                calc_host::ProjectedValue::Empty => None,
+                calc_host::ProjectedValue::NotModeled { .. } => Some("refused".to_owned()),
+                other => Some(format!("{other:?}")),
+            }
+        })
+        .collect()
+}
+
+/// Excel's fresh reopen of the measured local books (VBA_UDF_NAMES_IN_FILES.md sections 1 and 3),
+/// cell by cell: a forced user-function call saved in XML (`_xludf.SUM(2)`, `_xludf.ACOT(2)`)
+/// runs the VBA procedure (202, 302), never the built-in; with no VBA it is #NAME?; the binary
+/// book's literal `_xludf.` names (typed, not procedures) bind nothing.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn local_books_calculate_as_excel_reopened_them() {
+    let mut all = Vec::new();
+    for (bytes, name, scenario, vba) in [
+        (LOCAL, "local.xlsm", "fresh-reopen-local.xlsm", true),
+        (
+            include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb").as_slice(),
+            "local.xlsb",
+            "fresh-reopen-local.xlsb",
+            true,
+        ),
+        (
+            include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/stripped.xlsx").as_slice(),
+            "stripped.xlsx",
+            "fresh-reopen-stripped.xlsx",
+            false,
+        ),
+    ] {
+        let mut session = opened(bytes, name);
+        session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        session.set_workbook_events_enabled(false);
+        if vba {
+            calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(),
+                &grant(),
+                &mut session,
+                name,
+                100_000,
+                Some(calc_vba::Backend::Interpreter),
+            )
+            .unwrap();
+        }
+        full(&mut session);
+        let excel = excel_reopen(scenario);
+        let ours = b_cells(&session, excel.len());
+        let differ: Vec<String> = excel
+            .iter()
+            .zip(&ours)
+            .enumerate()
+            .filter(|(_, (want, got))| {
+                want != got
+                    && !matches!((want, got), (Some(w), Some(g))
+                        if w.parse::<f64>().ok().is_some_and(|w| g.parse::<f64>() == Ok(w)))
+            })
+            .map(|(row, (want, got))| format!("B{}: excel {want:?} ours {got:?}", row + 1))
+            .collect();
+        eprintln!("{name}: {} of {} B cells as Excel", excel.len() - differ.len(), excel.len());
+        all.extend(differ.into_iter().map(|row| format!("{name} {row}")));
+    }
+    // Unknown calls in a macro-enabled book stay refused where Excel gives #NAME? (dc-ahd1e);
+    // an own-workbook-qualified call with no VBA stays refused (dc-snz.9).
+    let refused = |book: &str, rows: &[u32]| {
+        rows.iter()
+            .map(|row| format!("{book} B{row}: excel Some(\"#NAME?\") ours Some(\"refused\")"))
+            .collect::<Vec<_>>()
+    };
+    let known: Vec<String> = [
+        refused("local.xlsm", &[5, 6, 7, 8, 18, 27]),
+        refused("local.xlsb", &[5, 6, 7, 8, 10, 14, 18, 27]),
+        refused("stripped.xlsx", &[3, 4]),
+    ]
+    .concat();
+    assert_eq!(all, known);
+}
+
 /// An already admitted provider can be bound under the consumer's retained link target.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
