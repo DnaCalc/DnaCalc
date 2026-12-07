@@ -140,8 +140,10 @@ fn local_workbook_qualified_formulas_use_the_installed_vba_project() {
 /// Excel's fresh reopen of a measured book (`excel-observations.json`, scenario `scenario`): each
 /// B cell's text as Excel showed an error, or its number, in row order (None for an empty cell).
 fn excel_reopen(scenario: &str) -> Vec<Option<String>> {
-    const OBSERVED: &str =
-        include_str!("../../calc-doc/tests/fixtures/vba_udf_names/excel-observations.json");
+    const OBSERVED: &str = concat!(
+        include_str!("../../calc-doc/tests/fixtures/vba_udf_names/excel-observations.json"),
+        include_str!("../../calc-doc/tests/fixtures/vba_udf_names/extra-observations.json"),
+    );
     let start = OBSERVED
         .find(&format!("\"scenario\": \"{scenario}\""))
         .expect("the scenario");
@@ -204,19 +206,31 @@ fn b_cells(session: &HostSession, rows: usize) -> Vec<Option<String>> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn local_books_calculate_as_excel_reopened_them() {
     let mut all = Vec::new();
-    for (bytes, name, scenario, vba) in [
-        (LOCAL, "local.xlsm", "fresh-reopen-local.xlsm", true),
+    // (book bytes, the name it is opened under, Excel's scenario, whether it has VBA, label)
+    for (bytes, name, scenario, vba, label) in [
+        (LOCAL, "local.xlsm", "fresh-reopen-local.xlsm", true, "local.xlsm"),
         (
             include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb").as_slice(),
             "local.xlsb",
             "fresh-reopen-local.xlsb",
             true,
+            "local.xlsb",
+        ),
+        // Excel's binary save of local.xlsm: its `_xludf.SUM` and `_xludf.ACOT` are VBA
+        // procedure names (flags 0x0e), 202 and 302.
+        (
+            include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/loaded-xml.xlsb").as_slice(),
+            "local.xlsm",
+            "xml-to-binary",
+            true,
+            "loaded-xml.xlsb",
         ),
         (
             include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/stripped.xlsx").as_slice(),
             "stripped.xlsx",
             "fresh-reopen-stripped.xlsx",
             false,
+            "stripped.xlsx",
         ),
     ] {
         let mut session = opened(bytes, name);
@@ -246,8 +260,8 @@ fn local_books_calculate_as_excel_reopened_them() {
             })
             .map(|(row, (want, got))| format!("B{}: excel {want:?} ours {got:?}", row + 1))
             .collect();
-        eprintln!("{name}: {} of {} B cells as Excel", excel.len() - differ.len(), excel.len());
-        all.extend(differ.into_iter().map(|row| format!("{name} {row}")));
+        eprintln!("{label}: {} of {} B cells as Excel", excel.len() - differ.len(), excel.len());
+        all.extend(differ.into_iter().map(|row| format!("{label} {row}")));
     }
     // Unknown calls in a macro-enabled book stay refused where Excel gives #NAME? (dc-ahd1e);
     // an own-workbook-qualified call with no VBA stays refused (dc-snz.9).
@@ -259,6 +273,7 @@ fn local_books_calculate_as_excel_reopened_them() {
     let known: Vec<String> = [
         refused("local.xlsm", &[5, 6, 7, 8, 18, 27]),
         refused("local.xlsb", &[5, 6, 7, 8, 10, 14, 18, 27]),
+        refused("loaded-xml.xlsb", &[5, 6, 7, 8, 18, 27]),
         refused("stripped.xlsx", &[3, 4]),
     ]
     .concat();
