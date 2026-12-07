@@ -540,6 +540,23 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         }
         other => panic!("B1: {other:?}"),
     }
+    // A call overwritten by a constant (B2) and one cleared (B3): the cell's metadata record and
+    // its BrtArrFmla go, a constant record and a blank one stand in their place.
+    let edits = session.prepare_cell_entry(at(2, 2), "9").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    let clear = vec![calc_host::CellEdit::Clear {
+        area: calc_value::GridArea::cell(at(3, 2)),
+    }];
+    assert!(session.dispatch(SkinIntent::Edit { edits: clear }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    assert_eq!(
+        model(&reopened, at(2, 2)),
+        Some(calc_host::CellInput::Number(calc_host::FiniteNumber::new(9.0).unwrap()))
+    );
+    assert_eq!(model(&reopened, at(3, 2)), None);
     // A call with a reference argument is beyond this writer: no Excel file showed its class.
     let edits = session.prepare_cell_entry(at(1, 5), "=MyFunc(A1)").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
