@@ -10467,8 +10467,19 @@ fn dc_oxh8w_3_plot_visible_only_uses_current_source_visibility() {
         invoke_kind(model, chart, "PlotVisibleOnly", InvokeKind::Put, vec![AutoValue::Bool(visible_only)]).unwrap();
     };
     check(&host, &model, &chart, true);
+    // wh1 saved the hidden-row case with compact category and value caches.
+    let xml = saved_chart_xml(&host);
+    let s1 = xml.split("<c:ser>").nth(1).unwrap().split("</c:ser>").next().unwrap();
+    assert_eq!(s1.matches("<c:ptCount val=\"4\"/>").count(), 2, "{s1}");
+    assert!(s1.contains("<c:pt idx=\"1\"><c:v>C3</c:v></c:pt>"), "{s1}");
+    assert!(s1.contains("<c:pt idx=\"1\"><c:v>31</c:v></c:pt>"), "{s1}");
     put(&model, &chart, false);
     check(&host, &model, &chart, false);
+    let xml = saved_chart_xml(&host);
+    let s1 = xml.split("<c:ser>").nth(1).unwrap().split("</c:ser>").next().unwrap();
+    assert_eq!(s1.matches("<c:ptCount val=\"5\"/>").count(), 2, "{s1}");
+    assert!(s1.contains("<c:pt idx=\"1\"><c:v>C2</c:v></c:pt>"), "{s1}");
+    assert!(s1.contains("<c:pt idx=\"1\"><c:v>21</c:v></c:pt>"), "{s1}");
     let (host, model, chart) = reopen(&host);
     check(&host, &model, &chart, false);
     put(&model, &chart, true);

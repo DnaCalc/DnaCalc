@@ -3,7 +3,7 @@
 //! filled from the cells at save time (a literal cell's input, a formula cell's supplied value).
 use crate::load::address;
 use calc_doc_model::value::{CellKey, SheetId};
-use calc_doc_model::{CachedValue, CellInput, Chart, ChartData, ModelRoot};
+use calc_doc_model::{AxisLayouts, CachedValue, CellInput, Chart, ChartData, ModelRoot};
 use std::collections::BTreeMap;
 
 /// What a save knows of the cells a chart reads.
@@ -17,13 +17,17 @@ pub(crate) struct CacheSource<'a> {
 /// `chart` with the cache of every series reference that names cells of the workbook refreshed.
 pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
     let mut chart = chart.clone();
+    let layouts = chart.plot_visible_only.then(|| source.model.definitions().visible_axis_layouts());
     for plot in &mut chart.plots {
         for series in &mut plot.series {
-            for data in [&mut series.name, &mut series.categories, &mut series.values]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(cache) = cache_of(source, data) {
+            for (data, visibility) in [
+                (&mut series.name, None),
+                (&mut series.categories, layouts.as_ref()),
+                (&mut series.values, layouts.as_ref()),
+            ] {
+                if let Some(data) = data
+                    && let Some(cache) = cache_of(source, data, visibility)
+                {
                     data.cache = cache;
                 }
             }
@@ -32,13 +36,19 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
     chart
 }
 
-fn cache_of(source: &CacheSource<'_>, data: &ChartData) -> Option<Vec<Option<String>>> {
+fn cache_of(
+    source: &CacheSource<'_>,
+    data: &ChartData,
+    layouts: Option<&AxisLayouts>,
+) -> Option<Vec<Option<String>>> {
     let (sheet, top, left, bottom, right) = reference(source.model, data.formula.as_deref()?)?;
     let mut points = Vec::new();
     for row in top..=bottom {
         for column in left..=right {
             let at = CellKey::new(sheet, row, column).ok()?;
-            points.push(point(source, at, data.numeric));
+            if layouts.is_none_or(|layouts| layouts.cell_visible(at)) {
+                points.push(point(source, at, data.numeric));
+            }
         }
     }
     Some(points)
