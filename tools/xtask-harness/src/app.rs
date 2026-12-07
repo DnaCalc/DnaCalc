@@ -1273,6 +1273,9 @@ impl Session {
         if old.as_str() == Some(handle.as_str()) {
             return Err("the new tab has the old tab's handle".to_owned());
         }
+        // Switching to the tab does not make it the focused one; a native copy and paste
+        // (DNA Calc's clipboard cases) needs the focused tab.
+        self.post("/goog/cdp/execute", json!({ "cmd": "Page.bringToFront", "params": {} }))?;
         Ok(())
     }
 }
