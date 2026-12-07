@@ -1954,4 +1954,54 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         result.unwrap();
     }
+
+    /// dc-cj2p5 (owner, 2026-12-06): the site separates content with space, type and a shift of
+    /// background, not lines. A border, outline or shadow is drawn only where it means
+    /// something: the example worksheet's cells, a text input, focus, a target row or the
+    /// selected cell. Every other rule draws none (a transparent border, which keeps a control's
+    /// size and shows in forced colours, is allowed).
+    /// Native-only: xtask-harness is a native package.
+    #[test]
+    fn site_css_draws_lines_only_where_they_mean_something() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let css = source(&root, "docs/site/site.css").unwrap();
+        let lined = [".site-sheet :is(th,td)", ".site .handbook-search input"];
+        let marks = [":focus", ":target", ".selected"];
+        let quiet = |value: &str| {
+            let value = value.trim();
+            value == "0"
+                || value == "none"
+                || value == "transparent"
+                || value.ends_with(" transparent")
+        };
+        let mut drawn = Vec::new();
+        let mut rest = css.as_str();
+        while let Some(open) = rest.find('{') {
+            let selector = rest[..open].rsplit(['}', '{']).next().unwrap_or("").trim();
+            let body_end = rest[open + 1..].find(['{', '}']).map(|at| open + 1 + at);
+            let Some(end) = body_end else { break };
+            if rest.as_bytes()[end] == b'{' {
+                rest = &rest[open + 1..];
+                continue;
+            }
+            for declaration in rest[open + 1..end].split(';') {
+                let Some((property, value)) = declaration.split_once(':') else { continue };
+                let property = property.trim();
+                let line = match property {
+                    "border-radius" | "border-collapse" | "border-spacing" => false,
+                    p if p.starts_with("border") => !quiet(value),
+                    "box-shadow" => !quiet(value),
+                    p if p.starts_with("outline") && p != "outline-offset" => {
+                        !quiet(value) && !marks.iter().any(|mark| selector.contains(mark))
+                    }
+                    _ => false,
+                };
+                if line && !lined.contains(&selector) {
+                    drawn.push(format!("{selector} {{ {property}:{} }}", value.trim()));
+                }
+            }
+            rest = &rest[end + 1..];
+        }
+        assert!(drawn.is_empty(), "{} decorative lines in site.css: {drawn:#?}", drawn.len());
+    }
 }
