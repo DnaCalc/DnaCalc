@@ -4452,6 +4452,9 @@ fn wait_skin(session: &Session, script: &str, message: &str) -> Result<Value, St
     }
 }
 
+/// Runs `app`'s selected groups in one new session of `browser`, from group `from` (an index into
+/// `app.groups`, then into the workbook paths after them). A group that cannot start stops the run
+/// with what ran before it ([`Interrupted`]); a case's failure is counted and the run goes on.
 fn run_browser(
     ws: &Workspace,
     app: &App,
@@ -4459,9 +4462,13 @@ fn run_browser(
     page: &str,
     workbook: Option<&WorkbookRun>,
     selection: &SmokeSelection,
-) -> Result<(usize, usize, usize), String> {
+    from: usize,
+) -> Result<(usize, usize, usize), Interrupted> {
+    let before_any = |error: String| Interrupted { error, resume: from, counts: (0, 0, 0) };
     if let Some(run) = workbook.filter(|r| r.renderer_report.is_some()) {
-        return renderer::run_measurements(ws, app, browser, page, run).map(|(p, f)| (p, f, 0));
+        return renderer::run_measurements(ws, app, browser, page, run)
+            .map(|(p, f)| (p, f, 0))
+            .map_err(before_any);
     }
     let (_driver, session) = open_attached(
         browser,
@@ -4469,12 +4476,15 @@ fn run_browser(
         None,
         selection.attach.as_deref(),
         selection.save_dir.as_deref(),
-    )?;
+    )
+    .map_err(before_any)?;
     let page = renderer::page(page, selection.renderer.as_deref());
     let page = page.as_str();
-    let outcome = (|| {
-        let (mut passed, mut failed, mut skipped) = (0, 0, 0);
-        for group in app.groups.iter().filter(|_| !workbook.is_some_and(|run| run.skin.is_some())) {
+    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    let outcome = (|| -> Result<(), (String, usize)> {
+        let groups = app.groups.iter().enumerate().skip(from);
+        for (group_index, group) in groups.filter(|_| !workbook.is_some_and(|run| run.skin.is_some())) {
+            let stopped = |error: String| (error, group_index);
             let selected: Vec<usize> = (group.start..group.end)
                 .filter(|&i| selection.selected(group, i, &app.cases[i]))
                 .collect();
@@ -4507,12 +4517,12 @@ fn run_browser(
                 let (url, fragment) = page.find('#').map_or((page, ""), |hash| page.split_at(hash));
                 let join = if url.contains('?') { '&' } else { '?' };
                 let legacy = format!("{url}{join}skin=legacy{fragment}");
-                start_group(app, &session, &legacy)?;
+                start_group(app, &session, &legacy).map_err(stopped)?;
             } else {
-                start_group(app, &session, page)?;
+                start_group(app, &session, page).map_err(stopped)?;
             }
             for action in group.setup {
-                act(ws, app, &session, action)?;
+                act(ws, app, &session, action).map_err(stopped)?;
             }
             let (mut gp, mut gf, mut prerequisites) = (0, 0, 0);
             // Earlier cases are explicit prerequisites, including all their assertions. A
@@ -4577,9 +4587,13 @@ fn run_browser(
             );
         }
         if let Some(run) = workbook {
-            for path in &run.paths {
+            for (offset, path) in run.paths.iter().enumerate() {
+                let index = app.groups.len() + offset;
+                if index < from {
+                    continue;
+                }
                 let started = Instant::now();
-                start_group(app, &session, page)?;
+                start_group(app, &session, page).map_err(|error| (error, index))?;
                 let failures = if let Some(manifest) = &run.skin {
                     run_skin_workbook(ws, &session, browser.name, path, manifest)
                         .err().into_iter().collect()
@@ -4606,10 +4620,81 @@ fn run_browser(
                 );
             }
         }
-        Ok((passed, failed, skipped))
+        Ok(())
     })();
     session.end();
-    outcome
+    match outcome {
+        Ok(()) => Ok((passed, failed, skipped)),
+        Err((error, resume)) => Err(Interrupted { error, resume, counts: (passed, failed, skipped) }),
+    }
+}
+
+/// A browser run that stopped before a group could start: why, the group to resume from (as
+/// [`run_browser`]'s `from`), and the passed, failed and skipped counts of the groups before it.
+#[derive(Debug, PartialEq)]
+struct Interrupted {
+    error: String,
+    resume: usize,
+    counts: (usize, usize, usize),
+}
+
+/// Whether `error` is the WebDriver session failing (the driver not answering, the browser or its
+/// page gone, a script the page did not run in the driver's time), not the app failing a step.
+fn session_failure(error: &str) -> bool {
+    const TRANSPORT: [&str; 4] = [
+        "cannot reach the driver",
+        "cannot read the driver's answer",
+        "cannot write to the driver",
+        "the driver's answer ended inside its header",
+    ];
+    const CODES: [&str; 6] = [
+        "script timeout",
+        "timeout",
+        "invalid session id",
+        "no such window",
+        "session not created",
+        "unknown error",
+    ];
+    if TRANSPORT.iter().any(|prefix| error.starts_with(prefix)) {
+        return true;
+    }
+    // `webdriver` reports a driver error as "<METHOD> /session<path>: <code>: <message>".
+    let Some((_, rest)) = error.split_once(" /session") else {
+        return false;
+    };
+    let Some((_, after_path)) = rest.split_once(": ") else {
+        return false;
+    };
+    let code = after_path.split(": ").next().unwrap_or_default();
+    CODES.contains(&code)
+}
+
+/// Runs a browser (`run(from)`, as [`run_browser`]) from its first group; when its session fails
+/// ([`session_failure`]), once more in a new session from the group it could not start, with the
+/// retry printed. Returns the counts and the number of retries, or why the browser did not finish.
+fn with_session_retry(
+    label: &str,
+    browser: &str,
+    mut run: impl FnMut(usize) -> Result<(usize, usize, usize), Interrupted>,
+) -> Result<((usize, usize, usize), usize), String> {
+    match run(0) {
+        Ok(counts) => Ok((counts, 0)),
+        Err(first) if session_failure(&first.error) => {
+            let (p, f, s) = first.counts;
+            println!(
+                "{label} SMOKE {browser} RETRY in a new session from group {} ({p} passed, {f} failed before it) after: {}",
+                first.resume, first.error
+            );
+            match run(first.resume) {
+                Ok((p2, f2, s2)) => Ok(((p + p2, f + f2, s + s2), 1)),
+                Err(second) => Err(format!(
+                    "{} (after one retry in a new session; the first session failed with: {})",
+                    second.error, first.error
+                )),
+            }
+        }
+        Err(first) => Err(first.error),
+    }
 }
 
 /// What a smoke run drives: a bundle folder it serves itself (built first when none is named), or
@@ -4874,33 +4959,43 @@ fn smoke_selected(
         .filter(|b| only.is_none_or(|name| b.name == name))
     {
         let started = Instant::now();
-        let result = run_browser(ws, app, browser, &page, workbook, selection)
-            .and_then(|(passed, failed, skipped)| {
-                if let Some(page) = fault_page.as_deref() {
-                    run_browser(ws, &fault_app, browser, page, None, selection)
-                        .map(|(p, f, k)| (passed + p, failed + f, skipped + k))
-                } else {
-                    Ok((passed, failed, skipped))
-                }
+        // The app's own page, then the fault and latency pages a local bundle adds, each in its
+        // own session; a session that fails at a group's start is retried once (dc-an35g).
+        let runs = [
+            (app, Some(page.as_str()), workbook),
+            (&fault_app, fault_page.as_deref(), None),
+            (&latency_app, latency_page.as_deref(), None),
+        ];
+        let mut retries = 0;
+        let mut result = Ok((0, 0, 0));
+        for (variant, variant_page, variant_workbook) in runs {
+            let (Some(variant_page), Ok((passed, failed, skipped))) = (variant_page, &result) else {
+                continue;
+            };
+            let (passed, failed, skipped) = (*passed, *failed, *skipped);
+            result = with_session_retry(app.label, browser.name, |from| {
+                run_browser(ws, variant, browser, variant_page, variant_workbook, selection, from)
             })
-            .and_then(|(passed, failed, skipped)| {
-                if let Some(page) = latency_page.as_deref() {
-                    run_browser(ws, &latency_app, browser, page, None, selection)
-                        .map(|(p, f, k)| (passed + p, failed + f, skipped + k))
-                } else {
-                    Ok((passed, failed, skipped))
-                }
+            .map(|((p, f, k), retried)| {
+                retries += retried;
+                (passed + p, failed + f, skipped + k)
             });
+        }
         match result {
             Ok((passed, failed, skipped)) => {
                 all_passed &= failed == 0;
                 summary.push(format!(
-                    "{}: {passed} passed, {failed} failed{}, {:.3} s",
+                    "{}: {passed} passed, {failed} failed{}{}, {:.3} s",
                     browser.name,
                     if skipped > 0 {
                         format!(", {skipped} skipped")
                     } else {
                         String::new()
+                    },
+                    match retries {
+                        0 => String::new(),
+                        1 => ", 1 session retried".to_owned(),
+                        n => format!(", {n} sessions retried"),
                     },
                     started.elapsed().as_secs_f64()
                 ));
@@ -4956,6 +5051,75 @@ fn smoke_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// dc-an35g: the 2026-12-07 content publishes lost chromium's whole Classic preview run to one
+    /// `execute/sync: script timeout` at a group's start. The WebDriver session failing is told
+    /// apart from the app failing a step.
+    #[test]
+    fn a_session_failure_is_a_driver_or_browser_error_not_an_app_step() {
+        for error in [
+            "POST /session/1bc6/execute/sync: script timeout: script timeout\n  (Session info: chrome=158.0.8127.36)",
+            "POST /session/1bc6/url: timeout: Timed out receiving message from renderer: 300.000",
+            "POST /session/1bc6/execute/sync: invalid session id: session deleted",
+            "POST /session/1bc6/url: unknown error: session deleted because of page crash",
+            "POST /session/1bc6/window/rect: no such window: target window already closed",
+            "cannot reach the driver on port 4444: Connection refused (os error 111)",
+            "cannot read the driver's answer: Resource temporarily unavailable (os error 11)",
+            "the driver's answer ended inside its header",
+        ] {
+            assert!(session_failure(error), "{error}");
+        }
+        for error in [
+            "the app did not start within 30 s; faults []",
+            "POST /session/1bc6/element: no such element: Unable to locate element",
+            "POST /session/1bc6/execute/sync: javascript error: x is not defined",
+            "expected recovery-outcome-text is \"Restored\"; saw null",
+        ] {
+            assert!(!session_failure(error), "{error}");
+        }
+    }
+
+    /// A browser whose session fails at a group's start runs again once, in a new session, from
+    /// that group; the counts add up and the retry is counted. A second session failure, or an app
+    /// failure, still stops the browser.
+    #[test]
+    fn a_failed_session_resumes_once_from_the_group_it_could_not_start() {
+        let timeout = || "POST /session/a/execute/sync: script timeout: script timeout".to_owned();
+        let mut starts = Vec::new();
+        let outcome = with_session_retry("TEST", "chromium", |from| {
+            starts.push(from);
+            if from == 0 {
+                Err(Interrupted { error: timeout(), resume: 5, counts: (10, 1, 0) })
+            } else {
+                Ok((3, 0, 2))
+            }
+        });
+        assert_eq!(starts, [0, 5]);
+        assert_eq!(outcome, Ok(((13, 1, 2), 1)));
+
+        let mut starts = Vec::new();
+        let outcome = with_session_retry("TEST", "chromium", |from| {
+            starts.push(from);
+            Err(Interrupted { error: timeout(), resume: from + 2, counts: (1, 0, 0) })
+        });
+        assert_eq!(starts, [0, 2]);
+        let error = outcome.unwrap_err();
+        assert!(error.contains("after one retry in a new session"), "{error}");
+
+        let mut starts = Vec::new();
+        let outcome = with_session_retry("TEST", "chromium", |from| {
+            starts.push(from);
+            Err(Interrupted {
+                error: "the app did not start within 30 s; faults []".into(),
+                resume: 3,
+                counts: (2, 0, 0),
+            })
+        });
+        assert_eq!(starts, [0]);
+        assert_eq!(outcome, Err("the app did not start within 30 s; faults []".into()));
+
+        assert_eq!(with_session_retry("TEST", "firefox", |_| Ok((4, 0, 0))), Ok(((4, 0, 0), 0)));
+    }
 
     /// A browser executable named by the host reaches the driver; an unset or empty name leaves the
     /// driver's own lookup (null, which the capabilities builder drops).
