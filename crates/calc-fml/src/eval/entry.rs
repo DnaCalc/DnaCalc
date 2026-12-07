@@ -156,6 +156,88 @@ pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection
     Ok(())
 }
 
+/// A typed formula with each call written `_xludf.X(...)` stored as `_xludf._xludf.X(...)`, when
+/// it has one. Excel gives a typed `=_xludf.SUM(2)` #NAME? (it is a literal name), where a loaded
+/// file's `_xludf.SUM(2)` runs the user function SUM (VBA_UDF_NAMES_IN_FILES.md section 3). The
+/// stored spelling is a forced call of a procedure named `_xludf.X`, which no VBA project defines;
+/// display ([`crate::assist::display_formula`]) and save write it back as `_xludf.X` (dc-snz.10).
+pub fn literal_forced_calls(text: &str) -> Option<String> {
+    let prefix = calc_catalogue::USER_DEFINED_FUNCTION_PREFIX;
+    if !text
+        .as_bytes()
+        .windows(prefix.len())
+        .any(|window| window.eq_ignore_ascii_case(prefix.as_bytes()))
+    {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    let mut starts = Vec::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::CallExpr
+            && let Some(SyntaxChild::Token(name)) = node.children().first()
+            && without_prefix(name.text(), prefix).is_some()
+        {
+            starts.push(name.span().start);
+        }
+        pending.extend(node.child_nodes());
+    }
+    if starts.is_empty() {
+        return None;
+    }
+    starts.sort_unstable();
+    let mut out = String::with_capacity(text.len() + starts.len() * prefix.len());
+    let mut at = 0;
+    for start in starts {
+        out.push_str(text.get(at..start)?);
+        out.push_str(prefix);
+        at = start;
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
+/// A stored formula with each literal-name call ([`literal_forced_calls`], `_xludf._xludf.X(...)`)
+/// written back as Excel's XML save writes the typed call, `_xludf.X(...)`, when it has one
+/// (local.xlsm B10: typed `=_xludf.SUM(2)`, saved `_xludf.SUM(2)`).
+pub fn saved_forced_calls(text: &str) -> Option<String> {
+    let prefix = calc_catalogue::USER_DEFINED_FUNCTION_PREFIX;
+    let doubled = format!("{prefix}{prefix}");
+    if !text
+        .as_bytes()
+        .windows(doubled.len())
+        .any(|window| window.eq_ignore_ascii_case(doubled.as_bytes()))
+    {
+        return None;
+    }
+    let tree = crate::parse_formula(text);
+    let mut starts = Vec::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::CallExpr
+            && let Some(SyntaxChild::Token(name)) = node.children().first()
+            && without_prefix(name.text(), prefix)
+                .and_then(|rest| without_prefix(rest, prefix))
+                .is_some()
+        {
+            starts.push(name.span().start);
+        }
+        pending.extend(node.child_nodes());
+    }
+    if starts.is_empty() {
+        return None;
+    }
+    starts.sort_unstable();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for start in starts {
+        out.push_str(text.get(at..start)?);
+        at = start + prefix.len();
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
 /// Canonical numeric spellings in an admitted worksheet formula, when its text changes.
 /// The syntax walk keeps row references, string contents and nonliteral operators intact.
 pub fn canonicalize_entry_numbers(tree: &SyntaxTree) -> Option<String> {

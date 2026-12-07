@@ -265,6 +265,58 @@ fn local_books_calculate_as_excel_reopened_them() {
     assert_eq!(all, known);
 }
 
+/// A typed `=_xludf.SUM(2)` is a literal name, not the VBA procedure SUM: Excel shows it as typed
+/// and gives #NAME? (local.xlsm B10 as entered), and its XML save writes `_xludf.SUM(2)`, which
+/// the reopened book runs as VBA SUM, 202 (VBA_UDF_NAMES_IN_FILES.md section 3; ww4's XML resave
+/// of the binary literal). DNA Calc keeps the call unbound (a refusal in this macro-enabled book,
+/// dc-ahd1e), shows it as typed, and saves it as Excel does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_typed_forced_call_is_a_literal_name_until_saved_and_reopened() {
+    let activate = |session: &mut HostSession| {
+        session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        session.set_workbook_events_enabled(false);
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(),
+            &grant(),
+            session,
+            "local.xlsm",
+            100_000,
+            Some(calc_vba::Backend::Interpreter),
+        )
+        .unwrap();
+    };
+    let formula = |session: &HostSession, at| match session.host().model().cell(at) {
+        Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    let mut session = opened(LOCAL, "local.xlsm");
+    activate(&mut session);
+    let c1 = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 3).unwrap();
+    let edits = session.prepare_cell_entry(c1, "=_xludf.SUM(2)").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    assert_eq!(formula(&session, c1), "_xludf._xludf.SUM(2)");
+    let page = calc_host::project(
+        session.host(),
+        &calc_host::ProjectionRequest { cells: vec![c1] },
+    )
+    .unwrap();
+    assert!(
+        matches!(page.cells()[0].value(), calc_host::ProjectedValue::NotModeled { .. }),
+        "{:?}",
+        page.cells()[0].value()
+    );
+    let mut saved = Vec::new();
+    session
+        .save(&calc_host::SavePolicy::default(), &mut saved)
+        .unwrap();
+    let mut reopened = opened(&saved, "local.xlsm");
+    activate(&mut reopened);
+    full(&mut reopened);
+    assert_eq!(formula(&reopened, c1), "_xludf.SUM(2)");
+    assert_eq!(value(&reopened, 1, 3).as_number(), Some(202.0));
+}
+
 /// An already admitted provider can be bound under the consumer's retained link target.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

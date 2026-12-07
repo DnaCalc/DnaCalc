@@ -137,6 +137,12 @@ pub fn interpret_entry_in(
             .as_deref()
             .and_then(|source| source.strip_prefix('='))
             .unwrap_or(formula);
+        // A typed `_xludf.X(...)` is a literal name, not the user function X (dc-snz.10).
+        let literal = calc_fml::eval::literal_forced_calls(&format!("={formula}"));
+        let formula = literal
+            .as_deref()
+            .and_then(|source| source.strip_prefix('='))
+            .unwrap_or(formula);
         let formula = ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
         return Ok(Some(Entry::Formula(formula)));
     }

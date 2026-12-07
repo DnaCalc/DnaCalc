@@ -199,7 +199,17 @@ fn file_forms(
         let Some(CellInput::Formula(formula)) = input else {
             continue;
         };
-        let rendered = calc_doc_model::FormulaText::with_form(formula.rendered(), formula.form())
+        let mut source = formula.rendered();
+        // A typed `_xludf.X(...)` is held as the literal-name call `_xludf._xludf.X(...)`; Excel's
+        // XML save writes it `_xludf.X(...)` (dc-snz.10).
+        if let Ok(text) = String::from_utf16(source.utf16_code_units())
+            && let Some(saved) = calc_fml::eval::saved_forced_calls(&format!("={text}"))
+        {
+            source = calc_doc_model::value::ExcelText::from_utf16_code_units(
+                saved[1..].encode_utf16().collect(),
+            );
+        }
+        let rendered = calc_doc_model::FormulaText::with_form(source, formula.form())
             .expect("an admitted formula has nonempty source");
         let form = file_form_with_links(&rendered, names, links).map_err(|error| {
             SaveRefusal::FormulaFileForm {

@@ -27,7 +27,8 @@ pub fn display_formula(text: &str) -> String {
     if !text.trim_start().starts_with('=')
         || !(has(calc_catalogue::FUTURE_FUNCTION_PREFIX.as_bytes())
             || has(calc_catalogue::PARAMETER_PREFIX.as_bytes())
-            || has(calc_catalogue::WORKSHEET_FUNCTION_PREFIX.as_bytes()))
+            || has(calc_catalogue::WORKSHEET_FUNCTION_PREFIX.as_bytes())
+            || has(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX.as_bytes()))
     {
         return text.to_owned();
     }
@@ -42,6 +43,22 @@ pub fn display_formula(text: &str) -> String {
             && let Some(SyntaxChild::Token(token)) = node.children().first()
         {
             let spelling = token.text();
+            // A typed forced call is stored `_xludf._xludf.X` (a literal name) and shown as
+            // typed, `_xludf.X` ([`crate::eval::canonicalize_entry_numbers`]).
+            if let Some(typed) =
+                crate::eval::without_prefix(spelling, calc_catalogue::USER_DEFINED_FUNCTION_PREFIX)
+                    .filter(|rest| {
+                        crate::eval::without_prefix(
+                            rest,
+                            calc_catalogue::USER_DEFINED_FUNCTION_PREFIX,
+                        )
+                        .is_some()
+                    })
+            {
+                changes.insert(token.span().start, typed.to_owned());
+                pending.extend(node.child_nodes());
+                continue;
+            }
             // `_xlws.` can also stand alone before a worksheet function the file stores with it.
             let named = crate::eval::file_unprefixed(spelling);
             let friendly =
@@ -84,6 +101,25 @@ pub fn display_formula(text: &str) -> String {
 mod formula_display_tests {
     use super::display_formula;
 
+    /// A typed forced call is stored as a literal name (dc-snz.10).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn typed_forced_calls_are_stored_as_literal_names() {
+        use crate::eval::literal_forced_calls;
+        assert_eq!(
+            literal_forced_calls("=_xludf.SUM(2)+_XLUDF.acot(1)").as_deref(),
+            Some("=_xludf._xludf.SUM(2)+_xludf._XLUDF.acot(1)")
+        );
+        assert_eq!(literal_forced_calls("=SUM(2)+\"_xludf.SUM(\""), None);
+        // Saved as Excel saves the typed call.
+        use crate::eval::saved_forced_calls;
+        assert_eq!(
+            saved_forced_calls("=_xludf._xludf.SUM(2)+_xludf.ACOT(1)&\"_xludf._xludf.\"").as_deref(),
+            Some("=_xludf.SUM(2)+_xludf.ACOT(1)&\"_xludf._xludf.\"")
+        );
+        assert_eq!(saved_forced_calls("=_xludf.SUM(2)"), None);
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn display_changes_only_known_call_tokens_and_preserves_lossless_source() {
@@ -114,6 +150,10 @@ mod formula_display_tests {
                 "=SUM(_xlfn.Table[_xlfn.SEQUENCE])",
             ),
             ("=_xlfn.UNKNOWN(1)", "=_xlfn.UNKNOWN(1)"),
+            // A typed forced call is held as a literal name and shown as typed (dc-snz.10); a
+            // loaded one keeps its file spelling.
+            ("=_xludf._xludf.SUM(2)+1", "=_xludf.SUM(2)+1"),
+            ("=_xludf.SUM(2)", "=_xludf.SUM(2)"),
             ("=_xlfn.SEQUENCE(", "=_xlfn.SEQUENCE("),
             ("_xlfn.SEQUENCE(3)", "_xlfn.SEQUENCE(3)"),
             (
