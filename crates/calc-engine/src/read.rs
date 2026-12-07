@@ -379,10 +379,10 @@ impl<'r> SnapshotCatalog<'r> {
                 key: global,
                 found: node.map(|node| node.id()),
             });
-            match scope {
-                FmlNameScope::Formula(_) => node,
-                FmlNameScope::Sheet(_) => None,
-            }
+            // A name qualified by a sheet that holds no such name is the workbook's (Excel
+            // 16.0.20625, dc-1nbp.23: `=Sheet1!Box.Input` reads the workbook's Box.Input from
+            // either sheet when only Sheet2 holds its own).
+            node
         }
         .map(|node| BoundName {
             id: node.id(),
@@ -485,22 +485,13 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
     }
 
     /// The snapshot's defined name `name`, matched as Excel matches names (dc-cpr), from `scope`:
-    /// the formula sheet's own name first, then the workbook's; for a qualified name, the sheet's
-    /// own. A name the snapshot does not hold is unknown (#NAME?). A macro or VBA name, and a
-    /// qualified name that only the workbook holds, are not modelled.
+    /// the sheet's own name first (the formula's sheet, or the sheet a qualified name names), then
+    /// the workbook's. A name the snapshot does not hold is unknown (#NAME?). A macro or VBA name
+    /// is not modelled.
     fn defined_name(&self, name: &str, scope: FmlNameScope) -> NameDefinition {
         let proof = self.name_proof(name, scope, None);
         let Some(bound) = proof.resolved else {
-            return if matches!(scope, FmlNameScope::Sheet(_))
-                && proof
-                    .probes
-                    .last()
-                    .is_some_and(|probe| probe.found.is_some())
-            {
-                NameDefinition::NotModelled
-            } else {
-                NameDefinition::Unknown
-            };
+            return NameDefinition::Unknown;
         };
         let defined = self
             .root

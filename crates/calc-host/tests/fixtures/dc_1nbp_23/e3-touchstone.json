@@ -1,0 +1,362 @@
+{
+ "cases": [
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    },
+    {
+     "name": "Sheet2",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.Input": "=11",
+    "Input": "=19",
+    "Sheet2!Box.Input": "=29"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!H1",
+     "formula": "=Box.Input"
+    },
+    {
+     "at": "Sheet1!H2",
+     "formula": "=LET(Input,100,Input+Box.Input)"
+    },
+    {
+     "at": "Sheet1!H3",
+     "formula": "=LAMBDA(Input,Input+Box.Input)(100)"
+    },
+    {
+     "at": "Sheet1!H4",
+     "formula": "=Box.Input+SUM(1,2)"
+    },
+    {
+     "at": "Sheet1!H5",
+     "formula": "=\"Box.Input\""
+    },
+    {
+     "at": "Sheet1!H6",
+     "formula": "=Input"
+    },
+    {
+     "at": "Sheet1!H7",
+     "formula": "=Sheet1!Box.Input"
+    },
+    {
+     "at": "Sheet1!H8",
+     "formula": "=Sheet2!Box.Input"
+    },
+    {
+     "at": "Sheet2!H1",
+     "formula": "=Box.Input"
+    },
+    {
+     "at": "Sheet2!H2",
+     "formula": "=LET(Input,100,Input+Box.Input)"
+    },
+    {
+     "at": "Sheet2!H3",
+     "formula": "=LAMBDA(Input,Input+Box.Input)(100)"
+    },
+    {
+     "at": "Sheet2!H4",
+     "formula": "=Box.Input+SUM(1,2)"
+    },
+    {
+     "at": "Sheet2!H5",
+     "formula": "=\"Box.Input\""
+    },
+    {
+     "at": "Sheet2!H6",
+     "formula": "=Input"
+    },
+    {
+     "at": "Sheet2!H7",
+     "formula": "=Sheet1!Box.Input"
+    },
+    {
+     "at": "Sheet2!H8",
+     "formula": "=Sheet2!Box.Input"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    },
+    {
+     "name": "Sheet2",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.Array": "=SEQUENCE(2,2)"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.Array"
+    },
+    {
+     "at": "Sheet1!F1",
+     "formula": "=ROWS(Box.Array)*10+COLUMNS(Box.Array)"
+    },
+    {
+     "at": "Sheet1!G1",
+     "formula": "=SUM(Box.Array)"
+    }
+   ]
+  },
+  {
+   "sheets": [
+    {
+     "name": "Sheet1",
+     "cells": {}
+    },
+    {
+     "name": "Sheet2",
+     "cells": {}
+    }
+   ],
+   "names": {
+    "Box.A": "=Box.B+1",
+    "Box.B": "=Box.A/2"
+   },
+   "probes": [
+    {
+     "at": "Sheet1!C1",
+     "formula": "=Box.A"
+    },
+    {
+     "at": "Sheet1!D1",
+     "formula": "=Box.B"
+    }
+   ]
+  }
+ ],
+ "letters": [
+  "c",
+  "c",
+  "c"
+ ],
+ "values": [
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "4026000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "405bc00000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "405bc00000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "402c000000000000",
+     "spill": null
+    },
+    {
+     "ty": "t",
+     "v": "Box.Input",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4033000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4026000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "403d000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "403d000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4060200000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4060200000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4040000000000000",
+     "spill": null
+    },
+    {
+     "ty": "t",
+     "v": "Box.Input",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4033000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4026000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "403d000000000000",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "n",
+     "v": "3ff0000000000000",
+     "spill": {
+      "r": 2,
+      "c": 2,
+      "ty": "nnnn",
+      "v": [
+       "3ff0000000000000",
+       "4000000000000000",
+       "4008000000000000",
+       "4010000000000000"
+      ]
+     }
+    },
+    {
+     "ty": "n",
+     "v": "4036000000000000",
+     "spill": null
+    },
+    {
+     "ty": "n",
+     "v": "4024000000000000",
+     "spill": null
+    }
+   ]
+  },
+  {
+   "probes": [
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    },
+    {
+     "ty": "e",
+     "v": "#NAME?",
+     "spill": null
+    }
+   ]
+  }
+ ],
+ "env_ids": [
+  "13c35cedefc3"
+ ],
+ "envs": {
+  "13c35cedefc3": {
+   "env": {
+    "engine": "excel",
+    "version": "16.0",
+    "build": "20625",
+    "file_version": "16.0.20625.20174",
+    "machine": "x86-64",
+    "os": "Microsoft Windows NT 10.0.26200.0",
+    "cpu_id": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD",
+    "logical_cpus": 16,
+    "mt_calc": "manual:4",
+    "mt_enabled": true,
+    "mt_threads_reported": 4,
+    "calculation": -4135,
+    "iteration": false,
+    "max_iterations": 100,
+    "max_change": "3f50624dd2f1a9fc",
+    "precision_as_displayed": false,
+    "date1904": false,
+    "compatibility_version": 2,
+    "use_system_separators": true,
+    "decimal_separator": ".",
+    "thousands_separator": "\u00a0",
+    "automation_security": 1,
+    "scratch_sheets": "S,A,Q",
+    "com_addins_connected": [
+     "VS15ExcelAdaptor"
+    ],
+    "addins_installed": [],
+    "addins_open": [],
+    "user_culture": "en-ZA",
+    "international": {
+     "xlCountryCode": null,
+     "xlCountrySetting": null,
+     "xlDecimalSeparator": ".",
+     "xlThousandsSeparator": " ",
+     "xlListSeparator": ",",
+     "xlUpperCaseRowLetter": "R",
+     "xlUpperCaseColumnLetter": "C",
+     "xlLowerCaseRowLetter": "r",
+     "xlLowerCaseColumnLetter": "c",
+     "xlLeftBracket": "[",
+     "xlRightBracket": "]",
+     "xlLeftBrace": "{",
+     "xlRightBrace": "}",
+     "xlColumnSeparator": ",",
+     "xlRowSeparator": ";",
+     "xlAlternateArraySeparator": "@",
+     "xlDateSeparator": "/",
+     "xlTimeSeparator": ":",
+     "xlYearCode": "y",
+     "xlMonthCode": "m",
+     "xlDayCode": "d",
+     "xlHourCode": "h",
+     "xlMinuteCode": "m",
+     "xlSecondCode": "s",
+     "xlCurrencyCode": "R",
+     "xlGeneralFormatName": "General",
+     "xlCurrencyDigits": null,
+     "xlCurrencyNegative": null,
+     "xlNoncurrencyDigits": null,
+     "xlMonthNameChars": null,
+     "xlWeekdayNameChars": null,
+     "xlDateOrder": null,
+     "xl24HourClock": true,
+     "xlNonEnglishFunctions": false,
+     "xlMetric": true,
+     "xlCurrencySpaceBefore": false,
+     "xlCurrencyBefore": true,
+     "xlCurrencyMinusSign": true,
+     "xlCurrencyTrailingZeros": true,
+     "xlCurrencyLeadingZeros": true,
+     "xlMonthLeadingZero": true,
+     "xlDayLeadingZero": true,
+     "xl4DigitYears": true,
+     "xlMDY": false,
+     "xlTimeLeadingZero": true
+    },
+    "cpu": "AMD Ryzen 7 4800H with Radeon Graphics"
+   }
+  }
+ }
+}
