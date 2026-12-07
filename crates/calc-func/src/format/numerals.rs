@@ -79,7 +79,7 @@ impl NumberingStyle {
 
     pub(super) fn general(self, shown: &str, separator: &str) -> String {
         let mut out = String::new();
-        if self.positional.is_some() && !shown.contains('E') {
+        if self.uses_positional_units() && !shown.contains('E') {
             let parts = shown.split_once(separator);
             let integer = parts.map_or(shown, |(whole, _)| whole);
             self.append_integer(&mut out, integer);
@@ -91,6 +91,10 @@ impl NumberingStyle {
             append_decimal_digits(&mut out, shown, Some(self.digits));
         }
         out
+    }
+
+    pub(super) fn uses_positional_units(self) -> bool {
+        self.positional.is_some()
     }
 
     pub(super) fn calendar_uses_units(self) -> bool {
