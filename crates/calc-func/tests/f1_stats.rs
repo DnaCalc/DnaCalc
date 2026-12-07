@@ -11024,3 +11024,49 @@ fn ets_checks_options_and_lengths_before_paired_matrix_cell_errors() {
     error(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0)]), Value);
     error(call("FORECAST.ETS", vec![n(6.0), history, timeline, n(0.0)]), Value);
 }
+
+/// On these histories with five or more complete nine-lag cycles, Excel
+/// 16.0.20625.20142 keeps five when the dominant bin is the exact harmonic.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_keeps_short_competition_at_the_exact_harmonic_after_five_cycles() {
+    let rows: &[&[u64]] = &[
+        &[
+            0x3fe9f0198cade306, 0x3fd58a6fa27e778d, 0xbfec1f5c5ff4d379, 0xbfef8b8eac0d8e77,
+            0x3fcc1f8b7dada640, 0x3ff07dda082b5072, 0x3fcf8b7c8adf5a96, 0xbfe3bf43472ca4a6,
+            0xbfb153a58a3c5522, 0x3fed36667676776c, 0x3fdf4ef1fcb102f8, 0xbfee25144694cf01,
+            0xbff2f98ec2ae62b3, 0x3fd35c420b5e8bbd, 0x3ff24c862b5e6b2e, 0x3fc7af4ef50a1751,
+            0xbfe89ca7897909f3, 0xbf8279faa8559c7e, 0x3ff0faabee72f49c, 0x3fdabfb37ddf5f79,
+            0xbff212eeec61d99a, 0xbff1a73b45e641f5, 0x3fe0067b837b3fd5, 0x3ff20b93772bf6c6,
+            0x3fa18f4874da867b, 0xbfe86aafd436b3ab, 0x3fc40d4f0a07d4e7, 0x3ff03c55f7ec6f0e,
+            0x3fd3c436c5967c67, 0xbff077bd6857244b, 0xbfed10d9f7855468, 0x3fda3257b92951e3,
+            0x3fee4d05b4bd8665, 0x3fbd4f7626541e8e, 0xbfe103ee9f3f1aaf, 0x3fb24755c16024ed,
+            0x3fec0b3d4c938886, 0x3fd81c6ba9e18c05, 0xbfeb93a5f8474b04, 0xbfee5a25c318324e,
+            0x3fd23675dfac41ec, 0x3ff038223009be8d, 0x3fd09ef364502ebb, 0xbfe3997e396018a8,
+            0xbfa96eb723a5160a, 0x3fef0c812f499f4f,
+        ],
+        &[
+            0x3fa1e1745d0c5bfe, 0xbfe6a3dedf6c290e, 0xbfe024399fe53a1e, 0x3fe493d41f5ebb5c,
+            0x3ff1cd76a124a3b9, 0x3fce7abf8d65ff63, 0xbfe855af46ad6ff2, 0xbfe188b0dc1853c4,
+            0x3fd64ba75e1ea639, 0x3fd46e66eaaede72, 0xbfe4e74b55aa271e, 0xbfe800140177ac8e,
+            0x3fe191088e0832a2, 0x3ff62aa0c933e399, 0x3fd5bcb2377eeda2, 0xbff0162ce204ea4b,
+            0xbfe5c259ecbbdd34, 0x3fe21d373d9ea267, 0x3fdc9c3d7cc0b7a0, 0xbfeba3f41c977e5b,
+            0xbfecbaf14ae786e5, 0x3fe85b8451d1eacd, 0x3ff93b4037e143cc, 0x3fc480739915e213,
+            0xbff30ad6d5349862, 0xbfe0a9b33ccb251d, 0x3fe8f3d287be7790, 0x3fd529750e811660,
+            0xbff153fb24c2f133, 0xbfe8e2d5ddcb6cfe, 0x3fefba213334605e, 0x3ff7689b9a1549f1,
+            0xbfaa7b4caf5589e0, 0xbff1ea2fc3373dae, 0xbfcf6f5f9904b433, 0x3fe7310673e44298,
+            0x3fa1b3561a0d5e7a, 0xbff0bfe39c8aab3f, 0xbfe00310b64411a1, 0x3fefb951f1b24772,
+            0x3ff31fc1c337b298, 0xbfb4f2ca97b9c516, 0xbfeb1049da893566, 0xbfcdeb2609e0c5fb,
+            0x3fddc4eb005e599f, 0x3f9ddb02e808fa0d, 0xbfe880707283c48c, 0xbfdc1ecf58bef9fd,
+            0x3fe7846672a94e14, 0x3ff1a11adef20b59, 0x3fc58cc79acc5a34, 0xbfe6f5a648af4c74,
+            0xbfdbfa6de504e59e, 0x3fd69e3cd8b32be0, 0x3fce5a7bff18c141, 0xbfe416463f6c5140,
+            0xbfe45a5350087f94, 0x3fe2004e7fc216e6, 0x3ff4b5eaf6e9ab39, 0x3fd968beb0e3c7b1,
+            0xbfec1f0ff4ca7da0, 0xbfe54722660fdca3, 0x3fe0079071f85d6c, 0x3fdddeb2117cb928,
+        ],
+    ];
+    for &words in rows {
+        let values: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=values.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), 5.0);
+    }
+}
