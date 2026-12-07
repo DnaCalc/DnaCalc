@@ -332,6 +332,48 @@ fn a_typed_forced_call_is_a_literal_name_until_saved_and_reopened() {
     assert_eq!(value(&reopened, 1, 3).as_number(), Some(202.0));
 }
 
+/// Excel's XML save of local.xlsb writes its literal `_xludf.` names (typed, BrtName flags 0) as
+/// `_xludf.SUM(2)`, and the reopened book runs VBA SUM and ACOT, 202 and 302 (ww4,
+/// research/xlsb-udf-retry: "#NAME? on binary reopen, then 202/302 after XML resave"). DNA Calc's
+/// save of the converted book writes them the same way.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_literal_name_saves_as_excel_saves_it() {
+    let mut session = opened(
+        include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb").as_slice(),
+        "local.xlsb",
+    );
+    let at = |s: &HostSession, row| {
+        calc_host::value::CellKey::new(s.host().sheets()[0].id(), row, 2).unwrap()
+    };
+    let formula = |s: &HostSession, row| match s.host().model().cell(at(s, row)) {
+        Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(formula(&session, 10), "_xludf._xludf.SUM(2)");
+    let mut saved = Vec::new();
+    session
+        .save(&calc_host::SavePolicy::default(), &mut saved)
+        .unwrap();
+    let mut reopened = opened(&saved, "local.xlsm");
+    for (row, text) in [(6, "_xludf.NotThere(2)"), (10, "_xludf.SUM(2)"), (14, "_xludf.ACOT(2)")] {
+        assert_eq!(formula(&reopened, row), text);
+    }
+    reopened.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+    reopened.set_workbook_events_enabled(false);
+    calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(),
+        &grant(),
+        &mut reopened,
+        "local.xlsm",
+        100_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    full(&mut reopened);
+    assert_eq!(value(&reopened, 10, 2).as_number(), Some(202.0));
+    assert_eq!(value(&reopened, 14, 2).as_number(), Some(302.0));
+}
+
 /// An already admitted provider can be bound under the consumer's retained link target.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
