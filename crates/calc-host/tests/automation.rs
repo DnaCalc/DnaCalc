@@ -4803,7 +4803,8 @@ fn dc_piw0_4__report_listing() {
 }
 
 /// dc-km7i: `Range("A1,C1:C2").Value2 = 5` writes every area (Excel's one Change over the union, as the
-/// AppEvents cases write it). A clear reaches each area. Mixed area sizes still refuse an array put.
+/// AppEvents cases write it). A clear reaches each area. A 1x1 array fills areas of mixed sizes (ww7 E11
+/// broadcast: Excel 16.0.20527 filled A1:B2 and E1:E3 from one 1x1 array).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_value2_put_and_clear_contents_reach_every_area_of_a_multi_area_range() {
@@ -4826,7 +4827,7 @@ fn range_value2_put_and_clear_contents_reach_every_area_of_a_multi_area_range() 
         );
     }
     assert_eq!(text(&model, &range(&model, "B1"), "Text"), "keep");
-    let refused = invoke_kind(
+    invoke_kind(
         &model,
         &union,
         "Value2",
@@ -4837,14 +4838,15 @@ fn range_value2_put_and_clear_contents_reach_every_area_of_a_multi_area_range() 
             (1, 1),
             vec![AutoValue::R8(1.0)],
         )))],
-    );
-    assert!(matches!(
-        refused,
-        Err(AutoError::NotModelled {
-            owner: "dc-1nbp.6",
-            ..
-        })
-    ));
+    )
+    .unwrap();
+    for address in ["A1", "C1", "C2"] {
+        assert!(
+            matches!(invoke(&model, &range(&model, address), "Value2", vec![]).unwrap(),
+            AutoValue::R8(v) if v == 1.0),
+            "{address}"
+        );
+    }
     invoke_kind(&model, &union, "ClearContents", InvokeKind::Method, vec![]).unwrap();
     for address in ["A1", "C1", "C2"] {
         assert!(
@@ -5005,6 +5007,72 @@ fn dc_1nbp_6_e11_text_puts_read_back_as_excel() {
     }
     assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
     assert_eq!((exact, refused), (124, 12));
+}
+
+/// E11 in ww7 (Excel 16.0.20527.20196, `ww7-e11-array-puts.json`): seven Range.Value2 puts of
+/// an array into two areas. Each area takes the array as a single-area put does (a 1x1 fills
+/// it, a smaller array leaves #N/A in the cells it does not reach) and the later area wins
+/// where two overlap. A one-row array into two-row areas laid out differently in the second
+/// area and stays refused. Every case reads back A1:G3 exactly as Excel's did, or is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
+    let trace: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../calc-xll-reference/traces/2026-11-14-om-probes/ww7-e11-array-puts.json"
+    ))
+    .unwrap();
+    let bits = |text: &str| f64::from_bits(u64::from_str_radix(text, 16).unwrap());
+    let (mut exact, mut refused) = (Vec::new(), Vec::new());
+    for case in trace["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let (_, model, _) = blank_report();
+        let array = &case["array"];
+        let values = array["bits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|row| row.as_array().unwrap().iter())
+            .map(|value| AutoValue::R8(bits(value.as_str().unwrap())))
+            .collect();
+        let put = AutoValue::Array(Box::new(AutoArray::matrix(
+            array["rows"].as_u64().unwrap() as u32,
+            array["columns"].as_u64().unwrap() as u32,
+            (1, 1),
+            values,
+        )));
+        let ranges: Vec<&str> = case["ranges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|range| range.as_str().unwrap())
+            .collect();
+        let target = range(&model, &ranges.join(","));
+        match invoke_kind(&model, &target, "Value2", InvokeKind::Put, vec![put]) {
+            Err(AutoError::NotModelled { owner, .. }) => {
+                assert_eq!(owner, "dc-1nbp.6", "{id}");
+                refused.push(id.to_owned());
+                continue;
+            }
+            Err(other) => panic!("{id}: {other:?}"),
+            Ok(_) => {}
+        }
+        for (address, excel) in case["cells"].as_object().unwrap() {
+            let ours = invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
+            let same = match (excel["kind"].as_str().unwrap(), &ours) {
+                ("R8", AutoValue::R8(v)) => v.to_bits() == bits(excel["bits"].as_str().unwrap()).to_bits(),
+                ("error", AutoValue::Error(code)) => i64::from(*code) == excel["code"].as_i64().unwrap(),
+                ("empty", AutoValue::Empty) => true,
+                _ => false,
+            };
+            assert!(same, "{id} {address}: Excel {excel}, ours {ours:?}");
+        }
+        exact.push(id.to_owned());
+    }
+    assert_eq!(
+        exact,
+        ["equal-areas", "broadcast", "unequal-height", "unequal-width", "overlap", "overlap-reversed"]
+    );
+    assert_eq!(refused, ["wide-payload"]);
 }
 
 // --- dc-piw0.10: the recorded Excel answers Q11-Q17 (one test each) ---------------------------------

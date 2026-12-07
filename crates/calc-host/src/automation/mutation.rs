@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     CellEdit, CellInput, HostProgress, SessionCommand, TableChange, WorkbookCommand,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const XL_SET_OWNER: &str = "dc-17spk.17";
 
@@ -480,19 +480,20 @@ impl WorkbookAutomation {
             ));
         }
         let multi_area = areas.len() > 1;
-        let broadcast = multi_area && array.is_some_and(|a| a.grid_size() == (1, 1));
+        // Each area takes the array as a single-area put does (E11, ww7: Excel 16.0.20527 put
+        // arrays into two areas): a 1x1 array fills it, a larger one is laid from its top left and
+        // leaves #N/A in the cells it does not reach. Measured only for an area at least the
+        // array's size; a one-row or one-column array into an area with more rows or columns
+        // (ww7 laid a 1x3 row out differently in its second area) is refused.
+        let broadcast = array.is_some_and(|a| a.grid_size() == (1, 1));
+        let (rows, columns) = array.map_or((1, 1), |a| a.grid_size());
         if let Some(a) = array {
-            let (rows, columns) = a.grid_size();
-            // E11 broadcasts 1×1 or repeats a conforming array across equal-sized areas.
-            let shape = if broadcast {
-                (areas[0].row_count(), areas[0].column_count())
-            } else {
-                (rows, columns)
-            };
             if u64::from(rows) * u64::from(columns) != a.values.len() as u64
-                || areas
-                    .iter()
-                    .any(|area| (area.row_count(), area.column_count()) != shape)
+                || (!broadcast
+                    && areas.iter().any(|area| {
+                        let (r, c) = (area.row_count(), area.column_count());
+                        rows > r || columns > c || (rows == 1 && r > 1) || (columns == 1 && c > 1)
+                    }))
             {
                 return Err(AutoError::not_modelled(
                     "Range.Value array/target shape difference (E11)",
@@ -527,9 +528,11 @@ impl WorkbookAutomation {
         };
         let environment = session.host().entry_environment();
         let mut edits = Vec::new();
+        // Where areas overlap the later area's value stands (ww7), so a cell's edit is replaced.
+        let mut placed: HashMap<CellKey, usize> = HashMap::new();
         // Cells a text put gives Excel's scientific format (E11 `1E3` into General).
-        let mut scientific = Vec::new();
-        let mut array_targets = (multi_area && array.is_some() && !broadcast).then(HashSet::new);
+        let mut scientific = HashSet::new();
+        let not_reached = Put::Input(Some(CellInput::Error(WorksheetErrorCode::NA)));
         for area in areas {
             for row in 0..area.row_count() {
                 for column in 0..area.column_count() {
@@ -539,32 +542,26 @@ impl WorkbookAutomation {
                         area.first().column() + column,
                     )
                     .unwrap();
-                    if array_targets
-                        .as_mut()
-                        .is_some_and(|targets| !targets.insert(at))
-                    {
-                        return Err(AutoError::not_modelled(
-                            "Range.Value array into overlapping areas (E11)",
-                            "dc-1nbp.6",
-                        ));
-                    }
-                    let value = &values[if array.is_some() && !broadcast {
-                        (row * area.column_count() + column) as usize
+                    let value = if broadcast || array.is_none() {
+                        &values[0]
+                    } else if row < rows && column < columns {
+                        &values[(row * columns + column) as usize]
                     } else {
-                        0
-                    }];
+                        &not_reached
+                    };
+                    scientific.remove(&at);
                     let input = match value {
                         Put::Input(input) => input.clone(),
                         Put::Text(text) => {
                             let (input, exponent) =
                                 text_put(text, session.host().number_format(at), &environment)?;
                             if exponent {
-                                scientific.push(GridArea::cell(at));
+                                scientific.insert(at);
                             }
                             input
                         }
                     };
-                    edits.push(match input {
+                    let edit = match input {
                         Some(input @ CellInput::Formula(_)) => {
                             // Whether Excel calculates a formula entered through Range.Value
                             // in Manual mode, as it does a typed one (dc-hpng4), is unmeasured.
@@ -589,11 +586,21 @@ impl WorkbookAutomation {
                         None => CellEdit::Clear {
                             area: GridArea::cell(at),
                         },
-                    });
+                    };
+                    match placed.get(&at) {
+                        Some(&index) => edits[index] = edit,
+                        None => {
+                            placed.insert(at, edits.len());
+                            edits.push(edit);
+                        }
+                    }
                 }
             }
         }
         if !scientific.is_empty() {
+            let mut scientific: Vec<_> = scientific.into_iter().collect();
+            scientific.sort();
+            let scientific: Vec<_> = scientific.into_iter().map(GridArea::cell).collect();
             let patch = crate::FormatPatch {
                 number_format: Some("0.00E+00".to_owned()),
                 ..Default::default()
