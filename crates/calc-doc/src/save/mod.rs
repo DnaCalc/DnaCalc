@@ -1045,8 +1045,9 @@ impl From<SourceError> for WriteError {
 }
 
 /// The parts an edited binary save rewrites (dc-snz.14), with the count of formula results
-/// written and of those left to Excel: an edit that replaces constants with constants, in cells
-/// the source part holds as constant records, is written by replacing those records and every
+/// written and of those left to Excel: an edit that replaces constants with constants or clears
+/// them, in cells the source part holds as constant or styled blank records, is written by
+/// replacing those records (a cleared one by a blank record, its style kept) and every
 /// formula record's cached result with the caller's value
 /// ([`crate::xlsb::write::rewrite_cells`]); every other record, the formulas' tokens and the
 /// workbook part's name records among them, keeps its bytes. A formula the caller has no value
@@ -1093,8 +1094,16 @@ fn binary_changes(
         let mut constants = BTreeMap::new();
         for ((row, column), new) in diff::sheet_changes(base, model, sheet.id(), false) {
             let at = CellKey::new(sheet.id(), row, column).ok()?;
-            constant(base.cell(at)?)?;
-            constants.insert((row - 1, column - 1), constant(&new?)?);
+            // A constant before, or nothing (the part must hold a styled blank record there);
+            // a constant after, or nothing (written as a blank record).
+            if let Some(old) = base.cell(at) {
+                constant(old)?;
+            }
+            let value = match new {
+                Some(input) => Some(constant(&input)?),
+                None => None,
+            };
+            constants.insert((row - 1, column - 1), value);
         }
         sheets.push((sheet, constants));
     }

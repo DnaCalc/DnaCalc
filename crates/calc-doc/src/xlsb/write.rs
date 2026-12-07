@@ -1,12 +1,13 @@
 //! Rewriting cells in a binary worksheet part (dc-snz.14): an edited save of an .xlsb keeps
 //! every record of the source part as its bytes stand, the formulas' parsed tokens among them
 //! (a VBA function call keeps its PtgName and the name record it indexes), and replaces only the
-//! records of the cells it names: a constant with a new constant, and a formula's cached result
-//! with a new result, the formula's flags and tokens copied as they are.
+//! records of the cells it names: a constant or a styled blank with a new constant or a blank, and
+//! a formula's cached result with a new result, the formula's flags and tokens copied as they are.
 
 use std::collections::BTreeMap;
 
 const BRT_ROW_HDR: u16 = 0;
+const BRT_CELL_BLANK: u16 = 1;
 const BRT_CELL_RK: u16 = 2;
 const BRT_CELL_ERROR: u16 = 3;
 const BRT_CELL_BOOL: u16 = 4;
@@ -161,13 +162,14 @@ fn cached_length(kind: u16, body: &[u8]) -> Option<usize> {
 }
 
 /// `part` with the record of each cell of `constants` (by 0-based row and column) replaced by
-/// a constant record of its new value, and the cached result of each formula cell of `cached`
-/// replaced; every other byte as it stands. A named cell whose record is not of that kind (a
-/// constant for `constants`, a formula for `cached`), or that has no record, is refused: the
-/// writer adds no record and changes no formula.
+/// a constant record of its new value, or by a blank record (BrtCellBlank, the cell's column and
+/// style kept) for `None`, and the cached result of each formula cell of `cached` replaced; every
+/// other byte as it stands. A named cell whose record is not of that kind (a constant or a blank
+/// for `constants`, a formula for `cached`), or that has no record, is refused: the writer adds
+/// no record and changes no formula.
 pub(crate) fn rewrite_cells(
     part: &[u8],
-    constants: &BTreeMap<(u32, u32), CellValue>,
+    constants: &BTreeMap<(u32, u32), Option<CellValue>>,
     cached: &BTreeMap<(u32, u32), CellValue>,
 ) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(part.len() + 64);
@@ -193,7 +195,8 @@ pub(crate) fn rewrite_cells(
             (Some(value), _) => {
                 if !matches!(
                     span.kind,
-                    BRT_CELL_RK
+                    BRT_CELL_BLANK
+                        | BRT_CELL_RK
                         | BRT_CELL_ERROR
                         | BRT_CELL_BOOL
                         | BRT_CELL_REAL
@@ -203,8 +206,13 @@ pub(crate) fn rewrite_cells(
                     return Err(format!("the cell {key:?} holds no constant record"));
                 }
                 let mut new = body[..8].to_vec();
-                new.extend(value.bytes());
-                Some((value.constant_kind(), new))
+                match value {
+                    Some(value) => {
+                        new.extend(value.bytes());
+                        Some((value.constant_kind(), new))
+                    }
+                    None => Some((BRT_CELL_BLANK, new)),
+                }
             }
             (None, Some(value)) => {
                 let length = cached_length(span.kind, body)
@@ -313,7 +321,8 @@ mod tests {
             other.clone(),
         ]
         .concat();
-        let constants = BTreeMap::from([((2, 0), CellValue::Text("ab".encode_utf16().collect()))]);
+        let constants =
+            BTreeMap::from([((2, 0), Some(CellValue::Text("ab".encode_utf16().collect())))]);
         let cached = BTreeMap::from([((2, 1), CellValue::Error(0x0F))]);
         let out = rewrite_cells(&part, &constants, &cached).unwrap();
         let read = super::super::records::records(&out).unwrap();
@@ -337,7 +346,7 @@ mod tests {
         assert!(
             rewrite_cells(
                 &part,
-                &BTreeMap::from([((5, 0), CellValue::Logical(true))]),
+                &BTreeMap::from([((5, 0), Some(CellValue::Logical(true)))]),
                 &BTreeMap::new()
             )
             .is_err()
@@ -345,11 +354,32 @@ mod tests {
         assert!(
             rewrite_cells(
                 &part,
-                &BTreeMap::from([((2, 1), CellValue::Logical(true))]),
+                &BTreeMap::from([((2, 1), Some(CellValue::Logical(true)))]),
                 &BTreeMap::new()
             )
             .is_err()
         );
         assert_eq!(error_code("#N/A"), Some(0x2A));
+        // A cleared constant becomes a blank record with its column and style; a blank record
+        // takes a constant.
+        let cleared =
+            rewrite_cells(&part, &BTreeMap::from([((2, 0), None)]), &BTreeMap::new()).unwrap();
+        let read = super::super::records::records(&cleared).unwrap();
+        assert_eq!(
+            (read[1].kind, read[1].body),
+            (BRT_CELL_BLANK, cell(0, 3).as_slice())
+        );
+        let filled = rewrite_cells(
+            &cleared,
+            &BTreeMap::from([((2, 0), Some(CellValue::Number(7.0)))]),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let read = super::super::records::records(&filled).unwrap();
+        assert_eq!(read[1].kind, BRT_CELL_REAL);
+        assert_eq!(
+            read[1].body,
+            [cell(0, 3), 7f64.to_le_bytes().to_vec()].concat()
+        );
     }
 }

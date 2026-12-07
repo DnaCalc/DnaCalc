@@ -372,8 +372,8 @@ fn a_binary_literal_name_saves_as_excel_saves_it() {
     assert_eq!(value(&reopened, 14, 2).as_number(), Some(302.0));
 }
 
-/// dc-snz.14: an edited .xlsb saves as .xlsb. Replacing the label in A1 with a number rewrites
-/// only the first worksheet part: A1's record and the cached results of its formulas, written
+/// dc-snz.14: an edited .xlsb saves as .xlsb. Replacing the label in A1 with a number and clearing
+/// A2 rewrites only the first worksheet part: those records and the cached results of its formulas, written
 /// from DNA Calc's VBA results; every formula keeps its parsed tokens (VBA calls through
 /// PtgName, the literal `_xludf.` names), and every other part keeps its bytes. A formula edit is
 /// still refused.
@@ -396,6 +396,11 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
     let at = |row, column| calc_host::value::CellKey::new(sheet, row, column).unwrap();
     let edits = session.prepare_cell_entry(at(1, 1), "42").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    // A2's label cleared: written as a blank record.
+    let clear = vec![calc_host::CellEdit::Clear {
+        area: calc_value::GridArea::cell(at(2, 1)),
+    }];
+    assert!(session.dispatch(SkinIntent::Edit { edits: clear }).accepted());
     full(&mut session);
     let binary = calc_host::SavePolicy {
         format: calc_host::SaveFormat::Xlsb,
@@ -428,6 +433,7 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
             calc_host::FiniteNumber::new(42.0).unwrap()
         ))
     );
+    assert_eq!(model(&reopened, at(2, 1)), None);
     let source = opened(SOURCE, "local.xlsb");
     let project = |s: &HostSession, key| {
         calc_host::project(s.host(), &calc_host::ProjectionRequest { cells: vec![key] })
