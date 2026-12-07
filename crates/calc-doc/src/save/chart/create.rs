@@ -461,7 +461,8 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 .as_bytes(),
         );
     }
-    bytes.extend(b"<c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/>");
+    bytes.extend(fresh_number("plotVisOnly", if chart.plot_visible_only { "1" } else { "0" }));
+    bytes.extend(b"<c:dispBlanksAs val=\"gap\"/>");
     if excel {
         bytes.extend(b"<c:showDLblsOverMax val=\"0\"/><c:extLst><c:ext uri=\"{56B9EC1D-385E-4148-901F-78D8002777C0}\" xmlns:c16r3=\"http://schemas.microsoft.com/office/drawing/2017/03/chart\"><c16r3:dataDisplayOptions16><c16r3:dispNaAsBlank val=\"1\"/></c16r3:dataDisplayOptions16></c:ext></c:extLst>");
     }

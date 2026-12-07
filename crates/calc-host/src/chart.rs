@@ -20,6 +20,7 @@
 use crate::state::HostState;
 use calc_doc::{ChartAnchor, ChartData, DrawingPoint};
 pub use calc_doc_model::ChartTextStyle;
+use calc_doc_model::{AxisLayouts, ChartSeries};
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, SheetId};
 
 /// The picture formats of `Chart.Export`.
@@ -344,6 +345,7 @@ impl HostState {
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
         let mut views = Vec::new();
         let mut unread = read.unread;
+        let layouts = self.chart_source_layouts(true);
         for chart in self
             .model()
             .definitions()
@@ -356,6 +358,7 @@ impl HostState {
                 // Its cells were deleted: Excel deletes the chart with them.
                 continue;
             };
+            let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
             let plots = chart
                 .plots
                 .iter()
@@ -425,9 +428,8 @@ impl HostState {
                             .series
                             .iter()
                             .filter(|series| include_filtered || !series.filtered)
-                            .map(|series| {
-                                let (values, cached) =
-                                    self.series_values(series.values.as_ref(), origin);
+                            .filter_map(|series| {
+                                let (values, cached) = self.series_values(series.values.as_ref(), origin, layouts)?;
                                 let source_linked = if series.show_values.is_some() {
                                     series.value_labels_source_linked
                                 } else {
@@ -444,6 +446,7 @@ impl HostState {
                                             cached,
                                             source_linked,
                                             origin,
+                                            layouts,
                                         )
                                     } else {
                                         Vec::new()
@@ -451,7 +454,7 @@ impl HostState {
                                 let (categories, category_cached) = series
                                     .categories
                                     .as_ref()
-                                    .map(|data| self.data_values(data, origin))
+                                    .map(|data| self.chart_data_values(data, origin, layouts))
                                     .unwrap_or_default();
                                 let (names, name_cached) = series
                                     .name
@@ -481,7 +484,8 @@ impl HostState {
                                 let sizes = series
                                     .bubble_sizes
                                     .as_ref()
-                                    .map(|data| self.series_values(Some(data), origin).0)
+                                    .and_then(|data| self.series_values(Some(data), origin, layouts))
+                                    .map(|(sizes, _)| sizes)
                                     .unwrap_or_default();
                                 let trendlines = series
                                     .trendlines
@@ -524,11 +528,12 @@ impl HostState {
                                         cached,
                                         true,
                                         origin,
+                                        layouts,
                                     )
                                 } else {
                                     Vec::new()
                                 };
-                                SeriesView {
+                                Some(SeriesView {
                                     labels,
                                     label_values,
                                     error_bars: series.error_bars.clone(),
@@ -542,7 +547,7 @@ impl HostState {
                                     color,
                                     explicit_color: series.fill.is_some(),
                                     cached,
-                                }
+                                })
                             })
                             .collect(),
                     }
@@ -900,9 +905,23 @@ impl HostState {
         data: &ChartData,
         origin: CellKey,
     ) -> (Vec<Option<CalcValue>>, bool) {
+        self.chart_data_values(data, origin, None)
+    }
+
+    pub(crate) fn chart_source_layouts(&self, visible_only: bool) -> Option<AxisLayouts> {
+        let layouts = visible_only.then(|| self.model.definitions().visible_axis_layouts())?;
+        layouts.has_hidden_bands().then_some(layouts)
+    }
+
+    pub(crate) fn chart_data_values(
+        &self,
+        data: &ChartData,
+        origin: CellKey,
+        layouts: Option<&AxisLayouts>,
+    ) -> (Vec<Option<CalcValue>>, bool) {
         if let Some(values) = data.formula.as_deref().and_then(|formula| {
             let current = self.current_reference(formula, origin.sheet());
-            self.formula_values(&current, origin, origin)
+            self.formula_values(&current, origin, origin, layouts)
         }) {
             return (values, false);
         }
@@ -926,12 +945,37 @@ impl HostState {
         (cached, data.formula.is_some())
     }
 
-    fn series_values(&self, data: Option<&ChartData>, origin: CellKey) -> (Vec<Option<f64>>, bool) {
+    pub(crate) fn series_source_visible(
+        &self,
+        series: &ChartSeries,
+        origin: CellKey,
+        layouts: Option<&AxisLayouts>,
+    ) -> bool {
+        layouts.is_none() || self.visible_series_points(series.values.as_ref(), origin, layouts).is_some()
+    }
+
+    fn visible_series_points(
+        &self,
+        data: Option<&ChartData>,
+        origin: CellKey,
+        layouts: Option<&AxisLayouts>,
+    ) -> Option<(Vec<Option<CalcValue>>, bool)> {
         let Some(data) = data else {
-            return (Vec::new(), false);
+            return Some((Vec::new(), false));
         };
-        let (values, cached) = self.data_values(data, origin);
-        (
+        let (values, cached) = self.chart_data_values(data, origin, layouts);
+        let hidden = layouts.is_some() && !cached && data.formula.is_some() && values.is_empty();
+        (!hidden).then_some((values, cached))
+    }
+
+    fn series_values(
+        &self,
+        data: Option<&ChartData>,
+        origin: CellKey,
+        layouts: Option<&AxisLayouts>,
+    ) -> Option<(Vec<Option<f64>>, bool)> {
+        let (values, cached) = self.visible_series_points(data, origin, layouts)?;
+        Some((
             values
                 .iter()
                 .map(|value| match value.as_ref().map(CalcValue::core_ref) {
@@ -940,7 +984,7 @@ impl HostState {
                 })
                 .collect(),
             cached,
-        )
+        ))
     }
 
     /// Label live, directly referenced one-dimensional sources with a supported number format.
@@ -951,6 +995,7 @@ impl HostState {
         cached: bool,
         source_linked: bool,
         origin: CellKey,
+        layouts: Option<&AxisLayouts>,
     ) -> Vec<Option<String>> {
         if cached || !self.axis_edits.is_empty() {
             return Vec::new();
@@ -964,8 +1009,17 @@ impl HostState {
             return Vec::new();
         };
         if (area.row_count() != 1 && area.column_count() != 1)
-            || area.cell_count() != values.len() as u64
+            || (layouts.is_none() && area.cell_count() != values.len() as u64)
         {
+            return Vec::new();
+        }
+        let cells: Vec<_> = (area.first().row()..=area.last().row())
+            .flat_map(|row| (area.first().column()..=area.last().column()).map(move |col| (row, col)))
+            .take(crate::validation::LIST_LIMIT)
+            .filter_map(|(row, col)| CellKey::new(area.sheet(), row, col).ok())
+            .filter(|cell| layouts.is_none_or(|layouts| layouts.cell_visible(*cell)))
+            .collect();
+        if cells.len() != values.len() {
             return Vec::new();
         }
         let environment = self.entry_environment();
@@ -983,22 +1037,7 @@ impl HostState {
         } else {
             calc_func::locale::DateSystem::System1900
         };
-        for (index, value) in values.iter().enumerate() {
-            let row = area.first().row()
-                + if area.column_count() == 1 {
-                    index as u32
-                } else {
-                    0
-                };
-            let column = area.first().column()
-                + if area.row_count() == 1 {
-                    index as u32
-                } else {
-                    0
-                };
-            let Ok(at) = CellKey::new(area.sheet(), row, column) else {
-                return Vec::new();
-            };
+        for (at, value) in cells.into_iter().zip(values) {
             let Some(code) = self.number_format(at) else {
                 return Vec::new();
             };
@@ -1060,19 +1099,19 @@ mod value_label_tests {
             .unwrap()
             .clone();
         let origin = CellKey::new(sheet, 1, 1).unwrap();
-        let (values, cached) = host.series_values(Some(&data), origin);
+        let (values, cached) = host.series_values(Some(&data), origin, None).unwrap();
         assert!(!cached);
-        let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin);
+        let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin, None);
         assert_eq!(
             labels,
             ["12", "18", "9", "22", "15", "27"].map(|s| Some(s.to_owned()))
         );
         assert!(
-            host.simple_value_labels(Some(&data), &values, true, false, origin)
+            host.simple_value_labels(Some(&data), &values, true, false, origin, None)
                 .is_empty()
         );
         assert!(
-            host.simple_value_labels(Some(&data), &values[..1], false, false, origin)
+            host.simple_value_labels(Some(&data), &values[..1], false, false, origin, None)
                 .is_empty()
         );
         let cell = CellKey::new(sheet, 2, 2).unwrap();
@@ -1090,13 +1129,13 @@ mod value_label_tests {
         assert!(
             session
                 .host()
-                .simple_value_labels(Some(&data), &values, false, false, origin)
+                .simple_value_labels(Some(&data), &values, false, false, origin, None)
                 .is_empty()
         );
         let formatted =
             session
                 .host()
-                .simple_value_labels(Some(&data), &values, false, true, origin);
+                .simple_value_labels(Some(&data), &values, false, true, origin, None);
         assert_eq!(formatted.first().and_then(Option::as_deref), Some("12.00"));
     }
 }
@@ -2793,6 +2832,7 @@ fn assemble(
         title: new.title,
         title_formula: None,
         auto_title_deleted: new.auto_title_deleted,
+        plot_visible_only: true,
         legend: new.legend.then(|| "r".into()),
         plots,
         axes,
@@ -2894,6 +2934,32 @@ pub(crate) fn prepare_frame_visible(
     chart.hidden = hidden;
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))
+        .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_plot_visible_only(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    part: &str,
+    visible_only: bool,
+) -> Result<Vec<crate::CellEdit>, String> {
+    prepare_properties(host, sheet, revision, part, None, false, None)?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts
+        .iter_mut()
+        .find(|c| c.part == part)
+        .ok_or("The chart is unavailable (dc-oxh8w.3)")?;
+    if chart.plots.iter().any(|plot| plot.kind.starts_with("cx:")) {
+        return Err("The chart source visibility setting needs a classic chart (dc-oxh8w.3)".into());
+    }
+    if chart.plot_visible_only == visible_only {
+        return Ok(Vec::new());
+    }
+    chart.plot_visible_only = visible_only;
+    host.loaded()
+        .check_chart_properties(sheet, chart)
         .map_err(|e| e.to_string())?;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }

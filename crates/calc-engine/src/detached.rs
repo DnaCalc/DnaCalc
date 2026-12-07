@@ -358,6 +358,12 @@ impl DetachedFormula {
         self.evaluate_recording(context, at, None, None, None)
     }
 
+    /// Preserve a reference result so the caller can choose which cells to read.
+    pub fn with_reference_result(mut self) -> Self {
+        self.reference_result = true;
+        self
+    }
+
     /// Execute through the same diagnostic reader and evaluator while retaining bounded
     /// name-body evidence, including refused completions. A selected name receives
     /// its own pass and random stream. Generic snapshot consumers keep absent pass

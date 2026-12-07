@@ -638,6 +638,17 @@ pub enum WorkbookCommand {
         /// Whether the chart frame is visible.
         visible: bool,
     },
+    /// Choose whether chart series read only visible source cells (dc-oxh8w.3).
+    ChartPlotVisibleOnly {
+        /// Worksheet that owns the chart.
+        sheet: SheetId,
+        /// Workbook revision against which this command was prepared.
+        revision: u64,
+        /// Package part path identifying the chart.
+        part: String,
+        /// Whether hidden source cells are excluded.
+        visible_only: bool,
+    },
     /// Show or hide one chart axis (`Chart.HasAxis` put, dc-oxh8w.3).
     ChartAxisVisible {
         /// Worksheet that owns the target.
@@ -1196,6 +1207,12 @@ pub(crate) fn prepare(
             part,
             visible,
         } => crate::chart::prepare_frame_visible(host, sheet, revision, &part, visible),
+        WorkbookCommand::ChartPlotVisibleOnly {
+            sheet,
+            revision,
+            part,
+            visible_only,
+        } => crate::chart::prepare_plot_visible_only(host, sheet, revision, &part, visible_only),
         WorkbookCommand::ChartAxisVisible {
             sheet,
             revision,
