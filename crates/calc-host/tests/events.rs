@@ -544,6 +544,48 @@ fn mutable_owner_automation_change_does_not_follow_a_parked_provider() {
     assert_eq!(counts.borrow().prefix, 2); // One invocation before, one after the authored edit.
     assert_eq!(counts.borrow().suffix, 0);
 }
+/// dc-1nbp.3.1: a person's Change waits for the calculation its entry starts; when that
+/// calculation parks on a provider it is recorded as an event failure, as the Automation route
+/// records its own (the order against a parked provider is not measured, dc-hsa5.12).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn person_entry_change_does_not_wait_on_a_parked_provider() {
+    let mut session = book();
+    let counts = Rc::new(RefCell::new(async_provider::Counts::default()));
+    let mut functions = calc_host::CallableTable::new();
+    functions
+        .register("AsyncEcho", Rc::new(async_provider::Echo(counts.clone())))
+        .unwrap();
+    session.set_user_functions(functions);
+    enter(&mut session, 1, "1");
+    enter(&mut session, 2, "=AsyncEcho(A1)+2");
+    session.set_workbook_events_enabled(false);
+    session.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic));
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert!(session.has_unfinished_calculation());
+    let probe = Probe::new(&session);
+    session.set_workbook_event_handler(Some(probe.clone()));
+    session.set_workbook_events_enabled(true);
+    enter(&mut session, 1, "9");
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert!(session.has_unfinished_calculation());
+    assert!(
+        probe
+            .log
+            .borrow()
+            .iter()
+            .all(|entry| !entry.starts_with("change")),
+        "{:?}",
+        probe.log.borrow()
+    );
+    let failures = session.workbook_event_failures();
+    assert_eq!(failures.failures.len(), 1, "{failures:?}");
+    assert!(failures.failures[0].reason.contains("dc-hsa5.12"));
+}
 impl Probe {
     fn new(book: &HostSession) -> Rc<Self> {
         Rc::new(Self {

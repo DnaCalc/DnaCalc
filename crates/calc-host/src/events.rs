@@ -630,8 +630,13 @@ impl HostSession {
     }
     pub(crate) fn notify_workbook_calculation(&mut self, progress: &HostProgress) {
         let HostProgress::Published(delta) = progress else {
-            if matches!(progress, HostProgress::Failed(_) | HostProgress::Cancelled) {
+            let ended = matches!(progress, HostProgress::Failed(_) | HostProgress::Cancelled);
+            if ended {
                 self.workbook_events.calculation = None;
+            }
+            // A calculation that ended without completing, or parked on a provider (as the
+            // Automation route refuses its Change), leaves the waiting Changes unraised.
+            if ended || matches!(progress, HostProgress::Waiting { .. }) {
                 for areas in std::mem::take(&mut self.workbook_events.pending_changes) {
                     let mut targets: BTreeMap<SheetId, Vec<GridArea>> = BTreeMap::new();
                     for area in areas {
@@ -643,7 +648,7 @@ impl HostSession {
                                 sheet,
                                 target: crate::copy_metadata::merge(target),
                             },
-                            "Change of an entry whose calculation did not complete is not modelled (dc-hsa5.12)".into(),
+                            "Change of an entry whose calculation did not complete or waits for a provider is not modelled (dc-hsa5.12)".into(),
                         );
                     }
                 }
