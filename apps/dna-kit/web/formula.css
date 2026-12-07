@@ -488,6 +488,8 @@
     background: var(--dna-paper);
 }
 .fx-daily { display: grid; }
+/* dc-hmmmg: the edited-plate note takes its own line under the recorded answer. */
+.fx-context-note { margin: 0; flex-basis: 100%; }
 .fx-daily-head { margin: 0; }
 /* dc-4lz0c: every context bar has a close button in its top corner. */
 .fx-context { position: relative; padding-inline-end: calc(var(--dna-gap-3) + 2rem); }

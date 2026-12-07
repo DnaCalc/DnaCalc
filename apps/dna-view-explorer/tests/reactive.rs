@@ -61,10 +61,12 @@ fn page_with(link: Option<calc_skin::ExplorerLink>) -> web_sys::Element {
     let mount = parent.clone().unchecked_into::<web_sys::HtmlElement>();
     let mut registry = Registry::default();
     dna_view_explorer::install(&mut registry);
+    // The host opens a link's own trial as the draft (dna-onecalc's skin0), else its last one.
+    let draft = link.as_ref().map(calc_skin::ExplorerLink::trial).unwrap_or(Trial { formula: "=0.3".into(), ..Trial::default() });
     let handle = leptos::mount::mount_to(mount, move || {
         let context = FormulaContext {
             port: Rc::new(Sums),
-            draft: Trial { formula: "=0.3".into(), ..Trial::default() },
+            draft,
             auto_preview: false,
             persist: None,
             clock: || None,
@@ -197,4 +199,44 @@ async fn fxi1__a_plate_link_shows_its_room_and_excels_recorded_answer() {
     let back = bar.query_selector("a").unwrap().unwrap();
     assert_eq!(back.get_attribute("href").as_deref(), Some("/onecalc/gallery/recursion/"));
     assert!(bar.text_content().unwrap().contains("Excel recorded 3628800"), "{}", bar.text_content().unwrap());
+}
+
+const PLATE_BAR: &str = "[data-skin0=context-plate]";
+const PLATE_EDITED: &str = "[data-skin0=plate-edited]";
+
+/// dc-hmmmg: Excel's value belongs to the plate's own formula. A hand-made link that carries the
+/// plate but another formula names the plate's formula with Excel's value and says the answer
+/// below is calculated, never "for this formula".
+#[wasm_bindgen_test]
+async fn dc_hmmmg__a_plate_link_with_another_formula_names_the_plates_formula() {
+    let link = calc_skin::ExplorerLink::parse("#f=%3D0.1%2B0.2%3D0.3&from=plate:point-one-plus-point-two").unwrap();
+    let page = page_with(Some(link));
+    settle().await;
+    let text = must(&page, PLATE_BAR).text_content().unwrap();
+    assert!(text.contains("Excel recorded 0.30000000000000004 for the plate's formula =0.1+0.2."), "{text}");
+    assert!(!text.contains("for this formula"), "{text}");
+    let edited = must(&page, PLATE_EDITED).text_content().unwrap();
+    assert!(edited.contains("calculated by DNA Calc for your formula"), "{edited}");
+}
+
+/// dc-hmmmg: after a real plate link the bar says "for this formula"; an edit names the plate's
+/// formula instead, and Restore plate brings the plate's formula and the first wording back.
+#[wasm_bindgen_test]
+async fn dc_hmmmg__an_edit_after_a_plate_link_names_the_plates_formula() {
+    let link = calc_skin::ExplorerLink::parse("#f=%3D0.1%2B0.2&from=plate:point-one-plus-point-two").unwrap();
+    let page = page_with(Some(link));
+    settle().await;
+    let text = must(&page, PLATE_BAR).text_content().unwrap();
+    assert!(text.contains("Excel recorded 0.30000000000000004 for this formula."), "{text}");
+    assert!(find(&page, PLATE_EDITED).is_none(), "the plate's own formula is not an edit");
+    type_into(&page, "[data-onecalc=formula]", "=0.1+0.2=0.3");
+    settle().await;
+    let text = must(&page, PLATE_BAR).text_content().unwrap();
+    assert!(text.contains("Excel recorded 0.30000000000000004 for the plate's formula =0.1+0.2."), "{text}");
+    assert!(find(&page, PLATE_EDITED).is_some(), "the edit is labelled");
+    must(&page, "[data-skin0=restore-plate]").unchecked_into::<web_sys::HtmlElement>().click();
+    settle().await;
+    let text = must(&page, PLATE_BAR).text_content().unwrap();
+    assert!(text.contains("for this formula."), "{text}");
+    assert!(find(&page, PLATE_EDITED).is_none(), "restored");
 }

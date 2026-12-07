@@ -259,19 +259,54 @@ pub(crate) fn context_bar(bench: Bench, open: Callback<Trial>) -> impl IntoView 
             }
             "plate" => {
                 let plate = gallery::plates().into_iter().find(|p| p.id == id)?;
-                let room = gallery::room_route(&plate.category);
-                let recorded = gallery::recorded_text(&plate);
-                Some(view! {
-                    <nav class="fx-context" data-skin0="context-plate" aria-label="Where you came from"
-                        on:keydown=escape_closes(bench)>
-                        <a href=room><span aria-hidden="true">"← "</span>"Back to the gallery room"</a>
-                        <span><b>{plate.title}</b>" · Excel recorded "<code>{recorded}</code>" for this formula."</span>
-                        {close_button(bench, "plate")}
-                    </nav>
-                }.into_any())
+                Some(plate_bar(bench, open, plate).into_any())
             }
             _ => None,
         }
+    }
+}
+
+/// Excel's recorded answer to a plate, and the plate's formula when the box holds another one
+/// (dc-hmmmg): the recorded answer is for the plate's formula, never for an edit of it.
+pub(crate) fn plate_recorded(plate: &gallery::Plate, formula: &str) -> (String, Option<String>) {
+    let other = (formula != plate.formula).then(|| plate.formula.clone());
+    (gallery::recorded_text(plate), other)
+}
+
+/// The bar for a link from a gallery plate: its room, its title and what Excel recorded for its
+/// formula. Once the formula differs from the plate's (an edit, or a hand-made link), the bar names
+/// the plate's formula, says the answer below is DNA Calc's for the formula in the box, and offers
+/// the plate back, as the puzzle bar does (fxi1 pick 13).
+fn plate_bar(bench: Bench, open: Callback<Trial>, plate: gallery::Plate) -> impl IntoView {
+    let room = gallery::room_route(&plate.category);
+    let title = plate.title.clone();
+    let line = {
+        let plate = plate.clone();
+        Memo::new(move |_| bench.formula.with(|text| plate_recorded(&plate, text)))
+    };
+    let restore = plate.formula.clone();
+    view! {
+        <nav class="fx-context" data-skin0="context-plate" aria-label="Where you came from"
+            on:keydown=escape_closes(bench)>
+            <a href=room><span aria-hidden="true">"← "</span>"Back to the gallery room"</a>
+            {move || {
+                let (recorded, other) = line.get();
+                let tail = match other {
+                    None => view! { " for this formula." }.into_any(),
+                    Some(formula) => view! { " for the plate's formula " <code>{formula}</code> "." }.into_any(),
+                };
+                view! { <span><b>{title.clone()}</b>" · Excel recorded "<code>{recorded}</code>{tail}</span> }
+            }}
+            {move || line.with(|(_, other)| other.is_some()).then(|| {
+                let restore = restore.clone();
+                view! {
+                    <p class="fx-hint fx-context-note" data-skin0="plate-edited">"You changed the plate's formula: the answer below is calculated by DNA Calc for your formula, not Excel's recorded one."</p>
+                    <button type="button" data-skin0="restore-plate"
+                        on:click=move |_| open.run(Trial { formula: restore.clone(), ..Trial::default() })>"Restore plate"</button>
+                }
+            })}
+            {close_button(bench, "plate")}
+        </nav>
     }
 }
 
@@ -480,6 +515,27 @@ mod tests {
             assert_eq!(context_of(bench), None, "{kind}");
             assert_eq!(write_link(bench), "#f=%3DSUM%281%2C2%29", "{kind}");
         }
+    }
+
+    /// dc-hmmmg: Excel's recorded answer is for the plate's own formula; once the box holds
+    /// another, the bar names the plate's formula with it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_hmmmg_the_plate_bar_names_the_plates_formula_once_the_box_differs() {
+        let plate = gallery::plates()
+            .into_iter()
+            .find(|p| p.id == "point-one-plus-point-two")
+            .expect("the plate");
+        assert_eq!(
+            plate_recorded(&plate, "=0.1+0.2"),
+            ("0.30000000000000004".to_owned(), None),
+            "the plate's own formula"
+        );
+        assert_eq!(
+            plate_recorded(&plate, "=0.1+0.2=0.3"),
+            ("0.30000000000000004".to_owned(), Some("=0.1+0.2".to_owned())),
+            "another formula"
+        );
     }
 
     /// dc-4lz0c: each bar's close button says what it closes.
