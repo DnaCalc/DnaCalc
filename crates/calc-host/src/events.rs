@@ -667,7 +667,11 @@ impl HostSession {
         if delta.completion().is_none() {
             return;
         }
+        let state = &mut self.workbook_events;
         let (_, sheets) = state.calculation.take().expect("completed command");
+        // The Changes this calculation's entries wait for follow its own Calculate and
+        // AfterCalculate events, after any calculation their handlers start (ww13 E4).
+        let pending = std::mem::take(&mut state.pending_changes);
         let owner = self.event_owner();
         for sheet in sheets {
             if !self.workbook_events_enabled()
@@ -706,7 +710,9 @@ impl HostSession {
                 observer.after_calculate(session)
             });
         }
-        self.raise_pending_changes();
+        for areas in pending {
+            self.notify_change_of(&areas);
+        }
     }
     /// Raise a document event: the owning handler, then the observers. Returns whether any
     /// of them cancelled (only BeforeClose can be cancelled).

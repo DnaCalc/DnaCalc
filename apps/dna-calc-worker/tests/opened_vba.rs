@@ -361,7 +361,8 @@ fn worker_file_events_and_udfs_share_one_state_through_open_edit_and_save() {
         );
         book.dispatch(SkinIntent::Recalculate);
         drain(&mut book);
-        assert_eq!(number(&book, 4), 11.);
+        // The entry calculates before its Change handler adds 10 (Excel ww8, dc-1nbp.3.1).
+        assert_eq!(number(&book, 4), 1.);
         assert!(book.save().unwrap_err().contains("cancelled"));
         book.dispatch(SkinIntent::Calculate {
             scope: calc_host::CalcScope::Workbook,
@@ -1282,9 +1283,12 @@ fn dc_1nbp_7_page_worker_replays_me_range_and_cross_sheet_change_in_automatic_an
                 "Calc;Chg:A1;Chg:C1;Chg:B2;Calc;"
             );
         } else {
+            // A person's entry raises its Change after the calculation it starts (Excel ww8,
+            // dc-1nbp.3.1): B21 `=A1(2)` and B25 `=$A$1(2)` of the base fixture read A1, so the
+            // entry's own Worksheet_Calculate comes before `Chg:A1`.
             assert_eq!(
                 read_trace(&mut server, sheet_s, 8),
-                "Calc;Chg:A1;Calc;Chg:C1;Calc;Calc;Calc;Chg:B2;Calc;"
+                "Calc;Calc;Chg:A1;Calc;Chg:C1;Calc;Calc;Calc;Chg:B2;Calc;"
             );
         }
         assert_eq!(read_num(&server, sheet1, 1, 6), 210.0);

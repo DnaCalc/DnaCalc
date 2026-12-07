@@ -1572,7 +1572,9 @@ fn mutable_owner_calculate_write_completes_nested_calculate_and_change_before_re
                 .as_text()
                 .unwrap()
                 .to_string_lossy(),
-            "change:10;outer>inner;change:20;returned:21;"
+            // The person's A1 Change follows its calculation (Excel ww8 and ww13 E4,
+            // dc-1nbp.3.1), so it sees the handler's write: 20.
+            "outer>inner;change:20;returned:21;change:20;"
         );
     }
 }
@@ -2850,9 +2852,10 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
         enter(&mut session, 1, 4, "=Probe()");
         session.dispatch(SkinIntent::Recalculate);
         drain(&mut session);
+        // The entry calculates before its own Change (Excel ww8, dc-1nbp.3.1).
         assert_eq!(
             value(&session, 1, 4).as_text().unwrap().to_string_lossy(),
-            "1:1:0:0"
+            "1:0:0:0"
         );
         full(&mut session);
         assert_eq!(
@@ -2885,7 +2888,7 @@ fn file_project_events_share_state_and_reopen_starts_a_new_session() {
         drain(&mut reopened);
         assert_eq!(
             value(&reopened, 1, 4).as_text().unwrap().to_string_lossy(),
-            "1:1:0:0"
+            "1:0:0:0"
         );
     }
 }
