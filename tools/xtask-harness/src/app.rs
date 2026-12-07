@@ -4521,8 +4521,19 @@ fn run_browser(
             } else {
                 start_group(app, &session, page).map_err(stopped)?;
             }
-            for action in group.setup {
-                act(ws, app, &session, action).map_err(stopped)?;
+            for (number, action) in group.setup.iter().enumerate() {
+                if let Err(error) = act(ws, app, &session, action) {
+                    // Which step of the group's setup, and where the keys were going.
+                    let state = session
+                        .script(r#"return {focus:document.activeElement?.getAttribute('data-dnacalc')??document.activeElement?.tagName,editing:window.__dnaProbe?.().draft??null,dialogs:Array.from(document.querySelectorAll('dialog[open],[data-dialog]')).map(e=>e.getAttribute('data-dialog')||e.getAttribute('data-dnacalc')),status:document.querySelector('[data-dnacalc=status]')?.textContent};"#)
+                        .map(|state| format!("; page state {state}"))
+                        .unwrap_or_default();
+                    return Err(stopped(format!(
+                        "group {} setup action {} failed: {error}{state}",
+                        group.name,
+                        number + 1
+                    )));
+                }
             }
             let (mut gp, mut gf, mut prerequisites) = (0, 0, 0);
             // Earlier cases are explicit prerequisites, including all their assertions. A

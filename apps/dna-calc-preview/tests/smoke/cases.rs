@@ -1752,10 +1752,13 @@ macro_rules! rename_reference_case {
 }
 
 const FIND_FORMATTED_SETUP: &[Action] = &[
+    // Each entry is committed before its cell is formatted: Format Cells opened while the entry
+    // is still in flight reads the revision before it (dc-9k7y4; the product side is its own bead).
     Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
     Action::Click("[data-cell=A1]"),
     Action::Into("formula-bar", "=1234.5"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A1]", "1234.5")),
     Action::Click("[data-cell=A1]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
@@ -1767,6 +1770,7 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("[data-cell=B1]"),
     Action::Into("formula-bar", "=45322"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B1]", "45322")),
     Action::Click("[data-cell=B1]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
@@ -1778,6 +1782,7 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("[data-cell=A2]"),
     Action::Into("formula-bar", "=0.25"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A2]", "0.25")),
     Action::Click("[data-cell=A2]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
@@ -1789,6 +1794,7 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("[data-cell=B2]"),
     Action::Into("formula-bar", "=7"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B2]", "7")),
     Action::Click("[data-cell=B2]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
@@ -1804,6 +1810,7 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("[data-cell=B3]"),
     Action::Into("formula-bar", "=1200"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B3]", "1200")),
     Action::Click("[data-cell=B3]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
@@ -1819,6 +1826,7 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("[data-cell=B4]"),
     Action::Into("formula-bar", "=2.5"),
     Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=B4]", "2.5")),
     Action::Click("[data-cell=B4]"),
     Action::KeyChord("\u{e009}", "1"),
     Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
