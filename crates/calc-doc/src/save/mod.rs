@@ -1054,14 +1054,18 @@ impl From<SourceError> for WriteError {
 /// workbook part's name records among them, keeps its bytes. A formula the caller has no value
 /// for (one it refused) keeps its record, and the workbook part asks Excel for a full calculation
 /// on open (fFullCalcOnLoad), as an XML save leaves such a formula without a value for Excel to
-/// calculate. `None` for an edit beyond that (a formula, a cleared or new cell, a definition, a
-/// structural or sheet change, a spill) and for a save without the caller's values.
+/// calculate. A formula the edit enters (in place of a constant, a blank or a plain formula) is
+/// written as a formula record with the tokens [`crate::xlsb::FormulaWriter`] writes for its file
+/// form and DNA Calc's result as its cached value, when the encoder writes it and the caller has
+/// its value; a dynamic-array formula is not. `None` for an edit beyond that (a formula the
+/// encoder does not write, a definition, a structural or sheet change, a spill) and for a save
+/// without the caller's values.
 fn binary_changes(
     original: &Package,
     edit: &Edited,
 ) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize, bool)> {
     use crate::xlsb::write::{
-        CellValue, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
+        CellValue, Content, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
     };
     let (base, model) = (&edit.base, &edit.model);
     if edit
@@ -1093,24 +1097,55 @@ fn binary_changes(
         CachedValue::Image(_) => None,
     };
     let mut sheets = Vec::with_capacity(edit.sheets.len());
+    // Whether the set of formula cells changed: the calculation chain no longer holds.
     let mut formulas_removed = false;
+    let mut writer: Option<crate::xlsb::FormulaWriter> = None;
     for sheet in edit.sheets.iter() {
         let mut constants = BTreeMap::new();
         for ((row, column), new) in diff::sheet_changes(base, model, sheet.id(), false) {
             let at = CellKey::new(sheet.id(), row, column).ok()?;
+            let was_formula = matches!(base.cell(at), Some(CellInput::Formula(_)));
             // A constant before, a plain formula the edit replaced (the part's record says
             // whether it is one), or nothing (the part must hold a styled blank record there);
-            // a constant after, or nothing (written as a blank record).
+            // a constant or a formula after, or nothing (written as a blank record).
             match base.cell(at) {
-                Some(CellInput::Formula(_)) => formulas_removed = true,
+                Some(CellInput::Formula(_)) | None => {}
                 Some(old) => {
                     constant(old)?;
                 }
-                None => {}
             }
             let value = match new {
-                Some(input) => Some(constant(&input)?),
-                None => None,
+                Some(CellInput::Formula(formula)) => {
+                    let form = file_form::file_form_with_links(
+                        &formula,
+                        model.definitions().names(),
+                        &model.definitions().external_file_names(),
+                    )
+                    .ok()?;
+                    if form.dynamic {
+                        return None;
+                    }
+                    if writer.is_none() {
+                        writer = Some(crate::xlsb::FormulaWriter::new(original)?);
+                    }
+                    let name = model.sheet_by_id(sheet.id())?.name().text().to_string_lossy();
+                    let tokens = writer
+                        .as_ref()?
+                        .tokens(&String::from_utf16(&form.text).ok()?, &name)?;
+                    formulas_removed |= !was_formula;
+                    Some(Content::Formula {
+                        tokens,
+                        result: result(values.get(&at)?)?,
+                    })
+                }
+                Some(input) => {
+                    formulas_removed |= was_formula;
+                    Some(Content::Constant(constant(&input)?))
+                }
+                None => {
+                    formulas_removed |= was_formula;
+                    None
+                }
             };
             constants.insert((row - 1, column - 1), value);
         }
@@ -1125,7 +1160,10 @@ fn binary_changes(
         let mut cached = BTreeMap::new();
         for page in model.pages(sheet.id()).into_iter().flatten() {
             for (row, column, input) in page.iter() {
-                if matches!(input, CellInput::Formula(_)) {
+                // A formula the edit entered is written whole, its result with it.
+                if matches!(input, CellInput::Formula(_))
+                    && !constants.contains_key(&(row - 1, column - 1))
+                {
                     let at = CellKey::new(sheet.id(), row, column).ok()?;
                     match values.get(&at) {
                         Some(value) => {
@@ -1150,10 +1188,16 @@ fn binary_changes(
                 Some(((row, column), (value?, sheet.style(row + 1, column + 1))))
             })
             .collect();
+        let entered = replaced
+            .values()
+            .flatten()
+            .chain(added.values().map(|(content, _)| content))
+            .filter(|content| matches!(content, Content::Formula { .. }))
+            .count();
         let rewritten = rewrite_cells(&source, &replaced, &cached).ok()?;
         let rewritten = insert_cells(&rewritten, &added).ok()?;
         if rewritten != source {
-            written += cached.len();
+            written += cached.len() + entered;
             parts.insert(name, rewritten);
         }
     }

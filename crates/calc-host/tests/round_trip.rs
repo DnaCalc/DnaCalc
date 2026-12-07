@@ -544,7 +544,8 @@ fn dc_snz_14__host_save_preserves_unchanged_xlsb_and_refuses_edits() {
     );
     assert_eq!(receipt.parts_written, 0);
     assert_eq!(receipt.values_written, 0);
-    // A new constant is written into the binary package (2c818faf4); a formula edit is not.
+    // A new constant is written into the binary package (2c818faf4); a formula DNA Calc has not
+    // calculated is not (its record would carry no result of DNA Calc's).
     let id = sheet(&host, "Cases");
     let d50 = CellKey::new(id, 50, 4).unwrap();
     edit(
@@ -615,6 +616,104 @@ fn dc_snz_14__binary_save_replaces_a_plain_formula_and_drops_the_chain() {
     assert!(has("xl/workbook.bin") && has("xl/worksheets/sheet1.bin"));
     assert!(!has("xl/calcChain.bin"), "{names:?}");
     assert!(!has("xl/worksheets/binaryIndex1.bin"), "{names:?}");
+}
+
+/// dc-snz.14: formulas entered in an opened .xlsb are written into the binary package, in a new
+/// cell, over a formula and over a constant: their tokens are those Excel writes for the same text
+/// (calc-doc's encoder, checked against the formulas of Excel's own binary files) and their cached
+/// values are DNA Calc's results. Reopened,
+/// each reads back as entered with DNA Calc's value cached. A formula Excel stores as a dynamic
+/// array, and one the encoder does not write (`_xlfn.XLOOKUP`), still refuse the binary save.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_snz_14__binary_save_writes_entered_formulas() {
+    // local.xlsb: a VBA workbook with one sheet, its calls single-cell array formulas (no spill
+    // of more than one cell, which the binary save does not write yet).
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+    let policy = SavePolicy {
+        format: calc_host::SaveFormat::Xlsb,
+        ..Default::default()
+    };
+    let mut host = open(bytes);
+    let cases = sheet(&host, "Cases");
+    let (h1, b9, a1) = (at(cases, "H1"), at(cases, "B9"), at(cases, "A1"));
+    assert_eq!(host.model().cell(h1), None);
+    assert!(matches!(host.model().cell(b9), Some(CellInput::Formula(_))));
+    assert!(matches!(host.model().cell(a1), Some(input) if !matches!(input, CellInput::Formula(_))));
+    let entered = [(h1, "A1*2"), (b9, "SUM(A1:A3)"), (a1, "ROUND(7/3,2)+1")];
+    edit(
+        &mut host,
+        entered
+            .iter()
+            .map(|(at, text)| CellEdit::Set {
+                at: *at,
+                input: formula(text),
+            })
+            .collect(),
+    );
+    // local.xlsb calculates manually: F9 (Application.Calculate) calculates the entered formulas.
+    calc_host::calculate(&mut host);
+    settle(&mut host);
+    let results: Vec<CalcValue> = entered
+        .iter()
+        .map(|(at, text)| calculated(&host, *at).unwrap_or_else(|| panic!("{text}: {:?}", value(&host, *at))))
+        .collect();
+    let mut saved = Vec::new();
+    save(&host, &policy, &mut saved).unwrap();
+    let reopened = open(&saved);
+    for ((at, text), result) in entered.iter().zip(&results) {
+        match reopened.model().cell(*at) {
+            Some(CellInput::Formula(held)) => {
+                assert_eq!(held.rendered().to_string_lossy(), *text)
+            }
+            other => panic!("{text}: {other:?}"),
+        }
+        match value(&reopened, *at) {
+            ProjectedValue::FileCached(cache) => assert_eq!(&cache.value().to_value(), result, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+    let names: Vec<String> = existing_wire_support::parse_zip(&saved)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    assert!(names.iter().any(|name| name == "xl/workbook.bin"), "{names:?}");
+    // New formula cells: the calculation chain no longer holds, as an XML save drops it.
+    assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
+    for (text, form) in [
+        ("A1:A3*2", calc_host::FormulaForm::Dynamic),
+        ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic),
+    ] {
+        let mut host = open(bytes);
+        edit(
+            &mut host,
+            vec![CellEdit::Set {
+                at: h1,
+                input: CellInput::Formula(
+                    FormulaText::with_form(
+                        calc_host::value::ExcelText::from_utf16_code_units(
+                            text.encode_utf16().collect(),
+                        ),
+                        form,
+                    )
+                    .unwrap(),
+                ),
+            }],
+        );
+        calc_host::calculate(&mut host);
+        settle(&mut host);
+        let mut refused = Vec::new();
+        assert!(
+            matches!(
+                save(&host, &policy, &mut refused),
+                Err(calc_host::SaveFailed::Refused(
+                    calc_host::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" }
+                ))
+            ),
+            "{text}"
+        );
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -700,6 +799,19 @@ fn edit(host: &mut HostState, edits: Vec<CellEdit>) {
 
 fn recalculate(host: &mut HostState) {
     step(host, WorkBudget::UNLIMITED, &mut Unobserved);
+}
+
+/// Steps the recalculation until it ends (each step may publish one unit).
+fn settle(host: &mut HostState) {
+    for _ in 0..10_000 {
+        if !matches!(
+            step(host, WorkBudget::UNLIMITED, &mut Unobserved),
+            HostProgress::Published(_) | HostProgress::Calculating { .. }
+        ) {
+            return;
+        }
+    }
+    panic!("the recalculation does not end");
 }
 
 fn number(value: f64) -> CellInput {

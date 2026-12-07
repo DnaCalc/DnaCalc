@@ -419,6 +419,13 @@
     background: var(--dna-paper-2);
     color: var(--dna-ink-2);
     font-weight: 500;
+    /* Excel's heading strips are sized from the Normal font's digit width (dc-971p.43.3): the
+       labels draw their digits at that width and leave the strips their Excel height. */
+    padding-block: 0;
+    line-height: 1.2;
+    font-size: calc(2 * var(--dna-sheet-digit, 7px) * var(--dna-worksheet-scale, 1));
+    font-size-adjust: ch-width 0.5;
+    text-overflow: clip;
 }
 .dna-axis-divider { position: absolute; }
 .dna-outline-level { position: absolute; background: var(--dna-ink-2); pointer-events: none; }

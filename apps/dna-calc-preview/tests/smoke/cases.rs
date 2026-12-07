@@ -10969,6 +10969,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the three dialogs made no edit", "__dnaProbe().stamp.model === 5"),
         ],
     },
+    Case {
+        name: "Classic headings take Excel's 96-DPI Calibri sizes and widen for four-digit rows",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js(
+                "rows below 1000 give Excel's 26 by 20 pixel corner at 100 percent",
+                "(() => { const r = document.querySelector('.dna-sheet-corner')?.getBoundingClientRect(); return Math.abs(r.width - 26) < 0.5 && Math.abs(r.height - 20) < 0.5; })()",
+            )),
+            Action::Into("name-box", "A1000"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=A1000]", true)),
+            Action::Wait(Check::Js(
+                "row 1000 widens the row headings to Excel's 33 pixels",
+                "(() => { const r = document.querySelector('.dna-sheet-corner')?.getBoundingClientRect(); return Math.abs(r.width - 33) < 0.5 && Math.abs(r.height - 20) < 0.5; })()",
+            )),
+            Action::Wait(Check::Js(
+                "four-digit row numbers fit the 33 pixel headings",
+                "[...document.querySelectorAll('.dna-sheet tbody th')].every(th => th.scrollWidth <= th.clientWidth)",
+            )),
+            Action::WritePlainSession("Headings.xlsx", "A1+A2"),
+            Action::ViewDownloadFixtureFor("Headings.xlsx", r#"<sheetViews><sheetView zoomScale="200" workbookViewId="0"/></sheetViews>"#),
+            Action::UploadDownloadTo("view.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "view.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Js(
+                "Excel's 54 pixel row headings at 200 percent",
+                "(() => { const r = document.querySelector('.dna-sheet-corner')?.getBoundingClientRect(); return Math.abs(r.width - 54) < 0.5; })()",
+            ),
+            Check::Js(
+                "every row number fits its heading",
+                "[...document.querySelectorAll('.dna-sheet tbody th')].every(th => th.scrollWidth <= th.clientWidth)",
+            ),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -13926,6 +13962,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
+    HEADINGS: 1,
     CELL_CONTEXT: 6,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
@@ -16049,8 +16086,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-cell-context",
         start: CELL_CONTEXT,
-        end: DIALOGS,
+        end: HEADINGS,
         core: 6,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-headings",
+        start: HEADINGS,
+        end: DIALOGS,
+        core: 1,
         setup: &[],
     },
     CaseGroup {

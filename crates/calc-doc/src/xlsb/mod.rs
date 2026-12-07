@@ -21,7 +21,9 @@
 //! (its lengths and fill), so a data bar converts with SpreadsheetML 2006's.
 
 mod commands;
+mod encode;
 pub(crate) mod formula;
+mod parameters;
 mod parts;
 mod records;
 mod sheet;
@@ -254,6 +256,40 @@ fn relationships_part(part: &str) -> String {
 
 /// The SpreadsheetML package an Excel binary workbook whose workbook part is `workbook` stands
 /// for, as the bytes of a ZIP archive.
+/// Writes formulas as the tokens of a binary workbook (dc-snz.14): what the package's workbook
+/// part says its sheets, defined names, links and XTIs are, against which [`encode::encode`]
+/// writes a formula's text.
+pub(crate) struct FormulaWriter {
+    shared: parts::Shared,
+}
+
+impl FormulaWriter {
+    /// The writer of the binary package `package`; `None` when its workbook part does not read.
+    pub(crate) fn new(package: &Package) -> Option<Self> {
+        let workbook = binary_workbook(package)?;
+        let read = |name: &str| -> Result<Vec<u8>, OpenError> {
+            package.read_part(name).map_err(|error| OpenError::Part {
+                part: name.to_owned(),
+                error,
+            })
+        };
+        let book = workbook::read(package, &workbook, &read).ok()?;
+        let shared = parts::Shared::new(package, &workbook, &book, &read).ok()?;
+        Some(Self { shared })
+    }
+
+    /// The tokens of `text` (a formula's file form without its `=`) in a cell of the sheet named
+    /// `sheet`; `None` when the encoder does not write the formula.
+    pub(crate) fn tokens(&self, text: &str, sheet: &str) -> Option<Vec<u8>> {
+        let tab = self
+            .shared
+            .sheet_names
+            .iter()
+            .position(|name| name == sheet)?;
+        encode::encode(text, &self.shared.context(Some(u32::try_from(tab).ok()?)))
+    }
+}
+
 pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, OpenError> {
     // What each part becomes.
     let mut kinds: BTreeMap<String, Kind> = BTreeMap::new();
