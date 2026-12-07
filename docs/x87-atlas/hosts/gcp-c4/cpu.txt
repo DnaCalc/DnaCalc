@@ -1,0 +1,9 @@
+vendor	GenuineIntel
+family	6
+model	207
+stepping	2
+cpuid_1_eax	000c06f2
+brand	INTEL(R) XEON(R) PLATINUM 8581C CPU @ 2.30GHz
+hypervisor	KVMKVMKVM
+microcode	0xffffffff
+os	linux
