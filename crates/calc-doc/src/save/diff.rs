@@ -19,8 +19,14 @@ fn pages_by_block(root: &ModelRoot, sheet: SheetId) -> BTreeMap<(u32, u32), &Arc
         .collect()
 }
 
-/// The cells of `sheet` whose input in `model` is not the one in `base`.
-pub(super) fn sheet_changes(base: &ModelRoot, model: &ModelRoot, sheet: SheetId) -> SheetChanges {
+/// The cells of `sheet` whose input in `model` is not the one in `base`, and, with
+/// `literal_calls` (an XML save), every formula holding a literal-name call.
+pub(super) fn sheet_changes(
+    base: &ModelRoot,
+    model: &ModelRoot,
+    sheet: SheetId,
+    literal_calls: bool,
+) -> SheetChanges {
     let before = pages_by_block(base, sheet);
     let after = pages_by_block(model, sheet);
     let mut changes = SheetChanges::new();
@@ -66,5 +72,42 @@ pub(super) fn sheet_changes(base: &ModelRoot, model: &ModelRoot, sheet: SheetId)
             changes.insert((at.row(), at.column()), model.cell(*at).cloned());
         }
     }
+    // A held literal-name call (`_xludf._xludf.X`: a typed `_xludf.X`, or a binary book's
+    // literal name) is written as Excel's XML save writes it, `_xludf.X` (author.rs), so its cell
+    // is written even when the revision left it as loaded (dc-snz.10).
+    for page in model
+        .pages(sheet)
+        .into_iter()
+        .flatten()
+        .filter(|_| literal_calls)
+    {
+        for (row, column, input) in page.iter() {
+            let CellInput::Formula(formula) = input else {
+                continue;
+            };
+            // A shared member's call names are its block's (only references move), read
+            // without expanding the member.
+            let units = match formula.block() {
+                Some(block) => block.source().source().utf16_code_units(),
+                None => formula.text().utf16_code_units(),
+            };
+            if holds_literal_call(units) {
+                changes
+                    .entry((row, column))
+                    .or_insert_with(|| Some(input.clone()));
+            }
+        }
+    }
     changes
+}
+
+/// Whether formula text holds `_xludf._xludf.`, in any ASCII case.
+fn holds_literal_call(units: &[u16]) -> bool {
+    let prefix = calc_catalogue::USER_DEFINED_FUNCTION_PREFIX;
+    let doubled: Vec<u16> = prefix.encode_utf16().chain(prefix.encode_utf16()).collect();
+    units.windows(doubled.len()).any(|window| {
+        window.iter().zip(&doubled).all(|(unit, wanted)| {
+            u8::try_from(*unit).is_ok_and(|byte| byte.eq_ignore_ascii_case(&(*wanted as u8)))
+        })
+    })
 }

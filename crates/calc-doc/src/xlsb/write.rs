@@ -1,0 +1,790 @@
+//! Rewriting cells in a binary worksheet part (dc-snz.14): an edited save of an .xlsb keeps
+//! every record of the source part as its bytes stand, the formulas' parsed tokens among them
+//! (a VBA function call keeps its PtgName and the name record it indexes), and replaces only the
+//! records of the cells it names: a constant or a styled blank with a new constant or a blank, and
+//! a formula's cached result with a new result, the formula's flags and tokens copied as they are.
+
+use std::collections::BTreeMap;
+
+const BRT_ROW_HDR: u16 = 0;
+const BRT_CELL_BLANK: u16 = 1;
+const BRT_CELL_RK: u16 = 2;
+const BRT_CELL_ERROR: u16 = 3;
+const BRT_CELL_BOOL: u16 = 4;
+const BRT_CELL_REAL: u16 = 5;
+const BRT_CELL_ST: u16 = 6;
+const BRT_CELL_ISST: u16 = 7;
+const BRT_FMLA_STRING: u16 = 8;
+const BRT_FMLA_NUM: u16 = 9;
+const BRT_FMLA_BOOL: u16 = 10;
+const BRT_FMLA_ERROR: u16 = 11;
+
+/// A value a cell record holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum CellValue {
+    Number(f64),
+    Text(Vec<u16>),
+    Logical(bool),
+    /// A BErr code (MS-XLSB 2.5.97.2).
+    Error(u8),
+}
+
+impl CellValue {
+    /// The value's bytes in a cell record, after the Cell structure.
+    fn bytes(&self) -> Vec<u8> {
+        match self {
+            CellValue::Number(number) => number.to_le_bytes().to_vec(),
+            CellValue::Text(units) => {
+                let mut out = Vec::with_capacity(4 + 2 * units.len());
+                out.extend_from_slice(&(units.len() as u32).to_le_bytes());
+                for unit in units {
+                    out.extend_from_slice(&unit.to_le_bytes());
+                }
+                out
+            }
+            CellValue::Logical(value) => vec![u8::from(*value)],
+            CellValue::Error(code) => vec![*code],
+        }
+    }
+
+    /// The constant record that holds the value (BrtCellReal, BrtCellSt, BrtCellBool,
+    /// BrtCellError).
+    fn constant_kind(&self) -> u16 {
+        match self {
+            CellValue::Number(_) => BRT_CELL_REAL,
+            CellValue::Text(_) => BRT_CELL_ST,
+            CellValue::Logical(_) => BRT_CELL_BOOL,
+            CellValue::Error(_) => BRT_CELL_ERROR,
+        }
+    }
+
+    /// The formula record that caches the value (BrtFmlaNum, BrtFmlaString, BrtFmlaBool,
+    /// BrtFmlaError).
+    fn formula_kind(&self) -> u16 {
+        match self {
+            CellValue::Number(_) => BRT_FMLA_NUM,
+            CellValue::Text(_) => BRT_FMLA_STRING,
+            CellValue::Logical(_) => BRT_FMLA_BOOL,
+            CellValue::Error(_) => BRT_FMLA_ERROR,
+        }
+    }
+}
+
+/// The BErr code Excel writes for an error, by its spelling.
+pub(crate) fn error_code(spelling: &str) -> Option<u8> {
+    (0..=u8::MAX).find(|code| super::formula::error_text(*code) == Some(spelling))
+}
+
+/// One record of a part: its type, where its header starts, where its body starts and ends.
+struct Span {
+    kind: u16,
+    start: usize,
+    body: usize,
+    end: usize,
+}
+
+fn spans(data: &[u8]) -> Result<Vec<Span>, String> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let cut = |at: usize| format!("a record header cut off at byte {at}");
+    while at < data.len() {
+        let start = at;
+        let mut kind: u32 = 0;
+        for k in 0..2 {
+            let byte = *data.get(at).ok_or_else(|| cut(at))?;
+            at += 1;
+            kind |= u32::from(byte & 0x7F) << (7 * k);
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let mut size: u64 = 0;
+        for k in 0..4 {
+            let byte = *data.get(at).ok_or_else(|| cut(at))?;
+            at += 1;
+            size |= u64::from(byte & 0x7F) << (7 * k);
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        let end = at
+            .checked_add(size as usize)
+            .filter(|end| *end <= data.len())
+            .ok_or_else(|| format!("record {kind} of {size} bytes runs past the part"))?;
+        out.push(Span {
+            kind: kind as u16,
+            start,
+            body: at,
+            end,
+        });
+        at = end;
+    }
+    Ok(out)
+}
+
+/// A record's header: its type and size, each seven bits a byte, low bits first.
+fn header(kind: u16, size: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(6);
+    let mut kind = u32::from(kind);
+    loop {
+        let byte = (kind & 0x7F) as u8;
+        kind >>= 7;
+        if kind == 0 {
+            out.push(byte);
+            break;
+        }
+        out.push(byte | 0x80);
+    }
+    let mut size = size as u32;
+    loop {
+        let byte = (size & 0x7F) as u8;
+        size >>= 7;
+        if size == 0 {
+            out.push(byte);
+            break;
+        }
+        out.push(byte | 0x80);
+    }
+    out
+}
+
+/// The length of the cached result a formula record of `kind` holds at `body[8..]`.
+fn cached_length(kind: u16, body: &[u8]) -> Option<usize> {
+    match kind {
+        BRT_FMLA_NUM => Some(8),
+        BRT_FMLA_BOOL | BRT_FMLA_ERROR => Some(1),
+        BRT_FMLA_STRING => {
+            let count = u32::from_le_bytes(body.get(8..12)?.try_into().ok()?) as usize;
+            Some(4 + 2 * count)
+        }
+        _ => None,
+    }
+}
+
+/// `part` with the record of each cell of `constants` (by 0-based row and column) replaced by
+/// a constant record of its new value, or by a blank record (BrtCellBlank, the cell's column and
+/// style kept) for `None`, and the cached result of each formula cell of `cached` replaced; every
+/// other byte as it stands. A named cell whose record is not of that kind (a constant or a blank
+/// for `constants`, a formula for `cached`), or that has no record, is refused: the writer adds
+/// no record and changes no formula.
+pub(crate) fn rewrite_cells(
+    part: &[u8],
+    constants: &BTreeMap<(u32, u32), Option<CellValue>>,
+    cached: &BTreeMap<(u32, u32), CellValue>,
+) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(part.len() + 64);
+    let mut row: Option<u32> = None;
+    let mut written = 0usize;
+    for span in spans(part)? {
+        let body = &part[span.body..span.end];
+        if span.kind == BRT_ROW_HDR {
+            row = Some(u32::from_le_bytes(
+                body.get(..4)
+                    .and_then(|b| b.try_into().ok())
+                    .ok_or("a short BrtRowHdr")?,
+            ));
+        }
+        let column = (span.kind <= BRT_FMLA_ERROR && span.kind != BRT_ROW_HDR)
+            .then(|| body.get(..4))
+            .flatten()
+            .map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")));
+        let key = row.zip(column);
+        let constant = key.and_then(|key| constants.get(&key));
+        let result = key.and_then(|key| cached.get(&key));
+        let replaced = match (constant, result) {
+            (Some(value), _) => {
+                if !matches!(
+                    span.kind,
+                    BRT_CELL_BLANK
+                        | BRT_CELL_RK
+                        | BRT_CELL_ERROR
+                        | BRT_CELL_BOOL
+                        | BRT_CELL_REAL
+                        | BRT_CELL_ST
+                        | BRT_CELL_ISST
+                ) {
+                    return Err(format!("the cell {key:?} holds no constant record"));
+                }
+                let mut new = body[..8].to_vec();
+                match value {
+                    Some(value) => {
+                        new.extend(value.bytes());
+                        Some((value.constant_kind(), new))
+                    }
+                    None => Some((BRT_CELL_BLANK, new)),
+                }
+            }
+            (None, Some(value)) => {
+                let length = cached_length(span.kind, body)
+                    .ok_or_else(|| format!("the cell {key:?} holds no formula record"))?;
+                let rest = body
+                    .get(8 + length..)
+                    .ok_or_else(|| format!("a short formula record at {key:?}"))?;
+                let mut new = body[..8].to_vec();
+                new.extend(value.bytes());
+                new.extend_from_slice(rest);
+                Some((value.formula_kind(), new))
+            }
+            (None, None) => None,
+        };
+        match replaced {
+            Some((kind, new)) => {
+                written += 1;
+                out.extend(header(kind, new.len()));
+                out.extend(new);
+            }
+            None => out.extend_from_slice(&part[span.start..span.end]),
+        }
+    }
+    let named = constants.len()
+        + cached
+            .keys()
+            .filter(|key| !constants.contains_key(key))
+            .count();
+    if written != named {
+        return Err(format!(
+            "{} of {named} named cells have no record in the part",
+            named - written
+        ));
+    }
+    Ok(out)
+}
+
+/// The workbook part with fFullCalcOnLoad (bit 0 of BrtCalcProp's flags, which the converter
+/// reads as `fullCalcOnLoad`) set, every other byte as it stands; refused without a BrtCalcProp.
+pub(crate) fn full_calc_on_load(part: &[u8]) -> Result<Vec<u8>, String> {
+    const BRT_CALC_PROP: u16 = 157;
+    const FLAGS_AT: usize = 24;
+    let span = spans(part)?
+        .into_iter()
+        .find(|span| span.kind == BRT_CALC_PROP)
+        .ok_or("the workbook part holds no BrtCalcProp")?;
+    let at = span.body + FLAGS_AT;
+    if at + 2 > span.end {
+        return Err("a short BrtCalcProp".to_owned());
+    }
+    let mut out = part.to_vec();
+    out[at] |= 0x01;
+    Ok(out)
+}
+
+/// The cells of `part` that hold a record, by 0-based row and column.
+pub(crate) fn cell_keys(part: &[u8]) -> Result<std::collections::BTreeSet<(u32, u32)>, String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut row = None;
+    for span in spans(part)? {
+        let body = &part[span.body..span.end];
+        if span.kind == BRT_ROW_HDR {
+            row = Some(read_u32(body, 0)?);
+        } else if is_cell(span.kind) {
+            out.insert((row.ok_or("a cell outside a row")?, read_u32(body, 0)?));
+        }
+    }
+    Ok(out)
+}
+
+const BRT_AC_BEGIN: u16 = 37;
+const BRT_AC_END: u16 = 38;
+const BRT_CELL_META: u16 = 49;
+const BRT_VALUE_META: u16 = 50;
+const BRT_CELL_RSTRING: u16 = 62;
+const BRT_WS_DIM: u16 = 148;
+const BRT_BEGIN_SHEET_DATA: u16 = 145;
+const BRT_END_SHEET_DATA: u16 = 146;
+const BRT_WS_FMT_INFO: u16 = 485;
+
+fn is_cell(kind: u16) -> bool {
+    (BRT_CELL_BLANK..=BRT_FMLA_ERROR).contains(&kind) || kind == BRT_CELL_RSTRING
+}
+
+fn read_u32(body: &[u8], at: usize) -> Result<u32, String> {
+    body.get(at..at + 4)
+        .map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")))
+        .ok_or_else(|| "a short record".to_owned())
+}
+
+/// A row's column spans (BrtColSpan, MS-XLSB 2.5.9): for each block of 1024 columns holding a
+/// cell, the smallest and largest column of its cells, in block order.
+fn column_spans(columns: &std::collections::BTreeSet<u32>) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for &column in columns {
+        match out.last_mut() {
+            Some((first, last)) if *first / 1024 == column / 1024 => *last = column,
+            _ => out.push((column, column)),
+        }
+    }
+    out
+}
+
+/// A row header with `spans` in place of its own (BrtRowHdr, MS-XLSB 2.4.772: rw, ixfe, miyRw,
+/// three bytes of flags, then ccolspan and rgBrtColspan; the union of the spans MUST hold every
+/// cell of the row).
+fn row_header(fixed: &[u8], spans: &[(u32, u32)]) -> Vec<u8> {
+    let mut body = fixed[..13].to_vec();
+    body.extend_from_slice(&(spans.len() as u32).to_le_bytes());
+    for (first, last) in spans {
+        body.extend_from_slice(&first.to_le_bytes());
+        body.extend_from_slice(&last.to_le_bytes());
+    }
+    let mut out = header(BRT_ROW_HDR, body.len());
+    out.extend(body);
+    out
+}
+
+/// `part` with a constant record added for each cell of `added` (by 0-based row and column: its
+/// value and its style), none of which holds a record: within its row in column order, before
+/// any metadata record of the cell after it, or in a new row (BrtRowHdr with the sheet's default
+/// height and no flags) in row order. Each row given a cell gets its column spans anew, and the
+/// sheet's used range (BrtWsDim) grows to hold the new cells. Refused for a cell that holds a
+/// record, more than 16 column blocks, or a part without its sheet data.
+pub(crate) fn insert_cells(
+    part: &[u8],
+    added: &BTreeMap<(u32, u32), (CellValue, u32)>,
+) -> Result<Vec<u8>, String> {
+    if added.is_empty() {
+        return Ok(part.to_vec());
+    }
+    let spans = spans(part)?;
+    let begin = spans
+        .iter()
+        .position(|span| span.kind == BRT_BEGIN_SHEET_DATA)
+        .ok_or("no BrtBeginSheetData")?;
+    let end = spans
+        .iter()
+        .position(|span| span.kind == BRT_END_SHEET_DATA)
+        .ok_or("no BrtEndSheetData")?;
+    let body = |span: &Span| &part[span.body..span.end];
+    let bytes = |span: &Span| &part[span.start..span.end];
+    let default_height = spans
+        .iter()
+        .find(|span| span.kind == BRT_WS_FMT_INFO)
+        .and_then(|span| body(span).get(6..8))
+        .map_or(300, |h| u16::from_le_bytes([h[0], h[1]]));
+    // The rows of the sheet data: each row's leading records, its header's index and the indexes
+    // of the records after it. An alternate-content block right before a row header leads into
+    // that row (Excel writes one before each row header of local.xlsb, the first right after
+    // BrtBeginSheetData); records before the first row otherwise stay where they are.
+    let mut leads_row = vec![false; spans.len()];
+    let mut index = begin + 1;
+    while index < end {
+        if spans[index].kind == BRT_AC_BEGIN {
+            let mut depth = 0usize;
+            let mut close = index;
+            for (at, span) in spans.iter().enumerate().take(end).skip(index) {
+                match span.kind {
+                    BRT_AC_BEGIN => depth += 1,
+                    BRT_AC_END => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    close = at;
+                    break;
+                }
+            }
+            if close > index && spans.get(close + 1).is_some_and(|s| s.kind == BRT_ROW_HDR) {
+                leads_row[index..=close]
+                    .iter_mut()
+                    .for_each(|lead| *lead = true);
+            }
+            index = close.max(index) + 1;
+        } else {
+            index += 1;
+        }
+    }
+    let mut rows: BTreeMap<u32, (Vec<usize>, usize, Vec<usize>)> = BTreeMap::new();
+    let mut leading = Vec::new();
+    let mut prefix = Vec::new();
+    let mut current = None;
+    for (index, span) in spans.iter().enumerate().take(end).skip(begin + 1) {
+        if span.kind == BRT_ROW_HDR {
+            let row = read_u32(body(span), 0)?;
+            rows.insert(row, (std::mem::take(&mut prefix), index, Vec::new()));
+            current = Some(row);
+        } else if leads_row[index] {
+            prefix.push(index);
+        } else {
+            match current {
+                Some(row) => rows.get_mut(&row).expect("the current row").2.push(index),
+                None => leading.push(index),
+            }
+        }
+    }
+    let cell = |(value, style): &(CellValue, u32), column: u32| {
+        let mut body = column.to_le_bytes().to_vec();
+        body.extend_from_slice(&(style & 0x00FF_FFFF).to_le_bytes());
+        body.extend(value.bytes());
+        let mut out = header(value.constant_kind(), body.len());
+        out.extend(body);
+        out
+    };
+    let mut by_row: BTreeMap<u32, BTreeMap<u32, &(CellValue, u32)>> = BTreeMap::new();
+    for (&(row, column), new) in added {
+        if row >= 1_048_576 || column >= 16_384 {
+            return Err(format!("the cell {row}:{column} lies outside the grid"));
+        }
+        by_row.entry(row).or_default().insert(column, new);
+    }
+    let mut out = Vec::with_capacity(part.len() + 64 * added.len());
+    // The used range, grown to hold the new cells.
+    let (mut top, mut bottom, mut left, mut right) = (u32::MAX, 0u32, u32::MAX, 0u32);
+    for &(row, column) in added.keys() {
+        top = top.min(row);
+        bottom = bottom.max(row);
+        left = left.min(column);
+        right = right.max(column);
+    }
+    for span in spans[..=begin]
+        .iter()
+        .chain(leading.iter().map(|&index| &spans[index]))
+    {
+        if span.kind == BRT_WS_DIM && span.end - span.body == 16 {
+            let old = body(span);
+            let (first, last) = (read_u32(old, 0)?, read_u32(old, 4)?);
+            let (from, to) = (read_u32(old, 8)?, read_u32(old, 12)?);
+            // An empty sheet's used range is all zero (MS-XLSB 2.4.874).
+            let used = !rows.is_empty();
+            let mut new = Vec::with_capacity(16);
+            for value in [
+                if used { first.min(top) } else { top },
+                if used { last.max(bottom) } else { bottom },
+                if used { from.min(left) } else { left },
+                if used { to.max(right) } else { right },
+            ] {
+                new.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend(header(BRT_WS_DIM, 16));
+            out.extend(new);
+        } else {
+            out.extend_from_slice(bytes(span));
+        }
+    }
+    let all_rows: std::collections::BTreeSet<u32> =
+        rows.keys().chain(by_row.keys()).copied().collect();
+    for row in all_rows {
+        let new_cells = by_row.get(&row);
+        let Some((prefix, header_index, records)) = rows.get(&row) else {
+            let new_cells = new_cells.expect("a new row has new cells");
+            let columns = new_cells.keys().copied().collect();
+            let spans = column_spans(&columns);
+            if spans.len() > 16 {
+                return Err(format!("row {row} spans more than 16 column blocks"));
+            }
+            let mut fixed = row.to_le_bytes().to_vec();
+            fixed.extend_from_slice(&0u32.to_le_bytes());
+            fixed.extend_from_slice(&default_height.to_le_bytes());
+            fixed.extend_from_slice(&[0, 0, 0]);
+            out.extend(row_header(&fixed, &spans));
+            for (&column, new) in new_cells {
+                out.extend(cell(new, column));
+            }
+            continue;
+        };
+        for &index in prefix {
+            out.extend_from_slice(bytes(&spans[index]));
+        }
+        let Some(new_cells) = new_cells else {
+            out.extend_from_slice(bytes(&spans[*header_index]));
+            for &index in records {
+                out.extend_from_slice(bytes(&spans[index]));
+            }
+            continue;
+        };
+        let mut columns = std::collections::BTreeSet::new();
+        for &index in records {
+            if is_cell(spans[index].kind) {
+                columns.insert(read_u32(body(&spans[index]), 0)?);
+            }
+        }
+        if new_cells.keys().any(|column| columns.contains(column)) {
+            return Err(format!("a new cell of row {row} already holds a record"));
+        }
+        columns.extend(new_cells.keys().copied());
+        let row_spans = column_spans(&columns);
+        if row_spans.len() > 16 {
+            return Err(format!("row {row} spans more than 16 column blocks"));
+        }
+        let fixed = body(&spans[*header_index]);
+        if fixed.len() < 13 {
+            return Err("a short BrtRowHdr".to_owned());
+        }
+        out.extend(row_header(fixed, &row_spans));
+        // Each new cell goes before the first existing cell to its right, ahead of the records
+        // that lead into that cell (its metadata, an alternate-content block); the rest after the
+        // row's last record.
+        let mut leads = Vec::with_capacity(records.len());
+        let mut depth = 0usize;
+        for &index in records {
+            let kind = spans[index].kind;
+            leads.push(
+                matches!(
+                    kind,
+                    BRT_CELL_META | BRT_VALUE_META | BRT_AC_BEGIN | BRT_AC_END
+                ) || depth > 0,
+            );
+            match kind {
+                BRT_AC_BEGIN => depth += 1,
+                BRT_AC_END => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        let mut pending = new_cells.iter().peekable();
+        for (position, &index) in records.iter().enumerate() {
+            let span = &spans[index];
+            let next_cell = if is_cell(span.kind) {
+                Some(read_u32(body(span), 0)?)
+            } else if leads[position] {
+                records[position..]
+                    .iter()
+                    .find(|&&later| is_cell(spans[later].kind))
+                    .map(|&later| read_u32(body(&spans[later]), 0))
+                    .transpose()?
+            } else {
+                None
+            };
+            if let Some(column) = next_cell {
+                while let Some(&(&new_column, new)) = pending.peek() {
+                    if new_column > column {
+                        break;
+                    }
+                    out.extend(cell(new, new_column));
+                    pending.next();
+                }
+            }
+            out.extend_from_slice(bytes(span));
+        }
+        for (&column, new) in pending {
+            out.extend(cell(new, column));
+        }
+    }
+    for span in &spans[end..] {
+        out.extend_from_slice(bytes(span));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(kind: u16, body: &[u8]) -> Vec<u8> {
+        let mut out = header(kind, body.len());
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn cell(column: u32, style: u32) -> Vec<u8> {
+        let mut out = column.to_le_bytes().to_vec();
+        out.extend_from_slice(&style.to_le_bytes());
+        out
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn headers_round_trip_through_the_reader() {
+        for (kind, size) in [
+            (0, 0),
+            (5, 16),
+            (127, 127),
+            (128, 128),
+            (426, 20_000),
+            (1000, 3_000_000),
+        ] {
+            let mut part = header(kind, size);
+            part.extend(std::iter::repeat_n(0u8, size));
+            let read = super::super::records::records(&part).unwrap();
+            assert_eq!((read[0].kind, read[0].body.len()), (kind, size));
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_constant_and_a_cached_result_are_replaced_and_the_rest_is_kept() {
+        let mut row = 2u32.to_le_bytes().to_vec();
+        row.extend_from_slice(&[0; 13]);
+        let mut real = cell(0, 3);
+        real.extend_from_slice(&5f64.to_le_bytes());
+        // A formula: its cached 10, flags, then cce, two token bytes, cb.
+        let mut formula = cell(1, 4);
+        formula.extend_from_slice(&10f64.to_le_bytes());
+        formula.extend_from_slice(&[0, 0, 2, 0, 0, 0, 0x1E, 0x07, 0, 0, 0, 0]);
+        let other = record(0x0019, &[1, 2, 3]);
+        let part = [
+            record(BRT_ROW_HDR, &row),
+            record(BRT_CELL_REAL, &real),
+            record(BRT_FMLA_NUM, &formula),
+            other.clone(),
+        ]
+        .concat();
+        let constants =
+            BTreeMap::from([((2, 0), Some(CellValue::Text("ab".encode_utf16().collect())))]);
+        let cached = BTreeMap::from([((2, 1), CellValue::Error(0x0F))]);
+        let out = rewrite_cells(&part, &constants, &cached).unwrap();
+        let read = super::super::records::records(&out).unwrap();
+        assert_eq!(read[0].body, row.as_slice());
+        assert_eq!(read[1].kind, BRT_CELL_ST);
+        assert_eq!(
+            read[1].body,
+            [cell(0, 3), vec![2, 0, 0, 0, b'a', 0, b'b', 0]].concat()
+        );
+        assert_eq!(read[2].kind, BRT_FMLA_ERROR);
+        assert_eq!(
+            read[2].body,
+            [
+                cell(1, 4),
+                vec![0x0F, 0, 0, 2, 0, 0, 0, 0x1E, 0x07, 0, 0, 0, 0]
+            ]
+            .concat()
+        );
+        assert!(out.ends_with(&other));
+        // A cell with no record, or a formula named as a constant, is refused.
+        assert!(
+            rewrite_cells(
+                &part,
+                &BTreeMap::from([((5, 0), Some(CellValue::Logical(true)))]),
+                &BTreeMap::new()
+            )
+            .is_err()
+        );
+        assert!(
+            rewrite_cells(
+                &part,
+                &BTreeMap::from([((2, 1), Some(CellValue::Logical(true)))]),
+                &BTreeMap::new()
+            )
+            .is_err()
+        );
+        assert_eq!(error_code("#N/A"), Some(0x2A));
+        // A cleared constant becomes a blank record with its column and style; a blank record
+        // takes a constant.
+        let cleared =
+            rewrite_cells(&part, &BTreeMap::from([((2, 0), None)]), &BTreeMap::new()).unwrap();
+        let read = super::super::records::records(&cleared).unwrap();
+        assert_eq!(
+            (read[1].kind, read[1].body),
+            (BRT_CELL_BLANK, cell(0, 3).as_slice())
+        );
+        let filled = rewrite_cells(
+            &cleared,
+            &BTreeMap::from([((2, 0), Some(CellValue::Number(7.0)))]),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let read = super::super::records::records(&filled).unwrap();
+        assert_eq!(read[1].kind, BRT_CELL_REAL);
+        assert_eq!(
+            read[1].body,
+            [cell(0, 3), 7f64.to_le_bytes().to_vec()].concat()
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn new_cells_go_in_column_and_row_order_with_tight_spans_and_used_range() {
+        let row_header_body = |row: u32, spans: &[(u32, u32)]| {
+            let mut body = row.to_le_bytes().to_vec();
+            body.extend_from_slice(&[0, 0, 0, 0, 0x2C, 0x01, 0, 0, 0]);
+            body.extend_from_slice(&(spans.len() as u32).to_le_bytes());
+            for (a, b) in spans {
+                body.extend_from_slice(&a.to_le_bytes());
+                body.extend_from_slice(&b.to_le_bytes());
+            }
+            body
+        };
+        let real = |column: u32, value: f64| {
+            let mut body = cell(column, 0);
+            body.extend_from_slice(&value.to_le_bytes());
+            record(BRT_CELL_REAL, &body)
+        };
+        let dim = |a: u32, b: u32, c: u32, d: u32| {
+            record(
+                BRT_WS_DIM,
+                &[a, b, c, d]
+                    .iter()
+                    .flat_map(|v| v.to_le_bytes())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        // Row 1: cells in columns 0 and 5, the second with a metadata record before it; row 4: 2.
+        let part = [
+            dim(1, 4, 0, 5),
+            record(BRT_BEGIN_SHEET_DATA, &[]),
+            record(BRT_ROW_HDR, &row_header_body(1, &[(0, 5)])),
+            real(0, 1.0),
+            record(BRT_CELL_META, &7u32.to_le_bytes()),
+            real(5, 2.0),
+            // An alternate-content block leads into row 4, as Excel writes them.
+            record(BRT_AC_BEGIN, &[0, 0, 0, 0, 0, 0]),
+            record(1024, &[0, 0]),
+            record(BRT_AC_END, &[]),
+            record(BRT_ROW_HDR, &row_header_body(4, &[(2, 2)])),
+            real(2, 3.0),
+            record(BRT_END_SHEET_DATA, &[]),
+        ]
+        .concat();
+        let added = BTreeMap::from([
+            ((1, 3), (CellValue::Number(9.0), 4)),
+            ((1, 2000), (CellValue::Logical(true), 0)),
+            ((2, 1), (CellValue::Text(vec![0x41]), 0)),
+            ((9, 7), (CellValue::Error(0x2A), 0)),
+        ]);
+        let out = insert_cells(&part, &added).unwrap();
+        let read = super::super::records::records(&out).unwrap();
+        let kinds: Vec<u16> = read.iter().map(|r| r.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                BRT_WS_DIM,
+                BRT_BEGIN_SHEET_DATA,
+                BRT_ROW_HDR,
+                BRT_CELL_REAL,
+                BRT_CELL_REAL, // the new column 3, before column 5's metadata
+                BRT_CELL_META,
+                BRT_CELL_REAL,
+                BRT_CELL_BOOL, // column 2000, at the end of row 1
+                BRT_ROW_HDR,   // the new row 2
+                BRT_CELL_ST,
+                BRT_AC_BEGIN, // row 4's alternate content, still right before it
+                1024,
+                BRT_AC_END,
+                BRT_ROW_HDR,
+                BRT_CELL_REAL,
+                BRT_ROW_HDR, // the new row 9
+                BRT_CELL_ERROR,
+                BRT_END_SHEET_DATA,
+            ]
+        );
+        // Row 1's spans: columns 0 to 5 in block 0, column 2000 in block 1.
+        assert_eq!(
+            read[2].body,
+            row_header_body(1, &[(0, 5), (2000, 2000)]).as_slice()
+        );
+        assert_eq!(
+            read[4].body,
+            [cell(3, 4), 9f64.to_le_bytes().to_vec()].concat()
+        );
+        // A new row: the sheet's default height (300 without BrtWsFmtInfo), no flags.
+        assert_eq!(read[8].body, row_header_body(2, &[(1, 1)]).as_slice());
+        assert_eq!(read[15].body, row_header_body(9, &[(7, 7)]).as_slice());
+        // The used range grows to row 9 and column 2000.
+        assert_eq!(
+            read[0].body,
+            [1u32, 9, 0, 2000]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>()
+                .as_slice()
+        );
+        // A cell that holds a record is not added.
+        assert!(
+            insert_cells(
+                &part,
+                &BTreeMap::from([((4, 2), (CellValue::Number(1.0), 0))])
+            )
+            .is_err()
+        );
+        assert_eq!(
+            cell_keys(&out).unwrap().into_iter().collect::<Vec<_>>(),
+            [(1, 0), (1, 3), (1, 5), (1, 2000), (2, 1), (4, 2), (9, 7)]
+        );
+    }
+}

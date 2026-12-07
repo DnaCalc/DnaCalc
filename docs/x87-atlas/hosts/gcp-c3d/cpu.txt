@@ -1,0 +1,9 @@
+vendor	AuthenticAMD
+family	25
+model	17
+stepping	1
+cpuid_1_eax	00a10f11
+brand	AMD EPYC 9B14
+hypervisor	KVMKVMKVM
+microcode	0xffffffff
+os	linux

@@ -1,0 +1,9 @@
+vendor	GenuineIntel
+family	6
+model	85
+stepping	7
+cpuid_1_eax	00050657
+brand	Intel(R) Xeon(R) CPU @ 2.80GHz
+hypervisor	KVMKVMKVM
+microcode	0xffffffff
+os	linux

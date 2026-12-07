@@ -66,7 +66,7 @@ use crate::source::{PackageWrite, SinkError, SourceError};
 use crate::zip::crc32::{self, Crc32};
 use crate::zip::{self, CENTRAL_LOCAL_OFFSET_AT, Entry, Method};
 use calc_doc_model::value::{CellKey, GridArea};
-use calc_doc_model::{AuthoredRevision, CachedValue, ModelRoot};
+use calc_doc_model::{AuthoredRevision, CachedValue, CellInput, ModelRoot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -1044,6 +1044,121 @@ impl From<SourceError> for WriteError {
     }
 }
 
+/// The parts an edited binary save rewrites (dc-snz.14), with the count of formula results
+/// written and of those left to Excel: an edit that sets or clears constants (never a formula)
+/// is written by replacing the cells' constant or styled blank records (a cleared one by a blank
+/// record, its style kept), adding records for new constants ([`crate::xlsb::write::insert_cells`]),
+/// and replacing every
+/// formula record's cached result with the caller's value
+/// ([`crate::xlsb::write::rewrite_cells`]); every other record, the formulas' tokens and the
+/// workbook part's name records among them, keeps its bytes. A formula the caller has no value
+/// for (one it refused) keeps its record, and the workbook part asks Excel for a full calculation
+/// on open (fFullCalcOnLoad), as an XML save leaves such a formula without a value for Excel to
+/// calculate. `None` for an edit beyond that (a formula, a cleared or new cell, a definition, a
+/// structural or sheet change, a spill) and for a save without the caller's values.
+fn binary_changes(
+    original: &Package,
+    edit: &Edited,
+) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize)> {
+    use crate::xlsb::write::{
+        CellValue, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
+    };
+    let (base, model) = (&edit.base, &edit.model);
+    if edit
+        .structural
+        .as_ref()
+        .is_some_and(|structural| !structural.edits.is_empty())
+        || !edit.custom_xml.is_empty()
+        || edit.calc_overrides != (None, None)
+        || !edit.pivot_outputs.is_empty()
+        || !Arc::ptr_eq(base.definitions(), model.definitions())
+        || base.sheets() != model.sheets()
+        || edit.spills.values().any(|area| area.cell_count() > 1)
+    {
+        return None;
+    }
+    let values = edit.values.as_ref()?;
+    let constant = |input: &CellInput| match input {
+        CellInput::Number(number) => Some(CellValue::Number(number.get())),
+        CellInput::Text(text) => Some(CellValue::Text(text.text().utf16_code_units().to_vec())),
+        CellInput::Logical(value) => Some(CellValue::Logical(*value)),
+        CellInput::Error(code) => error_code(code.excel_spelling()).map(CellValue::Error),
+        CellInput::Formula(_) => None,
+    };
+    let result = |value: &CachedValue| match value {
+        CachedValue::Number(number) => Some(CellValue::Number(number.get())),
+        CachedValue::Text(text) => Some(CellValue::Text(text.text().utf16_code_units().to_vec())),
+        CachedValue::Logical(value) => Some(CellValue::Logical(*value)),
+        CachedValue::Error(code) => error_code(code.excel_spelling()).map(CellValue::Error),
+        CachedValue::Image(_) => None,
+    };
+    let mut sheets = Vec::with_capacity(edit.sheets.len());
+    for sheet in edit.sheets.iter() {
+        let mut constants = BTreeMap::new();
+        for ((row, column), new) in diff::sheet_changes(base, model, sheet.id(), false) {
+            let at = CellKey::new(sheet.id(), row, column).ok()?;
+            // A constant before, or nothing (the part must hold a styled blank record there);
+            // a constant after, or nothing (written as a blank record).
+            if let Some(old) = base.cell(at) {
+                constant(old)?;
+            }
+            let value = match new {
+                Some(input) => Some(constant(&input)?),
+                None => None,
+            };
+            constants.insert((row - 1, column - 1), value);
+        }
+        sheets.push((sheet, constants));
+    }
+    if sheets.iter().all(|(_, constants)| constants.is_empty()) {
+        return None;
+    }
+    let mut parts = BTreeMap::new();
+    let (mut written, mut left) = (0, 0);
+    for (sheet, constants) in sheets {
+        let mut cached = BTreeMap::new();
+        for page in model.pages(sheet.id()).into_iter().flatten() {
+            for (row, column, input) in page.iter() {
+                if matches!(input, CellInput::Formula(_)) {
+                    let at = CellKey::new(sheet.id(), row, column).ok()?;
+                    match values.get(&at) {
+                        Some(value) => {
+                            cached.insert((row - 1, column - 1), result(value)?);
+                        }
+                        None => left += 1,
+                    }
+                }
+            }
+        }
+        let name = format!("{}.bin", sheet.part().name().strip_suffix(".xml")?);
+        let source = original.read_part(&name).ok()?;
+        // A cell the part holds a record of has it replaced; a new constant elsewhere is added
+        // with the style the sheet gives the cell (its row's or column's).
+        let held = cell_keys(&source).ok()?;
+        let (replaced, new): (BTreeMap<_, _>, BTreeMap<_, _>) = constants
+            .into_iter()
+            .partition(|(at, _)| held.contains(at));
+        let added: BTreeMap<_, _> = new
+            .into_iter()
+            .filter_map(|((row, column), value)| {
+                Some(((row, column), (value?, sheet.style(row + 1, column + 1))))
+            })
+            .collect();
+        let rewritten = rewrite_cells(&source, &replaced, &cached).ok()?;
+        let rewritten = insert_cells(&rewritten, &added).ok()?;
+        if rewritten != source {
+            written += cached.len();
+            parts.insert(name, rewritten);
+        }
+    }
+    if left > 0 {
+        let workbook = crate::xlsb::binary_workbook(original)?;
+        let source = original.read_part(&workbook).ok()?;
+        parts.insert(workbook, full_calc_on_load(&source).ok()?);
+    }
+    Some((parts, written, left))
+}
+
 /// Plans the save of `snapshot` under `policy`. Every entry the save does not rewrite is copied,
 /// in the order its bytes were stored. For a revision of a loaded workbook whose cells differ from
 /// the loaded ones, the changed worksheet parts, the shared strings, the workbook part and, when
@@ -1058,7 +1173,14 @@ pub fn prepare_save(
 ) -> Result<SavePlan, SaveRefusal> {
     let converted = &snapshot.package;
     let mut changes = match &snapshot.edit {
-        Some(edit) => author::plan(converted, edit, policy.views.as_deref())?,
+        // A binary save keeps the source's records; only an XML one writes held literal-name
+        // calls as Excel's XML save does (dc-snz.10).
+        Some(edit) => author::plan(
+            converted,
+            edit,
+            policy.views.as_deref(),
+            policy.format != SaveFormat::Xlsb,
+        )?,
         None if policy.views.is_some() => {
             return Err(SaveRefusal::WindowView {
                 detail: "Window saving needs a loaded model".into(),
@@ -1121,7 +1243,17 @@ pub fn prepare_save(
                 || !changes.removed.is_empty()
                 || !changes.added.is_empty()
             {
-                return Err(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" });
+                let (rewritten, values_written, values_left_to_excel) = snapshot
+                    .edit
+                    .as_ref()
+                    .and_then(|edit| binary_changes(original, edit))
+                    .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
+                changes = author::Changes {
+                    rewritten,
+                    values_written,
+                    values_left_to_excel,
+                    ..Default::default()
+                };
             }
             original
         }

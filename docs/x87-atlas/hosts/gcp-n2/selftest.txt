@@ -1,0 +1,1 @@
+selftest: 30 fixed facts and 72000 exact-operation rows equal

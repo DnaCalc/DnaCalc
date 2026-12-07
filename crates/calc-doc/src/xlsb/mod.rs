@@ -27,6 +27,7 @@ mod records;
 mod sheet;
 mod styles;
 mod workbook;
+pub(crate) mod write;
 
 use crate::OpenError;
 use crate::opc::{Package, TargetMode};

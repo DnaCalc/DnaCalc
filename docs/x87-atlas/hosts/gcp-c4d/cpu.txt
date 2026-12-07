@@ -1,0 +1,9 @@
+vendor	AuthenticAMD
+family	26
+model	2
+stepping	1
+cpuid_1_eax	00b00f21
+brand	AMD EPYC 9B45
+hypervisor	KVMKVMKVM
+microcode	0xffffffff
+os	linux
