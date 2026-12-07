@@ -414,12 +414,34 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
 
     let (before, after) = (support::parse_zip(SOURCE), support::parse_zip(&saved));
     let names = |zip: &support::Zip| zip.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
-    assert_eq!(names(&before), names(&after));
-    for entry in &before.entries {
-        let same = entry.payload(SOURCE) == after.entry(&entry.name).payload(&saved);
-        let rewritten = entry.name == "xl/worksheets/sheet1.bin";
-        assert_eq!(same, !rewritten, "{}", entry.name);
+    // The sheet's binary index (row offsets the rewritten part no longer keeps) is left out,
+    // with its relationship and content type.
+    let index = "xl/worksheets/binaryIndex1.bin";
+    let mut kept = names(&before);
+    kept.retain(|name| name != index);
+    assert_eq!(kept, names(&after));
+    let rewritten = [
+        "xl/worksheets/sheet1.bin",
+        "xl/worksheets/_rels/sheet1.bin.rels",
+        "[Content_Types].xml",
+    ];
+    for name in &kept {
+        let same = before.entry(name).payload(SOURCE) == after.entry(name).payload(&saved);
+        assert_eq!(same, !rewritten.contains(&name.as_str()), "{name}");
     }
+    let text = |name: &str| {
+        let entry = after.entry(name);
+        let payload = entry.payload(&saved);
+        String::from_utf8(if entry.method == 8 {
+            miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
+        } else {
+            payload.to_vec()
+        })
+        .unwrap()
+    };
+    assert!(!text("xl/worksheets/_rels/sheet1.bin.rels").contains("xlBinaryIndex"));
+    let types = text("[Content_Types].xml");
+    assert!(!types.contains("binaryIndex1.bin") && types.contains("calcChain.bin"), "{types}");
     let reopened = opened(&saved, "local.xlsb");
     let model = |s: &HostSession, key| s.host().model().cell(key).cloned();
     assert_eq!(

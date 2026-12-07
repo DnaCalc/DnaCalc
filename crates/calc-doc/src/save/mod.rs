@@ -1159,6 +1159,44 @@ fn binary_changes(
     Some((parts, written, left))
 }
 
+/// Leaves out the binary index of each rewritten worksheet part (MS-XLSB's Binary Index part:
+/// where the rows of the sheet part lie, offsets a rewritten part no longer keeps), with its
+/// relationship from the sheet part and its content type. The index only speeds up reading
+/// (the converter reads none of it); Excel's own files without it open as any other.
+fn drop_binary_indexes(
+    original: &Package,
+    sheets: &[String],
+    changes: &mut author::Changes,
+) -> Option<()> {
+    const XL_BINARY_INDEX: &str =
+        "http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex";
+    for sheet in sheets {
+        let Some(index) = crate::load::workbook_part_of(original, sheet, XL_BINARY_INDEX).ok()?
+        else {
+            continue;
+        };
+        let relationships = original.relationships_of(Some(sheet))?;
+        let xml = original.read_xml(relationships.part()).ok()?;
+        changes.rewritten.insert(
+            relationships.part().to_owned(),
+            parts::relationships(&xml, Some(XL_BINARY_INDEX), &[]).ok()?,
+        );
+        let types = match changes.content_types.take() {
+            Some(bytes) => crate::xml::XmlPart::new(
+                crate::opc::CONTENT_TYPES_ENTRY.into(),
+                bytes,
+                crate::xml::XmlLimits::default(),
+            ),
+            None => original.content_types_xml().ok()?,
+        };
+        changes.content_types = Some(parts::content_types(&types, Some(&index), &[]).ok()?);
+        if original.part(&index).is_some() {
+            changes.removed.push(index);
+        }
+    }
+    Some(())
+}
+
 /// Plans the save of `snapshot` under `policy`. Every entry the save does not rewrite is copied,
 /// in the order its bytes were stored. For a revision of a loaded workbook whose cells differ from
 /// the loaded ones, the changed worksheet parts, the shared strings, the workbook part and, when
@@ -1248,12 +1286,19 @@ pub fn prepare_save(
                     .as_ref()
                     .and_then(|edit| binary_changes(original, edit))
                     .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
+                let sheets: Vec<String> = rewritten
+                    .keys()
+                    .filter(|name| name.starts_with("xl/worksheets/"))
+                    .cloned()
+                    .collect();
                 changes = author::Changes {
                     rewritten,
                     values_written,
                     values_left_to_excel,
                     ..Default::default()
                 };
+                drop_binary_indexes(original, &sheets, &mut changes)
+                    .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
             }
             original
         }
