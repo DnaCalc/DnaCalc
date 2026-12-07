@@ -48,6 +48,31 @@ mod tests {
         assert!(mismatches.is_empty(), "{} of {} differ: {mismatches:?}", mismatches.len(), cases.len());
     }
 
+    /// dc-1mume: the worksheet's outline groups reach the strips, so the corner holds the level
+    /// buttons (a row group at level 1 shows buttons 1 and 2, 35 px, which the 26 px corner of
+    /// rows up to 999 clipped: Firefox refused to click button 2). Hidden outline symbols take no gutter.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_worksheet_outline_groups_widen_the_heading_strips() {
+        use calc_skin::{OutlineBand, WorksheetGeometry};
+        let band = |level| OutlineBand { first: 2, last: 3, level, summary: 4, collapsed: false };
+        let geometry = |rows: Vec<OutlineBand>, columns: Vec<OutlineBand>, symbols: Option<bool>| WorksheetGeometry {
+            rows: Vec::new(), columns: Vec::new(), default_row_height: 15., default_column_width: 8.43,
+            default_digit_px: 7., merges: Vec::new(), frozen_rows: 0, frozen_columns: 0, zoom: 100,
+            show_grid_lines: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
+            page_breaks: None, show_formulas: false, auto_filter_areas: Vec::new(), table_bounds: Vec::new(),
+            row_groups: rows, column_groups: columns,
+        };
+        let strips = |g: &WorksheetGeometry| {
+            let layout = excel_headings(crate::worksheet_metrics(g), 7., 20);
+            (layout.header_w, layout.header_h)
+        };
+        assert_eq!(strips(&geometry(Vec::new(), Vec::new(), None)), (26., 20.));
+        assert_eq!(strips(&geometry(vec![band(1)], Vec::new(), None)), (42., 20.));
+        assert_eq!(strips(&geometry(vec![band(1), band(2)], vec![band(1)], None)), (58., 36.));
+        assert_eq!(strips(&geometry(vec![band(1)], vec![band(1)], Some(false))), (26., 20.));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn outline_gutters_keep_their_size_beside_the_headings() {
