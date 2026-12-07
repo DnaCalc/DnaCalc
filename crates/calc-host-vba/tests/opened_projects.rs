@@ -520,6 +520,26 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
         }
         other => panic!("D1: {other:?}"),
     }
+    // An existing call re-entered (B1 =MyFunc(2) -> =MyFunc(5)) keeps its cell metadata; its
+    // formula record takes the new result and its BrtArrFmla the new tokens.
+    let edits = session.prepare_cell_entry(at(1, 2), "=MyFunc(5)").unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    full(&mut session);
+    let mut saved = Vec::new();
+    session.save(&binary, &mut saved).unwrap();
+    let reopened = opened(&saved, "local.xlsb");
+    match model(&reopened, at(1, 2)) {
+        Some(calc_host::CellInput::Formula(held)) => {
+            assert_eq!(held.rendered().to_string_lossy(), "MyFunc(5)")
+        }
+        other => panic!("B1: {other:?}"),
+    }
+    match project(&reopened, at(1, 2)) {
+        calc_host::ProjectedValue::FileCached(cache) => {
+            assert_eq!(cache.value().to_value(), calc_value::CalcValue::number(105.0))
+        }
+        other => panic!("B1: {other:?}"),
+    }
     // A call with a reference argument is beyond this writer: no Excel file showed its class.
     let edits = session.prepare_cell_entry(at(1, 5), "=MyFunc(A1)").unwrap();
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
