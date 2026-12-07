@@ -1112,3 +1112,175 @@ fn dc_vs2xl5_subnormal_results_publish_zero() {
     assert_bits(&format!("=RECEIVED(39493,39583,{PU},0.0575,2)"), 0);
     assert_bits(&format!("=TBILLEQ(39538,39600,{PU})"), 0);
 }
+
+/// dc-6332.18, Excel 16.0.20625.20174 (Touchstone sheet cases, pt9a 2026-12-08): gamma and beta
+/// distributions with a shape or scale computed as an exact subnormal inside the formula (lane
+/// ws2's bank rows, re-asked with the producer below). Below 2^-1026 a shape is #NUM!; GAMMA.INV is
+/// #DIV/0! for every subnormal shape and 0 for every subnormal scale; GAMMA.DIST's series arm and
+/// BETA.DIST's power arms are #DIV/0! while -LN(shape) rounds above LN(DBL_MAX) (0x0003ffffffffffda)
+/// and finite from 0x0003ffffffffffdb. Every expected value is Excel's answer to this formula text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_6332_18_gamma_and_beta_shapes_computed_subnormal() {
+    let cases: &[(&str, Result<u64, WorksheetErrorCode>)] = &[
+        (
+            "=GAMMA.INV(0.5,(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^-52)-POWER(2,-1022)),1)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.INV(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.INV(0.5,(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^-52)-POWER(2,-1022)),1)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.INV(0.5,0.25,(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^-52)-POWER(2,-1022)))",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=GAMMA.INV(0.5,0.25,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)))",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=GAMMAINV(0.5,(POWER(2,-1022)*(1+(4194303*2^26+67108863)*2^-52)-POWER(2,-1022)),1)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMAINV(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.DIST(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1,FALSE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=GAMMA.DIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108826)*2^-52)-POWER(2,-1022)),1,FALSE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=GAMMA.DIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108826)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.DIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108827)*2^-52)-POWER(2,-1022)),1,FALSE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=GAMMA.DIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108827)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=GAMMA.DIST(0.5,0.25,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.DIST(0.5,0.25,(POWER(2,-1022)*(1+(67108863*2^26+67108863)*2^-52)-POWER(2,-1022)),TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.DIST(1.09,(POWER(2,-1022)*(1+(8388608*2^26+0)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMA.DIST(1.1,(POWER(2,-1022)*(1+(8388608*2^26+0)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=GAMMA.DIST(2,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=GAMMADIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108826)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=GAMMADIST(0.5,(POWER(2,-1022)*(1+(16777215*2^26+67108827)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=GAMMADIST(2,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=BETA.DIST(1e-300,(POWER(2,-1022)*(1+(16777215*2^26+67108826)*2^-52)-POWER(2,-1022)),20,TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=BETA.DIST(1e-300,(POWER(2,-1022)*(1+(16777215*2^26+67108827)*2^-52)-POWER(2,-1022)),20,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=BETA.DIST(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1,TRUE)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=BETA.DIST(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),20,FALSE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=BETA.DIST(0.5,(POWER(2,-1022)*(1+(33554431*2^26+67108863)*2^-52)-POWER(2,-1022)),\
+             (POWER(2,-1022)*(1+(33554431*2^26+67108863)*2^-52)-POWER(2,-1022)),TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=BETA.DIST(0.5,(POWER(2,-1022)*(1+(33554432*2^26+0)*2^-52)-POWER(2,-1022)),(POWER(2,-1022)*(1+(33554432*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x3fe0000000000000),
+        ),
+        (
+            "=BETA.DIST(0.5,1,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=BETA.DIST(0.5,20,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),FALSE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=BETA.DIST(0.8,20,(POWER(2,-1022)*(1+(8388608*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x3950bb748ba3df95),
+        ),
+        (
+            "=BETA.DIST(0.8,20,(POWER(2,-1022)*(1+(16777216*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x3950bb748ba3df95),
+        ),
+        (
+            "=BETA.DIST(0.9,20,(POWER(2,-1022)*(1+(8388608*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x3984cb44ef4d8839),
+        ),
+        (
+            "=BETA.DIST(0.9,20,(POWER(2,-1022)*(1+(16777216*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x3984cb44ef4d8839),
+        ),
+        (
+            "=BETA.DIST(0.99,20,(POWER(2,-1022)*(1+(8388608*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Err(WorksheetErrorCode::Div0),
+        ),
+        (
+            "=BETA.DIST(0.99,20,(POWER(2,-1022)*(1+(16777216*2^26+0)*2^-52)-POWER(2,-1022)),TRUE)",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=BETADIST(0.5,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)),1)",
+            Ok(0x3ff0000000000000),
+        ),
+        (
+            "=BETADIST(0.5,1,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)))",
+            Ok(0x0000000000000000),
+        ),
+        (
+            "=BETA.INV(0.5,20,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)))",
+            Ok(0x3fe0000000000000),
+        ),
+        (
+            "=BETAINV(0.5,20,(POWER(2,-1022)*(1+(4194304*2^26+0)*2^-52)-POWER(2,-1022)))",
+            Ok(0x3fe0000000000000),
+        ),
+    ];
+    for (formula, expected) in cases {
+        match expected {
+            Ok(bits) => assert_bits(formula, *bits),
+            Err(code) => assert_error(formula, *code),
+        }
+    }
+}

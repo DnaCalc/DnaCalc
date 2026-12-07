@@ -42,6 +42,7 @@ mod range_drop;
 mod worksheet_menu;
 mod selection_pane;
 mod hyperlinks;
+mod merged;
 mod scrollbars;
 mod trace;
 
@@ -2482,14 +2483,36 @@ fn worksheet(
                         {editable.then(|| autofit_divider(session, false, column))}
                     </th> }
                 }).collect_view();
-                let rows = row_bands.iter().copied().flat_map(|(a, b)| a..=b)
-                    .filter(|&row| layout.height(row) > 0.).map(|row| {
+                // A merged area is one cell (dc-971p.73): each band and pane draws its part of it.
+                let row_segments: Vec<(u32, usize)> = row_bands.iter().copied().enumerate()
+                    .flat_map(|(band, (a, b))| (a..=b).map(move |row| (row, 2 * band + usize::from(row <= frozen_rows))))
+                    .filter(|&(row, _)| layout.height(row) > 0.).collect();
+                let column_segments: Vec<(u32, usize)> = column_bands.iter().copied().enumerate()
+                    .flat_map(|(band, (a, b))| (a..=b).map(move |column| (column, 2 * band + usize::from(column <= frozen_columns))))
+                    .filter(|&(column, _)| layout.width(column) > 0.).collect();
+                let sheet_merges: Vec<Area> = geometry.as_ref().map(|g| g.merges.iter().copied()
+                    .filter(|Area(at, _)| (at.0, at.1) == (first.0, first.1)).collect()).unwrap_or_default();
+                let merge_slots = merged::slots(&sheet_merges, &row_segments, &column_segments);
+                let rows = row_segments.iter().map(|&(row, _)| {
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
-                    let contents = columns.iter().copied().map(|column| {
+                    let contents = columns.iter().copied().filter_map(|column| {
                         let key = Key(first.0, first.1, row, column);
-                        let cell = cells.get(&key).copied();
+                        let slot = merge_slots.get(&(row, column)).copied();
+                        let piece = match slot {
+                            Some(merged::Slot::Covered) => return None,
+                            Some(merged::Slot::Host(piece)) => Some(piece),
+                            None => None,
+                        };
+                        let drawn = merged::extent(key, slot);
+                        // The merged cell shows its upper-left cell, in the piece that holds it.
+                        let cell = match piece {
+                            Some(piece) => piece.holds_anchor((row, column))
+                                .then(|| cells.get(&piece.merge.0).copied()).flatten(),
+                            None => cells.get(&key).copied(),
+                        };
+                        let drawn_height = pixels((row..=drawn.1.2).map(|row| layout.height(row)).sum::<f64>());
                         let hyperlink = editable.then(|| cell.and_then(|cell| cell.hyperlink.clone())).flatten();
                         let has_hyperlink = hyperlink.is_some();
                         let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
@@ -2504,7 +2527,7 @@ fn worksheet(
                         let separate_strike = (double && font.strikethrough).then_some("line-through");
                         let entry = if wrap {
                             view! {
-                                <span class="dna-wrapped-text" style:max-block-size=format!("calc({row_height} - 1px)")
+                                <span class="dna-wrapped-text" style:max-block-size=format!("calc({drawn_height} - 1px)")
                                     style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
                         } else if separate_strike.is_some() {
@@ -2513,7 +2536,12 @@ fn worksheet(
                             text.into_any()
                         };
                         let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
-                        let borders = cell.map(|cell| cell.borders).unwrap_or_default();
+                        let mut borders = cell.map(|cell| cell.borders).unwrap_or_default();
+                        if piece.is_some() {
+                            // The merged cell's bottom and end edges are those of its last cell.
+                            let corner = cells.get(&drawn.1).map(|corner| corner.borders).unwrap_or_default();
+                            (borders.bottom, borders.right) = (corner.bottom, corner.right);
+                        }
                         let top = borders.top.filter(|_| {
                             let previous = row - 1;
                             let painted = row_bands.iter().any(|&(a, b)| (a..=b).contains(&previous))
@@ -2549,6 +2577,10 @@ fn worksheet(
                             double.then_some("dna-font-double-underline "),
                             accounting.then_some("dna-font-accounting-underline "),
                             has_hyperlink.then_some("dna-cell-hyperlink "),
+                            (row <= frozen_rows).then_some("dna-frozen-row "),
+                            (column <= frozen_columns).then_some("dna-frozen-column "),
+                            (Some(drawn.1.2) == pane_row_edge).then_some("dna-frozen-row-edge "),
+                            (Some(drawn.1.3) == pane_column_edge).then_some("dna-frozen-column-edge "),
                         ].into_iter().flatten().collect::<String>();
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
@@ -2567,24 +2599,20 @@ fn worksheet(
                         let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
                             || !matches!(cell.shown.value, RawValue::Blank));
                         let location = format!("{}{row}", address::column_letters(column));
-                        let break_top = page_breaks.rows.iter().find(|b| b.0 == row).map(|b| b.1);
-                        let break_left = page_breaks.columns.iter().find(|b| b.0 == column).map(|b| b.1);
                         let is_selected = move || active.get() == Some(key)
                             || selected.with(|areas| areas.iter().any(|Area(first, last)| {
                                 (first.0, first.1) == (key.0, key.1)
                                     && (first.2..=last.2).contains(&key.2)
                                     && (first.3..=last.3).contains(&key.3)
                             }));
-                        view! {
+                        Some(view! {
                             <td role="gridcell" aria-colindex=column
+                                colspan=piece.map(|piece| piece.columns.to_string())
+                                rowspan=piece.map(|piece| piece.rows.to_string())
                                 aria-selected=move || is_selected().to_string()
                                 class=cell_classes
                                 class:dna-selected=is_selected
                                 class:dna-active=move || active.get() == Some(key)
-                                class:dna-frozen-row=row <= frozen_rows
-                                class:dna-frozen-column=column <= frozen_columns
-                                class:dna-frozen-row-edge=Some(row) == pane_row_edge
-                                class:dna-frozen-column-edge=Some(column) == pane_column_edge
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)
@@ -2760,12 +2788,9 @@ fn worksheet(
                             >
                                 {entry}
                                 {move || clipboard_outline.get()
-                                    .and_then(|areas| areas.iter().copied().find(|area| contains_cell(&[*area], key)))
-                                    .and_then(|Area(first, last)| {
-                                        let top = row == first.2;
-                                        let bottom = row == last.2;
-                                        let start = column == first.3;
-                                        let end = column == last.3;
+                                    .and_then(|areas| areas.iter().copied().find(|area| merged::overlaps(*area, drawn)))
+                                    .and_then(|area| {
+                                        let (top, bottom, start, end) = merged::edges(area, drawn);
                                         (top || bottom || start || end).then(|| view! {
                                             <span data-dnacalc="copy-outline" aria-hidden="true" class="dna-copy-outline"
                                                 class:dna-copy-top=top class:dna-copy-bottom=bottom
@@ -2773,16 +2798,18 @@ fn worksheet(
                                         })
                                     })}
                                 {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
-                                {move || (fill_corner.get() == Some(key)).then(|| fill_handle::handle(session))}
-                                {move || fill_preview.get().filter(|target| contains_cell(&[target.area()], key)).map(|target| {
+                                {move || fill_corner.get().is_some_and(|corner| merged::overlaps(Area(corner, corner), drawn))
+                                    .then(|| fill_handle::handle(session))}
+                                {move || fill_preview.get().filter(|target| merged::overlaps(target.area(), drawn)).map(|target| {
                                     let (class, marker) = match target {
                                         fill_handle::FillTarget::Extend(_) => ("dna-fill-preview", "fill-preview"),
                                         fill_handle::FillTarget::Clear(_) => ("dna-fill-clear-preview", "fill-clear-preview"),
                                     };
                                     view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
                                 })}
-                                {move || move_preview.get().filter(|preview| contains_cell(&[preview.target], key))
-                                    .and_then(|range_drag::Preview { source, target: Area(first, last), copy, insert }| {
+                                {move || move_preview.get().filter(|preview| merged::overlaps(preview.target, drawn))
+                                    .and_then(|range_drag::Preview { source, target, copy, insert }| {
+                                        let Area(first, _) = target;
                                         if let Some(axis) = insert {
                                             return axis.leads(first, key).then(|| view! {
                                                 <span class="dna-insert-preview" data-dnacalc="insert-preview"
@@ -2793,17 +2820,17 @@ fn worksheet(
                                             <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
                                                 data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
                                                 class:dna-move-copy=copy
-                                                class:dna-move-top=key.2 == first.2
-                                                class:dna-move-bottom=key.2 == last.2
-                                                class:dna-move-start=key.3 == first.3
-                                                class:dna-move-end=key.3 == last.3></span>
+                                                class:dna-move-top=merged::edges(target, drawn).0
+                                                class:dna-move-bottom=merged::edges(target, drawn).1
+                                                class:dna-move-start=merged::edges(target, drawn).2
+                                                class:dna-move-end=merged::edges(target, drawn).3></span>
                                         }.into_any())
                                     })}
                                 {move || point_references.filter(|_| inline_edit.get() == Some(key)).map(|references| {
                                     view! { <InlineCellEditor session=session references=references mounted_editor=mounted_editor/> }.into_any()
                                 })}
                             </td>
-                        }
+                        })
                     }).collect_view();
                     view! { <tr aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
