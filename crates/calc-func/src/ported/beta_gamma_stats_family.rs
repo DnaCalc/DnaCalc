@@ -939,6 +939,26 @@ mod tests {
     /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec): the unit-shape cumulative arms
     /// store `a * LN(x)` (and `b * LN(1 - x)`); when that product overflows, BETA.DIST is #NUM!, not
     /// the 0 or 1 its exponential would give. Where the product stays finite the answer is 0 or 1.
+    /// Excel 16.0.20625.20142 (fuzz sweep rows, dc-hq2ec): the density with a first shape just above
+    /// 1 and a huge second shape is #NUM! where the binomial deviance's stored ratio
+    /// `(a - 1) / ((a + b - 2) x)` falls below DBL_MIN, as POISSON.DIST's does (dc-6hlvj).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_density_subnormal_deviance_ratio_is_num() {
+        let rows: [(u64, u64, u64); 6] = [
+            (0x3fd6f075ff8b94cf, 0x3ff199999999999a, 0x7fdf3ee4c6bfc5ff),
+            (0x3fd6f0766aeb5f3a, 0x3ff199999999999a, 0x7fdf36e50f411e1e),
+            (0x3fd6f0766aeb5f3a, 0x3ff199999999999a, 0x7fdf3ee4c6bfc5ff),
+            (0x3fd6f0766aeb5f3a, 0x3ff19e1b089a0275, 0x7fdf3ee4c6bfc5ff),
+            (0x3fe885b3f251e68c, 0x3ff199999999999a, 0x7fabc8e27c2ab86f),
+            (0x3fea5f6d7a3fd6b1, 0x3ff8000000000000, 0x7fc44eadbd0f71d2),
+        ];
+        for (x, a, b) in rows {
+            let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
+            assert_eq!(beta_dist_kernel(x, a, b, false, 0.0, 1.0), Err(WorksheetErrorCode::Num), "{x} {a} {b}");
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_dist_unit_shape_overflowing_log_power_is_num() {

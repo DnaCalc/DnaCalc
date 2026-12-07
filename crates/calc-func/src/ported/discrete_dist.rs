@@ -122,10 +122,13 @@ pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
     if !excel_x87_add(x, np).is_finite() {
         return Err(NUM);
     }
-    let value = excel_x87_add(
-        excel_x87_mul(x, excel_log(excel_x87_div(x, np))),
-        excel_x87_sub(np, x),
-    );
+    // Excel 16.0.20625 (fuzz sweep BETA.DIST densities, pt9a dc-hq2ec): a stored ratio below DBL_MIN
+    // is #NUM!, as POISSON.DIST's is (dc-6hlvj). Only huge counts reach it (np > x / DBL_MIN).
+    let ratio = excel_x87_div(x, np);
+    if x > 0.0 && ratio < f64::MIN_POSITIVE {
+        return Err(NUM);
+    }
+    let value = excel_x87_add(excel_x87_mul(x, excel_log(ratio)), excel_x87_sub(np, x));
     if value.is_finite() {
         Ok(value)
     } else {
