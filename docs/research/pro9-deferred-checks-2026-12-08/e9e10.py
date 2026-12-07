@@ -1,4 +1,4 @@
-import sys, json, collections; sys.path.insert(0, '/home/koderbot/codex-runs/pt9a')
+import sys, json, collections; sys.path.insert(0, '.')
 import ts, eng
 def S(k):  # 2k+1 values with mean 0 and sample variance exactly 1 (sum of squares 2k)
     return [-1.0] * k + [0.0] + [1.0] * k

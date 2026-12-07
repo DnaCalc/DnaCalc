@@ -1,4 +1,4 @@
-import sys, json, math, time, collections; sys.path.insert(0, '/home/koderbot/codex-runs/pt9a')
+import sys, json, math, time, collections; sys.path.insert(0, '.')
 import ts, eng
 ns = [int(x) for x in sys.argv[1].split(',')]
 rows1 = []

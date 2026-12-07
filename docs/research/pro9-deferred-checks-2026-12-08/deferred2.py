@@ -1,4 +1,4 @@
-import sys, json, struct, math, datetime, collections; sys.path.insert(0, '/home/koderbot/codex-runs/pt9a')
+import sys, json, struct, math, datetime, collections; sys.path.insert(0, '.')
 import ts, eng
 bits = lambda x: struct.unpack('>Q', struct.pack('>d', x))[0]
 fb = lambda b: struct.unpack('>d', struct.pack('>Q', b))[0]

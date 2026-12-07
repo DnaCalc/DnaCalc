@@ -973,6 +973,13 @@ mod tests {
         }
         assert_eq!(beta_dist_kernel(0.1, 6e307, 1.0, true, 0.0, 1.0), Ok(0.0));
         assert_eq!(beta_dist_kernel(0.9, 1.0, 6e307, true, 0.0, 1.0), Ok(1.0));
+        // The edge, bisected to the ulp on Excel (26 of 26 calls): the last shape with a finite stored
+        // product and the first without.
+        let at = |bits: u64| f64::from_bits(bits);
+        assert_eq!(beta_dist_kernel(0.1, at(0x7fdb_cb7b_1526_e50e), 1.0, true, 0.0, 1.0), Ok(0.0));
+        assert_eq!(beta_dist_kernel(0.1, at(0x7fdb_cb7b_1526_e50f), 1.0, true, 0.0, 1.0), num);
+        assert_eq!(beta_dist_kernel(0.9, 1.0, at(0x7fdb_cb7b_1526_e50d), true, 0.0, 1.0), Ok(1.0));
+        assert_eq!(beta_dist_kernel(0.9, 1.0, at(0x7fdb_cb7b_1526_e50e), true, 0.0, 1.0), num);
     }
 
     /// Excel 16.0.20625.20142 BETA.INV(p, 1e-12, DBL_MIN) for p far above the cdf at the start
