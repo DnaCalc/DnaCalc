@@ -2975,3 +2975,27 @@ fn text_uses_packed_east_asian_date_and_elapsed_units() {
         assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
     }
 }
+
+/// Excel 16.0.20625.20142 writes large elapsed fields beyond a signed
+/// integer's range and rejects a plain TEXT output longer than 255 units.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_writes_large_elapsed_fields_without_saturating() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (1e20, "[s]", "8640000000000000000000000"),
+        (-1e20, "[h]", "-2400000000000000000000"),
+        (123456789012345.5, "[m]", "177777776177778000"),
+        (1e20, "[$-1b000409][s]", "八六四〇〇〇〇〇〇〇〇〇〇兆"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+    error(call_in(&env, None, None, "TEXT", vec![n(1e300), t("[s]")]), Value);
+}

@@ -670,13 +670,13 @@ pub(super) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::ElapsedHour => {
-                        format_elapsed(value, time.elapsed_hours, width)
+                        format_elapsed(value, time.elapsed_hours, width, 24.0)?
                     }
                     DateTimeTokenKind::ElapsedMinute => {
-                        format_elapsed(value, time.elapsed_minutes, width)
+                        format_elapsed(value, time.elapsed_minutes, width, 1_440.0)?
                     }
                     DateTimeTokenKind::ElapsedSecond => {
-                        format_elapsed(value, time.elapsed_seconds, width)
+                        format_elapsed(value, time.elapsed_seconds, width, 86_400.0)?
                     }
                     DateTimeTokenKind::SubSecond => {
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
@@ -804,6 +804,9 @@ pub(super) fn render_with_datetime_tokens(
                 } else if let Some(style) = numbering
                     && matches!(kind, DateTimeTokenKind::ElapsedHour | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
                 {
+                    if style.uses_positional_units() && fragment.len() > super::TEXT_OUTPUT_LIMIT {
+                        return Err(NotModelled);
+                    }
                     style.append_integer(&mut rendered, &fragment);
                 } else if matches!(kind, DateTimeTokenKind::Minute | DateTimeTokenKind::Hour | DateTimeTokenKind::Second | DateTimeTokenKind::EraYear)
                     || (width <= 2 && matches!(kind, DateTimeTokenKind::Year | DateTimeTokenKind::Month | DateTimeTokenKind::Day))
@@ -1188,18 +1191,23 @@ fn render_datetime_literal(profile: &FormatProfile, text: &str) -> String {
         .replace(':', profile.time_separator)
 }
 
-fn format_elapsed(value: f64, magnitude: i64, width: usize) -> String {
-    let prefix = if value.is_sign_negative() && magnitude != 0 {
+fn format_elapsed(value: f64, magnitude: i64, width: usize, units_per_day: f64) -> super::Rendered {
+    let scaled = value.abs() * units_per_day;
+    let magnitude = if scaled >= 1e15 {
+        // Large elapsed fields use the 15-digit number conversion.
+        if !scaled.is_finite() {
+            return Err(super::Failure::Value);
+        }
+        super::digits(scaled, 0).0
+    } else {
+        magnitude.unsigned_abs().to_string()
+    };
+    let prefix = if value.is_sign_negative() && magnitude != "0" {
         "-"
     } else {
         ""
     };
-    let magnitude = magnitude.abs();
-    if width <= 1 {
-        format!("{prefix}{magnitude}")
-    } else {
-        format!("{prefix}{magnitude:0width$}")
-    }
+    Ok(format!("{prefix}{magnitude:0>width$}"))
 }
 
 #[derive(Debug, Clone, Copy)]
