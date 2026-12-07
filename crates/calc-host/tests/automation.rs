@@ -10385,6 +10385,14 @@ fn dc_oxh8w_3_plot_visible_only_uses_current_source_visibility() {
         [300., 10., 400., 250.].map(AutoValue::R8).to_vec()).unwrap());
     let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
     set_source_by(&model, &chart, "A1:E6", Some(2));
+    let series_color = |model: &WorkbookAutomation, series: &ObjectRef| {
+        let interior = obj(invoke(model, series, "Interior", vec![]).unwrap());
+        int(invoke(model, &interior, "Color", vec![]).unwrap())
+    };
+    let fourth = obj(invoke_kind(
+        &model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(4)]
+    ).unwrap());
+    let fourth_color = series_color(&model, &fourth);
     let sheet_id = host.session.borrow().host().sheets()[0].id();
     for rows in [true, false] {
         let receipt = host.session.borrow_mut().dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
@@ -10414,6 +10422,9 @@ fn dc_oxh8w_3_plot_visible_only_uses_current_source_visibility() {
                 assert_eq!(text(model, &series, "Name"), *name);
                 assert_eq!(int(invoke(model, &series, "PlotOrder", vec![]).unwrap()), i64::from(index));
                 assert!(matches!(invoke(model, &series, "IsFiltered", vec![]).unwrap(), AutoValue::Bool(false)));
+                if *name == "S4" {
+                    assert_eq!(series_color(model, &series), fourth_color);
+                }
                 if index == 1 {
                     let AutoValue::Array(values) = invoke(model, &series, "Values", vec![]).unwrap() else {
                         panic!("series should have values");

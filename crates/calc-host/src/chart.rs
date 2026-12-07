@@ -281,9 +281,9 @@ impl HostState {
         &self,
         sheet: SheetId,
         part: &str,
-        include_filtered: bool,
+        include_unplotted: bool,
     ) -> Option<ChartView> {
-        self.charts_matching(sheet, |chart| chart.part == part, include_filtered)
+        self.charts_matching(sheet, |chart| chart.part == part, include_unplotted)
             .0
             .into_iter()
             .next()
@@ -316,7 +316,7 @@ impl HostState {
         &self,
         sheet: SheetId,
         include: impl Fn(&calc_doc_model::Chart) -> bool,
-        include_filtered: bool,
+        include_unplotted: bool,
     ) -> (Vec<ChartView>, usize) {
         // A chart sheet a macro made has no loaded part and nothing unread (dc-oxh8w.23).
         let no_charts = calc_doc_model::SheetCharts::default();
@@ -427,9 +427,16 @@ impl HostState {
                         series: plot
                             .series
                             .iter()
-                            .filter(|series| include_filtered || !series.filtered)
+                            .filter(|series| include_unplotted || !series.filtered)
                             .filter_map(|series| {
-                                let (values, cached) = self.series_values(series.values.as_ref(), origin, layouts)?;
+                                let (values, cached) = match self.series_values(
+                                    series.values.as_ref(), origin, layouts,
+                                ) {
+                                    Some(points) => points,
+                                    // Automation uses series positions in the underlying chart.
+                                    None if include_unplotted => (Vec::new(), false),
+                                    None => return None,
+                                };
                                 let source_linked = if series.show_values.is_some() {
                                     series.value_labels_source_linked
                                 } else {
