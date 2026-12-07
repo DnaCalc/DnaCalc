@@ -1476,7 +1476,9 @@ impl<'c> Lowering<'c> {
         if !self.loaded
             || self.complete_registry
             || self.catalog.unknown_calls_are_names()
-            || self.functions.is_some_and(|f| f.is_non_function(procedure))
+            || self
+                .functions
+                .is_some_and(|f| f.is_non_function(procedure) || f.holds_workbook_project())
         {
             self.blocks[block].push(Instruction::Literal(Literal::Error(
                 WorksheetErrorCode::Name,
@@ -1545,7 +1547,9 @@ impl<'c> Lowering<'c> {
                 Resolved::Unknown
                     if self.complete_registry
                         || self.catalog.unknown_calls_are_names()
-                        || self.functions.is_some_and(|f| f.is_non_function(spelling)) =>
+                        || self.functions.is_some_and(|f| {
+                            f.is_non_function(spelling) || f.holds_workbook_project()
+                        }) =>
                 {
                     self.blocks[block].push(Instruction::Literal(Literal::Error(
                         WorksheetErrorCode::Name,
@@ -1753,7 +1757,11 @@ impl<'c> Lowering<'c> {
                 block,
                 tasks,
             );
-        } else if self.complete_registry || (own && self.catalog.unknown_calls_are_names()) {
+        } else if self.complete_registry
+            || (own
+                && (self.catalog.unknown_calls_are_names()
+                    || self.functions.is_some_and(|f| f.holds_workbook_project())))
+        {
             // A workbook that can hold no function of its own gives its own qualified call
             // #NAME?, as it does an unqualified one (Excel 16.0.20527 reopening stripped.xlsx,
             // local.xlsm without its VBA: `stripped.xlsx!MyFunc(2)` and

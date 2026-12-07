@@ -481,9 +481,11 @@ impl WorkbookEvents {
     pub fn grant(&self) -> Option<&ProjectGrant> {
         self.grant.as_ref()
     }
-    /// File providers may compose native entries before publishing the complete registry.
+    /// File providers may compose native entries before publishing the complete registry. The
+    /// table holds the workbook's own project ([`calc_host::CallableTable::with_workbook_project`]):
+    /// a call of a name it does not hold is #NAME?, as Excel gives it, not a refusal.
     pub fn functions(&self) -> calc_host::CallableTable {
-        self.project.functions()
+        self.project.functions().with_workbook_project()
     }
     /// Synchronize the workbook session's `INFO("directory")` fact from VBA's file facet
     /// after any macro or document event runs (dc-xy16l).

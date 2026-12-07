@@ -21,6 +21,7 @@ pub struct CallableBindings {
     early: Vec<CallableHandle>,
     parallel: BTreeMap<CallableHandle, usize>,
     unread_references: BTreeMap<CallableHandle, Vec<bool>>,
+    workbook_project: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 /// Evidence for a binding or a miss in the callable namespace.
@@ -63,6 +64,10 @@ impl CallableBindings {
     /// Whether any binding receives a reference argument unread.
     pub fn any_unread_references(&self) -> bool {
         !self.unread_references.is_empty()
+    }
+    /// Whether the bindings hold the workbook's own VBA project ([`CallableTable::with_workbook_project`]).
+    pub fn holds_workbook_project(&self) -> bool {
+        self.workbook_project
     }
     /// Checks that the same lookup still resolves to the recorded identity or miss.
     pub fn validates(&self, proof: &CallableBindingProof) -> bool {
@@ -165,6 +170,7 @@ pub struct CallableTable {
     lineage: Rc<std::cell::RefCell<Vec<u64>>>,
     descriptors: BTreeMap<(Option<String>, String), CallableDescriptor>,
     non_functions: BTreeSet<String>,
+    workbook_project: bool,
 }
 impl Default for CallableTable {
     fn default() -> Self {
@@ -184,6 +190,7 @@ impl Default for CallableTable {
             lineage: Rc::default(),
             descriptors: BTreeMap::new(),
             non_functions: BTreeSet::new(),
+            workbook_project: false,
         }
     }
 }
@@ -267,6 +274,7 @@ impl CallableTable {
                 .map(|(key, r)| (key.clone(), r.handle))
                 .collect(),
             non_functions: self.non_functions.clone(),
+            workbook_project: self.workbook_project,
             unread_references: self
                 .entries
                 .values()
@@ -346,6 +354,21 @@ impl CallableTable {
         self.entries = entries;
         self.descriptors = replacement.descriptors;
         self.non_functions = replacement.non_functions;
+        self.workbook_project = replacement.workbook_project;
+    }
+
+    /// The table marked as holding the workbook's own VBA project, every procedure of it
+    /// registered (a refused one as a refusal, a Sub as a non-function): a name it does not hold
+    /// is no function of the workbook, and Excel gives its call #NAME? (local.xlsm reopened with
+    /// its VBA: `=NotThere(2)`, `=_xludf.NotThere(2)`, `=_Leading(2)`, `=Foo.Bar(2)` #NAME?).
+    pub fn with_workbook_project(mut self) -> Self {
+        self.workbook_project = true;
+        self
+    }
+
+    /// Whether the table holds the workbook's own VBA project ([`Self::with_workbook_project`]).
+    pub fn holds_workbook_project(&self) -> bool {
+        self.workbook_project
     }
 
     /// Records an unqualified procedure name without registering an executable worksheet function.
@@ -465,6 +488,7 @@ impl CallableTable {
         }
         self.descriptors.extend(other.descriptors.clone());
         self.non_functions.extend(other.non_functions.iter().cloned());
+        self.workbook_project |= other.workbook_project;
         Ok(())
     }
 

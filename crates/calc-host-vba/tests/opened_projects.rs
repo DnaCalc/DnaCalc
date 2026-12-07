@@ -263,26 +263,16 @@ fn local_books_calculate_as_excel_reopened_them() {
         eprintln!("{label}: {} of {} B cells as Excel", excel.len() - differ.len(), excel.len());
         all.extend(differ.into_iter().map(|row| format!("{label} {row}")));
     }
-    // Unknown calls in a macro-enabled book stay refused where Excel gives #NAME? (dc-ahd1e).
-    let refused = |book: &str, rows: &[u32]| {
-        rows.iter()
-            .map(|row| format!("{book} B{row}: excel Some(\"#NAME?\") ours Some(\"refused\")"))
-            .collect::<Vec<_>>()
-    };
-    let known: Vec<String> = [
-        refused("local.xlsm", &[5, 6, 7, 8, 18, 27]),
-        refused("local.xlsb", &[5, 6, 7, 8, 10, 14, 18, 27]),
-        refused("loaded-xml.xlsb", &[5, 6, 7, 8, 18, 27]),
-    ]
-    .concat();
-    assert_eq!(all, known);
+    // Every B cell of the four books as Excel showed it (dc-ahd1e: unknown calls in a book whose
+    // own VBA project is loaded are #NAME?, not refusals).
+    assert_eq!(all, Vec::<String>::new());
 }
 
 /// A typed `=_xludf.SUM(2)` is a literal name, not the VBA procedure SUM: Excel shows it as typed
 /// and gives #NAME? (local.xlsm B10 as entered), and its XML save writes `_xludf.SUM(2)`, which
 /// the reopened book runs as VBA SUM, 202 (VBA_UDF_NAMES_IN_FILES.md section 3; ww4's XML resave
-/// of the binary literal). DNA Calc keeps the call unbound (a refusal in this macro-enabled book,
-/// dc-ahd1e), shows it as typed, and saves it as Excel does.
+/// of the binary literal). DNA Calc keeps the call unbound (#NAME?), shows it as typed, and saves
+/// it as Excel does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_typed_forced_call_is_a_literal_name_until_saved_and_reopened() {
@@ -309,15 +299,10 @@ fn a_typed_forced_call_is_a_literal_name_until_saved_and_reopened() {
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     full(&mut session);
     assert_eq!(formula(&session, c1), "_xludf._xludf.SUM(2)");
-    let page = calc_host::project(
-        session.host(),
-        &calc_host::ProjectionRequest { cells: vec![c1] },
-    )
-    .unwrap();
-    assert!(
-        matches!(page.cells()[0].value(), calc_host::ProjectedValue::NotModeled { .. }),
-        "{:?}",
-        page.cells()[0].value()
+    // Excel: #NAME? (the book's own project is loaded, so the literal name is no function).
+    assert_eq!(
+        value(&session, 1, 3).as_error(),
+        Some(calc_value::WorksheetErrorCode::Name)
     );
     let mut saved = Vec::new();
     session
@@ -419,16 +404,20 @@ fn an_edited_binary_book_saves_as_binary_keeping_its_vba_call_tokens() {
     if let Ok(path) = std::env::var("DNACALC_SNZ14_SAVED") {
         std::fs::write(path, &saved).unwrap();
     }
-    // The formulas DNA Calc refused (B5 to B8 and others, dc-ahd1e) keep their records; the
-    // workbook part asks Excel to calculate on open (fFullCalcOnLoad).
-    assert!(receipt.values_written > 0 && receipt.values_left_to_excel > 0, "{receipt:?}");
+    // Every formula has DNA Calc's result (none refused), so the workbook part is not asked
+    // to calculate on open.
+    assert_eq!(
+        (receipt.values_written, receipt.values_left_to_excel),
+        (33, 0),
+        "{receipt:?}"
+    );
 
     let (before, after) = (support::parse_zip(SOURCE), support::parse_zip(&saved));
     let names = |zip: &support::Zip| zip.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&before), names(&after));
     for entry in &before.entries {
         let same = entry.payload(SOURCE) == after.entry(&entry.name).payload(&saved);
-        let rewritten = ["xl/worksheets/sheet1.bin", "xl/workbook.bin"].contains(&entry.name.as_str());
+        let rewritten = entry.name == "xl/worksheets/sheet1.bin";
         assert_eq!(same, !rewritten, "{}", entry.name);
     }
     let reopened = opened(&saved, "local.xlsb");

@@ -787,4 +787,24 @@ mod tests {
             [(1, 0), (1, 3), (1, 5), (1, 2000), (2, 1), (4, 2), (9, 7)]
         );
     }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn full_calc_on_load_sets_bit_zero_of_the_calculation_flags_only() {
+        // BrtCalcProp: recalcID, fAutoRecalc, cCalcCount, xnumDelta, cUserThreadCount, flags.
+        let mut body = Vec::new();
+        for value in [191_029u32, 1, 100] {
+            body.extend_from_slice(&value.to_le_bytes());
+        }
+        body.extend_from_slice(&0.001f64.to_le_bytes());
+        body.extend_from_slice(&(-1i32).to_le_bytes());
+        body.extend_from_slice(&0x0062u16.to_le_bytes());
+        let part = [record(0x0083, &[]), record(157, &body), record(0x0084, &[])].concat();
+        let out = full_calc_on_load(&part).unwrap();
+        let read = super::super::records::records(&out).unwrap();
+        assert_eq!(&read[1].body[24..26], 0x0063u16.to_le_bytes().as_slice());
+        assert_eq!(&read[1].body[..24], &body[..24]);
+        assert_eq!(out.len(), part.len());
+        assert!(full_calc_on_load(&record(0x0083, &[])).is_err());
+    }
 }
