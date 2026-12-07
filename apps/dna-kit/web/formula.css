@@ -340,7 +340,6 @@
 .fx-rail h2, .fx-steps h2, .fx-start h2, .fx-more h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dna-ink-2); margin: 0 0 var(--dna-gap-2); }
 .fx-panel { min-inline-size: 0; }
 .fx-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
-.fx-spacer { flex: 1 1 auto; }
 /* Calculation Options (dc-scfr4): a menu button as on Excel's Formulas tab. The open menu floats
    over the page, so it keeps a soft drop shadow to read as lifted; it draws no border. */
 .fx-calc { position: relative; display: inline-flex; }
@@ -435,6 +434,7 @@
 .fx-state { color: var(--dna-ink-2); }
 /* Manual: the answer on screen is out of date (dc-scfr4). */
 .fx-answer[data-phase="stale"] .fx-state { color: var(--dna-ink); background: var(--dna-amber-soft); border-radius: var(--dna-radius-chip); padding: 0 0.45em; }
+.fx-answer[data-phase="stale"] .fx-state::before { content: none; }
 .fx-marker {
     display: inline-flex;
     align-items: center;
@@ -450,9 +450,16 @@
 .fx-refusal p { margin: 0 0 var(--dna-gap-1); }
 .fx-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
 .dna-fe-workbench button.fx-offer { background: var(--dna-accent-soft); color: var(--dna-accent-ink); font-weight: 600; }
-/* Display & settings and the formula's actions share the row under the band (dc-scfr4). */
+/* Display & settings and the formula's actions share the row under the band (dc-scfr4): the
+   toggle takes the room the buttons leave, from a 12rem start, and cuts its label short. */
 .fx-dline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-2); }
-.fx-dline .fx-toolbar { flex: 1 1 auto; }
+.dna-fe-workbench .fx-dline button.fx-display-toggle {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
 /* A quiet button opens a shelf: a disclosure set by type, its state in its triangle. */
 .dna-fe-workbench button.fx-quiet { background: transparent; color: var(--dna-ink); font-size: 0.875rem; text-align: start; padding-inline: 0.2em; }
 .dna-fe-workbench button.fx-quiet::before { content: "▸ "; color: var(--dna-ink-2); }

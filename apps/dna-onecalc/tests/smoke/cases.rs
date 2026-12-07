@@ -2154,7 +2154,10 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
         // dc-rgudu: the time shows only above 100 ms (the next case keeps the slow path's time).
         // dc-scfr4: the band is straight under the formula, tinted, with no line; the actions
         // follow it on the Display & settings row; Automatic shows no Calculate button; the band
-        // glowed for the new answer.
+        // glowed for the new answer. The phone key bar sits between the editor and the band in
+        // the page but is not rendered at 1280 px, so the check takes the next rendered sibling.
+        // The stored value, when it is the value shown, stays in the page inside a 1 px clipped
+        // note (.fx-same): the check measures that note, not the value inside it.
         checks: &[
             Check::Text("[data-skin0=raw]", "3"),
             Check::Text("[data-skin0=answer-state]", "calculated"),
@@ -2163,7 +2166,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             Check::Text("#fx-start-heading", "Formula Examples - Start Here"),
             Check::Js(
                 "formula, then the band, then the action row holding Display & settings, Calculation Options, Share and Add-ins",
-                "(function(){var q=function(s){return document.querySelector(s);};var ed=q('.fx-card .dna-fe-editor'),b=q('[data-skin0=answer]'),row=q('[data-skin0=action-row]');var under=ed.nextElementSibling===b;var r=function(e){return e.getBoundingClientRect();};var inRow=['[data-skin0=display-toggle]','[data-skin0=calc-options]','[data-skin0=share]','[data-skin0=more]'].every(function(s){return row.contains(q(s));});return under&&inRow&&!q('.fx-card').contains(row)&&r(row).top>=r(b).bottom&&r(b).top>=r(ed).bottom;})()",
+                "(function(){var q=function(s){return document.querySelector(s);};var ed=q('.fx-card .dna-fe-editor'),b=q('[data-skin0=answer]'),row=q('[data-skin0=action-row]');var n=ed.nextElementSibling;while(n&&n!==b&&n.getClientRects().length===0){n=n.nextElementSibling;}var under=n===b;var r=function(e){return e.getBoundingClientRect();};var inRow=['[data-skin0=display-toggle]','[data-skin0=calc-options]','[data-skin0=share]','[data-skin0=more]'].every(function(s){return row.contains(q(s));});return under&&inRow&&!q('.fx-card').contains(row)&&r(row).top>=r(b).bottom&&r(b).top>=r(ed).bottom;})()",
             ),
             Check::Js(
                 "the band is tinted, about 20 px of space above and below the value, no border, and the value is monospace in the strongest ink",
@@ -2171,7 +2174,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             ),
             Check::Js(
                 "the type is a small note on the line under the value, and the stored value is not shown when it is the value shown",
-                "(function(){var q=function(s){return document.querySelector(s);};var n=q('[data-skin0=answer-notes]'),v=q('[data-skin0=formatted]').getBoundingClientRect(),t=q('[data-skin0=answer-type]');return n.contains(t)&&n.contains(q('[data-skin0=answer-state]'))&&t.getBoundingClientRect().top>=v.bottom-1&&parseFloat(getComputedStyle(t).fontSize)<14&&q('[data-skin0=raw]').getBoundingClientRect().width<=1;})()",
+                "(function(){var q=function(s){return document.querySelector(s);};var n=q('[data-skin0=answer-notes]'),v=q('[data-skin0=formatted]').getBoundingClientRect(),t=q('[data-skin0=answer-type]');return n.contains(t)&&n.contains(q('[data-skin0=answer-state]'))&&t.getBoundingClientRect().top>=v.bottom-1&&parseFloat(getComputedStyle(t).fontSize)<14&&q('[data-skin0=raw]').parentElement.getBoundingClientRect().width<=1;})()",
             ),
             Check::Js("the band glowed for the new answer", "/^fx-glow-[ab]$/.test(getComputedStyle(document.querySelector('[data-skin0=answer]')).animationName)"),
         ],
