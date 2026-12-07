@@ -475,8 +475,14 @@ impl AddinHost {
             for (_, module) in &self.vba {
                 table.add_from(module)?;
             }
-            for (_, addin) in &self.vba_addins {
-                table.add_from(&addin.project.functions())?;
+            for (path, addin) in &self.vba_addins {
+                let functions = addin.project.functions();
+                table.add_from(&functions)?;
+                // A workbook-qualified call names the add-in by its link (`[2]!AddFunc(2)` with a
+                // link to `file:///C:\...\probe.xlam`): it binds the functions published under
+                // the path the add-in was loaded from, and not under another path to a file of the
+                // same name (Excel: VBA_UDF_NAMES_IN_FILES.md section 2; dc-snz.9).
+                table.add_provided_by(&path.to_string_lossy(), &functions)?;
             }
         }
         for (_, addin) in &self.js {
