@@ -392,6 +392,14 @@
     align-items: flex-start;
 }
 .dna-sheet td { background-color: var(--dna-sheet-cell-fill, transparent); }
+/* A worksheet row draws at its stored height, as Excel's does (dc-cmbg1): no block padding, and a
+   line takes the default 20 px row less its grid line, or less when the row is shorter, so a short
+   row clips its text instead of growing. The AutoFit sample measures lines the same way. */
+.dna-sheet tbody :is(td, th) {
+    padding-block: 0;
+    line-height: min(calc(20px * var(--dna-worksheet-scale, 1) - 1px), calc(var(--dna-sheet-row, 20px) - 1px));
+}
+.dna-sheet .dna-autofit-sample { line-height: 19px; }
 .dna-sheet .dna-font-bold { font-weight: 700; }
 .dna-sheet .dna-font-italic { font-style: italic; }
 .dna-sheet .dna-cell-hyperlink { cursor: pointer; }

@@ -11033,6 +11033,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             ),
         ],
     },
+    Case {
+        name: "Classic rows draw at their stored height: Excel's 20 px row, a 6 pt row clips, AutoFit gives 15 pt",
+        actions: &[
+            Action::WritePlainSession("Rows.xlsx", "A1+A2"),
+            Action::UploadDownloadTo("Rows.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Rows.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Wait(Check::Js("remember the revision", "(window.classicRowsModel = __dnaProbe().stamp.model) >= 0")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "North"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "North")),
+            Action::Wait(Check::Js(
+                "A1 and the text cell B2 draw Excel's 20 px default row at 100 percent",
+                "['A1', 'B2'].every(at => Math.abs(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().height - 20) < 0.5)",
+            )),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hoh"),
+            Action::Wait(Check::Rendered("[data-dialog='row-height'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='size']", "6"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='row-height']")),
+            Action::Wait(Check::Js(
+                "a 6 pt row draws 8 px and clips its text",
+                "Math.abs(document.querySelector('[data-cell=B2]').getBoundingClientRect().height - 8) < 0.5",
+            )),
+            Action::Keys("grid", "\u{e03a}hoa"),
+            Action::Wait(Check::Js("AutoFit is one edit", "__dnaProbe().stamp.model === window.classicRowsModel + 3")),
+            Action::Wait(Check::Js(
+                "AutoFit gives the one-line row Excel's default 15 pt (20 px)",
+                "Math.abs(document.querySelector('[data-cell=B2]').getBoundingClientRect().height - 20) < 0.5",
+            )),
+            Action::ViewDownloadFixtureFor("Rows.xlsx", r#"<sheetViews><sheetView zoomScale="200" workbookViewId="0"/></sheetViews>"#),
+            Action::UploadDownloadTo("view.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "view.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Js(
+                "rows draw 40 px at 200 percent",
+                "['A1', 'A2'].every(at => Math.abs(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().height - 40) < 0.5)",
+            ),
+        ],
+    },
     // Classic's dialogs on the shared frame are counted by DIALOG_CASES.
     Case {
         name: "Classic Format Cells composes a number format with its Sample and commits one edit",
@@ -13990,7 +14035,7 @@ macro_rules! classic_group_starts {
 }
 
 classic_group_starts!(DIALOGS;
-    HEADINGS: 1,
+    HEADINGS: 2,
     CELL_CONTEXT: 7,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
@@ -16122,7 +16167,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-headings",
         start: HEADINGS,
         end: DIALOGS,
-        core: 1,
+        core: 2,
         setup: &[],
     },
     CaseGroup {

@@ -2496,7 +2496,7 @@ fn worksheet(
                         let separate_strike = (double && font.strikethrough).then_some("line-through");
                         let entry = if wrap {
                             view! {
-                                <span class="dna-wrapped-text" style:max-block-size=row_height.clone()
+                                <span class="dna-wrapped-text" style:max-block-size=format!("calc({row_height} - 1px)")
                                     style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
                         } else if separate_strike.is_some() {
@@ -2797,7 +2797,7 @@ fn worksheet(
                             </td>
                         }
                     }).collect_view();
-                    view! { <tr aria-rowindex=row style:height=row_height>
+                    view! { <tr aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
                             class:dna-frozen-row-edge=Some(row) == pane_row_edge
                             style:inset-block-start=pinned_top
