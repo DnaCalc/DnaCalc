@@ -11,6 +11,7 @@ use super::names::{
     ARABIC_FRENCH_B2_MONTHS, Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name,
     saka_month_name, saka_weekday_name,
 };
+use super::NumberingStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DateTimeTokenKind {
@@ -190,7 +191,7 @@ pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTime
     }
 }
 
-pub(crate) fn render_with_datetime_tokens(
+pub(super) fn render_with_datetime_tokens(
     profile: &FormatProfile,
     date_system: WorkbookDateSystem,
     value: f64,
@@ -199,13 +200,14 @@ pub(crate) fn render_with_datetime_tokens(
     name_lcid: Option<u16>,
     untagged_locale: bool,
     calendar: Option<Calendar>,
-    decimal_digits: Option<&str>,
+    numbering: Option<NumberingStyle>,
 ) -> super::Rendered {
     use super::Failure::{NotModelled, Value};
     use super::append_decimal_digits;
     if !value.is_finite() {
         return Err(Value);
     }
+    let decimal_digits = numbering.map(|style| style.digits);
 
     let packed_japanese = matches!(calendar, Some(Calendar::JapaneseEra(_)));
     let packed_taiwan = matches!(calendar, Some(Calendar::Taiwan(_)));
@@ -426,7 +428,7 @@ pub(crate) fn render_with_datetime_tokens(
                         let date = date.ok_or(NotModelled)?;
                         if packed_japanese {
                             let (year, _, _, _) = era(date);
-                            append_decimal_digits(&mut rendered, &format!("{year:02}"), decimal_digits);
+                            NumberingStyle::append_calendar_integer(numbering, &mut rendered, &format!("{year:02}"));
                             continue;
                         }
                         let (year, _, _) = date;
@@ -441,16 +443,21 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                         // B2 applies one shift to the date. A y field then applies the
                         // packed calendar's shift only after the tag.
-                        let year = year + base_year_offset
+                        let calendar_year = year + base_year_offset
                             + if solar_tag.is_some_and(|tag| position >= tag.position) {
                                 year_offset
                             } else {
                                 0
                             };
                         if width <= 2 {
+                            let year = if numbering.is_some_and(NumberingStyle::calendar_uses_units) {
+                                year
+                            } else {
+                                calendar_year
+                            };
                             format!("{:02}", year.rem_euclid(100))
                         } else {
-                            format!("{year:04}")
+                            format!("{calendar_year:04}")
                         }
                     }
                     DateTimeTokenKind::Month => {
@@ -663,13 +670,13 @@ pub(crate) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::ElapsedHour => {
-                        format_elapsed(value, time.elapsed_hours, width)
+                        format_elapsed(value, time.elapsed_hours, width, 24.0)?
                     }
                     DateTimeTokenKind::ElapsedMinute => {
-                        format_elapsed(value, time.elapsed_minutes, width)
+                        format_elapsed(value, time.elapsed_minutes, width, 1_440.0)?
                     }
                     DateTimeTokenKind::ElapsedSecond => {
-                        format_elapsed(value, time.elapsed_seconds, width)
+                        format_elapsed(value, time.elapsed_seconds, width, 86_400.0)?
                     }
                     DateTimeTokenKind::SubSecond => {
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
@@ -794,6 +801,17 @@ pub(crate) fn render_with_datetime_tokens(
                     || matches!(kind, DateTimeTokenKind::Era | DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower);
                 if named_field {
                     rendered.push_str(&fragment);
+                } else if let Some(style) = numbering
+                    && matches!(kind, DateTimeTokenKind::ElapsedHour | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
+                {
+                    if style.uses_positional_units() && fragment.len() > super::TEXT_OUTPUT_LIMIT {
+                        return Err(NotModelled);
+                    }
+                    style.append_integer(&mut rendered, &fragment);
+                } else if matches!(kind, DateTimeTokenKind::Minute | DateTimeTokenKind::Hour | DateTimeTokenKind::Second | DateTimeTokenKind::EraYear)
+                    || (width <= 2 && matches!(kind, DateTimeTokenKind::Year | DateTimeTokenKind::Month | DateTimeTokenKind::Day))
+                {
+                    NumberingStyle::append_calendar_integer(numbering, &mut rendered, &fragment);
                 } else {
                     append_decimal_digits(&mut rendered, &fragment, decimal_digits);
                 }
@@ -1173,18 +1191,23 @@ fn render_datetime_literal(profile: &FormatProfile, text: &str) -> String {
         .replace(':', profile.time_separator)
 }
 
-fn format_elapsed(value: f64, magnitude: i64, width: usize) -> String {
-    let prefix = if value.is_sign_negative() && magnitude != 0 {
+fn format_elapsed(value: f64, magnitude: i64, width: usize, units_per_day: f64) -> super::Rendered {
+    let scaled = value.abs() * units_per_day;
+    let magnitude = if scaled >= 1e15 {
+        // Large elapsed fields use the 15-digit number conversion.
+        if !scaled.is_finite() {
+            return Err(super::Failure::Value);
+        }
+        super::digits(scaled, 0).0
+    } else {
+        magnitude.unsigned_abs().to_string()
+    };
+    let prefix = if value.is_sign_negative() && magnitude != "0" {
         "-"
     } else {
         ""
     };
-    let magnitude = magnitude.abs();
-    if width <= 1 {
-        format!("{prefix}{magnitude}")
-    } else {
-        format!("{prefix}{magnitude:0width$}")
-    }
+    Ok(format!("{prefix}{magnitude:0>width$}"))
 }
 
 #[derive(Debug, Clone, Copy)]

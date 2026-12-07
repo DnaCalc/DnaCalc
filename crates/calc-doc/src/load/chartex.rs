@@ -267,6 +267,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         title,
         title_formula: None,
         auto_title_deleted: false,
+        plot_visible_only: false,
         legend,
         plots: vec![plot],
         axes: Vec::new(),

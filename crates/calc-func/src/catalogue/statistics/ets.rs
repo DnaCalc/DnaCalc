@@ -9,7 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
-use super::super::kit::{fail, grid, num, opt};
+use super::super::kit::{Grid, fail, grid, num, opt};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::excel_numeric::excel_x87_mul;
@@ -30,21 +30,27 @@ fn unfinished(site: &Site<'_>) -> Exit {
     })
 }
 
-fn vector(
-    site: &Site<'_>,
-    args: &[CalcValue],
-    i: usize,
-    sv: &mut EvalServices<'_>,
-) -> Step<Vec<f64>> {
-    let g = grid(site, args, i, sv)?;
-    if g.rows > 1 && g.cols > 1 {
-        return Err(unfinished(site));
+fn is_matrix(value: &CalcValue) -> bool {
+    match value.core_ref() {
+        CoreRef::Array(array) => {
+            let shape = array.shape();
+            shape.rows > 1 && shape.cols > 1
+        }
+        CoreRef::Reference(reference) => {
+            matches!(reference.areas(), [area] if area.row_count() > 1 && area.column_count() > 1)
+        }
+        _ => false,
     }
-    g.cells
-        .iter()
+}
+
+fn vector(site: &Site<'_>, data: Grid, count_nonempty: bool) -> Step<Vec<f64>> {
+    data.cells
+        .into_iter()
         .map(|v| match v.core_ref() {
             CoreRef::Number(v) => Ok(v),
             CoreRef::Error(e) => fail(e),
+            // COUNTA uses the number of admitted observations for each time.
+            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(1.0),
             _ => Err(unfinished(site)),
         })
         .collect()
@@ -1680,13 +1686,18 @@ fn detect_period(y: &[f64]) -> usize {
         // A direct period-three candidate has already competed with this peak.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
-        // lag five toward lag four, retain the nine-lag winner. If both
-        // neighboring bins above the dominant harmonic confirmed lag four,
-        // let the short periods compete on amplitude.
+        // lag five toward lag four, the nine-lag winner still needs more
+        // than half the runner-up power in its own bin. With five complete
+        // cycles, an exact spectral second harmonic leaves the short cycles
+        // competing, as do two neighboring bins that both confirmed four.
+        let nine_bin = (n as f64 / 9.0).round() as usize;
+        let exact_long_harmonic = n >= 5 * 9 && top == 2 * nine_bin;
         let short_crest_shifts = best_p == 9
             && dominant_period == 5
             && separate_bin_confirms_four
             && neighboring_four_bins != [true, true]
+            && !exact_long_harmonic
+            && power[nine_bin] > 0.5 * second
             && u[4] <= u[5]
             && u[13] > u[14];
         if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {
@@ -1694,7 +1705,6 @@ fn detect_period(y: &[f64]) -> usize {
                 // A bin outside the dominant harmonic's immediate neighbors
                 // can support lag four over both competing cycles.
                 let four_bin = (n as f64 / 4.0).round() as usize;
-                let nine_bin = (n as f64 / 9.0).round() as usize;
                 if four_bin > top + 1
                     && power[four_bin] > power[nine_bin]
                     && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)
@@ -2000,8 +2010,18 @@ pub(super) fn evaluate(
             return fail(WorksheetErrorCode::NA);
         }
     }
-    let y = vector(site, args, offset, sv)?;
-    let t = vector(site, args, offset + 1, sv)?;
+    enum Observations {
+        Vectors(Vec<f64>, Vec<f64>),
+        MatrixPair(Grid, Grid),
+    }
+    let history = grid(site, args, offset, sv)?;
+    let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
+        Observations::MatrixPair(history, grid(site, args, offset + 1, sv)?)
+    } else {
+        let y = vector(site, history, false)?;
+        let t = vector(site, grid(site, args, offset + 1, sv)?, false)?;
+        Observations::Vectors(y, t)
+    };
     let statistic = if output == Output::Statistic {
         num(site, args, 2)?
     } else {
@@ -2027,7 +2047,11 @@ pub(super) fn evaluate(
     let aggregation = opt(site, args, completion_at + 1, 1.0)?;
     // Excel coerces scalar options before comparing vector lengths. Numeric
     // option domains are checked after the length comparison (dc-j9k.415).
-    if y.len() != t.len() {
+    let (history_count, timeline_count) = match &observations {
+        Observations::Vectors(y, t) => (y.len(), t.len()),
+        Observations::MatrixPair(y, t) => (y.cells.len(), t.cells.len()),
+    };
+    if history_count != timeline_count {
         // Excel 16.0.20625 (Touchstone, dc-4w7he): unequal lengths are #N/A for every output, a
         // longer history included.
         return fail(WorksheetErrorCode::NA);
@@ -2042,6 +2066,19 @@ pub(super) fn evaluate(
     {
         return fail(WorksheetErrorCode::Num);
     }
+    let (y, t) = match observations {
+        Observations::Vectors(y, t) => (y, t),
+        Observations::MatrixPair(y, t) => {
+            // Excel checks the paired row-major cells after the options and
+            // lengths. At the same position, the history cell takes priority.
+            let error = y.cells.iter().zip(&t.cells)
+                .find_map(|(value, time)| value.as_error().or_else(|| time.as_error()));
+            if let Some(error) = error {
+                return fail(error);
+            }
+            (vector(site, y, aggregation == 3.0)?, vector(site, t, false)?)
+        }
+    };
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
     if target < series.first {

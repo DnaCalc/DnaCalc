@@ -979,9 +979,13 @@ const FIND_WILDCARD_SETUP: &[Action] = &[
 
 macro_rules! find_wildcard_case {
     ($description:literal, $pattern:literal, $entire:literal, $matches:literal) => {
+        find_wildcard_case!($description, $pattern, "values", $entire, $matches, 9)
+    };
+    ($description:literal, $pattern:literal, $mode:literal, $entire:literal, $matches:literal, $revision:literal) => {
         Case {
             name: concat!("Classic Find All ", $description),
             actions: &[
+                Action::Choose("[data-field='find.look-in']", $mode),
                 Action::SetChecked("[data-field='find.entire']", $entire),
                 Action::Into("[data-field='find.what']", $pattern),
                 Action::Click("[data-field='find.all']"),
@@ -997,7 +1001,7 @@ macro_rules! find_wildcard_case {
                     ),
                 ),
                 Check::Value("name-box", "A1"),
-                Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 9"),
+                Check::Js("Find All leaves the workbook unchanged", concat!("__dnaProbe().stamp.model === ", stringify!($revision))),
             ],
         }
     };
@@ -1688,6 +1692,145 @@ macro_rules! paste_link_type_case {
         }
     };
 }
+
+const RENAME_REFERENCE_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::KeyChord("\u{e008}", "\u{e03b}"),
+    Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Sheet2")),
+];
+
+macro_rules! rename_reference_case {
+    ($description:literal, $name:literal, $source_value:literal, $updated:literal, $result:literal) => {
+        Case {
+            name: concat!("Classic Worksheet Rename ", $description),
+            actions: &[
+                Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+                Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+                Action::Click("[data-cell=B2]"),
+                Action::Into("formula-bar", $source_value),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=B2]", $source_value)),
+                Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+                Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+                Action::Click("[data-cell=C1]"),
+                Action::Into("formula-bar", "=Sheet2!$B$2+3"),
+                Action::Keys("formula-bar", "\u{e007}"),
+                Action::Wait(Check::Text("[data-cell=C1]", $result)),
+                Action::Wait(Check::Js(
+                    "record the revision before renaming",
+                    "(window.renameReferenceRevision = __dnaProbe().stamp.model) !== undefined",
+                )),
+                Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+                Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+                Action::Keys("grid", "\u{e03a}hor"),
+                Action::Wait(Check::Focused("sheet-rename-name")),
+                Action::Into("sheet-rename-name", $name),
+                Action::Keys("sheet-rename-name", "\u{e007}"),
+                Action::Wait(Check::Absent("sheet-rename-name")),
+                Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", $name)),
+                Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+                Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+                Action::Click("[data-cell=C1]"),
+                Action::Wait(Check::Value("formula-bar", $updated)),
+                Action::Wait(Check::Text("[data-cell=C1]", $result)),
+                Action::Wait(Check::Attr("[data-cell=C1]", "data-provenance", "calculated")),
+                Action::Wait(Check::Js("the rename and formula rewrite make one edit", "__dnaProbe().stamp.model === window.renameReferenceRevision + 1")),
+                Action::Keys("grid", "\u{e009}z\u{e000}"),
+                Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Sheet2")),
+                Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+                Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+                Action::Click("[data-cell=C1]"),
+            ],
+            checks: &[
+                Check::Value("formula-bar", "=Sheet2!$B$2+3"),
+                Check::Text("[data-cell=C1]", $result),
+                Check::Js("one Undo restored the name and formula", "__dnaProbe().stamp.model === window.renameReferenceRevision + 2"),
+            ],
+        }
+    };
+}
+
+const FIND_FORMATTED_SETUP: &[Action] = &[
+    Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+    Action::Click("[data-cell=A1]"),
+    Action::Into("formula-bar", "=1234.5"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=A1]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "$#,##0.00"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=A1]", "$1,234.50")),
+    Action::Click("[data-cell=B1]"),
+    Action::Into("formula-bar", "=45322"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=B1]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "yyyy-mm-dd"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=B1]", "2024-01-31")),
+    Action::Click("[data-cell=A2]"),
+    Action::Into("formula-bar", "=0.25"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=A2]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "0.0%"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=A2]", "25.0%")),
+    Action::Click("[data-cell=B2]"),
+    Action::Into("formula-bar", "=7"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=B2]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "0000"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=B2]", "0007")),
+    Action::Click("[data-cell=A3]"),
+    Action::Into("formula-bar", "=\"show total\""),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A3]", "show total")),
+    Action::Click("[data-cell=B3]"),
+    Action::Into("formula-bar", "=1200"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=B3]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "0.00E+00"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=B3]", "1.20E+03")),
+    Action::Click("[data-cell=A4]"),
+    Action::Into("formula-bar", "=1/0"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Wait(Check::Text("[data-cell=A4]", "#DIV/0!")),
+    Action::Click("[data-cell=B4]"),
+    Action::Into("formula-bar", "=2.5"),
+    Action::Keys("formula-bar", "\u{e007}"),
+    Action::Click("[data-cell=B4]"),
+    Action::KeyChord("\u{e009}", "1"),
+    Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+    Action::Choose("[data-field='number.category']", "Custom"),
+    Action::Into("[data-field='number.code']", "0.000"),
+    Action::Click("dialog-ok"),
+    Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+    Action::Wait(Check::Text("[data-cell=B4]", "2.500")),
+    Action::Click("[data-cell=A1]"),
+    Action::Keys("grid", "\u{e009}f\u{e000}"),
+    Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
+];
 
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
@@ -13670,10 +13813,63 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     paste_arithmetic_case!("divides a negative value into a fractional result", "divide", "8", "-3", "-0.375"),
     paste_arithmetic_case!("divides a positive value by a fractional divisor", "divide", "0.25", "5", "20"),
     paste_arithmetic_case!("divides a positive value by a negative divisor", "divide", "-8", "3", "-0.375"),
+    rename_reference_case!("quotes a name starting with a year", "2026 summary", "7", "='2026 summary'!$B$2+3", "10"),
+    rename_reference_case!("quotes a sheet name containing an ampersand", "Revenue & Cost", "14", "='Revenue & Cost'!$B$2+3", "17"),
+    rename_reference_case!("quotes a sheet name containing a comma", "January, East", "21", "='January, East'!$B$2+3", "24"),
+    rename_reference_case!("quotes a sheet name containing a percent sign", "Gross%Margin", "28", "='Gross%Margin'!$B$2+3", "31"),
+    rename_reference_case!("quotes a sheet name containing a dollar sign", "Sales$Tax", "35", "='Sales$Tax'!$B$2+3", "38"),
+    rename_reference_case!("escapes both apostrophes in a sheet name", "O'Brien's totals", "42", "='O''Brien''s totals'!$B$2+3", "45"),
+    rename_reference_case!("quotes a sheet name containing an exclamation point", "Data!Notes", "49", "='Data!Notes'!$B$2+3", "52"),
+    rename_reference_case!("preserves an underscore in an unquoted name", "Budget_2026", "56", "=Budget_2026!$B$2+3", "59"),
+    rename_reference_case!("preserves a period in an unquoted name", "Actuals.Q4", "63", "=Actuals.Q4!$B$2+3", "66"),
+    rename_reference_case!("quotes a name that looks like an A1 reference", "A1", "70", "='A1'!$B$2+3", "73"),
+    rename_reference_case!("quotes a name that looks like an R1C1 reference", "R1C1", "77", "='R1C1'!$B$2+3", "80"),
+    rename_reference_case!("preserves accented letters in a renamed sheet", "Résumé", "84", "=Résumé!$B$2+3", "87"),
+    rename_reference_case!("preserves non-Latin characters in a renamed sheet", "收入", "91", "=收入!$B$2+3", "94"),
+    find_wildcard_case!("finds the displayed currency symbol", "$", "values", false, "$A$1", 14),
+    find_wildcard_case!("matches the exact percentage display", "25.0%", "values", true, "$A$2", 14),
+    find_wildcard_case!("finds part of a formatted date", "2024-01", "values", false, "$B$1", 14),
+    find_wildcard_case!("matches leading zeros in the displayed number", "0007", "values", true, "$B$2", 14),
+    find_wildcard_case!("finds the exponent in a scientific display", "E+03", "values", false, "$B$3", 14),
+    find_wildcard_case!("matches trailing decimal places in the display", "2.500", "values", true, "$B$4", 14),
+    find_wildcard_case!("finds a displayed worksheet error", "#DIV/0!", "values", true, "$A$4", 14),
+    find_wildcard_case!("finds text returned by a worksheet formula", "show", "values", false, "$A$3", 14),
+    find_wildcard_case!("finds the operation in the authored error formula", "1/0", "formulas", false, "$A$4", 14),
+    find_wildcard_case!("finds underlying digits in the authored formula", "1234.5", "formulas", false, "$A$1", 14),
+    Case {
+        name: "Classic Find All excludes the date presentation when looking in formulas",
+        actions: &[
+            Action::Choose("[data-field='find.look-in']", "formulas"),
+            Action::SetChecked("[data-field='find.entire']", false),
+            Action::Into("[data-field='find.what']", "2024"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='find-results']"),
+            Check::TextContains("dialog-message", "We couldn't find"),
+            Check::Value("name-box", "A1"),
+            Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 14"),
+        ],
+    },
+    Case {
+        name: "Classic Find All excludes the padded identifier when looking in formulas",
+        actions: &[
+            Action::Choose("[data-field='find.look-in']", "formulas"),
+            Action::SetChecked("[data-field='find.entire']", false),
+            Action::Into("[data-field='find.what']", "0007"),
+            Action::Click("[data-field='find.all']"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc='find-results']"),
+            Check::TextContains("dialog-message", "We couldn't find"),
+            Check::Value("name-box", "A1"),
+            Check::Js("Find All leaves the workbook unchanged", "__dnaProbe().stamp.model === 14"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 475;
+const DIALOG_CASES: usize = 500;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -16935,4 +17131,18 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dialog-paste-arithmetic-values-14", 472),
     dialog_single_case("dialog-paste-arithmetic-values-15", 473),
     dialog_single_case("dialog-paste-arithmetic-values-16", 474),
+    CaseGroup {
+        name: "classic-worksheet-rename-reference-quoting",
+        start: DIALOGS + 475,
+        end: DIALOGS + 488,
+        core: 13,
+        setup: RENAME_REFERENCE_SETUP,
+    },
+    CaseGroup {
+        name: "dialog-find-formatted-values",
+        start: DIALOGS + 488,
+        end: DIALOGS + 500,
+        core: 12,
+        setup: FIND_FORMATTED_SETUP,
+    },
 ];

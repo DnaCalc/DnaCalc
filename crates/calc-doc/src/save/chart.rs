@@ -165,6 +165,7 @@ fn source_with_xml(
     retained.title = before.title.clone();
     retained.title_formula = before.title_formula.clone();
     retained.auto_title_deleted = before.auto_title_deleted;
+    retained.plot_visible_only = before.plot_visible_only;
     retained.legend = before.legend.clone();
     retained.plots = before.plots.clone();
     retained.axes = before.axes.clone();
@@ -628,6 +629,10 @@ fn chart(
         || before.title_formula != after.title_formula
         || before.auto_title_deleted != after.auto_title_deleted;
     let legend_changed = before.legend != after.legend;
+    let visibility_changed = before.plot_visible_only != after.plot_visible_only;
+    let visibility = if after.plot_visible_only { "1" } else { "0" };
+    let mut visibility_found = false;
+    let mut following_visibility = None;
     let (mut title, mut auto, mut legend, mut plot) = (false, false, false, None);
     let mut auto_start = None;
     let mut following_title = None;
@@ -703,6 +708,21 @@ fn chart(
                 following_title.get_or_insert(span.0);
                 reader.element_end()?;
             }
+            (XmlEvent::Start(e), span) if e.name.is(C, "plotVisOnly") && visibility_changed => {
+                if visibility_found {
+                    return Err(reader.invalid("Duplicate chart source visibility flags (dc-oxh8w.3)"));
+                }
+                visibility_found = true;
+                let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+                patches.push((span, tag.rebuilt(&[("val", Some(visibility))], tag.is_empty())));
+                reader.element_end()?;
+            }
+            (XmlEvent::Start(e), span)
+                if ["dispBlanksAs", "showDLblsOverMax", "extLst"].iter().any(|name| e.name.is(C, name)) =>
+            {
+                following_visibility.get_or_insert(span.0);
+                reader.element_end()?;
+            }
             (XmlEvent::Start(e), span) if e.name.is(C, "plotArea") => {
                 if plot.is_some() {
                     return Err(reader.invalid("Duplicate chart plot areas (dc-zjsg)"));
@@ -713,7 +733,10 @@ fn chart(
             (XmlEvent::Start(_), _) => {
                 reader.element_end()?;
             }
-            (XmlEvent::End(_), _) => break,
+            (XmlEvent::End(_), (start, _)) => {
+                following_visibility.get_or_insert(start);
+                break;
+            }
             _ => {}
         }
     }
@@ -750,6 +773,11 @@ fn chart(
         if let Some(position) = &after.legend {
             patches.push(((plot.1,plot.1),format!("<c:legend xmlns:c=\"{C}\"><c:legendPos val=\"{position}\"/><c:overlay val=\"0\"/></c:legend>").into_bytes()));
         }
+    }
+    if visibility_changed && !visibility_found {
+        let at = following_visibility.expect("chart end was read");
+        let xml = format!("<c:plotVisOnly xmlns:c=\"{C}\" val=\"{visibility}\"/>");
+        patches.push(((at, at), xml.into_bytes()));
     }
     Ok(())
 }

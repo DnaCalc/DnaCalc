@@ -1,0 +1,2 @@
+id	args	excel	ours	reference	excel_ulp	ours_ulp	class	detail	source	result_index	reading
+lx5/bank-rows/dc-j9k.329-T.DIST.2T.json lx5-T.DIST.2T-00112	["0x4012545d6b3fdab5", "0x404d000000000000"]	0x3efa1f888698ef92	0x3efa1f888698ef93	0.00002491300293726242729833932	44.6703235	45.6703235	large-deviation		readings/excel-20527/discrepancies/lx5.json [lx5/bank-rows/dc-j9k.329-T.DIST.2T.json]	null	{"bitness": "64-bit", "cpu": "AMD Ryzen 7 4800H with Radeon Graphics", "excel_build": "16.0.20625", "platform": "Windows"}

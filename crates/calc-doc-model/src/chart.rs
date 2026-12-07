@@ -242,6 +242,8 @@ pub struct Chart {
     pub title_formula: Option<String>,
     /// `c:autoTitleDeleted`: Excel shows no title when the chart writes none.
     pub auto_title_deleted: bool,
+    /// `c:plotVisOnly`: exclude hidden source cells from chart series.
+    pub plot_visible_only: bool,
     /// The legend's position (`c:legendPos`: `r`, `l`, `t`, `b`, `tr`), `None` without a legend.
     pub legend: Option<String>,
     pub plots: Vec<ChartPlot>,

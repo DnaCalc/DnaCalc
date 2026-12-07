@@ -89,6 +89,16 @@ impl AxisLayouts {
             .copied()
             .unwrap_or_default()
     }
+    /// Whether both bands containing a cell are visible.
+    pub fn cell_visible(&self, cell: crate::value::CellKey) -> bool {
+        !self.get(cell.sheet(), Axis::Rows, cell.row()).hidden()
+            && !self.get(cell.sheet(), Axis::Columns, cell.column()).hidden()
+    }
+
+    /// Whether any row or column in this physical layout is hidden.
+    pub fn has_hidden_bands(&self) -> bool {
+        self.rows.values().chain(self.columns.values()).any(|format| format.hidden())
+    }
     pub fn bands(
         &self,
         sheet: SheetId,

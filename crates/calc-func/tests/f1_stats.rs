@@ -10857,6 +10857,30 @@ fn ets_compares_short_periods_when_neighboring_bins_confirm_four() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625.20142 pairs numeric ETS arguments by row-major
+/// position, including matrices with different shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_pairs_numeric_matrices_in_row_major_order() {
+    let history = arr(vec![
+        vec![2.0, -1.0, -1.0, 2.0],
+        vec![-1.0, -1.0, 2.0, -1.0],
+        vec![-1.0, 2.0, -1.0, -1.0],
+    ]);
+    let timeline = arr(vec![
+        vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0],
+        vec![7.0, 8.0, 9.0], vec![10.0, 11.0, 12.0],
+    ]);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone()]), 3.0);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, n(1.0), n(-1.0)]), Num);
+    let matrix = arr(vec![vec![7.0, 7.0], vec![7.0, 7.0]]);
+    let times = arr(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![matrix.clone(), col(&[1.0, 2.0, 3.0]), n(1.0), n(-1.0)]), NA);
+    exact(call("FORECAST.ETS.STAT", vec![matrix.clone(), times.clone(), n(8.0)]), 1.0);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(5.0), matrix.clone(), times.clone(), n(0.0), n(0.0)]), 0.0);
+    exact(call("FORECAST.ETS", vec![n(5.0), matrix, times, n(0.0)]), 7.0);
+}
+
 /// Excel 16.0.20625.20142 chooses eleven across a standardized crest tie.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -10940,4 +10964,123 @@ fn ets_period_two_phase_sums_add_the_unstored_detrended_value() {
             );
         }
     }
+}
+
+/// Excel 16.0.20625.20142 chooses between periods five and nine when a
+/// separate spectral bin confirms four and the short crest shifts.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_retains_nine_when_its_bin_has_half_the_runner_up_power() {
+    let rows: &[(f64, &[u64])] = &[
+        (5.0, &[
+            0xbfe8c3258eb7f75e, 0xbff556dd68fb63e5, 0xbfa073fed86ca443, 0x3fefdc4f47cebc38,
+            0x3fd6209946be4109, 0xbfe5c871b22db01d, 0xbfc0bb543daa5448, 0x3ff07185653005dd,
+            0x3fe6e6680b5cd7f0, 0xbfe858020848bd1e, 0xbff3ba9167138fe8, 0xbfae2c13400627a9,
+            0x3ff046057a399ab3, 0x3fd29c91e802287c, 0xbfe521ffd7a6093d, 0xbfc16fa9d83425e3,
+            0x3ff096a3555c19f8, 0x3fe664ffa6e7cc21, 0xbfe9363c7384f538, 0xbff44e5fb903bd22,
+            0x3f6e778b31ca0238, 0x3ff065a1fb977447, 0x3fd46becf0d1ff70, 0xbfe35974a5aa6bcb,
+            0xbfbdbd7c91bad944, 0x3fefbf4343e60191, 0x3fe5d752513b73d6, 0xbfe96f0cdaa999b5,
+            0xbff3a5b205eb13ce, 0xbf8b60f7b3bb2f60, 0x3fee3e11a842ccb2, 0x3fd48308a4e302c3,
+            0xbfe301504dd7cc2a, 0xbfb3ac3b879279ec, 0x3ff0ae1e5722bb38, 0x3fe6b23e8a5230f4,
+            0xbfe7bd64d4b74932, 0xbff304602745aee1, 0x3fae87dd73aef1fb, 0x3fef4c1b3b479a47,
+            0x3fd55d1e083437aa, 0xbfe07ccabbbd1d88,
+        ]),
+        (9.0, &[
+            0x3ff3219f9731d43e, 0x3fe789ec06074791, 0xbfe1346abaae3b00, 0xbfea92fa11fff873,
+            0x3fb49e90f4ded70a, 0x3fdd7bf85fd177c1, 0xbfd51c9f3a217a17, 0xbfea14f7da7822ae,
+            0x3fc3c75d9cd5dfd8, 0x3ff32fc4a114f3af, 0x3fe7a5bb051c8a8a, 0xbfe1117cec9d732a,
+            0xbfe9f7c76c7cd9e5, 0x3fbb027f67b51397, 0x3fdaf0b106b7956e, 0xbfd68867f0cfa4fa,
+            0xbfe77ce925eb9506, 0x3fc3d6be85745b93, 0x3ff26a43c1b40575, 0x3fe6a5475f3a13fd,
+            0xbfe161f11d07d22a, 0xbfe85c6bd118f90f, 0x3fc4c07aab67cfb9, 0x3fde5ba73c375ede,
+            0xbfd7f3ce5f25d3fa, 0xbfe69332b05e38d5, 0x3fcd38ca51679a49, 0x3ff2aa7ada86676f,
+            0x3fe76eb636c3275a, 0xbfe06e1ef43287a9, 0xbfe7376f05fdeca0, 0x3fc4bbb0dcdeb1e0,
+            0x3fddddfdb43a2c71, 0xbfd65c003fc5e6e8, 0xbfe6888cbaf4af0e, 0x3fd0c35f16be5b05,
+            0x3ff315d7ceff40b1, 0x3fe4f6e1fb4df227, 0xbfe38ce9c53ce3cf, 0xbfe507b203376b2c,
+            0x3fcb71d36cd0179f, 0x3fddce8acb3bac6a,
+        ]),
+    ];
+    for &(expected, words) in rows {
+        let values: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=values.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 checks matrix pairs after scalar option and
+/// length checks, taking the first error in the paired row-major cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_checks_options_and_lengths_before_paired_matrix_cell_errors() {
+    use calc_func::value::{CalcArray, CalcValue};
+
+    let history = CalcValue::array(CalcArray::from_rows(vec![vec![n(2.0), n(2.0)], vec![e(NA), n(2.0)]]).unwrap());
+    let timeline = CalcValue::array(CalcArray::from_rows(vec![vec![n(1.0), e(Value)], vec![n(3.0), n(4.0)]]).unwrap());
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone()]), Value);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone(), n(2.0), n(1.0)]), Num);
+    let shorter = col(&[1.0, 2.0, 3.0]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), shorter.clone(), n(2.0), n(1.0)]), NA);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), shorter, e(Div0), n(1.0)]), Div0);
+    error(call("FORECAST.ETS.STAT", vec![history.clone(), timeline.clone(), n(8.0)]), Value);
+    error(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0)]), Value);
+    error(call("FORECAST.ETS", vec![n(6.0), history, timeline, n(0.0)]), Value);
+}
+
+/// On these histories with five or more complete nine-lag cycles, Excel
+/// 16.0.20625.20142 keeps five when the dominant bin is the exact harmonic.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_keeps_short_competition_at_the_exact_harmonic_after_five_cycles() {
+    let rows: &[&[u64]] = &[
+        &[
+            0x3fe9f0198cade306, 0x3fd58a6fa27e778d, 0xbfec1f5c5ff4d379, 0xbfef8b8eac0d8e77,
+            0x3fcc1f8b7dada640, 0x3ff07dda082b5072, 0x3fcf8b7c8adf5a96, 0xbfe3bf43472ca4a6,
+            0xbfb153a58a3c5522, 0x3fed36667676776c, 0x3fdf4ef1fcb102f8, 0xbfee25144694cf01,
+            0xbff2f98ec2ae62b3, 0x3fd35c420b5e8bbd, 0x3ff24c862b5e6b2e, 0x3fc7af4ef50a1751,
+            0xbfe89ca7897909f3, 0xbf8279faa8559c7e, 0x3ff0faabee72f49c, 0x3fdabfb37ddf5f79,
+            0xbff212eeec61d99a, 0xbff1a73b45e641f5, 0x3fe0067b837b3fd5, 0x3ff20b93772bf6c6,
+            0x3fa18f4874da867b, 0xbfe86aafd436b3ab, 0x3fc40d4f0a07d4e7, 0x3ff03c55f7ec6f0e,
+            0x3fd3c436c5967c67, 0xbff077bd6857244b, 0xbfed10d9f7855468, 0x3fda3257b92951e3,
+            0x3fee4d05b4bd8665, 0x3fbd4f7626541e8e, 0xbfe103ee9f3f1aaf, 0x3fb24755c16024ed,
+            0x3fec0b3d4c938886, 0x3fd81c6ba9e18c05, 0xbfeb93a5f8474b04, 0xbfee5a25c318324e,
+            0x3fd23675dfac41ec, 0x3ff038223009be8d, 0x3fd09ef364502ebb, 0xbfe3997e396018a8,
+            0xbfa96eb723a5160a, 0x3fef0c812f499f4f,
+        ],
+        &[
+            0x3fa1e1745d0c5bfe, 0xbfe6a3dedf6c290e, 0xbfe024399fe53a1e, 0x3fe493d41f5ebb5c,
+            0x3ff1cd76a124a3b9, 0x3fce7abf8d65ff63, 0xbfe855af46ad6ff2, 0xbfe188b0dc1853c4,
+            0x3fd64ba75e1ea639, 0x3fd46e66eaaede72, 0xbfe4e74b55aa271e, 0xbfe800140177ac8e,
+            0x3fe191088e0832a2, 0x3ff62aa0c933e399, 0x3fd5bcb2377eeda2, 0xbff0162ce204ea4b,
+            0xbfe5c259ecbbdd34, 0x3fe21d373d9ea267, 0x3fdc9c3d7cc0b7a0, 0xbfeba3f41c977e5b,
+            0xbfecbaf14ae786e5, 0x3fe85b8451d1eacd, 0x3ff93b4037e143cc, 0x3fc480739915e213,
+            0xbff30ad6d5349862, 0xbfe0a9b33ccb251d, 0x3fe8f3d287be7790, 0x3fd529750e811660,
+            0xbff153fb24c2f133, 0xbfe8e2d5ddcb6cfe, 0x3fefba213334605e, 0x3ff7689b9a1549f1,
+            0xbfaa7b4caf5589e0, 0xbff1ea2fc3373dae, 0xbfcf6f5f9904b433, 0x3fe7310673e44298,
+            0x3fa1b3561a0d5e7a, 0xbff0bfe39c8aab3f, 0xbfe00310b64411a1, 0x3fefb951f1b24772,
+            0x3ff31fc1c337b298, 0xbfb4f2ca97b9c516, 0xbfeb1049da893566, 0xbfcdeb2609e0c5fb,
+            0x3fddc4eb005e599f, 0x3f9ddb02e808fa0d, 0xbfe880707283c48c, 0xbfdc1ecf58bef9fd,
+            0x3fe7846672a94e14, 0x3ff1a11adef20b59, 0x3fc58cc79acc5a34, 0xbfe6f5a648af4c74,
+            0xbfdbfa6de504e59e, 0x3fd69e3cd8b32be0, 0x3fce5a7bff18c141, 0xbfe416463f6c5140,
+            0xbfe45a5350087f94, 0x3fe2004e7fc216e6, 0x3ff4b5eaf6e9ab39, 0x3fd968beb0e3c7b1,
+            0xbfec1f0ff4ca7da0, 0xbfe54722660fdca3, 0x3fe0079071f85d6c, 0x3fdddeb2117cb928,
+        ],
+    ];
+    for &words in rows {
+        let values: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
+        let timeline: Vec<_> = (1..=values.len()).map(|i| i as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), 5.0);
+    }
+}
+
+/// Excel 16.0.20625.20142 counts text and logical matrix observations
+/// when the ETS aggregation is COUNTA.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_counta_counts_mixed_matrix_observations() {
+    use calc_func::value::{CalcArray, CalcValue};
+
+    let history = CalcValue::array(CalcArray::from_rows(vec![vec![n(2.0), t("sample")], vec![b(false), n(2.0)]]).unwrap());
+    let timeline = arr(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    exact(call("FORECAST.ETS", vec![n(6.0), history.clone(), timeline.clone(), n(0.0), n(1.0), n(3.0)]), 1.0);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0), n(1.0), n(3.0)]), 0.0);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, n(1.0), n(3.0)]), 0.0);
 }

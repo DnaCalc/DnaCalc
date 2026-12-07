@@ -9856,6 +9856,24 @@ fn dc_oxh8w_3_primary_axes_save_and_reopen() {
         );
     }
 
+    // wh1, Excel 16.0.20625: a put on the missing secondary group succeeds and leaves it absent.
+    let revision = host.session.borrow().host().revision();
+    for (kind, visible) in [(1, true), (2, true), (1, false)] {
+        invoke_kind(
+            &model,
+            &chart,
+            "HasAxis",
+            InvokeKind::Put,
+            vec![AutoValue::I4(kind), AutoValue::I4(2), AutoValue::Bool(visible)],
+        )
+        .unwrap();
+        is_bool(
+            invoke(&model, &chart, "HasAxis", vec![AutoValue::I4(kind), AutoValue::I4(2)]).unwrap(),
+            false,
+        );
+    }
+    assert_eq!(host.session.borrow().host().revision(), revision);
+
     invoke_kind(
         &model,
         &chart,
@@ -9954,6 +9972,17 @@ fn dc_oxh8w_3_combination_axes_save_and_reopen() {
     )
     .unwrap());
     let combo_ch = obj(invoke(&combo_model, &combo_co, "Chart", vec![]).unwrap());
+    // wh1, Excel 16.0.20625: PlotOrder starts at one within each plot in a combination chart.
+    for (index, order) in [(1, 1), (2, 2), (3, 1)] {
+        let series = obj(invoke_kind(
+            &combo_model,
+            &combo_ch,
+            "SeriesCollection",
+            InvokeKind::Method,
+            vec![AutoValue::I4(index)],
+        ).unwrap());
+        assert_eq!(int(invoke(&combo_model, &series, "PlotOrder", vec![]).unwrap()), order);
+    }
     let read4 = |m: &WorkbookAutomation, ch: &ObjectRef| {
         [(1, 1), (2, 1), (1, 2), (2, 2)].map(|(a, g)| {
             match invoke(m, ch, "HasAxis", vec![AutoValue::I4(a), AutoValue::I4(g)]).unwrap() {
@@ -10244,6 +10273,8 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     )
     .unwrap();
     is_bool(invoke(&fmodel, &fs2, "IsFiltered", vec![]).unwrap(), true);
+    // wh1, Excel 16.0.20625: the filtered series has PlotOrder zero.
+    assert_eq!(int(invoke(&fmodel, &fs2, "PlotOrder", vec![]).unwrap()), 0);
     assert_eq!(int(invoke(&fmodel, &sc, "Count", vec![]).unwrap()), 2);
     let vis1 = obj(invoke_kind(
         &fmodel,
@@ -10263,6 +10294,8 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     .unwrap());
     assert_eq!(text(&fmodel, &vis1, "Name"), "Series1");
     assert_eq!(text(&fmodel, &vis2, "Name"), "Series3");
+    assert_eq!(int(invoke(&fmodel, &vis1, "PlotOrder", vec![]).unwrap()), 1);
+    assert_eq!(int(invoke(&fmodel, &vis2, "PlotOrder", vec![]).unwrap()), 2);
     assert_eq!(
         invoke_kind(
             &fmodel,
@@ -10332,6 +10365,115 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
     assert_eq!(series.iter().map(|entry| (entry.index, entry.filtered)).collect::<Vec<_>>(),
         [(0, true), (1, false), (2, false)]);
+}
+
+/// Excel 16.0.20625, wh1: hidden source bands change both series collections and their points.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_3_plot_visible_only_uses_current_source_visibility() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[
+        &["Cat", "S1", "S2", "S3", "S4"],
+        &["C1", "11", "12", "13", "14"],
+        &["C2", "21", "22", "23", "24"],
+        &["C3", "31", "32", "33", "34"],
+        &["C4", "41", "42", "43", "44"],
+        &["C5", "51", "52", "53", "54"],
+    ]);
+    let frames = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![]).unwrap());
+    let frame = obj(invoke_kind(&model, &frames, "Add", InvokeKind::Method,
+        [300., 10., 400., 250.].map(AutoValue::R8).to_vec()).unwrap());
+    let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+    set_source_by(&model, &chart, "A1:E6", Some(2));
+    let series_color = |model: &WorkbookAutomation, series: &ObjectRef| {
+        let interior = obj(invoke(model, series, "Interior", vec![]).unwrap());
+        int(invoke(model, &interior, "Color", vec![]).unwrap())
+    };
+    let fourth = obj(invoke_kind(
+        &model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(4)]
+    ).unwrap());
+    let fourth_color = series_color(&model, &fourth);
+    let sheet_id = host.session.borrow().host().sheets()[0].id();
+    for rows in [true, false] {
+        let receipt = host.session.borrow_mut().dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
+            sheet: sheet_id,
+            rows,
+            first: 3,
+            count: 1,
+            size_bits: None,
+            hidden: Some(true),
+        }));
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+    }
+
+    let check = |host: &Host, model: &WorkbookAutomation, chart: &ObjectRef, visible_only| {
+        assert!(matches!(
+            invoke(model, chart, "PlotVisibleOnly", vec![]).unwrap(),
+            AutoValue::Bool(value) if value == visible_only
+        ));
+        let names: &[&str] = if visible_only { &["S1", "S3", "S4"] } else { &["S1", "S2", "S3", "S4"] };
+        let numbers: &[f64] = if visible_only { &[11., 31., 41., 51.] } else { &[11., 21., 31., 41., 51.] };
+        let categories: &[&str] = if visible_only { &["C1", "C3", "C4", "C5"] } else { &["C1", "C2", "C3", "C4", "C5"] };
+        let collection = obj(invoke_kind(model, chart, "SeriesCollection", InvokeKind::Method, vec![]).unwrap());
+        assert_eq!(int(invoke(model, &collection, "Count", vec![]).unwrap()), names.len() as i64);
+        for member in ["SeriesCollection", "FullSeriesCollection"] {
+            for (index, name) in (1..).zip(names) {
+                let series = obj(invoke_kind(model, chart, member, InvokeKind::Method, vec![AutoValue::I4(index)]).unwrap());
+                assert_eq!(text(model, &series, "Name"), *name);
+                assert_eq!(int(invoke(model, &series, "PlotOrder", vec![]).unwrap()), i64::from(index));
+                assert!(matches!(invoke(model, &series, "IsFiltered", vec![]).unwrap(), AutoValue::Bool(false)));
+                if *name == "S4" {
+                    assert_eq!(series_color(model, &series), fourth_color);
+                }
+                if index == 1 {
+                    let AutoValue::Array(values) = invoke(model, &series, "Values", vec![]).unwrap() else {
+                        panic!("series should have values");
+                    };
+                    assert_eq!(values.values.len(), numbers.len());
+                    for (value, expected) in values.values.iter().zip(numbers) {
+                        assert!(matches!(value, AutoValue::R8(actual) if actual == expected), "{value:?}");
+                    }
+                    let AutoValue::Array(values) = invoke(model, &series, "XValues", vec![]).unwrap() else {
+                        panic!("series should have categories");
+                    };
+                    assert_eq!(values.values.iter().map(AutoValue::as_text).collect::<Vec<_>>(),
+                        categories.iter().map(|text| Some((*text).to_owned())).collect::<Vec<_>>());
+                }
+            }
+            assert_eq!(
+                invoke_kind(model, chart, member, InvokeKind::Method, vec![AutoValue::I4(names.len() as i32 + 1)]).unwrap_err(),
+                AutoError::excel(1004, "Parameter not valid")
+            );
+        }
+        let session = host.session.borrow();
+        let chart = &session.host().charts(session.host().sheets()[0].id()).0[0];
+        let series = &chart.plots[0].series;
+        assert_eq!(series.iter().map(|series| series.name.as_str()).collect::<Vec<_>>(), names);
+        assert_eq!(series[0].values, numbers.iter().copied().map(Some).collect::<Vec<_>>());
+    };
+    let reopen = |host: &Host| {
+        let mut sink = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut sink).unwrap();
+        let reopened = HostSession::open(
+            Arc::new(MemorySource::new(sink)), &OpenPolicy::default(), HostOptions::default()
+        ).unwrap();
+        let (host, model) = setup_session(reopened);
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+        let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+        (host, model, chart)
+    };
+    let put = |model: &WorkbookAutomation, chart: &ObjectRef, visible_only| {
+        invoke_kind(model, chart, "PlotVisibleOnly", InvokeKind::Put, vec![AutoValue::Bool(visible_only)]).unwrap();
+    };
+    check(&host, &model, &chart, true);
+    put(&model, &chart, false);
+    check(&host, &model, &chart, false);
+    let (host, model, chart) = reopen(&host);
+    check(&host, &model, &chart, false);
+    put(&model, &chart, true);
+    let (host, model, chart) = reopen(&host);
+    check(&host, &model, &chart, true);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

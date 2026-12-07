@@ -759,6 +759,7 @@ fn cast_chart(
         title: Some(title.into()),
         title_formula: None,
         auto_title_deleted: false,
+        plot_visible_only: true,
         legend: None,
         plots: vec![ChartPlot {
             kind: kind.into(),

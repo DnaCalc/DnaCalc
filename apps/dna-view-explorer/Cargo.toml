@@ -17,7 +17,7 @@ dna-formula-ui = { path = "../dna-formula-ui" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 calc-formula-kernel = { path = "../../crates/calc-formula-kernel" }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["Clipboard", "Document", "Element", "History", "HtmlElement", "HtmlInputElement", "Location", "Navigator", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["Clipboard", "ClipboardEvent", "DataTransfer", "Document", "Element", "EventTarget", "History", "HtmlDocument", "HtmlElement", "HtmlInputElement", "Location", "Navigator", "Storage", "Window"] }
 
 # Tests run in Chrome and Firefox under wasm-bindgen-test-runner 0.2.117 with wasm-bindgen-test 0.3.67 (the pair the workspace pins). Test-only, wasm32-only.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

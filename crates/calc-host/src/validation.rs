@@ -249,7 +249,7 @@ impl HostState {
             );
         }
         Some(
-            self.formula_values_in(formula, origin, at, caches, context)?
+            self.formula_values_in(formula, origin, at, caches, context, None)?
                 .into_iter()
                 .flatten()
                 .collect(),
@@ -260,24 +260,16 @@ impl HostState {
     /// ([`calc_engine::DetachedFormula`], in its dynamic-array form): a reference's cells in
     /// order, area by area and row by row (`None` for a blank cell or one without a value; at most
     /// [`LIST_LIMIT`]), an array's values row by row, or the one value. `None` when the formula
-    /// does not compile or evaluate. A validation list's items and a chart's series read this.
+    /// does not compile or evaluate. A chart can exclude reference cells from this read by
+    /// visibility. A validation list reads every referenced cell.
     pub(crate) fn formula_values(
         &self,
         formula: &str,
         origin: CellKey,
         at: CellKey,
+        visible_layouts: Option<&calc_doc_model::AxisLayouts>,
     ) -> Option<Vec<Option<CalcValue>>> {
-        self.formula_values_with_caches(formula, origin, at, true)
-    }
-
-    fn formula_values_with_caches(
-        &self,
-        formula: &str,
-        origin: CellKey,
-        at: CellKey,
-        caches: bool,
-    ) -> Option<Vec<Option<CalcValue>>> {
-        self.formula_values_in(formula, origin, at, caches, None)
+        self.formula_values_in(formula, origin, at, true, None, visible_layouts)
     }
 
     fn formula_values_in(
@@ -287,6 +279,7 @@ impl HostState {
         at: CellKey,
         caches: bool,
         context: Option<&DetachedEvaluationContext<'_>>,
+        visible_layouts: Option<&calc_doc_model::AxisLayouts>,
     ) -> Option<Vec<Option<CalcValue>>> {
         let owned;
         let context = match context {
@@ -317,6 +310,11 @@ impl HostState {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
+        let compiled = if visible_layouts.is_some() {
+            compiled.with_reference_result()
+        } else {
+            compiled
+        };
         let value = compiled.evaluate_in(context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(reference) => {
@@ -343,6 +341,9 @@ impl HostState {
                             }
                         }
                     }
+                }
+                if let Some(layouts) = visible_layouts {
+                    cells.retain(|cell| layouts.cell_visible(*cell));
                 }
                 if !caches {
                     return cells

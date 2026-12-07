@@ -327,6 +327,7 @@ fn read_chart_xml_within(
         title: None,
         title_formula: None,
         auto_title_deleted: false,
+        plot_visible_only: true,
         legend: None,
         plots: Vec::new(),
         axes: Vec::new(),
@@ -819,6 +820,11 @@ fn read_chart_xml_within(
             }
             (Some("chart"), "autoTitleDeleted") => {
                 chart.auto_title_deleted = matches!(val.as_deref(), Some("1" | "true"));
+            }
+            (Some("chart"), "plotVisOnly")
+                if element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                chart.plot_visible_only = !matches!(val.as_deref(), Some("0" | "false"));
             }
             (Some("chart"), "legend") => chart.legend = Some("r".to_owned()),
             (Some("legend"), "legendPos") => chart.legend = val.or(Some("r".to_owned())),

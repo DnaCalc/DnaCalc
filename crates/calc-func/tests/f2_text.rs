@@ -2852,6 +2852,82 @@ fn text_uses_first_sections_packed_digits_in_numeric_fields() {
     }
 }
 
+/// Excel 16.0.20625.20142 applies packed decimal digits to fraction
+/// fields, including fixed denominators and generated padding zeros.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_digits_in_fraction_fields() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (12.375, "[$-2000409]# 0/16", "١٢ ٦/١٦"),
+        (2134.375, "[$-2000409]#,##0 ??/?? \"X24\"", "٢,١٣٤  ٣/٨  X24"),
+        (0.5, "[$-2000409]0/2\" 33\"0", "١/٢ 33٠"),
+        (5.5, "[$-2000409]# 0/2\" 33\"8", "٥ ٤/٢ 338"),
+        (0.625, "[$-2000409]0/16\\2", "١٠/١٦2"),
+        (0.0, "[$-2000409]0 0/16\" 02\"", "٠ ٠/١٦ 02"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &n(number), code).unwrap(), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 takes the name locale and calendar from the
+/// first section. The active section supplies the tag position for year fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_first_sections_locale_and_active_calendar_position() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (code, expected) in [
+        ("[<1][$-0407]0.0;[>=1][$-0411]dddd mmmm yyyy", "Donnerstag März 2023"),
+        ("[<1]0.0;[>=1][$-170409]yyyy-mm-dd", "2023-03-23"),
+        ("[<1][$-9030411]0.0;[>=1]dddd mmmm yyyy", "木曜日 3月 0௫"),
+        ("[<1]0.0[$-050412];[>=1]yyyy [$-0411]yyyy mm dddd mmmm", "2023 4356 03 목요일 3월"),
+        ("[<1]0.0[$-050412];[>=1]B2yyyy [$-0411]yyyy mm dddd mmmm", "4356 6689 03 목요일 3월"),
+        ("[<1]0.0[$-050412];[>=1]B2yyyy yyyy mm dddd mmmm", "4356 4356 03 목요일 3월"),
+        ("[<1]0.0[$-0407];[>=1][$-0411]B2yyyy yyyy mm dddd mmmm", "2023 2023 03 Donnerstag März"),
+    ] {
+        let value = n(45008.0);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 writes East Asian digits in explicit numeric
+/// fields and spells the integer part of a fixed-notation General value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_east_asian_numbering() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (1_234_567_890.0, "[$-1b000409]General", "十二億三千四百五十六万七千八百九十"),
+        (100_000_101.0, "[$-1e000409]General", "一亿○一百○一"),
+        (1_000_001_001.0, "[$-1f000409]General", "壹拾亿壹仟零壹"),
+        (1_234_567_890.0, "[$-22000409]0.000E+00", "壹.貳參伍E+零玖"),
+        (12.375, "[$-9b000409]# 0/16", "一二 六/一六"),
+        (-1234.125, "[$-27000409]0.000;\"(21)\"0.000", "(21)일이삼사.일이오"),
+        (45008.0, "[$-20000409]yyyy-mm-dd", "２０２３-０３-２３"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}
+
 /// Excel 16.0.20625.20142 splits the fractional day before converting
 /// its remaining fractional second to the display precision.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2871,4 +2947,55 @@ fn text_splits_fractional_day_at_each_time_unit() {
     ] {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
     }
+}
+
+/// Excel 16.0.20625.20142 uses positional East Asian digits in short
+/// date fields and elapsed time, with different leading-one rules for each.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_uses_packed_east_asian_date_and_elapsed_units() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45008.0, "[$-1b000409]yy-m-d", "二十三-三-二十三"),
+        (45008.0, "[$-1b000409]yyyy-mm-dd", "二〇二三-〇三-二十三"),
+        (f64::from_bits(0x3fe1_8ec0_d0be_8a34), "[$-1b000409]hh:mm:ss.000", "十三:十:〇五.六〇〇"),
+        (10.0 / 24.0, "[$-1e000409][hhh]", "○一十"),
+        (100_000_000.0, "[$-1b000409][s]", "八兆六千四百億"),
+        (1_000_000_000_000.5, "[$-1b000409][s]", "八六四〇〇兆四万三千二百"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b030411]ggge yyyy yy y m mm d dd", "令和十七 十七 十七 十七 十一 十一 二十一 二十一"),
+        (f64::from_bits(0x40e8_3c40_0000_0000), "[$-1b07041e]yyyy yy y bbbb m mm d dd", "二五七八 三十五 三十五 二五七八 十一 十一 二十一 二十一"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+}
+
+/// Excel 16.0.20625.20142 writes large elapsed fields beyond a signed
+/// integer's range and rejects a plain TEXT output longer than 255 units.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_writes_large_elapsed_fields_without_saturating() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: format_profile(LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (1e20, "[s]", "8640000000000000000000000"),
+        (-1e20, "[h]", "-2400000000000000000000"),
+        (123456789012345.5, "[m]", "177777776177778000"),
+        (1e20, "[$-1b000409][s]", "八六四〇〇〇〇〇〇〇〇〇〇兆"),
+    ] {
+        let value = n(number);
+        text(call_in(&env, None, None, "TEXT", vec![value.clone(), t(code)]), expected);
+        assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
+    }
+    error(call_in(&env, None, None, "TEXT", vec![n(1e300), t("[s]")]), Value);
 }

@@ -382,8 +382,10 @@ fn switched_interval_depreciation(
         // Excel 20625 still divides 0 / 0 with no life left when the book reaches
         // zero (dc-j9k.613), or reaches salvage with a stored rate of zero
         // (dc-j9k.764, dc-j9k.818). A factor that gives a subnormal rate also
-        // takes the zero-rate path.
-        let exhausted = book == salvage && (salvage == 0.0 || rate == 0.0);
+        // takes the zero-rate path, and so does a declining amount book x rate that stores below
+        // DBL_MIN (Excel 16.0.20625, lt2 dc-6hlvj: cost 0, salvage 0.5 with a factor below 2 DBL_MIN).
+        let declining_flushes = publish_depreciation(mul(book, rate))? == 0.0;
+        let exhausted = book == salvage && (salvage == 0.0 || rate == 0.0 || declining_flushes);
         if straight_line.is_none() && exhausted && remaining_life == 0.0 {
             return Err(WorksheetErrorCode::Div0);
         }

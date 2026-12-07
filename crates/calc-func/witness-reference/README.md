@@ -8,52 +8,44 @@ from the mathematical result.
 
 ## Snapshot
 
-The dev-profile judge used DNA Calc `714a0a5d8`, CalcFunc-Evidence `76258cca`, and an AMD EPYC
-x86-64 host (2026-12-06). It matched 4,794,017 of 4,794,330 counted rows (99.99347%) and failed
-313: 309 traced pairs in 9 functions and four POISSON.DIST input changes during Value2 writes
-(`excluded_without_trace`). The judge reported zero unread outcomes and zero typed refusals.
-The previous snapshot (`334fd20a`, 2026-11-22) failed 30,722 rows, 28,221 of them retained
-study readings; those now match.
+The dev-profile judge used DNA Calc `ce923a30d`, CalcFunc-Evidence `bad987be` (the lane bank rows
+of 2026-11-23..12-06 harvested by dc-n4kx5: 234,155 retained discrepancy rows, was 46,207), and an
+AMD EPYC x86-64 host (2026-12-07). It matched 4,974,815 of 4,982,186 counted rows (99.85205%) in 509
+functions and failed 7,371: 7,367 traced pairs in 75 functions and four POISSON.DIST input changes
+during Value2 writes (`excluded_without_trace`); zero unread outcomes. The previous snapshot
+(`714a0a5d8` with `76258cca`, 2026-12-06) matched 4,794,017 of 4,794,330 and failed 313; the
+failures added since are the harvested lane rows, which the bank did not hold before.
 
-| Class | Rows | Functions | Owner |
-|---|---:|---|---|
-| ours-wrong | 3 | IMTAN 1, IMCOT 1 (text15), DOLLARFR 1 | dc-j9k.78 (complex text); DOLLARFR: dc-opklh |
-| excel-quirk | 68 | IMTAN 54, IMCOT 13 (text15), BETA.DIST 1 | dc-j9k.78; BETA.DIST small-shape row: dc-bmoab |
-| no-reference | 216 | FORECAST.ETS 123, FORECAST.ETS.CONFINT 70, FORECAST.ETS.STAT 23 | dc-mw0yz (fitted state) |
-| structural, excluded | 22 | WEEKNUM 20, TEXTSPLIT 2 | excluded with evidence (dc-1943) |
-
-There are no large deviations. The DOLLARFR row is an exact tie: the true value lies halfway
-between two doubles and Excel has the even one; 24ca1795f fixed it (DOLLARFR 3,641 of 3,641).
-The thresholds and classifications below apply to this snapshot.
-
-### Lane bank rows not yet in the bank (2026-12-06)
-
-Lanes keep differing Excel answers in `~/codex-runs/<lane>/bank-rows` until the evidence
-harvester retains them; it last ran on 2026-11-23 (CalcFunc-Evidence `76258cca`). On
-dna-firehorse, 84 lanes held 189,926 readable rows (514 files refused); `cargo xtask witness
-discrepancies --inputs` at `dbcee0c85` found 7,623 that differ, and this triage classified them:
-ours-wrong 1,062, excel-quirk 3,258, large-deviation 253, no-reference 1,405, reference-failed 10
-(DB with a fractional life or period), structural the rest.
-The tables are not committed (dna-firehorse `~/codex-runs/lt1/work/ref-lanes2`); harvesting is
-dc-n4kx5, after which the judge trace carries these rows.
+| Class | Rows |
+|---|---:|
+| ours-wrong | 1,063 |
+| excel-quirk | 3,316 |
+| large-deviation | 253 |
+| no-reference | 1,370 |
+| reference-failed (DB with a fractional life or period) | 10 |
+| structural (kinds, refusals, spills, exclusions) | 1,355 |
 
 | Group | Rows | Owner |
 |---|---:|---|
 | ERF.PRECISE (fbl4 boundary rows): ours-wrong 1,039, excel-quirk 2,958 | 3,997 | dc-j9k.6 |
-| Z.TEST, ZTEST (cs2): ours-wrong, the ERFC residual named in dc-2pfoa | 4 | dc-j9k.6 |
-| FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 886 | dc-9ikqp |
-| FORECAST.ETS, .STAT, .CONFINT | 138 | dc-mw0yz |
-| BETADIST, BETA.DIST, BETAINV numeric (cs4, crb1, crb2, fbl4, ig5) | 471 | dc-ua443 |
-| TIME | 493 | dc-wzxr3 |
-| NUMBERVALUE and IM* date or time text | 272 | dc-rw9wi |
-| TEXT | 227 | dc-ukqev, dc-j9k.824 |
-| IMPOWER tiny operands | 73 | dc-df5cy |
-| Array answers recorded as one cell, volatile functions | about 600 | dc-iww5g |
-| Arguments flattened from arrays, formula probes | 149 | dc-n4kx5 |
-| ACOT, ATAN2 | 21 | dc-j9k.826 |
-| IMCOT, IMTAN, COMPLEX | 15 | dc-j9k.78 |
+| ERFC, ERFC.PRECISE, NORM.S.DIST, NORMSDIST, Z.TEST, ZTEST | 11 | dc-j9k.6 |
+| FORECAST.ETS.SEASONALITY (ig1, Excel 20527 and 20625 agree) | 1,086 | dc-9ikqp |
+| FORECAST.ETS, .STAT, .CONFINT | 317 | dc-mw0yz |
+| BETADIST, BETA.DIST, BETAINV, BETA.INV | 533 | dc-ua443 (numeric), dc-6hlvj (error kinds) |
+| NUMBERVALUE | 260 | dc-rw9wi |
+| TEXT | 221 | dc-ukqev, dc-j9k.824 |
+| Array answers recorded as one cell, volatile functions (SORTBY 163, SEQUENCE 97, ...) | 692 | dc-iww5g |
+| IMTAN, IMCOT, COMPLEX and other IM* text | 81 | dc-j9k.78, dc-df5cy |
 | ODDLPRICE, BESSELI, FTEST, TTEST, T.TEST | 39 | dc-9m78u, dc-j9k.825, dc-sz62k |
-| Small error-kind and no-reference groups | the rest | dc-6hlvj |
+| ATAN2, ACOT | 21 | dc-j9k.826 |
+| WEEKNUM 20, TEXTSPLIT 2 | 22 | excluded with evidence (dc-1943) |
+| LEN (code points) | 2 | dc-ycu9t |
+| PERCENTRANK family 27, DB 10, GAMMA.DIST/GAMMADIST/GAMMA.INV/GAMMAINV 20, F.DIST 8, PRICEDISC 7, XIRR 4, USDOLLAR 2, and one row each of CHISQ.TEST, CHITEST, COUPDAYS, ODDFYIELD, RATE, T.DIST.2T, VDB | 85 | dc-6hlvj |
+
+`SEQUENCE.tsv` (97 spilled arrays, 46.7 MB) is not committed; it is kept at dna-firehorse
+`~/codex-runs/lt2/ref3/SEQUENCE.tsv`. The thresholds and classifications below apply to this
+snapshot. The harvest refused 514 lane files and 272 lane rows (flattened array arguments, formula
+probes) with counted reasons; see CalcFunc-Evidence's README.
 
 The fuzz sweep files no bead for a cluster whose bead is closed (dc-32e1u), which is why
 TIME, NUMBERVALUE and several other groups had no owner.

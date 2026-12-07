@@ -121,6 +121,8 @@ impl WorkbookAutomation {
         }
         on("Chart", "PlotBy", Get, Self::chart_plot_by);
         on("Chart", "PlotBy", Put, Self::chart_put_plot_by);
+        on("Chart", "PlotVisibleOnly", Get, Self::chart_plot_visible_only);
+        on("Chart", "PlotVisibleOnly", Put, Self::chart_put_plot_visible_only);
         on("Chart", "ChartType", Get, Self::chart_type);
         on("Chart", "ChartType", Put, Self::chart_put_type);
         on("Chart", "HasTitle", Get, Self::chart_has_title);

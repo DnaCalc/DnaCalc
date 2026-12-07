@@ -165,6 +165,14 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         read: impl Fn(&calc_doc_model::Chart) -> T,
     ) -> Result<T, AutoError> {
+        self.real_chart_in(target, |_, _, chart| read(chart))
+    }
+
+    fn real_chart_in<T>(
+        &self,
+        target: &ObjectRef,
+        read: impl Fn(&crate::HostState, SheetId, &calc_doc_model::Chart) -> T,
+    ) -> Result<T, AutoError> {
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
             s.host()
@@ -173,7 +181,7 @@ impl WorkbookAutomation {
                 .charts(sheet)
                 .iter()
                 .find(|c| c.part == part)
-                .map(&read)
+                .map(|chart| read(s.host(), sheet, chart))
                 .ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
@@ -638,6 +646,31 @@ impl WorkbookAutomation {
             || c.title_formula.is_some()
             || !c.auto_title_deleted && c.plots.iter().map(|p| p.series.len()).sum::<usize>() == 1
     }
+    pub(super) fn chart_plot_visible_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.real_chart(target, |chart| {
+            if chart.plots.iter().any(|plot| plot.kind.starts_with("cx:")) {
+                return Err(AutoError::not_modelled("Chart.PlotVisibleOnly for ChartEx", "dc-oxh8w.3"));
+            }
+            Ok(AutoValue::Bool(chart.plot_visible_only))
+        })?
+    }
+    pub(super) fn chart_put_plot_visible_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let visible_only = geometry::boolean(value)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        let part = Self::chart_token(target)?;
+        self.command(call, |s| {
+            Ok(WorkbookCommand::ChartPlotVisibleOnly {
+                sheet,
+                revision: s.host().revision().get(),
+                part: part.clone(),
+                visible_only,
+            })
+        })
+    }
     pub(super) fn chart_has_title(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         Ok(AutoValue::Bool(self.real_chart(target, Self::shows_title)?))
@@ -843,19 +876,22 @@ impl WorkbookAutomation {
         };
         self.series_item(&collection, call)
     }
-    fn series_of(&self, target: &ObjectRef) -> Result<Vec<calc_doc_model::ChartSeries>, AutoError> {
-        self.real_chart(target, |c| {
-            c.plots.iter().flat_map(|p| p.series.clone()).collect()
-        })
-    }
     fn collection_series(
         &self,
         target: &ObjectRef,
         full: bool,
     ) -> Result<Vec<(usize, calc_doc_model::ChartSeries)>, AutoError> {
-        Ok(self.series_of(target)?.into_iter().enumerate()
-            .filter(|(_, series)| full || !series.filtered)
-            .collect())
+        self.real_chart_in(target, |host, sheet, chart| {
+            let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+            let layouts = host.chart_source_layouts(chart.plot_visible_only);
+            chart.plots.iter().flat_map(|plot| &plot.series).enumerate()
+                .filter(|(_, series)| {
+                    (full || !series.filtered)
+                        && host.series_source_visible(series, origin, layouts.as_ref())
+                })
+                .map(|(place, series)| (place, series.clone()))
+                .collect()
+        })
     }
 
     pub(super) fn series_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -889,7 +925,7 @@ impl WorkbookAutomation {
 
     pub(super) fn full_series_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(AutoValue::I4(self.series_of(target)?.len() as i32))
+        Ok(AutoValue::I4(self.collection_series(target, true)?.len() as i32))
     }
 
     pub(super) fn full_series_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -949,10 +985,7 @@ impl WorkbookAutomation {
     fn excel_reference(canonical: &str) -> String {
         crate::chart::excel_reference(canonical)
     }
-    pub(super) fn series_at(
-        &self,
-        target: &ObjectRef,
-    ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
+    fn series_place(target: &ObjectRef) -> Result<usize, AutoError> {
         let ObjectKey::Report {
             item:
                 ReportItem::Series(_, place)
@@ -966,12 +999,31 @@ impl WorkbookAutomation {
         else {
             return Err(geometry::type_mismatch());
         };
-        let place = *place as usize;
-        self.series_of(target)?
-            .into_iter()
-            .nth(place)
-            .map(|s| (place, s))
-            .ok_or_else(|| AutoError::excel(424, "Object required"))
+        Ok(*place as usize)
+    }
+
+    fn series_location(
+        chart: &calc_doc_model::Chart,
+        mut place: usize,
+    ) -> Result<(usize, usize), AutoError> {
+        for (index, plot) in chart.plots.iter().enumerate() {
+            if place < plot.series.len() {
+                return Ok((index, place));
+            }
+            place -= plot.series.len();
+        }
+        Err(AutoError::excel(424, "Object required"))
+    }
+
+    pub(super) fn series_at(
+        &self,
+        target: &ObjectRef,
+    ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
+        let place = Self::series_place(target)?;
+        self.real_chart(target, |chart| {
+            let (plot, index) = Self::series_location(chart, place)?;
+            Ok((place, chart.plots[plot].series[index].clone()))
+        })?
     }
     pub(super) fn series_name_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -1025,20 +1077,21 @@ impl WorkbookAutomation {
     /// one-dimensional, 1-based array; a series without the data answers Empty.
     fn series_points(&self, target: &ObjectRef, call: &Call<'_>, values: bool) -> Reply {
         no_args(call)?;
-        let (_, series) = self.series_at(target)?;
-        let (_, sheet, _) = Self::report_key(target)?;
-        let data = if values {
-            series.values
-        } else {
-            series.categories
-        };
-        let Some(data) = data else {
+        let place = Self::series_place(target)?;
+        let result = self.real_chart_in(target, |host, sheet, chart| {
+            let (plot, index) = Self::series_location(chart, place)?;
+            let series = &chart.plots[plot].series[index];
+            let data = if values { &series.values } else { &series.categories };
+            let Some(data) = data else {
+                return Ok(None);
+            };
+            let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+            let layouts = host.chart_source_layouts(chart.plot_visible_only);
+            Ok(Some(host.chart_data_values(data, origin, layouts.as_ref()).0))
+        })??;
+        let Some(points) = result else {
             return Ok(AutoValue::Empty);
         };
-        let points = self.read_host(target, |s, _, _| {
-            let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
-            Ok(s.host().data_values(&data, origin).0)
-        })?;
         let values = points
             .iter()
             .map(|p| match p {
@@ -1108,16 +1161,8 @@ impl WorkbookAutomation {
                 .into_iter()
                 .find(|c| c.part == part)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let mut at = place;
-            let mut found = None;
-            for (plot_index, plot) in chart.plots.iter().enumerate() {
-                if at < plot.series.len() {
-                    found = Some((plot_index as u32, plot.series[at].index));
-                    break;
-                }
-                at -= plot.series.len();
-            }
-            let (plot, index) = found.ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            let (plot, index) = Self::series_location(&chart, place)?;
+            let series_index = chart.plots[plot].series[index].index;
             let (categories, values) = if values {
                 (None, Some(source))
             } else {
@@ -1127,8 +1172,8 @@ impl WorkbookAutomation {
                 sheet,
                 revision: s.host().revision().get(),
                 part: part.clone(),
-                plot,
-                series: Some(index),
+                plot: plot as u32,
+                series: Some(series_index),
                 name: None,
                 categories,
                 values,
@@ -1144,8 +1189,21 @@ impl WorkbookAutomation {
     }
     pub(super) fn series_plot_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (place, _) = self.series_at(target)?;
-        Ok(AutoValue::I4(place as i32 + 1))
+        let place = Self::series_place(target)?;
+        self.real_chart_in(target, |host, sheet, chart| {
+            let (plot, index) = Self::series_location(chart, place)?;
+            let series = &chart.plots[plot].series;
+            let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+            let layouts = host.chart_source_layouts(chart.plot_visible_only);
+            let shown = |entry: &calc_doc_model::ChartSeries| {
+                !entry.filtered && host.series_source_visible(entry, origin, layouts.as_ref())
+            };
+            // Excel numbers visible series within each chart group and gives filtered series zero.
+            let order = if shown(&series[index]) {
+                1 + series[..index].iter().filter(|entry| shown(entry)).count()
+            } else { 0 };
+            Ok(AutoValue::I4(order as i32))
+        })?
     }
 
     // --- shapes ---------------------------------------------------------------------------------
