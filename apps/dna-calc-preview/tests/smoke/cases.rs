@@ -10944,7 +10944,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js(
                 "the menu lists Excel's cell actions in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,classic.hyperlink'",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,grid.open-column-entry-list,classic.hyperlink'",
             )),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert']"),
             Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
@@ -10967,6 +10967,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
             Check::Value("name-box", "B3"),
             Check::Js("the three dialogs made no edit", "__dnaProbe().stamp.model === 5"),
+        ],
+    },
+    Case {
+        name: "Classic cell menu Pick From Drop-down List lists the column's entries without an edit",
+        actions: &[
+            Action::Click("[data-cell=H1]"),
+            Action::Into("formula-bar", "Apricot"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=H1]", "Apricot")),
+            Action::Click("[data-cell=H2]"),
+            Action::Into("formula-bar", "Blueberry"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=H2]", "Blueberry")),
+            Action::Wait(Check::Js("remember the revision", "(window.cellMenuPickModel = __dnaProbe().stamp.model) > 0")),
+            Action::ContextClick("[data-cell=H3]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.open-column-entry-list']"),
+            Action::Wait(Check::Rendered("[role=listbox][aria-label='Pick From Drop-down List']", true)),
+            Action::Wait(Check::Js("the list holds the entries above the cell",
+                "[...document.querySelectorAll('[role=listbox][aria-label=\"Pick From Drop-down List\"] [role=option]')].map(option=>option.textContent.trim()).join('|') === 'Apricot|Blueberry'")),
+            Action::Keys("[role=listbox][aria-label='Pick From Drop-down List']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[role=listbox][aria-label='Pick From Drop-down List']")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Value("name-box", "H3"),
+            Check::Text("[data-cell=H3]", ""),
+            Check::Js("opening and closing the list made no edit", "__dnaProbe().stamp.model === window.cellMenuPickModel"),
         ],
     },
     Case {
@@ -13963,7 +13991,7 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     HEADINGS: 1,
-    CELL_CONTEXT: 6,
+    CELL_CONTEXT: 7,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -16087,7 +16115,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-cell-context",
         start: CELL_CONTEXT,
         end: HEADINGS,
-        core: 6,
+        core: 7,
         setup: &[],
     },
     CaseGroup {

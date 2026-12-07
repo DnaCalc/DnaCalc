@@ -257,11 +257,14 @@ fn select(session: Session, offset: isize) {
     }
 }
 
+/// Excel's Pick From Drop-down List (Alt+Down and the cell menu).
+pub(super) const OPEN: &str = "grid.open-column-entry-list";
+
 pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     let mut commands = vec![
         ViewCommand::new(
             view,
-            "grid.open-column-entry-list",
+            OPEN,
             "Pick From Drop-down List",
             &["Alt+ArrowDown"],
             move |_| open(session),
