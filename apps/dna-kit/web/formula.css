@@ -544,8 +544,10 @@
     .fx-keybar-keys { display: flex; gap: var(--dna-gap-1); overflow-x: auto; flex: 1 1 auto; min-inline-size: 0; }
     .dna-fe-workbench .fx-keybar button { min-inline-size: 2.4rem; font-family: ui-monospace, monospace; }
     .fx-keybar-fixed { flex: 0 0 auto; }
-    .dna-fe-workbench .fx-starters { flex-wrap: nowrap; overflow-x: auto; }
-    .dna-fe-workbench .fx-starters button { white-space: nowrap; }
+    /* dc-klu6o: the five starters sit on two lines (three, then two), each whole, a label
+       wrapping inside its button; nothing scrolls out of sight. */
+    .dna-fe-workbench .fx-starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--dna-gap-1); }
+    .dna-fe-workbench .fx-starters button { inline-size: 100%; block-size: 100%; padding-inline: 0.5em; gap: var(--dna-gap-1); text-align: start; }
 }
 
 @media (pointer: coarse) {
