@@ -462,6 +462,9 @@ pub struct EngineState {
     /// Counts the nodes added, removed and moved (dc-dxm), which the kept readers and order
     /// depend on beside the graph's edges.
     pub(crate) anchor_epoch: u64,
+    /// The most reader edges a recalculation's closure may hold before it is refused
+    /// ([`crate::recalc::CLOSURE_EDGE_LIMIT`], dc-1nbp.10).
+    pub(crate) closure_edge_limit: usize,
     /// How many threads a recalculation may evaluate on (dc-2m0); 1, the default, on one.
     pub(crate) threads: usize,
     /// The fewest formulas a recalculation, and a level of it, must hold to be evaluated on
@@ -685,6 +688,7 @@ impl EngineState {
             spill_epoch: self.spill_epoch,
             readers_cache: ReadersCache::default(),
             anchor_epoch: self.anchor_epoch,
+            closure_edge_limit: self.closure_edge_limit,
             threads: self.threads,
             parallel_minimum: self.parallel_minimum,
         }
@@ -852,6 +856,7 @@ impl EngineState {
             spill_epoch: 0,
             readers_cache: ReadersCache::default(),
             anchor_epoch: 0,
+            closure_edge_limit: crate::recalc::CLOSURE_EDGE_LIMIT,
             threads: 1,
             parallel_minimum: ParallelMinimum::default(),
         };
@@ -1100,6 +1105,12 @@ impl EngineState {
     /// keep their plans. Set it before the first `begin_recalc` that binds them.
     pub fn set_node_tracing(&mut self, on: bool) {
         self.trace_nodes = on;
+    }
+
+    /// Sets the most reader edges a recalculation's dependency closure may hold; past it
+    /// `begin_recalc` refuses (dc-1nbp.10). The default is some 1 GiB of node IDs.
+    pub fn set_closure_edge_limit(&mut self, limit: usize) {
+        self.closure_edge_limit = limit;
     }
 
     /// The published result of the formula cell `at`.
