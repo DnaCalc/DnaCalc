@@ -9,7 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
-use super::super::kit::{fail, grid, num, opt};
+use super::super::kit::{Grid, fail, grid, num, opt};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::excel_numeric::excel_x87_mul;
@@ -30,26 +30,28 @@ fn unfinished(site: &Site<'_>) -> Exit {
     })
 }
 
-fn vector(
-    site: &Site<'_>,
-    args: &[CalcValue],
-    i: usize,
-    sv: &mut EvalServices<'_>,
-    paired_with_matrix: bool,
-) -> Step<(Vec<f64>, bool)> {
-    let g = grid(site, args, i, sv)?;
-    let matrix = g.rows > 1 && g.cols > 1;
-    // Numeric matrices use the grid's row-major order. Cell-error precedence
-    // in mixed-type matrices belongs to the remaining ETS argument work.
-    let values = g.cells
-        .iter()
+fn is_matrix(value: &CalcValue) -> bool {
+    match value.core_ref() {
+        CoreRef::Array(array) => {
+            let shape = array.shape();
+            shape.rows > 1 && shape.cols > 1
+        }
+        CoreRef::Reference(reference) => {
+            matches!(reference.areas(), [area] if area.row_count() > 1 && area.column_count() > 1)
+        }
+        _ => false,
+    }
+}
+
+fn vector(site: &Site<'_>, data: Grid) -> Step<Vec<f64>> {
+    data.cells
+        .into_iter()
         .map(|v| match v.core_ref() {
             CoreRef::Number(v) => Ok(v),
-            CoreRef::Error(e) if !matrix && !paired_with_matrix => fail(e),
+            CoreRef::Error(e) => fail(e),
             _ => Err(unfinished(site)),
         })
-        .collect::<Step<Vec<_>>>()?;
-    Ok((values, matrix))
+        .collect()
 }
 
 struct Series {
@@ -2004,8 +2006,18 @@ pub(super) fn evaluate(
             return fail(WorksheetErrorCode::NA);
         }
     }
-    let (y, history_matrix) = vector(site, args, offset, sv, false)?;
-    let (t, _) = vector(site, args, offset + 1, sv, history_matrix)?;
+    enum Observations {
+        Vectors(Vec<f64>, Vec<f64>),
+        MatrixPair(Grid, Grid),
+    }
+    let history = grid(site, args, offset, sv)?;
+    let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
+        Observations::MatrixPair(history, grid(site, args, offset + 1, sv)?)
+    } else {
+        let y = vector(site, history)?;
+        let t = vector(site, grid(site, args, offset + 1, sv)?)?;
+        Observations::Vectors(y, t)
+    };
     let statistic = if output == Output::Statistic {
         num(site, args, 2)?
     } else {
@@ -2031,7 +2043,11 @@ pub(super) fn evaluate(
     let aggregation = opt(site, args, completion_at + 1, 1.0)?;
     // Excel coerces scalar options before comparing vector lengths. Numeric
     // option domains are checked after the length comparison (dc-j9k.415).
-    if y.len() != t.len() {
+    let (history_count, timeline_count) = match &observations {
+        Observations::Vectors(y, t) => (y.len(), t.len()),
+        Observations::MatrixPair(y, t) => (y.cells.len(), t.cells.len()),
+    };
+    if history_count != timeline_count {
         // Excel 16.0.20625 (Touchstone, dc-4w7he): unequal lengths are #N/A for every output, a
         // longer history included.
         return fail(WorksheetErrorCode::NA);
@@ -2046,6 +2062,19 @@ pub(super) fn evaluate(
     {
         return fail(WorksheetErrorCode::Num);
     }
+    let (y, t) = match observations {
+        Observations::Vectors(y, t) => (y, t),
+        Observations::MatrixPair(y, t) => {
+            // Excel checks the paired row-major cells after the options and
+            // lengths. At the same position, the history cell takes priority.
+            let error = y.cells.iter().zip(&t.cells)
+                .find_map(|(value, time)| value.as_error().or_else(|| time.as_error()));
+            if let Some(error) = error {
+                return fail(error);
+            }
+            (vector(site, y)?, vector(site, t)?)
+        }
+    };
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
     if target < series.first {

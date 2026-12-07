@@ -11005,3 +11005,22 @@ fn ets_retains_nine_when_its_bin_has_half_the_runner_up_power() {
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), expected);
     }
 }
+
+/// Excel 16.0.20625.20142 checks matrix pairs after scalar option and
+/// length checks, taking the first error in the paired row-major cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_checks_options_and_lengths_before_paired_matrix_cell_errors() {
+    use calc_func::value::{CalcArray, CalcValue};
+
+    let history = CalcValue::array(CalcArray::from_rows(vec![vec![n(2.0), n(2.0)], vec![e(NA), n(2.0)]]).unwrap());
+    let timeline = CalcValue::array(CalcArray::from_rows(vec![vec![n(1.0), e(Value)], vec![n(3.0), n(4.0)]]).unwrap());
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone()]), Value);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone(), n(2.0), n(1.0)]), Num);
+    let shorter = col(&[1.0, 2.0, 3.0]);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), shorter.clone(), n(2.0), n(1.0)]), NA);
+    error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), shorter, e(Div0), n(1.0)]), Div0);
+    error(call("FORECAST.ETS.STAT", vec![history.clone(), timeline.clone(), n(8.0)]), Value);
+    error(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0)]), Value);
+    error(call("FORECAST.ETS", vec![n(6.0), history, timeline, n(0.0)]), Value);
+}
