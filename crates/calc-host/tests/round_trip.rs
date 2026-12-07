@@ -727,6 +727,44 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     }
 }
 
+/// dc-snz.14: a workbook with spills of more than one cell saves as .xlsb after a calculation
+/// when each spill fills the area of the array formula the file holds: the members' records
+/// (formula records holding a PtgExp to the anchor) take DNA Calc's values. features.xlsb: D1
+/// `{=A1:A2*10}` over D1:D2 (a legacy array) and E1 `=SEQUENCE(3)` over E1:E3 (a dynamic one).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_snz_14__binary_save_writes_the_members_of_unchanged_spills() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
+    let mut host = open(bytes);
+    let data = sheet(&host, "Data");
+    let a1 = at(data, "A1");
+    assert!(matches!(host.model().cell(a1), Some(CellInput::Number(_))));
+    edit(&mut host, vec![CellEdit::Set { at: a1, input: number(7.0) }]);
+    calc_host::calculate_full(&mut host);
+    settle(&mut host);
+    let members = ["D1", "D2", "E1", "E2", "E3"].map(|address| at(data, address));
+    let results: Vec<CalcValue> = members
+        .iter()
+        .map(|at| calculated(&host, *at).unwrap_or_else(|| panic!("{at:?}: {:?}", value(&host, *at))))
+        .collect();
+    assert_eq!(results[0], CalcValue::number(70.0));
+    let policy = SavePolicy {
+        format: calc_host::SaveFormat::Xlsb,
+        ..Default::default()
+    };
+    let mut saved = Vec::new();
+    save(&host, &policy, &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(reopened.model().cell(a1), Some(&number(7.0)));
+    for (at, result) in members.iter().zip(&results) {
+        let cached = match value(&reopened, *at) {
+            ProjectedValue::FileCached(cache) => cache.value().to_value(),
+            other => panic!("{at:?}: {other:?}"),
+        };
+        assert_eq!(&cached, result, "{at:?}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_snz_15__project_reading_leaves_host_file_caches_unexecuted() {

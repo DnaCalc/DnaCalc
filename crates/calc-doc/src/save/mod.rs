@@ -1079,7 +1079,15 @@ fn binary_changes(
             && base.definitions().without_arrays() != model.definitions().without_arrays())
         || base.definitions().arrays().any(|array| model.definitions().array(array.anchor()) != Some(array))
         || base.sheets() != model.sheets()
-        || edit.spills.values().any(|area| area.cell_count() > 1)
+        // A spill of more than one cell is written only where it fills the area of an array
+        // formula the file holds unchanged: its members' records (formula records holding a
+        // PtgExp to the anchor, for a legacy array and a dynamic one alike, features.xlsb D2 and
+        // E2) take DNA Calc's values as their cached results.
+        || edit.spills.iter().any(|(anchor, area)| {
+            area.cell_count() > 1
+                && !(base.definitions().array(*anchor).map(|array| array.area()) == Some(*area)
+                    && base.definitions().array(*anchor) == model.definitions().array(*anchor))
+        })
     {
         return None;
     }
@@ -1199,6 +1207,27 @@ fn binary_changes(
     let (mut written, mut left) = (0, 0);
     for (sheet, constants) in sheets {
         let mut cached = BTreeMap::new();
+        // The members of the sheet's spills, past their anchors.
+        for (anchor, area) in edit.spills.iter() {
+            if anchor.sheet() != sheet.id() || area.cell_count() < 2 {
+                continue;
+            }
+            let (first, last) = (area.first(), area.last());
+            for row in first.row()..=last.row() {
+                for column in first.column()..=last.column() {
+                    let member = CellKey::new(sheet.id(), row, column).ok()?;
+                    if member == *anchor || constants.contains_key(&(row - 1, column - 1)) {
+                        continue;
+                    }
+                    match values.get(&member) {
+                        Some(value) => {
+                            cached.insert((row - 1, column - 1), result(value)?);
+                        }
+                        None => left += 1,
+                    }
+                }
+            }
+        }
         for page in model.pages(sheet.id()).into_iter().flatten() {
             for (row, column, input) in page.iter() {
                 // A formula the edit entered is written whole, its result with it.
