@@ -178,15 +178,23 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
             .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.min(n))))
             .unwrap_or(0.0),
         6 => {
-            if numbers.is_empty() {
-                0.0
-            } else {
-                let mut product = 1.0;
-                for n in &numbers {
-                    product = site.multiply(product, *n)?;
-                }
-                product
+            // PRODUCT's order: the first number as it is, then each product below the normal
+            // range +0 before the next factor (Excel 16.0.20625.20174, dc-j9k.836: SUBTOTAL 6
+            // and 106 and AGGREGATE 6 answer PRODUCT's bits).
+            let mut product: Option<f64> = None;
+            for n in &numbers {
+                product = Some(match product {
+                    None => {
+                        site.binary64()?;
+                        *n
+                    }
+                    Some(acc) => {
+                        let next = site.multiply(acc, *n)?;
+                        if next.is_subnormal() { 0.0 } else { next }
+                    }
+                });
             }
+            product.unwrap_or(0.0)
         }
         7 => stdev_from_values(&numbers, VarianceDivisor::Sample).map_err(Exit::Error)?,
         8 => stdev_from_values(&numbers, VarianceDivisor::Population).map_err(Exit::Error)?,

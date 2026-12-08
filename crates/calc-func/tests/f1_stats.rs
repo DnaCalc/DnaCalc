@@ -4856,6 +4856,51 @@ fn subtotal_neutral_cells_do_not_need_exclusion_locations() {
     refused(call_on(&mut sheet, "SUBTOTAL", vec![n(9.0), number_cell]));
 }
 
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.836): SUBTOTAL(6) and (106) and
+/// AGGREGATE(6) with options 0 and 4 multiply as PRODUCT does, so a partial product below the
+/// normal range is +0 before a later factor rescales it. All four answer PRODUCT's bits on every
+/// case; the first is the fuzz sweep's row (seed 8469702455410767589).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn subtotal_and_aggregate_products_flush_as_product_does() {
+    let tiny = 2.0_f64.powi(-1022);
+    let cases: Vec<(Vec<f64>, u64)> = vec![
+        (
+            [0x8010_0000_0000_0000_u64, 0x3fb9_9999_9999_999a, 0x3f1a_36e2_eb1c_432d, 0x4024_0000_0000_0000, 0x7e37_e43c_8800_759c]
+                .into_iter()
+                .map(f64::from_bits)
+                .collect(),
+            0,
+        ),
+        (vec![tiny, 0.5, 2.0_f64.powi(100)], 0),
+        (vec![tiny, 2.0_f64.powi(100), 0.5], 0x0640_0000_0000_0000),
+        (vec![1e-200, 1e-120, 1e200], 0),
+        (vec![1e-200, 1e200, 1e-120], 0x2704_a872_9fc3_ddb7),
+        (vec![0.5, tiny], 0),
+        (vec![-tiny, 0.5], 0),
+        (vec![tiny * 1.5, 0.5, 4.0], 0),
+        (vec![3.0, tiny, 0.25], 0),
+        (vec![1e-300, 1e-10, 1e10, 1e300], 0),
+    ];
+    for (values, expected) in cases {
+        let mut sheet = Sheet::new();
+        let rows = values.len() as u32;
+        sheet.column(1, 1, values.into_iter().map(n).collect());
+        sheet.exclusions = Some(SubtotalExclusions {
+            nested_subtotals: vec![],
+            hidden_rows: vec![],
+            filtered_rows: vec![],
+        });
+        let range = sheet.area(1, 1, rows, 1);
+        let expected = f64::from_bits(expected);
+        exact(call_on(&mut sheet, "PRODUCT", vec![range.clone()]), expected);
+        exact(call_on(&mut sheet, "SUBTOTAL", vec![n(6.0), range.clone()]), expected);
+        exact(call_on(&mut sheet, "SUBTOTAL", vec![n(106.0), range.clone()]), expected);
+        exact(call_on(&mut sheet, "AGGREGATE", vec![n(6.0), n(0.0), range.clone()]), expected);
+        exact(call_on(&mut sheet, "AGGREGATE", vec![n(6.0), n(4.0), range]), expected);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn subtotal_needs_the_readers_exclusions() {
