@@ -11,7 +11,11 @@ With a second path it also writes activex-controls.xlsx (dz1, dc-zjsg.8): one sh
 command button the way Excel 2010 and later stores one: the worksheet's `control` (in an mc:AlternateContent whose
 Fallback has no anchor) whose relationship names the ActiveX part `xl/activeX/activeX1.xml` (its persisted binary
 beside it), its `controlPr` anchor (B3:D5) and image (a 4x2 PNG), and the legacy VML shape showing that image.
-Run: python3 -I make-form-controls.py form-controls.xlsx [activex-controls.xlsx]"""
+With a third path it also writes activex-linked.xlsx (dz2, dc-zjsg.8): activex-controls.xlsx plus an ActiveX combo box
+(ComboBox1, B7:D8) whose linked cell and list range are its `controlPr`'s `linkedCell="B2"` and `listFillRange="D2:D5"`,
+where Excel writes an ActiveX control's (176 and 64 of 1,818 controlPr in 300 corpus files with ActiveX parts; never in
+the ActiveX part itself).
+Run: python3 -I make-form-controls.py form-controls.xlsx [activex-controls.xlsx [activex-linked.xlsx]]"""
 import re, struct, sys, zipfile, zlib
 
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -198,3 +202,29 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
         info = zipfile.ZipInfo(name, date_time=(2026, 12, 8, 0, 0, 0))
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, content)
+if len(sys.argv) > 3:
+    combo_control = ('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x14">'
+                     '<control shapeId="1026" r:id="rId4" name="ComboBox1"><controlPr defaultSize="0" autoLine="0" linkedCell="B2" '
+                     f'listFillRange="D2:D5" r:id="rId5"><anchor moveWithCells="1"><from>{point(1, 6)}</from><to>{point(3, 7)}</to></anchor>'
+                     '</controlPr></control></mc:Choice><mc:Fallback><control shapeId="1026" r:id="rId4" name="ComboBox1"/></mc:Fallback>'
+                     '</mc:AlternateContent>')
+    combo_vml = ('<v:shape id="ComboBox1" o:spid="_x0000_s1026" type="#_x0000_t75" style="position:absolute;margin-left:48pt;margin-top:90pt;'
+                 'width:96pt;height:15pt;z-index:2"><v:imagedata o:relid="rId1" o:title=""/><x:ClientData ObjectType="Pict"><x:SizeWithCells/>'
+                 '<x:Anchor>1, 0, 6, 0, 3, 0, 7, 0</x:Anchor><x:CF>Pict</x:CF><x:AutoPict/></x:ClientData></v:shape>')
+    linked = dict(ax_files)
+    linked["xl/worksheets/sheet1.xml"] = ax_sheet.replace("</mc:AlternateContent></controls>", "</mc:AlternateContent>" + combo_control + "</controls>")
+    linked["xl/drawings/vmlDrawing1.vml"] = ax_vml.replace("</v:shape></xml>", "</v:shape>" + combo_vml + "</xml>")
+    linked["xl/worksheets/_rels/sheet1.xml.rels"] = ax_files["xl/worksheets/_rels/sheet1.xml.rels"].replace(
+        "</Relationships>", f'<Relationship Id="rId4" Type="{R}/control" Target="../activeX/activeX2.xml"/>'
+        f'<Relationship Id="rId5" Type="{R}/image" Target="../media/image1.png"/></Relationships>')
+    linked["[Content_Types].xml"] = ax_files["[Content_Types].xml"].replace(
+        "</Types>", '<Override PartName="/xl/activeX/activeX2.xml" ContentType="application/vnd.ms-office.activeX+xml"/></Types>')
+    linked["xl/activeX/activeX2.xml"] = ('<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        f'<ax:ocx xmlns:ax="{AX}" xmlns:r="{R}" ax:classid="{{8BD21D30-EC42-11CE-9E0D-00AA006002F3}}" ax:persistence="persistStreamInit" r:id="rId1"/>')
+    linked["xl/activeX/_rels/activeX2.xml.rels"] = ax_files["xl/activeX/_rels/activeX1.xml.rels"].replace("activeX1.bin", "activeX2.bin")
+    linked_binary = dict(ax_binary, **{"xl/activeX/activeX2.bin": bytes(range(16, 32))})
+    with zipfile.ZipFile(sys.argv[3], "w", zipfile.ZIP_DEFLATED) as z:
+        for name, content in list(linked.items()) + list(linked_binary.items()):
+            info = zipfile.ZipInfo(name, date_time=(2026, 12, 8, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, content)
