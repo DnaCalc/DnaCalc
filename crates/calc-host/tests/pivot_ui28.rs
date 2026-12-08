@@ -54,6 +54,49 @@ fn same_cell_bits(expected: &Cell, actual: Option<&Cell>) -> bool {
         _ => actual == Some(expected),
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q05bw__refresh_preserves_classic_row_only_headers() {
+    use existing_wire_support::d1::{part_text, replace_part};
+    let bytes = include_bytes!("fixtures/ui28/scenarios/source-sort.xlsx");
+    let part = "xl/pivotTables/pivotTable2.xml";
+    let xml = part_text(bytes, part).replacen(
+        "<pivotTableDefinition ",
+        "<pivotTableDefinition gridDropZones=\"1\" ",
+        1,
+    );
+    let source: Arc<dyn PackageRead> =
+        Arc::new(MemorySource::new(replace_part(bytes, part, xml.as_bytes())));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|table| table.part == part)
+        .unwrap();
+    let sheet = table.area.sheet();
+    let old = held(&book, sheet, 2, 10);
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
+            part: part.into(),
+        },
+    ));
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    let cells = held(&book, sheet, 2, 10);
+    assert_eq!(cells.get("A3"), Some(&Cell::Text("Sum Amount".into())));
+    assert!(!cells.contains_key("B3"));
+    assert_eq!(cells.get("A4"), Some(&Cell::Text("Row Labels".into())));
+    assert_eq!(cells.get("B4"), Some(&Cell::Text("Total".into())));
+    assert_eq!(cells.get("A10"), Some(&Cell::Text("Grand Total".into())));
+    assert_eq!(cells.get("B10"), old.get("B9"));
+}
+
 fn expected() -> BTreeMap<String, BTreeMap<String, Cell>> {
     let mut out: BTreeMap<String, BTreeMap<String, Cell>> = BTreeMap::new();
     for line in EXCEL.lines().filter(|l| !l.is_empty()) {

@@ -585,7 +585,8 @@ fn view(records: &[Record<'_>], start: usize, caches: &BTreeMap<usize, CacheShap
     if options & 0x0010 != 0 {
         attr(&mut x, "mergeItem", "1");
     }
-    // BIFF8 views have no compact form: fields lay out in their own columns.
+    // BIFF8 uses classic in-grid drop zones and lays fields out in their own columns.
+    attr(&mut x, "gridDropZones", "1");
     attr(&mut x, "compact", "0");
     attr(&mut x, "compactData", "0");
     x.push(b'>');
@@ -988,6 +989,7 @@ mod tests {
             }
             assert_eq!(table.attributes.get("dataCaption").map(String::as_str), Some("Sum of Sales"));
             assert_eq!(table.attributes.get("compact").map(String::as_str), Some("0"));
+            assert_eq!(table.attributes.get("gridDropZones").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("createdVersion").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("updatedVersion").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("itemPrintTitles").map(String::as_str), Some("1"));
