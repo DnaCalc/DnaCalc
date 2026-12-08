@@ -16563,6 +16563,22 @@ pub(crate) const CALC_CASES: &[Case] = &[
             Check::Count("[data-dnacalc=sparkline]", 7),
         ],
     },
+    Case {
+        name: "formula bar commits a cleared field after name-box navigation (dc-xg5d2)",
+        actions: &[
+            Action::Into("name-box", "H1\u{E007}"),
+            Action::Wait(Check::Value("name-box", "H1")),
+            Action::Formula("=SUM(20,22)\u{E007}"),
+            Action::Wait(Check::Value("name-box", "H2")),
+            Action::Into("name-box", "H1\u{E007}"),
+        ],
+        checks: &[
+            Check::Value(BAR, "=SUM(20,22)"),
+            Check::Text("result-state", "Calculated"),
+            Check::Text("selected-value", "42"),
+            Check::PlanCell("H1", "provenance", "calculated"),
+        ],
+    },
 ];
 
 /// The script that reads what one check looks at.
@@ -18207,6 +18223,13 @@ pub(crate) const CALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "sparklines",
         start: 900,
+        end: 901,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "formula-bar-entry",
+        start: 901,
         end: CALC_CASES.len(),
         core: 1,
         setup: &[],

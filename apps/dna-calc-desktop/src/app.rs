@@ -259,6 +259,9 @@ impl App {
     }
 
     fn post_to(&self, channel: u32, text: &str, bytes: Option<&[u8]>) {
+        // Legacy tile admission, fragments and completion need one ordered message stream.
+        // A WebView2 string can arrive before an earlier shared-buffer event.
+        let ordered_tile = text == wire::TILE_TAG;
         let channel_text;
         let text = if channel == 0 {
             text
@@ -270,8 +273,8 @@ impl App {
             return;
         };
         let result = match bytes {
-            Some(bytes) => web.post_shared(text, bytes),
-            None => web.post(text, None),
+            Some(bytes) if !ordered_tile => web.post_shared(text, bytes),
+            _ => web.post(text, bytes),
         };
         if let Err(why) = result {
             eprintln!("dna-calc-desktop: {why}");

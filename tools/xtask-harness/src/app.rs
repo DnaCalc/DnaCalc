@@ -1508,7 +1508,7 @@ pub enum Action {
     ExternalClipboard(&'static str, bool),
     /// DNA OneCalc: types into a grid cell, after clearing it.
     Grid(&'static str, &'static str),
-    /// DNA OneCalc: clears the formula field and types this.
+    /// Clears the shared formula field through WebDriver, then sends these keys.
     Formula(&'static str),
     /// Opens the skin-0 route in the same bundled application.
     FormulaLink(&'static str),
@@ -2378,8 +2378,9 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.keys(&css, text)
         }
         Action::Formula(text) => {
-            session.clear(&select(app, "formula"))?;
-            session.keys(&select(app, "formula"), text)
+            let css = "[data-onecalc=\"formula\"]";
+            session.clear(css)?;
+            session.keys(css, text)
         }
         Action::Keys(name, keys) => session.keys(&select(app, name), keys),
         Action::ExternalClipboard(text, html) => {
