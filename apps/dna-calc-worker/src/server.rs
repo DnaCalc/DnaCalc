@@ -2948,6 +2948,11 @@ impl Server {
                 revision,
                 change: calc_host::SparklineChange::Colour { cell: cell(at)?, part, rgb },
             }),
+            Intent::SparklineOption { sheet, revision, at, name, value } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
+                sheet: sheet.id(),
+                revision,
+                change: calc_host::SparklineChange::Option { cell: cell(at)?, name, value },
+            }),
             Intent::SparklineDelete { sheet, revision, at } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
                 sheet: sheet.id(),
                 revision,
@@ -6251,6 +6256,10 @@ mod outline_tests {
         let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
         let g3 = lines.iter().find(|l| l.cell == at(3, 7)).unwrap();
         assert_eq!((g3.series.as_str(), g3.high.as_deref()), ("#00B050", Some("#C00000")));
+        // dz1: Sparkline-tab options from the page (dc-zjsg.7): empty cells joined by the line.
+        run(&mut server, &|revision| Intent::SparklineOption { sheet, revision, at: at(3, 7), name: "empty".into(), value: "span".into() });
+        let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
+        assert_eq!(lines.iter().find(|l| l.cell == at(3, 7)).unwrap().empty, "span");
         run(&mut server, &|revision| Intent::SparklineDelete { sheet, revision, at: at(3, 7) });
         assert_eq!(server.book.host().model().definitions().sparklines(sheet.id()).len(), 5);
     }

@@ -339,6 +339,18 @@ pub enum SparklineChange {
         /// The colour, `RRGGBB`.
         rgb: String,
     },
+    /// One of the group's options on Excel's Sparkline tab, for the group holding the sparkline in `cell`:
+    /// `empty` (`gap`, `zero`, `span`: how empty cells show), `hidden` (`on`/`off`: values in hidden rows and columns
+    /// shown), `axis` (`on`/`off`: the horizontal axis shown), `rightToLeft` (`on`/`off`), `weight` (a line weight in
+    /// points, 0.25 to 6), `min` and `max` (`individual`, `group`, or a number for a custom value).
+    Option {
+        /// Cell whose sparkline group changes.
+        cell: CellKey,
+        /// The option.
+        name: String,
+        /// Its new value.
+        value: String,
+    },
     /// The sparkline in `cell` deleted (its group with it when it was the last).
     Delete {
         /// Cell whose sparkline should be removed.
@@ -559,6 +571,57 @@ pub(crate) fn prepare(
             match colours.iter_mut().find(|(n, _)| n == name) {
                 Some((_, c)) => *c = colour,
                 None => colours.push((name.into(), colour)),
+            }
+        }
+        SparklineChange::Option { cell, name, value } => {
+            let (g, _) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let group = &mut groups[g];
+            let switch = |value: &str| match value {
+                "on" => Ok(true),
+                "off" => Ok(false),
+                _ => Err(refusal("Use on or off")),
+            };
+            match name.as_str() {
+                "empty" => match value.as_str() {
+                    "gap" | "zero" | "span" => group.empty_cells = Some(value),
+                    _ => return Err(refusal("Show empty cells as gap, zero or span")),
+                },
+                "hidden" => group.hidden = switch(&value)?,
+                "axis" => group.axis = switch(&value)?,
+                "rightToLeft" => group.right_to_left = switch(&value)?,
+                "weight" => match value.trim().parse::<f64>() {
+                    Ok(points) if (0.25..=6.0).contains(&points) => {
+                        group.line_weight = Some(value.trim().to_owned())
+                    }
+                    _ => return Err(refusal("Use a line weight from 0.25 to 6 points")),
+                },
+                "min" | "max" => {
+                    let (kind, manual) = match value.as_str() {
+                        "individual" => (None, None),
+                        "group" => (Some("group".to_owned()), None),
+                        number => match number.trim().parse::<f64>() {
+                            Ok(v) if v.is_finite() => {
+                                (Some("custom".to_owned()), Some(number.trim().to_owned()))
+                            }
+                            _ => {
+                                return Err(refusal(
+                                    "Use individual, group or a number for the axis end",
+                                ));
+                            }
+                        },
+                    };
+                    if name == "min" {
+                        (group.min_axis, group.manual_min) = (kind, manual);
+                    } else {
+                        (group.max_axis, group.manual_max) = (kind, manual);
+                    }
+                }
+                _ => {
+                    return Err(refusal(
+                        "Set empty, hidden, axis, rightToLeft, weight, min or max",
+                    ));
+                }
             }
         }
         SparklineChange::Delete { cell } => {

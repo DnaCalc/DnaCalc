@@ -1673,6 +1673,89 @@ fn dz1_dc_zjsg_7__sparkline_colours_from_the_page_save_as_rgb() {
     assert!(series < markers);
 }
 
+/// dc-zjsg.7 (dz1): the group options on Excel's Sparkline tab (Hidden & Empty Cells, Show Axis, Right-to-Left,
+/// Weight, the vertical axis ends) set from the page save as the group's attributes and read back; values outside
+/// Excel's choices are refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_7__sparkline_tab_options_save() {
+    use calc_host::SparklineChange;
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").to_vec();
+    let mut book = open(bytes);
+    let sheet = book.host().sheets()[0].id();
+    let run = |book: &mut HostSession, name: &str, value: &str| {
+        let revision = book.host().revision().get();
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline {
+            sheet,
+            revision,
+            change: SparklineChange::Option {
+                cell: at(sheet, "F2"),
+                name: name.into(),
+                value: value.into(),
+            },
+        }))
+    };
+    for (name, value) in [
+        ("empty", "span"),
+        ("hidden", "on"),
+        ("axis", "on"),
+        ("rightToLeft", "on"),
+        ("weight", "2.25"),
+        ("min", "group"),
+        ("max", "10.5"),
+    ] {
+        assert!(run(&mut book, name, value).accepted(), "{name}={value}");
+    }
+    for (name, value) in [
+        ("empty", "none"),
+        ("hidden", "yes"),
+        ("weight", "7"),
+        ("min", "lowest"),
+        ("style", "1"),
+    ] {
+        assert!(!run(&mut book, name, value).accepted(), "{name}={value}");
+    }
+    let reloaded = reopened(&mut book);
+    let group = |book: &HostSession| {
+        book.host()
+            .model()
+            .definitions()
+            .sparklines(sheet)
+            .iter()
+            .find(|g| g.sparklines.iter().any(|s| s.cell == "F2"))
+            .unwrap()
+            .clone()
+    };
+    let g = group(&reloaded);
+    assert_eq!(
+        (
+            g.empty_cells.as_deref(),
+            g.hidden,
+            g.axis,
+            g.right_to_left,
+            g.line_weight.as_deref()
+        ),
+        (Some("span"), true, true, true, Some("2.25"))
+    );
+    assert_eq!(
+        (
+            g.min_axis.as_deref(),
+            g.manual_min.as_deref(),
+            g.max_axis.as_deref(),
+            g.manual_max.as_deref()
+        ),
+        (Some("group"), None, Some("custom"), Some("10.5"))
+    );
+    // Back to each sparkline's own ends: the custom value goes with the custom type.
+    let mut again = reloaded;
+    assert!(run(&mut again, "max", "individual").accepted());
+    let g = group(&again);
+    assert_eq!(
+        (g.max_axis.as_deref(), g.manual_max.as_deref()),
+        (None, None)
+    );
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

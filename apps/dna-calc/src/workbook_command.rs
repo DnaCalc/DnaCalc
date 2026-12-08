@@ -162,6 +162,13 @@ workbook_commands! { WorkbookCommand => Intent {
         part: String,
         rgb: String,
     },
+    SparklineOption {
+        sheet: Target => wire_sheet,
+        revision: u64,
+        at: Target => wire_key,
+        name: String,
+        value: String,
+    },
     SparklineDelete {
         sheet: Target => wire_sheet,
         revision: u64,

@@ -19,6 +19,20 @@ const PARTS: &[(&str, &str)] = &[
     ("Last point", "last"),
     ("Axis", "axis"),
 ];
+/// The group's options on Excel's Sparkline tab (Hidden & Empty Cells, Axis, Weight), each a choice the host takes.
+const OPTIONS: &[(&str, &str, &[(&str, &str)])] = &[
+    ("Show empty cells as ", "empty", &[("Gaps", "gap"), ("Zero", "zero"), ("Connect data points with line", "span")]),
+    ("Data in hidden rows and columns ", "hidden", &[("Left out", "off"), ("Shown", "on")]),
+    ("Axis ", "axis", &[("Hidden", "off"), ("Shown", "on")]),
+    ("Plot data ", "rightToLeft", &[("Left to right", "off"), ("Right to left", "on")]),
+    (
+        "Weight ",
+        "weight",
+        &[("1/4 pt", "0.25"), ("1/2 pt", "0.5"), ("3/4 pt", "0.75"), ("1 pt", "1"), ("1 1/2 pt", "1.5"), ("2 1/4 pt", "2.25"), ("3 pt", "3"), ("4 1/2 pt", "4.5"), ("6 pt", "6")],
+    ),
+    ("Vertical axis minimum ", "min", &[("Automatic for each sparkline", "individual"), ("Same for all sparklines", "group")]),
+    ("Vertical axis maximum ", "max", &[("Automatic for each sparkline", "individual"), ("Same for all sparklines", "group")]),
+];
 const POINTS: &[(&str, &str)] = &[
     ("Markers", "markers"),
     ("High point", "high"),
@@ -33,6 +47,7 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
     let kind = RwSignal::new("line".to_owned());
     let part = RwSignal::new("series".to_owned());
     let colour = RwSignal::new("#000000".to_owned());
+    let custom = RwSignal::new(String::new());
     let key = move || controller.active_key();
     let here = move || {
         let at = wire::Key::of(key()?);
@@ -86,6 +101,36 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
                         let Some(sheet) = sheet() else { return };
                         send(WorkbookCommand::SparklineColour { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), part: part.get_untracked(), rgb: colour.get_untracked() });
                     }>"Apply colour"</button>
+                </div>
+                <div class="dc-command-row">
+                    {OPTIONS
+                        .iter()
+                        .map(|(label, name, choices)| view! {
+                            <label>{*label}
+                                <select data-dnacalc="sparkline-option" data-option=*name on:change=move |ev| {
+                                    let value = event_target_value(&ev);
+                                    let Some(sheet) = sheet() else { return };
+                                    if value.is_empty() { return }
+                                    send(WorkbookCommand::SparklineOption { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), name: (*name).to_owned(), value });
+                                }>
+                                    <option value="" selected=true>"-"</option>
+                                    {choices.iter().map(|(text, value)| view! { <option value=*value>{*text}</option> }).collect_view()}
+                                </select>
+                            </label>
+                        })
+                        .collect_view()}
+                    <label>"Custom axis value "
+                        <input type="number" step="any" data-dnacalc="sparkline-axis-value" size="6" prop:value=move || custom.get() on:input=move |ev| custom.set(event_target_value(&ev))/>
+                    </label>
+                    {[("min", "Set as minimum"), ("max", "Set as maximum")]
+                        .into_iter()
+                        .map(|(name, text)| view! {
+                            <button type="button" data-dnacalc="sparkline-axis-custom" data-option=name on:click=move |_| {
+                                let Some(sheet) = sheet() else { return };
+                                send(WorkbookCommand::SparklineOption { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), name: name.to_owned(), value: custom.get_untracked() });
+                            }>{text}</button>
+                        })
+                        .collect_view()}
                 </div>
                 <button type="button" data-dnacalc="sparkline-delete" on:click=move |_| {
                     let Some(sheet) = sheet() else { return };

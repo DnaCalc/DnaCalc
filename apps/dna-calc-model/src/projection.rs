@@ -387,6 +387,15 @@ pub enum Intent {
         part: String,
         rgb: String,
     },
+    /// Set one Sparkline-tab option (`empty`, `hidden`, `axis`, `rightToLeft`, `weight`, `min`, `max`) of the group
+    /// holding the sparkline in `at` (dc-zjsg.7).
+    SparklineOption {
+        sheet: Sheet,
+        revision: u64,
+        at: Key,
+        name: String,
+        value: String,
+    },
     /// Delete the sparkline in `at` (dc-zjsg.7).
     SparklineDelete {
         sheet: Sheet,
