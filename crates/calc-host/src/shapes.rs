@@ -459,7 +459,7 @@ impl HostState {
 
     /// The width in points of a column: whole pixels of the workbook's default font's digit
     /// width (Aptos Narrow 11 and Calibri 11: 7 px), converted at the pixel density.
-    fn column_points(&self, sheet: SheetId, column: u32) -> f64 {
+    pub(crate) fn column_points(&self, sheet: SheetId, column: u32) -> f64 {
         let format = self.model().definitions().axis_layouts().get(
             sheet,
             calc_doc_model::Axis::Columns,
@@ -528,7 +528,7 @@ impl HostState {
         }
     }
 
-    fn row_points(&self, sheet: SheetId, row: u32) -> f64 {
+    pub(crate) fn row_points(&self, sheet: SheetId, row: u32) -> f64 {
         let format =
             self.model()
                 .definitions()
