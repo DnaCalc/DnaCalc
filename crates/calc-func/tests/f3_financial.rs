@@ -5836,3 +5836,25 @@ fn pv_flushes_a_subnormal_payment_product() {
         );
     }
 }
+
+/// Excel 16.0.20625.20142 (fuzz sweep, seed 14097259457109282749, dc-j9k.829): CUMPRINC's stored
+/// discount exp(-(nper - end + 1) ln(1 + rate)) is +0 when it is below the normal range, so the
+/// span's principal is 0 even where the quotient times the discount would be normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumprinc_flushes_a_subnormal_discount() {
+    for args in [
+        [0x401f_68b4_fc1e_a426_u64, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0000, 0x4037_ffff_ffff_ffff],
+        [0x401f_68b4_fc1e_a417, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_07ff_ffe5_280d, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_0804_1893_74bc, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_375f, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_3a43, 0x3ff0_0000_0000_0004, 0x4038_0000_0000_0000],
+        [0x401f_68b4_fc1e_a426, 0x4076_0800_0000_0000, 0x41a3_7c15_733e_3733, 0x3ff0_0000_0000_0000, 0x4038_0000_0000_0000],
+    ] {
+        let mut values: Vec<_> = args.into_iter().map(|bits| n(f64::from_bits(bits))).collect();
+        values.push(n(0.0));
+        exact(call("CUMPRINC", values), 0.0);
+    }
+}

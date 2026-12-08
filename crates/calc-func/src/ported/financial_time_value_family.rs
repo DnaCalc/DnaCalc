@@ -1123,7 +1123,10 @@ pub(crate) fn cumulative_principal(
     let mut total = 0.0;
     if end_period >= first {
         let last = periods - end_period + 1.0;
-        let discount = crate::ported::excel_numeric::excel_exp(-excel_x87_mul(last, log_growth));
+        // Excel 16.0.20625 (dc-j9k.829): a stored discount below the normal range is +0.
+        let discount = excel_underflow_to_zero(crate::ported::excel_numeric::excel_exp(-excel_x87_mul(
+            last, log_growth,
+        )));
         let count = end_period - first + 1.0;
         let span = -crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(count, log_growth));
         // Excel 16.0.20625 (dc-j9k.221): the discounted quotient flushes when it is subnormal.
