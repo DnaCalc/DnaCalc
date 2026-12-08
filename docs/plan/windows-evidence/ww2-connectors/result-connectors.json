@@ -1,0 +1,35 @@
+{
+ "excel_version": "16.0",
+ "rows": [
+  {
+   "step": "connectors-create",
+   "result": 3
+  },
+  {
+   "step": "connectors-detour",
+   "result": [
+    {
+     "end": 1,
+     "y": 125.0,
+     "x": 45.0,
+     "connector": "Curve1",
+     "begin": 4
+    },
+    {
+     "end": 1,
+     "y": 330.0,
+     "x": 355.0,
+     "connector": "Curve2",
+     "begin": 3
+    },
+    {
+     "end": 1,
+     "y": 435.0,
+     "x": 105.0,
+     "connector": "Curve3",
+     "begin": 3
+    }
+   ]
+  }
+ ]
+}

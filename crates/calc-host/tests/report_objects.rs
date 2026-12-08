@@ -2891,6 +2891,115 @@ fn dw4_dc_zjsg_5__elbow_reroute_matches_excel_measured_cases_c2_c3_c4_c8() {
     );
 }
 
+/// dc-zjsg.5 (dz2): the three curved connectors Excel 16.0 routed and saved in ww2's chart-print-twin.xlsx
+/// (dna-koderbot ~/codex-runs/win-results/ww3/xl1/ww2-objects/, drawing2.xml): 60x40 pt rectangles, a curved
+/// connector glued begin and end, Excel's preset, turn, flips, xfrm and adjust values. Curve3 joins overlapping shapes
+/// (Start3's bottom to End3's top, End3 above): Excel goes round both, each detour leg 18 pt outside the two shapes'
+/// joint box (x = End3's left - 18 = 87 pt), not outside the connector's own box.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_5__curved_detours_match_excels_ww2_routes() {
+    let route = |a: (f64, f64), s1: u32, b: (f64, f64), s2: u32| {
+        let mut book = open(calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        shape(
+            &mut book,
+            sheet,
+            add(ShapeKind::Shape, "rect", a.0, a.1, 60.0, 40.0),
+        );
+        shape(
+            &mut book,
+            sheet,
+            add(ShapeKind::Shape, "rect", b.0, b.1, 60.0, 40.0),
+        );
+        shape(
+            &mut book,
+            sheet,
+            add(
+                ShapeKind::Connector,
+                "curvedConnector3",
+                10.0,
+                10.0,
+                10.0,
+                10.0,
+            ),
+        );
+        for (begin, id, site) in [(true, 2, s1), (false, 3, s2)] {
+            shape(
+                &mut book,
+                sheet,
+                ShapeChange::Connect {
+                    id: 4,
+                    begin,
+                    shape: id,
+                    site,
+                },
+            );
+        }
+        let c = book
+            .host()
+            .shapes(sheet)
+            .iter()
+            .find(|s| s.id == 4)
+            .unwrap()
+            .clone();
+        (
+            c.geometry.unwrap_or_default(),
+            c.rotation,
+            (c.flip_horizontal, c.flip_vertical),
+            c.offset,
+            c.extent,
+            c.adjust.iter().map(|(_, v)| *v).collect::<Vec<_>>(),
+        )
+    };
+    let near = |actual: &[i64], expected: &[i64]| {
+        actual.len() == expected.len()
+            && actual.iter().zip(expected).all(|(a, e)| (a - e).abs() <= 2)
+    };
+    // Curve1: Start1's right (site 4) to End1's top (site 1), End1 below and to the left.
+    let c1 = route((110.0, 35.0), 4, (45.0, 125.0), 1);
+    assert_eq!(
+        (c1.0.as_str(), c1.1, c1.2, c1.3, c1.4),
+        (
+            "curvedConnector4",
+            0,
+            (true, false),
+            (952_500, 698_500),
+            (1_206_500, 889_000)
+        ),
+        "Curve1 {c1:?}"
+    );
+    assert!(near(&c1.5, &[-18_947, 64_286]), "Curve1 {c1:?}");
+    // Curve2: Start2's bottom (site 3) to End2's top, End2 below and far to the right.
+    let c2 = route((110.0, 245.0), 3, (355.0, 330.0), 1);
+    assert_eq!(
+        (c2.0.as_str(), c2.1, c2.2, c2.3, c2.4),
+        (
+            "curvedConnector3",
+            16_200_000,
+            (true, false),
+            (3_048_000, 2_349_500),
+            (571_500, 3_111_500)
+        ),
+        "Curve2 {c2:?}"
+    );
+    assert!(near(&c2.5, &[50_000]), "Curve2 {c2:?}");
+    // Curve3: Start3's bottom to End3's top, End3 overlapping it from above and 5 pt to the left.
+    let c3 = route((110.0, 455.0), 3, (105.0, 435.0), 1);
+    assert_eq!(
+        (c3.0.as_str(), c3.1, c3.2, c3.3, c3.4),
+        (
+            "curvedConnector5",
+            5_400_000,
+            (true, false),
+            (1_365_250, 5_873_750),
+            (762_000, 63_500)
+        ),
+        "Curve3 {c3:?}"
+    );
+    assert!(near(&c3.5, &[-30_000, 1_060_000, 130_000]), "Curve3 {c3:?}");
+}
+
 /// dc-zjsg.4 (dw3): a stored object edited after rows were inserted in the same session: the edit is made where the
 /// object is now (rows down), a new shape is placed in the now-current sheet, and the saved file holds each where the
 /// session shows it.
