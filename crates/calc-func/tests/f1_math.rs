@@ -11,6 +11,49 @@ use f1_support::*;
 
 const PI: f64 = std::f64::consts::PI;
 
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.826): for a negative argument ACOT adds
+/// the stored reciprocal angle to binary64 pi on the x87 (64-bit significand) and stores the sum,
+/// so a sum within the double-rounding window rounds twice. 60 constructed window inputs all
+/// answer the twice-rounded sum (a binary64 addition gave none of them); 1,483 other negative
+/// inputs answer it too. The first five rows are the fuzz sweep's (seed 7755891447475505445).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn acot_adds_pi_to_a_negative_angle_at_x87_precision() {
+    for (input, expected) in [
+        (0xc32f_ffff_ffff_fffc_u64, 0x4009_21fb_5444_2d18_u64),
+        (0xc32f_ffff_ffff_fffd, 0x4009_21fb_5444_2d18),
+        (0xc32f_ffff_fdff_fffc, 0x4009_21fb_5444_2d18),
+        (0xc32f_ffff_ffff_fffa, 0x4009_21fb_5444_2d18),
+        (0xc32f_fc8c_00a7_149b, 0x4009_21fb_5444_2d18),
+        (0xc0e6_468f_2e46_ca5a, 0x4009_21ef_d637_501a),
+        (0xc177_1b97_2d0d_9370, 0x4009_21fb_4eba_2016),
+        (0xc17f_0cf6_ed2a_6982, 0x4009_21fb_5024_de2e),
+        (0xc20d_9d65_84bf_2eb8, 0x4009_21fb_5442_03dc),
+        (0xc0cb_6403_f300_4562, 0x4009_21d5_f1b6_a8b0),
+        (0xc293_076e_cf0d_09dd, 0x4009_21fb_5444_2b6a),
+        (0xc226_7093_a6da_bd28, 0x4009_21fb_5443_7690),
+        (0xc2b9_70e1_e22c_48f6, 0x4009_21fb_5444_2cc8),
+        (0xc21e_55b6_806f_2d2f, 0x4009_21fb_5443_1f0a),
+        (0xc1c5_6aa1_d93c_0f5a, 0x4009_21fb_5414_5cd4),
+        (0xc286_bd60_e3b6_58df, 0x4009_21fb_5444_2a48),
+        (0xc0c4_ab85_4a4e_379b, 0x4009_21c9_c9ed_27b2),
+        (0xc32f_fee4_a1d3_4446, 0x4009_21fb_5444_2d18),
+        (0xc17a_dde2_8d0d_789b, 0x4009_21fb_4f80_86dc),
+        (0xc220_e9b5_7829_bf11, 0x4009_21fb_5443_3aea),
+        (0xc32f_ff97_be58_52af, 0x4009_21fb_5444_2d18),
+        (0xc0ed_c35c_e517_c80d, 0x4009_21f2_ba59_0ad6),
+        (0xc0e0_e61d_66fb_755b, 0x4009_21ec_2e24_1156),
+        (0xc0b3_234f_fb42_33b3, 0x4009_2190_510c_acc2),
+        (0xc22b_b84d_f043_25b3, 0x4009_21fb_5443_9954),
+        (0xc0a8_a6cc_2195_5c29, 0x4009_2155_2c5d_c254),
+        (0xc151_d70e_234e_e958, 0x4009_21fb_3791_1d8e),
+        (0xc113_ad66_4242_e100, 0x4009_21f9_b3f3_2d8e),
+        (0xc299_52b2_467b_37b2, 0x4009_21fb_5444_2bd4),
+    ] {
+        exact(call("ACOT", vec![n(f64::from_bits(input))]), f64::from_bits(expected));
+    }
+}
+
 /// Excel 20430 integer-threshold bank: neighbors and signs around two binade boundaries.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
