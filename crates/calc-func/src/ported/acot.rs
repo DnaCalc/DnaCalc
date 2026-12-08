@@ -9,8 +9,11 @@ pub fn acot_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     }
     let reciprocal = crate::ported::excel_numeric::excel_x87_recip(n);
     let angle = crate::ported::excel_numeric::excel_atan_reduced(reciprocal);
+    // A negative argument's stored angle is added to binary64 pi on the x87 and stored, so a
+    // sum in the double-rounding window rounds twice (Excel 16.0.20625.20174, dc-j9k.826:
+    // 60 window inputs and the sweep's -2^52 neighbours give pi, not the binary64 sum).
     let result = if n < 0.0 {
-        angle + std::f64::consts::PI
+        crate::ported::excel_numeric::excel_x87_add(angle, std::f64::consts::PI)
     } else {
         angle
     };

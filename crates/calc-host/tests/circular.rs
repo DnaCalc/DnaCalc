@@ -165,6 +165,40 @@ fn dc_y2o__circular_reference_in_a_session_is_the_cell_whose_entry_closed_the_cy
     );
 }
 
+/// Excel's Worksheet.CircularReference for the closing entries in Q19 b3 and Q23 s1–s6.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_y2o__closing_a_direct_reference_ring_reports_the_caller_of_the_repeated_read() {
+    let cases: &[(&[(&str, &str)], &str)] = &[
+        (&[("B3", "A9"), ("A9", "D5"), ("D5", "B3")], "B3"),
+        (&[("A1", "F6"), ("E5", "C3"), ("F6", "E5"), ("C3", "A1")], "F6"),
+        (&[("A1", "F6"), ("C3", "A1"), ("E5", "C3"), ("F6", "E5")], "C3"),
+        (&[("F6", "E5"), ("E5", "C3"), ("C3", "A1"), ("A1", "F6")], "E5"),
+        (&[("D4", "C3"), ("C3", "G7"), ("G7", "A1"), ("A1", "D4")], "C3"),
+        (&[("C3", "A1"), ("A1", "D4"), ("F6", "C3"), ("D4", "F6")], "C3"),
+        (&[("G7", "A1"), ("E5", "G7"), ("A1", "F6"), ("F6", "E5")], "G7"),
+    ];
+    let mut reported_cells = Vec::new();
+    for (entries, reported) in cases {
+        let mut session = session(&calc_doc::blank_package_named("Off"));
+        let (closing, open_chain) = entries.split_last().unwrap();
+        for (at, precedent) in open_chain {
+            enter(&mut session, at, &format!("={precedent}+1"));
+            assert_eq!(session.host().circular_reported(), None, "{entries:?}");
+        }
+        enter(&mut session, closing.0, &format!("={}+1", closing.1));
+        let host = session.host();
+        reported_cells.push((
+            host.circular_reported(),
+            Some(off_cell(host, reported)),
+        ));
+    }
+    assert!(
+        reported_cells.iter().all(|(actual, expected)| actual == expected),
+        "{reported_cells:?}"
+    );
+}
+
 /// dc-y2o.1, Q19 lines a3 and a4 (Excel 16.0, 2026-11-15): Worksheet.CircularReference stays J1 after
 /// Application.CalculateFullRebuild, once and twice, though the rebuilt chain is ordered differently (I1 H1 H2 J1 K1 F1
 /// E1 A1 B1 ...). The rebuilt order itself is not derived (open on the bead): the saved chain stands.

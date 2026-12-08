@@ -420,8 +420,7 @@ ported_shared_family! {
         let result = if values.len() % 2 == 1 {
             values[mid]
         } else {
-            let half = (values[mid] - values[mid - 1]) / 2.0;
-            values[mid - 1] + if half < f64::MIN_POSITIVE { 0.0 } else { half }
+            k::subtotal_aggregate_family::middle_pair_mean(values[mid - 1], values[mid])
         };
         // W111's cancellation pairs have normal inputs and retain subnormal
         // results. Their input coercion and middle-value arithmetic stay the same.

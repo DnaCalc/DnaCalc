@@ -1093,8 +1093,9 @@ impl EngineState {
     }
 
     /// The cell Excel reports as the circular reference (Worksheet.CircularReference, dc-y2o.1), of
-    /// [`EngineState::circular_cells`]: after a formula entry that closed a cycle, the cell entered;
-    /// while the cycle that cell is on stands, that cell; at first, the first circular cell the rule
+    /// [`EngineState::circular_cells`]: after an entry closes a cycle, the caller of the repeated
+    /// read for a direct reference ring as observed in Q19/Q23, or the entered cell; while the
+    /// chosen cell stays circular, that cell; at first, the first circular cell the rule
     /// holds in the saved chain's order; otherwise the first in cell order. `None` without one.
     pub fn circular_reported(&self) -> Option<CellKey> {
         self.circular_reported

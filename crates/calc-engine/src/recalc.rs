@@ -3321,16 +3321,13 @@ pub fn finish(
 }
 
 /// Chooses the cell a host names as the circular reference after a publication (dc-y2o.1;
-/// Worksheet.CircularReference, Excel 16.0, 2026-10-30): a formula entered since the last
-/// publication that is now on a cycle it was not on closed that cycle and is the one; else the
-/// cell named before while it stays on one; else the first circular cell the rule holds in the
-/// saved chain's order (J1 of tests/fixtures/dc_y2o, whose chain lists I1 first: I1's evaluation
-/// never meets its cycle and is not held; J1 also after a rebuild, Q19 a3), else the first in cell
-/// order. NOT matched (Q19 b lines, Excel 16.0, 2026-11-15; no simple rule found, the closer rule
-/// fits 3 of 5 closing entries, first-in-cell-order 2 of 5): N1/O1 either order names N1; B3, A9, D5
-/// names B3; the name moves after entries that close no cycle (b1 Q1 N1 -> O1; b5 A2 I5 -> H5)
-/// but not always (b4 B3 keeps B9); after breaks another cell is named (b4 C3, B3; b5 H5); an
-/// INDIRECT-made cycle is never named (b7); b6's filled four-cell cycle names A2.
+/// Worksheet.CircularReference): a single entry closing the first direct reference ring reports
+/// the caller of the repeated read in the observed three- and four-cell rings (Q19 b3, Q23).
+/// Otherwise a newly circular entry takes precedence, then the previous name while it stays
+/// circular, then the first held member in saved chain order or cell order. Q19 a3 reports J1
+/// after open and rebuild because I1, earlier in the saved chain, evaluates without a cycle.
+/// Q19 b still has unresolved ordering after entries and breaks in sessions with multiple cycles,
+/// and for closing a two-cell cycle.
 fn update_circular_reported(
     state: &mut EngineState,
     was_circular: &[CellKey],
@@ -3346,7 +3343,12 @@ fn update_circular_reported(
         .rev()
         .find(|at| on_cycle(at) && was_circular.binary_search(at).is_err())
     {
-        Some(*closer)
+        let caller = if entries.len() == 1 && was_circular.is_empty() {
+            direct_ring_caller(state, *closer, kept)
+        } else {
+            None
+        };
+        Some(caller.unwrap_or(*closer))
     } else if let Some(named) = state.circular_reported.filter(on_cycle) {
         Some(named)
     } else {
@@ -3363,6 +3365,33 @@ fn update_circular_reported(
             .copied()
             .or_else(|| now.first().copied())
     };
+}
+
+/// Starting at the new entry, follow each held member's sole direct precedent back to the entry.
+/// The caller is the cell immediately before the one that reads the entry again. A self-reference
+/// has no such caller and the observed two-cell cycles need the calculation order as well.
+fn direct_ring_caller(
+    state: &EngineState,
+    entry: CellKey,
+    kept: &BTreeSet<NodeId>,
+) -> Option<CellKey> {
+    let mut reader = entry;
+    let mut caller = None;
+    for _ in 0..kept.len() {
+        let node = state.node_at(reader).filter(|node| kept.contains(node))?;
+        let [Prerequisite::Cell(precedent)] = state.node(node)?.prerequisites()? else {
+            return None;
+        };
+        if *precedent == entry {
+            return caller.filter(|caller| *caller != entry);
+        }
+        if precedent.sheet() != entry.sheet() {
+            return None;
+        }
+        caller = Some(reader);
+        reader = *precedent;
+    }
+    None
 }
 
 pub(crate) fn live_anchor(state: &EngineState, node: NodeId) -> CellKey {
