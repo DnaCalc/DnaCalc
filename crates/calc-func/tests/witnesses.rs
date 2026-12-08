@@ -154,6 +154,47 @@ fn subnormal_log1p_arguments_read_as_zero() {
     );
 }
 
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-ymjf.2.47: the incomplete beta takes
+/// the tiny-shape quotient b / (a + b) only below DBL_EPSILON^2 = 2^-104 (the larger shape decides);
+/// above it the series answers a little off 0.5 at x = 0.5 and equal shapes, and the inverse's
+/// first Newton step from the start 0.5 then lands in (2/3, 1) (the four live BETAINV rows).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn incomplete_beta_takes_the_tiny_shape_quotient_below_epsilon_squared() {
+    let half = "0x3fe0000000000000";
+    for (a, b, expected) in [
+        ("0x3c30000000000000", "0x3c30000000000000", "0x3fe0000000000020"), // 2^-60
+        ("0x39b0000000000000", "0x39b0000000000000", "0x3fdfffffffffffe0"), // 2^-100
+        ("0x3970000000000000", "0x3970000000000000", "0x3fe000000000000e"), // 2^-104
+        ("0x396fffffffffffff", "0x396fffffffffffff", "0x3fe0000000000000"), // next below 2^-104
+        ("0x3970000000000000", "0x3910000000000000", "0x3f8f81f81f81f7f9"), // (2^-104, 2^-110)
+        ("0x3910000000000000", "0x3970000000000000", "0x3fef81f81f81f820"),
+        ("0x3b0b9f379eb88bd6", "0x3b0b9f379eb88bd6", "0x3fdfffffffffffdb"),
+    ] {
+        let args = serde_json::json!([half, a, b, true]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "BETA.DIST {args}"
+        );
+    }
+    for (a, expected) in [
+        ("0x3b0b9f379eb88bd6", "0x3fe9e663e7fd94bd"),
+        ("0x3aaaff4f73b0b46d", "0x3fea994ad626353c"),
+        ("0x3a1830db40a3732c", "0x3fe69cb02445ec2f"),
+        ("0x3b7b7b305d4103ae", "0x3feab8c4d5bbee9c"),
+    ] {
+        let args = serde_json::json!([half, a, a]);
+        for function in ["BETA.INV", "BETAINV"] {
+            assert_eq!(
+                witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+                expected,
+                "{function} {args}"
+            );
+        }
+    }
+}
+
 /// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-ymjf.2.29: the zero-success mass
 /// at bank row oc69559 (n = 55) and its predecessor probability, which once missed by 18 ULP,
 /// and the same pair at n = 1000 (463 ULP). Both forms store (1 - p)^n alike.
