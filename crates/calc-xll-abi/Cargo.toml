@@ -11,7 +11,3 @@ portability = "native-only"
 
 [dependencies]
 calc-value = { path = "../calc-value" }
-
-[dev-dependencies]
-# The function numbers the portable header defines are checked against the Ftab table.
-calc-catalogue = { path = "../calc-catalogue" }
