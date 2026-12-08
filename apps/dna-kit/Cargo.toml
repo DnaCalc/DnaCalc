@@ -15,6 +15,7 @@ dna-ext-sdk = { path = "../dna-ext-sdk" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"
+web-sys = { version = "=0.3.94", features = ["Storage", "Window"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"

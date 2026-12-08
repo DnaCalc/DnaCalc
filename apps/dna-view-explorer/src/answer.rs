@@ -185,6 +185,13 @@ pub(crate) fn calculate_button(mode: CalcMode, phase: Phase) -> Option<&'static 
     }
 }
 
+/// Whether the band draws its value struck through (dc-1oo1j): Excel draws a stale value with a
+/// strikethrough while Format Stale Values (Calculation Options) is on, and turning the setting
+/// off only stops the drawing. The note under the value still says the answer is out of date.
+pub(crate) fn struck(phase: Phase, format_stale_values: bool) -> bool {
+    phase == Phase::Stale && format_stale_values
+}
+
 /// The phase of `bench`'s answer, read reactively.
 pub(crate) fn current_phase(bench: Bench, auto_waiting: RwSignal<bool>) -> Phase {
     let settled = bench.result.with(|state| matches!(state.live(), Live::Ready(_) | Live::Refused(_)));
@@ -393,6 +400,7 @@ pub(crate) fn line(
     view! {
         <div class="fx-answer" data-skin0="answer"
             data-phase=move || current_phase(bench, auto_waiting).key()
+            data-struck=move || struck(current_phase(bench, auto_waiting), dna_kit::stale_values::format_stale_values()).to_string()
             data-glow=move || glow.get()>
             {body}
             <p class="fx-sr" role="status" data-skin0="announce">{announcement}</p>
@@ -784,6 +792,21 @@ mod state_tests {
             assert!(!phase.key().is_empty());
         }
         assert_eq!(Phase::Stale.key(), "stale");
+    }
+
+    /// dc-1oo1j (owner 2026-12-07): with Format Stale Values on (Excel's default) an answer out
+    /// of date in Manual calculation is struck through, as Excel draws a stale cell; with it off
+    /// it is not, and Calculate Now or F9 (a settled answer) clears it. Automatic waiting for the
+    /// typing to pause, or a calculation on its way, is not Manual's stale value and is not struck.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_1oo1j_a_stale_answer_is_struck_through_while_format_stale_values_is_on() {
+        assert!(struck(Phase::Stale, true));
+        assert!(!struck(Phase::Stale, false));
+        for phase in [Phase::Empty, Phase::Held, Phase::Settled(None), Phase::Calculating, Phase::Waiting, Phase::Paused, Phase::NotAutomatic] {
+            assert!(!struck(phase, true), "{phase:?}");
+            assert!(!struck(phase, false), "{phase:?}");
+        }
     }
 
     /// dc-scfr4: the band glows when what it shows changes, not when the same value arrives again

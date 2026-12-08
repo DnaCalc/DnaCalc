@@ -415,3 +415,81 @@ async fn dc_scfr4__calculation_options_switch_to_manual_with_calculate_now_and_f
     assert!(find(&page, "[data-skin0=evaluate]").is_none(), "Automatic shows no Calculate button");
     forget_mode();
 }
+
+fn active(page: &web_sys::Element, selector: &str) -> bool {
+    let document = web_sys::window().unwrap().document().unwrap();
+    document.active_element().is_some_and(|active| active == must(page, selector))
+}
+
+/// dc-1oo1j (owner 2026-12-07): Calculation Options ends, as in Excel, with Format Stale Values, a
+/// check on unless turned off. In Manual an out-of-date answer is struck through while it is on;
+/// turning it off only stops the drawing (the note still says the answer is out of date), and F9
+/// clears it. The arrow keys move over all three items.
+#[wasm_bindgen_test]
+async fn dc_1oo1j__format_stale_values_strikes_an_out_of_date_answer_through() {
+    forget_mode();
+    dna_kit::stale_values::set_format_stale_values(true);
+    let page = page();
+    settle().await;
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    assert_eq!(count(&page, "[data-skin0=calc-menu] [role=separator]"), 1);
+    let item = must(&page, "[data-skin0=calc-menu] [role=menuitemcheckbox]");
+    assert_eq!(item.get_attribute("data-skin0").as_deref(), Some("calc-format-stale"));
+    assert_eq!(item.text_content().unwrap_or_default(), "✓Format Stale Values");
+    assert_eq!(item.get_attribute("aria-checked").as_deref(), Some("true"), "on unless turned off");
+    // From Automatic, down goes to Manual, then to Format Stale Values, then round again. (Opening
+    // the menu focuses the checked item from a later task, which settle() does not wait for.)
+    must(&page, "[data-skin0=calc-auto]").unchecked_ref::<web_sys::HtmlElement>().focus().unwrap();
+    assert!(active(&page, "[data-skin0=calc-auto]"));
+    key(&must(&page, "[data-skin0=calc-auto]"), "ArrowDown");
+    assert!(active(&page, "[data-skin0=calc-manual]"));
+    key(&must(&page, "[data-skin0=calc-manual]"), "ArrowDown");
+    assert!(active(&page, "[data-skin0=calc-format-stale]"));
+    key(&must(&page, "[data-skin0=calc-format-stale]"), "ArrowDown");
+    assert!(active(&page, "[data-skin0=calc-auto]"));
+    key(&must(&page, "[data-skin0=calc-auto]"), "ArrowUp");
+    assert!(active(&page, "[data-skin0=calc-format-stale]"));
+    click(&page, "[data-skin0=calc-manual]");
+    settle().await;
+    click(&page, "[data-skin0=evaluate]");
+    settle().await;
+    let band = must(&page, "[data-skin0=answer]");
+    assert_eq!(band.get_attribute("data-struck").as_deref(), Some("false"), "a calculated answer is not struck");
+
+    type_into(&page, "[data-onecalc=formula]", "=1+2");
+    settle().await;
+    assert_eq!(band.get_attribute("data-phase").as_deref(), Some("stale"));
+    assert_eq!(band.get_attribute("data-struck").as_deref(), Some("true"), "the stale answer is struck through");
+    assert_eq!(text(&page, "[data-skin0=formatted]"), "0.3");
+
+    // Off: the drawing stops; the answer is still out of date and says so.
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    click(&page, "[data-skin0=calc-format-stale]");
+    settle().await;
+    assert!(must(&page, "[data-skin0=calc-menu]").has_attribute("hidden"), "choosing closes the menu");
+    assert_eq!(must(&page, "[data-skin0=calc-format-stale]").get_attribute("aria-checked").as_deref(), Some("false"));
+    assert!(!dna_kit::stale_values::format_stale_values());
+    assert_eq!(band.get_attribute("data-phase").as_deref(), Some("stale"));
+    assert_eq!(band.get_attribute("data-struck").as_deref(), Some("false"));
+    assert_eq!(text(&page, "[data-skin0=answer-state]"), "Out of date: Manual calculation. Press F9 or Calculate Now.");
+
+    // On again, then F9 calculates and clears it.
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    click(&page, "[data-skin0=calc-format-stale]");
+    settle().await;
+    assert_eq!(band.get_attribute("data-struck").as_deref(), Some("true"));
+    key(&must(&page, "[data-skin0=display-toggle]"), "F9");
+    settle().await;
+    assert_eq!(text(&page, "[data-skin0=raw]"), "3");
+    assert_eq!(band.get_attribute("data-struck").as_deref(), Some("false"), "F9 clears it");
+
+    click(&page, "[data-skin0=calc-options]");
+    settle().await;
+    click(&page, "[data-skin0=calc-auto]");
+    settle().await;
+    forget_mode();
+    dna_kit::stale_values::set_format_stale_values(true);
+}
