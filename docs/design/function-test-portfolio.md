@@ -734,6 +734,49 @@ written. P4: no manifest is captured at a full Excel key (dc-t0kqx); `batch run 
 --status` writes `batch-status.tsv` once one is. P6: the Function Bank block and the `/status`
 totals are generated from these files. None of the seven is in place yet; P4 decides.
 
+### 9.2a The aggregate family (PF.8, lane pfc1, 2026-12-08)
+
+The thirteen aggregates have their axes and canary files, every row read from Excel 16.0.20625
+(Touchstone bulk, en-ZA) or taken from the bank. What the first family taught the sweep:
+
+- **Forms are real.** SUM("1") is 1 and SUM of a cell holding "1" is 0; the kit carries a row's
+  forms in its tokens (`{"literal": ...}`, `{"range": ...}`, a plain list for an array
+  expression) and the witness route evaluates them so. touchstone/1 writes text and logicals in
+  the formula (`S`, `B`) and arrays as expressions (`mRxC`); a number or an error in the
+  formula, an omitted argument and calls of more than 32 arguments stay holes (dc-p0pvr).
+- **An array expression holds no blank.** Excel reads a blank cell gathered by CHOOSE as 0
+  (AVERAGE of such {blank, 4} is 2; over the same range, 4), so the literal form of an array
+  asks 0 where its range has a blank.
+- **Variadic functions** declare positions (the first three arguments and the last) and their
+  cells use `count`, `total`, `product`, `least`, `greatest`, `largest` and `smallest`.
+- **Readings carry the user locale.** Without it calc-func refused "50%", "12:00" and
+  "2020-01-01" as not modelled; with en-ZA it predicts Excel's answers.
+- **A lesson found here reached another family.** AVERAGE first showed that a literal coerced to
+  #VALUE! wins over an error a cell holds; mapped with `canary requests --only-inputs`, 8 of the
+  13 aggregates and 17 of 26 variadic statistics functions had it wrong (fixed, 208497d1d and
+  1960c95f5; 173 differing rows banked in the lane's folder).
+- **Edge rows that state a lesson must be protected.** The selector drops an unprotected row
+  whose kinds others hold; MINA's file lost its blank-range row and missed a mutant until the
+  no-number rows became `lesson:no-number`.
+
+| | Canary rows | Typed held of declared | Cells | Judged |
+|---|---:|---|---|---|
+| SUM, AVERAGE, AVERAGEA | 591, 584, 577 | 2,270 of 3,048 | 68 of 68 | all matched |
+| MAX, MIN, MAXA, MINA | 558, 554, 561, 557 | 2,270 of 3,048 | 43 of 43 | all matched |
+| PRODUCT, SUMPRODUCT, SUMSQ | 556, 555, 561 | 2,270 of 3,048 | 38, 38, 43 of the same | all matched |
+| COUNT, COUNTA | 517, 517 | 2,270 of 3,048 | 3 of 3 | all matched |
+| COUNTBLANK | 59 | 22 of 36 | 2 of 2 | 55 of 59 (lifting over an array, dc-8zpu8) |
+
+P5: fourteen one-line mutants of the kernels; the canary files see 13, the full banks 3 (all
+three also seen by the canaries). Of eight past fixes replayed by reversing their diff on
+today's tree, four apply: the canaries see dc-j9k.417 (SUMPRODUCT) that the bank does not; the
+Lotus-mode fix (dc-4oy5) and the spaced-date coercion (dc-h8xb0) are seen by neither, being a
+sheet option and text-to-number behaviour outside these canaries. P7: every aggregate bank is
+under 20,000 rows, so full replay stays. Bytes: 3,178,380 for 6,747 rows (471 a row, of which
+the header's hole list is about 30 KB a file); the thirteen are the widest functions of the
+catalogue (four positions, 22 kinds), so they bound the sweep from above at about 245 KB a
+function.
+
 ### 9.3 Order
 
 The catalogue's priority order (`docs/fuzz/order.tsv`: usage score x complexity score), taken by
