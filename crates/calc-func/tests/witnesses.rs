@@ -98,6 +98,28 @@ fn beta_complement_stores_the_x87_inner_subtraction() {
     }
 }
 
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-ymjf.2.29: the zero-success mass
+/// at bank row oc69559 (n = 55) and its predecessor probability, which once missed by 18 ULP,
+/// and the same pair at n = 1000 (463 ULP). Both forms store (1 - p)^n alike.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn binomial_zero_successes_at_adjacent_probabilities() {
+    for (n, expected) in [("0x404b800000000000", "0x3ea1b79145aacfdf"), ("0x408f400000000000", "0x283cf4a1901ad16c")] {
+        for p in ["0x3fcd94e5784bdeed", "0x3fcd94e5784bdeec"] {
+            for cumulative in [false, true] {
+                let args = serde_json::json!(["0x0000000000000000", n, p, cumulative]);
+                for function in ["BINOM.DIST", "BINOMDIST"] {
+                    assert_eq!(
+                        witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+                        expected,
+                        "{function} {args}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-j9k.76.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
