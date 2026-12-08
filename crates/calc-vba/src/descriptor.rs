@@ -575,6 +575,7 @@ pub(crate) fn resolve_library_from_descriptor(
     }
     let activation_prog_id = (types_only && requested_ty.kind == TypeKind::Coclass)
         .then(|| format!("{library}.{}", requested_ty.name));
+    let extensible = !types_only && interface_extensible(descriptor, library, iface_id);
     let member_name_to_token = unique_name_tokens(&members);
     Some(TypeLibMetadataBlob {
         constants: vec![],
@@ -592,8 +593,25 @@ pub(crate) fn resolve_library_from_descriptor(
         enum_type_names: Vec::new(),
         coclass_prog_ids,
         app_objects,
-        extensible: false,
+        extensible,
     })
+}
+
+/// Whether a member `iface_id` does not declare binds late, by name, instead of being the compile
+/// error "Method or data member not found": the interface (a coclass's default interface) does
+/// not carry the type library's `nonextensible` flag. Excel 16.0 build 20625 (dc-n8m0t,
+/// 2026-12-08) compiles an undeclared member on As Office.CommandBarControl, Range, Workbook and
+/// Application, and refuses it on As Office.CommandBar and As Worksheet, exactly as the flags
+/// read from EXCEL.EXE and MSO.DLL say. Only those two libraries count: msforms.json is written
+/// from OxForms' fact file, which records no `nonextensible` flag, so an MSForms type stays
+/// closed until its flags are read from FM20.DLL.
+fn interface_extensible(descriptor: &Descriptor, library: &str, iface_id: InterfaceId) -> bool {
+    (library.eq_ignore_ascii_case("Excel") || library.eq_ignore_ascii_case("Office"))
+        && !descriptor
+            .ty(iface_id)
+            .flags
+            .iter()
+            .any(|flag| flag.eq_ignore_ascii_case("nonextensible"))
 }
 
 impl TypeLibResolver for DescriptorTypeLibResolver {
