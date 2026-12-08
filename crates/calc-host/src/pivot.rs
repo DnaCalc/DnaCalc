@@ -2632,8 +2632,10 @@ pub(crate) fn prepare_create(
         &[row],
         &[],
         &[(value, subtotal.into())],
+        &[],
     )
 }
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_create_layout(
     host: &HostState,
     revision: u64,
@@ -2642,9 +2644,15 @@ pub(crate) fn prepare_create_layout(
     rows: &[u32],
     columns: &[u32],
     values: &[(u32, String)],
+    pages: &[u32],
 ) -> Result<Vec<CellEdit>, String> {
     if revision != host.revision().get() {
         return Err(fail("The source changed; choose its fields again"));
+    }
+    // One report filter, as Excel lays it out over a new pivot (m2 layout-page-filter-medium2: the pivot made at A3,
+    // Product as its filter in A1:B1); several are not measured.
+    if pages.len() > 1 {
+        return Err("Several report filters are not modelled (dc-8wp.15)".into());
     }
     if host.loaded().workbook_part().ends_with(".bin") || !host.axis_edits.is_empty() {
         return Err(fail(
@@ -2669,8 +2677,14 @@ pub(crate) fn prepare_create_layout(
         return Err(fail("Choose source row and value fields"));
     }
     let mut unique = std::collections::BTreeSet::new();
-    if rows.iter().chain(columns).any(|i| !unique.insert(*i)) {
-        return Err(fail("Choose distinct row and column fields"));
+    if rows
+        .iter()
+        .chain(columns)
+        .chain(pages)
+        .any(|i| !unique.insert(*i))
+        || pages.iter().any(|&i| i as usize >= names.len())
+    {
+        return Err(fail("Choose distinct row, column and filter fields"));
     }
     let mut data_fields = Vec::new();
     for (value, subtotal) in values {
@@ -2794,6 +2808,9 @@ pub(crate) fn prepare_create_layout(
             if columns.contains(&(i as u32)) {
                 attributes.insert("axis".into(), "axisCol".into());
             }
+            if pages.contains(&(i as u32)) {
+                attributes.insert("axis".into(), "axisPage".into());
+            }
             if values.iter().any(|(field, _)| *field as usize == i) {
                 attributes.insert("dataField".into(), "1".into());
             }
@@ -2816,7 +2833,13 @@ pub(crate) fn prepare_create_layout(
         collapsed: false,
         row_fields: rows.iter().map(|&i| i as i32).collect(),
         column_fields,
-        page_fields: Vec::new(),
+        page_fields: pages
+            .iter()
+            .map(|&field| PivotPageField {
+                field,
+                selected_item: None,
+            })
+            .collect(),
         filters: Vec::new(),
         data_fields,
         attributes: BTreeMap::from([
@@ -2828,11 +2851,25 @@ pub(crate) fn prepare_create_layout(
             ("rowGrandTotals".into(), "1".into()),
             ("colGrandTotals".into(), "1".into()),
         ]),
-        location: BTreeMap::from([
-            ("firstHeaderRow".into(), "1".into()),
-            ("firstDataRow".into(), "1".into()),
-            ("firstDataCol".into(), "1".into()),
-        ]),
+        location: BTreeMap::from_iter(
+            [
+                ("firstHeaderRow".to_owned(), "1".to_owned()),
+                ("firstDataRow".to_owned(), "1".to_owned()),
+                ("firstDataCol".to_owned(), "1".to_owned()),
+            ]
+            .into_iter()
+            .chain(
+                (!pages.is_empty())
+                    .then(|| {
+                        [
+                            ("rowPageCount".to_owned(), pages.len().to_string()),
+                            ("colPageCount".to_owned(), "1".to_owned()),
+                        ]
+                    })
+                    .into_iter()
+                    .flatten(),
+            ),
+        ),
         fields,
         col_items: Vec::new(),
         row_items: Vec::new(),
@@ -2874,12 +2911,39 @@ pub(crate) fn prepare_create_layout(
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
     let blocked = preflight_output_collapsing(host, before, &after, source, cache_id)?;
     collapse(&mut after, &blocked);
+    let mut edits = Vec::new();
+    if !pages.is_empty() {
+        if !blocked.is_empty() {
+            return Err(
+                "A report filter on a new pivot without room for its output is not modelled (dc-8wp.15)"
+                    .into(),
+            );
+        }
+        let created = after
+            .tables()
+            .find(|t| t.cache_id == cache_id)
+            .ok_or_else(|| fail("The new pivot is unavailable"))?
+            .clone();
+        let cache = after
+            .caches
+            .caches
+            .get(&cache_id)
+            .ok_or_else(|| fail("The new cache is unavailable"))?
+            .clone();
+        edits.extend(page_block_edits(
+            host,
+            &after,
+            &created,
+            &[],
+            pages,
+            &cache,
+        )?);
+    }
     let mut number_formats = layout.number_formats;
     number_formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
         .map_err(|e| e.to_string())?;
-    let mut edits = Vec::new();
     append_number_formats(host, &number_formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)

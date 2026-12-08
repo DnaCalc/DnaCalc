@@ -2763,6 +2763,7 @@ impl Server {
                 rows,
                 columns,
                 values,
+                pages,
             } => SkinIntent::Command(calc_host::WorkbookCommand::PivotCreateLayout {
                 revision,
                 source: source.area().ok_or("Invalid pivot source range")?,
@@ -2770,6 +2771,7 @@ impl Server {
                 rows,
                 columns,
                 values,
+                pages,
             }),
             Intent::PivotSetLayout {
                 sheet,

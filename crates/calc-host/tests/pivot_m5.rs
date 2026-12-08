@@ -822,6 +822,7 @@ fn dc_8wp_16__a_new_pivot_takes_one_cell_when_nonblank_cells_are_in_its_way_and_
                 rows: vec![0],
                 columns: vec![1],
                 values: vec![(3, "sum".into())],
+                pages: vec![],
             },
         ));
         if receipt.accepted() {
@@ -2043,6 +2044,7 @@ fn dc_8wp_16__moving_a_pivot_with_location_follows_excel() {
             rows: vec![0],
             columns: vec![],
             values: vec![(3, "sum".into())],
+            pages: vec![],
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -2330,6 +2332,7 @@ fn dc_8wp_16__other_pivots_source_edits_and_table_rows_then_refresh_follow_excel
                 rows: vec![0],
                 columns: vec![],
                 values: vec![(3, "sum".into())],
+                pages: vec![],
             },
         ));
         assert!(receipt.accepted(), "{receipt:?}");

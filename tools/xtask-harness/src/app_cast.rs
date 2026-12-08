@@ -257,6 +257,7 @@ fn classic_pivot() -> BuildResult {
             rows: vec![0],
             columns: vec![1],
             values: vec![(3, "sum".into())],
+            pages: vec![],
         }));
         if !outcome.accepted() {
             return Err(format!("Could not create the Classic PivotTable: {outcome:?}").into());
@@ -522,6 +523,7 @@ fn sales_pivot(book: &mut calc_host::HostSession) -> Result<(), Box<dyn std::err
         rows: vec![2],
         columns: vec![3],
         values: vec![(6, "sum".into())],
+        pages: vec![],
     }));
     if !outcome.accepted() {
         return Err(format!("Could not create the Sales PivotTable: {outcome:?}").into());

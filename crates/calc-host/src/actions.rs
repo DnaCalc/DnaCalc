@@ -282,6 +282,8 @@ pub enum WorkbookCommand {
         columns: Vec<u32>,
         /// Pairs of zero-based source field index and aggregation token.
         values: Vec<(u32, String)>,
+        /// Zero-based source field indices for the report filters, top to bottom; each shows (All).
+        pages: Vec<u32>,
     },
     /// Refresh a PivotTable from its source.
     PivotRefresh {
@@ -973,6 +975,7 @@ pub(crate) fn prepare(
             rows,
             columns,
             values,
+            pages,
         } => crate::pivot::prepare_create_layout(
             host,
             revision,
@@ -981,6 +984,7 @@ pub(crate) fn prepare(
             &rows,
             &columns,
             &values,
+            &pages,
         ),
         WorkbookCommand::PivotRefresh {
             sheet,

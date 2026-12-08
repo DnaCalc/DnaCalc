@@ -3262,6 +3262,7 @@ fn dc_8wp_15__layout_edit_crosses_the_worker_wire() {
             rows: vec![0],
             columns: vec![1],
             values: vec![(3, "sum".into()), (4, "sum".into())],
+            pages: vec![],
         },
     );
     assert!(created.accepted, "{created:?}");

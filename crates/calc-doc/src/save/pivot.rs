@@ -1366,6 +1366,7 @@ fn fresh_table(table: &PivotTable) -> Vec<u8> {
     if !table.col_items.is_empty() {
         out.extend(col_items(table));
     }
+    out.extend(page_fields(&table.page_fields));
     out.extend(format!("<dataFields count=\"{}\">", table.data_fields.len()).as_bytes());
     for data in &table.data_fields {
         out.extend(b"<dataField");
@@ -1491,8 +1492,9 @@ fn add_new<S: Borrow<crate::load::LoadedSheet>>(
             .ok_or_else(|| bad(&table.part, "The new pivot cache is unavailable"))?;
         // Use the engine's same layout validation; the codec only writes neutral definitions.
         // Host/engine already validated the supported row/value layout and actual source snapshot.
+        // A report filter of a new pivot shows (All) (dc-8wp.15).
         if table.row_fields.is_empty()
-            || !table.page_fields.is_empty()
+            || table.page_fields.iter().any(|p| p.selected_item.is_some())
             || table.data_fields.is_empty()
             || cache.snapshot.is_none()
         {

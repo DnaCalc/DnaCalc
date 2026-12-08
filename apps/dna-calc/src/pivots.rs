@@ -412,6 +412,7 @@ pub fn controls(controller: Controller) -> AnyView {
     let source_fields = RwSignal::new(Vec::<String>::new());
     let row_field = RwSignal::new("0".to_owned());
     let column_field = RwSignal::new(String::new());
+    let filter_field = RwSignal::new(String::new());
     let value_field = RwSignal::new("1".to_owned());
     let destination = RwSignal::new("D3".to_owned());
     let subtotal = RwSignal::new("sum".to_owned());
@@ -456,6 +457,7 @@ pub fn controls(controller: Controller) -> AnyView {
                                 value_field.set(if fields.len() > 1 { "1" } else { "0" }.into());
                                 row_field.set("0".into());
                                 column_field.set(String::new());
+                                filter_field.set(String::new());
                                 source_fields.set(fields);
                             }
                             Err(reason) => {
@@ -485,6 +487,11 @@ pub fn controls(controller: Controller) -> AnyView {
             controller.say("Choose different fields for Rows and Columns", true);
             return;
         }
+        let filter = filter_field.get_untracked().parse::<u32>().ok();
+        if filter.is_some() && (filter == Some(row) || filter == column) {
+            controller.say("Choose a Filter field that is not on Rows or Columns", true);
+            return;
+        }
         let destination = destination.get_untracked();
         let subtotal = subtotal.get_untracked();
         controller.after_input(move || {
@@ -502,6 +509,7 @@ pub fn controls(controller: Controller) -> AnyView {
                     rows: vec![row],
                     columns: column.into_iter().collect(),
                     values: vec![(value, subtotal)],
+                    pages: filter.into_iter().collect(),
                 },
                 move |outcome| {
                     if outcome.accepted {
@@ -612,6 +620,7 @@ pub fn controls(controller: Controller) -> AnyView {
                         <div class="dc-command-row">
                             {source_field_select("Rows ", "pivot-create-row", source_fields, row_field, false, Some(column_field))}
                             {source_field_select("Columns ", "pivot-create-column", source_fields, column_field, true, Some(row_field))}
+                            {source_field_select("Filter ", "pivot-create-filter", source_fields, filter_field, true, Some(row_field))}
                             {source_field_select("Values ", "pivot-create-value", source_fields, value_field, false, None)}
                         </div>
                         <div class="dc-command-row">

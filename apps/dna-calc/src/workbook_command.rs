@@ -51,6 +51,7 @@ workbook_commands! { WorkbookCommand => Intent {
         rows: Vec<u32>,
         columns: Vec<u32>,
         values: Vec<(u32, String)>,
+        pages: Vec<u32>,
     },
     PivotSetLayout {
         sheet: Target => wire_sheet,

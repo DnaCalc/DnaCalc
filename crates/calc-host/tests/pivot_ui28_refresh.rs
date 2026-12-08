@@ -507,6 +507,7 @@ fn dc_8wp_15__create_two_axes_through_the_same_walk() {
             rows: vec![0],
             columns: vec![1],
             values: vec![(3, "sum".into()), (4, "sum".into())],
+            pages: vec![],
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -901,6 +902,7 @@ fn dc_8wp_15__saves_for_the_excel_replay_reopen_to_the_same_cells() {
                 rows,
                 columns,
                 values,
+                pages: vec![],
             },
         ));
         assert!(receipt.accepted(), "{receipt:?}");
@@ -1020,6 +1022,7 @@ fn dc_8wp_15__a_new_pivot_lists_its_items_in_ascending_order_as_excel_creates_it
             rows: vec![0],
             columns: vec![],
             values: vec![(3, "sum".into())],
+            pages: vec![],
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -1052,4 +1055,100 @@ fn dc_8wp_15__a_new_pivot_lists_its_items_in_ascending_order_as_excel_creates_it
         got.insert(address.clone(), text);
     }
     assert_eq!(got, want);
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the m2 fixture set.
+fn dc_8wp_15__a_new_pivot_with_a_report_filter_lays_out_as_excel_creates_it() {
+    // m2 layout-page-filter-medium2: Excel created a pivot at A3 over Source!A1:E37 with Product as its report filter,
+    // Region on the rows and the sum of Amount: Product and (All) in A1:B1, the table at A3:B9. DNA Calc creates the
+    // same at Source!H3 and is compared cell for cell, seven columns to the right (the value caption aside: the job
+    // named it `Sum Amount`, creation gives `Sum of Amount`).
+    const BUILT: &[u8] = include_bytes!("fixtures/pivot/m2-formatting/built.xlsx");
+    const FORMATS: &str = include_str!("fixtures/pivot/m2-formatting/formats.tsv");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(BUILT.to_vec()));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = book
+        .host()
+        .sheets()
+        .iter()
+        .find(|s| s.name().text().to_string_lossy() == "Source")
+        .unwrap()
+        .id();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotCreateLayout {
+            revision: book.host().revision().get(),
+            source: calc_host::value::GridArea::new(at(sheet, "A1"), at(sheet, "E37")).unwrap(),
+            destination: "Source!H3".into(),
+            rows: vec![0],
+            columns: vec![],
+            values: vec![(3, "sum".into())],
+            pages: vec![1],
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let mut want = BTreeMap::new();
+    for line in FORMATS.lines().skip(1) {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f[0] != "layout-page-filter-medium2" || f[1] == "B3" {
+            continue;
+        }
+        let split = f[1].find(|c: char| c.is_ascii_digit()).unwrap();
+        let column = char::from(f[1].as_bytes()[0] + 7);
+        assert_eq!(split, 1, "{line}");
+        let value = if f[2] == "n" {
+            format!("n\t{}", f[3].parse::<f64>().unwrap())
+        } else {
+            format!("{}\t{}", f[2], f[3])
+        };
+        want.insert(format!("{column}{}", &f[1][split..]), value);
+    }
+    assert_eq!(want.len(), 15, "{want:?}");
+    let keys: Vec<CellKey> = want.keys().map(|a| at(sheet, a)).collect();
+    let page = project(book.host(), &ProjectionRequest { cells: keys }).unwrap();
+    let mut got = BTreeMap::new();
+    for (address, cell) in want.keys().zip(page.cells()) {
+        let value = match cell.value() {
+            ProjectedValue::Literal(v) => v.clone(),
+            ProjectedValue::Calculated { value, .. } => value.clone(),
+            other => panic!("{address}: {other:?}"),
+        };
+        let text = match value.core_ref() {
+            CoreRef::Number(n) => format!("n\t{n}"),
+            CoreRef::Text(t) => format!("s\t{}", t.to_string_lossy()),
+            other => format!("{other:?}"),
+        };
+        got.insert(address.clone(), text);
+    }
+    assert_eq!(got, want);
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|t| t.area.first() == at(sheet, "H3"))
+        .unwrap()
+        .clone();
+    assert_eq!(table.page_fields.len(), 1);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(saved));
+    let reopened =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let again = reopened
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|t| t.area.first() == at(sheet, "H3"))
+        .unwrap()
+        .clone();
+    assert_eq!(again.page_fields, table.page_fields);
+    assert_eq!(
+        again.location.get("rowPageCount").map(String::as_str),
+        Some("1")
+    );
 }
