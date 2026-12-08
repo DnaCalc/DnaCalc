@@ -121,8 +121,9 @@ fn field(records: &[Record<'_>], at: &mut usize, cache_items: usize) -> Option<F
     let items = p.u16("Sxvd").ok()? as i16;
     let length = p.u16("Sxvd").ok()?;
     let name = no_cch(&mut p, length)?;
-    if !p.done() || axis & !0x000F != 0 || subtotals & 0xF000 != 0
-        || u32::from(count_sub) != (subtotals & 0x0FFF).count_ones() || items < 0
+    // The reserved bits of sxaxis and grbitSub are ignored, as MS-XLS says.
+    let (axis, subtotals) = (axis & 0x000F, subtotals & 0x0FFF);
+    if !p.done() || u32::from(count_sub) != subtotals.count_ones() || items < 0
         || name.as_ref().is_some_and(|n| n.is_empty() || n.len() > 255) {
         return None;
     }
@@ -139,8 +140,9 @@ fn field(records: &[Record<'_>], at: &mut usize, cache_items: usize) -> Option<F
         let cache = p.u16("SXVI").ok()? as i16;
         let length = p.u16("SXVI").ok()?;
         let name = no_cch(&mut p, length)?;
-        // fFormula (calculated items) and the reserved bits are not converted.
-        if !p.done() || !(0..=12).contains(&kind) || flags & !0x0013 != 0
+        // fFormula (a calculated item) is not converted; the reserved bits are ignored.
+        let flags = flags & 0x001B;
+        if !p.done() || !(0..=12).contains(&kind) || flags & 0x0008 != 0
             || (kind == 0) != (cache >= 0) || (kind != 0 && flags != 0)
             || (kind == 0 && cache as usize >= cache_items)
             || name.as_ref().is_some_and(|n| n.len() > 254) {
@@ -175,9 +177,10 @@ fn field(records: &[Record<'_>], at: &mut usize, cache_items: usize) -> Option<F
         p.skip(8, "SXVDEx_Opt").ok()?;
         no_cch(&mut p, count)?
     };
-    // Reserved bits, fServerBased (no server source here), fCalculatedField and fHideNewItems
-    // (OLAP only) are not converted.
-    if !p.done() || flags & 0x001F_A1C0 != 0 {
+    // fServerBased (no server source here), fCalculatedField and fHideNewItems (OLAP only) are
+    // not converted; the reserved bits are ignored.
+    let flags = flags & !0x001F_0140;
+    if !p.done() || flags & 0x0000_A080 != 0 {
         return None;
     }
     *at += 1;
@@ -230,9 +233,11 @@ fn extra(record: &Record<'_>) -> Option<Extra> {
     let page_style = no_cch(&mut p, page_style)?;
     let table_style = no_cch(&mut p, table_style)?;
     let vacated_style = no_cch(&mut p, vacated_style)?;
-    if !p.done() || layout & 0xFC00 != 0 || options & 0xFF00 != 0 {
+    if !p.done() {
         return None;
     }
+    // The reserved and unused bits are ignored.
+    let (layout, options) = (layout & 0x01FF, options & 0x00FF);
     Some(Extra { flags: [layout, options], page_rows, page_columns, error, null, tag, page_style, table_style, vacated_style })
 }
 
@@ -400,10 +405,8 @@ fn view(records: &[Record<'_>], start: usize, caches: &BTreeMap<usize, CacheShap
         if !ex9.continues.is_empty() || word(b, 0)? != SXVIEWEX9 || b.len() < 17 {
             return None;
         }
-        print = u32::from_le_bytes(b[8..12].try_into().ok()?);
-        if print & !0x0000_0026 != 0 {
-            return None;
-        }
+        // fPrintTitles, fLineMode and fRepeatItemsOnEachPrintedPage; the rest is reserved.
+        print = u32::from_le_bytes(b[8..12].try_into().ok()?) & 0x0000_0026;
         let override_format = word(b, 12)?;
         if override_format != 1 {
             auto_format = override_format;
@@ -1008,6 +1011,22 @@ mod tests {
         let mut saved = Vec::new();
         crate::write(plan, &mut saved).unwrap();
         check(&crate::open(source(&saved), &crate::OpenPolicy::default()).unwrap());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reserved_item_bit_is_ignored() {
+        // SXVI reserved1, which MS-XLS says to ignore; a real Excel file (EUSES
+        // burials_arlington.xls) sets it on one item.
+        let bytes = workbook(view(0x0004));
+        let report = crate::legacy_workbook_report(source(&bytes), &crate::OpenPolicy::default()).unwrap().unwrap();
+        assert_eq!(report.pivot_tables(), 0);
+        let document = crate::open(source(&bytes), &crate::OpenPolicy::default()).unwrap();
+        let mut ids = IdAllocator::<SheetId>::new();
+        let loaded = crate::load(&document, &mut ids).unwrap();
+        let table = &loaded.sheets()[0].pivots().tables[0];
+        assert_eq!(table.fields[0].items.iter().map(|i| (i.index, i.hidden)).collect::<Vec<_>>(),
+            [(Some(0), false), (Some(1), false), (None, false)]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
