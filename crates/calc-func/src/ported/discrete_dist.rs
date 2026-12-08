@@ -103,7 +103,10 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
 /// turns the guarded division `d / (x + np)` into `#DIV/0!`; outside it, non-finite deviance
 /// returns `#NUM!`.
 pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
-    if excel_deviance_in_series(x, np) {
+    // Excel 16.0.20625.20174 (pt9a, dc-hq2ec: 400 random BETA.DIST densities with both shapes in
+    // 1e306..DBL_MAX): a stored `x + np` that overflows takes the series, whatever the extended test
+    // says: #NUM! when `2x` overflows, #DIV/0! otherwise.
+    if excel_deviance_in_series(x, np) || !excel_x87_add(x, np).is_finite() {
         // Excel 16.0.20625 (fuzz dc-j9k.776, bisected to the ULP at x = 2^1023): the series' `2x`
         // overflowing is #NUM!, and it comes before the sum's #DIV/0!. At x = 0x7fdfffffffffffff,
         // where `2x` is finite, the sum's #DIV/0! stands.
@@ -116,11 +119,6 @@ pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
         }
         let value = excel_deviance_series(x, np);
         return if value.is_finite() { Ok(value) } else { Err(NUM) };
-    }
-    // Excel 16.0.20625 (fuzz dc-j9k.776, 13 grid rows x in {0.3, 0.5}, shapes near DBL_MAX): outside the
-    // series an overflowing `x + np` is #NUM! as well, though the sum is not an operand here.
-    if !excel_x87_add(x, np).is_finite() {
-        return Err(NUM);
     }
     // Excel 16.0.20625 (fuzz sweep BETA.DIST densities, pt9a dc-hq2ec): a stored ratio below DBL_MIN
     // is #NUM!, as POISSON.DIST's is (dc-6hlvj). Only huge counts reach it (np > x / DBL_MIN).
@@ -263,16 +261,23 @@ fn binom_exponent(x: f64, n: f64, p: f64, q: f64) -> f64 {
 
 fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
     let lc = excel_x87_sub(stirling_error(n), stirling_error(x));
-    let d1 = deviance_checked(x, excel_x87_mul(n, p))?;
-    let lc = excel_x87_sub(lc, d1);
-    let lc = excel_x87_sub(lc, stirling_error(n - x));
+    let d1 = deviance_checked(x, excel_x87_mul(n, p));
     // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
     // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
     // call keeps #DIV/0! at that size.
     let d2 = match deviance_checked(n - x, excel_x87_mul(n, q)) {
-        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => return Err(NUM),
-        other => other?,
+        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => Err(NUM),
+        other => other,
     };
+    // Excel 16.0.20625.20174 (pt9a, dc-hq2ec): both calls run, and a #NUM! from either wins over a
+    // #DIV/0! from the other (BETA.DIST(0.9745, 6.6e307, 8.05e307, FALSE): the first call's sum
+    // overflows, the second call's product overflows; Excel answers #NUM!).
+    let (d1, d2) = match (d1, d2) {
+        (Err(WorksheetErrorCode::Num), _) | (_, Err(WorksheetErrorCode::Num)) => return Err(NUM),
+        (d1, d2) => (d1?, d2?),
+    };
+    let lc = excel_x87_sub(lc, d1);
+    let lc = excel_x87_sub(lc, stirling_error(n - x));
     let lc = excel_x87_sub(lc, d2);
     if lc.is_finite() {
         Ok(lc)

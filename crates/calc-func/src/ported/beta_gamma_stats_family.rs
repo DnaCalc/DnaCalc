@@ -939,6 +939,32 @@ mod tests {
     /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec): the unit-shape cumulative arms
     /// store `a * LN(x)` (and `b * LN(1 - x)`); when that product overflows, BETA.DIST is #NUM!, not
     /// the 0 or 1 its exponential would give. Where the product stays finite the answer is 0 or 1.
+    /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec; 400 random densities with both
+    /// shapes in 1e306..DBL_MAX): in the binomial form each deviance call whose stored sum `x + np`
+    /// overflows takes the series, where an overflowing `2x` is #NUM! and otherwise the sum gives
+    /// #DIV/0!; and a #NUM! from either call wins over a #DIV/0! from the other (the last row: the
+    /// first call's sum overflows, the second call's product overflows).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_density_both_shapes_huge_error_order() {
+        let rows: &[(u64, u64, u64, WorksheetErrorCode)] = &[
+            (0x3fd3ae4fb9ea65f8, 0x7fe10c9401d94627, 0x7fdab520474a77b5, WorksheetErrorCode::Div0),
+            (0x3fd1135841460984, 0x7fdf99863ea254a5, 0x7fd7f59278bed9e3, WorksheetErrorCode::Div0),
+            (0x3feb7fbb2e226de3, 0x7fdda5250f9a7de8, 0x7fddbbe0064b034c, WorksheetErrorCode::Div0),
+            (0x3fb7be310c285d48, 0x7fe9a0352df893d4, 0x7fa0593ade10bb77, WorksheetErrorCode::Num),
+            (0x3fe1aa511d2c36ed, 0x7febd4d0d58f0d56, 0x7fa453558af2f067, WorksheetErrorCode::Num),
+            (0x3fa06f717385ded0, 0x7fd4011a32a1e421, 0x7f92b5322f0c9a33, WorksheetErrorCode::Num),
+            (0x3fe3ae2612605675, 0x7fdfa1570e31cc16, 0x7fde316eeaee6522, WorksheetErrorCode::Div0),
+            (0x3fc9ed349a39bb18, 0x7fde48959fd06626, 0x7fd86d81e64f98c3, WorksheetErrorCode::Div0),
+            (0x3fe4bd21fe25ab77, 0x7fdebeb49b7ee734, 0x7fe090d7669892f4, WorksheetErrorCode::Num),
+            (0x3fef2f7c5b11d9d5, 0x7fd78640a80bca49, 0x7fdca51f1125f4d7, WorksheetErrorCode::Num),
+        ];
+        for &(x, a, b, code) in rows {
+            let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
+            assert_eq!(beta_dist_kernel(x, a, b, false, 0.0, 1.0), Err(code), "{x} {a:e} {b:e}");
+        }
+    }
+
     /// Excel 16.0.20625.20142 (fuzz sweep rows, dc-hq2ec): the density with a first shape just above
     /// 1 and a huge second shape is #NUM! where the binomial deviance's stored ratio
     /// `(a - 1) / ((a + b - 2) x)` falls below DBL_MIN, as POISSON.DIST's does (dc-6hlvj).
