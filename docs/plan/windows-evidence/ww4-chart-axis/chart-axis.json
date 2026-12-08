@@ -1,0 +1,1987 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "Chart axis",
+  "selection": "Exact minimum, maximum or major unit",
+  "readings": [
+    {
+      "id": "chart-axis-20527",
+      "source": "C:\\Work\\DnaCalc\\codex-runs\\ww4\\research\\chart-axis.json",
+      "excel_build": "16.0.20527",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "lane": "ww4",
+      "timestamp_utc": "2026-11-22T12:29:03.2556029Z",
+      "bitness": "64"
+    }
+  ],
+  "witnesses": [
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_18-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_1_18-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4023000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_0_9.5-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4023000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_0_9.5-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4023051eb851eb85",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_0_9.51-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4023051eb851eb85",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_0_9.51-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x40230a3d70a3d70a",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_0_9.52-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x40230a3d70a3d70a",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_0_9.52-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4033000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_0_19-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x4033000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_0_19-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x40330a3d70a3d70a",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_0_19.04-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x40330a3d70a3d70a",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-pos_0_19.04-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_8334-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_8334-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_8334-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_8334-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_8334-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4054d5c28f5c28f6",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_8334-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_95_100-min",
+      "expected_bits": "0x4057000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_95_100-max",
+      "expected_bits": "0x4059400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_95_100-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_95_100-min",
+      "expected_bits": "0x4057000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_95_100-max",
+      "expected_bits": "0x4059400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4057c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_95_100-major_unit",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_99_100-min",
+      "expected_bits": "0x405899999999999a",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_99_100-max",
+      "expected_bits": "0x40590ccccccccccd",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_99_100-major_unit",
+      "expected_bits": "0x3fc999999999999a",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_99_100-min",
+      "expected_bits": "0x405899999999999a",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_99_100-max",
+      "expected_bits": "0x40590ccccccccccd",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4058c00000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_99_100-major_unit",
+      "expected_bits": "0x3fc999999999999a",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-neg_100_90-min",
+      "expected_bits": "0xc059800000000000",
+      "calc_func": "0xc05e000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-neg_100_90-max",
+      "expected_bits": "0xc055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-neg_100_90-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-neg_100_90-min",
+      "expected_bits": "0xc059800000000000",
+      "calc_func": "0xc05e000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-neg_100_90-max",
+      "expected_bits": "0xc055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0xc059000000000000",
+        "0xc056800000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-neg_100_90-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x0000000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-const_0-max",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x3ff3333333333334"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x0000000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-const_0-major_unit",
+      "expected_bits": "0x3fb999999999999a",
+      "calc_func": "0x3fc999999999999a"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x0000000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-const_0-max",
+      "expected_bits": "0x3ff0000000000000",
+      "calc_func": "0x3ff3333333333334"
+    },
+    {
+      "args": [
+        "0x0000000000000000",
+        "0x0000000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-const_0-major_unit",
+      "expected_bits": "0x3fb999999999999a",
+      "calc_func": "0x3fc999999999999a"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_h100-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_h100-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_h130-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_h130-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "column",
+        "height=200",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_18_h200-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_18_h216-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "column",
+        "height=260",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_18_h260-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4032000000000000",
+        "column",
+        "height=360",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_18_h360-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4036000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_22_h100-max",
+      "expected_bits": "0x403e000000000000",
+      "calc_func": "0x4039000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4036000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_22_h100-major_unit",
+      "expected_bits": "0x4024000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4044000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_40_h100-max",
+      "expected_bits": "0x404e000000000000",
+      "calc_func": "0x4046800000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4044000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_40_h100-major_unit",
+      "expected_bits": "0x4034000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4044000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_40_h130-max",
+      "expected_bits": "0x4049000000000000",
+      "calc_func": "0x4046800000000000"
+    },
+    {
+      "args": [
+        "0x3ff0000000000000",
+        "0x4044000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_40_h130-major_unit",
+      "expected_bits": "0x4024000000000000",
+      "calc_func": "0x4014000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h100-min",
+      "expected_bits": "0x4055400000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h100-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=100",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h100-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h130-min",
+      "expected_bits": "0x4055400000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h130-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=130",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h130-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h165-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h165-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h165-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=200",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h200-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=200",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h200-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=200",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h200-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h216-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h216-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h216-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=260",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h260-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=260",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h260-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=260",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h260-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=360",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h360-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=360",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h360-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=360",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_h360-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-pos_1_14_bar-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-pos_1_14_bar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-pos_1_14_radar-max",
+      "expected_bits": "0x402c000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100_column-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100_column-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_84_100_column-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100_line-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100_line-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_84_100_line-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_84_100_bar-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_84_100_bar-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_84_100_bar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_84_100_area-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_84_100_area-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_84_100_area-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_84_100_radar-min",
+      "expected_bits": "0x4052c00000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_84_100_radar-max",
+      "expected_bits": "0x4059000000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4055000000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_84_100_radar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_column-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_column-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "column",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-high_90_100_column-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100_line-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100_line-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "line",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "line-high_90_100_line-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_90_100_bar-min",
+      "expected_bits": "0x4055400000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_90_100_bar-max",
+      "expected_bits": "0x405a400000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-high_90_100_bar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_90_100_area-min",
+      "expected_bits": "0x4055000000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_90_100_area-max",
+      "expected_bits": "0x4059800000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "area",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "area-high_90_100_area-major_unit",
+      "expected_bits": "0x4000000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_90_100_radar-min",
+      "expected_bits": "0x4055400000000000",
+      "calc_func": "0x0000000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_90_100_radar-max",
+      "expected_bits": "0x4059000000000000",
+      "calc_func": "0x405e000000000000"
+    },
+    {
+      "args": [
+        "0x4056800000000000",
+        "0x4059000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-high_90_100_radar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4034000000000000"
+    },
+    {
+      "args": [
+        "0xc008000000000000",
+        "0x4024000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-strad_3_10_bar-min",
+      "expected_bits": "0xc014000000000000",
+      "calc_func": "0xc010000000000000"
+    },
+    {
+      "args": [
+        "0xc008000000000000",
+        "0x4024000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-strad_3_10_bar-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4028000000000000"
+    },
+    {
+      "args": [
+        "0xc008000000000000",
+        "0x4024000000000000",
+        "bar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "bar-strad_3_10_bar-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0xc008000000000000",
+        "0x4024000000000000",
+        "scatter",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "min"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "scatter-strad_3_10_scatter-min",
+      "expected_bits": "0x0000000000000000",
+      "calc_func": "0xc010000000000000"
+    },
+    {
+      "args": [
+        "0xc008000000000000",
+        "0x4024000000000000",
+        "radar",
+        "height=216",
+        "width=360",
+        "font=10.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "radar-strad_3_10_radar-max",
+      "expected_bits": "0x4024000000000000",
+      "calc_func": "0x4028000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=12.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_fs12-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=12.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_fs12-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=16.0",
+        "max"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_fs16-max",
+      "expected_bits": "0x402e000000000000",
+      "calc_func": "0x4030000000000000"
+    },
+    {
+      "args": [
+        "0x4024000000000000",
+        "0x4028000000000000",
+        "0x4022000000000000",
+        "0x4026000000000000",
+        "0x402c000000000000",
+        "column",
+        "height=165",
+        "width=360",
+        "font=16.0",
+        "major_unit"
+      ],
+      "reading": "chart-axis-20527",
+      "id": "column-pos_1_14_fs16-major_unit",
+      "expected_bits": "0x4014000000000000",
+      "calc_func": "0x4000000000000000"
+    }
+  ]
+}

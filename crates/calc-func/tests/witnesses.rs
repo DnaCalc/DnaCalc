@@ -2266,3 +2266,60 @@ fn dc_2pfoa_ztest_rounds_the_sample_mean_quotient() {
     let args = [json!(column), json!("0x3f3c2daeb5e62800"), json!("0x3c20000000000000")];
     assert_eq!(witness_call::calculate("ZTEST", &args, None, None, true), "0x3fe0000000000000");
 }
+
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-n4jwx: with both shapes above 1, an
+/// A&S 26.5.20 start that underflows to zero (`b * exp(2 w)` overflows at tiny p) is the interior start
+/// 0.5, not #NUM!. The search then descends from 0.5 until a correction falls to the 1e-150 tolerance
+/// (answers near 1e-151, far above the true roots), or publishes 0.5 when the density there underflows
+/// (second shapes from about 1e3). A huge second shape keeps #NUM! (dc-j9k.559). calc-func answered
+/// #NUM! for every row below.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_start_that_underflows_is_the_interior_half() {
+    for (function, p, a, b, expected) in [
+        ("BETAINV", "0x024ebf4a7668f2f8", "0x3ff01acd971c3f09", "0x40538eec17b47761", "0x208b8d0268e3f000"),
+        ("BETAINV", "0x0534d3f8d82ab5db", "0x3ff187bd14534d6d", "0x4053382507ba4b2b", "0x20b1db6ef25670d8"),
+        ("BETAINV", "0x082b05e9b22127d7", "0x3ff0573b09328c32", "0x40200f68f2e07bec", "0x20a0d9cf99cf5ba0"),
+        ("BETAINV", "0x00b6fa47d4e4a3d0", "0x3ff2962d7143bde9", "0x404744801ebbbc14", "0x20c21168118c8108"),
+        ("BETAINV", "0x0c52b41fad9f8b95", "0x3ff1884c9ee6704b", "0x40a11c4231b438bf", "0x3fe0000000000000"),
+        ("BETAINV", "0x1f5339ec5754e023", "0x3ffcdeee48008aff", "0x7c07df38793a42cb", "0x3fe0000000000000"),
+        ("BETA.INV", "0x06f9220a1a698835", "0x3ff139fb656d969f", "0x4080d4f63a46a40b", "0x209017756df0d308"),
+        ("BETA.INV", "0x05a3982c21f85d32", "0x3ff273d65be40256", "0x40770d8521dba4fc", "0x20c22b8050eeeadc"),
+        ("BETA.INV", "0x1677716f181daf37", "0x3ffd7cfed19d6fc8", "0x7ca9289093dd2ddc", "0x3fe0000000000000"),
+    ] {
+        let args = serde_json::json!([p, a, b]);
+        assert_eq!(
+            witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{function} {args}"
+        );
+    }
+}
+
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-exlvh: BETA.DIST with a positive
+/// subnormal x computed in the formula (`POWER(2,-1022)*(1+m*2^-52)-POWER(2,-1022)`; a cell write
+/// stores 0) is 0 on the default unit interval, density and cumulative alike: the stored coordinate
+/// flushes as it does on a scaled interval. calc-func returned the density or the cdf at x.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_dist_subnormal_x_on_the_unit_interval_is_the_bound() {
+    let in_formula = calc_verdict::WitnessInvocation {
+        input_transport: Some("formula_literals".into()),
+        ..Default::default()
+    };
+    for (x, a, b, cumulative) in [
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x7e37e43c8800759c", false),
+        ("0x00000585c36eab73", "0x3fd3333333333333", "0x7e6ddd4baa009303", false),
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x4008000000000000", false),
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x7e37e43c8800759c", true),
+        ("0x000000bc807527ed", "0x3feccccccccccccd", "0x7f423a516e82d9ba", false),
+        ("0x000e61acf033d1a4", "0x3fe0000000000000", "0x7e37e43c8800759c", false),
+    ] {
+        let args = serde_json::json!([x, a, b, cumulative]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, Some(&in_formula), true),
+            "0x0000000000000000",
+            "BETA.DIST {args}"
+        );
+    }
+}

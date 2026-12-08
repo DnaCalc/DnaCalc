@@ -124,9 +124,11 @@ pub fn pv(
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, periods, payment_value, future_value])?;
-    // Only exact zero takes the linear route. For a nonzero rate whose
+    // Only zero takes the linear route. For a nonzero rate whose
     // stored growth base rounds to one, the annuity term is zero, not nper.
-    if periodic_rate == 0.0 {
+    // A subnormal rate reads as zero here (Excel 16.0.20527 through Touchstone, dc-rdyv3: an
+    // in-formula PV(2^-1022 m - 2^-1022, 10, -100, 1000) is 0, the linear answer).
+    if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
         return Ok(-(future_value + payment_value * periods));
     }
     // As FV: the growth of the stored 1 + rate, then the stored quotient of the balances, every step
@@ -170,7 +172,9 @@ pub fn fv(
     // with each operation stored from PC64. Small-rate controls keep only
     // exact zero on the linear route, including measured cancellation at 2^-53.
     // Reuse FV's growth stage; PV retains its own composition above.
-    let term = if periodic_rate == 0.0 {
+    // A subnormal rate reads as zero for the term (Excel 16.0.20527 through Touchstone, dc-rdyv3:
+    // an in-formula FV(1e-310, 10, -100, 1000) is 0); its stored growth base is already 1.
+    let term = if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
         periods
     } else {
         let end_term = excel_underflow_to_zero(excel_x87_div(factor - 1.0, periodic_rate));
@@ -340,7 +344,9 @@ pub fn nper(
     };
 
     validate_finite(&[periodic_rate, payment_value, present_value, future_value])?;
-    if periodic_rate == 0.0 {
+    // A subnormal rate takes the zero-rate route (Excel 16.0.20527 through Touchstone, dc-rdyv3:
+    // an in-formula NPER(1e-310, -100, 1000) is 10).
+    if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
         if payment_value == 0.0 {
             return Err(FinancialError::Div0); // live-probed: #DIV/0!
         }
