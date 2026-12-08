@@ -2571,3 +2571,107 @@ fn dc_8wp_16__typing_over_a_row_label_renames_the_item_as_excel_does() {
         assert_eq!(book.host().revision(), revision);
     }
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the ww11 fixture set.
+fn dc_8wp_16__a_shared_cache_keeps_the_pivot_whose_fields_survive_as_excel_does() {
+    // ww11 shared-cache: one cache, LeftPivot (Region, Sum of Amount) and RightPivot (Product, Month, Sum of Units).
+    // Source columns D (Amount) and A (Region) deleted, both refreshed: LeftPivot is the empty frame A3:C20 and
+    // RightPivot keeps its fields and values at J3:L13, also after a save and a reopen.
+    const BEFORE: &[u8] = include_bytes!("fixtures/pivot/ww11-shared-cache/before.xlsx");
+    const CELLS: &str = include_str!("fixtures/pivot/ww11-shared-cache/cells.tsv");
+    let want = |stage: &str| {
+        let mut ranges = BTreeMap::new();
+        let mut cells = BTreeMap::new();
+        for line in CELLS.lines().skip(1) {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f[0] != stage {
+                continue;
+            }
+            let name = if f[1] == "left" {
+                "LeftPivot"
+            } else {
+                "RightPivot"
+            };
+            ranges.insert(name.to_owned(), f[2].to_owned());
+            if f[3] != "-" {
+                let value = if f[4] == "n" {
+                    format!(
+                        "n\t{}",
+                        f64::from_bits(u64::from_str_radix(f[5], 16).unwrap())
+                    )
+                } else {
+                    format!("{}\t{}", f[4], f[5])
+                };
+                cells.insert(f[3].to_owned(), value);
+            }
+        }
+        (ranges, cells)
+    };
+    let now = |book: &HostSession| {
+        let state = book.host().model().definitions().pivots();
+        let ranges: BTreeMap<String, String> = state
+            .tables()
+            .map(|t| (t.name.clone(), a1(t.area)))
+            .collect();
+        let pivots = sheet(book, "Pivots");
+        let mut keys = Vec::new();
+        for r in 1..=30 {
+            for c in 1..=14 {
+                keys.push(CellKey::new(pivots, r, c).unwrap());
+            }
+        }
+        let page = project(
+            book.host(),
+            &ProjectionRequest {
+                cells: keys.clone(),
+            },
+        )
+        .unwrap();
+        let mut cells = BTreeMap::new();
+        for (key, cell) in keys.iter().zip(page.cells()) {
+            let value = match cell.value() {
+                ProjectedValue::Literal(v) => v.clone(),
+                ProjectedValue::Calculated { value, .. } => value.clone(),
+                _ => continue,
+            };
+            let text = match value.core_ref() {
+                CoreRef::Number(n) => format!("n\t{n}"),
+                CoreRef::Text(t) => format!("s\t{}", t.to_string_lossy()),
+                CoreRef::Error(e) => format!("e\t{}", e.excel_spelling()),
+                _ => continue,
+            };
+            cells.insert(format!("{}{}", letters(key.column()), key.row()), text);
+        }
+        (ranges, cells)
+    };
+    let mut book = open(BEFORE);
+    assert_eq!(now(&book), want("shared-cache-before"));
+    let source = sheet(&book, "Source");
+    for column in [4, 1] {
+        let receipt = book.dispatch(SkinIntent::EditAxis(
+            AxisEdit::new(source, Axis::Columns, AxisChange::Delete, column, 1).unwrap(),
+        ));
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    assert_eq!(now(&book), want("shared-cache-after-delete"));
+    for name in ["LeftPivot", "RightPivot"] {
+        let (sheet_id, part) = {
+            let state = book.host().model().definitions().pivots();
+            let table = state.tables().find(|t| t.name == name).unwrap();
+            (table.area.sheet(), table.part.clone())
+        };
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet: sheet_id,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        assert!(receipt.accepted(), "{name}: {receipt:?}");
+    }
+    assert_eq!(now(&book), want("shared-cache-after-refresh"));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert_eq!(now(&open(&saved)), want("reopened"));
+}

@@ -1992,27 +1992,32 @@ fn remap_fields(
     // stub-delete-all-columns), which takes only its first cell, holding #SPILL!, when the frame meets cells that
     // are not blank (the m5 scenarios src-clear-all, src-del-cols-all and src-del-row-header have such cells).
     // When only the value fields disappear, the measured single report keeps its axis labels.
+    // Each pivot of a shared cache is decided on its own: one that lost every field is the empty frame while the
+    // others keep the fields they still have (ww11 shared-cache: LeftPivot lost Region and Amount, RightPivot kept
+    // Product, Month and Sum of Units). The second value says every pivot of the cache is the empty frame.
     let survives = |field: i32| field >= 0 && map.get(field as usize).copied().flatten().is_some();
-    let tables: Vec<&PivotTable> = before.tables().filter(|t| t.cache_id == cache.id).collect();
-    let value_gone = tables
-        .iter()
-        .any(|t| t.data_fields.iter().all(|d| !survives(d.field as i32)));
-    let stub = tables.iter().any(|t| {
+    let lost_all = |t: &PivotTable| {
         !t.row_fields
             .iter()
             .chain(&t.column_fields)
             .any(|f| survives(*f))
             && !t.page_fields.iter().any(|p| survives(p.field as i32))
             && t.data_fields.iter().all(|d| !survives(d.field as i32))
-    });
-    if value_gone && !stub && tables.len() != 1 {
+    };
+    let tables: Vec<&PivotTable> = before.tables().filter(|t| t.cache_id == cache.id).collect();
+    let value_gone = tables
+        .iter()
+        .filter(|t| !lost_all(t))
+        .any(|t| t.data_fields.iter().all(|d| !survives(d.field as i32)));
+    let all_stub = tables.iter().all(|t| lost_all(t));
+    if value_gone && tables.len() != 1 {
         return Err(fail(
             "A labels-only report sharing a cache with other reports is not modelled",
         ));
     }
     for tables in after.sheets.values_mut() {
         for table in tables.tables.iter_mut().filter(|t| t.cache_id == cache.id) {
-            if stub {
+            if lost_all(table) {
                 *table = stub_table(table, names.len())?;
             } else {
                 *table = remap_table(table, &map, names.len())?;
@@ -2020,7 +2025,7 @@ fn remap_fields(
         }
     }
     after.caches.caches.insert(cache.id, Arc::new(remapped));
-    Ok(Some((after, stub)))
+    Ok(Some((after, all_stub)))
 }
 
 /// The pivot as the stub: its fields, none in an axis, no value field, one cell holding the error.
@@ -2381,7 +2386,12 @@ pub(crate) fn prepare_refresh(
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
-            if table.cache_id == cache.id {
+            // The empty pivot (no field at all) keeps its frame; a refresh draws nothing in it.
+            let empty = table.row_fields.is_empty()
+                && table.column_fields.is_empty()
+                && table.page_fields.is_empty()
+                && table.data_fields.is_empty();
+            if table.cache_id == cache.id && !empty {
                 let layout = calc_engine::pivot::layout(table, &cache)
                     .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
                 formats.extend(layout.number_formats);

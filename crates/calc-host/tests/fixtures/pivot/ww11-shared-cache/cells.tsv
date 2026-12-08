@@ -1,0 +1,123 @@
+stage	pivot	range	address	kind	value
+shared-cache-before	left	A3:B6	A3	s	Region
+shared-cache-before	left	A3:B6	B3	s	Sum of Amount
+shared-cache-before	left	A3:B6	A4	s	North
+shared-cache-before	left	A3:B6	B4	n	41b908b12a000000
+shared-cache-before	left	A3:B6	A5	s	South
+shared-cache-before	left	A3:B6	B5	n	41bc9c3830000000
+shared-cache-before	left	A3:B6	A6	s	Grand Total
+shared-cache-before	left	A3:B6	B6	n	41cad274ad000000
+shared-cache-before	right	J3:L13	J3	s	Product
+shared-cache-before	right	J3:L13	K3	s	Month
+shared-cache-before	right	J3:L13	L3	s	Sum of Units
+shared-cache-before	right	J3:L13	J4	s	A
+shared-cache-before	right	J3:L13	K4	s	Jan
+shared-cache-before	right	J3:L13	L4	n	402e000000000000
+shared-cache-before	right	J3:L13	K5	s	Feb
+shared-cache-before	right	J3:L13	L5	n	402e000000000000
+shared-cache-before	right	J3:L13	J6	s	A Total
+shared-cache-before	right	J3:L13	L6	n	403e000000000000
+shared-cache-before	right	J3:L13	J7	s	B
+shared-cache-before	right	J3:L13	K7	s	Jan
+shared-cache-before	right	J3:L13	L7	n	4026000000000000
+shared-cache-before	right	J3:L13	K8	s	Feb
+shared-cache-before	right	J3:L13	L8	n	4037000000000000
+shared-cache-before	right	J3:L13	J9	s	B Total
+shared-cache-before	right	J3:L13	L9	n	4041000000000000
+shared-cache-before	right	J3:L13	J10	s	C
+shared-cache-before	right	J3:L13	K10	s	Jan
+shared-cache-before	right	J3:L13	L10	n	4033000000000000
+shared-cache-before	right	J3:L13	K11	s	Feb
+shared-cache-before	right	J3:L13	L11	n	401c000000000000
+shared-cache-before	right	J3:L13	J12	s	C Total
+shared-cache-before	right	J3:L13	L12	n	403a000000000000
+shared-cache-before	right	J3:L13	J13	s	Grand Total
+shared-cache-before	right	J3:L13	L13	n	4056800000000000
+shared-cache-after-delete	left	A3:B6	A3	s	Region
+shared-cache-after-delete	left	A3:B6	B3	s	Sum of Amount
+shared-cache-after-delete	left	A3:B6	A4	s	North
+shared-cache-after-delete	left	A3:B6	B4	n	41b908b12a000000
+shared-cache-after-delete	left	A3:B6	A5	s	South
+shared-cache-after-delete	left	A3:B6	B5	n	41bc9c3830000000
+shared-cache-after-delete	left	A3:B6	A6	s	Grand Total
+shared-cache-after-delete	left	A3:B6	B6	n	41cad274ad000000
+shared-cache-after-delete	right	J3:L13	J3	s	Product
+shared-cache-after-delete	right	J3:L13	K3	s	Month
+shared-cache-after-delete	right	J3:L13	L3	s	Sum of Units
+shared-cache-after-delete	right	J3:L13	J4	s	A
+shared-cache-after-delete	right	J3:L13	K4	s	Jan
+shared-cache-after-delete	right	J3:L13	L4	n	402e000000000000
+shared-cache-after-delete	right	J3:L13	K5	s	Feb
+shared-cache-after-delete	right	J3:L13	L5	n	402e000000000000
+shared-cache-after-delete	right	J3:L13	J6	s	A Total
+shared-cache-after-delete	right	J3:L13	L6	n	403e000000000000
+shared-cache-after-delete	right	J3:L13	J7	s	B
+shared-cache-after-delete	right	J3:L13	K7	s	Jan
+shared-cache-after-delete	right	J3:L13	L7	n	4026000000000000
+shared-cache-after-delete	right	J3:L13	K8	s	Feb
+shared-cache-after-delete	right	J3:L13	L8	n	4037000000000000
+shared-cache-after-delete	right	J3:L13	J9	s	B Total
+shared-cache-after-delete	right	J3:L13	L9	n	4041000000000000
+shared-cache-after-delete	right	J3:L13	J10	s	C
+shared-cache-after-delete	right	J3:L13	K10	s	Jan
+shared-cache-after-delete	right	J3:L13	L10	n	4033000000000000
+shared-cache-after-delete	right	J3:L13	K11	s	Feb
+shared-cache-after-delete	right	J3:L13	L11	n	401c000000000000
+shared-cache-after-delete	right	J3:L13	J12	s	C Total
+shared-cache-after-delete	right	J3:L13	L12	n	403a000000000000
+shared-cache-after-delete	right	J3:L13	J13	s	Grand Total
+shared-cache-after-delete	right	J3:L13	L13	n	4056800000000000
+shared-cache-after-refresh	left	A3:C20	-	-	-
+shared-cache-after-refresh	right	J3:L13	J3	s	Product
+shared-cache-after-refresh	right	J3:L13	K3	s	Month
+shared-cache-after-refresh	right	J3:L13	L3	s	Sum of Units
+shared-cache-after-refresh	right	J3:L13	J4	s	A
+shared-cache-after-refresh	right	J3:L13	K4	s	Jan
+shared-cache-after-refresh	right	J3:L13	L4	n	402e000000000000
+shared-cache-after-refresh	right	J3:L13	K5	s	Feb
+shared-cache-after-refresh	right	J3:L13	L5	n	402e000000000000
+shared-cache-after-refresh	right	J3:L13	J6	s	A Total
+shared-cache-after-refresh	right	J3:L13	L6	n	403e000000000000
+shared-cache-after-refresh	right	J3:L13	J7	s	B
+shared-cache-after-refresh	right	J3:L13	K7	s	Jan
+shared-cache-after-refresh	right	J3:L13	L7	n	4026000000000000
+shared-cache-after-refresh	right	J3:L13	K8	s	Feb
+shared-cache-after-refresh	right	J3:L13	L8	n	4037000000000000
+shared-cache-after-refresh	right	J3:L13	J9	s	B Total
+shared-cache-after-refresh	right	J3:L13	L9	n	4041000000000000
+shared-cache-after-refresh	right	J3:L13	J10	s	C
+shared-cache-after-refresh	right	J3:L13	K10	s	Jan
+shared-cache-after-refresh	right	J3:L13	L10	n	4033000000000000
+shared-cache-after-refresh	right	J3:L13	K11	s	Feb
+shared-cache-after-refresh	right	J3:L13	L11	n	401c000000000000
+shared-cache-after-refresh	right	J3:L13	J12	s	C Total
+shared-cache-after-refresh	right	J3:L13	L12	n	403a000000000000
+shared-cache-after-refresh	right	J3:L13	J13	s	Grand Total
+shared-cache-after-refresh	right	J3:L13	L13	n	4056800000000000
+reopened	left	A3:C20	-	-	-
+reopened	right	J3:L13	J3	s	Product
+reopened	right	J3:L13	K3	s	Month
+reopened	right	J3:L13	L3	s	Sum of Units
+reopened	right	J3:L13	J4	s	A
+reopened	right	J3:L13	K4	s	Jan
+reopened	right	J3:L13	L4	n	402e000000000000
+reopened	right	J3:L13	K5	s	Feb
+reopened	right	J3:L13	L5	n	402e000000000000
+reopened	right	J3:L13	J6	s	A Total
+reopened	right	J3:L13	L6	n	403e000000000000
+reopened	right	J3:L13	J7	s	B
+reopened	right	J3:L13	K7	s	Jan
+reopened	right	J3:L13	L7	n	4026000000000000
+reopened	right	J3:L13	K8	s	Feb
+reopened	right	J3:L13	L8	n	4037000000000000
+reopened	right	J3:L13	J9	s	B Total
+reopened	right	J3:L13	L9	n	4041000000000000
+reopened	right	J3:L13	J10	s	C
+reopened	right	J3:L13	K10	s	Jan
+reopened	right	J3:L13	L10	n	4033000000000000
+reopened	right	J3:L13	K11	s	Feb
+reopened	right	J3:L13	L11	n	401c000000000000
+reopened	right	J3:L13	J12	s	C Total
+reopened	right	J3:L13	L12	n	403a000000000000
+reopened	right	J3:L13	J13	s	Grand Total
+reopened	right	J3:L13	L13	n	4056800000000000
