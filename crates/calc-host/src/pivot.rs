@@ -963,6 +963,99 @@ pub(crate) fn prepare_missing_items_limit(
 }
 
 /// Recompute an edited field layout from the current cache records, without reading source cells.
+/// The cache a layout change or a move draws from: its refreshed records, or the records the file saved (decision D1:
+/// a layout change on an unrefreshed pivot computes from the cache, as Excel does). The records of `axis_fields` get
+/// shared-item identities. Returns the source area and the cache.
+fn layout_cache(
+    host: &HostState,
+    cache: &PivotCache,
+    revision: u64,
+    at: CellKey,
+    axis_fields: impl IntoIterator<Item = usize>,
+) -> Result<(GridArea, Arc<PivotCache>), String> {
+    if !cache.unsupported.is_empty() {
+        return Err(fail("This source cache cannot be used for a layout change"));
+    }
+    let area = source_area(host, cache, at)?;
+    let mut cache = cache.clone();
+    if cache.snapshot.is_none() {
+        let saved = host
+            .loaded()
+            .pivot_records(cache.id, 100_000)
+            .map_err(|e| fail(e.detail))?;
+        if saved.truncated
+            || saved
+                .declared_count
+                .is_some_and(|n| n != saved.records.len() as u64)
+            || saved
+                .records
+                .iter()
+                .any(|row| row.len() != cache.fields.len())
+        {
+            return Err(fail("Saved pivot records are incomplete"));
+        }
+        let part = cache
+            .records_part
+            .clone()
+            .ok_or_else(|| fail("The source cache has no saved records"))?;
+        cache.snapshot = Some(Arc::new(PivotSnapshot {
+            records: saved.records,
+            origin: PivotSnapshotOrigin::FileRecords { part },
+            source_revision: revision,
+            numeric: host.recalc_context().numeric,
+        }));
+    }
+    // A field outside the saved axes can be stored inline. Give its records shared-item
+    // identities before the walk, preserving the actual file values and their origin.
+    let records = &mut Arc::make_mut(cache.snapshot.as_mut().expect("snapshot available")).records;
+    if records.iter().any(|row| row.len() != cache.fields.len()) {
+        return Err(fail("Pivot records are incomplete"));
+    }
+    for field in axis_fields {
+        let saved_field = cache
+            .fields
+            .get_mut(field)
+            .ok_or_else(|| fail("Invalid axis field"))?;
+        let mut indexes = BTreeMap::new();
+        for (index, item) in saved_field.items.iter().enumerate() {
+            indexes.entry(key(item)?).or_insert(index as u32);
+        }
+        for record in records.iter_mut() {
+            match &record[field] {
+                PivotItem::Index(index) if (*index as usize) < saved_field.items.len() => {}
+                PivotItem::Index(_) => return Err(fail("A saved pivot item index is invalid")),
+                item => {
+                    if saved_field.group.is_some() {
+                        return Err(fail("Inline grouped cache items are not modelled"));
+                    }
+                    let identity = key(item)?;
+                    let index = if let Some(index) = indexes.get(&identity) {
+                        *index
+                    } else {
+                        let index = u32::try_from(saved_field.items.len())
+                            .map_err(|_| fail("Too many saved cache items"))?;
+                        saved_field.items.push(item.clone());
+                        indexes.insert(identity, index);
+                        index
+                    };
+                    record[field] = PivotItem::Index(index);
+                }
+            }
+        }
+        saved_field.shared_items = Some(saved_field.items.len() as u32);
+    }
+    if cache
+        .fields
+        .iter()
+        .map(|field| field.items.len())
+        .sum::<usize>()
+        > 100_000
+    {
+        return Err(fail("Saved pivot items exceed the cache reader budget"));
+    }
+    Ok((area, Arc::new(cache)))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_set_layout(
     host: &HostState,
@@ -1054,92 +1147,13 @@ pub(crate) fn prepare_set_layout(
     if data_fields.is_empty() || (data_fields.len() > 1) != seen.contains(&-2) {
         return Err(fail("This layout change needs a valid Values position"));
     }
-    if !cache.unsupported.is_empty() {
-        return Err(fail("This source cache cannot be used for a layout change"));
-    }
-    let area = source_area(host, cache, selected.area.first())?;
-    let mut cache = (**cache).clone();
-    if cache.snapshot.is_none() {
-        let saved = host
-            .loaded()
-            .pivot_records(cache.id, 100_000)
-            .map_err(|e| fail(e.detail))?;
-        if saved.truncated
-            || saved
-                .declared_count
-                .is_some_and(|n| n != saved.records.len() as u64)
-            || saved
-                .records
-                .iter()
-                .any(|row| row.len() != cache.fields.len())
-        {
-            return Err(fail("Saved pivot records are incomplete"));
-        }
-        let part = cache
-            .records_part
-            .clone()
-            .ok_or_else(|| fail("The source cache has no saved records"))?;
-        cache.snapshot = Some(Arc::new(PivotSnapshot {
-            records: saved.records,
-            origin: PivotSnapshotOrigin::FileRecords { part },
-            source_revision: revision,
-            numeric: host.recalc_context().numeric,
-        }));
-    }
-    // A field outside the saved axes can be stored inline. Give its records shared-item
-    // identities before the walk, preserving the actual file values and their origin.
-    let records = &mut Arc::make_mut(cache.snapshot.as_mut().expect("snapshot available")).records;
-    if records.iter().any(|row| row.len() != cache.fields.len()) {
-        return Err(fail("Pivot records are incomplete"));
-    }
-    for field in rows
+    let axis_fields: Vec<usize> = rows
         .iter()
         .chain(&columns)
         .filter_map(|&field| usize::try_from(field).ok())
         .chain(pages.iter().map(|&field| field as usize))
-    {
-        let saved_field = cache
-            .fields
-            .get_mut(field)
-            .ok_or_else(|| fail("Invalid axis field"))?;
-        let mut indexes = BTreeMap::new();
-        for (index, item) in saved_field.items.iter().enumerate() {
-            indexes.entry(key(item)?).or_insert(index as u32);
-        }
-        for record in records.iter_mut() {
-            match &record[field] {
-                PivotItem::Index(index) if (*index as usize) < saved_field.items.len() => {}
-                PivotItem::Index(_) => return Err(fail("A saved pivot item index is invalid")),
-                item => {
-                    if saved_field.group.is_some() {
-                        return Err(fail("Inline grouped cache items are not modelled"));
-                    }
-                    let identity = key(item)?;
-                    let index = if let Some(index) = indexes.get(&identity) {
-                        *index
-                    } else {
-                        let index = u32::try_from(saved_field.items.len())
-                            .map_err(|_| fail("Too many saved cache items"))?;
-                        saved_field.items.push(item.clone());
-                        indexes.insert(identity, index);
-                        index
-                    };
-                    record[field] = PivotItem::Index(index);
-                }
-            }
-        }
-        saved_field.shared_items = Some(saved_field.items.len() as u32);
-    }
-    if cache
-        .fields
-        .iter()
-        .map(|field| field.items.len())
-        .sum::<usize>()
-        > 100_000
-    {
-        return Err(fail("Saved pivot items exceed the cache reader budget"));
-    }
-    let cache = Arc::new(cache);
+        .collect();
+    let (area, cache) = layout_cache(host, cache, revision, selected.area.first(), axis_fields)?;
     let mut after = (**before).clone();
     let changed = after
         .sheets
@@ -1262,6 +1276,137 @@ pub(crate) fn prepare_set_layout(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     edits.extend(page_edits);
+    append_number_formats(host, &formats, &mut edits)?;
+    edits.push(CellEdit::Pivots(Arc::new(after)));
+    Ok(edits)
+}
+
+/// Excel's `PivotTable.Location` (Move PivotTable) within the pivot's sheet, as M5 and M7 measured it
+/// (ovl-move-location-*, col-move-location): the pivot is drawn from its cache at the new first cell and its old cells
+/// are emptied; nonblank cells in the way leave it one cell holding #SPILL!; a first cell inside another pivot is
+/// refused with Excel's text and nothing changes.
+pub(crate) fn prepare_move(
+    host: &HostState,
+    sheet: SheetId,
+    revision: u64,
+    part: &str,
+    destination: &str,
+) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    if revision != host.revision().get() {
+        return Err(fail("The workbook changed before moving the pivot"));
+    }
+    let before = host.model().definitions().pivots();
+    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent a move"));
+    }
+    let selected = before
+        .sheet(sheet)
+        .and_then(|s| s.tables.iter().find(|t| t.part == part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    let destination = match host.resolve_reference_text(selected.area.first(), destination) {
+        calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
+        _ => {
+            return Err(fail(
+                "Enter one destination cell, including its sheet when needed",
+            ));
+        }
+    };
+    if destination.sheet() != sheet {
+        return Err(unmeasured(
+            "Moving a pivot to another worksheet is not modelled",
+        ));
+    }
+    if !selected.page_fields.is_empty() || selected.collapsed {
+        return Err(unmeasured(
+            "Moving a pivot with report filters or without room for its output is not modelled",
+        ));
+    }
+    if !selected.filters.is_empty() || !selected.unsupported.is_empty() {
+        return Err(fail(
+            "Moving a pivot with value filters or unsupported metadata is not modelled",
+        ));
+    }
+    // Excel refuses a first cell inside another pivot with this text (measured, ovl-move-location-onto-pivot).
+    if let Some(other) = before
+        .tables()
+        .find(|t| t.part != part && t.area.contains(destination))
+    {
+        let sheet_name = host
+            .model()
+            .sheet_by_id(destination.sheet())
+            .map(|s| s.name().text().to_string_lossy())
+            .unwrap_or_default();
+        return Err(format!(
+            "We couldn't complete the action for the PivotTable \"{}\" in the sheet \"{sheet_name}\" \
+            because there's already a PivotTable \"{}\" there. Make space and try again.",
+            selected.name, other.name
+        ));
+    }
+    if destination == selected.area.first() {
+        return Err(fail("The pivot already starts at that cell"));
+    }
+    let cache = before
+        .caches
+        .caches
+        .get(&selected.cache_id)
+        .ok_or_else(|| fail("The source cache is unavailable"))?;
+    let axis_fields: Vec<usize> = selected
+        .row_fields
+        .iter()
+        .chain(&selected.column_fields)
+        .filter_map(|&field| usize::try_from(field).ok())
+        .collect();
+    let (area, cache) = layout_cache(host, cache, revision, selected.area.first(), axis_fields)?;
+    let mut after = (**before).clone();
+    let moved = after
+        .sheets
+        .get_mut(&sheet)
+        .and_then(|s| s.tables.iter_mut().find(|t| t.part == part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    moved.area = GridArea::cell(destination);
+    after.caches.caches.insert(cache.id, cache.clone());
+    let mut formats = BTreeMap::new();
+    for tables in after.sheets.values_mut() {
+        for table in &mut tables.tables {
+            if table.cache_id == cache.id {
+                let layout =
+                    calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
+                formats.extend(layout.number_formats);
+                *table = layout.table;
+            }
+        }
+    }
+    // Growing over another pivot is measured for a refresh, not for a move.
+    let new_area = after
+        .tables()
+        .find(|t| t.part == part)
+        .map(|t| t.area)
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    if after
+        .tables()
+        .any(|t| t.part != part && overlaps(t.area, new_area))
+    {
+        return Err(unmeasured(
+            "Moving a pivot over part of another pivot is not modelled",
+        ));
+    }
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
+        return Err(unmeasured(
+            "A move that leaves another pivot of the cache without room is not modelled",
+        ));
+    }
+    collapse(&mut after, &blocked);
+    formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
+    host.loaded()
+        .check_pivot_state(&after)
+        .map_err(|e| e.to_string())?;
+    let mut edits = before
+        .tables()
+        .filter(|t| t.cache_id == cache.id)
+        .map(|t| CellEdit::Clear { area: t.area })
+        .collect::<Vec<_>>();
     append_number_formats(host, &formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)

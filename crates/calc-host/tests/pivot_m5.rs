@@ -1896,3 +1896,205 @@ fn dc_8wp_15__a_value_field_added_to_a_collapsed_pivot_keeps_it_collapsed() {
         2
     );
 }
+
+/// Every pivot of the workbook as Excel's scenarios spell them, in name order.
+fn pivots_now(book: &HostSession) -> Vec<String> {
+    let state = book.host().model().definitions().pivots();
+    let mut all: Vec<String> = state
+        .tables()
+        .map(|table| {
+            format!(
+                "{}@{}",
+                table.name.trim_start_matches("pvt_"),
+                a1(table.area)
+            )
+        })
+        .collect();
+    all.sort();
+    all
+}
+/// Excel's `name@range@source` list of a scenario stage as `name@range`, in name order.
+fn excel_pivots(stage: &str) -> Vec<String> {
+    let mut all: Vec<String> = stage
+        .split(';')
+        .map(|pivot| pivot.split('@').take(2).collect::<Vec<_>>().join("@"))
+        .collect();
+    all.sort();
+    all
+}
+fn move_pivot(book: &mut HostSession, name: &str, destination: &str) -> Result<(), String> {
+    let (sheet, part) = {
+        let state = book.host().model().definitions().pivots();
+        let table = state.tables().find(|t| t.name == name).unwrap();
+        (table.area.sheet(), table.part.clone())
+    };
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotMove {
+        sheet,
+        revision: book.host().revision().get(),
+        part,
+        destination: destination.into(),
+    }));
+    if receipt.accepted() {
+        Ok(())
+    } else {
+        Err(format!("{:?}", receipt.error))
+    }
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_16__moving_a_pivot_with_location_follows_excel() {
+    // PivotTable.Location (Move PivotTable) on pvt_m5 at C4:H9: into free cells the pivot is drawn whole at its new
+    // first cell and the old cells are emptied; onto nonblank cells it takes one cell holding #SPILL!; onto another
+    // pivot Excel refuses with its text and nothing changes (m5 ovl-move-location-*, m7 col-move-location).
+    let mut failures = Vec::new();
+    for (id, clean, blocker) in [
+        ("ovl-move-location-free", false, None),
+        ("ovl-move-location-onto-nonblank", false, Some("M5")),
+        ("col-move-location", true, Some("M5")),
+    ] {
+        let m7 = id.starts_with("col-");
+        let want = if m7 {
+            excel_in(M7_NAMES, id)
+        } else {
+            excel(id)
+        };
+        let mut book = if clean {
+            open_clean()
+        } else {
+            open(BASE_RANGE)
+        };
+        if let Some(address) = blocker {
+            enter(&mut book, "Out", address, &format!("blocker-{address}"));
+        }
+        let destination = if id.ends_with("free") {
+            "Out!$M$20"
+        } else {
+            "Out!$M$4"
+        };
+        if let Err(why) = move_pivot(&mut book, "pvt_m5", destination) {
+            failures.push(format!("{id}: refused where Excel moved the pivot: {why}"));
+            continue;
+        }
+        let out = sheet(&book, "Out");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        for stage in [1usize, 2] {
+            if stage == 2 {
+                if let Err(why) = refresh(&mut book) {
+                    failures.push(format!("{id}: refresh refused: {why}"));
+                    break;
+                }
+            }
+            if pivots_now(&book) != excel_pivots(&want.pivots[stage]) {
+                failures.push(format!(
+                    "{id} stage {stage}: want {} got {:?}",
+                    want.pivots[stage],
+                    pivots_now(&book)
+                ));
+                break;
+            }
+            // M7 keeps the cells of stage 2 only.
+            if m7 && stage == 1 {
+                continue;
+            }
+            let (dna, excel) = (
+                dna_cells(&book, area),
+                excel_cells_in(
+                    if m7 { M7_CELLS } else { CELLS },
+                    id,
+                    &stage.to_string(),
+                    area,
+                ),
+            );
+            if dna != excel {
+                failures.push(format!(
+                    "{id} stage {stage}: dna {dna:?}\n  excel {excel:?}"
+                ));
+                break;
+            }
+        }
+        let mut saved = Vec::new();
+        match book.save(&SavePolicy::default(), &mut saved) {
+            Ok(_) => {
+                let reopened = open(&saved);
+                if pivots_now(&reopened) != excel_pivots(&want.pivots[3]) {
+                    failures.push(format!(
+                        "{id} reopened: want {} got {:?}",
+                        want.pivots[3],
+                        pivots_now(&reopened)
+                    ));
+                } else if dna_cells(&reopened, area) != dna_cells(&book, area) {
+                    failures.push(format!("{id} reopened: cells differ"));
+                }
+            }
+            Err(why) => failures.push(format!("{id}: save refused: {why:?}")),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of 3 differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+
+    // ovl-move-location-onto-pivot: a second pivot (Region rows, Sum Units) at M4, then pvt_m5 moved to M4.
+    let id = "ovl-move-location-onto-pivot";
+    let want = excel(id);
+    let mut book = open(BASE_RANGE);
+    let (src, out) = (sheet(&book, "Src"), sheet(&book, "Out"));
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotCreateLayout {
+            revision: book.host().revision().get(),
+            source: GridArea::new(at(src, "B2"), at(src, "E14")).unwrap(),
+            destination: "Out!M4".into(),
+            rows: vec![0],
+            columns: vec![],
+            values: vec![(3, "sum".into())],
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let (other, other_part) = {
+        let state = book.host().model().definitions().pivots();
+        let table = state
+            .tables()
+            .find(|t| t.area.first() == at(out, "M4"))
+            .unwrap();
+        (table.name.clone(), table.part.clone())
+    };
+    // The job captioned the value field `Sum Units`.
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotSetLayout {
+            sheet: out,
+            revision: book.host().revision().get(),
+            part: other_part,
+            rows: vec![0],
+            columns: vec![],
+            pages: vec![],
+            values: Some(vec![calc_host::PivotValueField {
+                existing: Some(0),
+                field: 3,
+                subtotal: "sum".into(),
+                caption: "Sum Units".into(),
+            }]),
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    let (cells, revision, pivots) = (
+        dna_cells(&book, area),
+        book.host().revision(),
+        pivots_now(&book),
+    );
+    let why = move_pivot(&mut book, "pvt_m5", "Out!$M$4").unwrap_err();
+    // Excel names the pivot in the way: pvt_other there, the created pivot's own name here.
+    let text = want.act.replace("pvt_other", &other);
+    assert!(
+        why.replace("\\\"", "\"").contains(&text),
+        "want {text:?}, got {why}"
+    );
+    assert_eq!(book.host().revision(), revision);
+    assert_eq!(pivots_now(&book), pivots);
+    assert_eq!(dna_cells(&book, area), cells);
+    let excel = excel_cells_at(id, "1", area);
+    assert_eq!(cells, excel);
+}

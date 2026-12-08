@@ -309,6 +309,17 @@ pub enum WorkbookCommand {
         /// The value fields in display order, or `None` to keep the pivot's value fields as they are.
         values: Option<Vec<PivotValueField>>,
     },
+    /// Move a PivotTable so that its first cell is at `destination` (Excel's `PivotTable.Location`).
+    PivotMove {
+        /// Worksheet that owns the target.
+        sheet: SheetId,
+        /// Workbook revision against which this command was prepared.
+        revision: u64,
+        /// Package part path identifying the target.
+        part: String,
+        /// Reference text of the new first cell, including its sheet when needed.
+        destination: String,
+    },
     /// Set the PivotTable cache to retain zero unused items.
     PivotForgetMissingItems {
         /// Worksheet that owns the target.
@@ -987,6 +998,12 @@ pub(crate) fn prepare(
         } => crate::pivot::prepare_set_layout(
             host, sheet, revision, &part, rows, columns, pages, values,
         ),
+        WorkbookCommand::PivotMove {
+            sheet,
+            revision,
+            part,
+            destination,
+        } => crate::pivot::prepare_move(host, sheet, revision, &part, &destination),
         WorkbookCommand::PivotForgetMissingItems {
             sheet,
             revision,
