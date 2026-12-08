@@ -1230,17 +1230,19 @@ fn append_collection(
     super::parts::put_part(package, out, part, bytes);
     Ok(())
 }
-fn fresh_cache(cache: &PivotCache, records_id: &str) -> Result<Vec<u8>, SaveRefusal> {
-    let snapshot = cache
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| bad(&cache.part, "A new cache needs actual source records"))?;
+fn fresh_cache(cache: &PivotCache, records_id: Option<&str>) -> Result<Vec<u8>, SaveRefusal> {
     let mut out = format!("<pivotCacheDefinition xmlns=\"{M}\" xmlns:r=\"{REL}\"").into_bytes();
-    attr("r:id", records_id, &mut out);
-    attr("recordCount", &snapshot.records.len().to_string(), &mut out);
+    if let Some(records_id) = records_id {
+        let snapshot = cache
+            .snapshot
+            .as_ref()
+            .ok_or_else(|| bad(&cache.part, "A new cache needs actual source records"))?;
+        attr("r:id", records_id, &mut out);
+        attr("recordCount", &snapshot.records.len().to_string(), &mut out);
+    }
     attrs(
         &BTreeMap::from([
-            ("saveData".into(), "1".into()),
+            ("saveData".into(), u8::from(records_id.is_some()).to_string()),
             ("refreshOnLoad".into(), if matches!(cache.attributes.get("refreshOnLoad").map(String::as_str),
                 Some("1" | "true")) { "1" } else { "0" }.into()),
             ("createdVersion".into(), "6".into()),
@@ -1271,11 +1273,13 @@ fn fresh_cache(cache: &PivotCache, records_id: &str) -> Result<Vec<u8>, SaveRefu
 }
 
 /// Serialize a legacy source cache through the same definition and record writers used on save.
-pub(crate) fn legacy_cache_parts(cache: &PivotCache) -> Result<(Vec<u8>, Vec<u8>), SaveRefusal> {
-    let definition = fresh_cache(cache, "rId1")?;
-    let part = cache.records_part.as_deref().ok_or_else(|| bad(&cache.part, "Missing cache records part"))?;
+pub(crate) fn legacy_cache_parts(cache: &PivotCache) -> Result<(Vec<u8>, Option<Vec<u8>>), SaveRefusal> {
+    let Some(part) = cache.records_part.as_deref() else {
+        return Ok((fresh_cache(cache, None)?, None));
+    };
+    let definition = fresh_cache(cache, Some("rId1"))?;
     let empty = XmlPart::new(part.into(), format!("<pivotCacheRecords xmlns=\"{M}\" count=\"0\"/>").into_bytes(), crate::xml::XmlLimits::default());
-    Ok((definition, records(&empty, cache)?))
+    Ok((definition, Some(records(&empty, cache)?)))
 }
 fn fresh_table(table: &PivotTable) -> Vec<u8> {
     let mut out = format!("<pivotTableDefinition xmlns=\"{M}\"").into_bytes();
@@ -1345,7 +1349,7 @@ fn add_new<S: Borrow<crate::load::LoadedSheet>>(
             &format!("{REL}/pivotCacheRecords"),
             records_part,
         )?;
-        parts::put_part(package, out, &cache.part, fresh_cache(cache, &record_id)?);
+        parts::put_part(package, out, &cache.part, fresh_cache(cache, Some(&record_id))?);
         let empty = XmlPart::new(
             records_part.into(),
             format!("<pivotCacheRecords xmlns=\"{M}\" count=\"0\"/>").into_bytes(),

@@ -273,7 +273,7 @@ fn convert_compound(
         Ok(())
     }
     let mut extra_entries: Vec<(String, Vec<u8>)> = Vec::new();
-    // Preserve complete local pivot-cache source records through the existing pivot package
+    // Preserve local pivot-cache fields and any saved source records through the existing pivot package
     // writer, before the sheets, whose pivot views (pivot_view.rs) use them.
     let mut pivot_caches = Vec::new();
     let mut cache_shapes: BTreeMap<usize, pivot_view::CacheShape> = BTreeMap::new();
@@ -307,7 +307,7 @@ fn convert_compound(
             let number = cache_id + 1;
             let shape = pivot_view::CacheShape { items: parsed.fields.iter().map(|f| f.items.len()).collect() };
             let part = format!("xl/pivotCache/pivotCacheDefinition{number}.xml");
-            let records_part = format!("xl/pivotCache/pivotCacheRecords{number}.xml");
+            let records_part = parsed.rows.as_ref().map(|_| format!("xl/pivotCache/pivotCacheRecords{number}.xml"));
             let mut attributes = BTreeMap::from([("refreshOnLoad".into(), u8::from(parsed.refresh_on_load).to_string())]);
             if !parsed.enable_refresh {
                 attributes.insert("enableRefresh".into(), "0".into());
@@ -317,25 +317,28 @@ fn convert_compound(
                 if let Some(date) = parsed.refreshed_date { attributes.insert("refreshedDate".into(), date); }
             }
             let cache = PivotCache {
-                id: cache_id as u32, part: part.clone(), records_part: Some(records_part.clone()),
-                record_count: Some(parsed.rows.len() as u64), source_type: "worksheet".into(),
+                id: cache_id as u32, part: part.clone(), records_part: records_part.clone(),
+                record_count: parsed.rows.as_ref().map(|rows| rows.len() as u64), source_type: "worksheet".into(),
                 source_connection_id: None, source_sheet: sheet, source_range: range, source_name,
                 fields: parsed.fields, calculated_items: Vec::new(),
                 attributes,
                 unsupported: Vec::new(),
-                snapshot: Some(Arc::new(PivotSnapshot { records: parsed.rows,
-                    origin: PivotSnapshotOrigin::FileRecords { part: records_part.clone() },
-                    source_revision: 0, numeric: Default::default() })),
+                snapshot: parsed.rows.zip(records_part.clone()).map(|(records, part)| Arc::new(PivotSnapshot {
+                    records, origin: PivotSnapshotOrigin::FileRecords { part },
+                    source_revision: 0, numeric: Default::default(),
+                })),
             };
             let Ok((definition, data)) = crate::save::pivot::legacy_cache_parts(&cache) else { continue };
             parts.push((part.clone(), "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml", definition));
-            parts.push((records_part, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml", data));
-            let mut r = Xml::new();
-            r.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships".to_owned())]);
-            r.empty("Relationship", &[("Id", "rId1".to_owned()), ("Type", format!("{REL_TYPE}/pivotCacheRecords")),
-                ("Target", format!("pivotCacheRecords{number}.xml"))]);
-            r.close("Relationships");
-            extra_entries.push((format!("xl/pivotCache/_rels/pivotCacheDefinition{number}.xml.rels"), r.out));
+            if let Some((records_part, data)) = records_part.zip(data) {
+                parts.push((records_part, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml", data));
+                let mut r = Xml::new();
+                r.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships".to_owned())]);
+                r.empty("Relationship", &[("Id", "rId1".to_owned()), ("Type", format!("{REL_TYPE}/pivotCacheRecords")),
+                    ("Target", format!("pivotCacheRecords{number}.xml"))]);
+                r.close("Relationships");
+                extra_entries.push((format!("xl/pivotCache/_rels/pivotCacheDefinition{number}.xml.rels"), r.out));
+            }
             pivot_caches.push((cache_id, part));
             cache_shapes.insert(cache_id, shape);
         }
