@@ -2139,10 +2139,16 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn events_off_admission_checks_each_source_identity_including_class_and_name_swaps() {
+fn events_off_admission_names_each_module_from_its_directory_entry_when_vb_name_disagrees() {
+    // dc-0l66f (CalcVBA 6308bf3b8): Excel 16.0.20625.20174 opened modules whose source
+    // `Attribute VB_Name` names another module, differs in case or is absent, and ran each under
+    // its directory name (dc-711ye comment, 2026-12-08). The reader rewrites the attribute to the
+    // directory name, so a class whose source claims "Renamed" is still ProbeEvents, and two
+    // modules whose attributes swap names keep their directory names.
     let original = include_bytes!(
         "../../calc-engine/tests/fixtures/excel-calc-probes/P04/plain-settles-full-01.xlsm"
     );
+    let class_source = "Attribute VB_Name = \"Renamed\"\nPublic Function Value() As Long\n Value = 42\nEnd Function\n";
     let renamed_class = vba_project::replace_sources(
         original,
         &[
@@ -2150,10 +2156,19 @@ fn events_off_admission_checks_each_source_identity_including_class_and_name_swa
                 "OracleProbe",
                 "Public Function Probe() As Long\n Dim instance As Renamed\n Set instance = New Renamed\n Probe = instance.Value\nEnd Function\n",
             ),
+            ("ProbeEvents", class_source),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let directory_class = vba_project::replace_sources(
+        original,
+        &[
             (
-                "ProbeEvents",
-                "Attribute VB_Name = \"Renamed\"\nPublic Function Value() As Long\n Value = 42\nEnd Function\n",
+                "OracleProbe",
+                "Public Function Probe() As Long\n Dim instance As ProbeEvents\n Set instance = New ProbeEvents\n Probe = instance.Value\nEnd Function\n",
             ),
+            ("ProbeEvents", class_source),
             ("Sheet1", ""),
             ("ThisWorkbook", ""),
         ],
@@ -2173,26 +2188,39 @@ fn events_off_admission_checks_each_source_identity_including_class_and_name_swa
             ("ThisWorkbook", ""),
         ],
     );
-    for bytes in [renamed_class, swapped] {
-        let session = opened(&bytes, "identity.xlsm");
-        let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
+    let prepare = |bytes: &[u8]| {
+        let session = opened(bytes, "identity.xlsm");
+        let prepared = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(),
             &grant(),
             session.host(),
             "identity.xlsm",
             100_000,
             None,
             false,
-        )
-        .err()
-        .expect("source identities must match their individual directory modules");
-        // CalcVBA's reader refuses a module whose VB_Name differs from its directory entry
-        // before the compiler's own identity check sees it.
-        let error = error.to_string();
-        assert!(
-            error.contains("directory identity")
-                || error.contains("VB_Name differs from directory"),
-            "{error}"
         );
+        (session, prepared)
+    };
+    // The class is ProbeEvents, so `New Renamed` names no project class.
+    let error = prepare(&renamed_class).1.err().expect("no class is named Renamed").to_string();
+    assert!(error.contains("New Renamed"), "{error}");
+    for (bytes, runs) in [
+        (directory_class, vec![("OracleProbe.Probe", 42.0)]),
+        (swapped, vec![("Module1.A", 1.0), ("PrivateModule.B", 2.0)]),
+    ] {
+        let (mut session, prepared) = prepare(&bytes);
+        let owner = match prepared {
+            Ok(Some(owner)) => owner,
+            other => panic!("{:?}", other.err()),
+        };
+        owner.clone().install(&mut session);
+        for (procedure, expected) in runs {
+            let record = owner.run_procedure(&mut session, procedure, &[]);
+            assert_eq!(
+                record.outcome,
+                calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(expected)),
+                "{procedure}"
+            );
+        }
     }
 }
 
