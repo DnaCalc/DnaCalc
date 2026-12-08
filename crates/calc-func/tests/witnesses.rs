@@ -98,6 +98,62 @@ fn beta_complement_stores_the_x87_inner_subtraction() {
     }
 }
 
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-ymjf.2.38: Excel's internal
+/// `ln(1 + u)` reads a subnormal `u` as zero. In the beta inverse's power start (a < 1, huge b,
+/// a subnormal start) the density's `(b - 1) ln(1 - x)` is then 0, which moves the #NUM! edge
+/// of the density overflow (cb14-34 at b = ...fb9 is #NUM!, Excel's edge is ...f42f/...f430); in
+/// ln B the term `b ln(1 + a/b)` is 0 once `a/b` is subnormal, so BETA.DIST's density at
+/// b > a / DBL_MIN is e^-a times the exact one. PMT's `(1 + rate)^nper` is then 1 and #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn subnormal_log1p_arguments_read_as_zero() {
+    let p1 = "0x3f816872b020c49c"; // 0.0085
+    let a1 = "0x3fc70a3d70a3d70a"; // 0.18
+    for (args, expected) in [
+        ([p1, a1, "0x7e16ae8c86b2f42f"], "0x0000000000000000"),
+        ([p1, a1, "0x7e16ae8c86b2f430"], "error:Num"),
+        ([p1, a1, "0x7e16ae8c86b32fb9"], "error:Num"),
+        (["0x3f8999999999999a", "0x3fd147ae147ae148", "0x7ef300f757555c6c"], "error:Num"),
+        // p = 0.45, a = 0.18: a/b is subnormal, ln B is a larger and the start's density stays finite.
+        (["0x3fdccccccccccccd", a1, "0x7fb844c4c48b224d"], "0x0000000000000000"),
+        (["0x3fdccccccccccccd", "0x3fb999999999999a", "0x7f72d2950e9ba7af"], "error:Num"),
+        (["0x3fdccccccccccccd", "0x3fb999999999999a", "0x7f72d2950e9ba7ae"], "0x0000000000000000"),
+    ] {
+        let args = serde_json::json!(args);
+        for function in ["BETA.INV", "BETAINV"] {
+            assert_eq!(
+                witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+                expected,
+                "{function} {args}"
+            );
+        }
+    }
+    for (args, expected) in [
+        (serde_json::json!(["0x0031fa182c40c60d", "0x3fb999999999999a", "0x7fac7b1f3cac7433", false]), "0x7f5fe39016e6c4de"),
+        (serde_json::json!(["0x004580cb954aa9ba", "0x3fb4395810624dd3", "0x7fa9b41ec7c261f7", false]), "0x7f2c6cfcea47b244"),
+        (serde_json::json!(["0x0017fffaea8d5c9f", "0x3fef22d0e5604189", "0x7fd82675df1b2de6", false]), "0x7f8d372608524c99"),
+        // A normal a/b keeps the term (control).
+        (serde_json::json!(["0x0021fa182c40c60d", "0x3fc999999999999a", "0x7f86c8e5ca239029", false]), "0x7f8c55bf33cd0f15"),
+    ] {
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, None, true),
+            expected,
+            "BETA.DIST {args}"
+        );
+    }
+    // The rate is computed in the formula (a cell write would store it as 0).
+    let in_formula = calc_verdict::WitnessInvocation {
+        input_transport: Some("formula_literals".into()),
+        ..Default::default()
+    };
+    let pmt = serde_json::json!(["0x000012688b70e62b", "0x430c6bf526340000", "0x3ff0000000000000"]);
+    assert_eq!(
+        witness_call::calculate("PMT", pmt.as_array().unwrap(), None, Some(&in_formula), true),
+        "error:Num",
+        "PMT {pmt}"
+    );
+}
+
 /// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-ymjf.2.29: the zero-success mass
 /// at bank row oc69559 (n = 55) and its predecessor probability, which once missed by 18 ULP,
 /// and the same pair at n = 1000 (463 ULP). Both forms store (1 - p)^n alike.

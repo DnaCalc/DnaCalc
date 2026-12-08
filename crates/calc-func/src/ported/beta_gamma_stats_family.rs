@@ -202,9 +202,11 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
                 a,
             ))
         };
-        // A power start below the normal range stays the start, unflushed (dc-6wdee; BETAINV(0.006,
-        // 0.15, 1e300) answers 0, dc-iuwct.50). The 0.5 of BETAINV(p, 1, 4e307, lower), dc-j9k.798, is
-        // the overflow of `9 * b` above.
+        // A power start below the normal range stays the start, unflushed (dc-6wdee): BETAINV(0.006,
+        // 0.15, b) answers 0 up to b = 0x7d72f8939aa27197 and is #NUM! from the next word, where the
+        // density at the start overflows (dc-iuwct.50; at 1e300 it is #NUM!, Excel 20527). The
+        // density's (b - 1) ln(1 - x) is zero at a subnormal start (dc-ymjf.2.38, excel_log1p_times).
+        // The 0.5 of BETAINV(p, 1, 4e307, lower), dc-j9k.798, is the overflow of `9 * b` above.
         return Some(if x <= 0.0 {
             BetaStart::LowerEndpoint
         } else if x >= 1.0 {

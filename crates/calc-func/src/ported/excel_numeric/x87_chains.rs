@@ -315,12 +315,22 @@ fn stirling_recurrence<F: Fpu>(n: f64, steps: f64) -> f64 {
 /// `n ln(1 - p)` in BINOM.DIST's zero-success mass: 11,901 of 11,901 bank rows, where LN of the
 /// stored `1 - p` misses below `p = 3/8`, as the mass does for all `p` above. The bound was
 /// bisected on GAMMA.DIST between `n = 2.66664` and `2.66668` with `u = 1/n`.
+///
+/// A subnormal `u` reads as zero, so the product is zero (Excel 16.0.20527 through Touchstone,
+/// dc-ymjf.2.38): the beta density's `(b - 1) ln(1 - x)` at the inverse's subnormal power start
+/// (BETA.INV's #NUM! edge at p = 0.0085, a = 0.18 is b = 0x7e16ae8c86b2f42f / ...f430; 153 of 154
+/// predicted edge words on 80 (p, a) pairs, 84 with the subnormal kept), `b ln(1 + a/b)` in ln B
+/// once `a/b` is subnormal (BETA.DIST density, 40 of 40 against 20), and PMT's `(1 + rate)^nper`
+/// at a subnormal rate (#NUM!).
 pub(crate) fn excel_log1p_times(c: f64, u: f64) -> f64 {
     log1p_times::<Native>(&load(c), u)
 }
 
 fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
-    let logarithm = if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
+    let logarithm = if u.is_subnormal() {
+        // A subnormal argument reads as zero (dc-ymjf.2.38).
+        load(0.0)
+    } else if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
         // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
         // Doubling the exact half recovers u before the product is stored.
         // Touchstone Excel 20625 distinguishes this in GAMMA.INV and BETA.DIST.
