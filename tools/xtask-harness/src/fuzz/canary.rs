@@ -30,10 +30,11 @@
 //! omitted argument and arrays, dc-7r507), each classic error in every position, one row per
 //! numeric stratum not held, and for each declared cell not held the first point of a landmark
 //! grid that lands there (then a position at the product of two others); `--inputs` adds rows in
-//! `witness read --inputs` form. Predictions are frozen in `target/canary/` before Excel is asked;
+//! `witness read --inputs` form, and `--only-inputs` asks those rows alone. Predictions are frozen in `target/canary/` before Excel is asked;
 //! `--ask` sends the rows through the fuzzer's Touchstone route at bulk priority, writes every
 //! answer as a version 2 set (a candidate file for `select`) and banks the rows Excel answered
-//! otherwise than predicted (`--bank-rows-out`).
+//! otherwise than predicted (`--bank-rows-out`), the rows calc-func refuses among them. Predictions
+//! and readings carry the serving Excel's separators and user locale.
 //!
 //! `check --func F [<file>]` makes the four checks of a canary file: the coverage recomputes, every
 //! id recomputes and every reading is listed (the decoder refuses a file otherwise), every reading
@@ -53,7 +54,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "cargo xtask fuzz canary (select --func <F> [--candidates <set>]... [--seed <text>] [--out <path>] | requests --func <F> [--candidates <set>]... [--inputs <json>] [--ask] [--endpoint <socket>] [--lane <name>] [--bank-rows-out <dir>] [--out <readings.jsonl>] | check --func <F> [<file>])";
+const USAGE: &str = "cargo xtask fuzz canary (select --func <F> [--candidates <set>]... [--seed <text>] [--out <path>] | requests --func <F> [--candidates <set>]... [--inputs <json> [--only-inputs]] [--ask] [--endpoint <socket>] [--lane <name>] [--bank-rows-out <dir>] [--out <readings.jsonl>] | check --func <F> [<file>])";
 pub(crate) const DIR: &str = "crates/calc-func/tests/canaries";
 const LEDGER: &str = "crates/calc-func/tests/canaries/protected.tsv";
 const REPRESENTATIVES: &str = "crates/calc-func/tests/witnesses/fuzz_representatives";
@@ -107,6 +108,8 @@ struct Options {
     out: Option<PathBuf>,
     file: Option<PathBuf>,
     inputs: Option<PathBuf>,
+    /// Ask only the `--inputs` rows (mapping a lesson over sibling functions).
+    only_inputs: bool,
     ask: bool,
     endpoint: Option<PathBuf>,
     lane: String,
@@ -121,6 +124,7 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         out: None,
         file: None,
         inputs: None,
+        only_inputs: false,
         ask: false,
         endpoint: None,
         lane: "canary".to_owned(),
@@ -135,6 +139,10 @@ fn parse(raw: &[String]) -> Result<Options, String> {
         };
         if arg == "--ask" {
             options.ask = true;
+            continue;
+        }
+        if arg == "--only-inputs" {
+            options.only_inputs = true;
             continue;
         }
         match arg.as_str() {
@@ -1182,6 +1190,20 @@ fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
             why: vec!["pair".into()],
         });
     }
+    // One position has no pairs: ask each kind it does not hold on its own (COUNTBLANK).
+    if arity == 1 {
+        for kind in &asked {
+            if !held.contains(format!("kind 0 {kind}").as_str())
+                && let Some(token) = kind_token(kind, &base[0])
+            {
+                out.push(Request {
+                    id: format!("typed:{kind}"),
+                    args: vec![token],
+                    why: vec!["pair".into()],
+                });
+            }
+        }
+    }
     for code in calc_verdict::value::WorksheetErrorCode::all() {
         let name = format!("{code:?}");
         let wire = calc_verdict::typed_json(&CalcValue::error(code))
@@ -1465,15 +1487,26 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         }
         tokens
     })
+    .or_else(|| options.only_inputs.then(Vec::new))
     .ok_or("no candidate gives a base row of numbers")?;
-    let mut asked = typed_requests(&pool, &base);
-    asked.extend(strata_requests(&pool, &base));
+    let mut asked = Vec::new();
+    if !options.only_inputs {
+        asked.extend(typed_requests(&pool, &base));
+        asked.extend(strata_requests(&pool, &base));
+    }
     let typed = asked.len();
-    asked.extend(cell_requests(&pool)?);
+    if !options.only_inputs {
+        asked.extend(cell_requests(&pool)?);
+    }
     let cells = asked.len() - typed;
     if let Some(path) = &options.inputs {
         asked.extend(input_requests(path, &pool.names)?);
     }
+    // With --only-inputs the separator probe asks the first input row.
+    let base = match asked.first() {
+        Some(first) if options.only_inputs => first.args.clone(),
+        _ => base,
+    };
     let inputs = asked.len() - typed - cells;
     // Leave out what a candidate already holds, and repeats.
     // The context predictions are made in: the bulk layout, with the separators of the Excel the
@@ -1578,13 +1611,25 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     };
     // In chunks; a chunk Excel cannot finish (a call past the deadline) is asked again call by
     // call, and a call that still fails is left unread with the service's reason.
-    let reply = ask_in_chunks(&client, function, &cases, CHUNK)?;
+    // A row calc-func refuses is asked too: a refusal is a failure, so the canary holds Excel's
+    // answer and the row is banked as a difference. Its frozen prediction keeps the fault.
+    let sent: Vec<super::steer::FuzzCase> = cases
+        .iter()
+        .map(|c| match c.prediction.strip_prefix("fault:") {
+            Some(kind) => super::steer::FuzzCase {
+                prediction: format!("refused:{kind}"),
+                ..c.clone()
+            },
+            None => c.clone(),
+        })
+        .collect();
+    let reply = ask_in_chunks(&client, function, &sent, CHUNK)?;
     // Readings: one per Excel environment, with the bulk invocation and the capture date.
     let mut readings: Vec<ReadingSource> = Vec::new();
     let mut rows = Vec::new();
     let mut discrepancies = Vec::new();
     let (mut matched, mut differed, mut unread) = (0, 0, BTreeMap::<String, usize>::new());
-    for ((case, judged), request) in cases.iter().zip(&reply.rows).zip(&fresh) {
+    for ((case, judged), request) in sent.iter().zip(&reply.rows).zip(&fresh) {
         use super::cluster::RowOutcome;
         let expected = match &judged.outcome {
             RowOutcome::Matched => {

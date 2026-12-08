@@ -135,6 +135,25 @@ fn direct_first_with_subnormal(site: &Site<'_>, arguments: &[CalcValue]) -> Step
     Ok(())
 }
 
+/// The direct arguments read before any value a cell or an array holds, as SUM reads them: the
+/// first that is an error or that worksheet number coercion stops on is the result. A subnormal or
+/// an overflowed number passes (it is a number); the fold reads every argument again in the
+/// reading order. Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1, dc-yzv1r) gives #VALUE! for
+/// AVERAGE, AVERAGEA, MAX, MIN, MAXA, MINA, PRODUCT and SUMSQ of a cell holding #N/A then the literal
+/// "x" (or ""), and of {1,#REF!} then "a" (13 canary requests each, all with that answer).
+fn direct_errors_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
+    for (index, argument) in arguments.iter().enumerate() {
+        match argument.core_ref() {
+            CoreRef::Reference(_) | CoreRef::Array(_) => {}
+            CoreRef::Number(n) if n.is_subnormal() || argument.is_excel_overflow() => {}
+            _ => {
+                site.number_argument(index, argument)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Reads the direct arguments through worksheet number coercion, in order, and stops at the first
 /// that is an error or that coercion stops on. Their numbers are not used: the fold reads them
 /// again in the reading order.
@@ -169,25 +188,27 @@ fn product(
         .collect();
     let arguments = given.as_slice();
     let mut running: Option<f64> = None;
-    let read = each_number(
-        &site,
-        arguments,
-        services,
-        Held::NumbersWithSubnormal,
-        &mut |n| {
-            // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
-            // flush; flush each subsequent multiplication whose product lands in the subnormal
-            // range (dc-87edr; Excel 16.0.20625.20142, NUM.SUBNORMAL.PRODUCT-ORDER).
-            running = Some(match running {
-                None => {
-                    site.binary64()?;
-                    n
-                }
-                Some(acc) => times(&site, acc, n)?,
-            });
-            Ok(())
-        },
-    );
+    let read = direct_errors_first(&site, arguments).and_then(|()| {
+        each_number(
+            &site,
+            arguments,
+            services,
+            Held::NumbersWithSubnormal,
+            &mut |n| {
+                // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
+                // flush; flush each subsequent multiplication whose product lands in the subnormal
+                // range (dc-87edr; Excel 16.0.20625.20142, NUM.SUBNORMAL.PRODUCT-ORDER).
+                running = Some(match running {
+                    None => {
+                        site.binary64()?;
+                        n
+                    }
+                    Some(acc) => times(&site, acc, n)?,
+                });
+                Ok(())
+            },
+        )
+    });
     Site::finish(read.and_then(|()| {
         super::kit::out_with_subnormal(&site, Ok(running.unwrap_or(0.0)))
     }))
@@ -203,15 +224,18 @@ fn sumsq(
         return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
     }
     let mut total = 0.0;
-    let read = each_number(&site, arguments, services, Held::Numbers, &mut |n| {
-        total = site.add(total, times(&site, n, n)?)?;
-        Ok(())
+    let read = direct_errors_first(&site, arguments).and_then(|()| {
+        each_number(&site, arguments, services, Held::Numbers, &mut |n| {
+            total = site.add(total, times(&site, n, n)?)?;
+            Ok(())
+        })
     });
     Site::finish(read.and_then(|()| site.number(total)))
 }
 
 /// AVERAGE: the numbers added from 0, the final addition adjusted as in SUM,
-/// and divided by how many there are; #DIV/0! when there is none.
+/// and divided by how many there are; #DIV/0! when there is none. Its direct arguments are read
+/// first, as SUM's are ([`direct_errors_first`]).
 fn average(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -249,11 +273,13 @@ fn mean(
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let (mut total, mut counted) = (0.0, 0u64);
     let mut last_left = 0.0;
-    let read = each_number(&site, arguments, services, held, &mut |n| {
-        last_left = total;
-        total = site.add(total, n)?;
-        counted += 1;
-        Ok(())
+    let read = direct_errors_first(&site, arguments).and_then(|()| {
+        each_number(&site, arguments, services, held, &mut |n| {
+            last_left = total;
+            total = site.add(total, n)?;
+            counted += 1;
+            Ok(())
+        })
     });
     // A count is below 2^53, so it converts to binary64 exactly.
     Site::finish(read.and_then(|()| {
@@ -316,42 +342,44 @@ fn extreme(
     };
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let mut best: Option<CalcValue> = None;
-    let read = each_value(&site, arguments, services, &mut |index, origin, value| {
-        let n = if value.is_excel_overflow() {
-            value.as_number()
-        } else {
-            number_of(&site, held, index, origin, value)?
-        };
-        let Some(n) = n else {
-            return Ok(());
-        };
-        let replace = if let Some(best) = &best
-            && (best.is_excel_overflow() || value.is_excel_overflow())
-        {
-            let order = super::comparison::overflow_numbers(
-                &site,
-                n,
-                best.as_number().expect("selected number"),
-            )?;
-            if id == MIN || id == MINA {
-                order.is_lt()
+    let read = direct_errors_first(&site, arguments).and_then(|()| {
+        each_value(&site, arguments, services, &mut |index, origin, value| {
+            let n = if value.is_excel_overflow() {
+                value.as_number()
             } else {
-                order.is_gt()
+                number_of(&site, held, index, origin, value)?
+            };
+            let Some(n) = n else {
+                return Ok(());
+            };
+            let replace = if let Some(best) = &best
+                && (best.is_excel_overflow() || value.is_excel_overflow())
+            {
+                let order = super::comparison::overflow_numbers(
+                    &site,
+                    n,
+                    best.as_number().expect("selected number"),
+                )?;
+                if id == MIN || id == MINA {
+                    order.is_lt()
+                } else {
+                    order.is_gt()
+                }
+            } else {
+                best.as_ref().is_none_or(|best| {
+                    let prior = best.as_number().expect("selected number");
+                    replaces(n, prior)
+                })
+            };
+            if replace {
+                best = Some(if value.is_excel_overflow() {
+                    value.clone()
+                } else {
+                    CalcValue::number(n)
+                });
             }
-        } else {
-            best.as_ref().is_none_or(|best| {
-                let prior = best.as_number().expect("selected number");
-                replaces(n, prior)
-            })
-        };
-        if replace {
-            best = Some(if value.is_excel_overflow() {
-                value.clone()
-            } else {
-                CalcValue::number(n)
-            });
-        }
-        Ok(())
+            Ok(())
+        })
     });
     Site::finish(read.and_then(|()| match best {
         Some(value) if value.is_excel_overflow() => Ok(value),

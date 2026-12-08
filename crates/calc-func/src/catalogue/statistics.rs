@@ -46,7 +46,10 @@ fn list(
 }
 
 /// Reads the direct arguments through number coercion first, so that their error comes before
-/// any held error, as MEDIAN, DEVSQ and HARMEAN order them.
+/// any held error, as MEDIAN, DEVSQ and HARMEAN order them, and AVEDEV, GEOMEAN, KURT, SKEW,
+/// SKEW.P and the STDEV and VAR functions too: Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1,
+/// dc-yzv1r) answers #VALUE! for each given a cell holding #N/A and then the literal "x" or "",
+/// and {1,#REF!} then "a".
 fn direct_first(site: &Site<'_>, a: &[CalcValue]) -> Step<()> {
     for (index, argument) in a.iter().enumerate() {
         if !matches!(
@@ -255,6 +258,7 @@ fn variance(
     divisor: VarianceDivisor,
     root: bool,
 ) -> Step<CalcValue> {
+    direct_first(site, a)?;
     let values = all(site, a, sv, held)?;
     out(
         site,
@@ -327,6 +331,7 @@ ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
     1 avedev |s, a, sv| {
+        direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
         let Some(avedev) = k::avedev_fn::avedev_kernel(&values) else {
             return fail(WorksheetErrorCode::Num);
@@ -355,6 +360,7 @@ ported_shared_family! {
         s.number(devsq)
     }
     3 geomean |s, a, sv| {
+        direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
         if values.is_empty() || values.iter().any(|v| *v <= 0.0) {
             return fail(WorksheetErrorCode::Num);
@@ -537,12 +543,15 @@ ported_shared_family! {
         forecast(s, x, &statistical_pairs(s, a, 2, 1, PairScalars::Coerce, sv)?)
     }
     46 kurt |s, a, sv| {
+        direct_first(s, a)?;
         out(s, k::moment_stats_family::kurt_kernel(&all(s, a, sv, Held::Numbers)?))
     }
     47 skew |s, a, sv| {
+        direct_first(s, a)?;
         out(s, k::moment_stats_family::skew_kernel(&all(s, a, sv, Held::Numbers)?))
     }
     48 skew_p |s, a, sv| {
+        direct_first(s, a)?;
         out(s, k::moment_stats_family::skew_p_kernel(&all(s, a, sv, Held::Numbers)?))
     }
     49 trimmean |s, a, sv| {
