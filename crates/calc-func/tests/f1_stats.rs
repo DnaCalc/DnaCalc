@@ -11227,3 +11227,34 @@ fn forecast_ets_two_unequal_intervals_are_num() {
         Num,
     );
 }
+
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.830): T.TEST stores each step of its
+/// beta argument from the x87: t^2, df + t^2, z = df / (df + t^2) and the complement 1 - z. The
+/// sweep's row (seed 16180743989583092602) was 10 ulp low with binary64 steps; its 1-3 ulp
+/// neighbours answer the same bits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn t_test_stores_the_beta_argument_from_the_x87() {
+    let y: Vec<f64> = [
+        0xbf3a_8c38_044c_25f5_u64, 0xc052_b0f6_795b_fab6, 0xbf63_9854_e052_9aa1,
+        0x3f20_c93d_1cff_a479, 0xc0ec_cc32_c5d0_396e, 0xc056_95a9_ab14_9258,
+    ]
+    .into_iter()
+    .map(f64::from_bits)
+    .collect();
+    let x = col(&[1.0, 2.0, 3.0, 4.0]);
+    let expected = f64::from_bits(0x3fdc_7eb5_0d1d_ac36);
+    for name in ["T.TEST", "TTEST"] {
+        exact(
+            call(name, vec![x.clone(), arr(vec![y[..3].to_vec(), y[3..].to_vec()]), n(2.0), n(2.0)]),
+            expected,
+        );
+    }
+    for i in 0..6 {
+        for k in [-3_i64, 1, 3] {
+            let mut nudged = y.clone();
+            nudged[i] = f64::from_bits((y[i].to_bits() as i64 + k) as u64);
+            exact(call("T.TEST", vec![x.clone(), col(&nudged), n(2.0), n(2.0)]), expected);
+        }
+    }
+}
