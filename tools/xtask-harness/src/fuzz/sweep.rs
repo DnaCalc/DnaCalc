@@ -691,12 +691,14 @@ fn command(directory: &Path, program: &str, args: &[&str]) -> Result<String, Str
     }
 }
 
-fn complete_summary(run: &Path) -> Result<Value, String> {
+fn complete_summary(run: &Path) -> Result<(Value, String), String> {
     let marker: Value = read_json(&run.join("done.json"))?;
     let n = marker["attempt"]
         .as_u64()
         .ok_or("invalid sweep completion marker")?;
-    read_json(&run.join(format!("{n:08}/summary.json")))
+    let summary = read_json(&run.join(format!("{n:08}/summary.json")))?;
+    let finished = marker["finished_utc"].as_str().unwrap_or_default();
+    Ok((summary, finished.to_owned()))
 }
 
 fn lock_file(path: &Path) -> Result<File, String> {
@@ -785,12 +787,19 @@ struct ClusterIssue {
     priority: &'static str,
     description: String,
     external_ref: String,
+    reopen: Option<String>,
+}
+
+enum ClusterOwner {
+    Open,
+    Closed { id: String, at: String },
 }
 
 fn new_cluster_issues(
     report: &Value,
     run: &Path,
-    seen: &mut BTreeSet<String>,
+    finished: &str,
+    owners: &mut BTreeMap<String, ClusterOwner>,
 ) -> Result<Vec<ClusterIssue>, String> {
     let function = report["function"]
         .as_str()
@@ -814,9 +823,18 @@ fn new_cluster_issues(
             "dnacalc-fuzz:{}",
             calc_verdict::sha256_hex(format!("{function}\n{key}").as_bytes())
         );
-        if !seen.insert(external_ref.clone()) {
-            continue;
-        }
+        let reopen = match owners.get(&external_ref) {
+            Some(ClusterOwner::Open) => continue,
+            // Both stamps are UTC. A sweep stamp has whole seconds while br preserves fractions.
+            Some(ClusterOwner::Closed { id, at })
+                if finished.trim_end_matches('Z') > at.trim_end_matches('Z') =>
+            {
+                Some(id.clone())
+            }
+            Some(ClusterOwner::Closed { .. }) => continue,
+            None => None,
+        };
+        owners.insert(external_ref.clone(), ClusterOwner::Open);
         let priority = match cluster["worst_severity"].as_str() {
             Some("gross" | "structural") => "1",
             _ => "2",
@@ -832,9 +850,49 @@ fn new_cluster_issues(
                 cluster["minimal_rep"]
             ),
             external_ref,
+            reopen,
         });
     }
     Ok(issues)
+}
+
+fn cluster_owners(listed: &Value) -> Result<BTreeMap<String, ClusterOwner>, String> {
+    let issues = listed["issues"]
+        .as_array()
+        .ok_or("missing br issues list")?;
+    let mut owners = BTreeMap::new();
+    for issue in issues {
+        let Some(reference) = issue["external_ref"].as_str() else {
+            continue;
+        };
+        let owner = match issue["status"].as_str() {
+            Some("tombstone") => continue,
+            Some("closed") => ClusterOwner::Closed {
+                id: issue["id"]
+                    .as_str()
+                    .ok_or("closed cluster has no bead ID")?
+                    .to_owned(),
+                at: issue["closed_at"]
+                    .as_str()
+                    .or_else(|| issue["updated_at"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+            },
+            _ => ClusterOwner::Open,
+        };
+        // An existing open bead owns the work. Otherwise use the most recent closure.
+        match (owners.get(reference), &owner) {
+            (Some(ClusterOwner::Open), _) => continue,
+            (Some(ClusterOwner::Closed { at: prior, .. }), ClusterOwner::Closed { at, .. })
+                if prior.trim_end_matches('Z') >= at.trim_end_matches('Z') =>
+            {
+                continue;
+            }
+            _ => {}
+        }
+        owners.insert(reference.to_owned(), owner);
+    }
+    Ok(owners)
 }
 
 /// A pull that conflicted leaves the tracker clone mid-merge, and every later filing then fails on
@@ -891,13 +949,14 @@ fn file_clusters(tracker: &Path, pending: &[PathBuf]) -> Result<(), String> {
     if pending.is_empty() {
         return Ok(());
     }
-    let reports = pending
+    let mut reports = pending
         .iter()
-        .map(|run| complete_summary(run).map(|report| (run, report)))
+        .map(|run| complete_summary(run).map(|(report, finished)| (run, report, finished)))
         .collect::<Result<Vec<_>, _>>()?;
+    reports.sort_by(|a, b| b.2.cmp(&a.2));
     if reports
         .iter()
-        .any(|(_, report)| report["cluster_count"].as_u64().unwrap_or(0) > 0)
+        .any(|(_, report, _)| report["cluster_count"].as_u64().unwrap_or(0) > 0)
     {
         let tracker =
             &fs::canonicalize(tracker).map_err(|e| format!("{}: {e}", tracker.display()))?;
@@ -938,14 +997,18 @@ fn file_clusters(tracker: &Path, pending: &[PathBuf]) -> Result<(), String> {
             "--json",
         ])?)
         .map_err(|e| e.to_string())?;
-        let mut seen: BTreeSet<_> = listed["issues"]
-            .as_array()
-            .ok_or("missing br issues list")?
-            .iter()
-            .filter_map(|issue| issue["external_ref"].as_str().map(str::to_owned))
-            .collect();
-        for (run, report) in &reports {
-            for issue in new_cluster_issues(report, run, &mut seen)? {
+        let mut owners = cluster_owners(&listed)?;
+        for (run, report, finished) in &reports {
+            for issue in new_cluster_issues(report, run, finished, &mut owners)? {
+                if let Some(id) = &issue.reopen {
+                    let reason = format!(
+                        "Fuzz discrepancy reappeared after closure ({finished}).\n\n{}",
+                        issue.description
+                    );
+                    br(&["reopen", id, "--reason", &reason, "--no-auto-flush"])?;
+                    println!("fuzz sweep reopened {id} for {}", issue.external_ref);
+                    continue;
+                }
                 br(&[
                     "create",
                     &issue.title,
@@ -953,8 +1016,8 @@ fn file_clusters(tracker: &Path, pending: &[PathBuf]) -> Result<(), String> {
                     "bug",
                     "--priority",
                     issue.priority,
-                    "--parent",
-                    "dc-j9k",
+                    "--deps",
+                    "related:dc-j9k",
                     "--labels",
                     "fuzz-sweep-cluster",
                     "--external-ref",
@@ -982,7 +1045,7 @@ fn file_clusters(tracker: &Path, pending: &[PathBuf]) -> Result<(), String> {
         }
         fs::remove_file(marker).map_err(|e| e.to_string())?;
     }
-    for (run, _) in reports {
+    for (run, _, _) in reports {
         write_json(
             &run.join("filed.json"),
             &json!({"filed_utc": utc_timestamp_now()}),
@@ -1236,31 +1299,31 @@ mod tests {
 
     #[test]
     fn sweep_cluster_identity_survives_seed_and_local_cluster_number_changes() {
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeMap::new();
         let mut report = json!({"function": "ABS", "seed": 123, "clusters": [
             {"key": "number_vs_error|generic", "kind": "number_vs_error", "id": "C01", "worst_severity": "structural"}
         ]});
         let path = Path::new("00000001");
-        let first = new_cluster_issues(&report, path, &mut seen).unwrap();
+        let first = new_cluster_issues(&report, path, "", &mut seen).unwrap();
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].priority, "1");
         report["seed"] = json!(456);
         report["clusters"][0]["id"] = json!("C17");
         assert!(
-            new_cluster_issues(&report, path, &mut seen)
+            new_cluster_issues(&report, path, "", &mut seen)
                 .unwrap()
                 .is_empty()
         );
         report["function"] = json!("INT");
         assert_eq!(
-            new_cluster_issues(&report, path, &mut seen).unwrap().len(),
+            new_cluster_issues(&report, path, "", &mut seen).unwrap().len(),
             1
         );
     }
 
     #[test]
     fn sweep_cluster_issues_filter_dna_side_harness_faults() {
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeMap::new();
         let report = json!({
             "function": "INDEX",
             "seed": 42,
@@ -1283,9 +1346,49 @@ mod tests {
                 }
             ]
         });
-        let issues = new_cluster_issues(&report, Path::new("00000009"), &mut seen).unwrap();
+        let issues = new_cluster_issues(&report, Path::new("00000009"), "", &mut seen).unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].title, "Fuzz discrepancy: INDEX number_vs_error:Value");
+    }
+
+    #[test]
+    fn sweep_reopens_a_reappearing_cluster() {
+        let report = json!({
+            "function": "ABS",
+            "seed": 456,
+            "clusters": [{
+                "key": "last_bit:1ulp|arity=1",
+                "kind": "last_bit:1ulp",
+                "count": 1,
+                "minimal_rep": {
+                    "args": ["0x3ff0000000000000"],
+                    "excel": "0x3ff0000000000000",
+                    "calc_func": "0x3ff0000000000001"
+                }
+            }]
+        });
+        let run = Path::new("00000008");
+        let original = new_cluster_issues(&report, run, "", &mut BTreeMap::new()).unwrap();
+        let listed = json!({"issues": [{
+            "id": "dc-j9k.1",
+            "external_ref": original[0].external_ref,
+            "status": "closed",
+            "closed_at": "2026-12-08T12:01:37.123Z"
+        }]});
+        let mut owners = cluster_owners(&listed).unwrap();
+        let stale = new_cluster_issues(&report, run, "2026-12-08T12:01:37Z", &mut owners).unwrap();
+        assert!(stale.is_empty());
+        let after_close = "2026-12-08T12:01:38Z";
+        let recurrence = new_cluster_issues(&report, run, after_close, &mut owners).unwrap();
+        assert_eq!(recurrence.len(), 1, "a closed owner must receive the new observation");
+        assert_eq!(recurrence[0].reopen.as_deref(), Some("dc-j9k.1"));
+        assert!(recurrence[0].description.contains("seed 456"));
+        assert!(recurrence[0].description.contains("0x3ff0000000000001"));
+        assert!(
+            new_cluster_issues(&report, run, after_close, &mut owners)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
