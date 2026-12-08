@@ -1348,6 +1348,38 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
     assert!(ole_bin.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), "not CFBF: {:?}", &ole_bin[..ole_bin.len().min(8)]);
 }
 
+// dc-zjsg.8 (dz1): activex-controls.xlsx (make-form-controls.py, second output) holds one ActiveX command button and
+// no DrawingML part, only the legacy drawing: the control reads as a kept picture of its `controlPr` image at its
+// anchor, and an untouched save keeps the sheet, the ActiveX parts and the image as stored.
+const ACTIVEX_CONTROLS: &[u8] = include_bytes!("fixtures/drawing/activex-controls.xlsx");
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_8__an_activex_control_on_a_sheet_without_a_drawing_reads_as_its_kept_picture() {
+    let loaded = load(ACTIVEX_CONTROLS);
+    let read = loaded.sheets()[0].shapes();
+    let kinds: Vec<_> = read.shapes.iter().map(|s| (s.id, s.name.as_str(), s.kind, s.kept.as_deref(), s.hidden)).collect();
+    assert_eq!(kinds, [(1025, "CommandButton1", ShapeKind::Picture, Some("ActiveX control"), false)]);
+    assert!(read.controls.is_empty());
+    let button = &read.shapes[0];
+    assert_eq!(button.anchor, cells(at(1, 2), at(3, 4)));
+    let image = button.media.as_ref().unwrap().image.as_ref().unwrap();
+    assert_eq!((image.part.as_str(), image.content_type.as_str()), ("xl/media/image1.png", "image/png"));
+    let saved = save_untouched(ACTIVEX_CONTROLS);
+    for part_name in [
+        "xl/worksheets/sheet1.xml",
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        "xl/drawings/vmlDrawing1.vml",
+        "xl/activeX/activeX1.xml",
+        "xl/activeX/_rels/activeX1.xml.rels",
+        "xl/activeX/activeX1.bin",
+        "xl/media/image1.png",
+    ] {
+        assert_eq!(part(&saved, part_name), part(ACTIVEX_CONTROLS, part_name), "{part_name}");
+    }
+    assert_eq!(&load(&saved).sheets()[0].shapes().shapes, &read.shapes);
+}
+
 // dc-zjsg.7: sparklines.xlsx (make-sparklines.py) holds five sparkline groups in the worksheet's x14 extension. Each
 // reads with its look and sparklines; an untouched save keeps the worksheet part as stored.
 const SPARKLINES: &[u8] = include_bytes!("fixtures/drawing/sparklines.xlsx");

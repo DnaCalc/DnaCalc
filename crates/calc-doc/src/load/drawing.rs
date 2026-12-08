@@ -90,8 +90,12 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
             .find(|item| item.kind == DRAWING && item.mode == crate::opc::TargetMode::Internal)
             .and_then(|item| item.resolved.clone())
     }) else {
-        // A sheet may hold form controls with no drawing part (the legacy drawing carries their shapes).
-        read.controls = sheet_objects(package, sheet_part).1;
+        // A sheet may hold form controls, OLE objects and ActiveX controls with no drawing part: the legacy drawing
+        // carries their shapes (Excel 2007 wrote no DrawingML shapes for them).
+        let (ole, controls, active_x) = sheet_objects(package, sheet_part);
+        read.shapes.extend(ole);
+        read.shapes.extend(active_x);
+        read.controls = controls;
         let captions = vml_captions(package, sheet_part);
         for control in &mut read.controls {
             control.caption = captions.get(&control.id).cloned();

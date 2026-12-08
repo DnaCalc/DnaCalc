@@ -6,8 +6,13 @@ linked cell, input range, value, limits), a hidden DrawingML shape each in the d
 caption as its text), and the legacy VML shapes. Values: B2 TRUE (the check box), B3 2 (the second option button), B4 3
 (the list box), B5 30 (the scroll bar), B6 5 (the spinner), B7 2 (the combo box); D2:D5 the list items. Two more
 option buttons (dw2, dc-zjsg.8) sit inside the group box, a group of their own linked to B8 (2: the second).
-Run: python3 -I make-form-controls.py form-controls.xlsx"""
-import re, sys, zipfile
+
+With a second path it also writes activex-controls.xlsx (dz1, dc-zjsg.8): one sheet "ActiveX" holding one ActiveX
+command button the way Excel 2010 and later stores one: the worksheet's `control` (in an mc:AlternateContent whose
+Fallback has no anchor) whose relationship names the ActiveX part `xl/activeX/activeX1.xml` (its persisted binary
+beside it), its `controlPr` anchor (B3:D5) and image (a 4x2 PNG), and the legacy VML shape showing that image.
+Run: python3 -I make-form-controls.py form-controls.xlsx [activex-controls.xlsx]"""
+import re, struct, sys, zipfile, zlib
 
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 EMU = 9525
@@ -133,5 +138,63 @@ files.update(props)
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     for name, content in files.items():
         info = zipfile.ZipInfo(name, date_time=(2026, 11, 20, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, content)
+
+if len(sys.argv) < 3:
+    sys.exit(0)
+
+
+def png(width, height, rgb):
+    """A plain RGB PNG of one colour."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+AX = "http://schemas.microsoft.com/office/2006/activeX"
+ax_sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            f'xmlns:r="{R}" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" '
+            'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><sheetFormatPr defaultRowHeight="15"/><sheetData>'
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>ActiveX</t></is></c></row></sheetData>'
+            '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><legacyDrawing r:id="rId1"/>'
+            '<controls><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="x14">'
+            '<control shapeId="1025" r:id="rId2" name="CommandButton1"><controlPr defaultSize="0" autoLine="0" r:id="rId3">'
+            f'<anchor moveWithCells="1"><from>{point(1, 2)}</from><to>{point(3, 4)}</to></anchor></controlPr></control></mc:Choice>'
+            '<mc:Fallback><control shapeId="1025" r:id="rId2" name="CommandButton1"/></mc:Fallback></mc:AlternateContent></controls></worksheet>')
+ax_vml = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">\r\n'
+          ' <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" '
+          'path="m@4@5l@4@11@9@11@9@5xe" filled="f" stroked="f"><v:stroke joinstyle="miter"/><v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/>'
+          '<o:lock v:ext="edit" aspectratio="t"/></v:shapetype>'
+          '<v:shape id="CommandButton1" o:spid="_x0000_s1025" type="#_x0000_t75" style="position:absolute;margin-left:48pt;margin-top:30pt;width:96pt;height:30pt;z-index:1">'
+          '<v:imagedata o:relid="rId1" o:title=""/><x:ClientData ObjectType="Pict"><x:SizeWithCells/><x:Anchor>1, 0, 2, 0, 3, 0, 4, 0</x:Anchor>'
+          '<x:CF>Pict</x:CF><x:AutoPict/></x:ClientData></v:shape></xml>')
+rels_head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+ax_files = {
+    "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        f'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="{CT}.vmlDrawing"/>'
+        '<Default Extension="png" ContentType="image/png"/><Default Extension="bin" ContentType="application/vnd.ms-office.activeX"/>'
+        f'<Override PartName="/xl/workbook.xml" ContentType="{CT}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{CT}.spreadsheetml.worksheet+xml"/>'
+        f'<Override PartName="/xl/styles.xml" ContentType="{CT}.spreadsheetml.styles+xml"/><Override PartName="/xl/activeX/activeX1.xml" ContentType="application/vnd.ms-office.activeX+xml"/></Types>',
+    "_rels/.rels": files["_rels/.rels"],
+    "xl/workbook.xml": files["xl/workbook.xml"].replace('name="Controls"', 'name="ActiveX"'),
+    "xl/_rels/workbook.xml.rels": files["xl/_rels/workbook.xml.rels"],
+    "xl/styles.xml": styles,
+    "xl/worksheets/sheet1.xml": ax_sheet,
+    "xl/worksheets/_rels/sheet1.xml.rels": rels_head + f'<Relationship Id="rId1" Type="{R}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>'
+        f'<Relationship Id="rId2" Type="{R}/control" Target="../activeX/activeX1.xml"/><Relationship Id="rId3" Type="{R}/image" Target="../media/image1.png"/></Relationships>',
+    "xl/drawings/vmlDrawing1.vml": ax_vml,
+    "xl/drawings/_rels/vmlDrawing1.vml.rels": rels_head + f'<Relationship Id="rId1" Type="{R}/image" Target="../media/image1.png"/></Relationships>',
+    "xl/activeX/activeX1.xml": '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        f'<ax:ocx xmlns:ax="{AX}" xmlns:r="{R}" ax:classid="{{D7053240-CE69-11CD-A777-00DD01143C57}}" ax:persistence="persistStreamInit" r:id="rId1"/>',
+    "xl/activeX/_rels/activeX1.xml.rels": rels_head + '<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary" '
+        'Target="activeX1.bin"/></Relationships>',
+}
+ax_binary = {"xl/activeX/activeX1.bin": bytes(range(16)), "xl/media/image1.png": png(4, 2, (0x20, 0x60, 0xA0))}
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
+    for name, content in list(ax_files.items()) + list(ax_binary.items()):
+        info = zipfile.ZipInfo(name, date_time=(2026, 12, 8, 0, 0, 0))
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, content)

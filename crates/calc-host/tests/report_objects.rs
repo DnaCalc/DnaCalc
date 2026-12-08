@@ -1607,6 +1607,39 @@ fn dz1_dc_zjsg_7__sparklines_edited_after_a_row_insert_save_where_they_show() {
     assert!(f6.markers);
 }
 
+/// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
+/// it saves (a new drawing part) and both read back, the control unmoved.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_8__a_new_shape_beside_an_activex_control_saves() {
+    let mut book = open(
+        include_bytes!("../../calc-doc/tests/fixtures/drawing/activex-controls.xlsx").to_vec(),
+    );
+    let sheet = book.host().sheets()[0].id();
+    let control = book.host().shapes(sheet).to_vec();
+    assert_eq!(
+        control
+            .iter()
+            .map(|s| (s.name.as_str(), s.kept.as_deref()))
+            .collect::<Vec<_>>(),
+        [("CommandButton1", Some("ActiveX control"))]
+    );
+    shape(
+        &mut book,
+        sheet,
+        add(ShapeKind::Shape, "rect", 300.0, 20.0, 60.0, 30.0),
+    );
+    let reloaded = reopened(&mut book);
+    let read = reloaded.host().shapes(sheet);
+    assert_eq!(read.len(), 2, "{read:?}");
+    let kept = read.iter().find(|s| s.kept.is_some()).unwrap();
+    assert_eq!(
+        (&kept.name, &kept.anchor),
+        (&control[0].name, &control[0].anchor)
+    );
+    assert!(read.iter().any(|s| s.geometry.as_deref() == Some("rect")));
+}
+
 /// dc-zjsg.4: a turned or flipped group taken apart leaves each child where the group showed it: a group of two
 /// side-by-side boxes turned a quarter becomes two boxes one above the other, each turned a quarter; flipped, the
 /// left box goes right and is flipped itself.
