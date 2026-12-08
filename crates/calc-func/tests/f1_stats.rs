@@ -11174,3 +11174,56 @@ fn ets_counta_counts_mixed_matrix_observations() {
     exact(call("FORECAST.ETS.CONFINT", vec![n(6.0), history.clone(), timeline.clone(), n(0.95), n(0.0), n(1.0), n(3.0)]), 0.0);
     exact(call("FORECAST.ETS.SEASONALITY", vec![history, timeline, n(1.0), n(3.0)]), 0.0);
 }
+
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.827 and dc-j9k.835): a timeline with
+/// exactly two intervals that neither share a close group nor fall within 112% of the shorter is
+/// #NUM! for FORECAST.ETS and FORECAST.ETS.SEASONALITY, near a multiple of the shorter interval or
+/// not: [0, 1, 1 + r] for r = 1.0 to 1.10 forecasts with step 1, and every r from 1.12 to 4.0 in
+/// steps of 0.02 (150 timelines) is #NUM!, as are [0, r, r + 1] for r = 1.12 to 3.96 (72) and the
+/// fuzz sweep's two rows (seeds 5497846018281536923 and 11089891265631807077).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forecast_ets_two_unequal_intervals_are_num() {
+    let f = f64::from_bits;
+    let values = [3.0, 5.0, 4.0];
+    exact(
+        call("FORECAST.ETS", vec![n(f(0x4014_6666_6666_6666)), col(&values), col(&[0.0, 1.0, f(0x4000_cccc_cccc_cccd)])]),
+        f(0x4018_8081_e471_2e41),
+    );
+    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&[0.0, 1.0, f(0x4000_cccc_cccc_cccd)])]), 0.0);
+    for (target, timeline) in [
+        (0x4014_7ae1_47ae_147b_u64, [0, 0x3ff0_0000_0000_0000, 0x4000_f5c2_8f5c_28f6]),
+        (0x4016_0000_0000_0000, [0, 0x3ff0_0000_0000_0000, 0x4004_0000_0000_0000]),
+        (0x4018_51eb_851e_b852, [0, 0x3ff0_0000_0000_0000, 0x4008_a3d7_0a3d_70a4]),
+        (0x401c_0000_0000_0000, [0, 0x3ff0_0000_0000_0000, 0x4010_0000_0000_0000]),
+        (0x4008_f5c2_8f5c_28f6, [0, 0x3ff1_eb85_1eb8_51ec, 0x4000_f5c2_8f5c_28f6]),
+        (0x400f_5c28_f5c2_8f5c, [0, 0x3ffe_b851_eb85_1eb9, 0x4007_5c28_f5c2_8f5c]),
+        (0x4016_147a_e147_ae14, [0, 0x400c_28f5_c28f_5c29, 0x4012_147a_e147_ae14]),
+    ] {
+        let timeline: Vec<f64> = timeline.into_iter().map(f).collect();
+        error(call("FORECAST.ETS", vec![n(f(target)), col(&values), col(&timeline)]), Num);
+        error(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), Num);
+    }
+    error(
+        call(
+            "FORECAST.ETS",
+            vec![
+                n(f(0x40e1_d5c0_0000_0000)),
+                arr(vec![vec![f(0xc050_6cf4_47e3_c405), f(0xc0e1_3b1a_8631_986c), f(0x3f3e_247a_3399_1b53)]]),
+                col(&[f(0x4094_d4ed_75aa_40e5), f(0x3f54_dd3e_185e_4f8f), f(0x40af_2f91_f069_563c)]),
+            ],
+        ),
+        Num,
+    );
+    error(
+        call(
+            "FORECAST.ETS.SEASONALITY",
+            vec![
+                col(&[f(0xc076_1cd0_4575_e030), f(0xc074_6a32_909c_251e), f(0xc064_0ced_a52f_06f0)]),
+                col(&[f(0xc050_644c_9573_7fd0), f(0x4057_b78a_1334_74b8), f(0x407b_8b44_f334_c396)]),
+                n(1.0),
+            ],
+        ),
+        Num,
+    );
+}

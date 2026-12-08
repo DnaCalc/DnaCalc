@@ -143,6 +143,12 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     if intervals.iter().all(|&interval| interval < first_minimum * 1.12) {
         return Ok(first_minimum);
     }
+    // Two intervals beyond that band are #NUM!, near a multiple of the shorter one or not
+    // (Excel 16.0.20625.20174, dc-j9k.827/.835: [0, 1, 1 + r] for r = 1.12 to 4.0 and
+    // [0, r, r + 1] for r = 1.12 to 3.96, 222 timelines). Longer timelines stay dc-d53zp's.
+    if intervals.len() == 2 {
+        return fail(WorksheetErrorCode::Num);
+    }
     // Calendar-shaped gaps without a dominant interval retain the shortest
     // step when all gaps are close to its multiples.
     if intervals.iter().all(|&d| {
