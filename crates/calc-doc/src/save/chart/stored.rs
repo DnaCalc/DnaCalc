@@ -294,7 +294,17 @@ const FILLS: &[&str] = &["noFill", "solidFill", "gradFill", "blipFill", "pattFil
 
 /// The patches that make the object element `at` (stored as `stored`) state `now`: its transform, and its fill,
 /// outline and text where they changed.
-fn object_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+/// `remap` gives the identity a new object is written with when the drawing already uses its own (the save's remap
+/// of new objects); an identity it does not hold is written as it is.
+fn object_patches(
+    ix: &Index<'_>,
+    at: usize,
+    stored: &Shape,
+    now: &Shape,
+    remap: &BTreeMap<u32, u32>,
+    out: &mut Vec<Patch>,
+) -> Result<(), SaveRefusal> {
+    let id = remap.get(&now.id).copied().unwrap_or(now.id);
     let obj = &ix.els[at];
     let props = ix.child(at, "spPr").or_else(|| ix.child(at, "grpSpPr"));
     let Some(props) = props else {
@@ -408,18 +418,18 @@ fn object_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &
     if now.text != stored.text {
         text_patches(ix, at, obj, now, out)?;
     }
-    if now.name != stored.name || now.id != stored.id {
-        name_patch(ix, at, &now.name, (now.id != stored.id).then_some(now.id), out)?;
+    if now.name != stored.name || id != stored.id {
+        name_patch(ix, at, &now.name, (id != stored.id).then_some(id), out)?;
     }
     if (now.begin, now.end) != (stored.begin, stored.end) {
-        glue_patches(ix, at, now, out)?;
+        glue_patches(ix, at, now, remap, out)?;
     }
     Ok(())
 }
 
 /// A connector's ends (`a:stCxn`, `a:endCxn` in its `xdr:cNvCxnSpPr`) written as `now` states them: an end it no
 /// longer has removed, one glued anew written, the locks beside them kept.
-fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &BTreeMap<u32, u32>, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     let properties = ix
         .child(at, "nvCxnSpPr")
         .and_then(|nv| ix.child(nv, "cNvCxnSpPr"))
@@ -428,7 +438,8 @@ fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, out: &mut Vec<Patch>) ->
     let mut ends = String::new();
     for (tag, end) in [("stCxn", now.begin), ("endCxn", now.end)] {
         if let Some(end) = end {
-            ends.push_str(&format!("<a:{tag} id=\"{}\" idx=\"{}\"/>", end.shape, end.site));
+            let glued = remap.get(&end.shape).copied().unwrap_or(end.shape);
+            ends.push_str(&format!("<a:{tag} id=\"{glued}\" idx=\"{}\"/>", end.site));
         }
     }
     let locks: Vec<u8> = ix.children(properties).filter(|&c| ix.els[c].local == "cxnSpLocks").flat_map(|c| ix.bytes(c).to_vec()).collect();
@@ -724,7 +735,7 @@ pub(crate) fn edit_with_charts(
                         }
                     }
                     for object in ix.objects(now.id).into_iter().filter(|&o| inside(o)) {
-                        object_patches(&ix, object, stored, now, &mut patches)?;
+                        object_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
                     }
                 }
             }
@@ -803,7 +814,7 @@ pub(crate) fn edit_with_charts(
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
 /// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
 /// does not hold it once, outside any block of alternatives.
-pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeMap<u32, u32>) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
     let [object] = objects[..] else {
@@ -813,10 +824,38 @@ pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape) -> Result<Vec<
         return Err(refuse("A stored object kept with alternatives cannot be grouped or ungrouped yet"));
     }
     let mut patches = Vec::new();
-    object_patches(&ix, object, stored, now, &mut patches)?;
-    // The children of a stored group keep their own elements as stored.
+    object_patches(&ix, object, stored, now, remap, &mut patches)?;
+    child_patches(&ix, object, stored, now, remap, &mut patches)?;
     let o = &ix.els[object];
     Ok(apply(ix.source, (o.start, o.end), patches))
+}
+
+/// A stored group's children as `now` holds them (dc-zjsg.4): each child's own element, inside the group's, patched
+/// as [`object_patches`] patches an object (a copy's children take their new identities and glue); children the
+/// session left alone stay byte for byte. Children added, removed or of another kind are refused.
+fn child_patches(
+    ix: &Index<'_>,
+    group: usize,
+    stored: &Shape,
+    now: &Shape,
+    remap: &BTreeMap<u32, u32>,
+    out: &mut Vec<Patch>,
+) -> Result<(), SaveRefusal> {
+    if stored.children == now.children {
+        return Ok(());
+    }
+    if stored.children.len() != now.children.len() || stored.children.iter().zip(&now.children).any(|(s, n)| s.kind != n.kind) {
+        return Err(refuse("A stored group whose children were added, removed or replaced is not rewritten (dc-zjsg.4)"));
+    }
+    for (s, n) in stored.children.iter().zip(&now.children) {
+        let inside: Vec<usize> = ix.objects(s.id).into_iter().filter(|&o| ix.ancestors(o).any(|a| a == group)).collect();
+        let [at] = inside[..] else {
+            return Err(refuse("A stored group's child is not held once in it"));
+        };
+        object_patches(ix, at, s, n, remap, out)?;
+        child_patches(ix, at, s, n, remap, out)?;
+    }
+    Ok(())
 }
 
 /// The drawing part with its shape anchors put in the order `layout` gives: each stored top-level object's place

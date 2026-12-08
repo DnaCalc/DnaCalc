@@ -321,22 +321,21 @@ impl HostState {
     pub(crate) fn next_drawing_id(&self, sheet: SheetId) -> u32 {
         let charts = self.model().definitions().charts(sheet);
         let anonymous = charts.iter().filter(|c| c.drawing_id.is_none()).count() as u32;
-        let used: std::collections::BTreeSet<u32> = self
-            .shapes(sheet)
+        // Every identity at any depth: a group's children have identities of their own in the drawing.
+        fn all(shapes: &[Shape], out: &mut std::collections::BTreeSet<u32>) {
+            for shape in shapes {
+                out.insert(shape.id);
+                all(&shape.children, out);
+            }
+        }
+        let mut used: std::collections::BTreeSet<u32> = charts
             .iter()
-            .map(|s| s.id)
-            .chain(charts.iter().filter_map(|c| c.drawing_id))
-            // A deleted stored object's identity is not given again: the save matches stored objects by it.
-            .chain(
-                self.loaded()
-                    .model()
-                    .definitions()
-                    .shapes(sheet)
-                    .iter()
-                    .map(|s| s.id),
-            )
+            .filter_map(|c| c.drawing_id)
             .chain(2..2 + anonymous)
             .collect();
+        all(self.shapes(sheet), &mut used);
+        // A deleted stored object's identity is not given again: the save matches stored objects by it.
+        all(self.loaded().model().definitions().shapes(sheet), &mut used);
         match self.issued.drawing.get(&sheet) {
             Some(floor) => (*floor).max(used.last().copied().unwrap_or(1)) + 1,
             None => (2u32..).find(|id| !used.contains(id)).unwrap_or(2),
@@ -1362,11 +1361,6 @@ pub(crate) fn prepare(
             let index = find_movable(&shapes, id, false)?;
             let source = shapes[index].clone();
             let stored = originals.holds(&source);
-            if stored && source.kind == ShapeKind::Group {
-                return Err(refusal(
-                    "Duplicating a group the file holds is not modelled (dc-zjsg.4)",
-                ));
-            }
             let (dx, dy) = (dx.get(), dy.get());
             if !finite(dx) || !finite(dy) {
                 return Err(refusal("Use a finite offset"));
@@ -1374,15 +1368,33 @@ pub(crate) fn prepare(
             let (l, t, w, h) = anchor_rect(host, sheet, &source, stored);
             // Identities for the copy and, in a group, each of its children.
             let mut next = next_id();
-            fn renumber(shape: &mut Shape, next: &mut u32) {
+            fn renumber(
+                shape: &mut Shape,
+                next: &mut u32,
+                renumbered: &mut std::collections::BTreeMap<u32, u32>,
+            ) {
+                renumbered.insert(shape.id, *next);
                 shape.id = *next;
                 *next += 1;
                 for child in &mut shape.children {
-                    renumber(child, next);
+                    renumber(child, next, renumbered);
+                }
+            }
+            // A connector in a copied group glued to a shape of that group is glued to the shape's copy.
+            fn reglue(shape: &mut Shape, renumbered: &std::collections::BTreeMap<u32, u32>) {
+                for child in &mut shape.children {
+                    for end in [&mut child.begin, &mut child.end].into_iter().flatten() {
+                        if let Some(&id) = renumbered.get(&end.shape) {
+                            end.shape = id;
+                        }
+                    }
+                    reglue(child, renumbered);
                 }
             }
             let mut copy = source.clone();
-            renumber(&mut copy, &mut next);
+            let mut renumbered = std::collections::BTreeMap::new();
+            renumber(&mut copy, &mut next, &mut renumbered);
+            reglue(&mut copy, &renumbered);
             copy.copy_of = if stored {
                 Some(source.id)
             } else {

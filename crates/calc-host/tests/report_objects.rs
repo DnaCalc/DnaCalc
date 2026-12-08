@@ -1670,6 +1670,97 @@ fn dc_zjsg_4__duplicates_of_stored_and_new_shapes_save_and_reopen() {
     assert_eq!(ids.len(), 23);
 }
 
+/// dc-zjsg.4 (dz1): a duplicate of a group the file holds is written from the group's stored element: the group and
+/// each of its children get identities of their own (the drawing's identities stay unique), the children keep their
+/// stored geometry, turn and visibility, the copy lands at the asked offset, and the stored group stays where it was.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_4__a_duplicate_of_a_stored_group_saves_and_reopens() {
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/drawing-layer.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let group = book
+        .host()
+        .shapes(sheet)
+        .iter()
+        .find(|s| s.name == "Group 5")
+        .unwrap()
+        .clone();
+    assert_eq!(group.children.len(), 2);
+    let count = book.host().shapes(sheet).len();
+    shape(
+        &mut book,
+        sheet,
+        ShapeChange::Duplicate {
+            id: group.id,
+            dx: pts(12.0),
+            dy: pts(12.0),
+        },
+    );
+    let reloaded = reopened(&mut book);
+    let read = reloaded.host().shapes(sheet);
+    assert_eq!(read.len(), count + 1);
+    let stored = read.iter().find(|s| s.id == group.id).unwrap();
+    assert_eq!(stored.children, group.children);
+    assert_eq!(
+        reloaded.host().shape_rectangle(sheet, stored),
+        book.host().shape_rectangle(sheet, &group)
+    );
+    let copy = read
+        .iter()
+        .find(|s| s.kind == ShapeKind::Group && s.id != group.id)
+        .unwrap();
+    // A new group name (the save may give the copy another identity when an unread object of the drawing holds
+    // the one the session gave it, so the number is not checked against the identity).
+    assert!(
+        copy.name.starts_with("Group ") && copy.name != group.name,
+        "{}",
+        copy.name
+    );
+    let shown = |s: &calc_doc_model::Shape| {
+        (
+            s.name.clone(),
+            s.geometry.clone(),
+            s.offset,
+            s.extent,
+            s.rotation,
+            s.hidden,
+        )
+    };
+    assert_eq!(
+        copy.children.iter().map(shown).collect::<Vec<_>>(),
+        group.children.iter().map(shown).collect::<Vec<_>>()
+    );
+    let (l, t, w, h) = book.host().shape_rectangle(sheet, &group);
+    let (l2, t2, w2, h2) = reloaded.host().shape_rectangle(sheet, copy);
+    assert!(
+        (l2 - l - 12.0).abs() < 0.01
+            && (t2 - t - 12.0).abs() < 0.01
+            && (w2 - w).abs() < 0.01
+            && (h2 - h).abs() < 0.01,
+        "{:?} {:?}",
+        (l, t, w, h),
+        (l2, t2, w2, h2)
+    );
+    // Every identity in the saved drawing, children included, is its own.
+    fn ids(shapes: &[calc_doc_model::Shape], out: &mut Vec<u32>) {
+        for s in shapes {
+            out.push(s.id);
+            ids(&s.children, out);
+        }
+    }
+    let mut all = Vec::new();
+    ids(read, &mut all);
+    let total = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), total, "{read:#?}");
+    // A second save of the reopened book keeps the copy.
+    let mut again = reloaded;
+    let twice = reopened(&mut again);
+    assert_eq!(twice.host().shapes(sheet).len(), count + 1);
+}
+
 /// dc-zjsg.4: a row inside an object's span made taller: an object that moves but doesn't size (editAs oneCell) keeps
 /// its size, its anchor's end found anew; an object that moves and sizes with its cells (a new one) grows; the stored
 /// anchor is rewritten on save, and hiding the row works the same way.
