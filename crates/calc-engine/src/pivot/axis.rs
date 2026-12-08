@@ -461,6 +461,30 @@ pub(super) fn render_axes(
     let value_level = table.column_fields.iter().filter(|&&f| f == -2).count();
     let values_only = table.column_fields == [-2];
     let rows_only = table.column_fields.is_empty();
+    let classic = truthy(table.attributes.get("gridDropZones"), false);
+    let classic_rows_only =
+        classic && rows_only && row_values.is_none() && table.data_fields.len() == 1;
+    if classic_rows_only && multiple_rows {
+        return Err(PivotIssue {
+            part: table.part.clone(),
+            detail: "Classic layouts with multiple row fields are not modelled".into(),
+            owner: "dc-q05bw",
+        });
+    }
+    if classic
+        && values_only
+        && table
+            .location
+            .get("firstDataRow")
+            .and_then(|offset| offset.parse::<u32>().ok())
+            .is_some_and(|offset| offset > 1)
+    {
+        return Err(PivotIssue {
+            part: table.part.clone(),
+            detail: "Refresh would remove a saved header row from this classic layout with Values on columns".into(),
+            owner: "dc-q05bw",
+        });
+    }
     let compact_rows = table
         .fields
         .get(row)
@@ -1599,7 +1623,9 @@ pub(super) fn render_axes(
         }
     }
     let first = table.area.first();
-    let header = if values_only || rows_only {
+    let header = if classic_rows_only {
+        2
+    } else if values_only || rows_only {
         1
     } else {
         levels.len() as u32 + 1
@@ -1643,14 +1669,14 @@ pub(super) fn render_axes(
         .map(String::as_str)
         .unwrap_or("Grand Total");
     if rows_only || crossed_row_values || crossed_column_values {
-        let row_header = if crossed_row_values || crossed_column_values {
+        let row_header = if classic_rows_only || crossed_row_values || crossed_column_values {
             header - 1
         } else {
             0
         };
         if form == Form::Compact {
             cells.insert(
-                (0, 0),
+                (u32::from(classic_rows_only), 0),
                 plain_text(
                     table
                         .attributes
@@ -1673,7 +1699,11 @@ pub(super) fn render_axes(
                 cells.insert((row_header, level as u32), plain_text(label));
             }
         }
-        if row_values.is_none() {
+        if classic_rows_only {
+            // ECMA-376 Classic layout places the measure above the row field labels.
+            cells.insert((0, 0), plain_text(&caption(0)));
+            cells.insert((row_header, label_width), plain_text("Total"));
+        } else if row_values.is_none() {
             cells.insert((0, label_width), plain_text(&caption(0)));
         }
     }
@@ -2663,7 +2693,14 @@ pub(super) fn render_axes(
     next.collapsed = false;
     next.location.insert(
         "firstHeaderRow".into(),
-        if values_only { "0" } else { "1" }.into(),
+        if classic_rows_only {
+            "2"
+        } else if values_only {
+            "0"
+        } else {
+            "1"
+        }
+        .into(),
     );
     next.location
         .insert("firstDataRow".into(), header.to_string());

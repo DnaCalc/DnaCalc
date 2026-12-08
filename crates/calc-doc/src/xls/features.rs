@@ -625,7 +625,7 @@ impl Features {
                             present += 1;
                             rest = next;
                         }
-                        if present < up { path = format!("{}{}", "../".repeat(up - present), path); }
+                        if present < up { path = format!("{}{}", "..\\".repeat(up - present), path); }
                     }
                     link.target = Some(path);
                 } else {

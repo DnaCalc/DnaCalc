@@ -46,7 +46,7 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
     let mut book = session::open(cli)?;
     session::recalculate(&mut book.session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
         None => None,
     };
     Ok(summary(&book, cli, saved))
@@ -100,7 +100,7 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     session::recalculate(&mut book.session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
         None => None,
     };
     let after = session::project(&book.session, at);
@@ -272,7 +272,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     session::recalculate(&mut book.session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
         None => None,
     };
     let mut report = json!({

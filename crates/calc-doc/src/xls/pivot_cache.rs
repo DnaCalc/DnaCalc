@@ -1,11 +1,11 @@
-//! Saved BIFF8 pivot-cache source records. Unsupported or ambiguous caches are left unread.
+//! Saved BIFF8 pivot-cache fields and optional source records.
 use super::{records::{self, Record}, strings::Pieces, workbook::{BoundSheet, NameRecord}};
 use calc_doc_model::pivot::{PivotCacheField, PivotItem};
 use std::collections::BTreeMap;
 
 pub(crate) struct Cache {
     pub fields: Vec<PivotCacheField>,
-    pub rows: Vec<Vec<PivotItem>>,
+    pub rows: Option<Vec<Vec<PivotItem>>>,
     pub refresh_on_load: bool,
     pub enable_refresh: bool,
     pub refreshed_by: Option<String>,
@@ -124,14 +124,20 @@ pub(crate) fn read(bytes: &[u8], stream_id: u16) -> Option<Cache> {
     let header = records.first()?;
     if header.id != 0x00C6 || header.body.len() < 20 || !header.continues.is_empty() { return None; }
     let h = header.body;
-    let rows = usize::try_from(i32::from_le_bytes(h[0..4].try_into().ok()?)).ok()?;
     let id = u16::from_le_bytes([h[4], h[5]]);
     let flags = u16::from_le_bytes([h[6], h[7]]);
     let sources = usize::from(u16::from_le_bytes([h[10], h[11]]));
     let fields = usize::from(u16::from_le_bytes([h[12], h[13]]));
     let source_type = u16::from_le_bytes([h[16], h[17]]);
-    // SXDB fSaveData and fInvalid describe the records. fEnableRefresh is independent.
-    if id != stream_id || flags & 0x03 != 0x01 || source_type != 1 || fields == 0 || sources != fields
+    // MS-XLS 2.4.275: crdbdb is ignored when fSaveData is clear. The field
+    // dictionaries can still be present and referenced by a saved view.
+    let save_data = flags & 1 != 0;
+    let rows = if save_data {
+        usize::try_from(i32::from_le_bytes(h[0..4].try_into().ok()?)).ok()?
+    } else {
+        0
+    };
+    if id != stream_id || flags & 2 != 0 || source_type != 1 || fields == 0 || sources != fields
         || rows > 100_000 || rows.checked_mul(fields)? > 1_000_000 { return None; }
     let mut at = 1usize;
     if records.get(at)?.id != 0x0122 { return None; }
@@ -187,16 +193,18 @@ pub(crate) fn read(bytes: &[u8], stream_id: u16) -> Option<Cache> {
         data.push(row);
     }
     if records.get(at)?.id != 0x000A || at + 1 != records.len() { return None; }
-    for (column, field) in out.iter_mut().enumerate() {
-        let mut used = vec![false; field.items.len()];
-        for row in &data {
-            if let PivotItem::Index(index) = row[column] { used[index as usize] = true; }
+    if save_data {
+        for (column, field) in out.iter_mut().enumerate() {
+            let mut used = vec![false; field.items.len()];
+            for row in &data {
+                if let PivotItem::Index(index) = row[column] { used[index as usize] = true; }
+            }
+            field.unused_items = used.iter().enumerate().filter_map(|(i, used)| (!used).then_some(i as u32)).collect();
         }
-        field.unused_items = used.iter().enumerate().filter_map(|(i, used)| (!used).then_some(i as u32)).collect();
     }
     Some(Cache {
         fields: out,
-        rows: data,
+        rows: save_data.then_some(data),
         refresh_on_load: flags & 4 != 0,
         enable_refresh: flags & 0x20 != 0,
         refreshed_by: refreshed_by(header),
@@ -371,14 +379,14 @@ mod tests {
             bytes[28..36].copy_from_slice(&serial.to_le_bytes());
             let parsed = read(&bytes, 7).unwrap();
             assert!(parsed.refreshed_date.is_none());
-            assert_eq!(parsed.rows, vec![vec![PivotItem::Index(0)], vec![PivotItem::Index(1)]]);
+            assert_eq!(parsed.rows.unwrap(), vec![vec![PivotItem::Index(0)], vec![PivotItem::Index(1)]]);
         }
         for body in [vec![], vec![0; 8], vec![0; 11], vec![0; 13]] {
             let mut bytes = cache(false);
             bytes.splice(24..40, kit::record(0x0122, &body));
             let parsed = read(&bytes, 7).unwrap();
             assert!(parsed.refreshed_date.is_none());
-            assert_eq!(parsed.rows.len(), 2);
+            assert_eq!(parsed.rows.unwrap().len(), 2);
         }
     }
 
@@ -397,8 +405,9 @@ mod tests {
             bytes.splice(..24, kit::record(0x00C6, &header));
             let parsed = read(&bytes, 7).unwrap();
             assert!(parsed.refreshed_by.is_none());
-            assert_eq!(parsed.rows.len(), 2);
-            assert_eq!(parsed.rows[0], vec![PivotItem::Index(0)]);
+            let rows = parsed.rows.unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0], vec![PivotItem::Index(0)]);
         }
     }
 

@@ -1762,8 +1762,8 @@ pub(crate) fn prepare_refresh(
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if table.cache_id == cache.id {
-                let layout =
-                    calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
+                let layout = calc_engine::pivot::layout(table, &cache)
+                    .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
                 formats.extend(layout.number_formats);
                 *table = layout.table;
             }

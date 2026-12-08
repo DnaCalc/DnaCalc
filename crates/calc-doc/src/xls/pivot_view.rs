@@ -585,7 +585,8 @@ fn view(records: &[Record<'_>], start: usize, caches: &BTreeMap<usize, CacheShap
     if options & 0x0010 != 0 {
         attr(&mut x, "mergeItem", "1");
     }
-    // BIFF8 views have no compact form: fields lay out in their own columns.
+    // BIFF8 uses classic in-grid drop zones and lays fields out in their own columns.
+    attr(&mut x, "gridDropZones", "1");
     attr(&mut x, "compact", "0");
     attr(&mut x, "compactData", "0");
     x.push(b'>');
@@ -943,6 +944,10 @@ mod tests {
     }
 
     fn workbook(view: Vec<u8>) -> Vec<u8> {
+        workbook_with_cache(view, cache())
+    }
+
+    fn workbook_with_cache(view: Vec<u8>, cache: Vec<u8>) -> Vec<u8> {
         let mut source = kit::u16s(&[0, 3]);
         source.extend([0, 1]);
         source.extend(kit::u16s(&[2]));
@@ -952,7 +957,7 @@ mod tests {
         let cells = [kit::number(1, 0, 10.0), kit::number(2, 0, 20.0), kit::number(3, 0, 5.0)].concat();
         let workbook = kit::workbook_stream(false, &globals, &[kit::Sheet::worksheet("S", [cells, view].concat())]);
         cfb_write::write(vec![("Workbook".into(), Node::Stream(workbook)),
-            ("_SX_DB_CUR".into(), Node::Storage(vec![("0007".into(), Node::Stream(cache()))]))]).unwrap()
+            ("_SX_DB_CUR".into(), Node::Storage(vec![("0007".into(), Node::Stream(cache))]))]).unwrap()
     }
 
     fn source(bytes: &[u8]) -> Arc<dyn crate::PackageRead> {
@@ -984,6 +989,7 @@ mod tests {
             }
             assert_eq!(table.attributes.get("dataCaption").map(String::as_str), Some("Sum of Sales"));
             assert_eq!(table.attributes.get("compact").map(String::as_str), Some("0"));
+            assert_eq!(table.attributes.get("gridDropZones").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("createdVersion").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("updatedVersion").map(String::as_str), Some("1"));
             assert_eq!(table.attributes.get("itemPrintTitles").map(String::as_str), Some("1"));
@@ -1004,6 +1010,43 @@ mod tests {
             let data = &table.data_fields[0];
             assert_eq!((data.name.as_deref(), data.field, data.subtotal.as_str()), (Some("Sum of Sales"), 1, "sum"));
             assert!(table.unsupported.is_empty(), "{:?}", table.unsupported);
+        };
+        let document = crate::open(source(&bytes), &crate::OpenPolicy::default()).unwrap();
+        check(&document);
+        let plan = crate::prepare_save(&document.snapshot(), &crate::SavePolicy::default()).unwrap();
+        let mut saved = Vec::new();
+        crate::write(plan, &mut saved).unwrap();
+        check(&crate::open(source(&saved), &crate::OpenPolicy::default()).unwrap());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_view_keeps_its_shared_items_when_source_records_are_not_saved() {
+        let mut cache = cache();
+        cache[4..8].copy_from_slice(&65535i32.to_le_bytes()); // SXDB.crdbdb is ignored.
+        cache[10] &= !1; // SXDB.fSaveData
+        cache.truncate(cache.len() - 3 * (5 + 12) - 4);
+        cache.extend(kit::record(0x000A, &[]));
+        let bytes = workbook_with_cache(view(0), cache);
+        let report = crate::legacy_workbook_report(source(&bytes), &crate::OpenPolicy::default()).unwrap().unwrap();
+        assert_eq!(report.pivot_tables(), 0);
+        let check = |doc: &crate::OpenedDocument| {
+            let mut ids = IdAllocator::<SheetId>::new();
+            let loaded = crate::load(doc, &mut ids).unwrap();
+            let cache = &loaded.pivot_caches().caches[&0];
+            assert_eq!(cache.attributes.get("saveData").map(String::as_str), Some("0"));
+            assert!(cache.records_part.is_none());
+            assert!(cache.record_count.is_none());
+            assert!(cache.snapshot.is_none());
+            assert!(loaded.pivot_records(0, 10).is_err());
+            assert_eq!(cache.fields[0].items, [
+                calc_doc_model::pivot::PivotItem::Text("East".into()),
+                calc_doc_model::pivot::PivotItem::Text("West".into()),
+            ]);
+            assert!(cache.fields[0].unused_items.is_empty());
+            let table = &loaded.sheets()[0].pivots().tables[0];
+            assert_eq!(table.name, "PivotTable1");
+            assert_eq!(table.fields[0].items[1].index, Some(1));
         };
         let document = crate::open(source(&bytes), &crate::OpenPolicy::default()).unwrap();
         check(&document);

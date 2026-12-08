@@ -2720,10 +2720,12 @@ fn file_moniker_keeps_parent_directory_indicators() {
     let bytes = xls(false, &[], &[Sheet::worksheet("S", records)]);
     let doc = calc_doc::open(source(&bytes), &OpenPolicy::default()).unwrap();
     let rels = String::from_utf8(doc.package().read_part("xl/worksheets/_rels/sheet1.xml.rels").unwrap()).unwrap();
-    assert_eq!(rels.matches("Target=\"../book.xls\"").count(), 2, "{rels}");
-    assert!(rels.contains("Target=\"../../資料.xls\""), "{rels}");
-    let links = format!("{:?}", load(&bytes).sheets()[0].review().links);
-    assert!(links.contains("../book.xls") && links.contains("../../資料.xls"), "{links}");
+    assert_eq!(rels.matches("Target=\"../book.xls\"").count(), 1, "{rels}");
+    assert!(rels.contains("Target=\"..\\book.xls\""), "{rels}");
+    assert!(rels.contains("Target=\"..\\..\\資料.xls\""), "{rels}");
+    let loaded = load(&bytes);
+    let targets: Vec<_> = loaded.sheets()[0].review().links.iter().map(|link| link.target.as_deref()).collect();
+    assert_eq!(targets, [Some("..\\book.xls"), Some("..\\..\\資料.xls"), Some("../book.xls")]);
     let invalid = xls(false, &[], &[Sheet::worksheet("S", with_parents(0, "C:\\book.xls", None, 1))]);
     assert!(calc_doc::open(source(&invalid), &OpenPolicy::default()).is_err());
 }
@@ -3691,8 +3693,10 @@ fn obj_continuation_fixture(intervening: bool) -> Vec<u8> {
 fn emf_checksum_fixture(corrupt: bool) -> Vec<u8> {
     use xls_kit::art;
     let emf = include_bytes!("fixtures/drawing/pictures/withpng.emf");
+    let mut compressed = miniz_oxide::deflate::compress_to_vec_zlib(emf, 6);
+    if corrupt { *compressed.last_mut().unwrap() ^= 1; }
     let records = [art::drawing(&[art::shape(75, 1, [1, 0, 1, 0, 4, 0, 6, 0], false)]), art::obj(8, 1)].concat();
-    xls(false, &art::group_with_emf(emf, corrupt), &[Sheet::worksheet("S", records)])
+    xls(false, &art::group_with_emf(emf.len(), &compressed), &[Sheet::worksheet("S", records)])
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
