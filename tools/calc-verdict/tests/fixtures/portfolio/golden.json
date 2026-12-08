@@ -1326,6 +1326,153 @@
    "cells": 7,
    "cells_declared": 68,
    "cells_outside_declared": 0
+  },
+  "products": {
+   "axes": "crates/calc-func/tests/canaries/PRODUCT.axes.json",
+   "declared": 38,
+   "rows": [
+    {
+     "args": [
+      {
+       "number": "4000000000000000"
+      }
+     ],
+     "cell": [
+      "1",
+      "all > 0",
+      "plain"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "0000000000000000"
+      },
+      {
+       "number": "4014000000000000"
+      }
+     ],
+     "cell": [
+      "2",
+      "has 0",
+      "below 1"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "7fe1ccf385ebc8a0"
+      },
+      {
+       "number": "4024000000000000"
+      },
+      {
+       "number": "0000000000000000"
+      }
+     ],
+     "cell": [
+      "3+",
+      "has 0",
+      "plain"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "6974e718d7d7625a"
+      },
+      {
+       "number": "6974e718d7d7625a"
+      }
+     ],
+     "cell": [
+      "2",
+      "all > 0",
+      "overflow"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "16687e92154ef7ac"
+      },
+      {
+       "number": "16687e92154ef7ac"
+      }
+     ],
+     "cell": [
+      "2",
+      "all > 0",
+      "underflow"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "16687e92154ef7ac"
+      },
+      {
+       "number": "2704a8729fc3ddb7"
+      }
+     ],
+     "cell": [
+      "2",
+      "all > 0",
+      "subnormal"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "c008000000000000"
+      },
+      {
+       "number": "3fe0000000000000"
+      },
+      {
+       "number": "c010000000000000"
+      }
+     ],
+     "cell": [
+      "3+",
+      "mixed",
+      "plain"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "bfe0000000000000"
+      },
+      {
+       "number": "3fd0000000000000"
+      }
+     ],
+     "cell": [
+      "2",
+      "mixed",
+      "below 1"
+     ]
+    },
+    {
+     "args": [
+      {
+       "number": "7e37e43c8800759c"
+      },
+      {
+       "number": "4202a05f20000000"
+      },
+      {
+       "number": "be112e0be826d695"
+      }
+     ],
+     "cell": [
+      "3+",
+      "mixed",
+      "overflow"
+     ]
+    }
+   ]
   }
  }
 }

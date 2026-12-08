@@ -87,7 +87,7 @@ fn beta_dist_at(
     if x < lower || x > upper {
         return Err(WorksheetErrorCode::Num);
     }
-    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     let width = excel_x87_sub(upper, lower);
     // Excel 16.0.20625 (fc5, dc-o7sw8): the stored scaled coordinate flushes when subnormal, and the
     // cumulative and the density are then 0 (a bound's value).
@@ -97,6 +97,12 @@ fn beta_dist_at(
     let unit = lower == 0.0 && upper == 1.0;
     let z = if unit && !flush_unit_coordinate { z } else { flush_subnormal(z) };
     if cumulative {
+        // Excel 16.0.20625 (dc-hq2ec): a stored shape sum that overflows gives
+        // #NUM! when scaling sends an interior input to either endpoint.
+        let scaled_to_bound = (z == 0.0 && x != lower) || (z == 1.0 && x != upper);
+        if scaled_to_bound && !excel_x87_add(alpha, beta).is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
         // Excel's continued-fraction arm returns NUM when the larger shape
         // absorbs a smaller shape of at least 40, within this coordinate
         // region. The adjacent shape and coordinate boundaries are measured.
