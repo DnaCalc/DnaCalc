@@ -1485,8 +1485,13 @@ removed while tables are deferred) are materialized once per closure. Entries gr
 - Self-reads: readers found through a member's published areas exclude the member and stay direct; a group found
   through the anchor keeps a member that reads a range holding itself, a real cycle as before.
 - Reach filters (`edit_closure` and the volatile cone when user calls receive references unread, the start's
-  roots and schedule closures then) decide per producer and reader pair, so with a filter every member's readers
-  are expanded (groups included), as before.
+  roots and schedule closures then) decide per producer and reader pair, and are asked for direct readers only.
+  A group stays a group under a filter when no reader of it can be held back (`always_reached_through`, dc-4au75):
+  a reader whose user calls receive no reference unread, or one that reads the group's whole subject through a
+  dynamic prerequisite or a placed area of more than one cell, is met by `reads_unread_only` before it could find
+  the producer read through a lone single-cell argument. Any other group (a 3-D span's, which the engine does not
+  file today: it files a 3-D reference as one area per sheet) is expanded into each member's readers and filtered
+  per pair, as before groups.
 - Cycles: when `order` fails, `schedule` takes `closure.to_map()`, which expands groups before its
   placed-reference filter, `order_map` and Tarjan; only cyclic workbooks pay the square there.
 - The readers cache keeps each member's direct readers and group keys by slot and anchor, and each group's
@@ -1509,8 +1514,10 @@ and is refused one below).** Closure entries of px1's shapes, against the expand
 | share of total | 100,000 | 200,000 | 300,000 | 10,000,100,000 | 7.82 |
 | whole column | 100,000 | 300,000 | 400,000 | 20,000,100,000 | 11.68 |
 
-Still expanded: closures with a reach filter (above), the spill re-wave order (`range_reference_order`), and the
-segment and parallel precedents built for user-call workbooks (`scheduling_precedents`, `RecalcWork` segments).
+Still expanded (dc-4au75): the spill re-wave order (`range_reference_order`), and the segment and parallel
+precedents built for user-call workbooks (`scheduling_precedents`, `RecalcWork` segments). px1's share-of-total shape
+at 300 rows beside a user function that receives a reference unread and a `RAND()` cell was refused at 12 entries a
+row while the filtered closures expanded; it calculates since the filter keeps groups.
 Evaluating the shapes stays quadratic: each `SUM` reads its N cells.
 
 ## 10. First slice: the eight demonstrations and their oracles

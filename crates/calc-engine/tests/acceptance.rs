@@ -8207,7 +8207,7 @@ fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
     assert!(matches!(
         begin_recalc(&mut state, &root, NumericMode::Fast),
         Err(StartError::NotModeledScope {
-            owner: "dc-1nbp.10",
+            owner: "dc-4au75",
             ..
         })
     ));
@@ -8216,6 +8216,73 @@ fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
     recalc(&mut state, &root, &mut recorder);
     let (value, _, _) = calculated(&state, key(sheet, 1, 3));
     assert_eq!(value, CalcValue::number(1.0 / 820.0));
+}
+
+/// dc-4au75: the closures a recalculation starts with keep shared ranges as groups also when they
+/// carry the volatile cone's reach filter: a workbook whose user function receives a reference
+/// unread (a VBA `Variant`) and that holds a volatile cell. A reader that reads a range of more
+/// than one cell holding the producer is never one the filter holds back. px1's share-of-total
+/// shape at 300 rows with `=Cnt(C1)` and `=RAND()` beside it was refused at 12 entries a row (each
+/// B cell expanded to its 300 readers, 90,000 edges); grouped it calculates, with the values of the
+/// shape alone. (`Cnt` itself is not admitted in a bare engine state; its cell is not asserted.)
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_4au75__the_volatile_cone_filter_keeps_shared_ranges_grouped() {
+    #[derive(Debug)]
+    struct Unread;
+    impl calc_fml::UserFunction for Unread {
+        fn unread_reference_parameters(&self) -> &[bool] {
+            &[true]
+        }
+        fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(1.0))
+        }
+    }
+    const ROWS: u32 = 300;
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheet = ids.issue().unwrap();
+    let mut operations = vec![
+        set(key(sheet, 1, 5), formula("Cnt(C1)")),
+        set(key(sheet, 2, 5), formula("RAND()")),
+    ];
+    for row in 1..=ROWS {
+        operations.push(set(key(sheet, row, 1), number(f64::from(row % 10))));
+        operations.push(set(key(sheet, row, 2), formula(&format!("A{row}*2"))));
+        operations.push(set(
+            key(sheet, row, 3),
+            formula(&format!("B{row}/SUM(B$1:B${ROWS})")),
+        ));
+    }
+    let root = ModelRoot::new(rev(0), vec![sheet_entry(sheet, 1, "Sheet1")])
+        .unwrap()
+        .apply(&batch(0, operations))
+        .unwrap();
+    let mut state = EngineState::new(&root);
+    let mut functions = calc_fml::CallableTable::new();
+    functions.register("Cnt", std::rc::Rc::new(Unread)).unwrap();
+    let bindings = functions.bindings();
+    assert!(bindings.any_unread_references());
+    state.set_callable_bindings(&root, bindings);
+    state.set_closure_edge_limit(12 * ROWS as usize);
+    for round in 0..2 {
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast)
+            .unwrap_or_else(|error| panic!("round {round}: {error:?}"));
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut Unobserved
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(
+            calculated(&state, key(sheet, 1, 3)).0,
+            CalcValue::number(2.0 / 2700.0)
+        );
+    }
 }
 
 /// dc-1nbp.10: formulas that read one shared range give the dependency closure one group of

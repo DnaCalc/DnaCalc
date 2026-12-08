@@ -225,7 +225,7 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    fn of(area: GridArea) -> Self {
+    pub(crate) fn of(area: GridArea) -> Self {
         Rect {
             top: area.first().row(),
             left: area.first().column(),
@@ -340,6 +340,32 @@ pub(crate) enum ReadGroup {
     Rows(SheetId, u32, u32),
     Columns(SheetId, u32, u32),
     Span(SheetId, SheetId, Rect),
+}
+
+impl ReadGroup {
+    /// The cells the group's readers read on one sheet: the rectangle, or the whole rows or columns;
+    /// `None` for a 3-D span, whose cells lie on several sheets.
+    pub(crate) fn subject(self) -> Option<GridArea> {
+        let corner = |sheet, row, column| CellKey::new(sheet, row, column).ok();
+        match self {
+            ReadGroup::Rect(sheet, rect) => GridArea::new(
+                corner(sheet, rect.top, rect.left)?,
+                corner(sheet, rect.bottom, rect.right)?,
+            )
+            .ok(),
+            ReadGroup::Rows(sheet, first, last) => {
+                AxisInterval::new(sheet, Axis::Rows, first, last)
+                    .ok()
+                    .map(AxisInterval::area)
+            }
+            ReadGroup::Columns(sheet, first, last) => {
+                AxisInterval::new(sheet, Axis::Columns, first, last)
+                    .ok()
+                    .map(AxisInterval::area)
+            }
+            ReadGroup::Span(..) => None,
+        }
+    }
 }
 
 /// The first and the last node ID, the bounds of a range over the edges of one span.

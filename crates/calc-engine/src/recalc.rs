@@ -4297,7 +4297,7 @@ fn closure_with(
 /// out. Expanded, a range that other formulas share gave each of its cells one edge to each of
 /// them (px1, 2026-11-21: 100M edges at 10k rows of `=B[r]/SUM(B$1:B$N)`, which calculated; some
 /// 900M at 30k rows, which aborted allocating); kept as a group it gives each cell one entry and
-/// the group one per reader. A closure with a reach filter is still expanded.
+/// the group one per reader. What is still expanded, and the refusal, are dc-4au75's.
 pub(crate) const CLOSURE_EDGE_LIMIT: usize = 1 << 27;
 
 /// A closure that would hold more reader edges than its limit.
@@ -4308,15 +4308,54 @@ impl From<ClosureTooLarge> for StartError {
     fn from(_: ClosureTooLarge) -> Self {
         StartError::NotModeledScope {
             construct: "a dependency closure with more reader edges than the engine holds",
-            owner: "dc-1nbp.10",
+            owner: "dc-4au75",
         }
     }
 }
 
+/// How a closure holds one group: kept, at an index of [`Closure::groups`], or expanded into the
+/// readers of each member it covers, at an index of the closure's expanded readers.
+#[derive(Clone, Copy, Debug)]
+enum GroupSlot {
+    Kept(u32),
+    Expanded(u32),
+}
+
+/// Whether no reach filter holds `reader` back from a producer whose anchor `group` covers, that
+/// is whether [`reads_unread_only`] is false for every such producer (dc-4au75). It is when the
+/// reader's user calls receive no reference unread, and when the reader reads the group's whole
+/// subject through a dynamic prerequisite or a placed area of more than one cell: either is met
+/// before the function could find the producer read through a lone single-cell reference alone.
+/// A 3-D span's reader that may hold a producer back is not decided here.
+fn always_reached_through(state: &EngineState, group: ReadGroup, reader: NodeId) -> bool {
+    let Some(Binding::Placed(instance, _)) = state.bindings.get(&reader) else {
+        return true;
+    };
+    let plan = instance.plan();
+    if !plan.has_user_calls()
+        || plan.has_names()
+        || plan.unread_reference_arguments(&state.callables).is_empty()
+    {
+        return true;
+    }
+    let Some(subject) = group.subject() else {
+        return false;
+    };
+    state.node(reader).is_some_and(|node| {
+        node.dynamic_prerequisites()
+            .iter()
+            .any(|prerequisite| prerequisite.contains_area(subject))
+    }) || instance.areas().iter().any(|area| {
+        area.is_ok_and(|area| {
+            area.cell_count() > 1 && area.contains(subject.first()) && area.contains(subject.last())
+        })
+    })
+}
+
 /// [`closure_with`] that stops once its entries ([`Closure`]'s direct edges, group entries and
-/// group readers) would pass `limit`. Without a reach filter the closure keeps shared reads as
-/// groups; a reach filter decides per producer and reader, so with one every member's readers
-/// are expanded, as before groups.
+/// group readers) would pass `limit`. The closure keeps shared reads as groups; with a reach
+/// filter, which decides per producer and reader, a group is kept only when no reader of it can
+/// be held back ([`always_reached_through`]), and expanded into each member's readers otherwise.
 fn bounded_closure(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -4331,8 +4370,12 @@ fn bounded_closure(
     let mut readers = crate::slots::Slots::new(slots, roots.len());
     let mut edges: Vec<NodeId> = Vec::new();
     let mut member_groups: Vec<u32> = Vec::new();
-    let mut group_index: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
-        HashMap::default();
+    let mut group_index: HashMap<
+        ReadGroup,
+        GroupSlot,
+        BuildHasherDefault<crate::graph::BlockHasher>,
+    > = HashMap::default();
+    let mut expanded_groups: Vec<Vec<NodeId>> = Vec::new();
     let mut groups: Vec<(u32, u32)> = Vec::new();
     let mut group_edges: Vec<NodeId> = Vec::new();
     let mut members: Vec<NodeId> = Vec::with_capacity(roots.len());
@@ -4356,69 +4399,66 @@ fn bounded_closure(
             &mut keys,
         );
         let groups_start = member_groups.len();
-        match reach {
-            None => {
-                for &reader in &found {
-                    if member.get(reader.slot()).is_none() {
-                        member.insert(reader.slot(), ());
-                        members.push(reader);
-                        stack.push(reader);
-                    }
-                }
-                for key in &keys {
-                    let index = match group_index.get(key) {
-                        Some(index) => *index,
-                        None => {
-                            readers_of_group(
-                                state,
-                                inputs,
-                                cache.as_deref_mut(),
-                                *key,
-                                &mut group_found,
-                            );
-                            for &reader in &group_found {
-                                if member.get(reader.slot()).is_none() {
-                                    member.insert(reader.slot(), ());
-                                    members.push(reader);
-                                    stack.push(reader);
-                                }
+        // A group whose readers the reach filter may hold back is expanded into this member's
+        // readers, which the filter decides one by one; any other group is kept (dc-4au75).
+        let mut expanded = false;
+        for key in &keys {
+            let slot = match group_index.get(key) {
+                Some(slot) => *slot,
+                None => {
+                    readers_of_group(state, inputs, cache.as_deref_mut(), *key, &mut group_found);
+                    let slot = if reach.is_none()
+                        || group_found
+                            .iter()
+                            .all(|reader| always_reached_through(state, *key, *reader))
+                    {
+                        for &reader in &group_found {
+                            if member.get(reader.slot()).is_none() {
+                                member.insert(reader.slot(), ());
+                                members.push(reader);
+                                stack.push(reader);
                             }
-                            let index =
-                                u32::try_from(groups.len()).expect("fewer than 2^32 groups");
-                            let start = u32::try_from(group_edges.len())
-                                .expect("fewer than 2^32 group readers in a closure");
-                            let count = u32::try_from(group_found.len())
-                                .expect("fewer than 2^32 readers of a group");
-                            groups.push((start, count));
-                            group_edges.extend_from_slice(&group_found);
-                            group_index.insert(*key, index);
-                            index
                         }
+                        let index = u32::try_from(groups.len()).expect("fewer than 2^32 groups");
+                        let start = u32::try_from(group_edges.len())
+                            .expect("fewer than 2^32 group readers in a closure");
+                        let count = u32::try_from(group_found.len())
+                            .expect("fewer than 2^32 readers of a group");
+                        groups.push((start, count));
+                        group_edges.extend_from_slice(&group_found);
+                        GroupSlot::Kept(index)
+                    } else {
+                        let index =
+                            u32::try_from(expanded_groups.len()).expect("fewer than 2^32 groups");
+                        expanded_groups.push(std::mem::take(&mut group_found));
+                        GroupSlot::Expanded(index)
                     };
-                    member_groups.push(index);
+                    group_index.insert(*key, slot);
+                    slot
+                }
+            };
+            match slot {
+                GroupSlot::Kept(index) => member_groups.push(index),
+                GroupSlot::Expanded(index) => {
+                    found.extend_from_slice(&expanded_groups[index as usize]);
+                    expanded = true;
                 }
             }
-            Some(reach) => {
-                for key in &keys {
-                    readers_of_group(state, inputs, cache.as_deref_mut(), *key, &mut group_found);
-                    found.extend_from_slice(&group_found);
+        }
+        if expanded {
+            found.sort_unstable();
+            found.dedup();
+        }
+        for &reader in &found {
+            let slot = reader.slot();
+            if member.get(slot).is_none() {
+                if reach.is_some_and(|reach| !reach(node, reader)) {
+                    held_back = true;
+                    continue;
                 }
-                if !keys.is_empty() {
-                    found.sort_unstable();
-                    found.dedup();
-                }
-                for &reader in &found {
-                    let slot = reader.slot();
-                    if member.get(slot).is_none() {
-                        if !reach(node, reader) {
-                            held_back = true;
-                            continue;
-                        }
-                        member.insert(slot, ());
-                        members.push(reader);
-                        stack.push(reader);
-                    }
-                }
+                member.insert(slot, ());
+                members.push(reader);
+                stack.push(reader);
             }
         }
         if limit.is_some_and(|limit| {
@@ -7913,6 +7953,39 @@ mod closure_tests {
         CellInput::Number(FiniteNumber::new(value).unwrap())
     }
 
+    /// The closure as it was built before groups: every member's readers expanded
+    /// ([`readers_into`]), the filter asked for each reader not yet a member, and the edges kept
+    /// to members only. Its members, and each member's readers.
+    fn expanded(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        roots: &BTreeSet<NodeId>,
+        areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+        reach: Option<&dyn Fn(NodeId, NodeId) -> bool>,
+    ) -> (BTreeSet<NodeId>, BTreeMap<NodeId, Vec<NodeId>>) {
+        let mut members = roots.clone();
+        let mut stack: Vec<NodeId> = roots.iter().copied().collect();
+        let mut readers_of: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        while let Some(node) = stack.pop() {
+            let mut found = Vec::new();
+            readers_into(state, inputs, node, &areas(node), &mut found);
+            for reader in &found {
+                if !members.contains(reader) {
+                    if reach.is_some_and(|reach| !reach(node, *reader)) {
+                        continue;
+                    }
+                    members.insert(*reader);
+                    stack.push(*reader);
+                }
+            }
+            readers_of.insert(node, found);
+        }
+        for readers in readers_of.values_mut() {
+            readers.retain(|reader| members.contains(reader));
+        }
+        (members, readers_of)
+    }
+
     /// A workbook of shared reads of every kind: one rectangle read by every row, running totals
     /// (a rectangle each), whole columns and rows, a 3-D span, another sheet's reads, and, with
     /// `cyclic`, a cycle through a rectangle and a formula that reads a range holding itself.
@@ -7992,16 +8065,12 @@ mod closure_tests {
                         let grouped =
                             bounded_closure(&state, &root, &roots, None, &areas, None, None)
                                 .unwrap();
-                        let all = |_: NodeId, _: NodeId| true;
-                        let expanded =
-                            bounded_closure(&state, &root, &roots, None, &areas, Some(&all), None)
-                                .unwrap();
-                        assert!(expanded.groups.is_empty());
-                        assert_eq!(grouped.members(), expanded.members());
-                        assert_eq!(grouped.to_map(), expanded.to_map());
+                        let (members, readers_of) = expanded(&state, &root, &roots, &areas, None);
+                        assert_eq!(grouped.members(), Vec::from_iter(members));
+                        assert_eq!(grouped.to_map(), readers_of);
                         let anchor = |node| live_anchor(&state, node);
                         let ordered = order(&grouped, anchor, anchor);
-                        assert_eq!(ordered, order(&expanded, anchor, anchor));
+                        assert_eq!(ordered, order_map(&state, &readers_of));
                         // Nodes are bound, and their edges filed, by the first recalculation.
                         if calculated {
                             assert!(cyclic || ordered.is_ok());
@@ -8010,11 +8079,11 @@ mod closure_tests {
                             }
                         }
                         if calculated && roots == every {
+                            let edges: usize = readers_of.values().map(Vec::len).sum();
                             assert!(
-                                grouped.entry_count() < expanded.entry_count(),
-                                "{} entries grouped, {} expanded",
+                                grouped.entry_count() < edges,
+                                "{} entries grouped, {edges} expanded",
                                 grouped.entry_count(),
-                                expanded.entry_count()
                             );
                         }
                     }
@@ -8063,10 +8132,8 @@ mod closure_tests {
         let order = scheduled.order;
         assert_eq!(order.len(), every.len());
         let levels = parallel::levels(&state, &order).expect("every reader is cached");
-        let all = |_: NodeId, _: NodeId| true;
         let areas = |node| published_areas(&state, &root, node);
-        let expanded =
-            bounded_closure(&state, &root, &every, None, &areas, Some(&all), None).unwrap();
+        let (_, readers_of) = expanded(&state, &root, &every, &areas, None);
         let position: BTreeMap<NodeId, usize> = order
             .iter()
             .enumerate()
@@ -8074,7 +8141,7 @@ mod closure_tests {
             .collect();
         let mut level = vec![0u32; order.len()];
         for (at, node) in order.iter().enumerate() {
-            for reader in expanded.readers(*node) {
+            for reader in &readers_of[node] {
                 if let Some(&to) = position.get(reader)
                     && to > at
                 {
@@ -8086,6 +8153,130 @@ mod closure_tests {
         assert!(
             level.iter().any(|held| *held > 1),
             "the workbook has chains"
+        );
+    }
+
+    /// dc-4au75: under a reach filter (a user call that receives a reference unread), the closure
+    /// keeps a group whose readers the filter never holds back and expands the others, and has the
+    /// members, readers and order of the closure that expands every member's readers and asks the
+    /// filter for each.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_filtered_closure_keeps_the_groups_the_filter_never_holds_back() {
+        #[derive(Debug)]
+        struct Unread;
+        impl calc_fml::UserFunction for Unread {
+            fn unread_reference_parameters(&self) -> &[bool] {
+                &[true]
+            }
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                Ok(CalcValue::number(1.0))
+            }
+        }
+        let base = workbook(false);
+        let one = base.sheets()[0].id();
+        let at = |row, column| CellKey::new(one, row, column).unwrap();
+        let mut operations = Vec::new();
+        for (row, text) in [
+            (1, "Cnt(C1)"),
+            (2, "RAND()"),
+            (3, "Cnt(C2)+SUM(B1:B30)"),
+            (4, "Cnt(C3)+SUM(Sheet1:Sheet2!A1:B3)"),
+            (5, "Cnt(B1:B30)"),
+            (6, "Cnt(J2)"),
+            (7, "Cnt(B4)+SUM(B:B)"),
+        ] {
+            operations.push(WorkbookOp::SetCell {
+                at: at(row, 10),
+                input: formula(text),
+            });
+        }
+        let root = base
+            .apply(&OpBatch {
+                base: base.revision(),
+                operations,
+            })
+            .unwrap();
+        let mut state = EngineState::new(&root);
+        let mut functions = calc_fml::CallableTable::new();
+        functions.register("Cnt", std::rc::Rc::new(Unread)).unwrap();
+        state.set_callable_bindings(&root, functions.bindings());
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let mut observer = crate::read::Unobserved;
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut observer
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        assert!(state.callables.any_unread_references());
+        // The engine files a 3-D reference as one area per sheet; a span edge, whose reader the
+        // filter may hold back, is filed here so that a group is expanded under the filter.
+        let two = root.sheets()[1].id();
+        let first_rows = GridArea::new(at(1, 1), at(3, 2)).unwrap();
+        let span = crate::graph::SheetSpan::new(first_rows, two);
+        let j4 = state.by_anchor[&at(4, 10)];
+        state.index.insert(j4, &[Prerequisite::SheetSpan(span)]);
+
+        let unread = |node: NodeId, reader: NodeId| !reads_unread_only(&state, &root, node, reader);
+        let every: BTreeSet<NodeId> = state.by_anchor.values().copied().collect();
+        let mut held_back_somewhere = false;
+        let mut roots = vec![every.clone()];
+        roots.extend(every.iter().map(|node| BTreeSet::from([*node])));
+        for roots in roots {
+            let areas = |node| invalidation_areas(&state, &root, node);
+            let grouped =
+                bounded_closure(&state, &root, &roots, None, &areas, Some(&unread), None).unwrap();
+            let (members, readers_of) = expanded(&state, &root, &roots, &areas, Some(&unread));
+            let held: usize = readers_of.values().map(Vec::len).sum();
+            let found: usize = members
+                .iter()
+                .map(|node| {
+                    let mut found = Vec::new();
+                    readers_into(&state, &root, *node, &areas(*node), &mut found);
+                    found.len()
+                })
+                .sum();
+            held_back_somewhere |= held < found;
+            assert_eq!(grouped.members(), Vec::from_iter(members));
+            assert_eq!(grouped.to_map(), readers_of);
+            let anchor = |node| live_anchor(&state, node);
+            assert_eq!(
+                order(&grouped, anchor, anchor),
+                order_map(&state, &readers_of)
+            );
+        }
+        assert!(held_back_somewhere, "the filter holds a reader back");
+        // B1 lies in B1:B30, which J3 reads whole (kept), in A1:B3, which J4 reads whole through
+        // its 3-D reference (kept), and in the span filed above (expanded: not decided).
+        let node_at = |row, column| state.by_anchor[&at(row, column)];
+        let mut groups = Vec::new();
+        state.index.groups_of_cell(&root, at(1, 2), &mut groups);
+        let rect = |bottom| {
+            ReadGroup::Rect(
+                one,
+                crate::graph::Rect::of(GridArea::new(at(1, 2), at(bottom, 2)).unwrap()),
+            )
+        };
+        assert!(groups.contains(&rect(30)), "{groups:?}");
+        assert!(always_reached_through(&state, rect(30), node_at(3, 10)));
+        let corner = ReadGroup::Rect(one, crate::graph::Rect::of(first_rows));
+        assert!(groups.contains(&corner), "{groups:?}");
+        assert!(always_reached_through(&state, corner, node_at(4, 10)));
+        let spanned = ReadGroup::Span(one, two, crate::graph::Rect::of(first_rows));
+        assert!(groups.contains(&spanned), "{groups:?}");
+        assert!(!always_reached_through(&state, spanned, node_at(4, 10)));
+        let areas = |node| invalidation_areas(&state, &root, node);
+        let grouped =
+            bounded_closure(&state, &root, &every, None, &areas, Some(&unread), None).unwrap();
+        assert!(
+            !grouped.groups.is_empty(),
+            "groups are kept under the filter"
         );
     }
 }
