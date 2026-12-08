@@ -1744,17 +1744,23 @@ pub(super) fn plan(
             if let Some(kind) = sheet.preserved_kind() {
                 return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().into(), kind });
             }
-            if structural.as_ref().is_some_and(|edits| edits.edits().iter().any(|e| e.sheet() == sheet.id())) {
-                return Err(SaveRefusal::ChartNotModelled {
-                    part: sheet.part().name().into(),
-                    detail: "Editing sparklines and inserting or deleting rows or columns of their sheet in one session is not modelled".into(),
-                    owner: "dc-zjsg.7",
-                });
-            }
+            // The model holds every group in the loaded workbook's positions; after row or column inserts and deletes
+            // (of this sheet, or of a sheet the data names) the groups move as the stored extension moved.
+            let groups = (!after.is_empty()).then(|| super::sparkline::groups_xml(after));
+            let groups = match (groups, structural.as_ref()) {
+                (Some(groups), Some(edits)) => Some(super::structural::moved_sparklines(
+                    &groups,
+                    sheet.id(),
+                    base,
+                    edits,
+                    sheet.part().name(),
+                )?),
+                (groups, _) => groups,
+            };
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
             let current = out.rewritten.remove(sheet.part().name()).map(|b| original.with_bytes(b));
             let current = current.as_ref().unwrap_or(&original);
-            out.rewritten.insert(sheet.part().name().into(), super::sparkline::rewrite(current, after)?);
+            out.rewritten.insert(sheet.part().name().into(), super::sparkline::rewrite_with(current, groups)?);
         }
     }
     if controls_changed {

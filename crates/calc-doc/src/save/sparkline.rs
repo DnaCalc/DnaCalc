@@ -8,7 +8,7 @@ use crate::xml::{XmlEvent, XmlPart};
 use calc_doc_model::{SparklineGroup, StyleColor};
 
 pub(crate) const SPARKLINE_EXT: &str = "{05C60535-1F16-4fd2-B633-F4F36F0B64E0}";
-const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+pub(crate) const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const XM: &str = "http://schemas.microsoft.com/office/excel/2006/main";
 const COLOURS: [&str; 8] = ["colorSeries", "colorNegative", "colorAxis", "colorMarkers", "colorFirst", "colorLast", "colorHigh", "colorLow"];
 
@@ -96,6 +96,12 @@ pub(crate) fn groups_xml(groups: &[SparklineGroup]) -> Vec<u8> {
 
 /// The worksheet `xml` with its sparkline extension holding `groups`.
 pub(crate) fn rewrite(xml: &XmlPart, groups: &[SparklineGroup]) -> Result<Vec<u8>, SaveRefusal> {
+    rewrite_with(xml, (!groups.is_empty()).then(|| groups_xml(groups)))
+}
+
+/// The worksheet `xml` with its sparkline extension holding the `x14:sparklineGroups` element `groups`, or without
+/// one when `None`.
+pub(crate) fn rewrite_with(xml: &XmlPart, groups: Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
     let source = xml.bytes();
     let mut reader = Reader::new(xml);
     let (root, root_span) = reader.root("worksheet")?;
@@ -141,9 +147,9 @@ pub(crate) fn rewrite(xml: &XmlPart, groups: &[SparklineGroup]) -> Result<Vec<u8
             (XmlEvent::Text(_), _) => {}
         }
     };
-    let new_ext = (!groups.is_empty()).then(|| {
+    let new_ext = groups.map(|groups| {
         let mut out = format!("<{prefix}ext uri=\"{SPARKLINE_EXT}\" xmlns:x14=\"{X14}\">").into_bytes();
-        out.extend(groups_xml(groups));
+        out.extend(groups);
         out.extend(format!("</{prefix}ext>").as_bytes());
         out
     });

@@ -58,9 +58,6 @@ impl HostState {
     /// The sparkline groups of `sheet` with their sparklines' cells and values; a sparkline whose cell does not
     /// resolve is left out.
     pub fn sparklines(&self, sheet: SheetId) -> Vec<(SparklineGroup, Vec<SparklineView>)> {
-        let Ok(origin) = CellKey::new(sheet, 1, 1) else {
-            return Vec::new();
-        };
         self.model
             .definitions()
             .sparklines(sheet)
@@ -70,16 +67,10 @@ impl HostState {
                     .sparklines
                     .iter()
                     .filter_map(|line| {
-                        let cell_text = self.current_reference(&line.cell, sheet);
-                        let crate::ReferenceTarget::Area(area) =
-                            self.resolve_reference_text(origin, &cell_text)
-                        else {
-                            return None;
-                        };
-                        let cell = area.first();
+                        let cell = self.sparkline_cell(sheet, &line.cell)?;
                         // A data area is read cell by cell, so a blank cell is an empty point (a reference's
                         // evaluation gives it as 0); anything else is evaluated as a chart series is.
-                        let data_text = self.current_reference(&line.data, sheet);
+                        let data_text = self.sparkline_formula(sheet, &line.cell, &line.data);
                         if let crate::ReferenceTarget::Area(data) =
                             self.resolve_reference_text(cell, &data_text)
                             && data.cell_count() <= 10_000
@@ -91,7 +82,8 @@ impl HostState {
                                 && let crate::ReferenceTarget::Area(range) = self
                                     .resolve_reference_text(
                                         cell,
-                                        &self.current_reference(text, sheet),
+                                        // The group's own formula, as the save moves it: at the sheet's A1.
+                                        &self.sparkline_formula(sheet, "A1", text),
                                     )
                                 && range.cell_count() <= 10_000
                             {
@@ -136,6 +128,69 @@ impl HostState {
 }
 
 impl HostState {
+    /// Where the sparkline whose cell the file writes as `cell` (its `xm:sqref`, a cell of `sheet` with no sheet
+    /// name) is now: moved through the session's row and column inserts and deletes on `sheet`, in order; `None`
+    /// when an edit deleted it.
+    fn sparkline_cell(&self, sheet: SheetId, cell: &str) -> Option<CellKey> {
+        let origin = CellKey::new(sheet, 1, 1).ok()?;
+        let crate::ReferenceTarget::Area(area) = self.resolve_reference_text(origin, cell) else {
+            return None;
+        };
+        let (mut row, mut column) = (area.first().row(), area.first().column());
+        for edit in self.axis_edits.iter().filter(|e| e.sheet() == sheet) {
+            match edit.axis() {
+                calc_doc_model::Axis::Rows => row = calc_doc_model::moved_position(*edit, row)?,
+                calc_doc_model::Axis::Columns => {
+                    column = calc_doc_model::moved_position(*edit, column)?
+                }
+            }
+        }
+        CellKey::new(sheet, row, column).ok()
+    }
+
+    /// A formula of the sparkline whose cell the file writes as `cell` (its data, or its group's dates) as it reads now:
+    /// rewritten through each of the session's row and column inserts and deletes in order as a formula in the
+    /// sparkline's cell (where it was at that edit), as the save moves the stored extension. A relative reference
+    /// (`Spark!A3:E3`, as Excel writes a sparkline's data) moves with its cells this way, as Excel moves it.
+    fn sparkline_formula(&self, sheet: SheetId, cell: &str, formula: &str) -> String {
+        use calc_doc_model::{FormulaRewriter, FormulaText, StructuralChange, value::ExcelText};
+        let origin = CellKey::new(sheet, 1, 1).ok();
+        let Some(mut at) =
+            origin.and_then(|origin| match self.resolve_reference_text(origin, cell) {
+                crate::ReferenceTarget::Area(area) => Some(area.first()),
+                _ => None,
+            })
+        else {
+            return formula.to_owned();
+        };
+        let mut text = formula.to_owned();
+        for edit in &self.axis_edits {
+            let change = StructuralChange::Axis(*edit);
+            if let Ok(current) = FormulaText::new(ExcelText::from_utf16_code_units(
+                text.encode_utf16().collect(),
+            )) && let Some(next) =
+                calc_engine::ReferenceRewriter.formula(self.loaded.model(), &current, at, &change)
+            {
+                text = next.text().to_string_lossy();
+            }
+            if edit.sheet() == sheet {
+                let moved = match edit.axis() {
+                    calc_doc_model::Axis::Rows => calc_doc_model::moved_position(*edit, at.row())
+                        .and_then(|row| CellKey::new(sheet, row, at.column()).ok()),
+                    calc_doc_model::Axis::Columns => {
+                        calc_doc_model::moved_position(*edit, at.column())
+                            .and_then(|column| CellKey::new(sheet, at.row(), column).ok())
+                    }
+                };
+                match moved {
+                    Some(next) => at = next,
+                    None => break,
+                }
+            }
+        }
+        text
+    }
+
     /// The numbers of `area` cell by cell in reading order (anything else an empty point), the cells of hidden rows
     /// and columns left out unless `hidden` (the group's `displayHidden`).
     fn sparkline_numbers(
@@ -284,6 +339,35 @@ fn refusal(s: &str) -> String {
     format!("{s} (dc-zjsg.7); nothing changed")
 }
 
+/// The cell of the loaded workbook that `at` (a cell now) was, undoing the session's row and column inserts and
+/// deletes on its sheet, last first; `None` for a cell inside inserted rows or columns, or one a delete shifted in at
+/// the sheet's end (neither was in the file).
+fn loaded_cell(host: &HostState, at: CellKey) -> Option<CellKey> {
+    use calc_doc_model::{Axis, AxisChange};
+    let (mut row, mut column) = (at.row(), at.column());
+    for edit in host
+        .axis_edits
+        .iter()
+        .rev()
+        .filter(|e| e.sheet() == at.sheet())
+    {
+        let x = match edit.axis() {
+            Axis::Rows => &mut row,
+            Axis::Columns => &mut column,
+        };
+        *x = match edit.change() {
+            AxisChange::Insert if *x < edit.first() => *x,
+            AxisChange::Insert if *x <= edit.last() => return None,
+            AxisChange::Insert => *x - edit.count(),
+            AxisChange::Delete if *x < edit.first() => *x,
+            AxisChange::Delete => x
+                .checked_add(edit.count())
+                .filter(|&b| b <= edit.axis().size())?,
+        };
+    }
+    CellKey::new(at.sheet(), row, column).ok()
+}
+
 fn a1(at: CellKey) -> String {
     let mut n = at.column();
     let mut letters = String::new();
@@ -297,11 +381,7 @@ fn a1(at: CellKey) -> String {
 
 /// Where the sparkline `line` of `sheet` is drawn, as `sparklines` resolves it.
 fn cell_of(host: &HostState, sheet: SheetId, line: &calc_doc_model::Sparkline) -> Option<CellKey> {
-    let origin = CellKey::new(sheet, 1, 1).ok()?;
-    match host.resolve_reference_text(origin, &host.current_reference(&line.cell, sheet)) {
-        crate::ReferenceTarget::Area(area) => Some(area.first()),
-        _ => None,
-    }
+    host.sparkline_cell(sheet, &line.cell)
 }
 
 pub(crate) fn prepare(
@@ -322,11 +402,6 @@ pub(crate) fn prepare(
     }
     if host.loaded().workbook_part().ends_with(".bin") {
         return Err(refusal("Save as XLSX and reopen before editing sparklines"));
-    }
-    if !host.axis_edits.is_empty() {
-        return Err(refusal(
-            "Save and reopen before editing sparklines after row or column insertion or deletion",
-        ));
     }
     let mut groups = host.model.definitions().sparklines(sheet).to_vec();
     let find = |groups: &[SparklineGroup], cell: CellKey| -> Option<(usize, usize)> {
@@ -358,6 +433,18 @@ pub(crate) fn prepare(
             if find(&groups, cell).is_some() {
                 return Err(refusal("The cell already holds a sparkline"));
             }
+            // The model holds sparklines in the loaded workbook's positions (each read through the session's row and
+            // column inserts and deletes), so a new one is written there too.
+            let inserted = || {
+                refusal(
+                    "Save and reopen before putting a sparkline or its data in inserted rows or columns",
+                )
+            };
+            let cell = loaded_cell(host, cell).ok_or_else(inserted)?;
+            let data = loaded_cell(host, data.first())
+                .zip(loaded_cell(host, data.last()))
+                .and_then(|(first, last)| GridArea::new(first, last).ok())
+                .ok_or_else(inserted)?;
             let name = host
                 .model()
                 .sheet_by_id(data.sheet())

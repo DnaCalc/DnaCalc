@@ -1864,6 +1864,39 @@ pub(super) fn sheet_changes(
     changes
 }
 
+/// A sheet's sparkline groups as a save after row or column inserts and deletes writes them (dc-zjsg.7): `groups`, an
+/// `x14:sparklineGroups` element in the loaded workbook's positions (as the model holds them), moved by each edit in
+/// order through the same pass that moves a worksheet's stored extensions: every data formula rewritten, and on the
+/// edited sheet every sparkline's cell moved (one whose cell an edit deletes is refused, as a stored one is).
+pub(super) fn moved_sparklines(
+    groups: &[u8],
+    sheet: SheetId,
+    base: &ModelRoot,
+    structural: &StructuralEdits,
+    part: &str,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let head = format!(
+        "<worksheet xmlns=\"{MAIN_NAMESPACE}\"><extLst><ext uri=\"{}\" xmlns:x14=\"{}\">",
+        super::sparkline::SPARKLINE_EXT,
+        super::sparkline::X14
+    );
+    let tail = "</ext></extLst></worksheet>";
+    let whole = [head.as_bytes(), groups, tail.as_bytes()].concat();
+    let mut current = XmlPart::from_bytes(part, whole);
+    for &edit in structural.edits() {
+        let rewrite = Rewrite {
+            root: base,
+            rewriter: structural.rewriter.as_ref(),
+            change: StructuralChange::Axis(edit),
+        };
+        if let Some(bytes) = worksheet(&current, sheet, edit, &rewrite)?.bytes {
+            current = current.with_bytes(bytes);
+        }
+    }
+    let bytes = current.bytes();
+    Ok(bytes[head.len()..bytes.len() - tail.len()].to_vec())
+}
+
 /// What the edits' passes made of the package, before the authored rewrite.
 #[derive(Default)]
 pub(super) struct Moved {

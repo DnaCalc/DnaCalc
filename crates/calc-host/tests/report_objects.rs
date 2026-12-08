@@ -1514,6 +1514,99 @@ fn dc_zjsg_7__sparklines_are_added_changed_and_deleted_and_saved() {
     );
 }
 
+/// dc-zjsg.7 (dz1): sparklines edited after rows were inserted in the same session: a new one over moved data and in
+/// a moved cell, and a moved group's markers turned on, save where the session showed them (every sparkline's cell
+/// and values the same after reopening); a new one inside the inserted rows is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_7__sparklines_edited_after_a_row_insert_save_where_they_show() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    use calc_host::SparklineChange;
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").to_vec();
+    let mut book = open(bytes);
+    let sheet = book.host().sheets()[0].id();
+    // Rows 3 and 4 inserted: the sparklines in F3:F8 show in F5:F10.
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 3, 2).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let run = |book: &mut HostSession, change: SparklineChange| {
+        let revision = book.host().revision().get();
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline {
+            sheet,
+            revision,
+            change,
+        }))
+    };
+    let add = |data: (&str, &str), cell: &str| SparklineChange::Add {
+        data: GridArea::new(at(sheet, data.0), at(sheet, data.1)).unwrap(),
+        cell: at(sheet, cell),
+        kind: Some("column".into()),
+    };
+    assert!(run(&mut book, add(("A5", "E5"), "G5")).accepted());
+    // Two-dimensional data is refused, as before any insert.
+    assert!(!run(&mut book, add(("A2", "E6"), "G2")).accepted());
+    assert!(run(&mut book, add(("A2", "A9"), "H2")).accepted());
+    assert!(
+        run(
+            &mut book,
+            SparklineChange::Show {
+                cell: at(sheet, "F6"),
+                point: "markers".into(),
+                on: true,
+            },
+        )
+        .accepted()
+    );
+    // Inside the inserted rows: the sparkline's cell, or one end of its data.
+    assert!(!run(&mut book, add(("A5", "E5"), "G3")).accepted());
+    assert!(!run(&mut book, add(("A3", "A9"), "I2")).accepted());
+    let shown = |book: &HostSession| {
+        let mut views: Vec<_> = book
+            .host()
+            .sparklines(sheet)
+            .into_iter()
+            .flat_map(|(_, v)| v)
+            .map(|v| (v.cell, v.values))
+            .collect();
+        views.sort_by_key(|(cell, _)| (cell.row(), cell.column()));
+        views
+    };
+    let before = shown(&book);
+    assert_eq!(before.len(), 9);
+    let g5 = before
+        .iter()
+        .find(|(c, _)| *c == at(sheet, "G5"))
+        .unwrap_or_else(|| panic!("{before:?}"));
+    let f5 = before
+        .iter()
+        .find(|(c, _)| *c == at(sheet, "F5"))
+        .unwrap_or_else(|| panic!("{before:?}"));
+    assert_eq!(g5.1, f5.1);
+    let reloaded = reopened(&mut book);
+    assert_eq!(shown(&reloaded), before);
+    let groups = reloaded
+        .host()
+        .model()
+        .definitions()
+        .sparklines(sheet)
+        .to_vec();
+    let written: Vec<_> = groups
+        .iter()
+        .flat_map(|g| {
+            g.sparklines
+                .iter()
+                .map(|s| (s.data.as_str(), s.cell.as_str()))
+        })
+        .collect();
+    assert!(written.contains(&("Spark!A5:E5", "G5")), "{written:?}");
+    assert!(written.contains(&("Spark!A2:A9", "H2")), "{written:?}");
+    assert!(written.contains(&("Spark!A10:E10", "F10")), "{written:?}");
+    let f6 = groups
+        .iter()
+        .find(|g| g.sparklines.iter().any(|s| s.cell == "F6"))
+        .unwrap();
+    assert!(f6.markers);
+}
+
 /// dc-zjsg.4: a turned or flipped group taken apart leaves each child where the group showed it: a group of two
 /// side-by-side boxes turned a quarter becomes two boxes one above the other, each turned a quarter; flipped, the
 /// left box goes right and is flipped itself.
