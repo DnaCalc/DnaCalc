@@ -11,6 +11,27 @@ use f1_support::*;
 
 const PI: f64 = std::f64::consts::PI;
 
+/// Excel 16.0.20625.20142 (fuzz sweep, seed 7264069796474122654, dc-j9k.834): SERIESSUM keeps a
+/// fractional power below the normal range and stores the coefficient product, which is +0 when it
+/// is below the normal range. At x = 2^-1022 the first term 1 * x^(1 + 2^-44) is 0, the later terms
+/// 2 * x^(1 + 1e-7) and above are normal and kept.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn seriessum_flushes_the_coefficient_product_not_the_power() {
+    let m = f64::from_bits(0x3e7a_d7f2_9abc_af48);
+    let x = f64::from_bits(0x0010_0000_0000_0000);
+    for (n_bits, second, expected) in [
+        (0x3ff0_0000_0000_0000_u64, 2.0, 0x0043_ff46_5087_c990_u64),
+        (0x3ff0_0000_0000_0100, 2.0, 0x0041_ff46_5084_ad30),
+        (0x3ff0_0000_0000_0000, f64::from_bits(0x4000_0418_9374_bc6a), 0x0044_004c_70a3_ffaa),
+    ] {
+        exact(
+            call("SERIESSUM", vec![n(x), n(f64::from_bits(n_bits)), n(m), arr(vec![vec![1.0, second], vec![3.0, 4.0]])]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.826): for a negative argument ACOT adds
 /// the stored reciprocal angle to binary64 pi on the x87 (64-bit significand) and stores the sum,
 /// so a sum within the double-rounding window rounds twice. 60 constructed window inputs all

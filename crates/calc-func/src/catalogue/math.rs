@@ -266,15 +266,17 @@ ported_shared_family! {
             }
             // SERIESSUM shares the integer power graph but discards a
             // fractional power of a negative base. It does not accept POWER's
-            // odd-root extension. The power is stored (and tiny values flushed)
-            // before the coefficient is multiplied, even for a zero coefficient.
+            // odd-root extension. The power is evaluated even for a zero coefficient.
             let power = if x < 0.0 && exponent.fract() != 0.0 {
                 0.0
             } else {
                 k::power_fn::power_kernel(x, exponent).map_err(|_| Exit::Error(WorksheetErrorCode::Num))?
             };
-            let power = if power.abs() < f64::MIN_POSITIVE { 0.0 } else { power };
-            sum += k::excel_numeric::excel_x87_mul(c, power);
+            // The kernel's power keeps a fractional power below the normal range; the stored
+            // coefficient product is +0 when it is below the normal range (Excel 16.0.20625,
+            // dc-j9k.834: 1 * x^(1 + 2^-44) is 0 at x = 2^-1022 while 2 * x^(1 + 1e-7) is kept).
+            let term = k::excel_numeric::excel_x87_mul(c, power);
+            sum += if term.is_subnormal() { 0.0 } else { term };
             // Excel stores the PC64 addition before evaluating the next power (dc-j9k.468).
             exponent = k::excel_numeric::excel_x87_add(exponent, m);
         }
