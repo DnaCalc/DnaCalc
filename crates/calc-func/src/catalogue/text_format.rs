@@ -250,7 +250,16 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         let known_alpha_literal = site.number_separators().is_some_and(|(decimal, group)| {
             format::plain_letter_literal_code(&code, decimal, group)
         });
-        if matches!(a[0].core_ref(), CoreRef::Number(number) if number < 0.0)
+        // "General" in any letter case is the General format, never a date code: it shows no
+        // group separator, so the decimal separator is the only locale fact it reads (Excel
+        // 16.0.20625.20174, dc-j9k.824: negative numbers too, with comma or no-break-space
+        // grouping).
+        let known_general = code.eq_ignore_ascii_case("general")
+            && site
+                .number_separators()
+                .is_some_and(|(decimal, group)| decimal == "." && group != ".");
+        if !known_general
+            && matches!(a[0].core_ref(), CoreRef::Number(number) if number < 0.0)
             && site.number_separators().is_some_and(|(decimal, group)| {
                 format::plain_datetime_code(&code, decimal, group)
             })
@@ -273,6 +282,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             || known_literal
             || known_scientific_decimal
             || known_alpha_literal
+            || known_general
             || comma_profile.is_some()
             || format::quoted_literal_code(&code)
             || format::literal_scientific_code(&code)
@@ -283,7 +293,12 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
                 .map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
             let mut format_profile =
                 comma_profile.unwrap_or_else(|| crate::locale::format_profile(LocaleId::EnZa));
-            if known_decimal || known_literal || known_scientific_decimal || known_alpha_literal {
+            if known_decimal
+                || known_literal
+                || known_scientific_decimal
+                || known_alpha_literal
+                || known_general
+            {
                 let (decimal, group) = site.number_separators().expect("known decimal separators");
                 format_profile = format_profile
                     .with_separators(decimal, group)
