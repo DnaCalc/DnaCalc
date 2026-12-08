@@ -43,7 +43,7 @@
 //!
 
 use crate::ported::excel_numeric::{
-    excel_exp, excel_log, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
+    excel_exp, excel_log, excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
 };
 use crate::value::WorksheetErrorCode;
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -195,7 +195,9 @@ fn i1<const S: bool>(x: D<S>) -> D<S> {
         let t = x / D(3.75);
         x * horner(&I1_SMALL, t * t)
     } else {
-        let r = exp(ax) / ax.sqrt() * horner(&I1_LARGE, D(3.75) / ax);
+        // Like the order-zero seed, this branch stores the root from x87 extended precision.
+        let root = D::new(excel_sqrt_staged(ax.0));
+        let r = exp(ax) / root * horner(&I1_LARGE, D(3.75) / ax);
         if x.0 < 0.0 { -r } else { r }
     }
 }
@@ -583,6 +585,24 @@ mod tests {
         assert_eq!(besseli_kernel(709.78, 0.0), Err(Num));
         // Original Excel NUM reading; the published backward program agrees.
         assert_eq!(besselj_kernel(1e-300, 2.0), Err(Num));
+    }
+
+    // Touchstone Excel 16.0.20625.20174, dc-j9k.825.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn besseli_order_one_uses_staged_square_root() {
+        for (x, expected) in [
+            (0x400f_ffff_ffff_fffb, 0x4023_84d8_9dfa_ebcb),
+            (0x400f_ffff_ffff_ffff, 0x4023_84d8_9dfa_ebd5),
+            (0x4010_0000_0000_0007, 0x4023_84d8_9dfa_ebf5),
+            (0x4010_0000_0000_000b, 0x4023_84d8_9dfa_ec07),
+        ] {
+            assert_eq!(
+                besseli_kernel(f64::from_bits(x), 1.0).map(f64::to_bits),
+                Ok(expected),
+                "BESSELI({x:016x}, 1)"
+            );
+        }
     }
 
     /// Excel 16.0.20625 (fuzz dc-j9k.775, Touchstone readings of 3000 BESSELI(x, n), x in {10, 17, 18.5,
