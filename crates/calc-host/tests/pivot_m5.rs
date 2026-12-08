@@ -856,6 +856,90 @@ fn dc_8wp_16__a_new_pivot_takes_one_cell_when_nonblank_cells_are_in_its_way_and_
     assert_eq!(book.host().revision(), before);
 }
 
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set and saves it to a package.
+fn dc_8wp_15__a_pivot_created_from_a_source_beside_another_pivot_follows_excel() {
+    // ovl-source-right: Out!I4:L10 filled with `src` (headers Region, Amount in I4:J4, over the marker J5), then a
+    // pivot of Out!I4:J10 at C20 with Region rows and the count of Amount captioned `Count Amount`; pvt_m5 is
+    // refreshed after (stage 2). Both pivots and every cell of Out!A1:P40 are as Excel's.
+    let id = "ovl-source-right";
+    let want = excel(id);
+    assert!(want.pivots[1].starts_with("ovsrc@C20:D22@Out!R4C9:R10C10;"), "{}", want.pivots[1]);
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    for row in 4..=10 {
+        for column in ['I', 'J', 'K', 'L'] {
+            enter(&mut book, "Out", &format!("{column}{row}"), "src");
+        }
+    }
+    enter(&mut book, "Out", "I4", "Region");
+    enter(&mut book, "Out", "J4", "Amount");
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotCreateLayout {
+            revision: book.host().revision().get(),
+            source: GridArea::new(at(out, "I4"), at(out, "J10")).unwrap(),
+            destination: "Out!C20".into(),
+            rows: vec![0],
+            columns: vec![],
+            values: vec![(1, "count".into())],
+            pages: vec![],
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let new_part = {
+        let state = book.host().model().definitions().pivots();
+        let table = state
+            .tables()
+            .find(|t| t.area.first() == at(out, "C20"))
+            .expect("the new pivot");
+        table.part.clone()
+    };
+    // The job's caption (`AddDataField(..., "Count Amount", xlCount)`).
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotSetLayout {
+            sheet: out,
+            revision: book.host().revision().get(),
+            part: new_part.clone(),
+            rows: vec![0],
+            columns: vec![],
+            pages: vec![],
+            values: Some(vec![calc_host::PivotValueField {
+                existing: Some(0),
+                field: 1,
+                subtotal: "count".into(),
+                caption: "Count Amount".into(),
+            }]),
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let areas = |book: &HostSession| {
+        let state = book.host().model().definitions().pivots();
+        let mut areas: Vec<String> = state.tables().map(|t| a1(t.area)).collect();
+        areas.sort();
+        areas
+    };
+    assert_eq!(areas(&book), ["C20:D22", "C4:H9"]);
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "1", area), "{id}");
+    // Stage 2: pvt_m5 refreshed.
+    let m5 = {
+        let state = book.host().model().definitions().pivots();
+        state.tables().find(|t| t.part != new_part).unwrap().part.clone()
+    };
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh {
+        sheet: out,
+        revision: book.host().revision().get(),
+        part: m5,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "2", area), "{id}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(areas(&reopened), ["C20:D22", "C4:H9"]);
+    assert_eq!(dna_cells(&reopened, area), excel_cells_at(id, "2", area), "{id}");
+}
+
 /// (scenario, workbook, change, first column, count): a column edit on the source sheet, then a refresh.
 const COLUMN_EDITS: &[(&str, bool, char, u32, u32)] = &[
     // A worksheet-range source Src!B2:E14 (Region, Product, Amount, Units).
@@ -1668,6 +1752,41 @@ fn open_clean() -> HostSession {
     book
 }
 
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_15__a_column_typed_beside_a_range_source_is_no_pivot_field() {
+    // lay-source-column-added (rangeclean): `Extra` and 1 typed into Src!F2:F3, beside the source Src!B2:E14; Excel
+    // has no such pivot field (`PivotFields("Extra")` fails), and its refresh keeps the range and the output.
+    let id = "lay-source-column-added";
+    let want = excel(id);
+    assert!(want.act.contains("PivotFields"), "{}", want.act);
+    let mut book = open_clean();
+    enter(&mut book, "Src", "F2", "Extra");
+    enter(&mut book, "Src", "F3", "1");
+    let out = sheet(&book, "Out");
+    let part = book.host().model().definitions().pivots().tables().next().unwrap().part.clone();
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotSetLayout {
+            sheet: out,
+            revision: revision.get(),
+            part,
+            rows: vec![0, 4],
+            columns: vec![1],
+            pages: vec![],
+            values: None,
+        },
+    ));
+    assert!(!receipt.accepted(), "{receipt:?}");
+    assert_eq!(book.host().revision(), revision);
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "1", area));
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "2", area));
+}
+
 /// Value fields as the job's Add-Data made them (`AddDataField(field, caption, xlSum)`): (the position of the value
 /// field kept, source field, aggregation, caption).
 type Values = &'static [(Option<u32>, u32, &'static str, &'static str)];
@@ -2232,6 +2351,10 @@ fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel()
         );
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
+        if let Some(folder) = std::env::var_os("DNACALC_PIVOT_SAVES").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("p8-{id}.xlsx")), &saved).unwrap();
+        }
         let (table, cache) = excel_saved_part(id).unwrap();
         let dna_cache = package_part(&saved, "xl/pivotCache/pivotCacheDefinition1.xml");
         assert_eq!(

@@ -340,6 +340,14 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
                 items.iter().collect()
             };
             if flat.iter().any(|c| parse_hex_bits(c).is_none()) {
+                // Excel reads a blank cell gathered into the expression as 0, so an array value
+                // with a blank in it is not what such a request would ask.
+                if flat.iter().any(|c| c.is_null()) {
+                    return Err(
+                        "an array expression holds no blank: Excel reads a blank cell gathered by CHOOSE as 0"
+                            .into(),
+                    );
+                }
                 let Arg::Range { rows, cols, cells } =
                     json_arg_to_touchstone(&serde_json::json!({ "range": value }))?
                 else {
