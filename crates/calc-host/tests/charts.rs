@@ -2082,3 +2082,73 @@ fn dz2_dc_zjsg_13__automatic_value_axes_match_excels_ww4_readings() {
         wrong.join("\n")
     );
 }
+
+/// dc-zjsg.6 (dz2): Excel writes an Excel 2016 chart's data as `<cx:f>_xlchart.v1.N</cx:f>`, a hidden workbook name
+/// holding the reference, often with no cached points (18 of the 19 chartex parts of the local corpus).
+/// chartex-names.xlsx (make-chart-kinds.py's second output) is chart-kinds.xlsx in that form: each chart's values are
+/// the cells' through the names, follow an edit of a cell, and follow the cells when a row is inserted above them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_6__chartex_data_through_excels_hidden_names_follows_the_cells() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chartex-names.xlsx");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let sheet = book.host().sheets()[0].id();
+    let waterfall = |book: &HostSession| {
+        let views = book.host().charts(sheet).0;
+        let chartex: Vec<_> = views
+            .iter()
+            .flat_map(|v| &v.plots)
+            .filter(|p| {
+                matches!(
+                    p.kind,
+                    ChartKind::Waterfall
+                        | ChartKind::Funnel
+                        | ChartKind::Treemap
+                        | ChartKind::Sunburst
+                        | ChartKind::BoxWhisker
+                        | ChartKind::Histogram
+                )
+            })
+            .collect();
+        assert_eq!(chartex.len(), 7, "the seven Excel 2016 charts are read");
+        assert!(
+            chartex
+                .iter()
+                .flat_map(|p| &p.series)
+                .all(|s| !s.cached && !s.values.is_empty()),
+            "every series is read through its name, none from a cache"
+        );
+        let plot = chartex
+            .iter()
+            .find(|p| p.kind == ChartKind::Waterfall)
+            .unwrap();
+        (plot.series[0].name.clone(), plot.series[0].values.clone())
+    };
+    let change = |values: [f64; 5]| values.map(Some).to_vec();
+    assert_eq!(
+        waterfall(&book),
+        ("Change".to_owned(), change([10., -3., 4., -2., 9.]))
+    );
+    assert!(
+        book.dispatch(SkinIntent::EnterCell {
+            at: at(sheet, "F2"),
+            text: "20".into()
+        })
+        .accepted()
+    );
+    assert_eq!(waterfall(&book).1, change([20., -3., 4., -2., 9.]));
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 2, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::EnterCell {
+            at: at(sheet, "F2"),
+            text: "99".into()
+        })
+        .accepted()
+    );
+    assert_eq!(waterfall(&book).1, change([20., -3., 4., -2., 9.]));
+}

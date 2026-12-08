@@ -31,7 +31,10 @@ fallback Excel writes for older readers), over F2:F6 (Change: 10, -3, 4, -2 and 
  21 "Sunburst"     cx:sunburst over C2:C6 with the same levels
  20 "Pareto"       the same with a cx:paretoLine series (the cumulative share)
 Not yet opened by Excel (codex-runs/dw2/RUN-ON-WINDOWS.txt).
-Run: python3 -I make-chart-kinds.py shapes-paint4.xlsx chart-kinds.xlsx"""
+With a third path it also writes chartex-names.xlsx (dc-zjsg.6, dz2): the same workbook with each Excel 2016 chart's
+data written as Excel writes it (in 18 of the 19 chartex parts of the local corpus): <cx:f>_xlchart.v1.N</cx:f>
+naming a hidden workbook name that holds the reference, and no cached points.
+Run: python3 -I make-chart-kinds.py shapes-paint4.xlsx chart-kinds.xlsx [chartex-names.xlsx]"""
 import os, sys, zipfile
 
 theme = zipfile.ZipFile(sys.argv[1]).read("xl/theme/theme1.xml")
@@ -305,8 +308,29 @@ for k, (title, layout, col, layout_pr, axes, _) in enumerate(chartex):
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         f'<Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors{k + 1}.xml"/>'
         f'<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2011/relationships/chartStyle" Target="style{k + 1}.xml"/></Relationships>')
-with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as z:
-    for name_, content in files.items():
-        info = zipfile.ZipInfo(name_, date_time=(2026, 11, 20, 0, 0, 0))
-        info.compress_type = zipfile.ZIP_DEFLATED
-        z.writestr(info, content)
+
+
+def write(path, parts):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name_, content in parts.items():
+            info = zipfile.ZipInfo(name_, date_time=(2026, 11, 20, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, content)
+
+
+write(sys.argv[2], files)
+if len(sys.argv) > 3:
+    import re
+    named, names = dict(files), []
+
+    def to_name(m):
+        names.append(m.group(1))
+        return f"<cx:f>_xlchart.v1.{len(names) - 1}</cx:f>"
+
+    for k in range(len(chartex)):
+        part = f"xl/charts/chartEx{k + 1}.xml"
+        xml = re.sub(r"<cx:lvl [^>]*>.*?</cx:lvl>|<cx:lvl>.*?</cx:lvl>", "", named[part])
+        named[part] = re.sub(r"<cx:f>([^<]*)</cx:f>", to_name, xml)
+    defined = "".join(f'<definedName name="_xlchart.v1.{i}" hidden="1">{ref}</definedName>' for i, ref in enumerate(names))
+    named["xl/workbook.xml"] = named["xl/workbook.xml"].replace("</sheets>", f"</sheets><definedNames>{defined}</definedNames>")
+    write(sys.argv[3], named)
