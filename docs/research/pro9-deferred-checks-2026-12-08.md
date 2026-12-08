@@ -18,6 +18,7 @@ gave the same answer on every row, so no bank rows).
 
 | Answer 10 E10: BETA.DIST with widths 2^-10, 1, 2^10, 3, 5 and bounds [-2, 6], [1, 3], [-1000, 1000], [0.1, 0.7], 5 shape pairs, 15 points, both forms | 1,350 | 0 |
 | Answer 10 E5: BETA.DIST cumulative across the dispatch boundaries (a in W(15) at 15/16, b in W(40) at 1/32, a = b in W(100) at 511/1024, x in W(0.0875) at (5, 8), the mean and mode windows of (2, 5), (5, 2), (3, 7), (120, 140) at W(0.03)) | 1,024 | 0 |
+| Answer 10 E6: BETA.DIST cumulative bgrat grid, a in {15, 16, 32, 50, 96, 118, 200, 320}, b in {1/16, 1/4, 1/2, 3/4, 15/16}, x in {3/4 .. 127/128} with 4 doubles each side | 2,160 | 1 (BETA.DIST(0.7499999999999999, 50, 0.5, TRUE), 1 ulp, not CPU class; dc-ua443) |
 | Answer 10 E4: BETA.DIST both forms at 8 doubles around 2^-e, e = 40..80 step 4, 9 shape pairs | 1,584 | 0 |
 
 E9's S_k arrays stop at k = 15 (31 cells): Touchstone's inline arrays take at most 32 rows. Also asked for
