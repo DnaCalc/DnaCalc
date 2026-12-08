@@ -195,9 +195,10 @@ fn i1<const S: bool>(x: D<S>) -> D<S> {
         let t = x / D(3.75);
         x * horner(&I1_SMALL, t * t)
     } else {
-        // Like the order-zero seed, this branch stores the root from x87 extended precision.
-        let root = D::new(excel_sqrt_staged(ax.0));
-        let r = exp(ax) / root * horner(&I1_LARGE, D(3.75) / ax);
+        // Like the order-zero seed, store the root, scale and product from x87 extended precision.
+        let scale = excel_x87_div(excel_exp(ax.0), excel_sqrt_staged(ax.0));
+        let polynomial = horner(&I1_LARGE, D(3.75) / ax);
+        let r = D::new(excel_x87_mul(scale, polynomial.0));
         if x.0 < 0.0 { -r } else { r }
     }
 }
@@ -596,6 +597,22 @@ mod tests {
             (0x400f_ffff_ffff_ffff, 0x4023_84d8_9dfa_ebd5),
             (0x4010_0000_0000_0007, 0x4023_84d8_9dfa_ebf5),
             (0x4010_0000_0000_000b, 0x4023_84d8_9dfa_ec07),
+        ] {
+            assert_eq!(
+                besseli_kernel(f64::from_bits(x), 1.0).map(f64::to_bits),
+                Ok(expected),
+                "BESSELI({x:016x}, 1)"
+            );
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn besseli_order_one_stores_the_large_argument_scale_and_product_from_x87() {
+        for (x, expected) in [
+            (0x4049_6ec7_25f2_2612, 0x4442_8a23_d5d9_0e00),
+            (0x4049_6ec7_25f2_2920, 0x4442_8a23_d5d9_7e2a),
+            (0x4049_6ec7_25f2_2bcb, 0x4442_8a23_d5d9_e023),
         ] {
             assert_eq!(
                 besseli_kernel(f64::from_bits(x), 1.0).map(f64::to_bits),
