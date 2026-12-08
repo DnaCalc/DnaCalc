@@ -4945,19 +4945,10 @@ fn full_observation_order(
     .unwrap_or(previous)
 }
 
-/// P01/P03: requested areas order independent work and eligible provisional callbacks.
-/// Pure dependencies and expression arguments still precede their consumers.
-fn range_reference_order(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    previous: Vec<NodeId>,
-    areas: &[GridArea],
-) -> Vec<NodeId> {
-    let members: BTreeSet<_> = previous.iter().copied().collect();
-    let mut readers = crate::slots::Slots::new(state.nodes.len(), members.len());
-    let mut edges = Vec::new();
-    let mut found = Vec::new();
-    let provisional: BTreeMap<_, _> = previous
+/// For each node of `previous` whose plan binds no defined name, the references a provisional
+/// (cached-read) call receives.
+fn provisional_of(state: &EngineState, previous: &[NodeId]) -> BTreeMap<NodeId, Vec<usize>> {
+    previous
         .iter()
         .filter_map(|node| {
             let Binding::Placed(instance, _) = state.bindings.get(node)? else {
@@ -4975,62 +4966,83 @@ fn range_reference_order(
                     )
                 })
         })
-        .collect();
-    for &producer in &previous {
-        let footprint = published_areas(state, inputs, producer);
-        readers_into(state, inputs, producer, &footprint, &mut found);
-        let first = edges.len();
-        edges.extend(
-            found
-                .iter()
-                .copied()
-                .filter(|reader| members.contains(reader))
-                .filter(|reader| {
-                    let Some(indices) = provisional
-                        .get(reader)
-                        .filter(|indices| !indices.is_empty())
-                    else {
-                        return true;
-                    };
-                    let Some(Binding::Placed(instance, _)) = state.bindings.get(reader) else {
-                        return true;
-                    };
-                    let mut direct = false;
-                    for (index, area) in instance.areas().iter().enumerate() {
-                        if area.is_ok_and(|area| {
-                            area.contains(live_anchor(state, producer))
-                                || footprint
-                                    .iter()
-                                    .any(|filled| crate::contract::meets(area, *filled))
-                        }) {
-                            if !indices.contains(&index) {
-                                return true;
-                            }
-                            direct = true;
-                        }
-                    }
-                    !direct
-                }),
-        );
-        readers.insert(
-            producer.slot(),
-            MemberEdges {
-                start: u32::try_from(first).expect("bounded edges"),
-                count: u32::try_from(edges.len() - first).expect("bounded edges"),
-                groups_start: 0,
-                groups_count: 0,
-            },
-        );
-    }
-    let closure = Closure {
-        slots: state.nodes.len(),
-        members: previous.clone(),
-        readers,
-        edges,
-        member_groups: Vec::new(),
-        groups: Vec::new(),
-        group_edges: Vec::new(),
+        .collect()
+}
+
+/// Whether a forced range calculation orders `reader` after `producer` (P01/P03): unless every
+/// reference of the reader that meets the producer's anchor or `footprint` is one a provisional
+/// call receives ([`provisional_of`]).
+fn range_reference_keeps(
+    state: &EngineState,
+    provisional: &BTreeMap<NodeId, Vec<usize>>,
+    producer: NodeId,
+    footprint: &[GridArea],
+    reader: NodeId,
+) -> bool {
+    let Some(indices) = provisional
+        .get(&reader)
+        .filter(|indices| !indices.is_empty())
+    else {
+        return true;
     };
+    let Some(Binding::Placed(instance, _)) = state.bindings.get(&reader) else {
+        return true;
+    };
+    let mut direct = false;
+    for (index, area) in instance.areas().iter().enumerate() {
+        if area.is_ok_and(|area| {
+            area.contains(live_anchor(state, producer))
+                || footprint
+                    .iter()
+                    .any(|filled| crate::contract::meets(area, *filled))
+        }) {
+            if !indices.contains(&index) {
+                return true;
+            }
+            direct = true;
+        }
+    }
+    !direct
+}
+
+/// Whether [`range_reference_keeps`] keeps `reader` after every producer whose anchor `group`
+/// covers (dc-4au75): it does when no provisional call of the reader receives a reference, and
+/// when a reference no provisional call receives covers the group's whole subject, which the
+/// function meets before it could find the producer read through provisional references alone.
+fn range_reference_keeps_group(
+    state: &EngineState,
+    provisional: &BTreeMap<NodeId, Vec<usize>>,
+    group: ReadGroup,
+    reader: NodeId,
+) -> bool {
+    let Some(indices) = provisional
+        .get(&reader)
+        .filter(|indices| !indices.is_empty())
+    else {
+        return true;
+    };
+    let Some(Binding::Placed(instance, _)) = state.bindings.get(&reader) else {
+        return true;
+    };
+    let Some(subject) = group.subject() else {
+        return false;
+    };
+    instance.areas().iter().enumerate().any(|(index, area)| {
+        !indices.contains(&index)
+            && area
+                .is_ok_and(|area| area.contains(subject.first()) && area.contains(subject.last()))
+    })
+}
+
+/// P01/P03: requested areas order independent work and eligible provisional callbacks.
+/// Pure dependencies and expression arguments still precede their consumers.
+fn range_reference_order(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    previous: Vec<NodeId>,
+    areas: &[GridArea],
+) -> Vec<NodeId> {
+    let closure = range_reference_closure(state, inputs, &previous);
     order(
         &closure,
         |node| {
@@ -5046,6 +5058,103 @@ fn range_reference_order(
         |node| live_anchor(state, node),
     )
     .unwrap_or(previous)
+}
+
+/// The closure [`range_reference_order`] orders: the nodes of `previous`, each with its readers
+/// among them, less a reader that reads it only through references a provisional (cached-read)
+/// call receives.
+fn range_reference_closure(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    previous: &[NodeId],
+) -> Closure {
+    let members: BTreeSet<_> = previous.iter().copied().collect();
+    let provisional = provisional_of(state, previous);
+    let mut readers = crate::slots::Slots::new(state.nodes.len(), members.len());
+    let mut edges = Vec::new();
+    let mut member_groups: Vec<u32> = Vec::new();
+    let mut group_index: HashMap<
+        ReadGroup,
+        GroupSlot,
+        BuildHasherDefault<crate::graph::BlockHasher>,
+    > = HashMap::default();
+    let mut groups: Vec<(u32, u32)> = Vec::new();
+    let mut group_edges: Vec<NodeId> = Vec::new();
+    let mut expanded_groups: Vec<Vec<NodeId>> = Vec::new();
+    let (mut found, mut keys, mut group_found) = (Vec::new(), Vec::new(), Vec::new());
+    for &producer in previous {
+        let footprint = published_areas(state, inputs, producer);
+        grouped_readers_into(state, inputs, producer, &footprint, &mut found, &mut keys);
+        let groups_start = member_groups.len();
+        // A group every reader of which the filter keeps is kept (dc-4au75); any other is
+        // expanded into the producer's readers, which the filter decides one by one.
+        let mut expanded = false;
+        for key in &keys {
+            let slot = match group_index.get(key) {
+                Some(slot) => *slot,
+                None => {
+                    group_readers_into(state, inputs, *key, &mut group_found);
+                    group_found.retain(|reader| members.contains(reader));
+                    let slot = if group_found.iter().all(|reader| {
+                        range_reference_keeps_group(state, &provisional, *key, *reader)
+                    }) {
+                        let index = u32::try_from(groups.len()).expect("fewer than 2^32 groups");
+                        let start = u32::try_from(group_edges.len()).expect("bounded edges");
+                        let count = u32::try_from(group_found.len()).expect("bounded edges");
+                        groups.push((start, count));
+                        group_edges.extend_from_slice(&group_found);
+                        GroupSlot::Kept(index)
+                    } else {
+                        let index =
+                            u32::try_from(expanded_groups.len()).expect("fewer than 2^32 groups");
+                        expanded_groups.push(std::mem::take(&mut group_found));
+                        GroupSlot::Expanded(index)
+                    };
+                    group_index.insert(*key, slot);
+                    slot
+                }
+            };
+            match slot {
+                GroupSlot::Kept(index) => member_groups.push(index),
+                GroupSlot::Expanded(index) => {
+                    found.extend_from_slice(&expanded_groups[index as usize]);
+                    expanded = true;
+                }
+            }
+        }
+        if expanded {
+            found.sort_unstable();
+            found.dedup();
+        }
+        found.retain(|reader| {
+            members.contains(reader)
+                && range_reference_keeps(state, &provisional, producer, &footprint, *reader)
+        });
+        let start = u32::try_from(edges.len()).expect("bounded edges");
+        let count = u32::try_from(found.len()).expect("bounded edges");
+        let groups_start = u32::try_from(groups_start).expect("bounded edges");
+        let groups_count =
+            u32::try_from(member_groups.len()).expect("bounded edges") - groups_start;
+        readers.insert(
+            producer.slot(),
+            MemberEdges {
+                start,
+                count,
+                groups_start,
+                groups_count,
+            },
+        );
+        edges.extend_from_slice(&found);
+    }
+    Closure {
+        slots: state.nodes.len(),
+        members: previous.to_vec(),
+        readers,
+        edges,
+        member_groups,
+        groups,
+        group_edges,
+    }
 }
 
 /// The members of `closure` in the order of the ready queue (a node is ready once every member
@@ -8471,6 +8580,118 @@ mod closure_tests {
                 precedents.all_done(reader, &groups_done, |producer| done.contains(&producer)),
                 all
             );
+        }
+    }
+
+    /// dc-4au75: the closure a forced range calculation orders (`range_reference_order`) keeps a
+    /// shared range's readers once, and has the members, readers and order of the closure that
+    /// expands every producer's readers and filters each pair by provisional references, also
+    /// with cached-read calls that receive the range (that group is expanded) or read it beside a
+    /// plain reference (kept).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_range_calculation_closure_keeps_shared_ranges_grouped() {
+        #[derive(Debug)]
+        struct Cached;
+        impl calc_fml::UserFunction for Cached {
+            fn cached_reads(&self) -> bool {
+                true
+            }
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                Ok(CalcValue::number(1.0))
+            }
+        }
+        const ROWS: u32 = 300;
+        for cached in [false, true] {
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let sheet = ids.issue().unwrap();
+            let mut operations = Vec::new();
+            for row in 1..=ROWS {
+                operations.push(set(sheet, row, 1, number(f64::from(row % 10))));
+                operations.push(set(sheet, row, 2, formula(&format!("A{row}*2"))));
+                operations.push(set(
+                    sheet,
+                    row,
+                    3,
+                    formula(&format!("B{row}/SUM(B$1:B${ROWS})")),
+                ));
+            }
+            if cached {
+                operations.push(set(sheet, 1, 5, formula(&format!("Cached(B$1:B${ROWS})"))));
+                operations.push(set(
+                    sheet,
+                    2,
+                    5,
+                    formula(&format!("Cached(C1)+SUM(B$1:B${})", ROWS - 1)),
+                ));
+            }
+            let root = ModelRoot::new(
+                AuthoredRevision::new(0),
+                vec![sheet_entry(sheet, 1, "Sheet1")],
+            )
+            .unwrap()
+            .apply(&OpBatch {
+                base: AuthoredRevision::new(0),
+                operations,
+            })
+            .unwrap();
+            let mut state = EngineState::new(&root);
+            let mut functions = calc_fml::CallableTable::new();
+            functions
+                .register("Cached", std::rc::Rc::new(Cached))
+                .unwrap();
+            state.set_callable_bindings(&root, functions.bindings());
+            let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+            let mut observer = crate::read::Unobserved;
+            assert_eq!(
+                step(
+                    &mut state,
+                    &root,
+                    &mut work,
+                    WorkBudget::UNLIMITED,
+                    &mut observer
+                ),
+                RecalcProgress::Complete
+            );
+            finish(&mut state, &root, work).unwrap();
+            let previous: Vec<NodeId> = state.by_anchor.values().copied().collect();
+            let grouped = range_reference_closure(&state, &root, &previous);
+            if !cached {
+                assert!(
+                    grouped.entry_count() <= 12 * ROWS as usize,
+                    "{} entries",
+                    grouped.entry_count()
+                );
+            }
+            // Before groups: each producer's expanded readers among the members, less the pairs
+            // the provisional filter drops.
+            let members: BTreeSet<NodeId> = previous.iter().copied().collect();
+            let provisional = provisional_of(&state, &previous);
+            let mut readers_of: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+            let mut dropped = 0;
+            for &producer in &previous {
+                let footprint = published_areas(&state, &root, producer);
+                let mut found = Vec::new();
+                readers_into(&state, &root, producer, &footprint, &mut found);
+                found.retain(|reader| members.contains(reader));
+                let before = found.len();
+                found.retain(|reader| {
+                    range_reference_keeps(&state, &provisional, producer, &footprint, *reader)
+                });
+                dropped += before - found.len();
+                readers_of.insert(producer, found);
+            }
+            assert_eq!(dropped > 0, cached, "cached reads drop pairs");
+            // B$1:B$299, read by E2's SUM beside its cached call, stays a group; B$1:B$300, which
+            // E1's cached call receives, is expanded once E1 is among its readers.
+            assert_eq!(grouped.groups.len(), 1);
+            assert_eq!(
+                grouped.groups.iter().map(|(_, count)| *count).max(),
+                Some(if cached { 1 } else { ROWS })
+            );
+            assert_eq!(grouped.to_map(), readers_of);
+            let key = |node| live_anchor(&state, node);
+            assert_eq!(order(&grouped, key, key), order_map(&state, &readers_of));
         }
     }
 }

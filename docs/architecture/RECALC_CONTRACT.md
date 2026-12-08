@@ -1519,9 +1519,12 @@ receives a reference unread and a `RAND()` cell was refused at 12 entries a row 
 calculates since the filter keeps groups. The order's static precedents (`scheduling_precedents`), which a viewport
 interest during a recalculation, a waiting activation's prerequisites and parallel user-call admission read, keep the
 same groups (`Precedents`: a reader's direct producers, the groups it reads, each group's producers once): the same
-shape gave 90,000 entries on the DNA Calc page's first interest. Still expanded (dc-4au75): the order of a forced
-range calculation (`range_reference_order`, `Range.Calculate`: P01/P03), whose readers a provisional-reference
-filter decides per pair. Evaluating the shapes stays quadratic: each `SUM` reads its N cells.
+shape gave 90,000 entries on the DNA Calc page's first interest. The order of a forced range calculation
+(`range_reference_order`, `Range.Calculate`: P01/P03) keeps groups too: its filter drops a pair whose reader reads
+the producer only through references a provisional (cached-read) call receives, so a group stays when each reader
+reads its whole subject through a reference no provisional call receives (`range_reference_keeps_group`) and is
+expanded and filtered per pair otherwise; the same shape gave 90,000 edges. Evaluating the shapes stays quadratic:
+each `SUM` reads its N cells.
 
 ## 10. First slice: the eight demonstrations and their oracles
 
