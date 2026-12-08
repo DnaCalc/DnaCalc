@@ -465,6 +465,78 @@ fn text_literal_digit_formats_use_the_active_group_token() {
     }
 }
 
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.824): the code "General" (in any letter
+/// case) is the General format, not a date code, so a negative number renders as it does under
+/// General and needs no locale beyond its decimal separator. The fuzz sweep's 64 negative rows
+/// were #VALUE! and the positive ones refused. Excel answers alike for "General", "general" and
+/// "GENERAL" with comma or no-break-space grouping.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_general_code_needs_only_the_decimal_separator() {
+    use calc_func::locale::{CalcEnvironment, DateSystem};
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let rows: &[(u64, &str)] = &[
+        (0xbff0_0000_0000_0000, "-1"),
+        (0xbff0_28f5_c28f_5c29, "-1.01"),
+        (0xbfef_f7ce_d916_872b, "-0.999"),
+        (0xbee4_f8b5_88e3_68f1, "-0.00001"),
+        (0xbf20_2c9d_edbc_309d, "-0.0001234"),
+        (0xc132_d687_e418_9375, "-1234567.891"),
+        (0xc23c_be99_1a14_0000, "-1.23457E+11"),
+        (0xc415_af1d_78b5_8c40, "-1E+20"),
+        (0xbbc7_9ca1_0c92_4223, "-1E-20"),
+        (0xffef_ffff_ffff_ffff, "-1.7977E+308"),
+        (0x8010_0000_0000_0000, "-2.2251E-308"),
+        (0xbfe0_0000_0000_0000, "-0.5"),
+        (0xbfd5_5555_5555_5555, "-0.333333333"),
+        (0xbfe5_5555_5555_5555, "-0.666666667"),
+        (0xc206_fee0_e1a8_0000, "-12345678901"),
+        (0xc1d2_6580_b4a0_0000, "-1234567891"),
+        (0xc237_4876_e7ff_8000, "-1E+11"),
+        (0xbfd3_3333_3333_3334, "-0.3"),
+        (0x3ff0_0000_0000_0000, "1"),
+        (0x0000_0000_0000_0000, "0"),
+        (0x3fd5_5555_5555_5555, "0.333333333"),
+        (0x4415_af1d_78b5_8c40, "1E+20"),
+        (0x3bc7_9ca1_0c92_4223, "1E-20"),
+        (0x423c_be99_1a14_0000, "1.23457E+11"),
+        (0x3ee9_e0fc_af93_80fc, "0.00001234"),
+        (0x4132_d687_e418_9375, "1234567.891"),
+        (0x4237_4876_e7ff_8000, "1E+11"),
+        (0x7fef_ffff_ffff_ffff, "1.7977E+308"),
+        (0xbc3e_ea80_c1ef_1ab6, "-1.67596E-18"),
+        (0x433a_2615_a866_4c42, "7.36022E+15"),
+        (0x447b_32d2_b1c1_ec39, "8.02759E+21"),
+        (0x3c81_7341_687c_87b8, "3.02713E-17"),
+        (0xbe8d_4781_82ba_6dcb, "-2.18148E-07"),
+        (0x3d92_f41a_7359_5eeb, "4.30953E-12"),
+        (0xc008_5384_9b84_6f14, "-3.040780272"),
+        (0x42a8_dd03_c54b_d580, "1.36688E+13"),
+    ];
+    for group in [",", "\u{a0}"] {
+        let mut services = EvalServices::new(&NumericMode::Fast)
+            .with_environment(&env)
+            .with_number_separators(".", group);
+        for code in ["General", "general", "GENERAL"] {
+            for &(bits, expected) in rows {
+                text(
+                    invoke(
+                        target,
+                        &mut Given(vec![n(f64::from_bits(bits)), t(code)]),
+                        &mut services,
+                        &mut FunctionCallScratch::new(),
+                    ),
+                    expected,
+                );
+            }
+        }
+    }
+}
+
 /// Excel 16.0.20625.20142 scientific layouts with the recorded decimal and group separators.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

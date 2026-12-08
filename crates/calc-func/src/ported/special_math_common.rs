@@ -1832,7 +1832,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         let w = -excel_expm1_spilled(excel_log1p_times(b, -x));
         return Ok((w, add(0.5, sub(0.5, w))));
     }
-    if a.max(b) < 1.0e-3 * eps {
+    // Excel 16.0.20527 (dc-ymjf.2.47, Touchstone): the tiny-shape quotient b / (a + b) is taken below
+    // DBL_EPSILON^2 = 2^-104, not TOMS 708's 1e-3 * max(eps, 1e-15). BETA.DIST(0.5, a, a, TRUE) is
+    // exactly 0.5 for a = next_down(2^-104) and the series' 0.5 + 14 ULP at 2^-104; from 2^-60 to 2^-104
+    // the series' result, 0.5 - 37 ULP at a = 0x3b0b9f379eb88bd6. The larger shape decides:
+    // (a, b) = (2^-104, 2^-110) is the series.
+    if a.max(b) < eps0 * eps0 {
         let sum = a + b;
         // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at
         // a = b = 0x0008_0000_0000_0000 -> 0.5 vs 0x0007_ffff_ffff_ffff -> #DIV/0!):

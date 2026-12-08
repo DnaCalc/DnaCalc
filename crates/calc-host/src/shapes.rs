@@ -825,7 +825,7 @@ fn reroute(
     }
     // An elbow or curved connector glued at both ends keeps its route while that still leaves the start and reaches the
     // end the way the sites face; otherwise it takes the class and turn that do (`elbow_route`). Curved connectors follow
-    // the same site/turn rule as bent connectors (ASSUMED until measured in Excel; dc-zjsg.5).
+    // the same site/turn rule as bent connectors (Excel's three curved routes in docs/plan/windows-evidence/ww2-connectors).
     let mut new_class = None;
     if let (Some(a), Some(b)) = (c.begin, c.end) {
         let info = |connection: calc_doc_model::ShapeConnection| {
@@ -854,12 +854,20 @@ fn reroute(
                     None
                 }
             };
-            let gap_mid = (
-                gap((ra.0, ra.0 + ra.2), (rb.0, rb.0 + rb.2)),
-                gap((ra.1, ra.1 + ra.3), (rb.1, rb.1 + rb.3)),
-            );
+            let between = Between {
+                gap_mid: (
+                    gap((ra.0, ra.0 + ra.2), (rb.0, rb.0 + rb.2)),
+                    gap((ra.1, ra.1 + ra.3), (rb.1, rb.1 + rb.3)),
+                ),
+                bounds: (
+                    ra.0.min(rb.0),
+                    ra.1.min(rb.1),
+                    (ra.0 + ra.2).max(rb.0 + rb.2),
+                    (ra.1 + ra.3).max(rb.1 + rb.3),
+                ),
+            };
             if let Some((class, rot, changed)) =
-                elbow_route(start, end, d1, d2, class, rotation, current, gap_mid)
+                elbow_route(start, end, d1, d2, class, rotation, current, &between)
             {
                 new_class = changed.map(|a| (prefix, class, a));
                 rotation = rot;
@@ -992,13 +1000,21 @@ fn elbow_fits(
 /// How far past a shape's edge an elbow goes to turn round it, in points (Excel-measured: dw3 Windows item 4).
 const ELBOW_STANDOFF: f64 = 18.0;
 
+/// What the route between two glued shapes goes by: the midpoint of the gap between their boxes along each page axis
+/// (`None` where they overlap along it) and their joint box (left, top, right, bottom).
+struct Between {
+    gap_mid: (Option<f64>, Option<f64>),
+    bounds: (f64, f64, f64, f64),
+}
+
 /// How an elbow connector of `class`, turned `rotation` with adjust shares `current`, is to run from `start` to `end`
 /// when its ends leave by `d1` and face `d2`: `(class, turn, None)` if the same class and turn with its adjust
 /// values still fit (kept as Excel keeps them), else the first of the classes 2 to 5, and quarter turns starting from
-/// the current one, that fits, with the adjust values (shares) that do: the middle leg at the midpoint of the gap
-/// between the two shapes' boxes (`gap_mid`, else half way), or, where the route must go round, a leg
-/// [`ELBOW_STANDOFF`] outside the box (Excel-measured: dw3 Windows item 4). `None` if nothing fits: the connector is
-/// left as it was.
+/// the current one, that fits, with the adjust values (shares) that do: a middle leg at the midpoint of the gap
+/// between the two shapes' boxes, or, where the route must go round (or the shapes overlap along that axis, so there
+/// is no gap), a leg [`ELBOW_STANDOFF`] outside their joint box (Excel-measured: dw3 Windows item 4; ww2's Curve3,
+/// test dz2_dc_zjsg_5__curved_detours_match_excels_ww2_routes). `None` if nothing fits: the connector is left as it
+/// was.
 fn elbow_route(
     start: (f64, f64),
     end: (f64, f64),
@@ -1007,10 +1023,10 @@ fn elbow_route(
     class: u32,
     rotation: i64,
     current: [f64; 3],
-    gap_mid: (Option<f64>, Option<f64>),
+    between: &Between,
 ) -> Option<(u32, i64, Option<[f64; 3]>)> {
     let (class, rotation, adjust) =
-        elbow_route_any(start, end, d1, d2, class, rotation, current, gap_mid)?;
+        elbow_route_any(start, end, d1, d2, class, rotation, current, between)?;
     // Excel stores a quarter-turned run against the connector's y as flipH and the turn half a turn on (rot 90 -> 270
     // with flipH, dw2 Windows item 4); an unturned horizontal-start connector keeps rot 0 with flipV (dw3 item 4 c4).
     let used = adjust.unwrap_or(current);
@@ -1022,6 +1038,26 @@ fn elbow_route(
     Some((class, rotation, adjust))
 }
 
+/// The adjust values a leg across one page axis can take, as shares of the run from `a` to `b` along it: first the
+/// midpoint of the gap between the shapes (`None` where they overlap along the axis), then [`ELBOW_STANDOFF`] past the
+/// joint box `(low, high)` beyond the end, then the same short of it before the start. A run shorter than half a point
+/// takes the middle only.
+fn leg_shares(mid: Option<f64>, (low, high): (f64, f64), a: f64, b: f64) -> Vec<Option<f64>> {
+    let size = b - a;
+    if size.abs() <= 0.5 {
+        return vec![Some(0.5)];
+    }
+    let mid = mid.map(|m| {
+        let s = (m - a) / size;
+        if s > 0.01 && s < 0.99 { s } else { 0.5 }
+    });
+    let (before, after) = (
+        (low - ELBOW_STANDOFF - a) / size,
+        (high + ELBOW_STANDOFF - a) / size,
+    );
+    vec![mid, Some(before.max(after)), Some(before.min(after))]
+}
+
 fn elbow_route_any(
     start: (f64, f64),
     end: (f64, f64),
@@ -1030,72 +1066,70 @@ fn elbow_route_any(
     class: u32,
     rotation: i64,
     current: [f64; 3],
-    gap_mid: (Option<f64>, Option<f64>),
+    between: &Between,
 ) -> Option<(u32, i64, Option<[f64; 3]>)> {
     if elbow_fits(start, end, d1, d2, class, rotation, current) {
         return Some((class, rotation, None));
     }
     let quarter_turn = 90 * 60_000;
-    let share = |mid: Option<f64>, a: f64, b: f64| -> f64 {
-        let Some(m) = mid else { return 0.5 };
-        if (b - a).abs() > 0.5 {
-            let s = (m - a) / (b - a);
-            if s > 0.01 && s < 0.99 {
-                return s;
-            }
-        }
-        0.5
-    };
+    let (left, top, right, bottom) = between.bounds;
+    let across_x = leg_shares(between.gap_mid.0, (left, right), start.0, end.0);
+    let across_y = leg_shares(between.gap_mid.1, (top, bottom), start.1, end.1);
     for k in 2..=5u32 {
         for step in 0..4 {
             let r = (rotation + step * quarter_turn).rem_euclid(4 * quarter_turn);
             let run = turned((end.0 - start.0, end.1 - start.1), -r);
             let (w, h) = (run.0.abs(), run.1.abs());
-            let (mid_x, mid_y) = if quarter(r) {
-                (
-                    share(gap_mid.1, start.1, end.1),
-                    share(gap_mid.0, start.0, end.0),
-                )
+            // The connector's own x runs along the page's y when it is turned a quarter.
+            let (ox, oy) = if quarter(r) {
+                (&across_y, &across_x)
             } else {
-                (
-                    share(gap_mid.0, start.0, end.0),
-                    share(gap_mid.1, start.1, end.1),
-                )
+                (&across_x, &across_y)
             };
-            // Each adjust value: mid-gap (or half way), below the start's side of the box, or past the far side. Fewest detours first.
-            let options = |mid: f64, size: f64| {
-                if size > 0.5 {
-                    vec![mid, -ELBOW_STANDOFF / size, 1.0 + ELBOW_STANDOFF / size]
-                } else {
-                    vec![mid]
-                }
-            };
-            let (ox, oy) = (options(mid_x, w), options(mid_y, h));
-            let mut combos: Vec<([f64; 3], usize)> = Vec::new();
-            for (ix1, &x1) in ox.iter().enumerate() {
-                for (iy2, &y2) in oy.iter().enumerate() {
-                    for (ix3, &x3) in ox.iter().enumerate() {
-                        // Unused adjust slots stay at their default (index 0) so duplicates are not tried.
-                        let unused_ok = match k {
-                            2 => ix1 == 0 && iy2 == 0 && ix3 == 0,
-                            3 => iy2 == 0 && ix3 == 0,
-                            4 => ix3 == 0,
-                            _ => true,
+            // Fewest detours first, then the shortest path; between equals, the leg beyond the end (ww2's Curve3).
+            let mut best: Option<([f64; 3], usize, f64)> = None;
+            for (ix1, x1) in ox.iter().enumerate() {
+                for (iy2, y2) in oy.iter().enumerate() {
+                    for (ix3, x3) in ox.iter().enumerate() {
+                        // Unused adjust slots stay at their first option so duplicates are not tried; a used one has a
+                        // value (a gap's middle only where there is a gap).
+                        let used = match k {
+                            2 => [false, false, false],
+                            3 => [true, false, false],
+                            4 => [true, true, false],
+                            _ => [true, true, true],
                         };
-                        if unused_ok {
-                            let detours = usize::from(ix1 != 0)
-                                + usize::from(iy2 != 0)
-                                + usize::from(ix3 != 0);
-                            combos.push(([x1, y2, x3], detours));
+                        let picks = [(ix1, x1), (iy2, y2), (ix3, x3)];
+                        if picks
+                            .iter()
+                            .zip(used)
+                            .any(|((i, v), u)| if u { v.is_none() } else { *i != 0 })
+                        {
+                            continue;
+                        }
+                        let a = picks.map(|(_, v)| v.unwrap_or(0.5));
+                        if !elbow_fits(start, end, d1, d2, k, r, a) {
+                            continue;
+                        }
+                        let detours = picks
+                            .iter()
+                            .zip(used)
+                            .filter(|((i, _), u)| *u && *i != 0)
+                            .count();
+                        let length: f64 = elbow_path(k, (w, h), a)
+                            .windows(2)
+                            .map(|p| (p[1].0 - p[0].0).abs() + (p[1].1 - p[0].1).abs())
+                            .sum();
+                        if best.is_none_or(|(_, d, l)| {
+                            detours < d || (detours == d && length < l - 0.01)
+                        }) {
+                            best = Some((a, detours, length));
                         }
                     }
                 }
             }
-            combos.sort_by_key(|(_, detours)| *detours);
-            for (a, _) in combos {
-                if elbow_fits(start, end, d1, d2, k, r, a) {
-                    return Some((k, r, Some(a)));
-                }
+            if let Some((a, _, _)) = best {
+                return Some((k, r, Some(a)));
             }
         }
     }
