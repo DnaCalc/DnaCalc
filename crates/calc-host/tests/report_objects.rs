@@ -1903,6 +1903,109 @@ fn dz1_dc_zjsg_8__form_control_links_follow_a_row_insert() {
     assert_eq!(list.items, ["North", "South", "East", "West"]);
 }
 
+/// dc-zjsg.8 (dz2): a sheet with form controls saves after rows and columns were inserted above and left of them, each
+/// control written where the cells took it in all the places a control lives: its worksheet anchor (`controlPr`), its
+/// legacy VML shape (`x:Anchor`, `x:FmlaLink`, `x:FmlaRange`) and its ctrlProp part (`fmlaLink`, `fmlaRange`), as
+/// Excel moves a linked cell and an input range with an insertion. It reopens with each control one row lower and one
+/// column right, linked to the cells its links moved to (the check box to C3 with its TRUE, the list box to C5 with
+/// its four items from E3:E6). Before, the save was refused (the structural pass moved none of them).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_8__form_controls_move_with_inserted_rows_and_columns_on_save() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, ChartAnchor};
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let corners = |anchor: &ChartAnchor| match anchor {
+        ChartAnchor::TwoCell { from, to } => (from.row, from.column, to.row, to.column),
+        other => panic!("{other:?}"),
+    };
+    let before: Vec<_> = book
+        .host()
+        .form_controls(sheet)
+        .into_iter()
+        .map(|v| (v.control.name.clone(), corners(&v.control.anchor), v.linked))
+        .collect();
+    for axis in [Axis::Rows, Axis::Columns] {
+        let edit = AxisEdit::new(sheet, axis, AxisChange::Insert, 1, 1).unwrap();
+        assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    }
+    let bytes = save_bytes(&mut book);
+    let saved = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .expect("the saved package opens");
+    let part = |name: &str| String::from_utf8(saved.package().read_part(name).unwrap()).unwrap();
+    let vml = part("xl/drawings/vmlDrawing1.vml");
+    assert!(
+        vml.contains("<x:Anchor>7, 0, 2, 0, 9, 0, 4, 0</x:Anchor>"),
+        "{vml}"
+    );
+    assert!(vml.contains("<x:FmlaLink>$C$3</x:FmlaLink>"), "{vml}");
+    assert!(
+        vml.contains("<x:FmlaRange>$E$3:$E$6</x:FmlaRange>"),
+        "{vml}"
+    );
+    assert!(part("xl/ctrlProps/ctrlProp2.xml").contains("fmlaLink=\"$C$3\""));
+    assert!(part("xl/ctrlProps/ctrlProp5.xml").contains("fmlaRange=\"$E$3:$E$6\""));
+    let reloaded = open(bytes);
+    let after: Vec<_> = reloaded
+        .host()
+        .form_controls(sheet)
+        .into_iter()
+        .map(|v| (v.control.name.clone(), corners(&v.control.anchor), v.linked))
+        .collect();
+    let moved: Vec<_> = before
+        .iter()
+        .map(|(name, (r0, c0, r1, c1), linked)| {
+            (
+                name.clone(),
+                (r0 + 1, c0 + 1, r1 + 1, c1 + 1),
+                linked.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(after, moved);
+    let view = |name: &str| {
+        reloaded
+            .host()
+            .form_controls(sheet)
+            .into_iter()
+            .find(|c| c.control.name == name)
+            .unwrap()
+    };
+    assert_eq!(view("Check Box 2").link, Some(at(sheet, "C3")));
+    let list = view("List Box 5");
+    assert_eq!(list.link, Some(at(sheet, "C5")));
+    assert_eq!(list.items, ["North", "South", "East", "West"]);
+    // Row 1 deleted again: everything moves back up a row.
+    let mut book = reloaded;
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 1, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let reloaded = reopened(&mut book);
+    let back: Vec<_> = reloaded
+        .host()
+        .form_controls(sheet)
+        .into_iter()
+        .map(|v| (v.control.name.clone(), corners(&v.control.anchor), v.linked))
+        .collect();
+    let up: Vec<_> = moved
+        .iter()
+        .map(|(name, (r0, c0, r1, c1), linked)| {
+            (name.clone(), (r0 - 1, *c0, r1 - 1, *c1), linked.clone())
+        })
+        .collect();
+    assert_eq!(back, up);
+    let check = reloaded
+        .host()
+        .form_controls(sheet)
+        .into_iter()
+        .find(|c| c.control.name == "Check Box 2")
+        .unwrap();
+    assert_eq!(check.link, Some(at(sheet, "C2")));
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
