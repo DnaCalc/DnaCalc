@@ -1,10 +1,12 @@
-//! `cargo xtask witness judge [--func F] [--bank pinned|full]` and `cargo xtask witness pin [--func
+//! `cargo xtask witness judge [--func F] [--bank pinned|full|canary]` and `cargo xtask witness pin [--func
 //! F] [--rows N]` (bead dc-ymjf.2): calc-func judged bit for bit, function by function, on Excel's
 //! readings. `cargo xtask witness read --func F[,F...]` (bead dc-ymjf.3) takes new readings of a
 //! pinned set's rows on this host's Excel.
 //!
 //! - `--bank pinned` (the default) reads the pinned sets `crates/calc-func/tests/witnesses/*.json`,
 //!   which calc-func's portable test `witnesses` also judges.
+//! - `--bank canary` reads the canary files `crates/calc-func/tests/canaries/*.jsonl`
+//!   (`dnacalc-witness-set/2`) and writes their lines as bank `canary` (dc-yzv1r).
 //! - `--bank full` reads every bank of the evidence repository (`<legacy root>/CalcFunc-Evidence`,
 //!   straight from its gzip blobs, no restore): the oracle cache `cache/oracle*/build-*/*.jsonl`
 //!   and every WitnessSet file (`{"function", "witnesses": [{"id", "args", "expected_bits"}]}`) of
@@ -100,7 +102,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full] [--release | --profile dev|release|perf] [--report <json> | --class-status] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
+pub const USAGE: &str = "cargo xtask witness judge [--func <F>] [--bank pinned|full|canary] [--release | --profile dev|release|perf] [--report <json> | --class-status] [--trace <path>] [--values-only] [--study-cpu intel] | cargo xtask witness compare --before <trace> --after <trace> | cargo xtask witness refresh [--func <F>] [--context] [--classified-losses <tsv>] | cargo xtask witness pin [--func <F>] [--rows <N>] | cargo xtask witness read --func <F>[,<F>...] [--timeout <s>] [--inputs <json> [--new-only] [--repeat-calls]] | cargo xtask witness export --report <jsonl> [--func <F>] | cargo xtask witness discrepancies --report <jsonl> [--inputs <study-bank.json[.gz]>] [--func <F>] [--study-cpu intel] | cargo xtask witness reference --trace <judge-trace.jsonl> --out <new-dir> [--report <judge.json>] [--func <F>[,<F>...]] [--jobs <N>] [--pylib <dir>]";
 
 const STUDIES: &str = "studies-manifest.tsv";
 const STUDIES_DIR: &str = "readings/excel-20527/studies/";
@@ -128,6 +130,8 @@ const READINGS: &str = "readings";
 enum Bank {
     Pinned,
     Full,
+    /// The canary files (`crates/calc-func/tests/canaries/<F>.jsonl`, dc-yzv1r).
+    Canary,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -259,7 +263,8 @@ fn parse_args(raw: &[String]) -> Result<Request, String> {
                 request.bank = match value()?.as_str() {
                     "pinned" => Bank::Pinned,
                     "full" => Bank::Full,
-                    other => return Err(format!("--bank is pinned or full, not {other}")),
+                    "canary" => Bank::Canary,
+                    other => return Err(format!("--bank is pinned, full or canary, not {other}")),
                 }
             }
             "--rows" if verb == Verb::Pin => {
@@ -3517,6 +3522,28 @@ fn pinned_sets(root: &Path, only: Option<&str>) -> Result<Vec<(PathBuf, WitnessS
     Ok(sets)
 }
 
+/// The canary files, each judged under its own function (`dnacalc-witness-set/2`, dc-yzv1r).
+fn canary_sets(root: &Path, only: Option<&str>) -> Result<Vec<(PathBuf, WitnessSet)>, String> {
+    let dir = root.join(crate::fuzz::canary::DIR);
+    let mut sets = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Ok(sets);
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    paths.sort();
+    for path in paths {
+        if path.extension().is_none_or(|e| e != "jsonl") {
+            continue;
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let set = WitnessSet::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if only.is_none_or(|f| f == set.function) {
+            sets.push((path, set));
+        }
+    }
+    Ok(sets)
+}
+
 fn file_name(function: &str) -> String {
     format!("{function}.json")
 }
@@ -4665,7 +4692,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
             report_evidence_checkout(&checkout, refuse_stale_evidence)?;
             load_full(&checkout, only)?
         }
-        Bank::Pinned => {
+        Bank::Pinned | Bank::Canary => {
             let mut banks = Banks {
                 sources: Vec::new(),
                 readings: Vec::new(),
@@ -4674,7 +4701,11 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
                 unread_rows: BTreeMap::new(),
                 excluded_unread: BTreeMap::new(),
             };
-            let mut sets = pinned_sets(&ws.root, only)?;
+            let mut sets = if request.bank == Bank::Canary {
+                canary_sets(&ws.root, only)?
+            } else {
+                pinned_sets(&ws.root, only)?
+            };
             if request.refresh_context {
                 let restored = apply_refresh_context(&checkout, request, only, &mut sets)?;
                 println!(
@@ -4962,6 +4993,7 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
     }
     let bank = match request.bank {
         Bank::Pinned => "pinned",
+        Bank::Canary => "canary",
         Bank::Full if request.intel_studies => "studies-intel",
         Bank::Full => "full",
     };
@@ -6242,6 +6274,9 @@ mod tests {
         assert!(r.verb == Verb::Judge && r.bank == Bank::Pinned && r.function.is_none());
         let r = parse_args(&args("judge --bank full --func pmt")).unwrap();
         assert!(r.bank == Bank::Full && r.function.as_deref() == Some("PMT"));
+        let r = parse_args(&args("judge --bank canary --func sum")).unwrap();
+        assert!(r.bank == Bank::Canary && r.function.as_deref() == Some("SUM"));
+        assert!(parse_args(&args("judge --bank canaries")).is_err());
         let reported =
             parse_args(&args("judge --bank full --release --report counts.json")).unwrap();
         assert_eq!(reported.profile.as_deref(), Some("release"));

@@ -1238,6 +1238,10 @@ fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
         Vec::new()
     };
     let mut try_point = |point: &[f64], wanted: &mut BTreeSet<String>| -> Result<(), String> {
+        // A product of two landmarks can overflow; Excel's arguments are finite.
+        if point.iter().any(|x| !x.is_finite()) {
+            return Ok(());
+        }
         let args: Vec<CalcValue> = point.iter().map(|x| CalcValue::number(*x)).collect();
         let Some(cell) = axes.cell(&args)? else {
             return Ok(());
