@@ -860,6 +860,52 @@ fn dc_711ye__dialogs_and_toolbars_compile_and_refuse_when_run() {
     host_members_compile_and_refuse_when_run(&HOST_MEMBERS_PENDING_DESCRIPTOR);
 }
 
+/// dc-n8m0t (Excel 16.0 build 20625, ext-probe run1, 2026-12-08; Option Explicit, Debug > Compile): an undeclared
+/// member compiles on a variable declared As Office.CommandBarControl, Range, Workbook, Application or Object, and is
+/// "Method or data member not found" on As Office.CommandBar and As Worksheet (Worksheet.Controls too). That is the
+/// type libraries' nonextensible flag: CommandBar and _Worksheet carry it, the others do not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_n8m0t__an_undeclared_member_compiles_only_on_an_extensible_interface() {
+    let compiles = [
+        ("Dim c As Office.CommandBarControl", "c.Controls.Add Type:=1"),
+        ("Dim c As Office.CommandBarPopup", "c.Controls.Add"),
+        ("Dim r As Range", "r.NoSuchMember"),
+        ("Dim w As Workbook", "w.NoSuchMember"),
+        ("Dim a As Application", "a.NoSuchMember"),
+        ("Dim o As Object", "o.NoSuchMember"),
+    ];
+    let refuses = [
+        ("Dim c As Office.CommandBar", "c.NoSuchMember"),
+        ("Dim s As Worksheet", "s.NoSuchMember"),
+        ("Dim s As Worksheet", "s.Controls"),
+    ];
+    let policy = calc_macro_security::VbaPolicy::Guarded;
+    let mut failures = Vec::new();
+    for backend in backends() {
+        let module = |dim: &str, call: &str| {
+            format!("Option Explicit\nPublic Sub Ok()\n Range(\"A1\").Value2 = 1\nEnd Sub\nPublic Sub Probe()\n {dim}\n If False Then {call}\nEnd Sub\n")
+        };
+        for (dim, call) in compiles {
+            match try_project_sources(&module(dim, call), "", policy, backend) {
+                Ok((mut session, owner)) => {
+                    let run = owner.run_procedure(&mut session, "Module1.Ok", &[]);
+                    if run.outcome != Outcome::Success(ProcedureResult::Empty) {
+                        failures.push(format!("{backend:?} {dim} / {call}: Ok did not run: {run:?}"));
+                    }
+                }
+                Err(e) => failures.push(format!("{backend:?} {dim} / {call}: refused: {e}")),
+            }
+        }
+        for (dim, call) in refuses {
+            if try_project_sources(&module(dim, call), "", policy, backend).is_ok() {
+                failures.push(format!("{backend:?} {dim} / {call}: compiled"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 /// dc-711ye (ww24, Excel 16.0.20625): `Shapes("nosuch").Delete` in a worksheet module raises -2147024809 "The item with
 /// the specified name wasn't found."
 #[cfg_attr(not(target_arch = "wasm32"), test)]
