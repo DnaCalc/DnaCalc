@@ -820,6 +820,7 @@ dependencies = [
 name = "calc-xll-abi"
 version = "0.1.0"
 dependencies = [
+ "calc-catalogue",
  "calc-value",
 ]
 
