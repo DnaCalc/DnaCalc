@@ -268,6 +268,79 @@ pub struct ProjectView {
     /// when the view is not Blocked.
     #[serde(default)]
     pub block_reason: String,
+    /// The project's portability on this host, read from its source (dc-8svfs.1).
+    #[serde(default)]
+    pub portability: Option<PortabilityView>,
+}
+
+/// A project's portability on the host the session runs on, read from its source and references
+/// as DNA Calc's workbook badge reads it (`PortabilityAnalysis::review`); nothing runs to make it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortabilityView {
+    /// The host profile (`windows`, `macos`, `linux`, `web-wasm`, ...).
+    pub host: String,
+    /// `runs`, `runs_with_emulation`, `may_stop`, `some_cannot_run`, `cannot_run`,
+    /// `unknown_references`, `partial_report`, or `unavailable` when no report could be made.
+    pub review: String,
+    pub runs: usize,
+    pub may_stop: usize,
+    pub cannot_run: usize,
+    /// The names of the references this host cannot resolve.
+    pub unknown_references: Vec<String>,
+    /// Why there is no report (`review` is `unavailable`); empty otherwise.
+    pub error: String,
+}
+
+impl PortabilityView {
+    /// The view of `project` on the host this build runs on.
+    pub fn of(project: &crate::SessionProject) -> Self {
+        let kind = calc_vba::office::PortabilityHostKind::local();
+        let host = kind.key().to_owned();
+        match project.portability(kind) {
+            Ok(analysis) => {
+                let (runs, may_stop, cannot_run) = analysis.counts();
+                PortabilityView {
+                    host,
+                    review: analysis.review().to_owned(),
+                    runs,
+                    may_stop,
+                    cannot_run,
+                    unknown_references: analysis
+                        .dormant_references()
+                        .map(|reference| reference.name.clone())
+                        .collect(),
+                    error: String::new(),
+                }
+            }
+            Err(error) => PortabilityView {
+                host,
+                review: "unavailable".to_owned(),
+                error,
+                ..PortabilityView::default()
+            },
+        }
+    }
+
+    /// The badge line the VBA panel shows (DNA Calc's wording for its workbook badge).
+    pub fn badge(&self) -> String {
+        match self.review.as_str() {
+            "unavailable" => "VBA portability · report unavailable".to_owned(),
+            "unknown_references" => match self.unknown_references.len() {
+                1 => "VBA portability · 1 dormant reference".to_owned(),
+                count => format!("VBA portability · {count} dormant references"),
+            },
+            "cannot_run" => "VBA portability · cannot run here".to_owned(),
+            "some_cannot_run" => format!(
+                "VBA portability · some macros cannot run here ({} of {})",
+                self.cannot_run,
+                self.runs + self.may_stop + self.cannot_run
+            ),
+            "may_stop" => "VBA portability · some macros may stop here".to_owned(),
+            "runs_with_emulation" => "VBA portability · runs here with emulation".to_owned(),
+            "runs" => "VBA portability · runs here".to_owned(),
+            _ => "VBA portability · partial report".to_owned(),
+        }
+    }
 }
 
 /// Whether the file's VBA project may run (Excel's default: not until the person enables it).
@@ -496,6 +569,7 @@ pub fn project_view(session: &Session, report: ProjectReport) -> ProjectView {
             Some(crate::MacroState::Blocked(block)) => block.origin_description(),
             _ => String::new(),
         },
+        portability: session.project().map(PortabilityView::of),
     }
 }
 

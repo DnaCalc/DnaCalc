@@ -241,26 +241,13 @@ pub fn file_portability(
     host: &HostState,
     kinds: &[calc_host::portability::HostKind],
 ) -> Result<Vec<Option<calc_vba::office::PortabilityAnalysis>>, FileProjectError> {
-    use calc_host::portability::{HostKind, HostProfile};
-    use calc_vba::office::PortabilityHost;
-
     let project = read_file_project(host)?;
     kinds
         .iter()
         .map(|kind| {
-            let dialect_host = match kind {
-                HostKind::Windows => PortabilityHost::Windows,
-                HostKind::Macos => PortabilityHost::MacOs,
-                HostKind::Linux | HostKind::Server | HostKind::WebHosted => PortabilityHost::Linux,
-                HostKind::WebWasm => PortabilityHost::Browser,
-                HostKind::Wasi => PortabilityHost::Wasi,
-            };
-            let profile = HostProfile::new(*kind);
             project
                 .as_ref()
-                .map(|(project, _)| {
-                    project.portability_analysis(dialect_host, &|need| profile.provision(need))
-                })
+                .map(|(project, _)| project.portability_on(*kind))
                 .transpose()
                 .map_err(FileProjectError::Preparation)
         })
@@ -280,62 +267,15 @@ pub fn dormant_references(
 pub fn portability_counts(
     analysis: Option<&calc_vba::office::PortabilityAnalysis>,
 ) -> (usize, usize, usize) {
-    use calc_vba::office::PortabilityEntryStatus;
-    let Some(analysis) = analysis else {
-        return (0, 0, 0);
-    };
-    let (mut runs, mut may_stop, mut cannot_run) = (0, 0, 0);
-    for entry in &analysis.vba.procedures {
-        match entry.status {
-            PortabilityEntryStatus::Runs => runs += 1,
-            PortabilityEntryStatus::MayStop => may_stop += 1,
-            PortabilityEntryStatus::CannotRun => cannot_run += 1,
-        }
-    }
-    (runs, may_stop, cannot_run)
+    analysis.map_or((0, 0, 0), calc_vba::office::PortabilityAnalysis::counts)
 }
 
-/// The workbook review shown in the CLI and the workbook's portability badge.
+/// The workbook review shown in the CLI and the workbook's portability badge
+/// ([`calc_vba::office::PortabilityAnalysis::review`]; `no_vba` without a project).
 pub fn portability_review(
     analysis: Option<&calc_vba::office::PortabilityAnalysis>,
 ) -> &'static str {
-    use calc_vba::office::PortabilitySupport;
-    let Some(analysis) = analysis else {
-        return "no_vba";
-    };
-    if dormant_references(&analysis.vba).next().is_some() {
-        return "unknown_references";
-    }
-    if !analysis.vba.analysis_complete || !analysis.vba.effects_complete {
-        return "partial_report";
-    }
-    let (runs, may_stop, cannot_run) = portability_counts(Some(analysis));
-    let total = runs + may_stop + cannot_run;
-    if total > 0 && cannot_run == total {
-        "cannot_run"
-    } else if cannot_run > 0 {
-        "some_cannot_run"
-    } else if may_stop > 0 {
-        "may_stop"
-    } else if analysis.object_model_needs.iter().any(|need| {
-        matches!(
-            need.verdict,
-            PortabilitySupport::Shim | PortabilitySupport::Replace | PortabilitySupport::Mediated
-        )
-    }) || analysis.vba.procedures.iter().any(|proc| {
-        proc.may.iter().any(|effect| {
-            matches!(
-                effect.verdict,
-                PortabilitySupport::Shim
-                    | PortabilitySupport::Replace
-                    | PortabilitySupport::Mediated
-            )
-        })
-    }) {
-        "runs_with_emulation"
-    } else {
-        "runs"
-    }
+    analysis.map_or("no_vba", calc_vba::office::PortabilityAnalysis::review)
 }
 
 /// Where a project's object model lives: the runtime it joins and, when a page or other face already holds the
