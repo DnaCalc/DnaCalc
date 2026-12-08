@@ -1698,6 +1698,24 @@ impl HostSession {
                         done
                     })
             }
+            SkinIntent::EnterCell { at, text }
+                if crate::pivot::prepare_rename_item(&self.host, at, &text).is_some() =>
+            {
+                // Text typed over a pivot's row label renames the item (dc-8wp.16).
+                crate::pivot::prepare_rename_item(&self.host, at, &text)
+                    .expect("a pivot label")
+                    .map_err(IntentError::Workbook)
+                    .and_then(|edits| {
+                        let edits = self.authored_edits(edits);
+                        self.edit_with_history(
+                            edits,
+                            None,
+                            None,
+                            history.and_then(SkinHistory::single),
+                            &mut receipt,
+                        )
+                    })
+            }
             SkinIntent::EnterCell { at, text } => {
                 let was_blank = self.host.model().cell(at).is_none();
                 let done = self

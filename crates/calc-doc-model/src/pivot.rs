@@ -178,6 +178,8 @@ pub struct PivotFieldItem {
     /// A retained item that no longer occurs in the source records.
     pub missing: bool,
     pub calculated: bool,
+    /// The item's own caption (`n`), shown instead of its source value: an item renamed by typing over its label.
+    pub caption: Option<String>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PivotAxisItem {

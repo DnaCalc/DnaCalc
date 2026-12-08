@@ -2521,3 +2521,53 @@ fn dc_8wp_16__typing_next_to_a_table_grows_it_and_the_pivot_reads_it_as_excel_do
         failures.join("\n")
     );
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set and saves it to a package.
+fn dc_8wp_16__typing_over_a_row_label_renames_the_item_as_excel_does() {
+    // m5 out-set-label-cell: `Renamed` typed into C7 (North) renames the item; it keeps its place and its values,
+    // and the caption stays through a refresh, a save and a reopen.
+    let id = "out-set-label-cell";
+    let want = excel(id);
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    let receipt = book.dispatch(SkinIntent::EnterCell {
+        at: at(out, "C7"),
+        text: "Renamed".into(),
+    });
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "1", area));
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "2", area));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(
+        pivot_part(&saved).contains("n=\"Renamed\""),
+        "{}",
+        pivot_part(&saved)
+    );
+    let mut reopened = open(&saved);
+    assert_eq!(dna_cells(&reopened, area), excel_cells_at(id, "2", area));
+    refresh(&mut reopened).unwrap();
+    assert_eq!(pivot_now(&reopened), want.pivots[4]);
+    assert_eq!(dna_cells(&reopened, area), excel_cells_at(id, "2", area));
+    // Undo takes back the refresh, then the name.
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    let c7 = dna_cells(&book, GridArea::cell(at(out, "C7")));
+    assert_eq!(c7.get("C7").map(String::as_str), Some("s\tNorth"));
+    // Not measured, refused with the owning bead: another item's name, and an empty label.
+    for text in ["South", ""] {
+        let mut book = open(BASE_RANGE);
+        let revision = book.host().revision();
+        let receipt = book.dispatch(SkinIntent::EnterCell {
+            at: at(out, "C7"),
+            text: text.into(),
+        });
+        assert!(!receipt.accepted(), "{text:?}");
+        assert_eq!(book.host().revision(), revision);
+    }
+}

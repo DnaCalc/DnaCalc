@@ -234,7 +234,14 @@ fn data_offset(table: &PivotTable, dimension: &str) -> Option<u32> {
 pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> {
     let mut tables = state.sheet(at.sheet())?.tables.iter().filter(|table| table.area.contains(at));
     let table = tables.next()?;
-    if table.collapsed || !table.unsupported.is_empty() || tables.next().is_some() {
+    if table.collapsed
+        || !table.unsupported.is_empty()
+        || tables.next().is_some()
+        || table
+            .fields
+            .iter()
+            .any(|field| field.items.iter().any(|item| item.caption.is_some()))
+    {
         return None;
     }
     let cache = state.caches.caches.get(&table.cache_id)?;
@@ -407,6 +414,14 @@ pub fn data_cell(
         return missing;
     }
     if !table.unsupported.is_empty() {
+        return Lookup::NotModelled;
+    }
+    // Whether GETPIVOTDATA names a renamed item by its caption or its source value is not measured (dc-8wp.16).
+    if table
+        .fields
+        .iter()
+        .any(|field| field.items.iter().any(|item| item.caption.is_some()))
+    {
         return Lookup::NotModelled;
     }
     if table

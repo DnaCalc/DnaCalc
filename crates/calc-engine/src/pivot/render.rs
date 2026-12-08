@@ -67,6 +67,9 @@ pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |v| v != "0" && v != "false")
 }
 pub(super) fn label_text(group: &Group) -> Result<String, PivotIssue> {
+    if let Some(caption) = &group.caption {
+        return Ok(caption.clone());
+    }
     Ok(match &group.key {
         PivotItem::Missing => "(blank)".into(),
         PivotItem::Text(s) | PivotItem::Number(s) | PivotItem::Error(s) => s.clone(),

@@ -1506,6 +1506,162 @@ pub(crate) fn cell_shift_beside_pivots(
     Ok(true)
 }
 
+/// Text typed over a row label renames that item, as Excel does (m5 out-set-label-cell: C7 North typed as
+/// `Renamed` keeps its place and its values, and keeps the caption through a refresh, a save and a reopen). The
+/// measured shape is a compact pivot with one row field; `None` leaves the cell to the ordinary refusal of an edit
+/// in a pivot output. An empty caption, one another item or field already shows, or a pivot without saved or
+/// refreshed records is refused.
+pub(crate) fn prepare_rename_item(
+    host: &HostState,
+    at: CellKey,
+    text: &str,
+) -> Option<Result<Vec<CellEdit>, String>> {
+    let before = host.model().definitions().pivots();
+    let table = before
+        .sheet(at.sheet())?
+        .tables
+        .iter()
+        .find(|t| t.area.contains(at))?;
+    let first = table.area.first();
+    let offset = |name: &str| table.location.get(name).and_then(|v| v.parse::<u32>().ok());
+    if table.collapsed
+        || table.row_fields.len() != 1
+        || table.row_fields[0] < 0
+        || at.column() != first.column()
+        || table
+            .attributes
+            .get("compact")
+            .is_some_and(|v| v == "0" || v == "false")
+    {
+        return None;
+    }
+    let row = at
+        .row()
+        .checked_sub(first.row() + offset("firstDataRow")?)? as usize;
+    let item = table.row_items.get(row)?;
+    if item.kind != "data" || item.repeat != 0 || item.indexes.len() != 1 {
+        return None;
+    }
+    let field = table.row_fields[0] as usize;
+    let position = item.indexes[0] as usize;
+    Some(rename_item(host, before, table, field, position, text))
+}
+
+fn rename_item(
+    host: &HostState,
+    before: &PivotState,
+    table: &PivotTable,
+    field: usize,
+    position: usize,
+    text: &str,
+) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent renaming an item"));
+    }
+    if !table.unsupported.is_empty() || !table.filters.is_empty() {
+        return Err(fail("Renaming an item of this pivot is not modelled"));
+    }
+    let cache = before
+        .caches
+        .caches
+        .get(&table.cache_id)
+        .ok_or_else(|| fail("The source cache is unavailable"))?;
+    let shown = |item: &PivotFieldItem| -> Option<String> {
+        item.caption.clone().or_else(|| {
+            let value = cache.fields.get(field)?.items.get(item.index? as usize)?;
+            match value {
+                PivotItem::Text(s) | PivotItem::Number(s) | PivotItem::Error(s) => Some(s.clone()),
+                PivotItem::Missing => Some("(blank)".into()),
+                PivotItem::Boolean(b) => Some(if *b { "TRUE" } else { "FALSE" }.into()),
+                _ => None,
+            }
+        })
+    };
+    let items = &table
+        .fields
+        .get(field)
+        .ok_or_else(|| fail("Invalid pivot field"))?
+        .items;
+    let renamed = items
+        .get(position)
+        .filter(|item| item.kind == "data")
+        .ok_or_else(|| fail("Invalid pivot item"))?;
+    let caption = text.to_owned();
+    if caption.trim().is_empty() {
+        return Err(unmeasured("Clearing an item's label is not modelled"));
+    }
+    // Excel moves an item when another one's name is typed; that is not measured.
+    if items
+        .iter()
+        .enumerate()
+        .filter(|(i, item)| *i != position && item.kind == "data")
+        .any(|(_, item)| shown(item).is_some_and(|s| text_equal(&s, &caption)))
+        || cache.fields.iter().any(|f| text_equal(&f.name, &caption))
+        || table
+            .data_fields
+            .iter()
+            .any(|d| d.name.as_deref().is_some_and(|n| text_equal(n, &caption)))
+    {
+        return Err(unmeasured(
+            "Typing another item's or field's name over an item is not modelled",
+        ));
+    }
+    if shown(renamed).as_deref() == Some(caption.as_str()) {
+        return Err(fail("The item already has that name"));
+    }
+    let axis_fields: Vec<usize> = table
+        .row_fields
+        .iter()
+        .chain(&table.column_fields)
+        .filter_map(|&f| usize::try_from(f).ok())
+        .collect();
+    let (area, cache) = layout_cache(
+        host,
+        cache,
+        host.revision().get(),
+        table.area.first(),
+        axis_fields,
+    )?;
+    let mut after = before.clone();
+    let changed = after
+        .sheets
+        .get_mut(&table.area.sheet())
+        .and_then(|s| s.tables.iter_mut().find(|t| t.part == table.part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    changed.fields[field].items[position].caption = Some(caption);
+    after.caches.caches.insert(cache.id, cache.clone());
+    let mut formats = BTreeMap::new();
+    for tables in after.sheets.values_mut() {
+        for each in &mut tables.tables {
+            if each.cache_id == cache.id {
+                let layout =
+                    calc_engine::pivot::layout(each, &cache).map_err(|e| fail(e.detail))?;
+                formats.extend(layout.number_formats);
+                *each = layout.table;
+            }
+        }
+    }
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    if !blocked.is_empty() {
+        return Err(unmeasured(
+            "Renaming an item of a pivot without room is not modelled",
+        ));
+    }
+    formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
+    host.loaded()
+        .check_pivot_state(&after)
+        .map_err(|e| e.to_string())?;
+    let mut edits = before
+        .tables()
+        .filter(|t| t.cache_id == cache.id)
+        .map(|t| CellEdit::Clear { area: t.area })
+        .collect::<Vec<_>>();
+    append_number_formats(host, &formats, &mut edits)?;
+    edits.push(CellEdit::Pivots(Arc::new(after)));
+    Ok(edits)
+}
+
 /// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
 /// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
 /// cleared and the new one written as the plain cells a saved workbook holds there. A block that would leave the

@@ -28515,11 +28515,8 @@ fn dc_8wp_2__refresh_refuses_nested_metadata_without_losing_retained_bytes() {
             "<items count=",
             "<v:keep xmlns:v=\"urn:keep\"/><items count=",
         ),
-        (
-            "xl/pivotTables/summary.xml",
-            "<item x=\"0\"/>",
-            "<item x=\"0\" n=\"Custom caption\"/>",
-        ),
+        // An item caption (`n`) is modelled now: Excel keeps a renamed item through a refresh and DNA Calc writes
+        // the caption back (pivot_m5.rs dc_8wp_16__typing_over_a_row_label_renames_the_item_as_excel_does).
         (
             "xl/pivotCache/cache-main.xml",
             "<sharedItems count=\"2\">",

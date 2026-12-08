@@ -28,6 +28,9 @@ pub(super) fn axis_item(kind: &str, repeat: u32, indexes: Vec<u32>) -> PivotAxis
     }
 }
 fn group_label(group: &Group) -> Result<CalcValue, PivotIssue> {
+    if let Some(caption) = &group.caption {
+        return Ok(plain_text(caption));
+    }
     match &group.key {
         PivotItem::Missing => Ok(plain_text("(blank)")),
         PivotItem::Text(value) if value.is_empty() => Ok(CalcValue::empty()),
@@ -1021,6 +1024,7 @@ pub(super) fn render_axes(
                     old: 0,
                     hidden: false,
                     excluded: false,
+                    caption: None,
                 }])
             } else if field == usize::MAX {
                 Ok(table
@@ -1039,6 +1043,7 @@ pub(super) fn render_axes(
                         old: i,
                         hidden: false,
                         excluded: false,
+                        caption: None,
                     })
                     .collect())
             } else {
@@ -2721,6 +2726,7 @@ pub(super) fn render_axes(
                 calculated: cache.fields[field]
                     .formula_items
                     .contains(&groups[i].shared),
+                caption: groups[i].caption.clone(),
             })
             .collect::<Vec<_>>();
         out.extend(
@@ -2762,6 +2768,7 @@ pub(super) fn render_axes(
                 hidden: false,
                 missing: false,
                 calculated: false,
+                caption: None,
             });
         }
         out

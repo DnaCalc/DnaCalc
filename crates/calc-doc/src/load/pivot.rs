@@ -1033,9 +1033,6 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             sort_measure: None,
                         }),
                         (["pivotFields", "pivotField", "items"], "item") => {
-                            if e.attribute("n").is_some() {
-                                unsupported.push("custom item captions".into());
-                            }
                             if e.attribute("f")
                                 .is_some_and(|value| !matches!(value, "0" | "1" | "false" | "true"))
                             {
@@ -1053,6 +1050,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                                     hidden: matches!(e.attribute("h"), Some("1" | "true")),
                                     missing: matches!(e.attribute("m"), Some("1" | "true")),
                                     calculated: matches!(e.attribute("f"), Some("1" | "true")),
+                                    caption: e.attribute("n").map(String::from),
                                 });
                             }
                         }

@@ -318,6 +318,9 @@ fn fields(table: &PivotTable) -> Vec<u8> {
             if item.calculated {
                 attr("f", "1", &mut out);
             }
+            if let Some(caption) = &item.caption {
+                string_attr("n", caption, &mut out);
+            }
             out.extend_from_slice(b"/>");
         }
         if !field.items.is_empty() {
@@ -598,7 +601,9 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                             "ext" => a.name.local.as_str() == "uri" && a.value == FILL_DOWN_URI,
                             "extLst" => false,
                             "field" => a.name.local.as_str() == "x",
-                            "item" => matches!(a.name.local.as_str(), "x" | "t" | "h" | "m" | "f"),
+                            "item" => {
+                                matches!(a.name.local.as_str(), "x" | "t" | "h" | "m" | "f" | "n")
+                            }
                             "i" => matches!(a.name.local.as_str(), "t" | "r" | "i"),
                             "x" | "n" | "s" | "b" | "e" | "d" => {
                                 a.name.local.as_str() == "v"

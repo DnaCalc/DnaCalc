@@ -21,6 +21,8 @@ struct Group {
     pub(super) old: usize,
     pub(super) hidden: bool,
     pub(super) excluded: bool,
+    /// The saved item's own caption, shown instead of the key.
+    pub(super) caption: Option<String>,
 }
 /// Materialized layout for a single pivot table.
 #[derive(Debug)]

@@ -4205,6 +4205,7 @@ fn dc_8wp_23__crossed_rows_use_layout_and_each_measure_source() {
                     hidden: false,
                     missing: false,
                     calculated: false,
+                    caption: None,
                 });
             }
         }
@@ -4466,6 +4467,7 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             hidden: false,
             missing: false,
             calculated: false,
+            caption: None,
         });
     }
     let count_layout = calc_engine::pivot::layout(&count_table, &err_cache).unwrap();
@@ -4519,6 +4521,7 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             hidden: false,
             missing: false,
             calculated: false,
+            caption: None,
         });
     }
     let split_custom_layout = calc_engine::pivot::layout(&split_custom, &err_cache).unwrap();

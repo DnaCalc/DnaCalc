@@ -300,6 +300,7 @@ pub(super) fn field_groups(
                 old: usize::MAX,
                 hidden: false,
                 excluded: false,
+                caption: None,
             });
         }
         let group = groups.last_mut().unwrap();
@@ -348,6 +349,7 @@ pub(super) fn field_groups(
                     old: usize::MAX,
                     hidden: false,
                     excluded: false,
+                    caption: None,
                 });
             }
         }
@@ -392,6 +394,9 @@ pub(super) fn field_groups(
         if let Ok(i) = found {
             groups[i].old = groups[i].old.min(position);
             groups[i].hidden |= item.hidden;
+            if groups[i].caption.is_none() {
+                groups[i].caption = item.caption.clone();
+            }
         } else if show_all_mode(table) || show_all_rows_mode(table) {
             return Err(bad(
                 "Retained items absent from the source are not modelled",
@@ -528,6 +533,13 @@ pub(super) fn field_groups(
         }
         return Ok(groups);
     }
+    if sort != "manual" && groups.iter().any(|group| group.caption.is_some()) {
+        return Err(PivotIssue {
+            part: table.part.clone(),
+            detail: "Sorting renamed pivot items is not modelled".into(),
+            owner: "dc-8wp.16",
+        });
+    }
     match sort {
         "manual" => groups.sort_by_key(|g| (g.old, g.first)),
         "ascending" => {}
@@ -603,6 +615,7 @@ pub(super) fn page_field_items(
                 hidden: false,
                 missing: false,
                 calculated: false,
+                caption: g.caption.clone(),
             })
             .collect::<Vec<_>>();
         items.push(PivotFieldItem {
@@ -611,6 +624,7 @@ pub(super) fn page_field_items(
             hidden: false,
             missing: false,
             calculated: false,
+            caption: None,
         });
         next.fields[page].items = items;
     }
