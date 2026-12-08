@@ -2316,6 +2316,10 @@ fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel()
         );
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
+        if let Some(folder) = std::env::var_os("DNACALC_PIVOT_SAVES").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("p8-{id}.xlsx")), &saved).unwrap();
+        }
         let (table, cache) = excel_saved_part(id).unwrap();
         let dna_cache = package_part(&saved, "xl/pivotCache/pivotCacheDefinition1.xml");
         assert_eq!(
