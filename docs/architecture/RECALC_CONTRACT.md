@@ -1461,46 +1461,57 @@ and a parked provider. New live Excel-open validation remains for the Windows la
 
 ### Shared-range readers in the dependency closure (dc-1nbp.10)
 
-**What grows.** `closure_with` (`calc-engine/src/recalc.rs`) gives every member its readers, found by
-`readers_into` from the reverse index: the nodes whose rectangle, axis or span edges cover the member's anchor,
-plus those that read the member's published areas. A range that N formulas share therefore gives each of its M
-cells N edges: `=B[r]/SUM(B$1:B$N)` has N squared, `=SUMIF(A:A,A[r],B:B)` twice that. px1 (2026-11-21, one
-thread, HostState bench) measured 100M edges at 10k rows of the first shape (1.6 GB resident, unfinished at 75 s)
-and an allocation abort near 900M at 30k. Since 19685cb87 the recalculation start refuses, typed and owned here,
-a closure past `CLOSURE_EDGE_LIMIT` (2^27 edges) instead of running out of memory; nothing below the limit changes.
+**What grew.** Expanded, a closure gave every member its readers as `readers_into` finds them from the reverse
+index: the nodes whose cell, rectangle, axis or span edges cover the member's anchor, plus those that read the
+member's published areas. A range that N formulas share therefore gave each of its M cells N edges:
+`=B[r]/SUM(B$1:B$N)` has N squared, `=SUMIF(A:A,A[r],B:B)` twice that. px1 (2026-11-21, one thread, HostState
+bench) measured 100M edges at 10k rows of the first shape (1.6 GB resident, unfinished at 75 s) and an allocation
+abort near 900M at 30k. 19685cb87 made the recalculation start refuse, typed and owned here, a closure past
+`CLOSURE_EDGE_LIMIT` (2^27 entries) instead of running out of memory.
 
-**Design.** A closure may hold group subjects beside its member nodes. A group is one shared read, keyed by what
-the index already keeps together: `GroupKey::Rect(sheet, rect)` for the nodes filed under one rectangle in
-`rect_blocks` (the index keeps the readers of one rectangle in one `NodeSet`), `GroupKey::Axis(sheet, axis,
-first, last)` for the axis edges of one span (collected once per closure by grouping `row_values` and
-`column_values` by span), and `GroupKey::Span` for 3-D spans. A member's readers become its direct readers
-(cell edges, and every reader found through its published areas) plus the group keys whose subject covers its
-anchor; a group's readers are its `NodeSet`, data-table cells removed while tables are deferred, materialized once
-per closure. Edges then grow as M + N per shared range, not M x N.
+**What the closure holds (f3d4f49ef).** A closure built without a reach filter keeps shared reads as groups. A
+group (`graph::ReadGroup`) is one shared read the index already keeps together: `Rect(sheet, rect)` (the nodes filed
+under one rectangle in `rect_blocks`), `Rows`/`Columns(sheet, first, last)` (the axis edges of one span, which lie
+together in the axis sets) and `Span(first, last, rect)` (3-D spans). A member's readers are its direct readers
+(cell edges, and every reader found through its published areas, never itself) plus the groups whose subject covers
+its anchor (`ReverseIndex::groups_of_cell`); a group's readers (`ReverseIndex::group_readers`, data-table cells
+removed while tables are deferred) are materialized once per closure. Entries grow as M + N per shared range.
 
-**Invariants the change must keep.**
+**Invariants kept.**
 - Membership: a group reached from any member adds all its readers, as each member's expanded list did.
-- Order: `order` runs the same ready queue over members, with a group processed the moment its last producer is
-  (it holds no rank and is never queued), so a reader becomes ready exactly when its last real producer is
-  ordered, and the order of real nodes is unchanged. A reader reached both directly and through a group, or through
-  two groups, has one count per path and one decrement per path, so readiness is unchanged.
-- Self-reads: readers found through a member's published areas exclude the member itself today
-  (`out.retain(|reader| *reader != node)`); those stay direct (never grouped). A group found through the anchor
-  keeps a member that reads a range holding itself, which is a real cycle today as well.
-- Reach filters (`edit_closure`, `cone_closure`, the volatile cone at start) decide per producer and reader pair
-  (`reads_unread_only`); with a filter the closure is built ungrouped, as now.
-- Cycles: when `order` fails, `schedule` takes `closure.to_map()`, which expands groups into per-member readers
-  before its placed-reference filter, `order_map` and Tarjan; only cyclic workbooks pay the square there.
-- The readers cache keys a member's direct readers and its group keys by slot and anchor as now; a group's
-  readers come from the index under the same `ReadersKey`, so its validation is unchanged. The debug assertion
-  compares the expanded lists.
-- Levels (`parallel::levels`) and entry counts read the order and the nodes' prerequisites, not closure edges,
-  so they are unchanged.
+- Order: `order` counts one wait per path (each direct producer, each group a reader is read through) and processes
+  a group the moment its last producer is ordered (it holds no rank and is never queued), so a reader becomes ready
+  exactly when its last real producer is ordered and the ready-queue order is the expanded closure's.
+- Self-reads: readers found through a member's published areas exclude the member and stay direct; a group found
+  through the anchor keeps a member that reads a range holding itself, a real cycle as before.
+- Reach filters (`edit_closure` and the volatile cone when user calls receive references unread, the start's
+  roots and schedule closures then) decide per producer and reader pair, so with a filter every member's readers
+  are expanded (groups included), as before.
+- Cycles: when `order` fails, `schedule` takes `closure.to_map()`, which expands groups before its
+  placed-reference filter, `order_map` and Tarjan; only cyclic workbooks pay the square there.
+- The readers cache keeps each member's direct readers and group keys by slot and anchor, and each group's
+  readers, under the same `ReadersKey`; the debug assertion compares a cached member's expanded readers with
+  `readers_into`.
+- Parallel levels read the cache: a group reader takes the highest level, plus one, of the group's producers
+  ordered before it, the expanded edges' rule.
 
-**Acceptance.** Closure edge counts on px1's two shapes at 10k, 30k and 100k rows grow with M + N; identical
-order and entry logs on the calc-engine and calc-host suites and on the oracle corpus (78367 of 78392 passing at
-3342c9e91, every workbook's counts equal); Ofgem 209,272 of 209,272. The edit-time closures (one changed cell
-reaches N readers) and spill re-waves stay ungrouped and unbounded until a measurement shows them grow.
+**Measured (pro1, 2026-12-08, debug build, `begin_recalc` with the limit as probe: the start succeeds at the count
+and is refused one below).** Closure entries of px1's shapes, against the expanded edges they replace:
+
+| Shape | Rows | Formulas | Entries | Expanded edges | `begin_recalc` (bind, closure, order), s |
+|---|---|---|---|---|---|
+| share of total | 1,000 | 2,000 | 3,000 | 1,001,000 | 0.18 |
+| whole column | 1,000 | 3,000 | 4,000 | 2,001,000 | 0.28 |
+| share of total | 10,000 | 20,000 | 30,000 | 100,010,000 | 1.13 |
+| whole column | 10,000 | 30,000 | 40,000 | 200,010,000 | 2.02 |
+| share of total | 30,000 | 60,000 | 90,000 | 900,030,000 | 2.86 |
+| whole column | 30,000 | 90,000 | 120,000 | 1,800,030,000 | 3.34 |
+| share of total | 100,000 | 200,000 | 300,000 | 10,000,100,000 | 7.82 |
+| whole column | 100,000 | 300,000 | 400,000 | 20,000,100,000 | 11.68 |
+
+Still expanded: closures with a reach filter (above), the spill re-wave order (`range_reference_order`), and the
+segment and parallel precedents built for user-call workbooks (`scheduling_precedents`, `RecalcWork` segments).
+Evaluating the shapes stays quadratic: each `SUM` reads its N cells.
 
 ## 10. First slice: the eight demonstrations and their oracles
 
