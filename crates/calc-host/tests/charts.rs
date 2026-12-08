@@ -1941,3 +1941,214 @@ fn dc_971p_59__all_category_combination_orders_and_selected_plot_conversion() {
         }
     }
 }
+
+/// dc-zjsg.13 (dz2): Excel 16.0's automatic value axis (minimum, maximum, major unit) for the 58 charts of lane ww4's
+/// axis run (2026-11-22; docs/plan/windows-evidence/ww4-chart-axis/chart-axis.json holds the 129 readings that
+/// differed from DNA Calc's rule of then; the other readings of the same charts matched it and are its values here). Each chart is made as the page makes one: the values entered in column A, a chart created over them, its
+/// frame set to 360 pt by the measured height and its text to the measured size; the scale is the one the painter
+/// and `Axis.MajorUnit` read. Radar charts (not offered by chart creation) reuse a made chart's view as a radar.
+/// ww4's one scatter reading (minimum 0 for values -3 to 10) fits no reading of its data and is left out.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_13__automatic_value_axes_match_excels_ww4_readings() {
+    #[rustfmt::skip]
+    let cases: &[(&str, &str, &[f64], f64, f64, [f64; 3])] = &[
+        ("area-high_84_100_area", "area", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("area-high_90_100_area", "area", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("bar-high_84_100_bar", "bar", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("bar-high_90_100_bar", "bar", &[90.0, 100.0], 216.0, 10.0, [85.0, 105.0, 5.0]),
+        ("bar-pos_1_14_bar", "bar", &[10.0, 12.0, 9.0, 11.0, 14.0], 216.0, 10.0, [0.0, 15.0, 5.0]),
+        ("bar-strad_3_10_bar", "bar", &[-3.0, 10.0], 216.0, 10.0, [-5.0, 15.0, 5.0]),
+        ("column-high_90_100_h100", "column", &[90.0, 100.0], 100.0, 10.0, [85.0, 105.0, 5.0]),
+        ("column-pos_1_14_h100", "column", &[10.0, 12.0, 9.0, 11.0, 14.0], 100.0, 10.0, [0.0, 15.0, 5.0]),
+        ("column-pos_1_22_h100", "column", &[1.0, 22.0], 100.0, 10.0, [0.0, 30.0, 10.0]),
+        ("column-pos_1_40_h100", "column", &[1.0, 40.0], 100.0, 10.0, [0.0, 60.0, 20.0]),
+        ("column-high_90_100_h130", "column", &[90.0, 100.0], 130.0, 10.0, [85.0, 105.0, 5.0]),
+        ("column-pos_1_14_h130", "column", &[10.0, 12.0, 9.0, 11.0, 14.0], 130.0, 10.0, [0.0, 15.0, 5.0]),
+        ("column-pos_1_40_h130", "column", &[1.0, 40.0], 130.0, 10.0, [0.0, 50.0, 10.0]),
+        ("column-high_90_100_h165", "column", &[90.0, 100.0], 165.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-pos_1_14_fs12", "column", &[10.0, 12.0, 9.0, 11.0, 14.0], 165.0, 12.0, [0.0, 15.0, 5.0]),
+        ("column-pos_1_14_fs16", "column", &[10.0, 12.0, 9.0, 11.0, 14.0], 165.0, 16.0, [0.0, 15.0, 5.0]),
+        ("column-high_90_100_h200", "column", &[90.0, 100.0], 200.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-pos_1_18_h200", "column", &[1.0, 18.0], 200.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-const_0", "column", &[0.0, 0.0], 216.0, 10.0, [0.0, 1.0, 0.1]),
+        ("column-high_8334", "column", &[83.34, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("column-high_84_100", "column", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("column-high_84_100_column", "column", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("column-high_90_100", "column", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-high_90_100_column", "column", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-high_90_100_h216", "column", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-high_95_100", "column", &[95.0, 100.0], 216.0, 10.0, [92.0, 101.0, 1.0]),
+        ("column-high_99_100", "column", &[99.0, 100.0], 216.0, 10.0, [98.4, 100.2, 0.2]),
+        ("column-neg_100_90", "column", &[-100.0, -90.0], 216.0, 10.0, [-102.0, -84.0, 2.0]),
+        ("column-pos_0_19", "column", &[0.0, 19.0], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-pos_0_19.04", "column", &[0.0, 19.04], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-pos_0_9.5", "column", &[0.0, 9.5], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("column-pos_0_9.51", "column", &[0.0, 9.51], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("column-pos_0_9.52", "column", &[0.0, 9.52], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("column-pos_1_18", "column", &[1.0, 18.0], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-pos_1_18_h216", "column", &[1.0, 18.0], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-high_90_100_h260", "column", &[90.0, 100.0], 260.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-pos_1_18_h260", "column", &[1.0, 18.0], 260.0, 10.0, [0.0, 20.0, 2.0]),
+        ("column-high_90_100_h360", "column", &[90.0, 100.0], 360.0, 10.0, [84.0, 102.0, 2.0]),
+        ("column-pos_1_18_h360", "column", &[1.0, 18.0], 360.0, 10.0, [0.0, 20.0, 2.0]),
+        ("line-const_0", "line", &[0.0, 0.0], 216.0, 10.0, [0.0, 1.0, 0.1]),
+        ("line-high_8334", "line", &[83.34, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("line-high_84_100", "line", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("line-high_84_100_line", "line", &[84.0, 100.0], 216.0, 10.0, [75.0, 105.0, 5.0]),
+        ("line-high_90_100", "line", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("line-high_90_100_line", "line", &[90.0, 100.0], 216.0, 10.0, [84.0, 102.0, 2.0]),
+        ("line-high_95_100", "line", &[95.0, 100.0], 216.0, 10.0, [92.0, 101.0, 1.0]),
+        ("line-high_99_100", "line", &[99.0, 100.0], 216.0, 10.0, [98.4, 100.2, 0.2]),
+        ("line-neg_100_90", "line", &[-100.0, -90.0], 216.0, 10.0, [-102.0, -84.0, 2.0]),
+        ("line-pos_0_19", "line", &[0.0, 19.0], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("line-pos_0_19.04", "line", &[0.0, 19.04], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("line-pos_0_9.5", "line", &[0.0, 9.5], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("line-pos_0_9.51", "line", &[0.0, 9.51], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("line-pos_0_9.52", "line", &[0.0, 9.52], 216.0, 10.0, [0.0, 10.0, 1.0]),
+        ("line-pos_1_18", "line", &[1.0, 18.0], 216.0, 10.0, [0.0, 20.0, 2.0]),
+        ("radar-high_84_100_radar", "radar", &[84.0, 100.0], 216.0, 10.0, [75.0, 100.0, 5.0]),
+        ("radar-high_90_100_radar", "radar", &[90.0, 100.0], 216.0, 10.0, [85.0, 100.0, 5.0]),
+        ("radar-pos_1_14_radar", "radar", &[10.0, 12.0, 9.0, 11.0, 14.0], 216.0, 10.0, [0.0, 14.0, 2.0]),
+        ("radar-strad_3_10_radar", "radar", &[-3.0, 10.0], 216.0, 10.0, [-4.0, 10.0, 2.0]),
+    ];
+    let mut wrong = Vec::new();
+    for (id, kind, values, height, font, excel) in cases {
+        let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let mut book =
+            HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let sheet = book.host().sheets()[0].id();
+        for (row, value) in values.iter().enumerate() {
+            let at = CellKey::new(sheet, row as u32 + 1, 1).unwrap();
+            let text = format!("{value}");
+            assert!(
+                book.dispatch(SkinIntent::EnterCell { at, text }).accepted(),
+                "{id}"
+            );
+        }
+        let area = calc_host::value::GridArea::new(
+            CellKey::new(sheet, 1, 1).unwrap(),
+            CellKey::new(sheet, values.len() as u32, 1).unwrap(),
+        )
+        .unwrap();
+        let made = if *kind == "radar" { "column" } else { kind };
+        let command = calc_host::WorkbookCommand::ChartCreate {
+            revision: book.host().revision().get(),
+            area,
+            kind: made.into(),
+            rows: false,
+            headers: false,
+            categories: false,
+        };
+        assert!(
+            book.dispatch(SkinIntent::Command(command)).accepted(),
+            "{id}"
+        );
+        let part = book.host().charts(sheet).0[0].part.clone();
+        let points = calc_host::Points::new;
+        let frame = calc_host::WorkbookCommand::ChartFrame {
+            sheet,
+            revision: book.host().revision().get(),
+            part: part.clone(),
+            name: None,
+            place: Some([points(0.), points(0.), points(360.), points(*height)]),
+        };
+        assert!(book.dispatch(SkinIntent::Command(frame)).accepted(), "{id}");
+        let style = calc_host::WorkbookCommand::ChartTextStyle {
+            sheet,
+            revision: book.host().revision().get(),
+            part,
+            style: calc_doc_model::ChartTextStyle {
+                size: Some((font * 100.) as u32),
+                ..Default::default()
+            },
+        };
+        assert!(book.dispatch(SkinIntent::Command(style)).accepted(), "{id}");
+        let mut view = book.host().charts(sheet).0.remove(0);
+        if *kind == "radar" {
+            view.plots[0].kind = ChartKind::Radar;
+        }
+        let scale = calc_host::chart::category_scale(&view, &view.plots[0]).unwrap();
+        let ours = [scale.minimum, scale.maximum, scale.step];
+        if ours.map(f64::to_bits) != excel.map(f64::to_bits) {
+            wrong.push(format!("{id}: ours {ours:?}, Excel {excel:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} differ:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+}
+
+/// dc-zjsg.6 (dz2): Excel writes an Excel 2016 chart's data as `<cx:f>_xlchart.v1.N</cx:f>`, a hidden workbook name
+/// holding the reference, often with no cached points (18 of the 19 chartex parts of the local corpus).
+/// chartex-names.xlsx (make-chart-kinds.py's second output) is chart-kinds.xlsx in that form: each chart's values are
+/// the cells' through the names, follow an edit of a cell, and follow the cells when a row is inserted above them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_6__chartex_data_through_excels_hidden_names_follows_the_cells() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chartex-names.xlsx");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let sheet = book.host().sheets()[0].id();
+    let waterfall = |book: &HostSession| {
+        let views = book.host().charts(sheet).0;
+        let chartex: Vec<_> = views
+            .iter()
+            .flat_map(|v| &v.plots)
+            .filter(|p| {
+                matches!(
+                    p.kind,
+                    ChartKind::Waterfall
+                        | ChartKind::Funnel
+                        | ChartKind::Treemap
+                        | ChartKind::Sunburst
+                        | ChartKind::BoxWhisker
+                        | ChartKind::Histogram
+                )
+            })
+            .collect();
+        assert_eq!(chartex.len(), 7, "the seven Excel 2016 charts are read");
+        assert!(
+            chartex
+                .iter()
+                .flat_map(|p| &p.series)
+                .all(|s| !s.cached && !s.values.is_empty()),
+            "every series is read through its name, none from a cache"
+        );
+        let plot = chartex
+            .iter()
+            .find(|p| p.kind == ChartKind::Waterfall)
+            .unwrap();
+        (plot.series[0].name.clone(), plot.series[0].values.clone())
+    };
+    let change = |values: [f64; 5]| values.map(Some).to_vec();
+    assert_eq!(
+        waterfall(&book),
+        ("Change".to_owned(), change([10., -3., 4., -2., 9.]))
+    );
+    assert!(
+        book.dispatch(SkinIntent::EnterCell {
+            at: at(sheet, "F2"),
+            text: "20".into()
+        })
+        .accepted()
+    );
+    assert_eq!(waterfall(&book).1, change([20., -3., 4., -2., 9.]));
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 2, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    assert!(
+        book.dispatch(SkinIntent::EnterCell {
+            at: at(sheet, "F2"),
+            text: "99".into()
+        })
+        .accepted()
+    );
+    assert_eq!(waterfall(&book).1, change([20., -3., 4., -2., 9.]));
+}

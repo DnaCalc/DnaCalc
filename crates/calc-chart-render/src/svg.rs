@@ -58,8 +58,8 @@ fn gridline_color(chart: &ChartView, axis_id: u32) -> String {
 
 /// An axis over `low..=high`: steps of 1, 2 or 5 times a power of ten, at most about eight over
 /// the values, from zero when the values allow it, and a twentieth of the range of room past the
-/// highest value (as Excel's 0 to 45 for values up to 40). Excel also fits the step to the axis'
-/// length on screen, which is not modelled.
+/// highest value (as Excel's 0 to 45 for values up to 40). Category plots' value axes use
+/// `calc_host::chart::fitted_axis` instead, fitted to the chart's height as Excel is (dc-zjsg.13).
 #[cfg(test)]
 pub use calc_host::chart::axis;
 

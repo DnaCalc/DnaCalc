@@ -243,6 +243,9 @@ pub struct ChartView {
     pub text_style: calc_doc_model::ChartTextStyle,
     /// Text style overrides keyed by chart element.
     pub element_text: std::collections::BTreeMap<String, calc_doc_model::ChartTextStyle>,
+    /// The frame's width and height in points where the sheet now puts it (an automatic value axis fits its major
+    /// unit to the chart's height, dc-zjsg.13); `None` where it is not known.
+    pub size: Option<(f64, f64)>,
 }
 
 /// Excel's 2013 theme accents, for a workbook whose theme gives none.
@@ -595,6 +598,7 @@ impl HostState {
             views.push(ChartView {
                 name: chart.name.clone(),
                 part: chart.part.clone(),
+                size: self.place_size(&place),
                 place,
                 title,
                 legend: chart.legend.clone(),
@@ -777,6 +781,29 @@ impl HostState {
             dx: point.column_offset as f64 / EMU_PER_PIXEL,
             dy: point.row_offset as f64 / EMU_PER_PIXEL,
         })
+    }
+
+    /// The width and height in points of a frame at `place`: the rows and columns it spans (hidden ones count
+    /// nothing) less and plus its corners' offsets, or its fixed size.
+    pub(crate) fn place_size(&self, place: &ChartPlace) -> Option<(f64, f64)> {
+        let points = 72.0 / crate::facts::REFERENCE_DPI;
+        let size = match *place {
+            ChartPlace::Sized { width, height, .. }
+            | ChartPlace::Absolute { width, height, .. } => (width * points, height * points),
+            ChartPlace::Cells { from, to } => {
+                let sheet = from.cell.sheet();
+                let width = (from.cell.column()..to.cell.column())
+                    .map(|c| self.column_points(sheet, c))
+                    .sum::<f64>()
+                    + (to.dx - from.dx) * points;
+                let height = (from.cell.row()..to.cell.row())
+                    .map(|r| self.row_points(sheet, r))
+                    .sum::<f64>()
+                    + (to.dy - from.dy) * points;
+                (width, height)
+            }
+        };
+        (size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0).then_some(size)
     }
 
     /// Where a drawing object's anchor puts it: a chart's, a shape's.
@@ -1423,6 +1450,103 @@ pub fn axis(low: f64, high: f64) -> (f64, f64, f64) {
     (min, max, step)
 }
 
+/// How an automatic value axis of one plot is fitted (dc-zjsg.13): how many major intervals it aims at, and whether
+/// its top is padded past the highest value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AxisFit {
+    /// The major unit is the smallest 1, 2 or 5 times a power of ten that is at least the axis' span over this.
+    pub intervals: f64,
+    /// Whether the maximum has room past the highest value (a twentieth of the values' range); a radar's has none.
+    pub pad_maximum: bool,
+}
+
+impl AxisFit {
+    /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
+    /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
+    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
+    /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 11 (fitted to charts
+    /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
+    /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6 and a radar's at 7.25
+    /// (each measured at 360 x 216 pt only). Other kinds, and a chart of unknown size, keep 8.
+    pub fn for_plot(kind: &ChartKind, size: Option<(f64, f64)>, font: f64) -> AxisFit {
+        let intervals = match (kind, size) {
+            (ChartKind::Bar, _) => 6.0,
+            (ChartKind::Radar, _) => 7.25,
+            (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
+                ((height - 38.0) / (1.5 * font)).clamp(1.0, 11.0)
+            }
+            _ => 8.0,
+        };
+        AxisFit {
+            intervals,
+            pad_maximum: *kind != ChartKind::Radar,
+        }
+    }
+}
+
+/// Automatic bounds and major unit `(minimum, maximum, step)` of a linear value axis over values from `low` to
+/// `high`, as Excel 16.0 sets them (ww4's readings, dc-zjsg.13). The axis starts at zero unless the values are all
+/// on one side of it and the nearer end is at least five sixths of the farther (83.34..100 leaves zero, 9..14 does
+/// not): then that side extends by half the values' range (90..100 from 85, -100..-90 to -85). The far side has a
+/// twentieth of the range of room (none on a radar), and both ends are rounded out to the major unit. All-zero
+/// values give 0 to 1.
+pub fn fitted_axis(low: f64, high: f64, fit: AxisFit) -> (f64, f64, f64) {
+    if !(low.is_finite() && high.is_finite()) || low > high {
+        return axis(low, high);
+    }
+    let range = high - low;
+    let room = if fit.pad_maximum { range / 20.0 } else { 0.0 };
+    let (bottom, top) = if low == 0.0 && high == 0.0 {
+        (0.0, 1.0)
+    } else if low >= 0.0 && range > 0.0 && low >= high * 5.0 / 6.0 {
+        (low - range / 2.0, high + room)
+    } else if high <= 0.0 && range > 0.0 && high <= low * 5.0 / 6.0 {
+        (low - range / 20.0, high + range / 2.0)
+    } else {
+        (
+            if low < 0.0 { low - range / 20.0 } else { 0.0 },
+            if high > 0.0 { high + room } else { 0.0 },
+        )
+    };
+    if !(top - bottom).is_finite() || top - bottom <= 0.0 {
+        return axis(low, high);
+    }
+    // The unit as m x 10^e, so that bounds are whole multiples written as m*n/10^-e (98.4, not 492*0.2).
+    let raw = (top - bottom) / fit.intervals.max(1.0);
+    let mut exponent = raw.log10().floor() as i32;
+    let unit = |m: f64, e: i32| {
+        if e < 0 {
+            m / 10f64.powi(-e)
+        } else {
+            m * 10f64.powi(e)
+        }
+    };
+    let mut factor = 10.0;
+    for m in [1.0, 2.0, 5.0, 10.0] {
+        if unit(m, exponent) >= raw * (1.0 - 1e-12) {
+            factor = m;
+            break;
+        }
+    }
+    if factor == 10.0 {
+        factor = 1.0;
+        exponent += 1;
+    }
+    let step = unit(factor, exponent);
+    let multiple = |n: f64| unit(n * factor, exponent);
+    let minimum = if bottom == 0.0 {
+        0.0
+    } else {
+        multiple((bottom / step + 1e-9).floor())
+    };
+    let maximum = if top == 0.0 {
+        0.0
+    } else {
+        multiple((top / step - 1e-9).ceil())
+    };
+    (minimum, maximum, step)
+}
+
 /// A validated value scale shared by command validation and chart drawing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChartScale {
@@ -1456,13 +1580,26 @@ pub fn chart_scale(
     high: f64,
     properties: Option<&calc_doc_model::ChartAxis>,
 ) -> Result<ChartScale, String> {
+    fitted_scale(low, high, properties, None)
+}
+
+/// [`chart_scale`] with the automatic bounds and unit of [`fitted_axis`] where `fit` is given (dc-zjsg.13).
+pub fn fitted_scale(
+    low: f64,
+    high: f64,
+    properties: Option<&calc_doc_model::ChartAxis>,
+    fit: Option<AxisFit>,
+) -> Result<ChartScale, String> {
     if let Some(axis) = properties.filter(|a| a.log_base.is_some()) {
         return logarithmic_scale(low, high, axis);
     }
     if !low.is_finite() || !high.is_finite() || !(high.max(0.) - low.min(0.)).is_finite() {
         return Err("This chart's values exceed the supported linear axis range".into());
     }
-    let (automatic_min, automatic_max, automatic_step) = axis(low, high);
+    let (automatic_min, automatic_max, automatic_step) = match fit {
+        Some(fit) => fitted_axis(low, high, fit),
+        None => axis(low, high),
+    };
     let read = |value: Option<&str>| -> Result<Option<f64>, String> {
         value
             .map(|s| {
@@ -1500,7 +1637,7 @@ pub fn chart_scale(
     } else if minimum.is_none() && maximum.is_none() {
         automatic_step
     } else {
-        let raw = span / 8.;
+        let raw = span / fit.map_or(8., |f| f.intervals.max(1.));
         let power = 10f64.powf(raw.log10().floor());
         [1., 2., 5., 10.]
             .into_iter()
@@ -1803,15 +1940,46 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
     let axis = axes[0];
     let log = axis.log_base.is_some();
     let mut extent: Option<(f64, f64)> = None;
-    for p in chart.plots.iter().filter(|p| p.axis_ids.contains(&axis.id)) {
-        let (low, high) = plot_scale_range(p, log)?;
+    let sharing = || chart.plots.iter().filter(|p| p.axis_ids.contains(&axis.id));
+    for p in sharing() {
+        // A linear axis fits the values themselves (an unstacked plot's need not reach zero); a stack runs from zero.
+        let range = if log || p.stacked {
+            Some(plot_scale_range(p, log)?)
+        } else {
+            plot_data_extent(p)
+        };
+        let Some((low, high)) = range else { continue };
         if log && low <= 0. {
             continue;
         }
         extent = Some(extent.map_or((low, high), |(a, b)| (a.min(low), b.max(high))));
     }
     let (low, high) = extent.unwrap_or((0., 0.));
-    chart_scale(low, high, Some(axis))
+    let font = chart
+        .element_text
+        .get(&format!("axis:{}", axis.id))
+        .and_then(|t| t.size)
+        .or(chart.text_style.size)
+        .filter(|n| (100..=40900).contains(n))
+        .map_or(10., |n| f64::from(n) / 100.);
+    let kind = sharing().next().map_or(&plot.kind, |p| &p.kind);
+    fitted_scale(
+        low,
+        high,
+        Some(axis),
+        Some(AxisFit::for_plot(kind, chart.size, font)),
+    )
+}
+
+/// The lowest and highest values an unstacked plot draws, `None` without any (dc-zjsg.13).
+pub fn plot_data_extent(plot: &PlotView) -> Option<(f64, f64)> {
+    plot.series
+        .iter()
+        .flat_map(|s| s.values.iter().flatten().copied())
+        .filter(|v| v.is_finite())
+        .fold(None, |e, v| {
+            Some(e.map_or((v, v), |(a, b): (f64, f64)| (a.min(v), b.max(v))))
+        })
 }
 
 /// Positive extents exclude values that cannot be represented on a logarithmic axis.

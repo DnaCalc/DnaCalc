@@ -213,7 +213,7 @@ ported_shared_family! {
         let cumulative = flag(s, a, 3)?;
         let lower = if given(a, 4) { num(s, a, 4)? } else { 0.0 };
         let upper = if given(a, 5) { num(s, a, 5)? } else { 1.0 };
-        let result = bg::beta_dist_kernel(x, alpha, beta, cumulative, lower, upper);
+        let result = bg::beta_dist_worksheet(x, alpha, beta, cumulative, lower, upper);
         // Excel preserves subnormal `exp(alpha * ln(z))` on the `beta = 1` cumulative arm
         // (`ww2 dc-iuwct.63-current-BETA.DIST.json` and ig5 Touchstone probes).
         if cumulative && beta == 1.0 {

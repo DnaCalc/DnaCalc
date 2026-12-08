@@ -2295,3 +2295,31 @@ fn beta_inverse_start_that_underflows_is_the_interior_half() {
         );
     }
 }
+
+/// Touchstone, Excel 16.0.20527.20150 (AMD Ryzen 7 4800H), dc-exlvh: BETA.DIST with a positive
+/// subnormal x computed in the formula (`POWER(2,-1022)*(1+m*2^-52)-POWER(2,-1022)`; a cell write
+/// stores 0) is 0 on the default unit interval, density and cumulative alike: the stored coordinate
+/// flushes as it does on a scaled interval. calc-func returned the density or the cdf at x.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_dist_subnormal_x_on_the_unit_interval_is_the_bound() {
+    let in_formula = calc_verdict::WitnessInvocation {
+        input_transport: Some("formula_literals".into()),
+        ..Default::default()
+    };
+    for (x, a, b, cumulative) in [
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x7e37e43c8800759c", false),
+        ("0x00000585c36eab73", "0x3fd3333333333333", "0x7e6ddd4baa009303", false),
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x4008000000000000", false),
+        ("0x000012688b70e62b", "0x3fe0000000000000", "0x7e37e43c8800759c", true),
+        ("0x000000bc807527ed", "0x3feccccccccccccd", "0x7f423a516e82d9ba", false),
+        ("0x000e61acf033d1a4", "0x3fe0000000000000", "0x7e37e43c8800759c", false),
+    ] {
+        let args = serde_json::json!([x, a, b, cumulative]);
+        assert_eq!(
+            witness_call::calculate("BETA.DIST", args.as_array().unwrap(), None, Some(&in_formula), true),
+            "0x0000000000000000",
+            "BETA.DIST {args}"
+        );
+    }
+}
