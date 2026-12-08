@@ -1,5 +1,5 @@
 //! The worksheet's Sparklines tools (dc-zjsg.7): insert a sparkline in the active cell over a data range, and for a
-//! sparkline in the active cell, its group's type and the points it shows apart, or delete it. Each is one undoable
+//! sparkline in the active cell, its group's type, the points it shows apart and the colour of each part, or delete it. Each is one undoable
 //! edit through the host's sparkline command; the save writes the worksheet's sparkline extension.
 
 use dna_calc_model::Target;
@@ -8,6 +8,17 @@ use crate::{controller::Controller, wire};
 use leptos::prelude::*;
 
 const KINDS: &[(&str, &str)] = &[("Line", "line"), ("Column", "column"), ("Win/Loss", "stacked")];
+/// The parts of a group that take a colour, as Excel's Sparkline Color and Marker Color menus list them.
+const PARTS: &[(&str, &str)] = &[
+    ("Sparkline", "series"),
+    ("Negative points", "negative"),
+    ("Markers", "markers"),
+    ("High point", "high"),
+    ("Low point", "low"),
+    ("First point", "first"),
+    ("Last point", "last"),
+    ("Axis", "axis"),
+];
 const POINTS: &[(&str, &str)] = &[
     ("Markers", "markers"),
     ("High point", "high"),
@@ -20,6 +31,8 @@ const POINTS: &[(&str, &str)] = &[
 pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparklines::DrawnSparkline>>) -> AnyView {
     let data = RwSignal::new(String::new());
     let kind = RwSignal::new("line".to_owned());
+    let part = RwSignal::new("series".to_owned());
+    let colour = RwSignal::new("#000000".to_owned());
     let key = move || controller.active_key();
     let here = move || {
         let at = wire::Key::of(key()?);
@@ -61,6 +74,18 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
                             </label>
                         })
                         .collect_view()}
+                </div>
+                <div class="dc-command-row">
+                    <label>"Colour of "
+                        <select data-dnacalc="sparkline-colour-part" on:change=move |ev| part.set(event_target_value(&ev))>
+                            {PARTS.iter().map(|(label, value)| view! { <option value=*value selected=part.get_untracked() == *value>{*label}</option> }).collect_view()}
+                        </select>
+                    </label>
+                    <input type="color" data-dnacalc="sparkline-colour" prop:value=move || colour.get() on:input=move |ev| colour.set(event_target_value(&ev))/>
+                    <button type="button" data-dnacalc="sparkline-colour-apply" on:click=move |_| {
+                        let Some(sheet) = sheet() else { return };
+                        send(WorkbookCommand::SparklineColour { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), part: part.get_untracked(), rgb: colour.get_untracked() });
+                    }>"Apply colour"</button>
                 </div>
                 <button type="button" data-dnacalc="sparkline-delete" on:click=move |_| {
                     let Some(sheet) = sheet() else { return };

@@ -2943,6 +2943,11 @@ impl Server {
                 revision,
                 change: calc_host::SparklineChange::Show { cell: cell(at)?, point, on },
             }),
+            Intent::SparklineColour { sheet, revision, at, part, rgb } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
+                sheet: sheet.id(),
+                revision,
+                change: calc_host::SparklineChange::Colour { cell: cell(at)?, part, rgb },
+            }),
             Intent::SparklineDelete { sheet, revision, at } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
                 sheet: sheet.id(),
                 revision,
@@ -6240,6 +6245,12 @@ mod outline_tests {
         let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
         let g3 = lines.iter().find(|l| l.cell == at(3, 7)).unwrap();
         assert_eq!((g3.kind.as_str(), g3.values.len(), g3.high.is_some()), ("column", 5, true));
+        // dz1: the group's series and high point coloured from the page (dc-zjsg.7).
+        run(&mut server, &|revision| Intent::SparklineColour { sheet, revision, at: at(3, 7), part: "series".into(), rgb: "#00b050".into() });
+        run(&mut server, &|revision| Intent::SparklineColour { sheet, revision, at: at(3, 7), part: "high".into(), rgb: "c00000".into() });
+        let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
+        let g3 = lines.iter().find(|l| l.cell == at(3, 7)).unwrap();
+        assert_eq!((g3.series.as_str(), g3.high.as_deref()), ("#00B050", Some("#C00000")));
         run(&mut server, &|revision| Intent::SparklineDelete { sheet, revision, at: at(3, 7) });
         assert_eq!(server.book.host().model().definitions().sparklines(sheet.id()).len(), 5);
     }

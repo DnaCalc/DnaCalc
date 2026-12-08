@@ -378,6 +378,15 @@ pub enum Intent {
         point: String,
         on: bool,
     },
+    /// Colour one part (`series`, `negative`, `axis`, `markers`, `first`, `last`, `high`, `low`) of the group holding
+    /// the sparkline in `at`, as six hexadecimal digits `RRGGBB` (dc-zjsg.7).
+    SparklineColour {
+        sheet: Sheet,
+        revision: u64,
+        at: Key,
+        part: String,
+        rgb: String,
+    },
     /// Delete the sparkline in `at` (dc-zjsg.7).
     SparklineDelete {
         sheet: Sheet,

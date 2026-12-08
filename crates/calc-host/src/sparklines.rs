@@ -328,6 +328,17 @@ pub enum SparklineChange {
         /// Show the chosen category when true.
         on: bool,
     },
+    /// The colour of one part of the group holding the sparkline in `cell` (Excel colours a whole group): `series`,
+    /// `negative`, `axis`, `markers`, `first`, `last`, `high` or `low`, given as six hexadecimal digits (`RRGGBB`) and
+    /// written as Excel writes a colour chosen by its value (`rgb="FFRRGGBB"`).
+    Colour {
+        /// Cell whose sparkline group is coloured.
+        cell: CellKey,
+        /// The part coloured.
+        part: String,
+        /// The colour, `RRGGBB`.
+        rgb: String,
+    },
     /// The sparkline in `cell` deleted (its group with it when it was the last).
     Delete {
         /// Cell whose sparkline should be removed.
@@ -517,6 +528,38 @@ pub(crate) fn prepare(
                 }
             };
             *flag = on;
+        }
+        SparklineChange::Colour { cell, part, rgb } => {
+            let (g, _) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let name = match part.as_str() {
+                "series" => "colorSeries",
+                "negative" => "colorNegative",
+                "axis" => "colorAxis",
+                "markers" => "colorMarkers",
+                "first" => "colorFirst",
+                "last" => "colorLast",
+                "high" => "colorHigh",
+                "low" => "colorLow",
+                _ => {
+                    return Err(refusal(
+                        "Colour the series, negative, axis, markers, first, last, high or low points",
+                    ));
+                }
+            };
+            let hex = rgb.trim().trim_start_matches('#');
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(refusal("Use a colour of six hexadecimal digits, RRGGBB"));
+            }
+            let colour = calc_doc_model::StyleColor {
+                rgb: Some(format!("FF{}", hex.to_ascii_uppercase())),
+                ..Default::default()
+            };
+            let colours = &mut groups[g].colours;
+            match colours.iter_mut().find(|(n, _)| n == name) {
+                Some((_, c)) => *c = colour,
+                None => colours.push((name.into(), colour)),
+            }
         }
         SparklineChange::Delete { cell } => {
             let (g, l) =

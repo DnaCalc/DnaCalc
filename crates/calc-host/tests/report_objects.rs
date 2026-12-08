@@ -1607,6 +1607,72 @@ fn dz1_dc_zjsg_7__sparklines_edited_after_a_row_insert_save_where_they_show() {
     assert!(f6.markers);
 }
 
+/// dc-zjsg.7 (dz1): a group's colours set from the page: the series and the markers coloured by value are written as
+/// Excel writes a colour chosen by its value (`rgb="FFRRGGBB"`), in the schema's place, and read back; a part or a
+/// colour Excel has no such entry for is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_7__sparkline_colours_from_the_page_save_as_rgb() {
+    use calc_host::SparklineChange;
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").to_vec();
+    let mut book = open(bytes);
+    let sheet = book.host().sheets()[0].id();
+    let run = |book: &mut HostSession, part: &str, rgb: &str| {
+        let revision = book.host().revision().get();
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline {
+            sheet,
+            revision,
+            change: SparklineChange::Colour {
+                cell: at(sheet, "F3"),
+                part: part.into(),
+                rgb: rgb.into(),
+            },
+        }))
+    };
+    let before = book.host().model().definitions().sparklines(sheet).to_vec();
+    assert!(run(&mut book, "series", "#00b050").accepted());
+    assert!(run(&mut book, "markers", "C00000").accepted());
+    assert!(!run(&mut book, "border", "C00000").accepted());
+    assert!(!run(&mut book, "series", "#0B5").accepted());
+    let reloaded = reopened(&mut book);
+    let groups = reloaded
+        .host()
+        .model()
+        .definitions()
+        .sparklines(sheet)
+        .to_vec();
+    let group = groups
+        .iter()
+        .find(|g| g.sparklines.iter().any(|s| s.cell == "F3"))
+        .unwrap();
+    let rgb = |name: &str| group.colour(name).and_then(|c| c.rgb.clone());
+    assert_eq!(rgb("colorSeries").as_deref(), Some("FF00B050"));
+    assert_eq!(rgb("colorMarkers").as_deref(), Some("FFC00000"));
+    assert!(group.colour("colorSeries").unwrap().theme.is_none());
+    // Only that group changed.
+    let others = |gs: &[calc_doc_model::SparklineGroup]| {
+        gs.iter()
+            .filter(|g| !g.sparklines.iter().any(|s| s.cell == "F3"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(others(&groups), others(&before));
+    // The colours are written in the schema's order whatever order they were set in.
+    let source: Arc<dyn calc_host::PackageRead> =
+        Arc::new(MemorySource::new(save_bytes(&mut book)));
+    let document = calc_doc::open(source, &calc_host::OpenPolicy::default()).unwrap();
+    let xml = String::from_utf8(
+        document
+            .package()
+            .read_part("xl/worksheets/sheet1.xml")
+            .unwrap(),
+    )
+    .unwrap();
+    let series = xml.find("<x14:colorSeries rgb=\"FF00B050\"/>").unwrap();
+    let markers = xml.find("<x14:colorMarkers rgb=\"FFC00000\"/>").unwrap();
+    assert!(series < markers);
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -114,6 +114,7 @@ Declarations at `model/projection.rs:294`.
 | `SparklineAdd` (388) | `page/grid/sparkline_tools.rs:35` | `worker/server.rs:2463` |
 | `SparklineKind` (396) | `page/grid/sparkline_tools.rs:47` | `worker/server.rs:2475` |
 | `SparklineShow` (403) | `page/grid/sparkline_tools.rs:60` | `worker/server.rs:2480` |
+| `SparklineColour` | `page/grid/sparkline_tools.rs` (Apply colour) | `worker/server.rs` (`Intent::SparklineColour`) |
 | `SparklineDelete` (411) | `page/grid/sparkline_tools.rs:69` | `worker/server.rs:2485` |
 | `ShapePicture` (418) | `page/grid/shape_tools.rs:224` | `worker/server.rs:2490` |
 | `ShapeText` (425) | `page/grid/mod.rs:2708`, `page/grid/shape_tools.rs:119` | `worker/server.rs:2511` |
