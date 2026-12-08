@@ -1051,21 +1051,16 @@ fn add_ins_are_the_desktop_apps_and_a_changed_set_recalculates() {
     );
 }
 
-/// dc-1nbp.7: P22-style two-sheet macro workbook (`Sheet1` + `S`) driven through the DNA Calc
-/// page worker (`Server`: Open, EnableMacros, SetCalcMode, EnterCell, Recalculate) in both
-/// Automatic and Manual modes. `Worksheet_Change` writes `Me.Range("C1")`,
-/// `Worksheets("S").Range("D1")`, `ThisWorkbook.Worksheets("S").Range("E1")`, and
-/// `Range.Cells(2, 2).Value2`, producing exact cell values and handler order.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_1nbp_7_page_worker_replays_me_range_and_cross_sheet_change_in_automatic_and_manual_modes() {
-    use calc_host::{SheetEdit, SheetKey, SheetName};
-    use dna_calc_worker::{
-        server::Server,
-        wire::{Intent, Key, Reply, Request},
-    };
+const P22_PAGE: &[u8] = include_bytes!("fixtures/p22-page.xlsm");
 
-    // Build a two-sheet .xlsm package (Sheet1 + S) carrying the P22-style event project.
+/// The P22-style two-sheet macro workbook (`Sheet1` and `S`) of dc-1nbp.7, as DNA Calc saves it:
+/// `Worksheet_Change` on Sheet1 writes `Me.Range("C1")`, `Worksheets("S").Range("D1")`,
+/// `ThisWorkbook.Worksheets("S").Range("E1")` and two `Range.Cells(2, 2)` cells and puts 77 in
+/// `S!A3`; `Worksheet_Calculate` and the Change handler append to `History`, which `Trace()`
+/// returns; `Sheet1!F1` and `S!F1` total the written cells. The committed
+/// `fixtures/p22-page.xlsm` is these bytes; the DNA Calc page smoke opens it.
+fn p22_page_xlsm() -> Vec<u8> {
+    use calc_host::{SheetEdit, SheetKey, SheetName};
     let vba_bytes = vba_project::replace_sources(
         LOCAL,
         &[
@@ -1095,56 +1090,88 @@ fn dc_1nbp_7_page_worker_replays_me_range_and_cross_sheet_change_in_automatic_an
             ("ThisWorkbook", ""),
         ],
     );
-    let two_sheet_xlsm = {
-        let mut prep = Workbook::open_with_project_policy(
-            "p22-page.xlsm",
-            vba_bytes,
-            WorkBudget::UNLIMITED,
-            FileOrigin::Local,
-        )
-        .unwrap();
-        assert!(
-            prep.dispatch(SkinIntent::Edit {
-                edits: vec![calc_host::CellEdit::Sheet(SheetEdit::Insert {
-                    key: SheetKey::new(2),
-                    name: SheetName::new(calc_value::ExcelText::from_interop_assignment("S"))
-                        .unwrap(),
-                    position: std::num::NonZeroU32::new(2).unwrap(),
-                })],
-            })
-            .accepted()
-        );
-        let sheet1 = prep.host().sheets()[0].id();
-        let sheet_s = prep.host().sheets()[1].id();
-        assert!(
-            prep.dispatch(SkinIntent::Edit {
-                edits: vec![calc_host::CellEdit::Clear {
-                    area: calc_value::GridArea::new(
-                        calc_value::CellKey::new(sheet1, 1, 1).unwrap(),
-                        calc_value::CellKey::new(sheet1, 5, 5).unwrap(),
-                    )
-                    .unwrap(),
-                }],
-            })
-            .accepted()
-        );
-        assert!(
-            prep.dispatch(SkinIntent::EnterCell {
-                at: calc_value::CellKey::new(sheet1, 1, 6).unwrap(),
-                text: "=C1+S!D1+S!E1+B2+S!B2".into(),
-            })
-            .accepted()
-        );
-        assert!(
-            prep.dispatch(SkinIntent::EnterCell {
-                at: calc_value::CellKey::new(sheet_s, 1, 6).unwrap(),
-                text: "=D1+E1+B2".into(),
-            })
-            .accepted()
-        );
-        drain(&mut prep);
-        prep.save().unwrap().0
+    let mut prep = Workbook::open_with_project_policy(
+        "p22-page.xlsm",
+        vba_bytes,
+        WorkBudget::UNLIMITED,
+        FileOrigin::Local,
+    )
+    .unwrap();
+    assert!(
+        prep.dispatch(SkinIntent::Edit {
+            edits: vec![calc_host::CellEdit::Sheet(SheetEdit::Insert {
+                key: SheetKey::new(2),
+                name: SheetName::new(calc_value::ExcelText::from_interop_assignment("S")).unwrap(),
+                position: std::num::NonZeroU32::new(2).unwrap(),
+            })],
+        })
+        .accepted()
+    );
+    let sheet1 = prep.host().sheets()[0].id();
+    let sheet_s = prep.host().sheets()[1].id();
+    assert!(
+        prep.dispatch(SkinIntent::Edit {
+            edits: vec![calc_host::CellEdit::Clear {
+                area: calc_value::GridArea::new(
+                    calc_value::CellKey::new(sheet1, 1, 1).unwrap(),
+                    calc_value::CellKey::new(sheet1, 5, 5).unwrap(),
+                )
+                .unwrap(),
+            }],
+        })
+        .accepted()
+    );
+    assert!(
+        prep.dispatch(SkinIntent::EnterCell {
+            at: calc_value::CellKey::new(sheet1, 1, 6).unwrap(),
+            text: "=C1+S!D1+S!E1+B2+S!B2".into(),
+        })
+        .accepted()
+    );
+    assert!(
+        prep.dispatch(SkinIntent::EnterCell {
+            at: calc_value::CellKey::new(sheet_s, 1, 6).unwrap(),
+            text: "=D1+E1+B2".into(),
+        })
+        .accepted()
+    );
+    drain(&mut prep);
+    prep.save().unwrap().0
+}
+
+/// dc-1nbp.7: `fixtures/p22-page.xlsm`, which the worker test below and the DNA Calc page smoke
+/// open, is the workbook [`p22_page_xlsm`] saves. With `DNACALC_WRITE_P22_PAGE` set, a native run
+/// writes it instead.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nbp_7_the_page_fixture_is_the_workbook_the_builder_saves() {
+    let built = p22_page_xlsm();
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var_os("DNACALC_WRITE_P22_PAGE").is_some() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/p22-page.xlsm");
+        std::fs::write(path, &built).unwrap();
+        return;
+    }
+    assert!(
+        built == P22_PAGE,
+        "fixtures/p22-page.xlsm differs from what p22_page_xlsm saves; rewrite it with DNACALC_WRITE_P22_PAGE=1"
+    );
+}
+
+/// dc-1nbp.7: P22-style two-sheet macro workbook (`Sheet1` + `S`) driven through the DNA Calc
+/// page worker (`Server`: Open, EnableMacros, SetCalcMode, EnterCell, Recalculate) in both
+/// Automatic and Manual modes. `Worksheet_Change` writes `Me.Range("C1")`,
+/// `Worksheets("S").Range("D1")`, `ThisWorkbook.Worksheets("S").Range("E1")`, and
+/// `Range.Cells(2, 2).Value2`, producing exact cell values and handler order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nbp_7_page_worker_replays_me_range_and_cross_sheet_change_in_automatic_and_manual_modes() {
+    use dna_calc_worker::{
+        server::Server,
+        wire::{Intent, Key, Reply, Request},
     };
+
+    let two_sheet_xlsm = P22_PAGE.to_vec();
 
     let settle = |server: &mut Server| {
         for _ in 0..1000 {
