@@ -58,6 +58,7 @@ workbook_commands! { WorkbookCommand => Intent {
         part: String,
         rows: Vec<i32>,
         columns: Vec<i32>,
+        pages: Vec<u32>,
     },
     PivotRefresh {
         sheet: Target => wire_sheet,

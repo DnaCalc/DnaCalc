@@ -2791,7 +2791,10 @@ pub(super) fn render_axes(
         }
     }
     next.row_items = axis;
-    if !rows_only {
+    // A rows-only layout has the one empty column item Excel writes (`<colItems count="1"><i/></colItems>`), also
+    // when a layout change took the column fields away (m5 lay-clean-two-rows). A definition saved without the
+    // container keeps none.
+    if !rows_only || !table.col_items.is_empty() {
         next.col_items = col_items;
     }
     // The measured Sum layout exposes zero in Value2 for empty intersections when

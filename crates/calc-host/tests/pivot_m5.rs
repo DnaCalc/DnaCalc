@@ -120,10 +120,21 @@ fn pivot_now(book: &HostSession) -> String {
         }
         _ => "?".into(),
     };
+    // Excel's TableRange2: the report filters sit above the table, one row each, then one blank row.
+    let mut area = table.area;
+    if !table.page_fields.is_empty() {
+        let first = area.first();
+        let top = first.row() - table.page_fields.len() as u32 - 1;
+        area = GridArea::new(
+            CellKey::new(first.sheet(), top, first.column()).unwrap(),
+            area.last(),
+        )
+        .unwrap();
+    }
     format!(
         "{}@{}@{}",
         table.name.trim_start_matches("pvt_"),
-        a1(table.area),
+        a1(area),
         source
     )
 }
@@ -575,6 +586,14 @@ fn enter(book: &mut HostSession, sheet_name: &str, address: &str, text: &str) {
     );
 }
 fn set_layout(book: &mut HostSession, rows: Vec<i32>, columns: Vec<i32>) -> Result<(), String> {
+    set_layout_pages(book, rows, columns, Vec::new())
+}
+fn set_layout_pages(
+    book: &mut HostSession,
+    rows: Vec<i32>,
+    columns: Vec<i32>,
+    pages: Vec<u32>,
+) -> Result<(), String> {
     let (sheet, part) = {
         let table = book
             .host()
@@ -594,6 +613,7 @@ fn set_layout(book: &mut HostSession, rows: Vec<i32>, columns: Vec<i32>) -> Resu
             part,
             rows,
             columns,
+            pages,
         },
     ));
     if receipt.accepted() {
@@ -775,15 +795,12 @@ fn dc_8wp_16__a_collapsed_pivot_expands_when_room_is_made_and_saves_as_excel_sav
 
 /// The text of the first pivot definition part of a saved package.
 fn pivot_part(package: &[u8]) -> String {
+    package_part(package, "xl/pivotTables/pivotTable1.xml")
+}
+fn package_part(package: &[u8], part: &str) -> String {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package.to_vec()));
     let document = calc_doc::open(source, &OpenPolicy::default()).expect("a package");
-    String::from_utf8(
-        document
-            .package()
-            .read_part("xl/pivotTables/pivotTable1.xml")
-            .expect("its pivot part"),
-    )
-    .unwrap()
+    String::from_utf8(document.package().read_part(part).expect("the part")).unwrap()
 }
 
 #[test]
@@ -1413,4 +1430,331 @@ fn dc_8wp_16__blank_headers_of_a_new_table_take_the_smallest_free_column_numbers
         .unwrap()
         .clone();
     assert_eq!(table.columns.join("|"), "a|Column2|Column1|Column3");
+}
+
+/// The `lay-*` scenarios of M5 (pivot-job.ps1 kind m5, mode `rangeclean`: markers only at A1, A60 and Z5): a layout
+/// change on a pivot whose source may have been edited without a refresh. Fields: Region 0, Product 1, Amount 2,
+/// Units 3. (scenario, source edits before the change, rows, columns, report filters).
+type LayoutCase = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static [i32],
+    &'static [i32],
+    &'static [u32],
+);
+const LAYOUTS: &[LayoutCase] = &[
+    ("lay-swap-axes-clean", &[], &[1], &[0], &[]),
+    (
+        "lay-swap-axes-after-source-edit",
+        &[("D3", "99999"), ("C4", "Zeta")],
+        &[1],
+        &[0],
+        &[],
+    ),
+    (
+        "lay-move-position-after-source-edit",
+        &[("D3", "99999")],
+        &[1, 0],
+        &[],
+        &[],
+    ),
+    (
+        "lay-hide-column-after-source-edit",
+        &[("D3", "99999")],
+        &[0],
+        &[],
+        &[],
+    ),
+    (
+        "lay-new-item-visible-after-source-edit",
+        &[("B3", "West")],
+        &[0, 1],
+        &[],
+        &[],
+    ),
+    ("lay-clean-two-rows", &[], &[0, 1], &[], &[]),
+    (
+        "lay-clean-products-to-rows-regions-to-cols",
+        &[],
+        &[1],
+        &[0],
+        &[],
+    ),
+    ("lay-clean-hide-product", &[], &[0], &[], &[]),
+    ("lay-clean-hide-region", &[], &[], &[1], &[]),
+    ("lay-clean-add-units-column", &[], &[0], &[1, 3], &[]),
+    (
+        "lay-clean-source-edit-then-two-rows",
+        &[("E3", "1000"), ("D4", "West")],
+        &[0, 1],
+        &[],
+        &[],
+    ),
+    // Product to the report filter (Orientation 3): it shows (All) two rows above the table.
+    ("lay-clean-page-product", &[], &[0], &[], &[1]),
+    (
+        "lay-page-field-after-source-edit",
+        &[("D3", "99999")],
+        &[0],
+        &[],
+        &[1],
+    ),
+];
+
+/// The pivot table and cache definition parts of the workbook Excel saved after the scenario's refresh
+/// (`pivot-fixtures.py parts`).
+fn excel_saved_part(id: &str) -> Option<(&'static str, &'static str)> {
+    macro_rules! saved {
+        ($($name:literal),* $(,)?) => {
+            match id {
+                $($name => Some((
+                    include_str!(concat!("fixtures/pivot/m5-structure/saved/", $name, ".pivotTable1.xml")),
+                    include_str!(concat!("fixtures/pivot/m5-structure/saved/", $name, ".pivotCacheDefinition1.xml")),
+                )),)*
+                _ => None,
+            }
+        };
+    }
+    saved!(
+        "lay-add-data-after-source-edit",
+        "lay-clean-add-data",
+        "lay-clean-add-units-column",
+        "lay-clean-hide-product",
+        "lay-clean-hide-region",
+        "lay-clean-page-product",
+        "lay-clean-products-to-rows-regions-to-cols",
+        "lay-clean-source-edit-then-two-rows",
+        "lay-clean-two-rows",
+        "lay-data-to-row-after-source-edit",
+        "lay-hide-column-after-source-edit",
+        "lay-move-position-after-source-edit",
+        "lay-new-item-visible-after-source-edit",
+        "lay-page-field-after-source-edit",
+        "lay-swap-axes-after-source-edit",
+        "lay-swap-axes-clean",
+    )
+}
+
+/// The start tags of an XML text in document order: (element path above it, local name, attributes without namespace
+/// declarations).
+fn xml_tags(xml: &str) -> Vec<(Vec<String>, String, BTreeMap<String, String>)> {
+    let mut tags = Vec::new();
+    let mut path: Vec<String> = Vec::new();
+    let mut rest = xml;
+    while let Some(open) = rest.find('<') {
+        let close = rest[open..].find('>').expect("a closed tag") + open;
+        let tag = &rest[open + 1..close];
+        rest = &rest[close + 1..];
+        if tag.starts_with('?') || tag.starts_with('!') {
+            continue;
+        }
+        if let Some(name) = tag.strip_prefix('/') {
+            let name = name.rsplit(':').next().unwrap().trim();
+            assert_eq!(path.pop().as_deref(), Some(name), "balanced tags");
+            continue;
+        }
+        let empty = tag.ends_with('/');
+        let tag = tag.trim_end_matches('/');
+        let (name, attributes) = tag.split_once(char::is_whitespace).unwrap_or((tag, ""));
+        let name = name.rsplit(':').next().unwrap().to_owned();
+        let mut pairs = BTreeMap::new();
+        let mut text = attributes;
+        while let Some(eq) = text.find("=\"") {
+            let key = text[..eq].trim();
+            let end = text[eq + 2..].find('"').unwrap() + eq + 2;
+            if key != "xmlns" && !key.starts_with("xmlns:") {
+                pairs.insert(key.to_owned(), text[eq + 2..end].to_owned());
+            }
+            text = &text[end + 1..];
+        }
+        tags.push((path.clone(), name.clone(), pairs));
+        if !empty {
+            path.push(name);
+        }
+    }
+    tags
+}
+
+/// The layout a pivot table part records, one line per element in document order: its location, fields, axes, axis
+/// items, report filters and value fields with their attributes (an omitted `x@v`, `i@r` or `i@i` written as its
+/// default). A pivot field item names its cache item by value, from the cache definition, so the comparison does not
+/// depend on the order of the cache's shared items. Everything else in the part (style, extensions, root attributes)
+/// is left out: this compares the saved layout, not the bytes.
+fn saved_layout(table: &str, cache: &str) -> Vec<String> {
+    const CONTAINERS: [&str; 8] = [
+        "location",
+        "pivotFields",
+        "rowFields",
+        "rowItems",
+        "colFields",
+        "colItems",
+        "pageFields",
+        "dataFields",
+    ];
+    let mut shared: Vec<Vec<String>> = Vec::new();
+    for (path, name, attributes) in xml_tags(cache) {
+        if name == "cacheField" {
+            shared.push(Vec::new());
+        } else if path.last().map(String::as_str) == Some("sharedItems") {
+            let value = attributes.get("v").cloned().unwrap_or_default();
+            shared.last_mut().unwrap().push(format!("{name}:{value}"));
+        }
+    }
+    let mut lines = Vec::new();
+    let mut field = 0usize;
+    for (path, name, mut pairs) in xml_tags(table) {
+        let inside = path.len() >= 2 && CONTAINERS.contains(&path[1].as_str())
+            || path.len() == 1 && CONTAINERS.contains(&name.as_str());
+        if !inside {
+            continue;
+        }
+        match name.as_str() {
+            "pivotField" if path.len() == 2 => field += 1,
+            "item" => {
+                if let Some(x) = pairs.get("x").and_then(|x| x.parse::<usize>().ok()) {
+                    let value = shared
+                        .get(field - 1)
+                        .and_then(|items| items.get(x))
+                        .cloned()
+                        .unwrap_or_else(|| format!("?{x}"));
+                    pairs.insert("x".into(), value);
+                }
+            }
+            "x" => {
+                pairs.entry("v".into()).or_insert_with(|| "0".into());
+            }
+            "i" => {
+                for key in ["r", "i"] {
+                    if pairs.get(key).map(String::as_str) == Some("0") {
+                        pairs.remove(key);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let attributes: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        lines.push(format!(
+            "{}/{name} {}",
+            path[1..].join("/"),
+            attributes.join(" ")
+        ));
+    }
+    lines
+}
+
+/// The base workbook as the `rangeclean` mode built it: the markers near the output are elsewhere.
+fn open_clean() -> HostSession {
+    let mut book = open(BASE_RANGE);
+    for address in ["C2", "B5", "J5", "C12"] {
+        enter(&mut book, "Out", address, "");
+    }
+    enter(&mut book, "Out", "A60", "m-far-below");
+    enter(&mut book, "Out", "Z5", "m-far-right");
+    book
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_15__layout_changes_on_an_unrefreshed_pivot_follow_excel() {
+    let mut failures = Vec::new();
+    for (id, source_edits, rows, columns, pages) in LAYOUTS {
+        let want = excel(id);
+        let mut book = open_clean();
+        for (address, text) in *source_edits {
+            enter(&mut book, "Src", address, text);
+        }
+        let out = sheet(&book, "Out");
+        let sheet_area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        if let Err(why) =
+            set_layout_pages(&mut book, rows.to_vec(), columns.to_vec(), pages.to_vec())
+        {
+            failures.push(format!(
+                "{id}: refused where Excel changed the layout: {why}"
+            ));
+            continue;
+        }
+        for stage in [1, 2] {
+            if stage == 2 {
+                if let Err(why) = refresh(&mut book) {
+                    failures.push(format!("{id}: refresh refused: {why}"));
+                    break;
+                }
+            }
+            if pivot_now(&book) != want.pivots[stage] {
+                failures.push(format!(
+                    "{id} stage {stage}: want {} got {}",
+                    want.pivots[stage],
+                    pivot_now(&book)
+                ));
+                break;
+            }
+            let (dna, excel) = (
+                dna_cells(&book, sheet_area),
+                excel_cells_at(id, &stage.to_string(), sheet_area),
+            );
+            if dna != excel {
+                let differ: Vec<String> = excel
+                    .keys()
+                    .chain(dna.keys())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .filter(|a| dna.get(*a) != excel.get(*a))
+                    .map(|a| format!("{a}: dna {:?} excel {:?}", dna.get(a), excel.get(a)))
+                    .collect();
+                failures.push(format!("{id} stage {stage}: {}", differ.join("; ")));
+                break;
+            }
+            if stage == 2 {
+                // Stage 3: saved and reopened, the pivot and its cells are as Excel's own save holds them.
+                let mut saved = Vec::new();
+                if let Err(why) = book.save(&SavePolicy::default(), &mut saved) {
+                    failures.push(format!("{id}: save refused: {why:?}"));
+                    break;
+                }
+                if let Some(folder) =
+                    std::env::var_os("DNACALC_PIVOT_SAVES").map(std::path::PathBuf::from)
+                {
+                    std::fs::create_dir_all(&folder).unwrap();
+                    std::fs::write(folder.join(format!("p7-{id}.xlsx")), &saved).unwrap();
+                }
+                if let Some((table, cache)) = excel_saved_part(id) {
+                    let (dna, excel) = (
+                        saved_layout(
+                            &pivot_part(&saved),
+                            &package_part(&saved, "xl/pivotCache/pivotCacheDefinition1.xml"),
+                        ),
+                        saved_layout(table, cache),
+                    );
+                    if dna != excel {
+                        let first = dna.iter().zip(&excel).position(|(a, b)| a != b);
+                        let at = first.unwrap_or(dna.len().min(excel.len()));
+                        failures.push(format!(
+                            "{id} saved part differs at line {at} of {}/{}: DNA {:?}, Excel {:?}",
+                            dna.len(),
+                            excel.len(),
+                            &dna[at..(at + 4).min(dna.len())],
+                            &excel[at..(at + 4).min(excel.len())]
+                        ));
+                    }
+                }
+                let reopened = open(&saved);
+                if pivot_now(&reopened) != want.pivots[3] {
+                    failures.push(format!(
+                        "{id} reopened: want {} got {}",
+                        want.pivots[3],
+                        pivot_now(&reopened)
+                    ));
+                } else if dna_cells(&reopened, sheet_area) != excel {
+                    failures.push(format!("{id} reopened: cells differ"));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} differ:\n{}",
+        failures.len(),
+        LAYOUTS.len(),
+        failures.join("\n")
+    );
 }

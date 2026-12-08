@@ -369,6 +369,22 @@ fn axis_fields(name: &str, fields: &[i32]) -> Vec<u8> {
     out.extend_from_slice(format!("</{name}>").as_bytes());
     out
 }
+/// `<pageFields>` as Excel writes a report filter showing (All): `<pageField fld="1" hier="-1"/>`.
+fn page_fields(pages: &[PivotPageField]) -> Vec<u8> {
+    if pages.is_empty() {
+        return Vec::new();
+    }
+    let mut out = format!("<pageFields xmlns=\"{M}\" count=\"{}\">", pages.len()).into_bytes();
+    for page in pages {
+        out.extend_from_slice(format!("<pageField fld=\"{}\"", page.field).as_bytes());
+        if let Some(item) = page.selected_item {
+            out.extend_from_slice(format!(" item=\"{item}\"").as_bytes());
+        }
+        out.extend_from_slice(b" hier=\"-1\"/>");
+    }
+    out.extend_from_slice(b"</pageFields>");
+    out
+}
 fn col_items(table: &PivotTable) -> Vec<u8> {
     if table.col_items.is_empty() {
         return Vec::new();
@@ -492,9 +508,11 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                                 || local == "colItems"
                                 || local == "rowFields"
                                 || local == "colFields"
+                                || local == "pageFields"
                                 || local == "dataFields"
                         }
                         "dataFields" => local == "dataField",
+                        "pageFields" => local == "pageField",
                         "pivotFields" => local == "pivotField",
                         "pivotField" => matches!(local, "items" | "extLst" | "autoSortScope"),
                         "autoSortScope" => local == "pivotArea",
@@ -528,9 +546,11 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                         let allowed = match local {
                             "location" | "pivotField" | "cacheField" => true,
                             "pivotFields" | "rowFields" | "colFields" | "rowItems" | "colItems"
-                            | "items" | "cacheFields" | "dataFields" => {
+                            | "items" | "cacheFields" | "dataFields" | "pageFields" => {
                                 a.name.local.as_str() == "count"
                             }
+                            // The page field model holds these three; a name or caption would be lost.
+                            "pageField" => matches!(a.name.local.as_str(), "fld" | "item" | "hier"),
                             "dataField" => true,
                             "sharedItems" => matches!(
                                 a.name.local.as_str(),
@@ -645,6 +665,22 @@ fn rewrite(
                             matches!(local, "colItems" | "pageFields" | "dataFields"),
                         ),
                         ("colItems", matches!(local, "pageFields" | "dataFields")),
+                        (
+                            "pageFields",
+                            matches!(
+                                local,
+                                "dataFields"
+                                    | "formats"
+                                    | "conditionalFormats"
+                                    | "chartFormats"
+                                    | "pivotHierarchies"
+                                    | "pivotTableStyleInfo"
+                                    | "filters"
+                                    | "rowHierarchiesUsage"
+                                    | "colHierarchiesUsage"
+                                    | "extLst"
+                            ),
+                        ),
                     ] {
                         if before
                             && !seen.contains(missing)
@@ -858,6 +894,21 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.col_items = old.col_items.clone();
         retained.row_fields = old.row_fields.clone();
         retained.column_fields = old.column_fields.clone();
+        // A layout change moves fields to and from the report filter (dc-8wp.15); each shows (All).
+        let pages_changed = old.page_fields != table.page_fields;
+        if pages_changed
+            && old
+                .page_fields
+                .iter()
+                .chain(&table.page_fields)
+                .any(|p| p.selected_item.is_some())
+        {
+            return Err(bad(
+                &table.part,
+                "Changing report filters that select an item is not modelled",
+            ));
+        }
+        retained.page_fields = old.page_fields.clone();
         let data_changed = old.data_fields != table.data_fields;
         if data_changed {
             // A source column that went takes its value fields (dc-8wp.16); only plain ones are rewritten.
@@ -901,6 +952,9 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         if old.column_fields != table.column_fields {
             containers.push("colFields");
         }
+        if pages_changed {
+            containers.push("pageFields");
+        }
         preflight(&xml, &containers)?;
         let mut replacements = BTreeMap::from([
             ("location", location(table)),
@@ -919,6 +973,9 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         }
         if old.column_fields != table.column_fields {
             replacements.insert("colFields", axis_fields("colFields", &table.column_fields));
+        }
+        if pages_changed {
+            replacements.insert("pageFields", page_fields(&table.page_fields));
         }
         out.rewritten.insert(
             table.part.clone(),
