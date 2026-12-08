@@ -22,17 +22,18 @@
 //!   extensions' areas (`xm:sqref`) move.
 //! - The edited sheet's comments, threaded comments, note shapes and drawing anchors, and its
 //!   tables' areas, filters and sorts, move with the cells; a comment on a deleted cell goes.
-//! - The edited sheet's form controls and OLE objects (dc-zjsg.8): each one's worksheet anchor
-//!   (`controlPr`, `objectPr`) and its VML shape's anchor move by their move-and-size flags; on
-//!   every sheet a form control's linked cell, input range, group and text links (its ctrlProp
-//!   part's `fmla*` attributes and its VML shape's `x:Fmla*`) are rewritten as the sheet's
-//!   formulas.
+//! - The edited sheet's form controls, ActiveX controls and OLE objects (dc-zjsg.8): each one's
+//!   worksheet anchor (`controlPr`, `objectPr`) and its VML shape's anchor move by their
+//!   move-and-size flags; on every sheet a form control's linked cell, input range, group and
+//!   text links (its ctrlProp part's `fmla*` attributes and its VML shape's `x:Fmla*`) and an
+//!   ActiveX control's (`controlPr`'s `linkedCell`, `listFillRange`) are rewritten as the
+//!   sheet's formulas.
 //! - Every chart's series formulas (`c:f`) are rewritten.
 //!
 //! What names the edited sheet's cells and is not moved here is refused
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
-//! the sheet of a kind not listed above (an ActiveX control's), a worksheet element that holds
-//! positions this pass does not move (scenarios, cell watches, custom sheet views, data
+//! the sheet of a kind not listed above, a worksheet element that holds positions this pass does
+//! not move (scenarios, cell watches, custom sheet views, data
 //! consolidation, smart tags, web publishing items), an extension's item all of whose cells an
 //! edit deletes, and a data table whose input cell an edit deletes.
 
@@ -87,8 +88,9 @@ const CHART_CONTENT_TYPE: &str =
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
 /// The relationship types of a worksheet whose targets hold no position of its cells (an OLE object's embedded data,
-/// `oleObject` or `package`, dc-zjsg.8: its place is its `oleObjects` anchor and VML shape).
-const HELD_KINDS: [&str; 7] = [
+/// `oleObject` or `package`, and an ActiveX control's part, `control`, dc-zjsg.8: their places are their anchors and
+/// VML shapes, an ActiveX control's linked cell and list range its `controlPr`'s attributes, as Excel writes them).
+const HELD_KINDS: [&str; 8] = [
     "printerSettings",
     "hyperlink",
     "image",
@@ -96,13 +98,14 @@ const HELD_KINDS: [&str; 7] = [
     "pivotTable",
     "oleObject",
     "package",
+    "control",
 ];
 const THREADED_COMMENT_KIND: &str =
     "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment";
 
 /// The worksheet elements whose positions this save does not move: refused on an edited sheet.
-/// (`controls` and `oleObjects` are moved: their anchors here, a form control's ctrlProp part and the VML shapes in
-/// their own passes; an ActiveX control's relationship is still refused, dc-zjsg.8.)
+/// (`controls` and `oleObjects` are moved: their anchors and an ActiveX control's links here, a form control's
+/// ctrlProp part and the VML shapes in their own passes, dc-zjsg.8.)
 const NOT_MOVED: [&str; 6] = [
     "scenarios",
     "dataConsolidate",
@@ -428,8 +431,8 @@ impl<'a, 'r> Pass<'a, 'r> {
                         (true, true, "sortState") => self.sort_state(&element, span)?,
                         (true, true, "sheetViews") => self.sheet_views()?,
                         (true, _, "extLst") => self.extensions()?,
-                        (true, true, "controls" | "oleObjects") => self.control_anchors()?,
-                        (false, true, "AlternateContent")
+                        (true, _, "controls" | "oleObjects") => self.control_anchors()?,
+                        (false, _, "AlternateContent")
                             if element.name.namespace.as_deref() == Some(MARKUP_COMPATIBILITY) =>
                         {
                             self.control_anchors()?
@@ -1586,11 +1589,14 @@ impl Pass<'_, '_> {
     /// Excel writes around each control and OLE object), to its end: each one's anchor (`controlPr`'s or
     /// `objectPr`'s `anchor`, its `from` and `to` in DrawingML cells) moved as a drawing anchor is, by its
     /// `moveWithCells` and `sizeWithCells` (both: with its cells; move only: its top left, the span kept; neither:
-    /// not at all), dc-zjsg.8.
+    /// not at all), under an edit of this sheet; and under any edit an ActiveX control's linked cell and list range
+    /// (`controlPr`'s `linkedCell`, `listFillRange`, as Excel writes them: `C1`, `'Data'!N2:N11`) rewritten as the
+    /// sheet's formulas, dc-zjsg.8.
     fn control_anchors(&mut self) -> Result<(), SaveRefusal> {
         let mut depth = 1u32;
         let mut anchor: Option<(u32, String, Vec<Corner>)> = None;
         let mut corner: Option<bool> = None;
+        let origin = CellKey::new(self.sheet, 1, 1).expect("A1 is a cell");
         loop {
             let (event, span) = self.reader.expect()?;
             match event {
@@ -1599,6 +1605,26 @@ impl Pass<'_, '_> {
                     let main = element.name.namespace.as_deref() == Some(MAIN_NAMESPACE);
                     let drawing = element.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING);
                     let local = element.name.local.as_str();
+                    if main && local == "controlPr" {
+                        let mut changes: Vec<(&str, String)> = Vec::new();
+                        for name in ["linkedCell", "listFillRange"] {
+                            if let Some(formula) = element.attribute(name)
+                                && let Some(moved) = self.rewrite.relative(formula, origin)
+                            {
+                                changes.push((name, moved));
+                            }
+                        }
+                        if !changes.is_empty() {
+                            let changes: Vec<(&str, Option<&str>)> = changes
+                                .iter()
+                                .map(|(name, value)| (*name, Some(value.as_str())))
+                                .collect();
+                            self.retag(span, &changes);
+                        }
+                    }
+                    if !self.on_sheet {
+                        continue;
+                    }
                     if main && local == "anchor" {
                         let flag = |name: &str| {
                             element
@@ -1953,8 +1979,7 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
         let control = VML_CONTROLS
             .iter()
             .any(|kind| find(shape, 0, format!("ObjectType=\"{kind}\"").as_bytes()).is_some());
-        // An OLE object's picture (`Pict`; a sheet with an ActiveX control, which Excel also draws so, is refused by
-        // its relationship before this pass).
+        // An OLE object's or an ActiveX control's picture (`Pict`).
         let picture = find(shape, 0, b"ObjectType=\"Pict\"").is_some();
         if control || picture {
             for (open, close) in [
@@ -2225,7 +2250,9 @@ pub(super) fn moved(
         let mut changed = false;
         let formulas = find(current.bytes(), 0, b"conditionalFormatting").is_some()
             || find(current.bytes(), 0, b"dataValidation").is_some()
-            || find(current.bytes(), 0, b"extLst").is_some();
+            || find(current.bytes(), 0, b"extLst").is_some()
+            || find(current.bytes(), 0, b"linkedCell=").is_some()
+            || find(current.bytes(), 0, b"listFillRange=").is_some();
         for &edit in edits {
             if edit.sheet() != sheet.id() && !formulas {
                 continue;

@@ -2048,6 +2048,70 @@ fn dz2_dc_zjsg_8__an_ole_object_moves_with_inserted_rows_and_columns_on_save() {
     assert_eq!(placed(&reloaded), moved);
 }
 
+/// dc-zjsg.8 (dz2): a sheet with ActiveX controls (activex-linked.xlsx: a command button and a combo box linked to B2
+/// with its list from D2:D5) saves after a row and a column are inserted: each control's anchor and VML picture move
+/// with the cells, and the combo box's `controlPr` `linkedCell` and `listFillRange` (where Excel writes an ActiveX
+/// control's) follow the cells to C3 and E3:E6. Before, the save was refused (the ActiveX parts' relationship).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_8__activex_controls_move_with_inserted_rows_and_columns_on_save() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, ChartAnchor};
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/activex-linked.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let placed = |book: &HostSession| -> Vec<(String, (u32, u32, u32, u32))> {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .map(|s| match &s.anchor {
+                ChartAnchor::TwoCell { from, to } => {
+                    (s.name.clone(), (from.row, from.column, to.row, to.column))
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let before = placed(&book);
+    assert_eq!(before.len(), 2, "{before:?}");
+    for axis in [Axis::Rows, Axis::Columns] {
+        let edit = AxisEdit::new(sheet, axis, AxisChange::Insert, 1, 1).unwrap();
+        assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    }
+    let bytes = save_bytes(&mut book);
+    let saved = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.clone())),
+        &OpenPolicy::default(),
+    )
+    .expect("the saved package opens");
+    let sheet_xml = String::from_utf8(
+        saved
+            .package()
+            .read_part("xl/worksheets/sheet1.xml")
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        sheet_xml.contains("linkedCell=\"C3\" listFillRange=\"E3:E6\""),
+        "{sheet_xml}"
+    );
+    let vml = String::from_utf8(
+        saved
+            .package()
+            .read_part("xl/drawings/vmlDrawing1.vml")
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        vml.contains("<x:Anchor>2, 0, 7, 0, 4, 0, 8, 0</x:Anchor>"),
+        "{vml}"
+    );
+    let moved: Vec<_> = before
+        .into_iter()
+        .map(|(name, (r0, c0, r1, c1))| (name, (r0 + 1, c0 + 1, r1 + 1, c1 + 1)))
+        .collect();
+    assert_eq!(placed(&open(bytes)), moved);
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
