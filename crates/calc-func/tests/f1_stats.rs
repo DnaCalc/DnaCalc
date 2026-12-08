@@ -2473,6 +2473,44 @@ fn ets_decimal_timeline_rounded_steps_match_excel() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20174, dc-j9k.838. Measurements within the
+/// last fitted period share the earliest timestamp of that period.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_forecasts_anchor_at_the_first_timestamp_of_the_final_slot() {
+    let forecast = |target, values: &[f64], times: &[f64]| {
+        call("FORECAST.ETS", vec![n(target), col(values), col(times), n(0.0)])
+    };
+    let values = &[1.0, 5.0, 9.0, 13.0];
+    let trailing = &[0.0, 100.0, 200.0, 220.0];
+    for (target, expected) in [
+        (200.0, 0x4025_a44d_013a_92a3),
+        (220.0, 0x4027_9c2e_3aa5_ee3c),
+        (320.0, 0x4030_b9ca_2cdf_5c1b),
+    ] {
+        exact(forecast(target, values, trailing), f64::from_bits(expected));
+    }
+    exact(
+        forecast(
+            335.0,
+            &[1.0, 5.0, 9.0, 13.0, 17.0, 21.0],
+            &[0.0, 100.0, 200.0, 300.0, 320.0, 335.0],
+        ),
+        f64::from_bits(0x4032_135e_7ddc_a0c6),
+    );
+    exact(forecast(320.0, values, &[0.0, 100.0, 120.0, 220.0]), 19.0);
+    exact(forecast(350.0, values, &[0.0, 100.0, 200.0, 250.0]), 17.0);
+
+    let confidence = |target| {
+        call(
+            "FORECAST.ETS.CONFINT",
+            vec![n(target), col(values), col(trailing), n(0.95), n(0.0)],
+        )
+    };
+    error(confidence(200.0), Num);
+    exact(confidence(220.0), f64::from_bits(0x3fe0_82ef_ceed_a436));
+}
+
 /// Excel 20527 FORECAST.ETS.CONFINT on period-two histories of 6 and 7 points
 /// and decimal timelines with binary64-rounded uniform steps (dc-iuwct.55).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
