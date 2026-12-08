@@ -16529,6 +16529,40 @@ pub(crate) const CALC_CASES: &[Case] = &[
         actions: &[Action::WorkerPathPersona],
         checks: &[],
     },
+    Case {
+        name: "sparklines: the page colours a group, sets its weight, edits one sparkline's data and ungroups it (dc-zjsg.7)",
+        actions: &[
+            Action::Window(1600, 1200),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/sparklines.xlsx"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Count("[data-dnacalc=sparkline]", 7)),
+            Action::Into("name-box", "F3\u{E007}"),
+            Action::OpenDetails("sparkline-tools"),
+            Action::Wait(Check::Count("[data-dnacalc=sparkline-selected]", 1)),
+            Action::Choose("sparkline-colour-part", "series"),
+            Action::Into("sparkline-colour", "#00B050"),
+            Action::Click("sparkline-colour-apply"),
+            // F2 and F3 are one group: both take the colour.
+            Action::Wait(Check::Attr("[data-dnacalc=sparkline][data-cell=F2] path[fill=none]", "stroke", "#00B050")),
+            Action::Choose("[data-dnacalc=sparkline-option][data-option=weight]", "3"),
+            Action::Wait(Check::Attr("[data-dnacalc=sparkline][data-cell=F3] path[fill=none]", "stroke-width", "4")),
+            // A3:E3 has four numbers (four markers); B3:E3 three.
+            Action::Wait(Check::Count("[data-dnacalc=sparkline][data-cell=F3] path[data-marker]", 4)),
+            Action::Into("sparkline-edit-data", "B3:E3"),
+            Action::Click("sparkline-edit-data-apply"),
+            Action::Wait(Check::Count("[data-dnacalc=sparkline][data-cell=F3] path[data-marker]", 3)),
+            Action::Click("sparkline-ungroup"),
+            Action::Into("sparkline-colour", "#C00000"),
+            Action::Click("sparkline-colour-apply"),
+            Action::Wait(Check::Attr("[data-dnacalc=sparkline][data-cell=F3] path[fill=none]", "stroke", "#C00000")),
+        ],
+        checks: &[
+            // Taken apart, F2 keeps the group's colour and weight while F3 alone took the new colour.
+            Check::Attr("[data-dnacalc=sparkline][data-cell=F2] path[fill=none]", "stroke", "#00B050"),
+            Check::Attr("[data-dnacalc=sparkline][data-cell=F2] path[fill=none]", "stroke-width", "4"),
+            Check::Count("[data-dnacalc=sparkline]", 7),
+        ],
+    },
 ];
 
 /// The script that reads what one check looks at.
@@ -18166,8 +18200,15 @@ pub(crate) const CALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "browser-path-persona",
         start: 898,
-        end: CALC_CASES.len(),
+        end: 900,
         core: 2,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "sparklines",
+        start: 900,
+        end: CALC_CASES.len(),
+        core: 1,
         setup: &[],
     },
 ];

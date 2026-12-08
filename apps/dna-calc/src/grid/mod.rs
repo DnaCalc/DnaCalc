@@ -2701,7 +2701,8 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 }
                 let svg = wire::sparklines::sparkline_svg(&s, r.w, r.h, z);
                 let style = format!("position:absolute;left:{};top:{};width:{};height:{};pointer-events:none", px(r.x), px(r.y), px(r.w), px(r.h));
-                Some(view! { <div class="dc-sparkline" data-dnacalc="sparkline" use:css=style inner_html=svg></div> })
+                let cell = format!("{}{}", dna_formula_ui::display::column_letters(s.cell.3), s.cell.2);
+                Some(view! { <div class="dc-sparkline" data-dnacalc="sparkline" data-cell=cell use:css=style inner_html=svg></div> })
             })
             .collect_view()
     };

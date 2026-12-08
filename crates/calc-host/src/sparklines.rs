@@ -342,7 +342,8 @@ pub enum SparklineChange {
     /// One of the group's options on Excel's Sparkline tab, for the group holding the sparkline in `cell`:
     /// `empty` (`gap`, `zero`, `span`: how empty cells show), `hidden` (`on`/`off`: values in hidden rows and columns
     /// shown), `axis` (`on`/`off`: the horizontal axis shown), `rightToLeft` (`on`/`off`), `weight` (a line weight in
-    /// points, 0.25 to 6), `min` and `max` (`individual`, `group`, or a number for a custom value).
+    /// points, 0.25 to 6), `min` and `max` (`individual`, `group`, or a number for a custom value), `dates` (a range
+    /// of dates the points stand at, Excel's Date Axis Type; empty for an evenly spaced axis).
     Option {
         /// Cell whose sparkline group changes.
         cell: CellKey,
@@ -618,6 +619,24 @@ pub(crate) fn prepare(
                     }
                     _ => return Err(refusal("Use a line weight from 0.25 to 6 points")),
                 },
+                // Excel's Date Axis Type: the dates the points stand at, one row or column; empty for an evenly
+                // spaced axis.
+                "dates" if value.trim().is_empty() => {
+                    (group.date_axis, group.dates) = (false, None)
+                }
+                "dates" => {
+                    let origin =
+                        CellKey::new(sheet, 1, 1).map_err(|_| refusal("The sheet has no cells"))?;
+                    let crate::ReferenceTarget::Area(dates) =
+                        host.resolve_reference_text(origin, value.trim())
+                    else {
+                        return Err(refusal("Give the dates as a range, such as A9:E9"));
+                    };
+                    if dates.row_count() > 1 && dates.column_count() > 1 {
+                        return Err(refusal("The dates take one row or one column"));
+                    }
+                    (group.date_axis, group.dates) = (true, Some(data_reference(host, dates)?));
+                }
                 "min" | "max" => {
                     let (kind, manual) = match value.as_str() {
                         "individual" => (None, None),
@@ -641,7 +660,7 @@ pub(crate) fn prepare(
                 }
                 _ => {
                     return Err(refusal(
-                        "Set empty, hidden, axis, rightToLeft, weight, min or max",
+                        "Set empty, hidden, axis, rightToLeft, weight, min, max or dates",
                     ));
                 }
             }

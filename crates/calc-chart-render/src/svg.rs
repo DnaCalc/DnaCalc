@@ -648,7 +648,10 @@ fn trendline_points(t: &calc_host::ChartTrendline, xy: &[(f64, f64)], low: f64, 
 
 /// Where a series' error bars reach at each point, in value units (`low`, `high`, and the value they are drawn
 /// about), as Excel computes them (dc-zjsg.6): a fixed amount, a percentage of the value, a number of standard
-/// deviations (n - 1) about the series' mean, or the standard error, sqrt(sum of (y - mean)^2 / (n (n - 1))) (Excel-measured); plus, minus or both. A custom error amount is not drawn.
+/// deviations (n - 1) about the series' mean, or the standard error, sqrt(sum of (y - mean)^2 / (n (n - 1))) (Excel-measured), or a
+/// custom amount per point (its `plus` and `minus` values, as the host evaluated them into their caches; a side
+/// without values reaches no further than the point, and a list whose length is not the series' is not drawn, since
+/// what Excel draws for it is not measured); plus, minus or both.
 fn error_extents(e: &calc_host::ChartErrorBars, values: &[Option<f64>]) -> Vec<Option<(f64, f64, f64)>> {
     let amount = e.value.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(match e.value_type.as_deref() {
         Some("percentage") => 5.0,
@@ -661,12 +664,30 @@ fn error_extents(e: &calc_host::ChartErrorBars, values: &[Option<f64>]) -> Vec<O
     let deviation = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
     // Measured in Excel (dw2 Windows item 8): the deviations from the mean, not the raw values.
     let standard_error = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n * (n - 1.0))).sqrt() } else { 0.0 };
+    let custom = |cache: Option<&Vec<Option<String>>>| -> Option<Vec<Option<f64>>> {
+        cache.map(|c| c.iter().map(|p| p.as_deref().and_then(|t| t.trim().parse::<f64>().ok()).filter(|v| v.is_finite())).collect())
+    };
+    let (plus, minus) = (custom(e.plus.as_ref().map(|d| &d.cache)), custom(e.minus.as_ref().map(|d| &d.cache)));
+    let fits = |amounts: &Option<Vec<Option<f64>>>| amounts.as_ref().is_none_or(|a| a.len() == values.len());
+    let custom_drawn = (plus.is_some() || minus.is_some()) && fits(&plus) && fits(&minus);
     values
         .iter()
-        .map(|v| {
+        .enumerate()
+        .map(|(j, v)| {
             let v = (*v).filter(|v| v.is_finite())?;
             let (centre, reach) = match e.value_type.as_deref() {
-                Some("cust") => return None,
+                Some("cust") => {
+                    if !custom_drawn {
+                        return None;
+                    }
+                    let up = plus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
+                    let down = minus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
+                    return Some(match e.kind.as_deref() {
+                        Some("plus") => (v, v + up, v),
+                        Some("minus") => (v - down, v, v),
+                        _ => (v - down, v + up, v),
+                    });
+                }
                 Some("percentage") => (v, v.abs() * amount / 100.0),
                 Some("stdDev") => (mean, deviation * amount),
                 Some("stdErr") => (v, standard_error),
@@ -2221,7 +2242,15 @@ mod tests {
         assert_eq!(count(&svg("Waterfall"), "chart-connector"), 4);
         // Standard error from the deviations about the mean (Excel-measured: 0.86 for 10, 12, 9, 11, 14), standard
         // deviation one bar about the mean.
-        let bars = |kind: &str| calc_host::ChartErrorBars { direction: None, kind: Some("both".into()), value_type: Some(kind.into()), value: None, end_cap: true };
+        let bars = |kind: &str| calc_host::ChartErrorBars {
+            direction: None,
+            kind: Some("both".into()),
+            value_type: Some(kind.into()),
+            value: None,
+            end_cap: true,
+            plus: None,
+            minus: None,
+        };
         let values = [Some(10.0), Some(12.0), Some(9.0), Some(11.0), Some(14.0)];
         let (low, high, _) = error_extents(&bars("stdErr"), &values)[0].unwrap();
         assert!(((high - low) / 2.0 - 0.8602).abs() < 0.001, "{low} {high}");
@@ -2462,6 +2491,83 @@ mod tests {
     /// dc-zjsg.15 (dw3-page2-Kinds-excel-100.png & dw2 `chartex-excel.xlsx` / `Funnel.png`): an unstyled
     /// funnel draws no data labels; one with `<cx:dataLabels><cx:visibility value="1"/></cx:dataLabels>`
     /// draws centred white values on non-negative bars and obeys category/series/separator/hidden overrides.
+    /// dz1, dc-zjsg.6: a custom error amount (`errValType` `cust`) per point: `c:plus` a reference the host evaluates
+    /// from the cells now, `c:minus` a literal; drawn about each value. A list of another length than the series
+    /// (one value) is not drawn, since what Excel draws for it is not measured.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dz1_dc_zjsg_6__custom_error_amounts_follow_their_cells() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, PackageRead, SkinIntent};
+        use std::sync::Arc;
+
+        let base = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx");
+        // "Line drops" (chart10.xml): its first series (Kinds!$B$2:$B$6, 10 12 9 11 14) has fixed error bars of 1.
+        let with_custom = |amounts: &str| -> Vec<u8> {
+            let archive = zip_support::parse_zip(base);
+            let entries: Vec<_> = archive
+                .entries
+                .iter()
+                .map(|entry| {
+                    let payload = entry.payload(base);
+                    if entry.name == "xl/charts/chart10.xml" {
+                        let raw = if entry.method == 0 {
+                            payload.to_vec()
+                        } else {
+                            miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
+                        };
+                        let fixed = "<c:errValType val=\"fixedVal\"/><c:noEndCap val=\"0\"/><c:val val=\"1\"/>";
+                        let xml = String::from_utf8(raw).unwrap();
+                        assert!(xml.contains(fixed));
+                        let xml = xml.replace(fixed, &format!("<c:errValType val=\"cust\"/><c:noEndCap val=\"0\"/>{amounts}"));
+                        zip_support::RawEntry::stored(&entry.name, xml.as_bytes())
+                    } else if entry.method == 0 {
+                        zip_support::RawEntry::stored(&entry.name, payload)
+                    } else {
+                        zip_support::RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32)
+                    }
+                })
+                .collect();
+            zip_support::build_zip(&entries)
+        };
+        let line_drops = |bytes: Vec<u8>| {
+            let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
+            let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+            assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            let (charts, _) = book.host().charts(book.host().sheets()[0].id());
+            charts.into_iter().find(|c| c.name == "Line drops").unwrap()
+        };
+        let literal = |values: &[f64]| {
+            let points: String = values.iter().enumerate().map(|(i, v)| format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>")).collect();
+            format!("<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>{points}</c:numLit>", values.len())
+        };
+        // Plus from Kinds!$C$2:$C$6 (18 20 15 22 19; the cache written here is stale on purpose), minus 1 to 5.
+        let plus = "<c:plus><c:numRef><c:f>Kinds!$C$2:$C$6</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"5\"/><c:pt idx=\"0\"><c:v>99</c:v></c:pt></c:numCache></c:numRef></c:plus>";
+        let chart = line_drops(with_custom(&format!("{plus}<c:minus>{}</c:minus>", literal(&[1.0, 2.0, 3.0, 4.0, 5.0]))));
+        let series = &chart.plots[0].series[0];
+        let bars = &series.error_bars[0];
+        assert_eq!(bars.value_type.as_deref(), Some("cust"));
+        assert_eq!(
+            error_extents(bars, &series.values),
+            vec![
+                Some((9.0, 28.0, 10.0)),
+                Some((10.0, 32.0, 12.0)),
+                Some((6.0, 24.0, 9.0)),
+                Some((7.0, 33.0, 11.0)),
+                Some((9.0, 33.0, 14.0))
+            ]
+        );
+        assert_eq!(chart_svg(&chart, 600., 350.).matches("data-dnacalc=\"chart-error-bar\" data-series=\"0\"").count(), 5);
+        // Plus alone: the minus side reaches no further than the value.
+        let chart = line_drops(with_custom(plus));
+        let series = &chart.plots[0].series[0];
+        assert_eq!(error_extents(&series.error_bars[0], &series.values)[0], Some((10.0, 28.0, 10.0)));
+        // One value for five points: not drawn.
+        let chart = line_drops(with_custom(&format!("<c:plus>{}</c:plus>", literal(&[2.0]))));
+        let series = &chart.plots[0].series[0];
+        assert!(error_extents(&series.error_bars[0], &series.values).iter().all(Option::is_none));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[allow(non_snake_case)]

@@ -46,9 +46,10 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
     let data = RwSignal::new(String::new());
     let kind = RwSignal::new("line".to_owned());
     let part = RwSignal::new("series".to_owned());
-    let colour = RwSignal::new("#000000".to_owned());
+    let colour = RwSignal::new(String::new());
     let custom = RwSignal::new(String::new());
     let edited = RwSignal::new(String::new());
+    let dates = RwSignal::new(String::new());
     let key = move || controller.active_key();
     let here = move || {
         let at = wire::Key::of(key()?);
@@ -97,7 +98,7 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
                             {PARTS.iter().map(|(label, value)| view! { <option value=*value selected=part.get_untracked() == *value>{*label}</option> }).collect_view()}
                         </select>
                     </label>
-                    <input type="color" data-dnacalc="sparkline-colour" prop:value=move || colour.get() on:input=move |ev| colour.set(event_target_value(&ev))/>
+                    <input data-dnacalc="sparkline-colour" size="8" placeholder="#RRGGBB" prop:value=move || colour.get() on:input=move |ev| colour.set(event_target_value(&ev))/>
                     <button type="button" data-dnacalc="sparkline-colour-apply" on:click=move |_| {
                         let Some(sheet) = sheet() else { return };
                         send(WorkbookCommand::SparklineColour { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), part: part.get_untracked(), rgb: colour.get_untracked() });
@@ -141,6 +142,13 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
                         let Some(sheet) = sheet() else { return };
                         send(WorkbookCommand::SparklineData { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), data: edited.get_untracked() });
                     }>"Edit data"</button>
+                    <label>"Date range "
+                        <input data-dnacalc="sparkline-dates" size="10" placeholder="A9:E9" prop:value=move || dates.get() on:input=move |ev| dates.set(event_target_value(&ev))/>
+                    </label>
+                    <button type="button" data-dnacalc="sparkline-dates-apply" on:click=move |_| {
+                        let Some(sheet) = sheet() else { return };
+                        send(WorkbookCommand::SparklineOption { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), name: "dates".to_owned(), value: dates.get_untracked() });
+                    }>"Date axis"</button>
                     <button type="button" data-dnacalc="sparkline-ungroup" on:click=move |_| {
                         let Some(sheet) = sheet() else { return };
                         send(WorkbookCommand::SparklineUngroup { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at) });
