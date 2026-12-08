@@ -2772,7 +2772,7 @@ struct Difference {
     across_environments: bool,
 }
 
-fn build_order(build: &Option<String>) -> (u64, u64) {
+pub(crate) fn build_order(build: &Option<String>) -> (u64, u64) {
     let build = build.as_deref().unwrap_or_default();
     if let Ok(number) = build.parse() {
         return (number, 0);
@@ -5632,7 +5632,12 @@ pub(crate) fn full_bank(
     let revision = check_evidence_checkout(&checkout, false)?
         .head
         .map_or_else(|| "unknown".to_owned(), |h| short_rev(&h).to_owned());
-    let (banks, _) = load_full(&checkout, Some(function))?;
+    let (mut banks, _) = load_full(&checkout, Some(function))?;
+    // DATE's 20527 replays join its bank, as `judge --bank full` adds them (dc-dpr8g: without
+    // them the selector took Excel 20430's answers that 20527 contradicts).
+    if function == "DATE" {
+        add_replay_readings(&mut banks)?;
+    }
     let (grouped, _) = group(&banks);
     let mut out = Vec::new();
     for readings in grouped.get(function).into_iter().flatten() {

@@ -177,9 +177,9 @@ CUBEVALUE	full	20527	4246	4246	-	exact	0377801bcd	0	4246	0	0	0	0	0	-	-	-	-	-	-	-
 CUMIPMT	full	20527	4393	4393	-	exact	0377801bcd	0	4393	0	0	0	0	0	-	-	-	-	-	-	-	-
 CUMPRINC	full	20228,20527	3541	3541	-	exact	0377801bcd	0	3541	0	0	0	0	0	-	-	-	-	-	-	-	-
 CUMPRINC	pinned	20228	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
-DATE	canary	20430,20625	220	212	-	structural	886ec31ceb+changes	0	212	0	0	0	8	0	139	417	510	45	54	48	48	hard/INTEL-6-60
-DATE	full	20430,20527	22250	22250	-	exact	886ec31ceb+changes	0	22250	0	0	0	0	0	1	6	510	41	54	48	48	hard/INTEL-6-60
-DATE	pinned	20430,20527	120	120	-	exact	886ec31ceb+changes	0	120	0	0	0	0	0	1	6	510	27	54	32	48	hard/INTEL-6-60
+DATE	canary	20430,20527,20625	1256	1256	-	exact	bc666c3653+changes	0	1256	0	0	0	0	0	139	417	510	45	54	48	48	hard/INTEL-6-60
+DATE	full	20430,20527	22250	22250	-	exact	bc666c3653+changes	0	22250	0	0	0	0	0	1	6	510	41	54	48	48	hard/INTEL-6-60
+DATE	pinned	20430,20527,20625	120	120	-	exact	bc666c3653+changes	0	120	0	0	0	0	0	44	171	510	45	54	48	48	hard/INTEL-6-60
 DATEDIF	full	20527	2914	2914	-	exact	0377801bcd	0	2914	0	0	0	0	0	-	-	-	-	-	-	-	-
 DATEVALUE	full	20527	2263	2263	-	exact	0377801bcd	0	2263	0	0	0	0	0	-	-	-	-	-	-	-	-
 DAVERAGE	full	20527	5674	5674	-	exact	0377801bcd	0	5674	0	0	0	0	0	-	-	-	-	-	-	-	-

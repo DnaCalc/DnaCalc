@@ -385,6 +385,71 @@ impl Units {
     }
 }
 
+/// Whether two invocation contexts can describe the same call: no fact both record differs (a
+/// reading that records fewer facts, as the older banks do, is compatible with one that records
+/// more).
+fn compatible(a: Option<&calc_verdict::WitnessInvocation>, b: Option<&calc_verdict::WitnessInvocation>) -> bool {
+    let (a, b) = (calc_verdict::context_json(a), calc_verdict::context_json(b));
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+        return true;
+    };
+    a.iter().all(|(key, value)| b.get(key).is_none_or(|other| other == value))
+}
+
+/// The same arguments read in compatible contexts with different answers are one invocation that
+/// Excel answered differently (a later build, dc-dpr8g): the latest build's reading is the row and
+/// every other answer goes to `other` with `conflict`, as design section 8 has it. Readings in
+/// contexts that differ in a recorded fact (separators, locale) stay rows of their own.
+fn merge_conflicts(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let key = |c: &Candidate| -> String {
+        let args: Vec<Value> = c
+            .args
+            .iter()
+            .map(|a| calc_verdict::typed_json(a).unwrap_or(Value::Null))
+            .collect();
+        format!("{}|{:?}", Value::Array(args), c.forms)
+    };
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (n, c) in candidates.iter().enumerate() {
+        groups.entry(key(c)).or_default().push(n);
+    }
+    let mut merged_into: BTreeMap<usize, usize> = BTreeMap::new();
+    for members in groups.values().filter(|m| m.len() > 1) {
+        let mut members = members.clone();
+        members.sort_by_key(|n| {
+            std::cmp::Reverse(crate::witness::build_order(&candidates[*n].reading.excel_build))
+        });
+        for (at, &n) in members.iter().enumerate() {
+            if merged_into.contains_key(&n) {
+                continue;
+            }
+            for &m in &members[at + 1..] {
+                if !merged_into.contains_key(&m)
+                    && candidates[n].expected != candidates[m].expected
+                    && compatible(
+                        candidates[n].reading.invocation.as_ref(),
+                        candidates[m].reading.invocation.as_ref(),
+                    )
+                {
+                    merged_into.insert(m, n);
+                }
+            }
+        }
+    }
+    let mut out: Vec<Option<Candidate>> = candidates.into_iter().map(Some).collect();
+    for (m, n) in &merged_into {
+        let older = out[*m].take().expect("merged once");
+        let row = out[*n].as_mut().expect("a kept row");
+        row.why.insert("conflict".into());
+        row.why.extend(older.why.iter().filter(|w| *w != "pair" && *w != "cell").cloned());
+        if !row.other.iter().any(|(_, e)| *e == older.expected) {
+            row.other.push((older.reading, older.expected));
+        }
+        row.other.extend(older.other);
+    }
+    out.into_iter().flatten().collect()
+}
+
 /// A row's arguments at the declared positions, with forms where the axes declare the literal form.
 fn classified(
     axes: Option<&Axes>,
@@ -494,7 +559,7 @@ fn pool(options: &Options) -> Result<Pool, String> {
             }
         }
     }
-    let mut candidates = kept;
+    let mut candidates = merge_conflicts(kept);
 
     // Items and cells.
     let mut units = Units {
@@ -548,11 +613,25 @@ fn select(options: &Options) -> Result<ExitCode, String> {
     let mut chosen: BTreeSet<usize> = BTreeSet::new();
     let mut why: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
     let required = ledger(&root, &names)?;
-    let mut clusters: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut clusters: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (n, c) in candidates.iter().enumerate() {
+        let required_row = required.iter().any(|(id, _)| *id == c.id);
         if let Some(cluster) = &c.cluster {
-            clusters.entry(cluster.as_str()).or_default().push(n);
-        } else if c.protected() || required.iter().any(|(id, _)| *id == c.id) {
+            clusters.entry(cluster.clone()).or_default().push(n);
+        } else if c.why.contains("conflict") && !required_row {
+            // Readings that disagree, grouped by the sources that disagree: a wholesale change
+            // between two builds (DATE: 5,042 inputs Excel 20430 and 20527 answer differently)
+            // is bounded as a historical cluster is; every row stays in the bank's replay.
+            let mut sources: Vec<&str> = std::iter::once(c.reading.source.as_str())
+                .chain(c.other.iter().map(|(r, _)| r.source.as_str()))
+                .collect();
+            sources.sort_unstable();
+            sources.dedup();
+            clusters
+                .entry(format!("conflict {}", sources.join(" | ")))
+                .or_default()
+                .push(n);
+        } else if c.protected() || required_row {
             chosen.insert(n);
         }
     }
@@ -2029,6 +2108,48 @@ fn check(options: &Options) -> Result<ExitCode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// dc-dpr8g: DATE's arguments read on Excel 20430 (no locale recorded) and on 20527 (en-ZA)
+    /// with different answers are one invocation; contexts that record different separators are not.
+    #[test]
+    fn readings_in_compatible_contexts_conflict_and_different_contexts_stay_apart() {
+        let old = calc_verdict::WitnessInvocation {
+            input_transport: Some("cell_value2_bulk".into()),
+            compatibility_version: Some("2".into()),
+            ..Default::default()
+        };
+        let new = calc_verdict::WitnessInvocation {
+            locale: Some("en-ZA".into()),
+            decimal_separator: Some(".".into()),
+            ..old.clone()
+        };
+        let comma = calc_verdict::WitnessInvocation {
+            decimal_separator: Some(",".into()),
+            ..new.clone()
+        };
+        assert!(compatible(Some(&old), Some(&new)));
+        assert!(compatible(None, Some(&new)));
+        assert!(!compatible(Some(&new), Some(&comma)));
+        let reading = |build: &str, invocation: &calc_verdict::WitnessInvocation| ReadingSource {
+            id: String::new(),
+            source: build.into(),
+            excel_build: Some(build.into()),
+            platform: None,
+            bitness: None,
+            cpu: None,
+            invocation: Some(invocation.clone()),
+        };
+        let args = vec![json!("0xc1e0000000200002"), json!("0x402a000000000000"), json!("0x3ff0000000000000")];
+        let a = candidate(args.clone(), "0x4076f00000000000".into(), reading("20430", &old)).unwrap();
+        let b = candidate(args.clone(), "error:Num".into(), reading("20527", &new)).unwrap();
+        let c = candidate(args, "0x4076f00000000000".into(), reading("20625", &comma)).unwrap();
+        let merged = merge_conflicts(vec![a, b, c]);
+        assert_eq!(merged.len(), 2);
+        let row = merged.iter().find(|c| c.expected == "error:Num").unwrap();
+        assert!(row.why.contains("conflict"));
+        assert_eq!(row.other.len(), 1);
+        assert_eq!(row.other[0].1, "0x4076f00000000000");
+    }
 
     #[test]
     fn holes_name_what_the_reading_path_cannot_ask() {
