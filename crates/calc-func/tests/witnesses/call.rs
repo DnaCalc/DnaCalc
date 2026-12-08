@@ -927,6 +927,47 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 (Touchstone bulk, en-ZA, lane pfc1, 2026-12-08; dc-yzv1r): the same order in
+    /// the statistics functions. Of five rows asked of each, Excel answers #VALUE! to the four where
+    /// a literal that is not a number follows a held error, and #N/A where the literal is TRUE;
+    /// DEVSQ, HARMEAN, MEDIAN, MODE and MODE.SNGL already read so, and these did not.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn statistics_read_their_direct_arguments_before_held_errors() {
+        let context = touchstone_bulk_context();
+        let na = json!({"error": "NA"});
+        let one = json!("0x3ff0000000000000");
+        for function in [
+            "AVEDEV", "GEOMEAN", "KURT", "SKEW", "SKEW.P", "STDEV", "STDEV.P", "STDEV.S", "STDEVA",
+            "STDEVP", "STDEVPA", "VAR", "VAR.P", "VAR.S", "VARA", "VARP", "VARPA",
+        ] {
+            let call = |args: &[Value]| calculate(function, args, None, Some(&context), true);
+            let value = "error:Value";
+            assert_eq!(call(&[na.clone(), json!({"literal": "x"})]), value, "{function}");
+            assert_eq!(
+                call(&[json!([[one.clone(), {"error": "Ref"}]]), json!({"literal": "a"})]),
+                value,
+                "{function}"
+            );
+            assert_eq!(
+                call(&[json!("x"), na.clone(), json!(""), json!({"literal": "x"})]),
+                value,
+                "{function}"
+            );
+            assert_eq!(
+                call(&[
+                    json!("0x4000000000000000"),
+                    json!("0x4008000000000000"),
+                    na.clone(),
+                    json!({"literal": ""})
+                ]),
+                value,
+                "{function}"
+            );
+            assert_eq!(call(&[na.clone(), json!({"literal": true})]), "error:NA", "{function}");
+        }
+    }
+
     fn aggregate_reads_direct_arguments_first(function: &str, context: &WitnessInvocation) {
         let average = |args: &[Value]| calculate(function, args, None, Some(context), true);
         let na = json!({"error": "NA"});

@@ -1487,6 +1487,7 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         }
         tokens
     })
+    .or_else(|| options.only_inputs.then(Vec::new))
     .ok_or("no candidate gives a base row of numbers")?;
     let mut asked = Vec::new();
     if !options.only_inputs {
@@ -1501,6 +1502,11 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     if let Some(path) = &options.inputs {
         asked.extend(input_requests(path, &pool.names)?);
     }
+    // With --only-inputs the separator probe asks the first input row.
+    let base = match asked.first() {
+        Some(first) if options.only_inputs => first.args.clone(),
+        _ => base,
+    };
     let inputs = asked.len() - typed - cells;
     // Leave out what a candidate already holds, and repeats.
     // The context predictions are made in: the bulk layout, with the separators of the Excel the
