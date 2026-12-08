@@ -251,6 +251,11 @@ impl Styles {
             4 => Some("#,##0.00"), 9 => Some("0%"), 10 => Some("0.00%"), _ => None }
     }
 
+    /// Whether a number format id names a built-in format or one of the workbook's FORMAT records.
+    pub(crate) fn has_number_format(&self, id: u16) -> bool {
+        id < 164 || self.formats.contains_key(&id)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.xfs.is_empty()
     }

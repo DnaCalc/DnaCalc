@@ -76,6 +76,8 @@ fn sweep() {
     let (mut chart_titles, mut chart_title_files) = (0usize, 0usize);
     let (mut chart_title_formulas, mut chart_title_formula_files) = (0usize, 0usize);
     let (mut pivot_caches, mut pivot_records, mut pivot_files) = (0usize, 0u64, 0usize);
+    let (mut pivot_tables, mut pivot_table_files, mut pivot_issues) = (0usize, 0usize, 0usize);
+    let mut pivot_unsupported: BTreeMap<String, usize> = BTreeMap::new();
     let (mut phonetic_runs, mut phonetic_files, mut phonetic_errors) = (0usize, 0usize, 0usize);
     let (mut phonetic_formats, mut phonetic_format_files) = (0usize, 0usize);
     let (mut text_colors, mut text_color_files) = (0usize, 0usize);
@@ -340,6 +342,18 @@ fn sweep() {
                         println!("pivot caches with last-refreshed date: {refreshed_date}");
                     }
                     let caches = if audit_pivots { loaded.pivot_caches().caches.len() } else { 0 };
+                    if audit_pivots {
+                        // Pivot tables as the application loads them from the converted package.
+                        let tables: usize = loaded.sheets().iter().map(|s| s.pivots().tables.len()).sum();
+                        pivot_tables += tables;
+                        pivot_table_files += usize::from(tables != 0);
+                        pivot_issues += loaded.sheets().iter().map(|s| s.pivots().issues.len()).sum::<usize>();
+                        for table in loaded.sheets().iter().flat_map(|s| &s.pivots().tables) {
+                            for what in &table.unsupported {
+                                *pivot_unsupported.entry(what.clone()).or_insert(0) += 1;
+                            }
+                        }
+                    }
                     let saved_records = if audit_pivots {
                         loaded.pivot_caches().caches.values().filter_map(|c| c.record_count).sum()
                     } else { 0 };
@@ -492,6 +506,10 @@ fn sweep() {
     }
     if audit_pivots {
         println!("saved pivot source caches: {pivot_caches} in {pivot_files} files, {pivot_records} declared source records (not pivot views or calculated results)");
+        println!("pivot tables loaded: {pivot_tables} in {pivot_table_files} files, {pivot_issues} load issues (saved layouts, not refreshed results)");
+        for (what, count) in &pivot_unsupported {
+            println!("  pivot tables with unsupported {what}: {count}");
+        }
     }
     if audit_charts {
         println!("numeric chart display-cache points: {chart_points} in {chart_files} files (not calculated cell results)");

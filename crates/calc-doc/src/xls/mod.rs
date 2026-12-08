@@ -16,6 +16,7 @@ mod crypto;
 mod drawing;
 mod external_cache;
 mod pivot_cache;
+mod pivot_view;
 mod properties;
 mod raw;
 mod features;
@@ -57,8 +58,8 @@ pub struct LegacyReport {
 }
 
 impl LegacyReport {
-    /// How many pivot tables (SXVIEW records) the workbook holds; they are not read (dc-4j0e.13),
-    /// so a conversion drops them and says so here.
+    /// How many pivot tables (SXVIEW records) the conversion did not write (dc-4j0e.13): it
+    /// drops them and says so here. A written view's SXVIEW is read.
     pub fn pivot_tables(&self) -> u32 {
         self.unknown_records.get(&0x00B0).copied().unwrap_or(0)
     }
@@ -272,6 +273,74 @@ fn convert_compound(
         Ok(())
     }
     let mut extra_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    // Preserve complete local pivot-cache source records through the existing pivot package
+    // writer, before the sheets, whose pivot views (pivot_view.rs) use them.
+    let mut pivot_caches = Vec::new();
+    let mut cache_shapes: BTreeMap<usize, pivot_view::CacheShape> = BTreeMap::new();
+    if !biff5 {
+        use calc_doc_model::pivot::{PivotCache, PivotSnapshot, PivotSnapshotOrigin};
+        use std::sync::Arc;
+        let globals_records = &records[..globals.end];
+        let ids: Vec<_> = globals_records.iter().enumerate().filter(|(_, r)| r.id == 0x00D5).collect();
+        for (cache_id, (position, id_record)) in ids.iter().enumerate() {
+            if id_record.body.len() != 2 || !id_record.continues.is_empty() { continue; }
+            let id = u16::from_le_bytes([id_record.body[0], id_record.body[1]]);
+            if ids.iter().filter(|(_, r)| r.body == id_record.body).count() != 1 { continue; }
+            let (Some(kind), Some(source)) = (globals_records.get(position + 1), globals_records.get(position + 2)) else { continue };
+            if kind.id != 0x00E3 || kind.body != [1, 0] || !kind.continues.is_empty() { continue; }
+            let Some(source) = pivot_cache::source(source, &globals.sheets, &globals.names) else { continue };
+            let Ok(Some(bytes)) = compound.read(&format!("_SX_DB_CUR/{id:04X}")) else { continue };
+            let bytes = if decrypted {
+                let Some(filepass) = records.iter().find(|r| r.id == 0x002F) else { continue };
+                if !filepass.continues.is_empty() { continue; }
+                let Ok(plain) = crypto::decrypt_pivot_cache(&bytes, filepass.body,
+                    password.unwrap_or("VelvetSweatshop")) else { continue };
+                plain
+            } else { bytes };
+            let Some(parsed) = pivot_cache::read(&bytes, id) else { continue };
+            let (sheet, range, source_name) = match source {
+                pivot_cache::Source::Range { sheet, range, columns } if parsed.fields.len() == columns =>
+                    (Some(sheet), Some(range), None),
+                pivot_cache::Source::WorkbookName(name) => (None, None, Some(name)),
+                _ => continue,
+            };
+            let number = cache_id + 1;
+            let shape = pivot_view::CacheShape { items: parsed.fields.iter().map(|f| f.items.len()).collect() };
+            let part = format!("xl/pivotCache/pivotCacheDefinition{number}.xml");
+            let records_part = format!("xl/pivotCache/pivotCacheRecords{number}.xml");
+            let mut attributes = BTreeMap::from([("refreshOnLoad".into(), u8::from(parsed.refresh_on_load).to_string())]);
+            if !parsed.enable_refresh {
+                attributes.insert("enableRefresh".into(), "0".into());
+            }
+            if let Some(user) = parsed.refreshed_by { attributes.insert("refreshedBy".into(), user); }
+            if !globals.date_1904 {
+                if let Some(date) = parsed.refreshed_date { attributes.insert("refreshedDate".into(), date); }
+            }
+            let cache = PivotCache {
+                id: cache_id as u32, part: part.clone(), records_part: Some(records_part.clone()),
+                record_count: Some(parsed.rows.len() as u64), source_type: "worksheet".into(),
+                source_connection_id: None, source_sheet: sheet, source_range: range, source_name,
+                fields: parsed.fields, calculated_items: Vec::new(),
+                attributes,
+                unsupported: Vec::new(),
+                snapshot: Some(Arc::new(PivotSnapshot { records: parsed.rows,
+                    origin: PivotSnapshotOrigin::FileRecords { part: records_part.clone() },
+                    source_revision: 0, numeric: Default::default() })),
+            };
+            let Ok((definition, data)) = crate::save::pivot::legacy_cache_parts(&cache) else { continue };
+            parts.push((part.clone(), "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml", definition));
+            parts.push((records_part, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml", data));
+            let mut r = Xml::new();
+            r.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships".to_owned())]);
+            r.empty("Relationship", &[("Id", "rId1".to_owned()), ("Type", format!("{REL_TYPE}/pivotCacheRecords")),
+                ("Target", format!("pivotCacheRecords{number}.xml"))]);
+            r.close("Relationships");
+            extra_entries.push((format!("xl/pivotCache/_rels/pivotCacheDefinition{number}.xml.rels"), r.out));
+            pivot_caches.push((cache_id, part));
+            cache_shapes.insert(cache_id, shape);
+        }
+    }
+    let mut pivot_tables = 0usize;
     let mut unread_objects: BTreeMap<u16, u32> = BTreeMap::new();
     for (source_tab, sheet) in globals.sheets.iter().enumerate() {
         if sheet.kind == SheetKind::Module {
@@ -346,8 +415,31 @@ fn convert_compound(
         let (part, content_type, xml) = match sheet.kind {
             SheetKind::MacroSheet | SheetKind::Worksheet => {
                 let macro_sheet = sheet.kind == SheetKind::MacroSheet;
-                let read = sheet::read(&substream[..end], &context, macro_sheet, &sheet.name)
+                let mut read = sheet::read(&substream[..end], &context, macro_sheet, &sheet.name)
                     .map_err(|detail| refuse(name, detail))?;
+                if !macro_sheet && !cache_shapes.is_empty() {
+                    let formats = |id: u16| globals.styles.has_number_format(id);
+                    for (view, first, last) in pivot_view::read(&substream[..end], &cache_shapes, &formats) {
+                        pivot_tables += 1;
+                        let part = format!("xl/pivotTables/pivotTable{pivot_tables}.xml");
+                        parts.push((part, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml", view.xml));
+                        let mut r = Xml::new();
+                        r.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships".to_owned())]);
+                        r.empty("Relationship", &[("Id", "rId1".to_owned()), ("Type", format!("{REL_TYPE}/pivotCacheDefinition")),
+                            ("Target", format!("../pivotCache/pivotCacheDefinition{}.xml", view.cache + 1))]);
+                        r.close("Relationships");
+                        extra_entries.push((format!("xl/pivotTables/_rels/pivotTable{pivot_tables}.xml.rels"), r.out));
+                        read.rels.push(features::Rel { id: format!("rIdPivotTable{pivot_tables}"), kind: "pivotTable",
+                            target: format!("../pivotTables/pivotTable{pivot_tables}.xml"), external: false });
+                        // The view's converted records are read; its formats and selections stay counted.
+                        for record in substream[first..last].iter().filter(|r| view.read.contains(&r.id)) {
+                            if let Some(count) = read.unknown.get_mut(&record.id) {
+                                *count -= 1;
+                                if *count == 0 { read.unknown.remove(&record.id); }
+                            }
+                        }
+                    }
+                }
                 for (id, n) in read.unknown {
                     *sheet_unknown.entry(id).or_insert(0) += n;
                 }
@@ -690,70 +782,6 @@ fn convert_compound(
             x.out,
         ));
         external_links.push(part);
-    }
-    // Preserve complete local pivot-cache source records through the existing pivot package
-    // writer. The views are still unread, so their SXVIEW records remain in the report.
-    let mut pivot_caches = Vec::new();
-    if !biff5 {
-        use calc_doc_model::pivot::{PivotCache, PivotSnapshot, PivotSnapshotOrigin};
-        use std::sync::Arc;
-        let globals_records = &records[..globals.end];
-        let ids: Vec<_> = globals_records.iter().enumerate().filter(|(_, r)| r.id == 0x00D5).collect();
-        for (cache_id, (position, id_record)) in ids.iter().enumerate() {
-            if id_record.body.len() != 2 || !id_record.continues.is_empty() { continue; }
-            let id = u16::from_le_bytes([id_record.body[0], id_record.body[1]]);
-            if ids.iter().filter(|(_, r)| r.body == id_record.body).count() != 1 { continue; }
-            let (Some(kind), Some(source)) = (globals_records.get(position + 1), globals_records.get(position + 2)) else { continue };
-            if kind.id != 0x00E3 || kind.body != [1, 0] || !kind.continues.is_empty() { continue; }
-            let Some(source) = pivot_cache::source(source, &globals.sheets, &globals.names) else { continue };
-            let Ok(Some(bytes)) = compound.read(&format!("_SX_DB_CUR/{id:04X}")) else { continue };
-            let bytes = if decrypted {
-                let Some(filepass) = records.iter().find(|r| r.id == 0x002F) else { continue };
-                if !filepass.continues.is_empty() { continue; }
-                let Ok(plain) = crypto::decrypt_pivot_cache(&bytes, filepass.body,
-                    password.unwrap_or("VelvetSweatshop")) else { continue };
-                plain
-            } else { bytes };
-            let Some(parsed) = pivot_cache::read(&bytes, id) else { continue };
-            let (sheet, range, source_name) = match source {
-                pivot_cache::Source::Range { sheet, range, columns } if parsed.fields.len() == columns =>
-                    (Some(sheet), Some(range), None),
-                pivot_cache::Source::WorkbookName(name) => (None, None, Some(name)),
-                _ => continue,
-            };
-            let number = cache_id + 1;
-            let part = format!("xl/pivotCache/pivotCacheDefinition{number}.xml");
-            let records_part = format!("xl/pivotCache/pivotCacheRecords{number}.xml");
-            let mut attributes = BTreeMap::from([("refreshOnLoad".into(), u8::from(parsed.refresh_on_load).to_string())]);
-            if !parsed.enable_refresh {
-                attributes.insert("enableRefresh".into(), "0".into());
-            }
-            if let Some(user) = parsed.refreshed_by { attributes.insert("refreshedBy".into(), user); }
-            if !globals.date_1904 {
-                if let Some(date) = parsed.refreshed_date { attributes.insert("refreshedDate".into(), date); }
-            }
-            let cache = PivotCache {
-                id: cache_id as u32, part: part.clone(), records_part: Some(records_part.clone()),
-                record_count: Some(parsed.rows.len() as u64), source_type: "worksheet".into(),
-                source_connection_id: None, source_sheet: sheet, source_range: range, source_name,
-                fields: parsed.fields, calculated_items: Vec::new(),
-                attributes,
-                unsupported: Vec::new(),
-                snapshot: Some(Arc::new(PivotSnapshot { records: parsed.rows,
-                    origin: PivotSnapshotOrigin::FileRecords { part: records_part.clone() },
-                    source_revision: 0, numeric: Default::default() })),
-            };
-            let Ok((definition, data)) = crate::save::pivot::legacy_cache_parts(&cache) else { continue };
-            parts.push((part.clone(), "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml", definition));
-            parts.push((records_part, "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml", data));
-            let mut r = Xml::new();
-            r.open("Relationships", &[("xmlns", "http://schemas.openxmlformats.org/package/2006/relationships".to_owned())]);
-            r.empty("Relationship", &[("Id", "rId1".to_owned()), ("Type", format!("{REL_TYPE}/pivotCacheRecords")),
-                ("Target", format!("pivotCacheRecords{number}.xml"))]);
-            r.close("Relationships");
-            extra_entries.push((format!("xl/pivotCache/_rels/pivotCacheDefinition{number}.xml.rels"), r.out));
-            pivot_caches.push((cache_id, part));
-        }
     }
     // The VBA project: the `_VBA_PROJECT_CUR` storage becomes the compound file of its own an
     // .xlsm keeps in `xl/vbaProject.bin`.
