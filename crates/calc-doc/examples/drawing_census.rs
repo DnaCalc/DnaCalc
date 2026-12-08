@@ -61,6 +61,8 @@ fn main() {
     let mut by_kind: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut by_geometry: BTreeMap<String, usize> = BTreeMap::new();
     let mut unread_by: BTreeMap<String, usize> = BTreeMap::new();
+    // Objects read but kept as stored (an equation, ink, SmartArt, an OLE object, an ActiveX control), by label.
+    let mut kept_by: BTreeMap<String, usize> = BTreeMap::new();
     let (mut round_trips, mut round_trip_failures, mut parts_checked) = (0usize, 0usize, 0usize);
     let mut failures = Vec::new();
     for (n, path) in files.iter().enumerate() {
@@ -99,8 +101,12 @@ fn main() {
                 shapes: &[calc_doc::model::Shape],
                 by_kind: &mut BTreeMap<&'static str, usize>,
                 by_geometry: &mut BTreeMap<String, usize>,
+                kept_by: &mut BTreeMap<String, usize>,
             ) {
                 for s in shapes {
+                    if let Some(label) = &s.kept {
+                        *kept_by.entry(label.clone()).or_default() += 1;
+                    }
                     *by_kind
                         .entry(match s.kind {
                             ShapeKind::Shape => "shape",
@@ -113,10 +119,10 @@ fn main() {
                     if let Some(g) = &s.geometry {
                         *by_geometry.entry(g.clone()).or_default() += 1;
                     }
-                    count(&s.children, by_kind, by_geometry);
+                    count(&s.children, by_kind, by_geometry, kept_by);
                 }
             }
-            count(&read.shapes, &mut by_kind, &mut by_geometry);
+            count(&read.shapes, &mut by_kind, &mut by_geometry, &mut kept_by);
         }
         if parts.is_empty() {
             continue;
@@ -159,6 +165,10 @@ fn main() {
     println!("read, by kind:");
     for (kind, n) in &by_kind {
         println!("  {kind:10} {n}");
+    }
+    println!("kept as stored, by label (also counted above):");
+    for (label, n) in &kept_by {
+        println!("  {label:20} {n}");
     }
     println!("unread (kept in the package): {unread_total}");
     for (label, n) in &unread_by {
