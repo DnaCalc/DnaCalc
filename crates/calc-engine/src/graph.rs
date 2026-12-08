@@ -8,6 +8,7 @@ use calc_doc_model::{Axis, ModelRoot, SheetEntry};
 use calc_value::{CellKey, GridArea, GridError, NameId, NameKey, NodeId, SheetId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::Bound;
 
 /// Whole rows or whole columns of one sheet: the positions `first` to `last`, both included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -215,8 +216,8 @@ fn span_members(inputs: &ModelRoot, one: SheetId, other: SheetId) -> Option<&[Sh
 }
 
 /// A rectangle's rows and columns without its sheet, ordered so edges can live in sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Rect {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Rect {
     top: u32,
     left: u32,
     bottom: u32,
@@ -328,6 +329,22 @@ impl Hasher for BlockHasher {
 }
 
 type BlockMap<V> = HashMap<BlockKey, V, BuildHasherDefault<BlockHasher>>;
+
+/// One shared read the reverse index keeps together (dc-1nbp.10): the nodes that read one
+/// rectangle of a sheet, one span of whole rows or of whole columns of a sheet, or one rectangle
+/// on every sheet of a 3-D span. A recalculation's dependency closure gives each cell such a read
+/// covers the group, and the group its readers once, rather than every cell every reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum ReadGroup {
+    Rect(SheetId, Rect),
+    Rows(SheetId, u32, u32),
+    Columns(SheetId, u32, u32),
+    Span(SheetId, SheetId, Rect),
+}
+
+/// The first and the last node ID, the bounds of a range over the edges of one span.
+const FIRST_NODE: NodeId = NodeId::from_parts(0, 0);
+const LAST_NODE: NodeId = NodeId::from_parts(u32::MAX, u32::MAX);
 
 /// One stored rectangle edge: the node that reads it and its rows and columns (the sheet is the
 /// key it is filed under).
@@ -578,6 +595,112 @@ impl ReverseIndex {
                 .filter(|edge| edge.rect.contains(row, column) && covers(inputs, edge, sheet))
                 .map(|edge| edge.node),
         );
+    }
+
+    /// Adds to `out` the nodes whose cell edges read the cell `at`: with the readers of the groups
+    /// [`ReverseIndex::groups_of_cell`] gives, the nodes [`ReverseIndex::dependents_of_cell`]
+    /// finds.
+    pub(crate) fn cell_dependents(&self, at: CellKey, out: &mut impl Extend<NodeId>) {
+        if let Some(nodes) = self.cells.get(&at) {
+            out.extend(nodes.iter().copied());
+        }
+    }
+
+    /// Adds to `out` the shared reads that cover the cell `at` (dc-1nbp.10): each rectangle that
+    /// holds it, each span of whole rows or whole columns over its row or column, and each 3-D
+    /// span over it. Their readers ([`ReverseIndex::group_readers`]) and the cell's own
+    /// ([`ReverseIndex::cell_dependents`]) are the nodes [`ReverseIndex::dependents_of_cell`]
+    /// finds. A rectangle or an axis span is added once; a 3-D span once for each node that reads
+    /// it.
+    pub(crate) fn groups_of_cell(&self, inputs: &ModelRoot, at: CellKey, out: &mut Vec<ReadGroup>) {
+        let (sheet, row, column) = (at.sheet(), at.row(), at.column());
+        if !self.rect_blocks.is_empty() {
+            for level in 0..LEVELS {
+                if self.rect_levels & (1 << level) == 0 {
+                    continue;
+                }
+                let Some(rects) = self.rect_blocks.get(&block_of(sheet, level, row, column)) else {
+                    continue;
+                };
+                out.extend(
+                    rects
+                        .keys()
+                        .filter(|rect| rect.contains(row, column))
+                        .map(|rect| ReadGroup::Rect(sheet, *rect)),
+                );
+            }
+        }
+        for (map, position, rows) in [
+            (&self.row_values, row, true),
+            (&self.column_values, column, false),
+        ] {
+            let Some(edges) = map.get(&sheet) else {
+                continue;
+            };
+            // One step for each span, not each edge: the edges of one span lie together.
+            let mut from = Bound::Unbounded;
+            while let Some(edge) = edges.range((from, Bound::Unbounded)).next() {
+                if edge.first > position {
+                    break;
+                }
+                if position <= edge.last {
+                    out.push(if rows {
+                        ReadGroup::Rows(sheet, edge.first, edge.last)
+                    } else {
+                        ReadGroup::Columns(sheet, edge.first, edge.last)
+                    });
+                }
+                from = Bound::Excluded(AxisEdge {
+                    first: edge.first,
+                    last: edge.last,
+                    node: LAST_NODE,
+                });
+            }
+        }
+        out.extend(
+            self.spans
+                .iter()
+                .filter(|edge| edge.rect.contains(row, column) && covers(inputs, edge, sheet))
+                .map(|edge| ReadGroup::Span(edge.first, edge.last, edge.rect)),
+        );
+    }
+
+    /// Adds to `out` the nodes that read `group`: a rectangle's or an axis span's in ID order and
+    /// each once, a 3-D span's in ID order.
+    pub(crate) fn group_readers(&self, group: ReadGroup, out: &mut impl Extend<NodeId>) {
+        match group {
+            ReadGroup::Rect(sheet, rect) => {
+                let block = block_of(sheet, level_of(rect), rect.top, rect.left);
+                if let Some(nodes) = self
+                    .rect_blocks
+                    .get(&block)
+                    .and_then(|rects| rects.get(&rect))
+                {
+                    out.extend(nodes.iter().copied());
+                }
+            }
+            ReadGroup::Rows(sheet, first, last) | ReadGroup::Columns(sheet, first, last) => {
+                let map = if matches!(group, ReadGroup::Rows(..)) {
+                    &self.row_values
+                } else {
+                    &self.column_values
+                };
+                if let Some(edges) = map.get(&sheet) {
+                    let bound = |node| AxisEdge { first, last, node };
+                    out.extend(
+                        edges
+                            .range(bound(FIRST_NODE)..=bound(LAST_NODE))
+                            .map(|edge| edge.node),
+                    );
+                }
+            }
+            ReadGroup::Span(first, last, rect) => out.extend(
+                self.spans
+                    .iter()
+                    .filter(|edge| edge.first == first && edge.last == last && edge.rect == rect)
+                    .map(|edge| edge.node),
+            ),
+        }
     }
 
     /// Adds to `out` every node with a value edge that covers at least one cell of `area`, a

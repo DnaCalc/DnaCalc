@@ -8200,7 +8200,9 @@ fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
         .apply(&batch(0, operations))
         .unwrap();
     let mut state = EngineState::new(&root);
-    // Each B cell is read by all 40 C cells: some 1,640 edges.
+    // Each B cell is read by its C cell and through the shared B$1:B$40 by all 40 C cells: 40
+    // direct edges, 40 group entries and the group's 40 readers, 120 entries (1,640 edges before
+    // the closure kept shared reads as groups).
     state.set_closure_edge_limit(100);
     assert!(matches!(
         begin_recalc(&mut state, &root, NumericMode::Fast),
@@ -8214,4 +8216,97 @@ fn dc_1nbp_10__a_closure_beyond_the_edge_limit_is_refused_not_exhausted() {
     recalc(&mut state, &root, &mut recorder);
     let (value, _, _) = calculated(&state, key(sheet, 1, 3));
     assert_eq!(value, CalcValue::number(1.0 / 820.0));
+}
+
+/// dc-1nbp.10: formulas that read one shared range give the dependency closure one group of
+/// readers, so its edges grow with the range's cells plus its readers, not their product. px1's
+/// two shapes (2026-11-21): share of total, `C[r] =B[r]/SUM(B$1:B$N)`, and whole columns,
+/// `C[r] =B[r]/SUM(B:B)` with `D[r] =SUMIF(A:A,A[r],B:B)`. At 300 rows each B cell had 300 or 600
+/// readers (90,000 and 180,000 edges); held as groups both fit a limit of 12 edges a row, for the
+/// full calculation and for a one-cell edit's recalculation, with the same values.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_1nbp_10__shared_range_readers_grow_the_closure_with_rows_not_their_square() {
+    const ROWS: u32 = 300;
+    for whole_column in [false, true] {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let sheet = ids.issue().unwrap();
+        let mut operations = Vec::new();
+        for row in 1..=ROWS {
+            operations.push(set(key(sheet, row, 1), number(f64::from(row % 10))));
+            operations.push(set(key(sheet, row, 2), formula(&format!("A{row}*2"))));
+            if whole_column {
+                operations.push(set(
+                    key(sheet, row, 3),
+                    formula(&format!("B{row}/SUM(B:B)")),
+                ));
+                operations.push(set(
+                    key(sheet, row, 4),
+                    formula(&format!("SUMIF(A:A,A{row},B:B)")),
+                ));
+            } else {
+                operations.push(set(
+                    key(sheet, row, 3),
+                    formula(&format!("B{row}/SUM(B$1:B${ROWS})")),
+                ));
+            }
+        }
+        let root = ModelRoot::new(rev(0), vec![sheet_entry(sheet, 1, "Sheet1")])
+            .unwrap()
+            .apply(&batch(0, operations))
+            .unwrap();
+        let mut state = EngineState::new(&root);
+        state.set_closure_edge_limit(12 * ROWS as usize);
+        let mut recorder = Recorder::default();
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast)
+            .unwrap_or_else(|error| panic!("whole column {whole_column}: {error:?}"));
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut recorder
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        // B totals 2 * 30 * (0 + 1 + ... + 9) = 2,700; row 1 holds 1 and B1 = 2.
+        assert_eq!(
+            calculated(&state, key(sheet, 1, 3)).0,
+            CalcValue::number(2.0 / 2700.0)
+        );
+        if whole_column {
+            // The 30 rows whose A is 1 give B 2 each.
+            assert_eq!(
+                calculated(&state, key(sheet, 1, 4)).0,
+                CalcValue::number(60.0)
+            );
+        }
+        let root = edit(&mut state, &root, vec![set(key(sheet, 1, 1), number(4.0))]);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast)
+            .unwrap_or_else(|error| panic!("edit, whole column {whole_column}: {error:?}"));
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut recorder
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(
+            calculated(&state, key(sheet, 1, 3)).0,
+            CalcValue::number(8.0 / 2706.0)
+        );
+        if whole_column {
+            // Row 1 joins the 30 rows whose A is 4, each with B = 8.
+            assert_eq!(
+                calculated(&state, key(sheet, 1, 4)).0,
+                CalcValue::number(248.0)
+            );
+        }
+    }
 }

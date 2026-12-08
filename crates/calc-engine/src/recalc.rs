@@ -77,7 +77,7 @@
 //! language and consumer layer are left behind.
 
 use crate::contract::*;
-use crate::graph::{AxisInterval, Prerequisite};
+use crate::graph::{AxisInterval, Prerequisite, ReadGroup};
 use crate::random::RandomStream;
 use crate::read::{
     NodeStanding, ObservedEvaluation, Progress, ReadObserver, RecalcView, SnapshotCatalog,
@@ -106,6 +106,7 @@ use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::hash::BuildHasherDefault;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -2571,19 +2572,63 @@ mod parallel {
         for (at, node) in order.iter().enumerate() {
             position[node.slot() as usize] = at as u32;
         }
+        let cache = &state.readers_cache;
         let mut level = vec![0u32; order.len()];
+        // The groups each position is read through (dc-1nbp.10), and, as (reader position,
+        // group) pairs in position order, the groups each position reads.
+        let mut ids: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
+            HashMap::default();
+        let mut produced: Vec<(u32, u32)> = Vec::new();
+        let mut reads: Vec<(u32, u32)> = Vec::new();
         for (at, node) in order.iter().enumerate() {
-            let readers = state.readers_cache.get(*node, live_anchor(state, *node))?;
+            let (_, groups) = cache.get(*node, live_anchor(state, *node))?;
+            for group in groups {
+                let id = match ids.get(group) {
+                    Some(id) => *id,
+                    None => {
+                        let id = u32::try_from(ids.len()).expect("fewer than 2^32 groups");
+                        reads.extend(
+                            cache
+                                .group(*group)?
+                                .iter()
+                                .map(|reader| position[reader.slot() as usize])
+                                .filter(|to| *to != NONE)
+                                .map(|to| (to, id)),
+                        );
+                        ids.insert(*group, id);
+                        id
+                    }
+                };
+                produced.push((at as u32, id));
+            }
+        }
+        reads.sort_unstable();
+        // The highest level, plus one, of the positions ordered so far that each group is read
+        // through.
+        let mut through = vec![0u32; ids.len()];
+        let (mut read, mut made) = (0, 0);
+        for (at, node) in order.iter().enumerate() {
+            while read < reads.len() && reads[read].0 as usize == at {
+                level[at] = level[at].max(through[reads[read].1 as usize]);
+                read += 1;
+            }
+            let (readers, _) = cache.get(*node, live_anchor(state, *node))?;
             let next = level[at] + 1;
             for reader in readers {
                 let to = position[reader.slot() as usize];
                 // A reader the order puts first reads the node through an edge the order left
                 // out (an order around a cycle keeps only the edges placed references make): it
-                // waits for the node if it reads it before the node is staged.
+                // waits for the node if it reads it before the node is staged. A group's reader
+                // takes the levels of the group's producers ordered before it alone.
                 if to != NONE && to as usize > at {
                     let held = &mut level[to as usize];
                     *held = (*held).max(next);
                 }
+            }
+            while made < produced.len() && produced[made].0 as usize == at {
+                let held = &mut through[produced[made].1 as usize];
+                *held = (*held).max(next);
+                made += 1;
             }
         }
         let count = level.iter().max().map_or(0, |max| *max as usize + 1);
@@ -3686,18 +3731,100 @@ fn readers_into(
     out.dedup();
 }
 
+/// [`readers_into`]'s readers of `node` as the reverse index keeps them (dc-1nbp.10): into
+/// `direct`, in ID order and each once, the nodes that read a cell of one of `areas` (not `node`
+/// itself) or the anchor through a cell edge; into `groups`, in order and each once, the shared
+/// reads that cover the anchor (rectangles, whole rows or columns, 3-D spans), whose readers
+/// [`group_readers_into`] gives. A reader may be among the direct ones and a group's, or among
+/// several groups'.
+fn grouped_readers_into(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    node: NodeId,
+    areas: &[GridArea],
+    direct: &mut Vec<NodeId>,
+    groups: &mut Vec<ReadGroup>,
+) {
+    direct.clear();
+    groups.clear();
+    let anchor = live_anchor(state, node);
+    for area in areas {
+        if *area == unknown_shape_reach(anchor) {
+            let mut reached = Vec::new();
+            state.index.dependents_of_area(inputs, *area, &mut reached);
+            reached.sort_unstable();
+            reached.dedup();
+            direct.extend(
+                reached
+                    .into_iter()
+                    .filter(|reader| may_read_blank_in(state, inputs, *reader, *area)),
+            );
+        } else {
+            state.index.dependents_of_area(inputs, *area, direct);
+        }
+    }
+    direct.retain(|reader| *reader != node);
+    state.index.cell_dependents(anchor, direct);
+    if state.tables_deferred {
+        direct.retain(|reader| {
+            !crate::data_table::is_table_cell(inputs, live_anchor(state, *reader))
+        });
+    }
+    direct.sort_unstable();
+    direct.dedup();
+    state.index.groups_of_cell(inputs, anchor, groups);
+    groups.sort_unstable();
+    groups.dedup();
+}
+
+/// Puts into `out`, in ID order and each once, the nodes that read `group`, without data-table
+/// cells while tables wait ([`readers_into`]).
+fn group_readers_into(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    group: ReadGroup,
+    out: &mut Vec<NodeId>,
+) {
+    out.clear();
+    state.index.group_readers(group, out);
+    if state.tables_deferred {
+        out.retain(|reader| !crate::data_table::is_table_cell(inputs, live_anchor(state, *reader)));
+    }
+    out.sort_unstable();
+    out.dedup();
+}
+
+/// Where a closure member's readers lie: its direct readers in [`Closure::edges`] and its groups
+/// in [`Closure::member_groups`], each a start and a count.
+#[derive(Clone, Copy, Debug)]
+struct MemberEdges {
+    start: u32,
+    count: u32,
+    groups_start: u32,
+    groups_count: u32,
+}
+
 /// The dirty closure of a set of roots: its members, and each member's readers, kept by the
 /// member's slot (dc-10d9: in place of a map from node to readers, which ordering a closure of
-/// every formula built anew for every recalculation).
+/// every formula built anew for every recalculation). A closure built without a reach filter
+/// keeps the readers of a shared read once, as a group (dc-1nbp.10): a member's readers are its
+/// direct readers and the readers of its groups, so a range that N formulas read gives its M
+/// cells M group entries and the group N readers, not M x N edges.
 pub(crate) struct Closure {
     slots: usize,
     /// The members, in ID order.
     members: Vec<NodeId>,
-    /// Where each member's readers lie in `edges` (start and count), at the member's slot; no
-    /// readers at any other slot.
-    readers: crate::slots::Slots<(u32, u32)>,
-    /// Every member's readers, each member's run in ID order, one after the other.
+    /// Where each member's readers lie, at the member's slot; nothing at any other slot.
+    readers: crate::slots::Slots<MemberEdges>,
+    /// Every member's direct readers, each member's run in ID order, one after the other.
     edges: Vec<NodeId>,
+    /// Every member's groups, as indices into `groups`, each member's run one after the other.
+    member_groups: Vec<u32>,
+    /// Where each group's readers lie in `group_edges` (start and count).
+    groups: Vec<(u32, u32)>,
+    /// Every group's readers, each group's run in ID order, one after the other; every one a
+    /// member.
+    group_edges: Vec<NodeId>,
 }
 
 impl Closure {
@@ -3706,18 +3833,54 @@ impl Closure {
         &self.members
     }
 
-    /// The readers of the member `node`, in ID order.
-    fn readers(&self, node: NodeId) -> &[NodeId] {
-        let &(start, count) = self.readers.get(node.slot()).expect("a closure member");
-        &self.edges[start as usize..(start + count) as usize]
+    fn edges_of(&self, node: NodeId) -> MemberEdges {
+        *self.readers.get(node.slot()).expect("a closure member")
     }
 
-    /// The members with their readers, as a map.
+    /// The direct readers of the member `node`, in ID order.
+    fn readers(&self, node: NodeId) -> &[NodeId] {
+        let edges = self.edges_of(node);
+        &self.edges[edges.start as usize..(edges.start + edges.count) as usize]
+    }
+
+    /// The groups the member `node` is read through.
+    fn groups_of(&self, node: NodeId) -> &[u32] {
+        let edges = self.edges_of(node);
+        &self.member_groups
+            [edges.groups_start as usize..(edges.groups_start + edges.groups_count) as usize]
+    }
+
+    /// The readers of the group `group`, in ID order.
+    fn group_readers(&self, group: u32) -> &[NodeId] {
+        let (start, count) = self.groups[group as usize];
+        &self.group_edges[start as usize..(start + count) as usize]
+    }
+
+    /// Every reader of the member `node`, direct or through a group, in ID order and each once.
+    fn all_readers(&self, node: NodeId) -> Vec<NodeId> {
+        let mut readers = self.readers(node).to_vec();
+        for group in self.groups_of(node) {
+            readers.extend_from_slice(self.group_readers(*group));
+        }
+        if !self.groups_of(node).is_empty() {
+            readers.sort_unstable();
+            readers.dedup();
+        }
+        readers
+    }
+
+    /// The members with all their readers, as a map: groups expanded.
     fn to_map(&self) -> BTreeMap<NodeId, Vec<NodeId>> {
         self.members
             .iter()
-            .map(|node| (*node, self.readers(*node).to_vec()))
+            .map(|node| (*node, self.all_readers(*node)))
             .collect()
+    }
+
+    /// The entries the closure holds: direct reader edges, group entries and group readers.
+    #[cfg(test)]
+    fn entry_count(&self) -> usize {
+        self.edges.len() + self.member_groups.len() + self.group_edges.len()
     }
 }
 
@@ -3935,17 +4098,20 @@ impl PartialEq for ReadersKey {
     }
 }
 
-/// Each node's readers, as [`readers_into`] found them with the published areas of the node, by
-/// the node's slot, with the node and its anchor (dc-10d9). Ordering a closure of every formula
-/// asked the reverse index for every formula's readers anew each recalculation; while the key
-/// (everything the readers depend on beside the node: [`ReadersKey`]) is unchanged, the readers
-/// found before stand, and a recalculation after a change of literal inputs, or a full one,
-/// reads them from here. Any change of the key empties it. A debug build checks every reader list
-/// it hands out against the reverse index.
+/// Each node's readers, as [`grouped_readers_into`] found them with the published areas of the
+/// node, by the node's slot, with the node and its anchor (dc-10d9), and each group's readers
+/// (dc-1nbp.10). Ordering a closure of every formula asked the reverse index for every formula's
+/// readers anew each recalculation; while the key (everything the readers depend on beside the
+/// node: [`ReadersKey`]) is unchanged, the readers found before stand, and a recalculation after a
+/// change of literal inputs, or a full one, reads them from here. Any change of the key empties
+/// it. A debug build checks every member's readers it hands out, groups expanded, against the
+/// reverse index.
 #[derive(Debug, Default)]
 pub(crate) struct ReadersCache {
     key: Option<ReadersKey>,
-    entries: Vec<Option<(NodeId, CellKey, Box<[NodeId]>)>>,
+    entries: Vec<Option<CachedReaders>>,
+    /// Each group's readers, as [`group_readers_into`] found them.
+    groups: HashMap<ReadGroup, Box<[NodeId]>, BuildHasherDefault<crate::graph::BlockHasher>>,
     /// Each live node's place in cell order (sheet ID, then row, then column), by slot: the ready
     /// queue orders by it (dc-dxm: a u32 compares faster than a cell, and the order is the same).
     ranks: Vec<u32>,
@@ -3984,6 +4150,7 @@ impl ReadersCache {
         };
         if self.key.as_ref() != Some(&key) {
             self.entries.clear();
+            self.groups.clear();
             self.full_order = None;
             self.full_levels = std::sync::OnceLock::new();
             self.ranks.clear();
@@ -4001,19 +4168,111 @@ impl ReadersCache {
         self.ranks[node.slot() as usize]
     }
 
-    fn get(&self, node: NodeId, anchor: CellKey) -> Option<&[NodeId]> {
+    /// The direct readers and the groups of `node` at `anchor`, when found before.
+    fn get(&self, node: NodeId, anchor: CellKey) -> Option<(&[NodeId], &[ReadGroup])> {
         match self.entries.get(node.slot() as usize) {
-            Some(Some((held, at, readers))) if *held == node && *at == anchor => Some(readers),
+            Some(Some(held)) if held.node == node && held.anchor == anchor => {
+                Some((&held.direct, &held.groups))
+            }
             _ => None,
         }
     }
 
-    fn insert(&mut self, node: NodeId, anchor: CellKey, readers: &[NodeId]) {
+    fn insert(&mut self, node: NodeId, anchor: CellKey, direct: &[NodeId], groups: &[ReadGroup]) {
         let slot = node.slot() as usize;
         if slot >= self.entries.len() {
             self.entries.resize_with(slot + 1, || None);
         }
-        self.entries[slot] = Some((node, anchor, readers.into()));
+        self.entries[slot] = Some(CachedReaders {
+            node,
+            anchor,
+            direct: direct.into(),
+            groups: groups.into(),
+        });
+    }
+
+    /// The readers of `group`, when found before.
+    fn group(&self, group: ReadGroup) -> Option<&[NodeId]> {
+        self.groups.get(&group).map(|readers| &readers[..])
+    }
+}
+
+/// One node's readers in a [`ReadersCache`].
+#[derive(Debug)]
+struct CachedReaders {
+    node: NodeId,
+    anchor: CellKey,
+    direct: Box<[NodeId]>,
+    groups: Box<[ReadGroup]>,
+}
+
+/// Puts into `direct` and `groups` the readers of `node`, from `cache` when it holds them and
+/// from the reverse index otherwise ([`grouped_readers_into`]), filling `cache`.
+fn member_readers(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    cache: Option<&mut ReadersCache>,
+    node: NodeId,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    direct: &mut Vec<NodeId>,
+    groups: &mut Vec<ReadGroup>,
+) {
+    let anchor = live_anchor(state, node);
+    if let Some((held, held_groups)) = cache.as_deref().and_then(|cache| cache.get(node, anchor)) {
+        direct.clear();
+        direct.extend_from_slice(held);
+        groups.clear();
+        groups.extend_from_slice(held_groups);
+        #[cfg(debug_assertions)]
+        {
+            let mut expanded = direct.clone();
+            let mut readers = Vec::new();
+            for group in groups.iter() {
+                match cache.as_deref().and_then(|cache| cache.group(*group)) {
+                    Some(held) => expanded.extend_from_slice(held),
+                    None => {
+                        group_readers_into(state, inputs, *group, &mut readers);
+                        expanded.extend_from_slice(&readers);
+                    }
+                }
+            }
+            expanded.sort_unstable();
+            expanded.dedup();
+            let mut fresh = Vec::new();
+            readers_into(state, inputs, node, &areas(node), &mut fresh);
+            debug_assert_eq!(expanded, fresh, "the cached readers of {node:?} stand");
+        }
+        return;
+    }
+    grouped_readers_into(state, inputs, node, &areas(node), direct, groups);
+    if let Some(cache) = cache {
+        cache.insert(node, anchor, direct, groups);
+    }
+}
+
+/// Puts into `out` the readers of `group`, from `cache` when it holds them and from the reverse
+/// index otherwise ([`group_readers_into`]), filling `cache`.
+fn readers_of_group(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    cache: Option<&mut ReadersCache>,
+    group: ReadGroup,
+    out: &mut Vec<NodeId>,
+) {
+    if let Some(held) = cache.as_deref().and_then(|cache| cache.group(group)) {
+        out.clear();
+        out.extend_from_slice(held);
+        #[cfg(debug_assertions)]
+        {
+            let mut fresh = Vec::new();
+            group_readers_into(state, inputs, group, &mut fresh);
+            debug_assert_eq!(*out, fresh, "the cached readers of {group:?} stand");
+        }
+        return;
+    }
+    group_readers_into(state, inputs, group, out);
+    if let Some(cache) = cache {
+        cache.groups.insert(group, out.as_slice().into());
     }
 }
 
@@ -4033,12 +4292,12 @@ fn closure_with(
     }
 }
 
-/// The most reader edges a recalculation's closure may hold (dc-1nbp.10): some 1 GiB of node IDs,
-/// with as many again in the readers cache. Past it the recalculation is refused before memory
-/// runs out. A formula over a range that other formulas share gives the range's cells one edge
-/// to each of them (px1, 2026-11-21: 100M edges at 10k rows of `=B[r]/SUM(B$1:B$N)`, which
-/// calculated; some 900M at 30k rows, which aborted allocating); grouping such readers is the
-/// rest of dc-1nbp.10.
+/// The most entries a recalculation's closure may hold (dc-1nbp.10): some 1 GiB of node IDs, with
+/// as many again in the readers cache. Past it the recalculation is refused before memory runs
+/// out. Expanded, a range that other formulas share gave each of its cells one edge to each of
+/// them (px1, 2026-11-21: 100M edges at 10k rows of `=B[r]/SUM(B$1:B$N)`, which calculated; some
+/// 900M at 30k rows, which aborted allocating); kept as a group it gives each cell one entry and
+/// the group one per reader. A closure with a reach filter is still expanded.
 pub(crate) const CLOSURE_EDGE_LIMIT: usize = 1 << 27;
 
 /// A closure that would hold more reader edges than its limit.
@@ -4054,7 +4313,10 @@ impl From<ClosureTooLarge> for StartError {
     }
 }
 
-/// [`closure_with`] that stops once its edges would pass `limit`.
+/// [`closure_with`] that stops once its entries ([`Closure`]'s direct edges, group entries and
+/// group readers) would pass `limit`. Without a reach filter the closure keeps shared reads as
+/// groups; a reach filter decides per producer and reader, so with one every member's readers
+/// are expanded, as before groups.
 fn bounded_closure(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -4068,6 +4330,11 @@ fn bounded_closure(
     let mut member = crate::slots::Slots::new(slots, roots.len());
     let mut readers = crate::slots::Slots::new(slots, roots.len());
     let mut edges: Vec<NodeId> = Vec::new();
+    let mut member_groups: Vec<u32> = Vec::new();
+    let mut group_index: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
+        HashMap::default();
+    let mut groups: Vec<(u32, u32)> = Vec::new();
+    let mut group_edges: Vec<NodeId> = Vec::new();
     let mut members: Vec<NodeId> = Vec::with_capacity(roots.len());
     for node in roots {
         member.insert(node.slot(), ());
@@ -4075,62 +4342,129 @@ fn bounded_closure(
     }
     let mut stack = members.clone();
     let mut found = Vec::new();
+    let mut keys = Vec::new();
+    let mut group_found = Vec::new();
     let mut held_back = false;
     while let Some(node) = stack.pop() {
-        let anchor = live_anchor(state, node);
-        match cache.as_deref().and_then(|cache| cache.get(node, anchor)) {
-            Some(cached) => {
-                found.clear();
-                found.extend_from_slice(cached);
-                #[cfg(debug_assertions)]
-                {
-                    let mut fresh = Vec::new();
-                    readers_into(state, inputs, node, &areas(node), &mut fresh);
-                    debug_assert_eq!(found, fresh, "the cached readers of {node:?} stand");
-                }
-            }
+        member_readers(
+            state,
+            inputs,
+            cache.as_deref_mut(),
+            node,
+            areas,
+            &mut found,
+            &mut keys,
+        );
+        let groups_start = member_groups.len();
+        match reach {
             None => {
-                readers_into(state, inputs, node, &areas(node), &mut found);
-                if let Some(cache) = cache.as_deref_mut() {
-                    cache.insert(node, anchor, &found);
+                for &reader in &found {
+                    if member.get(reader.slot()).is_none() {
+                        member.insert(reader.slot(), ());
+                        members.push(reader);
+                        stack.push(reader);
+                    }
+                }
+                for key in &keys {
+                    let index = match group_index.get(key) {
+                        Some(index) => *index,
+                        None => {
+                            readers_of_group(
+                                state,
+                                inputs,
+                                cache.as_deref_mut(),
+                                *key,
+                                &mut group_found,
+                            );
+                            for &reader in &group_found {
+                                if member.get(reader.slot()).is_none() {
+                                    member.insert(reader.slot(), ());
+                                    members.push(reader);
+                                    stack.push(reader);
+                                }
+                            }
+                            let index =
+                                u32::try_from(groups.len()).expect("fewer than 2^32 groups");
+                            let start = u32::try_from(group_edges.len())
+                                .expect("fewer than 2^32 group readers in a closure");
+                            let count = u32::try_from(group_found.len())
+                                .expect("fewer than 2^32 readers of a group");
+                            groups.push((start, count));
+                            group_edges.extend_from_slice(&group_found);
+                            group_index.insert(*key, index);
+                            index
+                        }
+                    };
+                    member_groups.push(index);
+                }
+            }
+            Some(reach) => {
+                for key in &keys {
+                    readers_of_group(state, inputs, cache.as_deref_mut(), *key, &mut group_found);
+                    found.extend_from_slice(&group_found);
+                }
+                if !keys.is_empty() {
+                    found.sort_unstable();
+                    found.dedup();
+                }
+                for &reader in &found {
+                    let slot = reader.slot();
+                    if member.get(slot).is_none() {
+                        if !reach(node, reader) {
+                            held_back = true;
+                            continue;
+                        }
+                        member.insert(slot, ());
+                        members.push(reader);
+                        stack.push(reader);
+                    }
                 }
             }
         }
-        for &reader in &found {
-            let slot = reader.slot();
-            if member.get(slot).is_none() {
-                if reach.is_some_and(|reach| !reach(node, reader)) {
-                    held_back = true;
-                    continue;
-                }
-                member.insert(slot, ());
-                members.push(reader);
-                stack.push(reader);
-            }
-        }
-        if limit.is_some_and(|limit| edges.len() + found.len() > limit) {
+        if limit.is_some_and(|limit| {
+            edges.len() + found.len() + member_groups.len() + group_edges.len() > limit
+        }) {
             return Err(ClosureTooLarge);
         }
         let start = u32::try_from(edges.len()).expect("fewer than 2^32 edges in a closure");
         let count = u32::try_from(found.len()).expect("fewer than 2^32 readers of a node");
-        readers.insert(node.slot(), (start, count));
+        let groups_start = u32::try_from(groups_start).expect("fewer than 2^32 group entries");
+        let groups_count = u32::try_from(member_groups.len())
+            .expect("fewer than 2^32 group entries")
+            - groups_start;
+        readers.insert(
+            node.slot(),
+            MemberEdges {
+                start,
+                count,
+                groups_start,
+                groups_count,
+            },
+        );
         edges.extend_from_slice(&found);
     }
     if held_back {
         // A reader the filter held back stays out unless another member reached it; the edges
-        // to readers that stayed out go.
+        // to readers that stayed out go. A filtered closure has no groups.
         let mut kept = Vec::with_capacity(edges.len());
         for node in &members {
-            let &(start, count) = readers.get(node.slot()).expect("a closure member");
+            let held = *readers.get(node.slot()).expect("a closure member");
             let first = u32::try_from(kept.len()).expect("fewer than 2^32 edges in a closure");
             kept.extend(
-                edges[start as usize..(start + count) as usize]
+                edges[held.start as usize..(held.start + held.count) as usize]
                     .iter()
                     .copied()
                     .filter(|reader| member.get(reader.slot()).is_some()),
             );
             let count = u32::try_from(kept.len()).expect("fewer than 2^32 edges") - first;
-            readers.insert(node.slot(), (first, count));
+            readers.insert(
+                node.slot(),
+                MemberEdges {
+                    start: first,
+                    count,
+                    ..held
+                },
+            );
         }
         edges = kept;
     }
@@ -4140,6 +4474,9 @@ fn bounded_closure(
         members,
         readers,
         edges,
+        member_groups,
+        groups,
+        group_edges,
     })
 }
 
@@ -4649,10 +4986,12 @@ fn range_reference_order(
         );
         readers.insert(
             producer.slot(),
-            (
-                u32::try_from(first).expect("bounded edges"),
-                u32::try_from(edges.len() - first).expect("bounded edges"),
-            ),
+            MemberEdges {
+                start: u32::try_from(first).expect("bounded edges"),
+                count: u32::try_from(edges.len() - first).expect("bounded edges"),
+                groups_start: 0,
+                groups_count: 0,
+            },
         );
     }
     let closure = Closure {
@@ -4660,6 +4999,9 @@ fn range_reference_order(
         members: previous.clone(),
         readers,
         edges,
+        member_groups: Vec::new(),
+        groups: Vec::new(),
+        group_edges: Vec::new(),
     };
     order(
         &closure,
@@ -4687,19 +5029,30 @@ fn order<K: Ord + Copy>(
     key: impl Fn(NodeId) -> K,
     anchor: impl Fn(NodeId) -> CellKey,
 ) -> Result<Vec<NodeId>, Vec<CellKey>> {
-    if closure.edges.is_empty() {
+    if closure.edges.is_empty() && closure.member_groups.is_empty() {
         let mut order = closure.members.clone();
         order.sort_unstable_by_key(|&node| (key(node), node));
         return Ok(order);
     }
+    // A reader waits once for each path to it: each direct producer, and each group it reads
+    // through. A group is done the moment its last producer is ordered (it is never queued), so
+    // a reader becomes ready exactly when its last producer is ordered, as with every member's
+    // readers expanded (dc-1nbp.10).
     let mut waiting = crate::slots::Slots::new(closure.slots, closure.members().len());
     for node in closure.members() {
         waiting.insert(node.slot(), 0u32);
     }
+    let mut group_waiting = vec![0u32; closure.groups.len()];
     for node in closure.members() {
         for reader in closure.readers(*node) {
             *waiting.get_mut(reader.slot()).expect("a closure reader") += 1;
         }
+        for group in closure.groups_of(*node) {
+            group_waiting[*group as usize] += 1;
+        }
+    }
+    for reader in &closure.group_edges {
+        *waiting.get_mut(reader.slot()).expect("a closure reader") += 1;
     }
     let mut ready: BinaryHeap<Reverse<(K, NodeId)>> = closure
         .members()
@@ -4708,13 +5061,25 @@ fn order<K: Ord + Copy>(
         .map(|node| Reverse((key(*node), *node)))
         .collect();
     let mut order = Vec::with_capacity(closure.members().len());
+    let mut release = |reader: NodeId, ready: &mut BinaryHeap<Reverse<(K, NodeId)>>| {
+        let count = waiting.get_mut(reader.slot()).expect("a closure reader");
+        *count -= 1;
+        if *count == 0 {
+            ready.push(Reverse((key(reader), reader)));
+        }
+    };
     while let Some(Reverse((_, node))) = ready.pop() {
         order.push(node);
         for &reader in closure.readers(node) {
-            let count = waiting.get_mut(reader.slot()).expect("a closure reader");
+            release(reader, &mut ready);
+        }
+        for &group in closure.groups_of(node) {
+            let count = &mut group_waiting[group as usize];
             *count -= 1;
             if *count == 0 {
-                ready.push(Reverse((key(reader), reader)));
+                for &reader in closure.group_readers(group) {
+                    release(reader, &mut ready);
+                }
             }
         }
     }
@@ -7512,5 +7877,149 @@ mod footprint_tests {
             [cell(2)],
             "a cleared footprint files an area again"
         );
+    }
+}
+
+#[cfg(test)]
+mod closure_tests {
+    use super::*;
+    use calc_doc_model::{
+        AuthoredRevision, CellInput, FiniteNumber, FormulaText, OpBatch, SheetEntry, SheetKey,
+        SheetName, SheetVisibility, WorkbookOp,
+    };
+    use calc_value::IdAllocator;
+
+    fn sheet_entry(id: SheetId, key: u32, name: &str) -> SheetEntry {
+        SheetEntry::new(
+            id,
+            SheetKey::new(key),
+            SheetName::new(ExcelText::from_interop_assignment(name)).unwrap(),
+            SheetVisibility::Visible,
+        )
+    }
+
+    fn set(sheet: SheetId, row: u32, column: u32, input: CellInput) -> WorkbookOp {
+        WorkbookOp::SetCell {
+            at: CellKey::new(sheet, row, column).unwrap(),
+            input,
+        }
+    }
+
+    fn formula(text: &str) -> CellInput {
+        CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(text)).unwrap())
+    }
+
+    fn number(value: f64) -> CellInput {
+        CellInput::Number(FiniteNumber::new(value).unwrap())
+    }
+
+    /// A workbook of shared reads of every kind: one rectangle read by every row, running totals
+    /// (a rectangle each), whole columns and rows, a 3-D span, another sheet's reads, and, with
+    /// `cyclic`, a cycle through a rectangle and a formula that reads a range holding itself.
+    fn workbook(cyclic: bool) -> Arc<ModelRoot> {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let (one, two) = (ids.issue().unwrap(), ids.issue().unwrap());
+        let mut operations = Vec::new();
+        for row in 1..=30 {
+            operations.push(set(one, row, 1, number(f64::from(row % 7))));
+            operations.push(set(one, row, 2, formula(&format!("A{row}*2"))));
+            operations.push(set(one, row, 3, formula(&format!("B{row}/SUM(B$1:B$30)"))));
+            operations.push(set(one, row, 4, formula(&format!("SUMIF(A:A,A{row},B:B)"))));
+            operations.push(set(one, row, 5, formula(&format!("SUM($C$1:C{row})"))));
+        }
+        operations.push(set(one, 1, 6, formula("SUM(2:3)")));
+        operations.push(set(one, 5, 7, formula("SUM(Sheet1:Sheet2!A1:B3)+F1")));
+        operations.push(set(two, 1, 1, number(3.0)));
+        operations.push(set(two, 1, 2, formula("Sheet1!C5*2")));
+        operations.push(set(two, 1, 3, formula("SUM(Sheet1!B:B)+B1")));
+        operations.push(set(two, 2, 3, formula("SUM(Sheet1!E1:E30)+Sheet1!G5")));
+        if cyclic {
+            operations.push(set(one, 1, 8, formula("H2+1")));
+            operations.push(set(one, 2, 8, formula("H1+SUM(B1:B3)")));
+            operations.push(set(one, 5, 9, formula("SUM(I1:I10)")));
+            operations.push(set(one, 6, 9, formula("I5+1")));
+        }
+        ModelRoot::new(
+            AuthoredRevision::new(0),
+            vec![sheet_entry(one, 1, "Sheet1"), sheet_entry(two, 2, "Sheet2")],
+        )
+        .unwrap()
+        .apply(&OpBatch {
+            base: AuthoredRevision::new(0),
+            operations,
+        })
+        .unwrap()
+    }
+
+    /// dc-1nbp.10: a closure that keeps shared reads as groups has the members, the readers
+    /// (groups expanded) and the order of one that expands every member's readers, cycles
+    /// included, and fewer entries.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_grouped_closure_keeps_the_members_readers_and_order_of_the_expanded_one() {
+        for cyclic in [false, true] {
+            let root = workbook(cyclic);
+            let mut state = EngineState::new(&root);
+            for calculated in [false, true] {
+                if calculated {
+                    let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+                    let mut observer = crate::read::Unobserved;
+                    assert_eq!(
+                        step(
+                            &mut state,
+                            &root,
+                            &mut work,
+                            WorkBudget::UNLIMITED,
+                            &mut observer
+                        ),
+                        RecalcProgress::Complete
+                    );
+                    finish(&mut state, &root, work).unwrap();
+                }
+                let every: BTreeSet<NodeId> = state.by_anchor.values().copied().collect();
+                let mut roots = vec![every.clone()];
+                // One root per shared input, as an edit makes.
+                roots.extend(every.iter().take(5).map(|node| BTreeSet::from([*node])));
+                for roots in roots {
+                    for published in [false, true] {
+                        let areas = |node| {
+                            if published {
+                                published_areas(&state, &root, node)
+                            } else {
+                                invalidation_areas(&state, &root, node)
+                            }
+                        };
+                        let grouped =
+                            bounded_closure(&state, &root, &roots, None, &areas, None, None)
+                                .unwrap();
+                        let all = |_: NodeId, _: NodeId| true;
+                        let expanded =
+                            bounded_closure(&state, &root, &roots, None, &areas, Some(&all), None)
+                                .unwrap();
+                        assert!(expanded.groups.is_empty());
+                        assert_eq!(grouped.members(), expanded.members());
+                        assert_eq!(grouped.to_map(), expanded.to_map());
+                        let anchor = |node| live_anchor(&state, node);
+                        let ordered = order(&grouped, anchor, anchor);
+                        assert_eq!(ordered, order(&expanded, anchor, anchor));
+                        // Nodes are bound, and their edges filed, by the first recalculation.
+                        if calculated {
+                            assert!(cyclic || ordered.is_ok());
+                            if roots == every {
+                                assert_eq!(ordered.is_err(), cyclic);
+                            }
+                        }
+                        if calculated && roots == every {
+                            assert!(
+                                grouped.entry_count() < expanded.entry_count(),
+                                "{} entries grouped, {} expanded",
+                                grouped.entry_count(),
+                                expanded.entry_count()
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
