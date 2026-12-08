@@ -572,27 +572,62 @@ fn stage_slice<T>(
     let refuse = |message: &str| {
         CommandError::Document(EditError::SheetOperation(format!("{message} (dc-8wp)")))
     };
-    if !pivot_change
-        && batch.operations.iter().any(|op| match op {
-            WorkbookOp::SetCell { at, .. } => host.model.definitions().pivots().contains(*at),
-            WorkbookOp::Clear { area } => host
-                .model
-                .definitions()
-                .pivots()
+    // Clearing all of a pivot's output, with its report filters, removes the pivot; its cache stays (m5
+    // out-clear-all, out-clear-pivot-table).
+    let current_pivots = host.model.definitions().pivots().clone();
+    let removed: Vec<String> = if pivot_change {
+        Vec::new()
+    } else {
+        crate::pivot::cleared_outputs(
+            &current_pivots,
+            batch.operations.iter().filter_map(|op| match op {
+                WorkbookOp::Clear { area } => Some(*area),
+                _ => None,
+            }),
+        )
+    };
+    if !pivot_change {
+        let kept = || {
+            current_pivots
                 .tables()
-                .any(|t| t.area.intersection(*area).is_some()),
-            WorkbookOp::SetArray { array, .. } => host
-                .model
-                .definitions()
-                .pivots()
-                .tables()
-                .any(|t| t.area.intersection(array.area()).is_some()),
-            _ => false,
-        })
-    {
-        return Err(refuse(
-            "Pivot output is owned by its table; edit its source data and refresh",
-        ));
+                .filter(|t| !removed.contains(&t.part))
+        };
+        for op in &batch.operations {
+            let touched = match op {
+                WorkbookOp::SetCell { at, .. } => {
+                    if let Some(table) = kept().find(|t| t.area.contains(*at)) {
+                        if crate::pivot::in_data_body(table, *at) {
+                            // Excel's refusal of a value typed into a data cell (m5 out-set-data-cell).
+                            return Err(CommandError::Document(EditError::SheetOperation(
+                                "We can't change this part of the PivotTable.".into(),
+                            )));
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                WorkbookOp::Clear { area } => kept().any(|t| t.area.intersection(*area).is_some()),
+                WorkbookOp::SetArray { array, .. } => {
+                    kept().any(|t| t.area.intersection(array.area()).is_some())
+                }
+                _ => false,
+            };
+            if touched {
+                return Err(refuse(
+                    "Pivot output is owned by its table; edit its source data and refresh",
+                ));
+            }
+        }
+    }
+    if !removed.is_empty() {
+        let mut next = (*current_pivots).clone();
+        for tables in next.sheets.values_mut() {
+            tables.tables.retain(|t| !removed.contains(&t.part));
+        }
+        batch
+            .operations
+            .push(WorkbookOp::SetPivots(std::sync::Arc::new(next)));
     }
     let pivots = host.model.definitions().pivots();
     for op in &batch.operations {

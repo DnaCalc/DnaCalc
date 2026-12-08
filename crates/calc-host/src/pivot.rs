@@ -1412,6 +1412,53 @@ pub(crate) fn prepare_move(
     Ok(edits)
 }
 
+/// A pivot's output as Excel's TableRange2 has it: the table and, above it, its report filters and the blank row
+/// under them.
+pub(crate) fn output_extent(table: &PivotTable) -> GridArea {
+    let first = table.area.first();
+    let top = first
+        .row()
+        .saturating_sub(table.page_fields.len() as u32 + u32::from(!table.page_fields.is_empty()))
+        .max(1);
+    CellKey::new(first.sheet(), top, first.column())
+        .ok()
+        .and_then(|start| GridArea::new(start, table.area.last()).ok())
+        .unwrap_or(table.area)
+}
+
+/// The pivots whose whole output (with its report filters) lies inside one of the cleared areas: Excel removes such
+/// a pivot and keeps its cache (m5 out-clear-all, out-clear-pivot-table).
+pub(crate) fn cleared_outputs(
+    state: &PivotState,
+    cleared: impl Iterator<Item = GridArea> + Clone,
+) -> Vec<String> {
+    state
+        .tables()
+        .filter(|t| {
+            let extent = output_extent(t);
+            cleared
+                .clone()
+                .any(|area| area.contains(extent.first()) && area.contains(extent.last()))
+        })
+        .map(|t| t.part.clone())
+        .collect()
+}
+
+/// Whether `at` is one of a pivot's value cells: at or below its first data row and right of its row labels
+/// (`location` firstDataRow and firstDataCol).
+pub(crate) fn in_data_body(table: &PivotTable, at: CellKey) -> bool {
+    let offset = |name: &str| table.location.get(name).and_then(|v| v.parse::<u32>().ok());
+    let (Some(row), Some(column)) = (offset("firstDataRow"), offset("firstDataCol")) else {
+        return false;
+    };
+    let first = table.area.first();
+    !table.collapsed
+        && !table.data_fields.is_empty()
+        && table.area.contains(at)
+        && at.row() >= first.row() + row
+        && at.column() >= first.column() + column
+}
+
 /// Whether a cell shift (`area` and the cells it moves, `tail`) leaves every pivot as it was, as Excel's capture
 /// shows (m5 out-ins-cells-beside-down; src-ins-cells-partial-down and src-del-cells-partial-up: a worksheet
 /// source over more columns than the shift keeps its reference and the next refresh reads the moved cells).
@@ -1431,19 +1478,7 @@ pub(crate) fn cell_shift_beside_pivots(
         return Err(fail("Unread pivot definitions prevent shifting cells"));
     }
     for table in state.tables() {
-        // The output and, above it, its report filters and the blank row under them.
-        let first = table.area.first();
-        let top = first
-            .row()
-            .saturating_sub(
-                table.page_fields.len() as u32 + u32::from(!table.page_fields.is_empty()),
-            )
-            .max(1);
-        let extent = CellKey::new(first.sheet(), top, first.column())
-            .ok()
-            .and_then(|start| GridArea::new(start, table.area.last()).ok())
-            .unwrap_or(table.area);
-        if overlaps(extent, tail) {
+        if overlaps(output_extent(table), tail) {
             // Excel adds a calculated item or hides an item (out-ins-cells-partial-down, out-del-cells-partial-up).
             return Err(unmeasured(
                 "Inserting or deleting cells inside or below a pivot is not modelled",

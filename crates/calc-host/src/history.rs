@@ -347,7 +347,17 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::DataModel(model.clone()));
         }
     }
-    if edits.iter().any(|e| matches!(e, CellEdit::Pivots(_))) {
+    // A clear of a pivot's whole output removes the pivot (command.rs); undo brings the definitions back.
+    if edits.iter().any(|e| matches!(e, CellEdit::Pivots(_)))
+        || !crate::pivot::cleared_outputs(
+            definitions.pivots(),
+            edits.iter().filter_map(|e| match e {
+                CellEdit::Clear { area } => Some(*area),
+                _ => None,
+            }),
+        )
+        .is_empty()
+    {
         inverse.push(CellEdit::Pivots(definitions.pivots().clone()));
     }
     if edits.iter().any(|e| matches!(e, CellEdit::Tables(_))) {

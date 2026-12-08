@@ -2207,3 +2207,71 @@ fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel()
         assert_eq!(book.host().revision(), revision, "{id}");
     }
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set and saves it to a package.
+fn dc_8wp_16__writing_and_clearing_pivot_output_cells_follow_excel() {
+    // out-set-data-cell: a value typed into a data cell is refused with Excel's text and nothing changes.
+    let want = excel("out-set-data-cell");
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::EnterCell {
+        at: at(out, "D7"),
+        text: "1".into(),
+    });
+    assert!(!receipt.accepted());
+    assert!(format!("{receipt:?}").contains(&want.act), "{receipt:?}");
+    assert_eq!(book.host().revision(), revision);
+    // out-clear-all (Range("C4:H9").Clear) and out-clear-pivot-table (TableRange2.Clear): clearing all of the output
+    // removes the pivot; the other cells stay; the save has no pivot table and there is nothing to refresh.
+    for id in ["out-clear-all", "out-clear-pivot-table"] {
+        let want = excel(id);
+        assert_eq!(want.pivots[1], "-", "{id}");
+        let mut book = open(BASE_RANGE);
+        let out = sheet(&book, "Out");
+        let receipt = book.dispatch(SkinIntent::Edit {
+            edits: vec![calc_host::CellEdit::Clear {
+                area: GridArea::new(at(out, "C4"), at(out, "H9")).unwrap(),
+            }],
+        });
+        assert!(receipt.accepted(), "{id}: {receipt:?}");
+        assert_eq!(pivot_now(&book), "-", "{id}");
+        // Undo brings the pivot back; redo takes it away again.
+        assert!(book.dispatch(SkinIntent::Undo).accepted(), "{id}");
+        assert_eq!(pivot_now(&book), "m5@C4:H9@Src!R2C2:R14C5", "{id}: undone");
+        assert!(book.dispatch(SkinIntent::Redo).accepted(), "{id}");
+        assert_eq!(pivot_now(&book), "-", "{id}: redone");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        assert_eq!(
+            dna_cells(&book, area),
+            excel_cells_at(id, "1", area),
+            "{id}"
+        );
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved)
+            .unwrap_or_else(|why| panic!("{id}: save refused: {why:?}"));
+        assert!(
+            !String::from_utf8_lossy(&saved).contains("pivotTables/pivotTable"),
+            "{id}: the saved package still names a pivot table part"
+        );
+        let reopened = open(&saved);
+        assert_eq!(pivot_now(&reopened), "-", "{id}: reopened");
+        assert_eq!(
+            dna_cells(&reopened, area),
+            excel_cells_at(id, "1", area),
+            "{id}: reopened"
+        );
+    }
+    // A clear of part of the output is not measured: refused, nothing changed.
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::Edit {
+        edits: vec![calc_host::CellEdit::Clear {
+            area: GridArea::new(at(out, "C4"), at(out, "H8")).unwrap(),
+        }],
+    });
+    assert!(!receipt.accepted());
+    assert_eq!(book.host().revision(), revision);
+}
