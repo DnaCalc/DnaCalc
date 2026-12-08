@@ -59,6 +59,7 @@ workbook_commands! { WorkbookCommand => Intent {
         rows: Vec<i32>,
         columns: Vec<i32>,
         pages: Vec<u32>,
+        values: Option<Vec<dna_calc_model::projection::PivotValue>>,
     },
     PivotRefresh {
         sheet: Target => wire_sheet,

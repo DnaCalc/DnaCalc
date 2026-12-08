@@ -2778,6 +2778,7 @@ impl Server {
                 rows,
                 columns,
                 pages,
+                values,
             } => SkinIntent::Command(calc_host::WorkbookCommand::PivotSetLayout {
                 sheet: sheet.id(),
                 revision,
@@ -2785,6 +2786,17 @@ impl Server {
                 rows,
                 columns,
                 pages,
+                values: values.map(|values| {
+                    values
+                        .into_iter()
+                        .map(|value| calc_host::PivotValueField {
+                            existing: value.existing,
+                            field: value.field,
+                            subtotal: value.subtotal,
+                            caption: value.caption,
+                        })
+                        .collect()
+                }),
             }),
             Intent::PivotRefresh {
                 sheet,

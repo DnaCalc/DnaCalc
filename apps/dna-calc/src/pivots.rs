@@ -176,6 +176,7 @@ fn pivot_layout_editor(
                     rows,
                     columns,
                     pages: Vec::new(),
+                    values: None,
                 },
                 move |outcome| {
                     if outcome.accepted {

@@ -963,6 +963,7 @@ pub(crate) fn prepare_missing_items_limit(
 }
 
 /// Recompute an edited field layout from the current cache records, without reading source cells.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_set_layout(
     host: &HostState,
     sheet: SheetId,
@@ -971,6 +972,7 @@ pub(crate) fn prepare_set_layout(
     rows: Vec<i32>,
     columns: Vec<i32>,
     pages: Vec<u32>,
+    values: Option<Vec<crate::PivotValueField>>,
 ) -> Result<Vec<CellEdit>, String> {
     if revision != host.revision().get() {
         return Err(fail(
@@ -1037,14 +1039,21 @@ pub(crate) fn prepare_set_layout(
     if pages_changed && pages.len() > 1 {
         return Err(unmeasured("Several report filters are not modelled"));
     }
-    if selected.data_fields.is_empty() || (selected.data_fields.len() > 1) != seen.contains(&-2) {
-        return Err(fail("This layout change needs a valid Values position"));
-    }
     let cache = before
         .caches
         .caches
         .get(&selected.cache_id)
         .ok_or_else(|| fail("The source cache is unavailable"))?;
+    let data_fields = match &values {
+        None => selected.data_fields.clone(),
+        Some(values) => {
+            let names: Vec<String> = cache.fields.iter().map(|f| f.name.clone()).collect();
+            layout_value_fields(selected, &names, values)?
+        }
+    };
+    if data_fields.is_empty() || (data_fields.len() > 1) != seen.contains(&-2) {
+        return Err(fail("This layout change needs a valid Values position"));
+    }
     if !cache.unsupported.is_empty() {
         return Err(fail("This source cache cannot be used for a layout change"));
     }
@@ -1137,6 +1146,16 @@ pub(crate) fn prepare_set_layout(
         .get_mut(&sheet)
         .and_then(|s| s.tables.iter_mut().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    if values.is_some() {
+        for (index, field) in changed.fields.iter_mut().enumerate() {
+            if data_fields.iter().any(|data| data.field as usize == index) {
+                field.attributes.insert("dataField".into(), "1".into());
+            } else {
+                field.attributes.remove("dataField");
+            }
+        }
+        changed.data_fields = data_fields;
+    }
     changed.row_fields = rows;
     changed.column_fields = columns;
     changed.page_fields = pages
@@ -2028,6 +2047,96 @@ pub fn source_fields(host: &HostState, area: GridArea) -> Result<Vec<String>, St
     }
     Ok(names)
 }
+/// The operation word of a value field's default caption (`Sum of Amount`) for the aggregations a pivot is created
+/// or edited with.
+fn operation_caption(subtotal: &str) -> Option<&'static str> {
+    Some(match subtotal {
+        "sum" => "Sum",
+        "count" => "Count",
+        "countNums" => "Count Numbers",
+        "min" => "Min",
+        "max" => "Max",
+        "average" => "Average",
+        _ => return None,
+    })
+}
+
+/// The value fields of a layout change. A kept value field keeps its number format and display settings and takes the
+/// aggregation and caption given; a new one is written as Excel's `AddDataField` writes it (`name`, `fld`,
+/// `baseField="0"`, `baseItem="0"`, `subtotal` unless it is a sum; m5 lay-clean-add-data).
+fn layout_value_fields(
+    selected: &PivotTable,
+    names: &[String],
+    values: &[crate::PivotValueField],
+) -> Result<Vec<PivotDataField>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
+    if values.is_empty() {
+        return Err(unmeasured(
+            "A layout change that removes every value field is not modelled",
+        ));
+    }
+    let mut kept = BTreeSet::new();
+    let mut captions: Vec<String> = Vec::new();
+    let mut fields = Vec::new();
+    for value in values {
+        let name = names
+            .get(value.field as usize)
+            .ok_or_else(|| fail("Choose a source field to aggregate"))?;
+        let operation = operation_caption(&value.subtotal)
+            .ok_or_else(|| fail("Choose a supported value aggregation"))?;
+        let caption = if value.caption.is_empty() {
+            format!("{operation} of {name}")
+        } else {
+            value.caption.clone()
+        };
+        // Excel names a value field apart from every other value field and source field; that rule is not
+        // measured, so a clash is refused.
+        if captions.iter().any(|c| text_equal(c, &caption))
+            || names.iter().any(|n| text_equal(n, &caption))
+        {
+            return Err(unmeasured(
+                "A value field caption that repeats another field's name is not modelled",
+            ));
+        }
+        captions.push(caption.clone());
+        let mut data = match value.existing {
+            Some(index) => {
+                if !kept.insert(index) {
+                    return Err(fail("A value field can be kept once"));
+                }
+                selected
+                    .data_fields
+                    .get(index as usize)
+                    .filter(|data| data.field == value.field)
+                    .cloned()
+                    .ok_or_else(|| fail("The value field to keep is unavailable"))?
+            }
+            None => PivotDataField {
+                name: None,
+                field: value.field,
+                subtotal: String::new(),
+                extended_show: None,
+                attributes: BTreeMap::from([
+                    ("fld".into(), value.field.to_string()),
+                    ("baseField".into(), "0".into()),
+                    ("baseItem".into(), "0".into()),
+                ]),
+            },
+        };
+        data.name = Some(caption.clone());
+        data.attributes.insert("name".into(), caption);
+        data.subtotal = value.subtotal.clone();
+        if value.subtotal == "sum" {
+            data.attributes.remove("subtotal");
+        } else {
+            data.attributes
+                .insert("subtotal".into(), value.subtotal.clone());
+        }
+        fields.push(data);
+    }
+    Ok(fields)
+}
+
 pub(crate) fn prepare_create(
     host: &HostState,
     revision: u64,
@@ -2087,15 +2196,8 @@ pub(crate) fn prepare_create_layout(
     }
     let mut data_fields = Vec::new();
     for (value, subtotal) in values {
-        let operation = match subtotal.as_str() {
-            "sum" => "Sum",
-            "count" => "Count",
-            "countNums" => "Count Numbers",
-            "min" => "Min",
-            "max" => "Max",
-            "average" => "Average",
-            _ => return Err(fail("Choose a supported value aggregation")),
-        };
+        let operation = operation_caption(subtotal)
+            .ok_or_else(|| fail("Choose a supported value aggregation"))?;
         let caption = format!("{operation} of {}", names[*value as usize]);
         data_fields.push(PivotDataField {
             name: Some(caption.clone()),

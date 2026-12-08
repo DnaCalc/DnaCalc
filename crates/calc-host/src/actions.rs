@@ -225,6 +225,20 @@ pub enum StyleChange {
 /// assert!(outcome.accepted());
 /// assert_eq!(session.host().model().sheets().len(), before + 1);
 /// ```
+/// One value field of a PivotTable layout change ([`WorkbookCommand::PivotSetLayout`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PivotValueField {
+    /// The position of the pivot's value field this one keeps, with its number format and display settings, or
+    /// `None` for a new value field.
+    pub existing: Option<u32>,
+    /// Zero-based source field index to aggregate.
+    pub field: u32,
+    /// Aggregation token such as `sum`, `count`, or `average`.
+    pub subtotal: String,
+    /// The caption; empty for Excel's default, `<Operation> of <field name>`.
+    pub caption: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkbookCommand {
     /// Refresh the workbook's supported data sources and dependent model state.
@@ -292,6 +306,8 @@ pub enum WorkbookCommand {
         columns: Vec<i32>,
         /// Report filter (page) field indices, top to bottom. Each shows (All).
         pages: Vec<u32>,
+        /// The value fields in display order, or `None` to keep the pivot's value fields as they are.
+        values: Option<Vec<PivotValueField>>,
     },
     /// Set the PivotTable cache to retain zero unused items.
     PivotForgetMissingItems {
@@ -967,7 +983,10 @@ pub(crate) fn prepare(
             rows,
             columns,
             pages,
-        } => crate::pivot::prepare_set_layout(host, sheet, revision, &part, rows, columns, pages),
+            values,
+        } => crate::pivot::prepare_set_layout(
+            host, sheet, revision, &part, rows, columns, pages, values,
+        ),
         WorkbookCommand::PivotForgetMissingItems {
             sheet,
             revision,

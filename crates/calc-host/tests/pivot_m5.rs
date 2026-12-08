@@ -586,13 +586,14 @@ fn enter(book: &mut HostSession, sheet_name: &str, address: &str, text: &str) {
     );
 }
 fn set_layout(book: &mut HostSession, rows: Vec<i32>, columns: Vec<i32>) -> Result<(), String> {
-    set_layout_pages(book, rows, columns, Vec::new())
+    set_layout_full(book, rows, columns, Vec::new(), None)
 }
-fn set_layout_pages(
+fn set_layout_full(
     book: &mut HostSession,
     rows: Vec<i32>,
     columns: Vec<i32>,
     pages: Vec<u32>,
+    values: Option<Vec<calc_host::PivotValueField>>,
 ) -> Result<(), String> {
     let (sheet, part) = {
         let table = book
@@ -614,6 +615,7 @@ fn set_layout_pages(
             rows,
             columns,
             pages,
+            values,
         },
     ));
     if receipt.accepted() {
@@ -1653,11 +1655,69 @@ fn open_clean() -> HostSession {
     book
 }
 
+/// Value fields as the job's Add-Data made them (`AddDataField(field, caption, xlSum)`): (the position of the value
+/// field kept, source field, aggregation, caption).
+type Values = &'static [(Option<u32>, u32, &'static str, &'static str)];
+const SUM_AMOUNT_AND_UNITS: Values = &[
+    (Some(0), 2, "sum", "Sum Amount"),
+    (None, 3, "sum", "Sum Units"),
+];
+/// The `lay-*` scenarios that add a value field: Values go last on the columns, or onto the rows
+/// (`DataPivotField.Orientation = 1`). (scenario, source edits, rows, columns, value fields).
+#[allow(clippy::type_complexity)]
+const VALUE_LAYOUTS: &[(&str, &[(&str, &str)], &[i32], &[i32], Values)] = &[
+    (
+        "lay-clean-add-data",
+        &[],
+        &[0],
+        &[1, -2],
+        SUM_AMOUNT_AND_UNITS,
+    ),
+    (
+        "lay-add-data-after-source-edit",
+        &[("D3", "99999")],
+        &[0],
+        &[1, -2],
+        SUM_AMOUNT_AND_UNITS,
+    ),
+    (
+        "lay-data-to-row-after-source-edit",
+        &[("D3", "99999")],
+        &[0, -2],
+        &[1],
+        SUM_AMOUNT_AND_UNITS,
+    ),
+];
+
 #[test]
 /// Native-only: opens the Excel-saved workbook file of the fixture set.
 fn dc_8wp_15__layout_changes_on_an_unrefreshed_pivot_follow_excel() {
     let mut failures = Vec::new();
-    for (id, source_edits, rows, columns, pages) in LAYOUTS {
+    let cases = LAYOUTS
+        .iter()
+        .map(|&(id, edits, rows, columns, pages)| (id, edits, rows, columns, pages, None))
+        .chain(
+            VALUE_LAYOUTS
+                .iter()
+                .map(|&(id, edits, rows, columns, values)| {
+                    (id, edits, rows, columns, &[][..], Some(values))
+                }),
+        )
+        .collect::<Vec<_>>();
+    for (id, source_edits, rows, columns, pages, values) in &cases {
+        let values = values.map(|values| {
+            values
+                .iter()
+                .map(
+                    |&(existing, field, subtotal, caption)| calc_host::PivotValueField {
+                        existing,
+                        field,
+                        subtotal: subtotal.into(),
+                        caption: caption.into(),
+                    },
+                )
+                .collect()
+        });
         let want = excel(id);
         let mut book = open_clean();
         for (address, text) in *source_edits {
@@ -1665,9 +1725,13 @@ fn dc_8wp_15__layout_changes_on_an_unrefreshed_pivot_follow_excel() {
         }
         let out = sheet(&book, "Out");
         let sheet_area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
-        if let Err(why) =
-            set_layout_pages(&mut book, rows.to_vec(), columns.to_vec(), pages.to_vec())
-        {
+        if let Err(why) = set_layout_full(
+            &mut book,
+            rows.to_vec(),
+            columns.to_vec(),
+            pages.to_vec(),
+            values,
+        ) {
             failures.push(format!(
                 "{id}: refused where Excel changed the layout: {why}"
             ));
@@ -1754,7 +1818,81 @@ fn dc_8wp_15__layout_changes_on_an_unrefreshed_pivot_follow_excel() {
         failures.is_empty(),
         "{} of {} differ:\n{}",
         failures.len(),
-        LAYOUTS.len(),
+        cases.len(),
         failures.join("\n")
+    );
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_15__a_value_field_added_to_a_collapsed_pivot_keeps_it_collapsed() {
+    // m7 col-collapsed-edit-field: a blocker in C14, Product to the rows (the pivot takes one cell), then a second
+    // value field `Sum Units` (Values go to the columns). Excel keeps the one cell and the fields, refreshed too.
+    let id = "col-collapsed-edit-field";
+    let want = excel_in(M7_NAMES, id);
+    let mut book = open_clean();
+    enter(&mut book, "Out", "C14", "blocker-C14");
+    set_layout(&mut book, vec![0, 1], vec![]).unwrap();
+    assert_eq!(pivot_now(&book), "m5@C4@Src!R2C2:R14C5");
+    let values = vec![
+        calc_host::PivotValueField {
+            existing: Some(0),
+            field: 2,
+            subtotal: "sum".into(),
+            caption: "Sum Amount".into(),
+        },
+        calc_host::PivotValueField {
+            existing: None,
+            field: 3,
+            subtotal: "sum".into(),
+            caption: "Sum Units".into(),
+        },
+    ];
+    set_layout_full(&mut book, vec![0, 1], vec![-2], vec![], Some(values)).unwrap();
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(table.collapsed);
+    assert_eq!(table.data_fields.len(), 2);
+    refresh(&mut book).unwrap();
+    // names.tsv spells a pivot as name@range@source@fields; the fields list now ends with Values.
+    let mut fields = want.pivots[2].split('@');
+    assert_eq!(
+        format!(
+            "{}@{}@{}",
+            fields.next().unwrap(),
+            fields.next().unwrap(),
+            fields.next().unwrap()
+        ),
+        pivot_now(&book)
+    );
+    let out = sheet(&book, "Out");
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    assert_eq!(
+        dna_cells(&book, area),
+        excel_cells_in(M7_CELLS, id, "2", area)
+    );
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(pivot_now(&reopened), "m5@C4@Src!R2C2:R14C5");
+    assert_eq!(
+        reopened
+            .host()
+            .model()
+            .definitions()
+            .pivots()
+            .tables()
+            .next()
+            .unwrap()
+            .data_fields
+            .len(),
+        2
     );
 }

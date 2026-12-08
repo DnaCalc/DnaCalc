@@ -276,6 +276,9 @@ pub enum Intent {
         /// Report filter fields, top to bottom; each shows (All).
         #[serde(default)]
         pages: Vec<u32>,
+        /// The value fields in display order, or none to keep them.
+        #[serde(default)]
+        values: Option<Vec<PivotValue>>,
     },
     PivotRefresh {
         sheet: Sheet,
@@ -2566,6 +2569,16 @@ pub struct SavedPivot {
     pub cache: String,
     #[serde(default)]
     pub layout: Option<SavedPivotLayout>,
+}
+
+/// One value field of a pivot layout change: the position of the value field it keeps (or none for a new one), the
+/// source field, the aggregation token and the caption (empty for Excel's default caption).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotValue {
+    pub existing: Option<u32>,
+    pub field: u32,
+    pub subtotal: String,
+    pub caption: String,
 }
 
 /// Cache field identities and their current axis positions for the field list.

@@ -405,6 +405,7 @@ fn dc_8wp_15__layout_uses_saved_records_and_survives_reopen() {
             rows: vec![1],
             columns: vec![0],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -451,6 +452,7 @@ fn dc_8wp_15__layout_uses_saved_records_and_survives_reopen() {
             rows: vec![1],
             columns: vec![1],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(!rejected.accepted());
@@ -584,6 +586,7 @@ fn dc_8wp_15__create_two_axes_through_the_same_walk() {
             rows: vec![0, -2],
             columns: vec![1],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(moved.accepted(), "{moved:?}");
@@ -637,6 +640,7 @@ fn dc_8wp_15__add_a_column_axis_to_a_saved_pivot() {
             rows: vec![0],
             columns: vec![1],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -672,6 +676,7 @@ fn dc_8wp_15__add_a_column_axis_to_a_saved_pivot() {
             rows: vec![0],
             columns: vec![],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -709,6 +714,7 @@ fn dc_8wp_15__add_a_column_axis_to_a_saved_pivot() {
             rows: vec![0],
             columns: vec![1],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -833,6 +839,7 @@ fn dc_8wp_15__saves_for_the_excel_replay_reopen_to_the_same_cells() {
             rows: vec![1],
             columns: vec![0],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -854,6 +861,7 @@ fn dc_8wp_15__saves_for_the_excel_replay_reopen_to_the_same_cells() {
             rows: vec![0],
             columns: vec![1],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -866,6 +874,7 @@ fn dc_8wp_15__saves_for_the_excel_replay_reopen_to_the_same_cells() {
             rows: vec![0],
             columns: vec![],
             pages: vec![],
+            values: None,
         },
     ));
     assert!(receipt.accepted(), "{receipt:?}");

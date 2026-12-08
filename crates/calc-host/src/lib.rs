@@ -175,9 +175,9 @@ mod flash_fill;
 mod paste;
 pub mod search;
 pub use actions::{
-    ChartSeriesSource, ConditionalChange, SheetChange, SortKey, SortOptions, StyleChange,
-    WorkbookCommand, prepare_axis_sizes, prepare_column_visibility, prepare_row_visibility,
-    prepare_sort_rows, stored_axis_size,
+    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
+    StyleChange, WorkbookCommand, prepare_axis_sizes, prepare_column_visibility,
+    prepare_row_visibility, prepare_sort_rows, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;
 pub use paste::{
