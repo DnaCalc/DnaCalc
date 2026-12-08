@@ -1412,6 +1412,65 @@ pub(crate) fn prepare_move(
     Ok(edits)
 }
 
+/// Whether a cell shift (`area` and the cells it moves, `tail`) leaves every pivot as it was, as Excel's capture
+/// shows (m5 out-ins-cells-beside-down; src-ins-cells-partial-down and src-del-cells-partial-up: a worksheet
+/// source over more columns than the shift keeps its reference and the next refresh reads the moved cells).
+/// `Ok(false)`: the workbook has no pivot; `Ok(true)`: it has pivots and none is affected; otherwise the refusal.
+pub(crate) fn cell_shift_beside_pivots(
+    host: &HostState,
+    area: GridArea,
+    tail: GridArea,
+    down: bool,
+) -> Result<bool, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16); nothing changed");
+    let state = host.model().definitions().pivots();
+    if state.tables().next().is_none() && state.caches.caches.is_empty() {
+        return Ok(false);
+    }
+    if !state.caches.issues.is_empty() || state.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent shifting cells"));
+    }
+    for table in state.tables() {
+        // The output and, above it, its report filters and the blank row under them.
+        let first = table.area.first();
+        let top = first
+            .row()
+            .saturating_sub(
+                table.page_fields.len() as u32 + u32::from(!table.page_fields.is_empty()),
+            )
+            .max(1);
+        let extent = CellKey::new(first.sheet(), top, first.column())
+            .ok()
+            .and_then(|start| GridArea::new(start, table.area.last()).ok())
+            .unwrap_or(table.area);
+        if overlaps(extent, tail) {
+            // Excel adds a calculated item or hides an item (out-ins-cells-partial-down, out-del-cells-partial-up).
+            return Err(unmeasured(
+                "Inserting or deleting cells inside or below a pivot is not modelled",
+            ));
+        }
+    }
+    for cache in state.caches.caches.values() {
+        if cache.source_type != "worksheet" {
+            continue;
+        }
+        let source = source_area(host, cache, area.first()).map_err(|_| {
+            unmeasured("Shifting cells beside a pivot whose source cannot be read is not modelled")
+        })?;
+        if !overlaps(source, tail) {
+            continue;
+        }
+        let spans = area.first().column() <= source.first().column()
+            && area.last().column() >= source.last().column();
+        if !down || spans || cache.source_name.is_some() {
+            return Err(unmeasured(
+                "Shifting cells across a whole pivot source, to the right, or in a named source is not modelled",
+            ));
+        }
+    }
+    Ok(true)
+}
+
 /// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
 /// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
 /// cleared and the new one written as the plain cells a saved workbook holds there. A block that would leave the

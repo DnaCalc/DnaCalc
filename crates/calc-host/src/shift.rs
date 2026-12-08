@@ -45,6 +45,7 @@ pub(crate) fn shift_cell_edits_from(
     )
     .unwrap();
     let tail = GridArea::new(area.first(), end).unwrap();
+    let pivots_checked = crate::pivot::cell_shift_beside_pivots(host, area, tail, down)?;
     if model
         .definitions()
         .all_conditional_rules()
@@ -61,12 +62,20 @@ pub(crate) fn shift_cell_edits_from(
             .blocks()
             .iter()
             .any(|b| b.anchor().is_some_and(|a| intersects(a, tail)))
-        || !host.loaded().sheet_reference_metadata_supported()
-        || host
-            .loaded()
-            .sheets()
-            .iter()
-            .any(|s| !host.loaded().cell_shift_metadata_supported(s.id()))
+        || !(if pivots_checked {
+            host.loaded()
+                .sheet_reference_metadata_supported_beside_pivots()
+        } else {
+            host.loaded().sheet_reference_metadata_supported()
+        })
+        || host.loaded().sheets().iter().any(|s| {
+            !(if pivots_checked {
+                host.loaded()
+                    .cell_shift_metadata_supported_beside_pivots(s.id())
+            } else {
+                host.loaded().cell_shift_metadata_supported(s.id())
+            })
+        })
         || loaded.is_some_and(|s| {
             !s.conditional_formats().is_empty()
                 || !s.validations().is_empty()

@@ -989,10 +989,21 @@ impl LoadedWorkbook {
 
     /// Whether a rectangular shift can preserve this sheet's position metadata today.
     pub fn cell_shift_metadata_supported(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false)
+        self.cell_position_metadata_supported(sheet, false, false)
     }
 
-    fn cell_position_metadata_supported(&self, sheet: SheetId, sorting: bool) -> bool {
+    /// [`Self::cell_shift_metadata_supported`] for a shift whose caller has checked every pivot table and cache
+    /// itself (dc-8wp.16): the sheet's pivot table relationships do not refuse it; the pivot parts are not changed.
+    pub fn cell_shift_metadata_supported_beside_pivots(&self, sheet: SheetId) -> bool {
+        self.cell_position_metadata_supported(sheet, false, true)
+    }
+
+    fn cell_position_metadata_supported(
+        &self,
+        sheet: SheetId,
+        sorting: bool,
+        pivots_checked: bool,
+    ) -> bool {
         let review_supported = sorting
             && self
                 .check_sorted_note_shapes(sheet, self.model().definitions().review_notes(sheet))
@@ -1017,6 +1028,7 @@ impl LoadedWorkbook {
                             .iter()
                             .any(|kind| r.kind.ends_with(&format!("/{kind}"))))
                         && !(tables_supported && r.kind == tables::TABLE)
+                        && !(pivots_checked && r.kind.ends_with("/pivotTable"))
                         && !["printerSettings", "image", "customProperty", "hyperlink"]
                             .iter()
                             .any(|kind| r.kind.ends_with(&format!("/{kind}")))
@@ -1076,7 +1088,7 @@ impl LoadedWorkbook {
     /// Source text records follow the canonical row permutation. Unknown cell attributes,
     /// formula storage and positional objects still refuse before mutation.
     pub fn cell_sort_metadata_supported(&self, sheet: SheetId) -> bool {
-        if !self.cell_position_metadata_supported(sheet, true) {
+        if !self.cell_position_metadata_supported(sheet, true, false) {
             return false;
         }
         let Some(sheet) = self.sheet(sheet) else {
@@ -1234,6 +1246,16 @@ impl LoadedWorkbook {
 
     /// Package reference families that worksheet rename/removal cannot yet rewrite.
     pub fn sheet_reference_metadata_supported(&self) -> bool {
+        self.workbook_reference_metadata_supported(false)
+    }
+
+    /// [`Self::sheet_reference_metadata_supported`] for an edit whose caller has checked every pivot table and cache
+    /// itself (a cell shift beside them, dc-8wp.16): the workbook's pivot cache list does not refuse it.
+    pub fn sheet_reference_metadata_supported_beside_pivots(&self) -> bool {
+        self.workbook_reference_metadata_supported(true)
+    }
+
+    fn workbook_reference_metadata_supported(&self, pivots_checked: bool) -> bool {
         let Ok(xml) = self.package.read_xml(&self.workbook_part) else {
             return false;
         };
@@ -1242,7 +1264,7 @@ impl LoadedWorkbook {
         loop {
             match reader.next_event() {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => {
-                    if e.name.local == "pivotCaches" {
+                    if e.name.local == "pivotCaches" && !pivots_checked {
                         return false;
                     }
                     if e.name.local == "extLst" {

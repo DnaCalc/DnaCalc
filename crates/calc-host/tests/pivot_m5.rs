@@ -2098,3 +2098,112 @@ fn dc_8wp_16__moving_a_pivot_with_location_follows_excel() {
     let excel = excel_cells_at(id, "1", area);
     assert_eq!(cells, excel);
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel() {
+    // Insert or delete cells with a shift (Range.Insert(xlShiftDown), Range.Delete(xlShiftUp)): beside the output
+    // nothing happens to the pivot (out-ins-cells-beside-down); inside the worksheet source over two of its four
+    // columns the source reference stays Src!R2C2:R14C5 and the next refresh reads the moved cells, a blank Product
+    // among them (src-ins-cells-partial-down, src-del-cells-partial-up: the output grows to C4:I9).
+    let mut failures = Vec::new();
+    for (id, sheet_name, first, last, insert) in [
+        ("out-ins-cells-beside-down", "Out", "I6", "J6", true),
+        ("src-ins-cells-partial-down", "Src", "C8", "D8", true),
+        ("src-del-cells-partial-up", "Src", "C8", "D8", false),
+    ] {
+        let want = excel(id);
+        let mut book = open(BASE_RANGE);
+        let target = sheet(&book, sheet_name);
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::ShiftCells {
+                area: GridArea::new(at(target, first), at(target, last)).unwrap(),
+                down: true,
+                insert,
+                from_after: false,
+            },
+        ));
+        if !receipt.accepted() {
+            failures.push(format!(
+                "{id}: refused where Excel shifted the cells: {:?}",
+                receipt.error
+            ));
+            continue;
+        }
+        let out = sheet(&book, "Out");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        for stage in [1usize, 2] {
+            if stage == 2 {
+                if let Err(why) = refresh(&mut book) {
+                    failures.push(format!("{id}: refresh refused: {why}"));
+                    break;
+                }
+            }
+            if pivot_now(&book) != want.pivots[stage] {
+                failures.push(format!(
+                    "{id} stage {stage}: want {} got {}",
+                    want.pivots[stage],
+                    pivot_now(&book)
+                ));
+                break;
+            }
+            let (dna, excel) = (
+                dna_cells(&book, area),
+                excel_cells_at(id, &stage.to_string(), area),
+            );
+            if dna != excel {
+                failures.push(format!(
+                    "{id} stage {stage}: dna {dna:?}\n  excel {excel:?}"
+                ));
+                break;
+            }
+        }
+        let mut saved = Vec::new();
+        match book.save(&SavePolicy::default(), &mut saved) {
+            Ok(_) => {
+                let reopened = open(&saved);
+                if pivot_now(&reopened) != want.pivots[3] {
+                    failures.push(format!(
+                        "{id} reopened: want {} got {}",
+                        want.pivots[3],
+                        pivot_now(&reopened)
+                    ));
+                } else if dna_cells(&reopened, area) != dna_cells(&book, area) {
+                    failures.push(format!("{id} reopened: cells differ"));
+                }
+            }
+            Err(why) => failures.push(format!("{id}: save refused: {why:?}")),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of 3 differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    // Inside the output Excel turns the shift into a pivot edit (a calculated item `Formula1`, or the item hidden):
+    // not modelled, refused with the owning bead, nothing changed.
+    for (id, insert) in [
+        ("out-ins-cells-partial-down", true),
+        ("out-del-cells-partial-up", false),
+    ] {
+        assert_eq!(excel(id).act, "ok", "{id}");
+        let mut book = open(BASE_RANGE);
+        let out = sheet(&book, "Out");
+        let revision = book.host().revision();
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::ShiftCells {
+                area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
+                down: true,
+                insert,
+                from_after: false,
+            },
+        ));
+        assert!(!receipt.accepted(), "{id}");
+        assert!(
+            format!("{receipt:?}").contains("dc-8wp.16"),
+            "{id}: {receipt:?}"
+        );
+        assert_eq!(book.host().revision(), revision, "{id}");
+    }
+}
