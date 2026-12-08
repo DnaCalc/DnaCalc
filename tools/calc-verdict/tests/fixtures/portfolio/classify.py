@@ -453,8 +453,9 @@ class Axes:
 
     def cell(self, args):
         """The regime cell of a row, or None when an argument is not of the kind computed on. In a
-        variadic file the names are count, total (the sum left to right in binary64), least,
-        greatest, largest (the greatest magnitude), and a1 on for the positions the row has."""
+        variadic file the names are count, total and product (left to right in binary64), least,
+        greatest, largest and smallest (the greatest and least magnitude), and a1 on for the
+        positions the row has."""
         if not (len(args) == self.arity or (self.variadic and args)):
             return None
         numbers = []
@@ -473,14 +474,18 @@ class Axes:
             total = 0.0
             for x in numbers:
                 total += x
+            product = 1.0
+            for x in numbers:
+                product *= x
             least = greatest = numbers[0]
-            largest = 0.0
+            largest, smallest = 0.0, abs(numbers[0])
             for x in numbers:
                 least = x if x < least else least
                 greatest = x if x > greatest else greatest
                 largest = abs(x) if abs(x) > largest else largest
-            env.update({"count": float(len(numbers)), "total": total, "least": least,
-                        "greatest": greatest, "largest": largest})
+                smallest = abs(x) if abs(x) < smallest else smallest
+            env.update({"count": float(len(numbers)), "total": total, "product": product, "least": least,
+                        "greatest": greatest, "largest": largest, "smallest": smallest})
         else:
             for i, x in enumerate(numbers):
                 env["a%d" % (i + 1)] = x

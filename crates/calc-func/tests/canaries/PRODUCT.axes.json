@@ -1,0 +1,26 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "PRODUCT",
+ "aliases": [],
+ "arity": 4,
+ "variadic": true,
+ "inputs": ["number", "number", "number", "number"],
+ "forms": ["cell", "literal"],
+ "let": [],
+ "axes": [
+  {"name": "count", "strata": [["1", "count == 1"], ["2", "count == 2"], ["3+", "true"]]},
+  {"name": "signs", "strata": [["has 0", "smallest == 0"], ["all > 0", "least > 0"], ["all < 0", "greatest < 0"], ["mixed", "true"]]},
+  {"name": "product", "strata": [["overflow", "abs(product) > 1.7976931348623157e308"], ["underflow", "product == 0 and smallest > 0"], ["subnormal", "product != 0 and abs(product) < pow2(-1022)"], ["below 1", "abs(product) < 1"], ["plain", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"signs": "has 0", "product": "overflow"}, "reason": "a product with a 0 in it is 0, or NaN after an overflow"},
+  {"where": {"signs": "has 0", "product": "underflow"}, "reason": "a product with a 0 in it is 0, or NaN after an overflow"},
+  {"where": {"signs": "has 0", "product": "subnormal"}, "reason": "a product with a 0 in it is 0, or NaN after an overflow"},
+  {"where": {"count": "1", "signs": "has 0", "product": "plain"}, "reason": "one or two finite numbers with a 0 among them multiply to 0"},
+  {"where": {"count": "2", "signs": "has 0", "product": "plain"}, "reason": "one or two finite numbers with a 0 among them multiply to 0"},
+  {"where": {"count": "1", "product": "overflow"}, "reason": "the product of one number is the number, and no reading path writes a subnormal argument (dc-p0pvr)"},
+  {"where": {"count": "1", "product": "underflow"}, "reason": "the product of one number is the number, and no reading path writes a subnormal argument (dc-p0pvr)"},
+  {"where": {"count": "1", "product": "subnormal"}, "reason": "the product of one number is the number, and no reading path writes a subnormal argument (dc-p0pvr)"},
+  {"where": {"count": "1", "signs": "mixed"}, "reason": "one number has one sign"}
+ ]
+}

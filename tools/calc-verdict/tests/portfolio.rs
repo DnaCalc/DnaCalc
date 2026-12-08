@@ -11,6 +11,8 @@ const GOLDEN: &[u8] = include_bytes!("fixtures/portfolio/golden.json");
 const BINOM_DIST_AXES: &[u8] =
     include_bytes!("../../../crates/calc-func/tests/canaries/BINOM.DIST.axes.json");
 const SUM_AXES: &[u8] = include_bytes!("../../../crates/calc-func/tests/canaries/SUM.axes.json");
+const PRODUCT_AXES: &[u8] =
+    include_bytes!("../../../crates/calc-func/tests/canaries/PRODUCT.axes.json");
 const PINNED: [(&str, &[u8]); 3] = [
     (
         "crates/calc-func/tests/witnesses/BINOM.DIST.json",
@@ -151,6 +153,17 @@ fn variadic_cells_and_literal_forms_match_the_reference() {
     );
     assert_eq!((range.strata, range.strata_declared), (n("strata"), n("strata_declared")));
     assert_eq!(range.cells, Some((n("cells"), n("cells_declared"), 0)));
+    // The names product and smallest, through PRODUCT's axes.
+    let products = &g["products"];
+    let axes = Axes::decode(PRODUCT_AXES).unwrap();
+    assert_eq!(axes.declared_cells().len() as u64, products["declared"].as_u64().unwrap());
+    for case in products["rows"].as_array().unwrap() {
+        let args: Vec<CalcValue> = case["args"].as_array().unwrap().iter().map(value).collect();
+        let want: Option<Vec<String>> = case["cell"]
+            .as_array()
+            .map(|c| c.iter().map(|s| s.as_str().unwrap().to_owned()).collect());
+        assert_eq!(axes.cell(&args).unwrap(), want, "{}", case["args"]);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

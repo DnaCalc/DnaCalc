@@ -1,0 +1,22 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "MINA",
+ "aliases": [],
+ "arity": 4,
+ "variadic": true,
+ "inputs": ["number", "number", "number", "number"],
+ "forms": ["cell", "literal"],
+ "let": [],
+ "axes": [
+  {"name": "count", "strata": [["1", "count == 1"], ["2", "count == 2"], ["3+", "true"]]},
+  {"name": "signs", "strata": [["zeros", "largest == 0"], ["all >= 0", "least >= 0"], ["all <= 0", "greatest <= 0"], ["mixed", "true"]]},
+  {"name": "largest", "strata": [["below 1", "largest < 1"], ["below 2^31", "largest < pow2(31)"], ["below 2^53", "largest < pow2(53)"], ["below 2^1000", "largest < pow2(1000)"], ["from 2^1000", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"signs": "zeros", "largest": "below 2^31"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "below 2^53"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "below 2^1000"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "from 2^1000"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"count": "1", "signs": "mixed"}, "reason": "one number has one sign"}
+ ]
+}
