@@ -38,12 +38,15 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
     }
     let v = validate_positive_df(df)?;
     // Excel 20527 T.TEST uses the rounded complement of z=df/(df+t^2),
-    // unlike the independently formed pair in T.DIST. The isolated change
-    // gains 167 and loses 11 of 384 fresh invoke controls (dc-bc1o).
-    let t2 = abs_t * abs_t;
-    let den = v + t2;
-    let z = v / den;
-    let two_tail = bratio(df / 2.0, 0.5, z, 1.0 - z).0;
+    // unlike the independently formed pair in T.DIST (dc-bc1o). Each step is
+    // stored from the x87 (double rounding): t^2, df + t^2, the quotient and
+    // the complement (Excel 16.0.20625.20174, dc-j9k.830: 1,849 of 1,849 T.TEST
+    // rows of types 1-3; binary64 steps gave 1,812).
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+    let t2 = excel_x87_mul(abs_t, abs_t);
+    let den = excel_x87_add(v, t2);
+    let z = excel_x87_div(v, den);
+    let two_tail = bratio(df / 2.0, 0.5, z, excel_x87_sub(1.0, z)).0;
     match tails {
         1 => Ok(two_tail / 2.0),
         2 => Ok(two_tail),
