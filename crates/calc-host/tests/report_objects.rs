@@ -1756,6 +1756,94 @@ fn dz1_dc_zjsg_7__sparkline_tab_options_save() {
     );
 }
 
+/// dc-zjsg.7 (dz1): Excel's Edit Single Sparkline's Data and Ungroup from the page: F3's data becomes B3:E3 (its
+/// values follow), and the F4:F5 group comes apart into two groups in its place, each with the group's settings;
+/// both save and read back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_7__sparkline_data_edit_and_ungroup_save() {
+    use calc_host::SparklineChange;
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").to_vec();
+    let mut book = open(bytes);
+    let sheet = book.host().sheets()[0].id();
+    let before = book.host().model().definitions().sparklines(sheet).to_vec();
+    let run = |book: &mut HostSession, change: SparklineChange| {
+        let revision = book.host().revision().get();
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Sparkline {
+            sheet,
+            revision,
+            change,
+        }))
+    };
+    let area = |a: &str, b: &str| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+    assert!(
+        run(
+            &mut book,
+            SparklineChange::Data {
+                cell: at(sheet, "F3"),
+                data: area("B3", "E3"),
+            },
+        )
+        .accepted()
+    );
+    assert!(
+        !run(
+            &mut book,
+            SparklineChange::Data {
+                cell: at(sheet, "F3"),
+                data: area("B3", "E4"),
+            },
+        )
+        .accepted()
+    );
+    assert!(
+        run(
+            &mut book,
+            SparklineChange::Ungroup {
+                cell: at(sheet, "F5"),
+            },
+        )
+        .accepted()
+    );
+    let reloaded = reopened(&mut book);
+    let groups = reloaded
+        .host()
+        .model()
+        .definitions()
+        .sparklines(sheet)
+        .to_vec();
+    let cells: Vec<Vec<&str>> = groups
+        .iter()
+        .map(|g| g.sparklines.iter().map(|s| s.cell.as_str()).collect())
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            vec!["F2", "F3"],
+            vec!["F4"],
+            vec!["F5"],
+            vec!["F6"],
+            vec!["F7"],
+            vec!["F8"]
+        ]
+    );
+    assert_eq!(groups[0].sparklines[1].data, "Spark!B3:E3");
+    let settings = |g: &calc_doc_model::SparklineGroup| calc_doc_model::SparklineGroup {
+        sparklines: Vec::new(),
+        ..g.clone()
+    };
+    assert_eq!(settings(&groups[1]), settings(&before[1]));
+    assert_eq!(settings(&groups[2]), settings(&before[1]));
+    let f3 = reloaded
+        .host()
+        .sparklines(sheet)
+        .into_iter()
+        .flat_map(|(_, v)| v)
+        .find(|v| v.cell == at(sheet, "F3"))
+        .unwrap();
+    assert_eq!(f3.values, vec![None, Some(4.0), Some(2.0), Some(5.0)]);
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

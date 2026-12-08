@@ -396,6 +396,19 @@ pub enum Intent {
         name: String,
         value: String,
     },
+    /// The data range of the sparkline in `at` alone, as typed (`A2:E2`) (dc-zjsg.7).
+    SparklineData {
+        sheet: Sheet,
+        revision: u64,
+        at: Key,
+        data: String,
+    },
+    /// Take apart the group holding the sparkline in `at` (dc-zjsg.7).
+    SparklineUngroup {
+        sheet: Sheet,
+        revision: u64,
+        at: Key,
+    },
     /// Delete the sparkline in `at` (dc-zjsg.7).
     SparklineDelete {
         sheet: Sheet,

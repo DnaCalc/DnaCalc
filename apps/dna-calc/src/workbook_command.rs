@@ -169,6 +169,17 @@ workbook_commands! { WorkbookCommand => Intent {
         name: String,
         value: String,
     },
+    SparklineData {
+        sheet: Target => wire_sheet,
+        revision: u64,
+        at: Target => wire_key,
+        data: String,
+    },
+    SparklineUngroup {
+        sheet: Target => wire_sheet,
+        revision: u64,
+        at: Target => wire_key,
+    },
     SparklineDelete {
         sheet: Target => wire_sheet,
         revision: u64,

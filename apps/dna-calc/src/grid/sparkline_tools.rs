@@ -48,6 +48,7 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
     let part = RwSignal::new("series".to_owned());
     let colour = RwSignal::new("#000000".to_owned());
     let custom = RwSignal::new(String::new());
+    let edited = RwSignal::new(String::new());
     let key = move || controller.active_key();
     let here = move || {
         let at = wire::Key::of(key()?);
@@ -131,6 +132,19 @@ pub fn controls(controller: Controller, sparklines: RwSignal<Vec<wire::sparkline
                             }>{text}</button>
                         })
                         .collect_view()}
+                </div>
+                <div class="dc-command-row">
+                    <label>"This sparkline's data "
+                        <input data-dnacalc="sparkline-edit-data" size="10" placeholder="A2:E2" prop:value=move || edited.get() on:input=move |ev| edited.set(event_target_value(&ev))/>
+                    </label>
+                    <button type="button" data-dnacalc="sparkline-edit-data-apply" on:click=move |_| {
+                        let Some(sheet) = sheet() else { return };
+                        send(WorkbookCommand::SparklineData { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at), data: edited.get_untracked() });
+                    }>"Edit data"</button>
+                    <button type="button" data-dnacalc="sparkline-ungroup" on:click=move |_| {
+                        let Some(sheet) = sheet() else { return };
+                        send(WorkbookCommand::SparklineUngroup { sheet: Target::Sheet(sheet), revision: revision(), at: projected_cell(at) });
+                    }>"Ungroup"</button>
                 </div>
                 <button type="button" data-dnacalc="sparkline-delete" on:click=move |_| {
                     let Some(sheet) = sheet() else { return };

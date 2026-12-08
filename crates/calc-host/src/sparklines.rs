@@ -351,6 +351,19 @@ pub enum SparklineChange {
         /// Its new value.
         value: String,
     },
+    /// The data of the sparkline in `cell` alone (Excel's Edit Single Sparkline's Data): one row or one column.
+    Data {
+        /// Cell whose sparkline takes the data.
+        cell: CellKey,
+        /// The new data range.
+        data: calc_doc_model::value::GridArea,
+    },
+    /// The group holding the sparkline in `cell` taken apart (Excel's Ungroup): one group per sparkline, in its place,
+    /// each with the group's settings.
+    Ungroup {
+        /// Cell whose sparkline's group is taken apart.
+        cell: CellKey,
+    },
     /// The sparkline in `cell` deleted (its group with it when it was the last).
     Delete {
         /// Cell whose sparkline should be removed.
@@ -360,6 +373,36 @@ pub enum SparklineChange {
 
 fn refusal(s: &str) -> String {
     format!("{s} (dc-zjsg.7); nothing changed")
+}
+
+fn inserted() -> String {
+    refusal("Save and reopen before putting a sparkline or its data in inserted rows or columns")
+}
+
+/// A sparkline's data range `data` (a range now) as the file writes it: in the loaded workbook's positions (refused
+/// inside rows or columns the session inserted), with its sheet's name, quoted only when it has to be.
+fn data_reference(
+    host: &HostState,
+    data: calc_doc_model::value::GridArea,
+) -> Result<String, String> {
+    let data = loaded_cell(host, data.first())
+        .zip(loaded_cell(host, data.last()))
+        .and_then(|(first, last)| GridArea::new(first, last).ok())
+        .ok_or_else(inserted)?;
+    let name = host
+        .model()
+        .sheet_by_id(data.sheet())
+        .ok_or_else(|| refusal("The data's worksheet is unavailable"))?
+        .name()
+        .text()
+        .to_string_lossy()
+        .replace('\'', "''");
+    let range = if data.first() == data.last() {
+        a1(data.first())
+    } else {
+        format!("{}:{}", a1(data.first()), a1(data.last()))
+    };
+    Ok(crate::chart::excel_reference(&format!("'{name}'!{range}")))
 }
 
 /// The cell of the loaded workbook that `at` (a cell now) was, undoing the session's row and column inserts and
@@ -458,29 +501,8 @@ pub(crate) fn prepare(
             }
             // The model holds sparklines in the loaded workbook's positions (each read through the session's row and
             // column inserts and deletes), so a new one is written there too.
-            let inserted = || {
-                refusal(
-                    "Save and reopen before putting a sparkline or its data in inserted rows or columns",
-                )
-            };
             let cell = loaded_cell(host, cell).ok_or_else(inserted)?;
-            let data = loaded_cell(host, data.first())
-                .zip(loaded_cell(host, data.last()))
-                .and_then(|(first, last)| GridArea::new(first, last).ok())
-                .ok_or_else(inserted)?;
-            let name = host
-                .model()
-                .sheet_by_id(data.sheet())
-                .ok_or_else(|| refusal("The data's worksheet is unavailable"))?
-                .name()
-                .text()
-                .to_string_lossy()
-                .replace('\'', "''");
-            let range = if data.first() == data.last() {
-                a1(data.first())
-            } else {
-                format!("{}:{}", a1(data.first()), a1(data.last()))
-            };
+            let data_text = data_reference(host, data)?;
             let colour = |theme: &str, tint: Option<&str>| calc_doc_model::StyleColor {
                 theme: Some(theme.into()),
                 tint: tint.map(str::to_owned),
@@ -510,7 +532,7 @@ pub(crate) fn prepare(
                     ("colorLow".into(), colour("4", None)),
                 ],
                 sparklines: vec![calc_doc_model::Sparkline {
-                    data: crate::chart::excel_reference(&format!("'{name}'!{range}")),
+                    data: data_text,
                     cell: a1(cell),
                 }],
                 ..Default::default()
@@ -623,6 +645,30 @@ pub(crate) fn prepare(
                     ));
                 }
             }
+        }
+        SparklineChange::Data { cell, data } => {
+            let (g, l) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            if data.row_count() > 1 && data.column_count() > 1 {
+                return Err(refusal(
+                    "A sparkline in one cell takes one row or one column of data",
+                ));
+            }
+            groups[g].sparklines[l].data = data_reference(host, data)?;
+        }
+        SparklineChange::Ungroup { cell } => {
+            let (g, _) =
+                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let group = groups.remove(g);
+            let apart: Vec<SparklineGroup> = group
+                .sparklines
+                .iter()
+                .map(|line| SparklineGroup {
+                    sparklines: vec![line.clone()],
+                    ..group.clone()
+                })
+                .collect();
+            groups.splice(g..g, apart);
         }
         SparklineChange::Delete { cell } => {
             let (g, l) =

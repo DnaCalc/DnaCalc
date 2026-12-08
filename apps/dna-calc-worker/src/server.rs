@@ -2953,6 +2953,23 @@ impl Server {
                 revision,
                 change: calc_host::SparklineChange::Option { cell: cell(at)?, name, value },
             }),
+            Intent::SparklineData { sheet, revision, at, data } => {
+                let at = cell(at)?;
+                let data = match self.book.host().resolve_reference_text(at, data.trim()) {
+                    calc_host::ReferenceTarget::Area(area) => area,
+                    _ => return Err("Give the sparkline's data as a range, such as A2:E2".into()),
+                };
+                SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
+                    sheet: sheet.id(),
+                    revision,
+                    change: calc_host::SparklineChange::Data { cell: at, data },
+                })
+            }
+            Intent::SparklineUngroup { sheet, revision, at } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
+                sheet: sheet.id(),
+                revision,
+                change: calc_host::SparklineChange::Ungroup { cell: cell(at)? },
+            }),
             Intent::SparklineDelete { sheet, revision, at } => SkinIntent::Command(calc_host::WorkbookCommand::Sparkline {
                 sheet: sheet.id(),
                 revision,
@@ -6260,8 +6277,15 @@ mod outline_tests {
         run(&mut server, &|revision| Intent::SparklineOption { sheet, revision, at: at(3, 7), name: "empty".into(), value: "span".into() });
         let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
         assert_eq!(lines.iter().find(|l| l.cell == at(3, 7)).unwrap().empty, "span");
+        // dz1: G3's data edited alone, then the F2:F3 group taken apart (dc-zjsg.7).
+        run(&mut server, &|revision| Intent::SparklineData { sheet, revision, at: at(3, 7), data: "A2:E2".into() });
+        run(&mut server, &|revision| Intent::SparklineUngroup { sheet, revision, at: at(2, 6) });
+        let Reply::Sparklines(lines) = server.execute_current(Request::Sparklines(sheet), None).reply.unwrap() else { panic!() };
+        assert_eq!(lines.iter().find(|l| l.cell == at(3, 7)).unwrap().values, vec![Some(3.0), Some(5.0), Some(2.0), Some(8.0), Some(6.0)]);
+        assert_eq!(server.book.host().model().definitions().sparklines(sheet.id()).len(), 7);
         run(&mut server, &|revision| Intent::SparklineDelete { sheet, revision, at: at(3, 7) });
-        assert_eq!(server.book.host().model().definitions().sparklines(sheet.id()).len(), 5);
+        // Five groups as read, F2:F3 taken apart into two.
+        assert_eq!(server.book.host().model().definitions().sparklines(sheet.id()).len(), 6);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
