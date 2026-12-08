@@ -22,12 +22,17 @@
 //!   extensions' areas (`xm:sqref`) move.
 //! - The edited sheet's comments, threaded comments, note shapes and drawing anchors, and its
 //!   tables' areas, filters and sorts, move with the cells; a comment on a deleted cell goes.
+//! - The edited sheet's form controls and OLE objects (dc-zjsg.8): each one's worksheet anchor
+//!   (`controlPr`, `objectPr`) and its VML shape's anchor move by their move-and-size flags; on
+//!   every sheet a form control's linked cell, input range, group and text links (its ctrlProp
+//!   part's `fmla*` attributes and its VML shape's `x:Fmla*`) are rewritten as the sheet's
+//!   formulas.
 //! - Every chart's series formulas (`c:f`) are rewritten.
 //!
 //! What names the edited sheet's cells and is not moved here is refused
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
-//! the sheet of a kind not listed above, a worksheet element that holds positions this pass does
-//! not move (scenarios, OLE objects, controls, cell watches, custom sheet views, data
+//! the sheet of a kind not listed above (an ActiveX control's), a worksheet element that holds
+//! positions this pass does not move (scenarios, cell watches, custom sheet views, data
 //! consolidation, smart tags, web publishing items), an extension's item all of whose cells an
 //! edit deletes, and a data table whose input cell an edit deletes.
 
@@ -81,28 +86,34 @@ const CHART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
-/// The relationship types of a worksheet whose targets hold no position of its cells.
-const HELD_KINDS: [&str; 5] = [
+/// The relationship types of a worksheet whose targets hold no position of its cells (an OLE object's embedded data,
+/// `oleObject` or `package`, dc-zjsg.8: its place is its `oleObjects` anchor and VML shape).
+const HELD_KINDS: [&str; 7] = [
     "printerSettings",
     "hyperlink",
     "image",
     "customProperty",
     "pivotTable",
+    "oleObject",
+    "package",
 ];
 const THREADED_COMMENT_KIND: &str =
     "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment";
 
 /// The worksheet elements whose positions this save does not move: refused on an edited sheet.
-const NOT_MOVED: [&str; 8] = [
+/// (`controls` and `oleObjects` are moved: their anchors here, a form control's ctrlProp part and the VML shapes in
+/// their own passes; an ActiveX control's relationship is still refused, dc-zjsg.8.)
+const NOT_MOVED: [&str; 6] = [
     "scenarios",
     "dataConsolidate",
     "customSheetViews",
     "cellWatches",
-    "oleObjects",
-    "controls",
     "smartTags",
     "webPublishItems",
 ];
+
+/// The markup-compatibility namespace: Excel 2010 writes a sheet's form controls in `mc:AlternateContent`.
+const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /// The namespace of the formulas (`xm:f`) and areas (`xm:sqref`) of a worksheet's extensions
 /// (its `extLst`): Excel 2010's data validations naming another sheet, conditional formats,
@@ -417,6 +428,12 @@ impl<'a, 'r> Pass<'a, 'r> {
                         (true, true, "sortState") => self.sort_state(&element, span)?,
                         (true, true, "sheetViews") => self.sheet_views()?,
                         (true, _, "extLst") => self.extensions()?,
+                        (true, true, "controls" | "oleObjects") => self.control_anchors()?,
+                        (false, true, "AlternateContent")
+                            if element.name.namespace.as_deref() == Some(MARKUP_COMPATIBILITY) =>
+                        {
+                            self.control_anchors()?
+                        }
                         (true, true, local) if NOT_MOVED.contains(&local) => {
                             return Err(not_moved(self.part, format!("the worksheet's {local}")));
                         }
@@ -1489,6 +1506,10 @@ impl Pass<'_, '_> {
     /// all.
     fn drawing(&mut self) -> Result<(), SaveRefusal> {
         let mut depth = 0u32;
+        // The depth of the anchor being read: 2 under the drawing, or 4 in an `mc:AlternateContent` branch there
+        // (Excel wraps an equation's text box, ink, an OLE object's shape and a slicer so; every branch moves).
+        let mut anchor_depth = 2u32;
+        let mut alternate = false;
         // The anchor being read: its kind, and its corners as (top-left, axis, position, the
         // range of the position's text).
         let mut anchor: Option<(String, Vec<Corner>)> = None;
@@ -1502,16 +1523,25 @@ impl Pass<'_, '_> {
                     depth += 1;
                     let ours = element.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING);
                     let local = element.name.local.as_str();
-                    if ours && depth == 2 {
+                    if depth == 2 {
+                        alternate = local == "AlternateContent"
+                            && element.name.namespace.as_deref() == Some(MARKUP_COMPATIBILITY);
+                    }
+                    if ours && (depth == 2 || (alternate && depth == 4)) {
+                        anchor_depth = depth;
                         let kind = match local {
                             "twoCellAnchor" => element.attribute("editAs").unwrap_or("twoCell"),
                             other => other,
                         };
                         anchor = Some((kind.to_owned(), Vec::new()));
-                    } else if ours && depth == 3 && matches!(local, "from" | "to") {
+                    } else if ours
+                        && depth == anchor_depth + 1
+                        && anchor.is_some()
+                        && matches!(local, "from" | "to")
+                    {
                         corner = Some(local == "from");
                     } else if ours
-                        && depth == 4
+                        && depth == anchor_depth + 2
                         && matches!(local, "col" | "row")
                         && let Some(from) = corner
                     {
@@ -1538,13 +1568,92 @@ impl Pass<'_, '_> {
                 }
                 XmlEvent::End(_) => {
                     depth -= 1;
-                    if depth == 2 {
+                    if depth == anchor_depth {
                         corner = None;
                     }
-                    if depth == 1
+                    if depth + 1 == anchor_depth
                         && let Some((kind, corners)) = anchor.take()
                     {
                         self.anchor(&kind, &corners);
+                    }
+                }
+                XmlEvent::Text(_) => {}
+            }
+        }
+    }
+
+    /// The element whose start tag was just read (a sheet's `controls` or `oleObjects`, or the `mc:AlternateContent`
+    /// Excel writes around each control and OLE object), to its end: each one's anchor (`controlPr`'s or
+    /// `objectPr`'s `anchor`, its `from` and `to` in DrawingML cells) moved as a drawing anchor is, by its
+    /// `moveWithCells` and `sizeWithCells` (both: with its cells; move only: its top left, the span kept; neither:
+    /// not at all), dc-zjsg.8.
+    fn control_anchors(&mut self) -> Result<(), SaveRefusal> {
+        let mut depth = 1u32;
+        let mut anchor: Option<(u32, String, Vec<Corner>)> = None;
+        let mut corner: Option<bool> = None;
+        loop {
+            let (event, span) = self.reader.expect()?;
+            match event {
+                XmlEvent::Start(element) => {
+                    depth += 1;
+                    let main = element.name.namespace.as_deref() == Some(MAIN_NAMESPACE);
+                    let drawing = element.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING);
+                    let local = element.name.local.as_str();
+                    if main && local == "anchor" {
+                        let flag = |name: &str| {
+                            element
+                                .attribute(name)
+                                .is_some_and(|v| matches!(v, "1" | "true"))
+                        };
+                        let kind = match (flag("moveWithCells"), flag("sizeWithCells")) {
+                            (true, true) => "twoCell",
+                            (true, false) => "oneCell",
+                            _ => "absolute",
+                        };
+                        anchor = Some((depth, kind.to_owned(), Vec::new()));
+                    } else if main
+                        && matches!(local, "from" | "to")
+                        && anchor.as_ref().is_some_and(|(d, _, _)| *d + 1 == depth)
+                    {
+                        corner = Some(local == "from");
+                    } else if drawing
+                        && matches!(local, "col" | "row")
+                        && let Some(from) = corner
+                    {
+                        let axis = if local == "row" {
+                            Axis::Rows
+                        } else {
+                            Axis::Columns
+                        };
+                        let (text, range) = self.content(span)?;
+                        depth -= 1;
+                        let position = collapsed(&text).parse::<u32>().map_err(|_| {
+                            self.reader
+                                .invalid("a control anchor position that is not a number")
+                        })?;
+                        if let Some((_, _, corners)) = anchor.as_mut() {
+                            corners.push(Corner {
+                                from,
+                                axis,
+                                position,
+                                range,
+                            });
+                        }
+                    }
+                }
+                XmlEvent::End(_) => {
+                    if let Some((d, _, _)) = &anchor {
+                        if depth == *d + 1 {
+                            corner = None;
+                        } else if depth == *d
+                            && let Some((_, kind, corners)) = anchor.take()
+                        {
+                            self.anchor(&kind, &corners);
+                        }
+                    }
+                    depth -= 1;
+                    if depth == 0 {
+                        return Ok(());
                     }
                 }
                 XmlEvent::Text(_) => {}
@@ -1623,6 +1732,8 @@ enum PartPass {
     ThreadedComments,
     Drawing,
     Vml,
+    /// A form control's ctrlProp part (dc-zjsg.8): its linked cell and input range.
+    CtrlProp,
 }
 
 /// One pass of `edit` over the part `xml`; `None` when it changes nothing.
@@ -1632,18 +1743,76 @@ fn part_pass(
     rewrite: &Rewrite<'_>,
     kind: PartPass,
 ) -> Result<Option<Vec<u8>>, SaveRefusal> {
+    part_pass_of(xml, edit.sheet(), edit, rewrite, kind)
+}
+
+/// One pass of `edit` over the part `xml` of the sheet `sheet` (a ctrlProp part's and a VML drawing's formulas name
+/// cells of any sheet, so they pass every edit; their positions move only with an edit of their own sheet).
+fn part_pass_of(
+    xml: &XmlPart,
+    sheet: SheetId,
+    edit: AxisEdit,
+    rewrite: &Rewrite<'_>,
+    kind: PartPass,
+) -> Result<Option<Vec<u8>>, SaveRefusal> {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
     if kind == PartPass::Vml {
-        return Ok(vml(xml.bytes(), edit));
+        return Ok(vml(xml.bytes(), edit, rewrite, origin));
     }
-    let mut pass = Pass::new(xml, edit.sheet(), edit, rewrite);
+    if kind == PartPass::CtrlProp {
+        return control_properties(xml, rewrite, origin);
+    }
+    let mut pass = Pass::new(xml, sheet, edit, rewrite);
     match kind {
         PartPass::Table => pass.table()?,
         PartPass::Comments => pass.references(MAIN_NAMESPACE, "comment")?,
         PartPass::ThreadedComments => pass.references(THREADED_COMMENTS, "threadedComment")?,
         PartPass::Drawing => pass.drawing()?,
-        PartPass::Vml => unreachable!("passed above"),
+        PartPass::Vml | PartPass::CtrlProp => unreachable!("passed above"),
     }
     Ok(applied(xml.bytes(), pass.edits))
+}
+
+/// The formula attributes of a form control's `formControlPr` (its linked cell, input range, the group's link and the
+/// text link), each a formula of the control's sheet (`origin`, its A1) rewritten as a cell's would be: `$B$2` is
+/// `$B$3` after a row inserted above it, as Excel moves a control's link (dc-zjsg.8).
+fn control_properties(
+    xml: &XmlPart,
+    rewrite: &Rewrite<'_>,
+    origin: CellKey,
+) -> Result<Option<Vec<u8>>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let (element, span) = loop {
+        match reader.next()? {
+            Some((XmlEvent::Start(element), span)) => break (element, span),
+            Some(_) => {}
+            None => return Ok(None),
+        }
+    };
+    if element.name.local != "formControlPr" {
+        return Ok(None);
+    }
+    let mut changes: Vec<(&str, String)> = Vec::new();
+    for name in ["fmlaLink", "fmlaRange", "fmlaGroup", "fmlaTxbx"] {
+        if let Some(formula) = element.attribute(name)
+            && let Some(moved) = rewrite.relative(formula, origin)
+        {
+            changes.push((name, moved));
+        }
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let changes: Vec<(&str, Option<&str>)> = changes
+        .iter()
+        .map(|(name, value)| (*name, Some(value.as_str())))
+        .collect();
+    let source = xml.bytes();
+    let tag = RawTag::parse(&source[span.0..span.1]);
+    Ok(applied(
+        source,
+        vec![(span, tag.rebuilt(&changes, tag.is_empty()))],
+    ))
 }
 
 /// Move newly authored frames through the same anchor pass as imported drawing parts.
@@ -1755,12 +1924,22 @@ fn between(bytes: &[u8], from: &[u8], to: &[u8]) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-/// A VML drawing of the edited sheet (the shapes of its notes): each note's cell (`x:Row`,
-/// `x:Column`, 0-based) and its box's anchor (`x:Anchor`: column, offset, row, offset of the
-/// top-left and then the bottom-right corner) moved, and the shape of a note whose cell is
-/// deleted left out. VML is read as text, since Excel's is not always well-formed XML: only a
-/// shape whose client data is a note's is changed.
-fn vml(bytes: &[u8], edit: AxisEdit) -> Option<Vec<u8>> {
+/// The legacy form controls' VML `ObjectType`s (dc-zjsg.8).
+const VML_CONTROLS: [&str; 11] = [
+    "Button", "Checkbox", "Radio", "Drop", "List", "Spin", "Scroll", "GBox", "Label", "Edit",
+    "Dialog",
+];
+
+/// A VML drawing of the sheet `origin` is on: under an edit of that sheet each note's cell (`x:Row`, `x:Column`,
+/// 0-based) and its box's anchor (`x:Anchor`: column, offset, row, offset of the top-left and then the bottom-right
+/// corner) moved, and the shape of a note whose cell is deleted left out; each form control's and OLE object's
+/// (`Pict`) anchor moved by its own flags (dc-zjsg.8: `<x:MoveWithCells/>` present means it does not move, `<x:SizeWithCells/>` that it keeps its
+/// size, as Excel writes them against the worksheet anchor's `moveWithCells`/`sizeWithCells` in 3,302 controls of 400
+/// corpus files), and under any edit its linked cell, input range, group link and text link (`x:FmlaLink`,
+/// `x:FmlaRange`, `x:FmlaGroup`, `x:FmlaTxbx`) rewritten as the sheet's formulas. VML is read as text, since Excel's is
+/// not always well-formed XML: only notes' and controls' shapes are changed.
+fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> Option<Vec<u8>> {
+    let on_sheet = edit.sheet() == origin.sheet();
     let mut edits: Vec<((usize, usize), Vec<u8>)> = Vec::new();
     let mut at = 0;
     while let Some(start) = find(bytes, at, b"<v:shape ") {
@@ -1770,7 +1949,49 @@ fn vml(bytes: &[u8], edit: AxisEdit) -> Option<Vec<u8>> {
         };
         at = end;
         let shape = &bytes[start..end];
-        if find(shape, 0, b"ObjectType=\"Note\"").is_none() {
+        let note = find(shape, 0, b"ObjectType=\"Note\"").is_some();
+        let control = VML_CONTROLS
+            .iter()
+            .any(|kind| find(shape, 0, format!("ObjectType=\"{kind}\"").as_bytes()).is_some());
+        // An OLE object's picture (`Pict`; a sheet with an ActiveX control, which Excel also draws so, is refused by
+        // its relationship before this pass).
+        let picture = find(shape, 0, b"ObjectType=\"Pict\"").is_some();
+        if control || picture {
+            for (open, close) in [
+                (&b"<x:FmlaLink>"[..], &b"</x:FmlaLink>"[..]),
+                (b"<x:FmlaRange>", b"</x:FmlaRange>"),
+                (b"<x:FmlaGroup>", b"</x:FmlaGroup>"),
+                (b"<x:FmlaTxbx>", b"</x:FmlaTxbx>"),
+            ] {
+                if let Some(range) = between(shape, open, close)
+                    && let Ok(text) = std::str::from_utf8(&shape[range.0..range.1])
+                    && let Some(moved) = rewrite.relative(text.trim(), origin)
+                {
+                    let mut escaped = Vec::new();
+                    let units: Vec<u16> = moved.encode_utf16().collect();
+                    xstring(&units, &mut escaped);
+                    edits.push(((start + range.0, start + range.1), escaped));
+                }
+            }
+            if on_sheet {
+                let kind = match (
+                    find(shape, 0, b"<x:MoveWithCells").is_some(),
+                    find(shape, 0, b"<x:SizeWithCells").is_some(),
+                ) {
+                    (false, false) => Some("twoCell"),
+                    (false, true) => Some("oneCell"),
+                    _ => None,
+                };
+                if let Some(kind) = kind
+                    && let Some(range) = between(shape, b"<x:Anchor>", b"</x:Anchor>")
+                    && let Some(moved) = vml_anchor_moved(&shape[range.0..range.1], edit, kind)
+                {
+                    edits.push(((start + range.0, start + range.1), moved));
+                }
+            }
+            continue;
+        }
+        if !note || !on_sheet {
             continue;
         }
         let number = |from: &[u8], to: &[u8]| -> Option<(u32, (usize, usize))> {
@@ -1798,33 +2019,45 @@ fn vml(bytes: &[u8], edit: AxisEdit) -> Option<Vec<u8>> {
             edits.push((column_range, (new_column - 1).to_string().into_bytes()));
         }
         if let Some(range) = between(shape, b"<x:Anchor>", b"</x:Anchor>")
-            && let Ok(text) = std::str::from_utf8(&shape[range.0..range.1])
+            && let Some(moved) = vml_anchor_moved(&shape[range.0..range.1], edit, "twoCell")
         {
-            let values: Option<Vec<u32>> = text
-                .split(',')
-                .map(|value| value.trim().parse().ok())
-                .collect();
-            if let Some(values) = values.filter(|values| values.len() == 8) {
-                let mut moved = values.clone();
-                let indexes = match edit.axis() {
-                    Axis::Rows => [2, 6],
-                    Axis::Columns => [0, 4],
-                };
-                for index in indexes {
-                    moved[index] = clamped(edit, values[index] + 1) - 1;
-                }
-                if moved != values {
-                    let text = moved
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    edits.push(((start + range.0, start + range.1), text.into_bytes()));
-                }
-            }
+            edits.push(((start + range.0, start + range.1), moved));
         }
     }
     applied(bytes, edits)
+}
+
+/// A VML `x:Anchor` text (column, offset, row, offset of the top-left corner, then of the bottom-right) moved by
+/// `edit` as a drawing anchor of `kind` is (`twoCell`: each corner with its cell; `oneCell`: the top left, the span
+/// kept); `None` when it does not change or is not eight numbers.
+fn vml_anchor_moved(text: &[u8], edit: AxisEdit, kind: &str) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(text).ok()?;
+    let values: Vec<u32> = text
+        .split(',')
+        .map(|value| value.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    if values.len() != 8 {
+        return None;
+    }
+    let (first, last) = match edit.axis() {
+        Axis::Rows => (2, 6),
+        Axis::Columns => (0, 4),
+    };
+    let mut moved = values.clone();
+    moved[first] = clamped(edit, values[first] + 1) - 1;
+    moved[last] = if kind == "oneCell" {
+        moved[first] + values[last].saturating_sub(values[first])
+    } else {
+        clamped(edit, values[last] + 1) - 1
+    };
+    (moved != values).then(|| {
+        moved
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+            .into_bytes()
+    })
 }
 
 /// The cells of `sheet` whose input in `model` is not the input the loaded cell it moved from
@@ -1938,12 +2171,10 @@ pub(super) fn moved(
         unshared: vec![BTreeSet::new(); sheets.len()],
         ..Moved::default()
     };
-    // The parts of each edited sheet that the passes move: (part, pass, sheet).
+    // The parts of each edited sheet that the passes move: (part, pass, sheet). A form control's ctrlProp part and a
+    // VML drawing of any sheet also pass, for the formulas they hold (dc-zjsg.8).
     let mut related: Vec<(String, PartPass, SheetId)> = Vec::new();
     for (sheet, moves) in sheets.iter().zip(&out.moves) {
-        if moves.is_none() {
-            continue;
-        }
         let part = sheet.part().name();
         let Some(relationships) = package.relationships_of(Some(part)) else {
             continue;
@@ -1956,11 +2187,23 @@ pub(super) fn moved(
                 .kind
                 .strip_prefix(RELATIONSHIPS)
                 .unwrap_or(&relationship.kind);
+            if moves.is_none() {
+                let pass = match kind {
+                    "ctrlProp" => PartPass::CtrlProp,
+                    "vmlDrawing" => PartPass::Vml,
+                    _ => continue,
+                };
+                if let Some(target) = &relationship.resolved {
+                    related.push((target.clone(), pass, sheet.id()));
+                }
+                continue;
+            }
             let pass = match kind {
                 "comments" => PartPass::Comments,
                 "drawing" => PartPass::Drawing,
                 "table" => PartPass::Table,
                 "vmlDrawing" => PartPass::Vml,
+                "ctrlProp" => PartPass::CtrlProp,
                 _ if relationship.kind == THREADED_COMMENT_KIND => PartPass::ThreadedComments,
                 _ if HELD_KINDS.contains(&kind) => continue,
                 _ => {
@@ -2000,8 +2243,9 @@ pub(super) fn moved(
     for (part, pass, sheet) in related {
         let mut current = read_part(package, &part)?;
         let mut changed = false;
-        for &edit in edits.iter().filter(|edit| edit.sheet() == sheet) {
-            if let Some(next) = part_pass(&current, edit, &rewrite_for(edit), pass)? {
+        let every = matches!(pass, PartPass::CtrlProp | PartPass::Vml);
+        for &edit in edits.iter().filter(|edit| every || edit.sheet() == sheet) {
+            if let Some(next) = part_pass_of(&current, sheet, edit, &rewrite_for(edit), pass)? {
                 current = current.with_bytes(next);
                 changed = true;
             }
