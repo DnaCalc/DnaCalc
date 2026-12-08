@@ -1061,7 +1061,20 @@ fn kind_token(kind: &str, base: &Value) -> Option<Value> {
     if let Some(of) = kind.strip_suffix("@literal") {
         let token = kind_token(of, base)?;
         return Some(match token.get("range") {
-            Some(array) => array.clone(),
+            // An array written in the formula holds no blank: Excel reads a blank cell gathered
+            // into an array expression as 0 (16.0.20625: AVERAGE of {blank,4} so gathered is 2,
+            // over a range 4), so the literal form asks 0 where the range has a blank.
+            Some(array) => {
+                let mut array = array.clone();
+                for row in array.as_array_mut().into_iter().flatten() {
+                    for cell in row.as_array_mut().into_iter().flatten() {
+                        if cell.is_null() {
+                            *cell = json!("0x0000000000000000");
+                        }
+                    }
+                }
+                array
+            }
             None => json!({ "literal": token }),
         });
     }
@@ -1497,6 +1510,12 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
             .ok_or("the serving Excel's environment names no separators")?;
         context.decimal_separator = Some(decimal.to_owned());
         context.thousands_separator = Some(thousands.to_owned());
+        // The Windows user locale Excel reads typed text in (GB.W's worker records it): text
+        // such as "50%" or "2020-01-01" coerces by it, so predictions and readings carry it.
+        context.locale = env
+            .get("user_culture")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Some(client)
     } else {
         None
@@ -1605,9 +1624,12 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
                 Some(d) != context.decimal_separator.as_deref()
                     || Some(t) != context.thousands_separator.as_deref()
             })
+            || env.is_some_and(|e| {
+                e.get("user_culture").and_then(Value::as_str) != context.locale.as_deref()
+            })
         {
             *unread
-                .entry("answered by an Excel with other separators than predicted".into())
+                .entry("answered by an Excel with other separators or locale than predicted".into())
                 .or_default() += 1;
             continue;
         }
@@ -1985,6 +2007,10 @@ mod tests {
         assert_eq!(
             kind_token("array-row@literal", &json!("0x3ff0000000000000")),
             Some(json!([["0x3ff0000000000000", "2", true]]))
+        );
+        assert_eq!(
+            kind_token("array-2d@literal", &json!("0x3ff0000000000000")),
+            Some(json!([["0x3ff0000000000000", "2"], [true, "0x0000000000000000"]]))
         );
         assert_eq!(cell_name(&["a".into(), "b".into()]), "cell a | b");
         assert!(discrete(&CalcValue::number(1.0)));

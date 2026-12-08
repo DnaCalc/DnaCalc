@@ -7391,8 +7391,9 @@ mod tests {
 
     #[test]
     fn range_columns_leave_the_readers_of_the_committed_status_unchanged() {
-        // The committed file, rewritten with no new status: every line gains the range columns
-        // as `-` and keeps every other column, and the home page's bank totals stay the same.
+        // The committed file, rewritten with no new status: every line keeps every column it has,
+        // a line written before the range columns gains them as `-`, and the home page's bank
+        // totals stay the same.
         let committed = fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -7435,7 +7436,9 @@ mod tests {
                 assert_eq!(&after[column], value, "{key:?} {column}");
             }
             for column in ["signatures", "typed", "cells_declared", "platform_class"] {
-                assert_eq!(after[column], "-", "{key:?} {column}");
+                if !before.contains_key(column) {
+                    assert_eq!(after[column], "-", "{key:?} {column}");
+                }
             }
         }
         assert_eq!(

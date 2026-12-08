@@ -1304,3 +1304,13 @@ BINOM.DIST.RANGE	1c42f8e0ce22bea3	prefix regression: a witness of fix 962f419a3
 BINOM.DIST.RANGE	07352211e69a8b70	prefix regression: a witness of fix 0c4cd68bb
 BINOM.INV	09f5f86fbcc0c81c	prefix regression: a witness of fix f18cfe77b (the build before it does not finish this row)
 NEGBINOM.DIST	20fcbecee3251dec	prefix regression: pinned before the canary prefix replaced the pins (dc-gxevh)
+SUM	373361eb4c259387	lesson:error-order
+SUM	bd761e254cce13fb	lesson:error-order
+SUM	bb7ab542562ce9d8	lesson:error-order
+SUM	e552c1243f652051	lesson:error-order
+SUM	3e5bff91abde0772	lesson:error-order
+SUM	54b8113ff174858a	lesson:error-order
+SUM	4a16326857006293	lesson:error-order
+SUM	73685cba1f36c832	lesson:error-order
+SUM	9ae741bfcdef5779	lesson:error-order
+SUM	f0d408a6a08a309a	lesson:error-order
