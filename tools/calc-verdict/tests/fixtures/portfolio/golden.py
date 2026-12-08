@@ -17,6 +17,8 @@ import witness_set
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", ".."))
 AXES = "crates/calc-func/tests/canaries/BINOM.DIST.axes.json"
 VARIADIC_AXES = "crates/calc-func/tests/canaries/SUM.axes.json"
+PRODUCT_AXES = "crates/calc-func/tests/canaries/PRODUCT.axes.json"
+
 PINNED = ["crates/calc-func/tests/witnesses/BINOM.DIST.json", "crates/calc-func/tests/witnesses/ISEVEN.json",
           "crates/calc-func/tests/witnesses/SIN.json"]
 
@@ -80,6 +82,11 @@ CELLS = [
     [num(3.0), num(10.0), num(0.3)],
 ]
 
+
+# Rows for the names product and smallest (PRODUCT's axes).
+PRODUCTS = [[num(2.0)], [num(0.0), num(5.0)], [num(1e308), num(10.0), num(0.0)], [num(1e200), num(1e200)],
+            [num(1e-200), num(1e-200)], [num(1e-200), num(1e-120)], [num(-3.0), num(0.5), num(-4.0)],
+            [num(-0.5), num(0.25)], [num(1e300), num(1e10), num(-1e-9)]]
 
 # Rows of a variadic file with both forms (SUM's axes): its positions are the first three
 # arguments and the last; a literal is never blank or missing.
@@ -161,6 +168,13 @@ def main():
                   "cell": (lambda c: list(c) if c else None)(variadic.cell([classify.typed(x) for x in a]))}
                  for a, f in VARIADIC],
         "measure": {k: v for k, v in classify.measure(rows, variadic).items() if k != "cover"},
+    }
+    product = classify.Axes(os.path.join(ROOT, PRODUCT_AXES))
+    out["variadic"]["products"] = {
+        "axes": PRODUCT_AXES,
+        "declared": len(product.declared_cells()),
+        "rows": [{"args": a, "cell": (lambda c: list(c) if c else None)(product.cell([classify.typed(x) for x in a]))}
+                 for a in PRODUCTS],
     }
     for path in PINNED:
         use_axes = axes if "BINOM.DIST" in path else None

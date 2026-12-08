@@ -128,9 +128,10 @@ A function's regimes are declared in `crates/calc-func/tests/canaries/<FUNCTION>
   from `arity` arguments on the last one; the arguments between count toward the signature only.
   A row of fewer arguments has fewer positions. A row has a regime cell when every argument has
   the kind of its position's input (the last input for the arguments between), and its names are
-  `a1` on for the positions it has, `count` (the number of arguments), `total` (their sum, added
-  left to right in binary64, so it may be infinite), `least`, `greatest` and `largest` (the
-  greatest magnitude). A condition that names an `a` the row does not have is an error, so guard
+  `a1` on for the positions it has, `count` (the number of arguments), `total` and `product`
+  (their sum and product, taken left to right in binary64, so either may be infinite or, for a
+  product, 0 or NaN), `least`, `greatest`, `largest` and `smallest` (the greatest and the least
+  magnitude). Every comparison with a NaN is false. A condition that names an `a` the row does not have is an error, so guard
   it with `count` and `and`.
 - `let` defines names in order; each expression may use the arguments and the names before it.
 - Each axis lists its strata in order. A row's stratum on the axis is the first whose condition

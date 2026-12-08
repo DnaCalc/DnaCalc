@@ -1,0 +1,14 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "COUNTA",
+ "aliases": [],
+ "arity": 4,
+ "variadic": true,
+ "inputs": ["number", "number", "number", "number"],
+ "forms": ["cell", "literal"],
+ "let": [],
+ "axes": [
+  {"name": "count", "strata": [["1", "count == 1"], ["2", "count == 2"], ["3+", "true"]]}
+ ],
+ "unreachable": []
+}

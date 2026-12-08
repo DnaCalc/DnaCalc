@@ -794,8 +794,9 @@ impl Axes {
 
     /// The regime cell of a row, `None` when an argument is not of the kind the function computes
     /// on, or an error of the file. In a variadic file the names are `count` (the number of
-    /// arguments), `total` (their sum, left to right in binary64), `least`, `greatest`, `largest`
-    /// (the greatest magnitude), and `a1` on for the positions the row has.
+    /// arguments), `total` (their sum, left to right in binary64), `product` (their product, the
+    /// same way), `least`, `greatest`, `largest` and `smallest` (the greatest and least
+    /// magnitude), and `a1` on for the positions the row has.
     pub fn cell(&self, args: &[CalcValue]) -> Result<Option<Vec<String>>, String> {
         if !(args.len() == self.arity || (self.variadic && !args.is_empty())) {
             return Ok(None);
@@ -832,6 +833,13 @@ impl Axes {
                 "largest".to_owned(),
                 numbers.iter().fold(0.0, |b: f64, x| if x.abs() > b { x.abs() } else { b }),
             );
+            env.insert(
+                "smallest".to_owned(),
+                numbers[1..].iter().fold(numbers[0].abs(), |b: f64, x| {
+                    if x.abs() < b { x.abs() } else { b }
+                }),
+            );
+            env.insert("product".to_owned(), numbers.iter().fold(1.0, |p, x| p * x));
         } else {
             for (i, x) in numbers.iter().enumerate() {
                 env.insert(format!("a{}", i + 1), *x);

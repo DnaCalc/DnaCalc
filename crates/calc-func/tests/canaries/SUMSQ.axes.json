@@ -1,0 +1,22 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "SUMSQ",
+ "aliases": [],
+ "arity": 4,
+ "variadic": true,
+ "inputs": ["number", "number", "number", "number"],
+ "forms": ["cell", "literal"],
+ "let": [],
+ "axes": [
+  {"name": "count", "strata": [["1", "count == 1"], ["2", "count == 2"], ["3+", "true"]]},
+  {"name": "signs", "strata": [["zeros", "largest == 0"], ["all >= 0", "least >= 0"], ["all <= 0", "greatest <= 0"], ["mixed", "true"]]},
+  {"name": "largest", "strata": [["below 2^-511", "largest < pow2(-511)"], ["below 1", "largest < 1"], ["below 2^26", "largest < pow2(26)"], ["below 2^512", "largest < pow2(512)"], ["from 2^512", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"signs": "zeros", "largest": "below 1"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "below 2^26"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "below 2^512"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"signs": "zeros", "largest": "from 2^512"}, "reason": "every argument is 0, so the largest magnitude is 0"},
+  {"where": {"count": "1", "signs": "mixed"}, "reason": "one number has one sign"}
+ ]
+}
