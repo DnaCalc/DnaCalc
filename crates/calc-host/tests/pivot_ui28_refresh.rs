@@ -996,3 +996,65 @@ fn dc_8wp_15__saves_for_the_excel_replay_reopen_to_the_same_cells() {
         }
     }
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the m5 fixture set.
+fn dc_8wp_15__a_new_pivot_lists_its_items_in_ascending_order_as_excel_creates_it() {
+    // m5 ovl-move-location-onto-pivot, stage 1: Excel created pvt_other at Out!M4 over Src!B2:E14 with Region on
+    // the rows and the sum of Units. Region's source order is North, South, East; Excel's new pivot lists East,
+    // North, South. (Its value caption was set to `Sum Units`; creation gives `Sum of Units`, so N4 is left out.)
+    const BASE: &[u8] = include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx");
+    const CELLS: &str = include_str!("fixtures/pivot/m5-structure/cells.tsv");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(BASE.to_vec()));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = |name: &str| {
+        book.host()
+            .sheets()
+            .iter()
+            .find(|s| s.name().text().to_string_lossy() == name)
+            .unwrap()
+            .id()
+    };
+    let (src, out) = (sheet("Src"), sheet("Out"));
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotCreateLayout {
+            revision: book.host().revision().get(),
+            source: calc_host::value::GridArea::new(at(src, "B2"), at(src, "E14")).unwrap(),
+            destination: "Out!M4".into(),
+            rows: vec![0],
+            columns: vec![],
+            values: vec![(3, "sum".into())],
+        },
+    ));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let mut want = BTreeMap::new();
+    for line in CELLS.lines().skip(1) {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f[0] == "ovl-move-location-onto-pivot"
+            && f[1] == "1"
+            && f[2] == "Out"
+            && (f[3].starts_with('M') || f[3].starts_with('N'))
+            && f[3] != "N4"
+        {
+            want.insert(f[3].to_owned(), format!("{}\t{}", f[4], f[5]));
+        }
+    }
+    assert_eq!(want.len(), 9, "{want:?}");
+    let keys: Vec<CellKey> = want.keys().map(|a| at(out, a)).collect();
+    let page = project(book.host(), &ProjectionRequest { cells: keys }).unwrap();
+    let mut got = BTreeMap::new();
+    for (address, cell) in want.keys().zip(page.cells()) {
+        let value = match cell.value() {
+            ProjectedValue::Calculated { value, .. } => value.clone(),
+            other => panic!("{address}: {other:?}"),
+        };
+        let text = match value.core_ref() {
+            CoreRef::Number(n) => format!("n\t{n}"),
+            CoreRef::Text(t) => format!("s\t{}", t.to_string_lossy()),
+            other => format!("{other:?}"),
+        };
+        got.insert(address.clone(), text);
+    }
+    assert_eq!(got, want);
+}

@@ -503,6 +503,31 @@ pub(super) fn field_groups(
             groups.sort_by_key(month);
         }
     }
+    // A field placed on an axis for the first time has no saved item list: Excel lists its items in ascending order
+    // (a new pivot, m5 base and ovl-move-location-onto-pivot: East, North, South from North, South, East). Items
+    // a refresh finds later go after the saved ones (tbl-grow-new-product: Epsilon after Gamma).
+    let first_placement =
+        sort == "manual" && !field.items.iter().any(|item| item.kind == "data") && !grouped;
+    if first_placement {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        // Whether custom lists order a new field's month captions is not measured.
+        if groups.len() > 1
+            && groups.iter().all(|group| {
+                matches!(&group.key, PivotItem::Text(label)
+                    if MONTHS.iter().any(|m| label.eq_ignore_ascii_case(m)))
+            })
+        {
+            return Err(PivotIssue {
+                part: table.part.clone(),
+                detail: "The first order of month captions on a new axis field is not modelled"
+                    .into(),
+                owner: "dc-8wp.15",
+            });
+        }
+        return Ok(groups);
+    }
     match sort {
         "manual" => groups.sort_by_key(|g| (g.old, g.first)),
         "ascending" => {}
