@@ -5822,3 +5822,17 @@ fn accrintm_flushes_a_subnormal_principal_rate_product() {
         );
     }
 }
+
+/// Excel 16.0.20625.20142 (fuzz sweep, seed 2335835994116838537, dc-j9k.832): PV stores the payment
+/// product, and a product below the normal range is +0 before the division by the growth factor
+/// (here (1 + rate)^nper is about 5e-63), as FV's payment component is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn pv_flushes_a_subnormal_payment_product() {
+    for rate in [0xc05e_0000_0000_0000_u64, 0xc0de_0000_0000_0000, 0xc05e_0010_0000_0000] {
+        exact(
+            call("PV", vec![n(f64::from_bits(rate)), n(-30.0), n(f64::from_bits(0x0031_fa18_2c40_c60f))]),
+            0.0,
+        );
+    }
+}

@@ -143,10 +143,10 @@ pub fn pv(
     if financial_daz(factor) == 0.0 {
         return Err(FinancialError::Div0);
     }
-    let result = -excel_x87_div(
-        excel_x87_add(future_value, excel_x87_mul(payment_value, term)),
-        factor,
-    );
+    // Excel 16.0.20625 (dc-j9k.832): the stored payment product below the normal range is +0, as
+    // FV's payment component is, before the balance is discounted by a tiny growth factor.
+    let payments = excel_underflow_to_zero(excel_x87_mul(payment_value, term));
+    let result = -excel_x87_div(excel_x87_add(future_value, payments), factor);
     if result.is_subnormal() {
         // A present value below the normal range is +0 for either sign (56 of 56 rows, dc-25b6u).
         Ok(0.0)
