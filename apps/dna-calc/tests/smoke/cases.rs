@@ -16579,6 +16579,147 @@ pub(crate) const CALC_CASES: &[Case] = &[
             Check::PlanCell("H1", "provenance", "calculated"),
         ],
     },
+    // dc-1nbp.7: the P22-style workbook through the page (its first sheet is `Cases`, code name
+    // Sheet1, from the vba_udf_names base): typing 3 in A1 runs its
+    // Worksheet_Change, which writes Me.Range("C1"), Worksheets("S").Range("D1"),
+    // ThisWorkbook.Worksheets("S").Range("E1"), two Range.Cells(2, 2) cells and S!A3. Excel 20625
+    // (ww21, two trials, private grid, the same handler): writes 30/31/33/8/108/77; Automatic F1
+    // cells 210 and 172; Manual F1 cells keep 0 until calculated, then 210 and 172; the edit's
+    // handler order agrees with the page-worker test (apps/dna-calc-worker/tests/opened_vba.rs).
+    Case {
+        name: "VBA events (dc-1nbp.7, Automatic): typing 3 in A1 runs Worksheet_Change; Me.Range writes and F1 totals them",
+        actions: &[
+            Action::Upload(
+                "open-file",
+                "apps/dna-calc-worker/tests/fixtures/p22-page.xlsm",
+            ),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("document", "p22-page.xlsm")),
+            Action::Click(ENABLE_WORKBOOK_MACROS),
+            Action::Wait(Check::Rendered(ENABLE_WORKBOOK_MACROS, false)),
+            Action::Choose("calc-mode", "automatic"),
+            Action::Into("name-box", "A1\u{E007}"),
+            Action::Keys("grid", "3\u{E007}"),
+            Action::Wait(Check::PlanCell("C1", "text", "30")),
+            Action::Wait(Check::PlanCell("F1", "text", "210")),
+        ],
+        checks: &[
+            Check::PlanCell("A1", "text", "3"),
+            Check::PlanCell("C1", "text", "30"),
+            Check::PlanCell("B2", "text", "8"),
+            Check::PlanCell("F1", "text", "210"),
+            Check::PlanCell("F1", "provenance", "calculated"),
+        ],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Automatic): the handler's writes to sheet S, and S!F1 totals them",
+        actions: &[
+            Action::Click("[data-dnacalc=sheet-tab][data-sheet=S]"),
+            Action::Wait(Check::PlanCell("D1", "text", "31")),
+        ],
+        checks: &[
+            Check::PlanCell("D1", "text", "31"),
+            Check::PlanCell("E1", "text", "33"),
+            Check::PlanCell("B2", "text", "108"),
+            Check::PlanCell("A3", "text", "77"),
+            Check::PlanCell("F1", "text", "172"),
+            Check::PlanCell("F1", "provenance", "calculated"),
+        ],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Automatic): History holds the handlers in order, the entry's Calculate before its Change",
+        actions: &[
+            Action::Into("name-box", "H1\u{E007}"),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Value("cell-editor", "=")),
+            Action::Keys("cell-editor", "Trace()"),
+            Action::Wait(Check::Value("cell-editor", "=Trace()")),
+            Action::Keys("cell-editor", ENTER),
+            Action::Wait(Check::PlanCell("H1", "provenance", "calculated")),
+        ],
+        checks: &[Check::PlanCell(
+            "H1",
+            "text",
+            "Calc;Calc;Chg:A1;Calc;Chg:C1;Calc;Calc;Calc;Chg:B2;Calc;",
+        )],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Manual): typing 3 in A1 runs Worksheet_Change; F1 keeps its last value until calculated",
+        actions: &[
+            Action::Upload(
+                "open-file",
+                "apps/dna-calc-worker/tests/fixtures/p22-page.xlsm",
+            ),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("document", "p22-page.xlsm")),
+            Action::Click(ENABLE_WORKBOOK_MACROS),
+            Action::Wait(Check::Rendered(ENABLE_WORKBOOK_MACROS, false)),
+            Action::Choose("calc-mode", "manual"),
+            Action::Into("name-box", "A1\u{E007}"),
+            Action::Keys("grid", "3\u{E007}"),
+            Action::Wait(Check::PlanCell("C1", "text", "30")),
+        ],
+        checks: &[
+            Check::PlanCell("A1", "text", "3"),
+            Check::PlanCell("C1", "text", "30"),
+            Check::PlanCell("B2", "text", "8"),
+            Check::PlanCell("F1", "text", "0"),
+            Check::PlanCell("F1", "provenance", "stale"),
+        ],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Manual): the handler's writes to sheet S; S!F1 keeps 0; History has no Calculate after the edit",
+        actions: &[
+            Action::Click("[data-dnacalc=sheet-tab][data-sheet=S]"),
+            Action::Wait(Check::PlanCell("D1", "text", "31")),
+            Action::Into("name-box", "H1\u{E007}"),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Value("cell-editor", "=")),
+            Action::Keys("cell-editor", "Trace()"),
+            Action::Wait(Check::Value("cell-editor", "=Trace()")),
+            Action::Keys("cell-editor", ENTER),
+            Action::Wait(Check::PlanCell("H1", "provenance", "calculated")),
+        ],
+        checks: &[
+            Check::PlanCell("D1", "text", "31"),
+            Check::PlanCell("E1", "text", "33"),
+            Check::PlanCell("B2", "text", "108"),
+            Check::PlanCell("A3", "text", "77"),
+            Check::PlanCell("F1", "text", "0"),
+            Check::PlanCell("F1", "provenance", "stale"),
+            Check::PlanCell("H1", "text", "Calc;Chg:A1;Chg:C1;Chg:B2;"),
+        ],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Manual): Calculate gives S!F1 172, and History one Calculate event more",
+        actions: &[
+            Action::Click("calculate"),
+            Action::Wait(Check::PlanCell("F1", "text", "172")),
+            Action::Into("name-box", "I1\u{E007}"),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Value("cell-editor", "=")),
+            Action::Keys("cell-editor", "Trace()"),
+            Action::Wait(Check::Value("cell-editor", "=Trace()")),
+            Action::Keys("cell-editor", ENTER),
+            Action::Wait(Check::PlanCell("I1", "provenance", "calculated")),
+        ],
+        checks: &[
+            Check::PlanCell("F1", "text", "172"),
+            Check::PlanCell("F1", "provenance", "calculated"),
+            Check::PlanCell("I1", "text", "Calc;Chg:A1;Chg:C1;Chg:B2;Calc;"),
+        ],
+    },
+    Case {
+        name: "VBA events (dc-1nbp.7, Manual): back on the first sheet (Cases, code name Sheet1), F1 is 210",
+        actions: &[
+            Action::Click("[data-dnacalc=sheet-tab][data-sheet=Cases]"),
+            Action::Wait(Check::PlanCell("F1", "text", "210")),
+        ],
+        checks: &[
+            Check::PlanCell("F1", "text", "210"),
+            Check::PlanCell("F1", "provenance", "calculated"),
+        ],
+    },
 ];
 
 /// The script that reads what one check looks at.
@@ -18230,6 +18371,20 @@ pub(crate) const CALC_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "formula-bar-entry",
         start: 901,
+        end: 902,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "vba-events-automatic",
+        start: 902,
+        end: 905,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "vba-events-manual",
+        start: 905,
         end: CALC_CASES.len(),
         core: 1,
         setup: &[],
