@@ -203,7 +203,8 @@ fn prepare(
         let position = positions[i].checked_add(gap).ok_or_else(|| unfinished(site))?;
         positions.push(position);
     }
-    let count = positions.last().unwrap().checked_add(1).ok_or_else(|| unfinished(site))?;
+    let last_position = *positions.last().unwrap();
+    let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
     let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
     if observed < 2 {
         return fail(WorksheetErrorCode::Num);
@@ -215,6 +216,9 @@ fn prepare(
 
     // Exact duplicates and observations that snap to the same grid slot use
     // the same aggregation, in their original (sorted) time order.
+    // Excel measures the forecast horizon from the first timestamp in the last
+    // fitted slot (dc-j9k.838). Later timestamps can collapse into that slot.
+    let last = times[positions.partition_point(|&position| position < last_position)];
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
     let pairs: Vec<_> = pairs
@@ -303,7 +307,7 @@ fn prepare(
     Ok(Series {
         values: completed,
         first: times[0],
-        last: *times.last().unwrap(),
+        last,
         step,
         ordered,
         preparation_exact,
