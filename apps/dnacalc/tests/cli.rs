@@ -7,6 +7,9 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
+#[path = "../../../crates/calc-doc/tests/xls_kit/mod.rs"]
+mod xls_kit;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -45,6 +48,51 @@ fn temp(name: &str) -> String {
 
 fn count(report: &Value, key: &str) -> u64 {
     report[key].as_u64().unwrap_or_else(|| panic!("{key} in {report}"))
+}
+
+#[test]
+fn legacy_save_as_rebases_relative_file_hyperlinks() {
+    use calc_doc::model::value::{IdAllocator, SheetId};
+    use std::sync::Arc;
+    use xls_kit::{Sheet, hlink_file, hlink_location, hlink_url, xls};
+
+    let root = PathBuf::from(temp("legacy-link-save-as"));
+    let input = root.join("source/original.xls");
+    let forward = "../targets/target-é-東.txt";
+    let backslash = "..\\targets\\target-é-東.txt";
+    let mut parent_moniker = hlink_file((1, 0), "relative.txt", Some("targets\\target-é-東.txt"), "Links!C3");
+    parent_moniker[52..54].copy_from_slice(&1u16.to_le_bytes()); // FileMoniker.cAnti
+    let links = [
+        hlink_file((0, 0), "relative.txt", Some(forward), "Links!C2"),
+        parent_moniker,
+        hlink_location((2, 0), "Links!C4"),
+        hlink_url((3, 0), "https://example.test/target", None, None),
+    ]
+    .concat();
+    std::fs::create_dir_all(input.parent().unwrap()).unwrap();
+    std::fs::write(&input, xls(false, &[], &[Sheet::worksheet("Links", links)])).unwrap();
+
+    let mut actual = Vec::new();
+    for name in ["source/same.xlsx", "sibling/saved.xlsx", "destination/more/deep/different.xlsx"] {
+        let output = root.join(name);
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        let (_, code, text) = dnacalc(&[
+            "recalc", input.to_str().unwrap(), "--out", output.to_str().unwrap(), "--json",
+        ]);
+        assert_eq!(code, 0, "{text}");
+        let saved = Arc::new(calc_doc::MemorySource::new(std::fs::read(output).unwrap()));
+        let doc = calc_doc::open(saved, &calc_doc::OpenPolicy::default()).unwrap();
+        let loaded = calc_doc::load(&doc, &mut IdAllocator::<SheetId>::new()).unwrap();
+        let links = &loaded.sheets()[0].review().links;
+        let locations: Vec<_> = links.iter().map(|link| link.location.as_deref()).collect();
+        assert_eq!(locations, [Some("Links!C2"), Some("Links!C3"), Some("Links!C4"), None]);
+        actual.push(links.iter().map(|link| link.target.clone()).collect::<Vec<_>>());
+    }
+    let deep = "../../../targets/target-é-東.txt";
+    let expected = [[forward, backslash], [forward, backslash], [deep, deep]].map(|[a, b]| {
+        vec![Some(a.to_owned()), Some(b.to_owned()), None, Some("https://example.test/target".into())]
+    });
+    assert_eq!(actual, expected);
 }
 
 #[test]

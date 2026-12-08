@@ -38,6 +38,7 @@ mod panes;
 mod protection;
 mod parts;
 mod reader;
+mod relocate;
 pub(crate) mod review;
 mod tables;
 pub(crate) use author::available_part_name;
@@ -72,6 +73,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use structural::StructuralEdits;
+pub use relocate::SaveRelocation;
 
 /// An immutable view of a document, which a save is prepared from: an opened package as it was
 /// opened, or a revision of a loaded workbook's model with the records it was loaded with.
@@ -327,6 +329,8 @@ pub struct SavePolicy {
     pub views: Option<Arc<SaveViews>>,
     /// File format requested for the saved package.
     pub format: SaveFormat,
+    /// Source and destination directories for workbook-relative external links on XML Save As.
+    pub relocation: Option<SaveRelocation>,
     /// The longest package written, in bytes. A package past 4 GiB - 1 byte, the most a ZIP
     /// archive without ZIP64 records addresses, is refused whatever this says, since this writer
     /// writes no ZIP64 records.
@@ -338,6 +342,7 @@ impl Default for SavePolicy {
         SavePolicy {
             views: None,
             format: SaveFormat::Xml,
+            relocation: None,
             max_package_bytes: u64::from(u32::MAX),
         }
     }
@@ -1377,6 +1382,11 @@ pub fn prepare_save(
         }
         None => author::Changes::default(),
     };
+    if policy.format != SaveFormat::Xlsb
+        && let Some(relocation) = &policy.relocation
+    {
+        relocate::links(converted, &mut changes, relocation)?;
+    }
     if let SaveFormat::Spreadsheet(format) = policy.format {
         let relationship = converted
             .relationships_of(None)

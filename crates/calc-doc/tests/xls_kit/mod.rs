@@ -732,11 +732,16 @@ pub fn merged(areas: &[(u16, u16, u16, u16)]) -> Vec<u8> {
     record(0x00E5, &body)
 }
 
-/// HLINK to a URL (with an optional display name and a location inside the document).
-pub fn hlink_url(cell: (u16, u16), url: &str, display: Option<&str>, location: Option<&str>) -> Vec<u8> {
+fn hlink_header(cell: (u16, u16), flags: u32) -> Vec<u8> {
     let mut body = u16s(&[cell.0, cell.0, cell.1, cell.1]);
     body.extend([0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B]);
     body.extend(2u32.to_le_bytes());
+    body.extend(flags.to_le_bytes());
+    body
+}
+
+/// HLINK to a URL (with an optional display name and a location inside the document).
+pub fn hlink_url(cell: (u16, u16), url: &str, display: Option<&str>, location: Option<&str>) -> Vec<u8> {
     let mut flags = 0x01u32 | 0x02;
     if display.is_some() {
         flags |= 0x10;
@@ -744,7 +749,7 @@ pub fn hlink_url(cell: (u16, u16), url: &str, display: Option<&str>, location: O
     if location.is_some() {
         flags |= 0x08;
     }
-    body.extend(flags.to_le_bytes());
+    let mut body = hlink_header(cell, flags);
     let wide = |s: &str| -> Vec<u8> {
         let mut units: Vec<u16> = s.encode_utf16().collect();
         units.push(0);
@@ -768,10 +773,7 @@ pub fn hlink_url(cell: (u16, u16), url: &str, display: Option<&str>, location: O
 
 /// HLINK with a file moniker, optional Unicode path, and a location inside the target.
 pub fn hlink_file(cell: (u16, u16), ansi: &str, unicode: Option<&str>, location: &str) -> Vec<u8> {
-    let mut body = u16s(&[cell.0, cell.0, cell.1, cell.1]);
-    body.extend([0xD0, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B]);
-    body.extend(2u32.to_le_bytes());
-    body.extend(9u32.to_le_bytes());
+    let mut body = hlink_header(cell, 9);
     body.extend([0x03, 0x03, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46]);
     body.extend(0u16.to_le_bytes());
     body.extend(((ansi.len() + 1) as u32).to_le_bytes());
@@ -790,6 +792,15 @@ pub fn hlink_file(cell: (u16, u16), ansi: &str, unicode: Option<&str>, location:
     }
     let mut units: Vec<u16> = location.encode_utf16().collect();
     units.push(0);
+    body.extend((units.len() as u32).to_le_bytes());
+    body.extend(u16s(&units));
+    record(0x01B8, &body)
+}
+
+/// HLINK to a location in the same workbook.
+pub fn hlink_location(cell: (u16, u16), location: &str) -> Vec<u8> {
+    let mut body = hlink_header(cell, 8);
+    let units: Vec<_> = location.encode_utf16().chain([0]).collect();
     body.extend((units.len() as u32).to_le_bytes());
     body.extend(u16s(&units));
     record(0x01B8, &body)
@@ -1054,18 +1065,16 @@ pub mod art {
         record(0x00EB, &atom(0xF, 0, 0xF000, &store))
     }
 
-    /// An EMF blip with either a valid or deliberately damaged zlib checksum.
-    pub fn group_with_emf(emf: &[u8], corrupt_checksum: bool) -> Vec<u8> {
-        let mut compressed = miniz_oxide::deflate::compress_to_vec_zlib(emf, 6);
-        if corrupt_checksum { *compressed.last_mut().unwrap() ^= 1; }
+    /// An EMF blip with the supplied zlib stream.
+    pub fn group_with_emf(emf_bytes: usize, compressed: &[u8]) -> Vec<u8> {
         let mut blip = vec![0x11u8; 16];
         let mut header = [0u8; 34];
-        header[0..4].copy_from_slice(&(emf.len() as u32).to_le_bytes());
+        header[0..4].copy_from_slice(&(emf_bytes as u32).to_le_bytes());
         header[20..24].copy_from_slice(&1_000_000u32.to_le_bytes());
         header[24..28].copy_from_slice(&1_000_000u32.to_le_bytes());
         header[28..32].copy_from_slice(&(compressed.len() as u32).to_le_bytes());
         header[33] = 0xfe;
-        blip.extend(header); blip.extend(compressed);
+        blip.extend(header); blip.extend_from_slice(compressed);
         group_with_blip(2, &atom(0, 0x3d4, 0xf01a, &blip))
     }
 
