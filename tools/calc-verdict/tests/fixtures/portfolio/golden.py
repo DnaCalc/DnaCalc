@@ -16,6 +16,7 @@ import witness_set
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", ".."))
 AXES = "crates/calc-func/tests/canaries/BINOM.DIST.axes.json"
+VARIADIC_AXES = "crates/calc-func/tests/canaries/SUM.axes.json"
 PINNED = ["crates/calc-func/tests/witnesses/BINOM.DIST.json", "crates/calc-func/tests/witnesses/ISEVEN.json",
           "crates/calc-func/tests/witnesses/SIN.json"]
 
@@ -80,6 +81,22 @@ CELLS = [
 ]
 
 
+# Rows of a variadic file with both forms (SUM's axes): its positions are the first three
+# arguments and the last; a literal is never blank or missing.
+VARIADIC = [
+    ([num(1.0)], None),
+    ([num(0.0), num(0.0)], None),
+    ([num(1e16), num(1.0), num(-1e16)], None),
+    ([num(1e308), num(1e308)], None),
+    ([num(1e308), num(1e308), num(-1e308)], None),
+    ([num(0.1), num(0.2), num(-0.3)], None),
+    ([num(1.0), num(2.0), num(3.0), num(4.0), num(5.0)], None),
+    ([num(1.0), text("2"), {"logical": True}, num(4.0), text("5")], ["cell", "literal", "literal", "cell", "literal"]),
+    ([{"empty": True}, {"missing": True}, num(-2.5)], ["literal", "literal", "cell"]),
+    ([array(1, 3, [num(1.0), text("2"), {"logical": True}])], ["literal"]),
+    ([array(1, 3, [num(1.0), text("2"), {"logical": True}]), {"error": "na"}], ["cell", "cell"]),
+]
+
 VECTOR_READINGS = [
     {"bitness": "64-bit", "capture_date": "2026-12-06", "cpu": {"brand": "a CPU brand string", "family": "25",
      "model": "96", "vendor": "AuthenticAMD"}, "excel_build": "16.0.20131.20000", "id": "r1",
@@ -132,6 +149,18 @@ def main():
                   for a in CELLS],
         "axes": {"path": AXES, "cells": 4 * 9 * 8 * 2, "declared": len(axes.declared_cells())},
         "measures": [],
+    }
+    variadic = classify.Axes(os.path.join(ROOT, VARIADIC_AXES))
+    rows = [([classify.typed(x) for x in a], f, ("number", 0.0, 0)) for a, f in VARIADIC]
+    out["variadic"] = {
+        "axes": VARIADIC_AXES,
+        "declared": len(variadic.declared_cells()),
+        "literal_kinds": [{"value": v, "kind": classify.kind(classify.typed(v), "literal")} for v in VALUES],
+        "rows": [{"args": a, "forms": f,
+                  "positions": variadic.positions(len(a)),
+                  "cell": (lambda c: list(c) if c else None)(variadic.cell([classify.typed(x) for x in a]))}
+                 for a, f in VARIADIC],
+        "measure": {k: v for k, v in classify.measure(rows, variadic).items() if k != "cover"},
     }
     for path in PINNED:
         use_axes = axes if "BINOM.DIST" in path else None

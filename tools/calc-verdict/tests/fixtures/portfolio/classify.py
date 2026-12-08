@@ -73,14 +73,37 @@ def typed(node):
     raise ValueError("unknown value kind %r" % kind)
 
 
+def v1_formed(node):
+    """A version 1 argument token with its form: {"literal": token} was written in the formula,
+    {"range": token} is a worksheet range, a plain list is an array expression (literal), any other
+    token a value in a cell."""
+    if isinstance(node, dict) and len(node) == 1 and "literal" in node:
+        return v1_argument(node["literal"]), "literal"
+    if isinstance(node, dict) and len(node) == 1 and "range" in node:
+        return v1_argument(node["range"]), "cell"
+    value = v1_argument(node)
+    return value, "literal" if value[0] == "array" else "cell"
+
+
+def v1_row(tokens):
+    """The arguments and forms of a version 1 row (forms None when every argument is in a cell)."""
+    pairs = [v1_formed(t) for t in tokens]
+    forms = [f for _, f in pairs]
+    return [v for v, _ in pairs], forms if any(f != "cell" for f in forms) else None
+
+
 def v1_argument(node):
     """An argument in version 1: "0x" and 16 hex digits is a number, any other string text."""
+    if isinstance(node, dict) and len(node) == 1 and ("literal" in node or "range" in node):
+        return v1_formed(node)[0]
     if isinstance(node, bool):
         return ("logical", node)
     if node is None:
         return ("blank",)
-    if isinstance(node, dict):
+    if isinstance(node, dict) and "error" in node:
         return ("error", error_name(node["error"]))
+    if isinstance(node, dict):
+        return typed(node)
     if isinstance(node, list):
         rows = node if node and all(isinstance(r, list) for r in node) else [node]
         cells = [v1_argument(c) for r in rows for c in r]
@@ -122,13 +145,14 @@ def load(path):
         return rows
     if '"dnacalc-witness-set/1"' in first:
         for w in json.loads(text)["witnesses"]:
-            rows.append(([v1_argument(a) for a in w["args"]], None,
-                         v1_result(w.get("expected_bits", w.get("expected")))))
+            args, forms = v1_row(w["args"])
+            rows.append((args, forms, v1_result(w.get("expected_bits", w.get("expected")))))
         return rows
     for line in text.splitlines():  # a judge trace
         if line.strip():
             r = json.loads(line)
-            rows.append(([v1_argument(a) for a in r["args"]], None, v1_result(r["expected"])))
+            args, forms = v1_row(r["args"])
+            rows.append((args, forms, v1_result(r["expected"])))
     return rows
 
 
@@ -142,7 +166,13 @@ def kind(value, form=None):
         rows, cols = value[1], value[2]
         k = ("array-1x1" if rows * cols == 1 else "array-row" if rows == 1 else
              "array-column" if cols == 1 else "array-2d")
-    return k if form in (None, "cell") else k + "@" + form
+    # A formula has no literal for an empty cell, and an omitted argument has no form.
+    return k if form in (None, "cell") or k in ("blank", "missing") else k + "@" + form
+
+
+def literal_kinds():
+    """The kinds a literal written in the formula can have: every kind but blank and missing."""
+    return [k for k in KINDS if k not in ("blank", "missing")]
 
 
 def stratum(x, bits):
@@ -386,6 +416,9 @@ class Axes:
         self.arity = d["arity"]
         self.inputs = d["inputs"]
         self.forms = d.get("forms", ["cell"])
+        self.variadic = d.get("variadic", False)
+        if not isinstance(self.variadic, bool) or (self.variadic and self.arity < 2):
+            raise AxesError("variadic: true or false, and a variadic file declares two positions or more")
         self.let = [(name, parse(expr)) for name, expr in d.get("let", [])]
         self.axes = [(a["name"], [(s, parse(c)) for s, c in a["strata"]]) for a in d["axes"]]
         self.unreachable = d.get("unreachable", [])
@@ -403,18 +436,54 @@ class Axes:
             cells = {c for c in cells if not all(c[names.index(k)] == v for k, v in where.items())}
         return cells
 
+    def literal(self):
+        return "literal" in self.forms
+
+    def positions(self, count):
+        """The argument indexes at the declared positions: all of them, or in a variadic file the
+        first arity - 1 and, from arity arguments on, the last."""
+        if self.variadic and count > self.arity:
+            return list(range(self.arity - 1)) + [count - 1]
+        return list(range(count))
+
+    def project(self, args, forms):
+        keep = self.positions(len(args))
+        forms = forms if self.literal() else None
+        return [args[i] for i in keep], [forms[i] for i in keep] if forms else None
+
     def cell(self, args):
-        """The regime cell of a row, or None when an argument is not of the kind computed on."""
-        if len(args) != self.arity:
+        """The regime cell of a row, or None when an argument is not of the kind computed on. In a
+        variadic file the names are count, total (the sum left to right in binary64), least,
+        greatest, largest (the greatest magnitude), and a1 on for the positions the row has."""
+        if not (len(args) == self.arity or (self.variadic and args)):
             return None
-        env = {}
-        for i, (want, value) in enumerate(zip(self.inputs, args)):
+        numbers = []
+        for i, value in enumerate(args):
+            want = self.inputs[min(i, self.arity - 1)]
             if value[0] == "number":
-                env["a%d" % (i + 1)] = value[1]
+                numbers.append(value[1])
             elif want == "flag" and value[0] == "logical":
-                env["a%d" % (i + 1)] = 1.0 if value[1] else 0.0
+                numbers.append(1.0 if value[1] else 0.0)
             else:
                 return None
+        env = {}
+        if self.variadic:
+            for p, i in enumerate(self.positions(len(numbers))):
+                env["a%d" % (p + 1)] = numbers[i]
+            total = 0.0
+            for x in numbers:
+                total += x
+            least = greatest = numbers[0]
+            largest = 0.0
+            for x in numbers:
+                least = x if x < least else least
+                greatest = x if x > greatest else greatest
+                largest = abs(x) if abs(x) > largest else largest
+            env.update({"count": float(len(numbers)), "total": total, "least": least,
+                        "greatest": greatest, "largest": largest})
+        else:
+            for i, x in enumerate(numbers):
+                env["a%d" % (i + 1)] = x
         for name, expr in self.let:
             env[name] = number_of(evaluate(expr, env), name)
         out = []
@@ -438,10 +507,14 @@ def measure(rows, axes=None):
     positions), universal numeric strata per argument, and declared regime cells."""
     signatures, typed_held, strata, results, cells = set(), set(), set(), set(), set()
     arities = set()
-    for args, forms, result in rows:
+    literal = axes is not None and axes.literal()
+    for full_args, full_forms, result in rows:
+        full_forms = full_forms if literal else None
+        arities.add(len(full_args))
+        signatures.add((len(full_args),) + tuple(
+            kind(v, full_forms[i] if full_forms else None) for i, v in enumerate(full_args)))
+        args, forms = axes.project(full_args, full_forms) if axes else (full_args, None)
         ks = [kind(v, forms[i] if forms else None) for i, v in enumerate(args)]
-        arities.add(len(args))
-        signatures.add((len(args),) + tuple(ks))
         for i, k in enumerate(ks):
             typed_held.add(("kind", i, k))
         for (i, a), (j, b) in itertools.combinations(enumerate(ks), 2):
@@ -453,11 +526,11 @@ def measure(rows, axes=None):
                 strata.add((i, stratum(v[1], v[2])))
         results.add(result_class(result))
         if axes is not None:
-            c = axes.cell(args)
+            c = axes.cell(full_args)
             if c is not None:
                 cells.add(c)
     arity = axes.arity if axes else max(arities, default=0)
-    kinds = len(KINDS) * len(axes.forms if axes else ["cell"])
+    kinds = len(KINDS) + (len(literal_kinds()) if literal else 0)
     typed_declared = arity * kinds + arity * len(ERRORS) + math.comb(arity, 2) * kinds * kinds
     out = {
         "rows": len(rows),
@@ -467,7 +540,7 @@ def measure(rows, axes=None):
         "strata": len(strata),
         "strata_declared": arity * len(STRATA),
         "results": sorted(results),
-        "cover": greedy_cover(rows),
+        "cover": greedy_cover(rows, axes),
     }
     if axes is not None:
         declared = axes.declared_cells()
@@ -477,10 +550,11 @@ def measure(rows, axes=None):
     return out
 
 
-def greedy_cover(rows):
+def greedy_cover(rows, axes=None):
     """Rows a greedy cover needs to hold the same kind pairs (rows of one signature hold the same)."""
     todo, groups = set(), set()
     for args, forms, _ in rows:
+        args, forms = axes.project(args, forms) if axes else (args, None)
         ks = [kind(v, forms[i] if forms else None) for i, v in enumerate(args)]
         p = frozenset((i, a, j, b) for (i, a), (j, b) in itertools.combinations(enumerate(ks), 2))
         groups.add(p)

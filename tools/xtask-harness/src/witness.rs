@@ -3151,10 +3151,14 @@ fn axes_files(root: &Path) -> Result<BTreeMap<String, portfolio::Axes>, String> 
 /// The range of the judged rows' readings (Excel's arguments and answers; our results play no
 /// part). A reading whose arguments or answer do not decode is left out of the range.
 fn range_of(rows: &[Row], axes: Option<&portfolio::Axes>) -> Result<portfolio::Range, String> {
-    let decoded: Vec<(
+    type Decoded = (
         Vec<calc_verdict::value::CalcValue>,
+        Option<Vec<portfolio::Form>>,
         calc_verdict::value::CalcValue,
-    )> = rows
+    );
+    // Arguments with their forms: a range token or a literal written in the formula counts as
+    // what it is (dc-yzv1r).
+    let decoded: Vec<Decoded> = rows
         .iter()
         .filter_map(|row| {
             let r = row.reading;
@@ -3162,15 +3166,20 @@ fn range_of(rows: &[Row], axes: Option<&portfolio::Axes>) -> Result<portfolio::R
                 .args
                 .iter()
                 .enumerate()
-                .map(|(i, a)| calc_verdict::decode_argument(a, &format!("{}[{i}]", r.id)).ok())
+                .map(|(i, a)| {
+                    calc_verdict::decode_formed_argument(a, &format!("{}[{i}]", r.id))
+                        .ok()
+                        .map(|(v, _)| v)
+                })
                 .collect::<Option<Vec<_>>>()?;
-            Some((args, calc_verdict::decode_result(&r.expected).ok()?))
+            let forms = calc_verdict::token_forms(&r.args, &r.id).ok()?;
+            Some((args, forms, calc_verdict::decode_result(&r.expected).ok()?))
         })
         .collect();
     portfolio::measure(
-        decoded.iter().map(|(args, result)| portfolio::Row {
+        decoded.iter().map(|(args, forms, result)| portfolio::Row {
             args,
-            forms: None,
+            forms: forms.as_deref(),
             result,
         }),
         axes,

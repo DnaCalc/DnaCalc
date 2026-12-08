@@ -43,7 +43,10 @@ use crate::cargo::Workspace;
 use crate::witness::{BankReading, full_bank};
 use calc_verdict::portfolio::{self, Axes, Form, Row};
 use calc_verdict::value::{CalcValue, CoreValue};
-use calc_verdict::{ReadingSource, RowV2, WitnessRow, WitnessSet, decode_argument, decode_result};
+use calc_verdict::{
+    ReadingSource, RowV2, WitnessRow, WitnessSet, decode_argument, decode_formed_argument,
+    decode_result, token_forms,
+};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -245,17 +248,15 @@ fn sha(text: &str) -> String {
     calc_verdict::sha256_hex(text.as_bytes())
 }
 
-fn candidate(
-    tokens: Vec<Value>,
-    forms: Option<Vec<Form>>,
-    expected: String,
-    reading: ReadingSource,
-) -> Result<Candidate, String> {
+/// A candidate from its argument tokens, which carry each argument's form (`{"literal"}`,
+/// `{"range"}`, a plain list for an array expression).
+fn candidate(tokens: Vec<Value>, expected: String, reading: ReadingSource) -> Result<Candidate, String> {
     let args = tokens
         .iter()
         .enumerate()
-        .map(|(i, t)| decode_argument(t, &format!("args[{i}]")))
+        .map(|(i, t)| decode_formed_argument(t, &format!("args[{i}]")).map(|(v, _)| v))
         .collect::<Result<Vec<_>, _>>()?;
+    let forms = token_forms(&tokens, "args")?;
     let result = decode_result(&expected)?;
     Ok(Candidate {
         tokens,
@@ -286,7 +287,7 @@ fn from_bank(readings: Vec<BankReading>) -> Result<Option<Candidate>, String> {
     }
     let mut env = first.env.clone();
     env.source = first.source.clone();
-    let mut c = candidate(first.args, None, first.expected.clone(), env)?;
+    let mut c = candidate(first.args, first.expected.clone(), env)?;
     c.from_bank = true;
     c.locator = Some(first.id.clone());
     let mut seen = BTreeSet::from([first.expected.clone()]);
@@ -319,12 +320,7 @@ fn from_set(set: &WitnessSet, path: &Path) -> Result<Vec<Candidate>, String> {
             return Err(format!("{}: row {} names no reading", path.display(), w.id));
         };
         let v2 = w.v2.clone().unwrap_or_default();
-        let mut c = candidate(
-            w.args.clone(),
-            v2.forms.clone(),
-            w.expected.clone(),
-            reading.clone(),
-        )?;
+        let mut c = candidate(w.args.clone(), w.expected.clone(), reading.clone())?;
         for (r, expected) in &v2.other {
             let env = set
                 .readings
@@ -378,6 +374,18 @@ impl Units {
         self.names.push(name.clone());
         self.index.insert(name, self.names.len() - 1);
         self.names.len() - 1
+    }
+}
+
+/// A row's arguments at the declared positions, with forms where the axes declare the literal form.
+fn classified(
+    axes: Option<&Axes>,
+    args: &[CalcValue],
+    forms: Option<&[Form]>,
+) -> (Vec<CalcValue>, Option<Vec<Form>>) {
+    match axes {
+        Some(axes) => axes.project(args, forms),
+        None => (args.to_vec(), None),
     }
 }
 
@@ -487,9 +495,10 @@ fn pool(options: &Options) -> Result<Pool, String> {
     };
     let mut cell_rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (n, c) in candidates.iter_mut().enumerate() {
-        let mut items: Vec<usize> = portfolio::typed_items(&c.args, c.forms.as_deref())
+        let (args, forms) = classified(axes.as_ref().map(|(a, _)| a), &c.args, c.forms.as_deref());
+        let mut items: Vec<usize> = portfolio::typed_items(&args, forms.as_deref())
             .into_iter()
-            .chain(portfolio::strata_items(&c.args))
+            .chain(portfolio::strata_items(&args))
             .map(|name| units.id(name))
             .collect();
         items.sort_unstable();
@@ -952,9 +961,9 @@ fn select(options: &Options) -> Result<ExitCode, String> {
 // ---- reading requests -------------------------------------------------------------------------
 
 /// The kinds a reading request asks for: every kind but an omitted argument (touchstone/1 has no
-/// token for it) and arrays (which worksheet form a version 1 array token stood for is not
-/// recorded; dc-7r507).
-const ASKED_KINDS: [&str; 7] = [
+/// token for it; dc-p0pvr). Arrays are asked as ranges (`rRxC`, the cell form) and as array
+/// expressions (`mRxC`, the literal form).
+const ASKED_KINDS: [&str; 11] = [
     "number",
     "logical",
     "text-empty",
@@ -962,7 +971,33 @@ const ASKED_KINDS: [&str; 7] = [
     "text-other",
     "blank",
     "error",
+    "array-1x1",
+    "array-row",
+    "array-column",
+    "array-2d",
 ];
+
+/// The literal kinds touchstone/1 can write in the formula: text (`S`), logicals (`B`) and array
+/// expressions (`mRxC`); not a number or an error (dc-p0pvr).
+const ASKED_LITERAL_KINDS: [&str; 8] = [
+    "logical@literal",
+    "text-empty@literal",
+    "text-numeric@literal",
+    "text-other@literal",
+    "array-1x1@literal",
+    "array-row@literal",
+    "array-column@literal",
+    "array-2d@literal",
+];
+
+/// The kinds requests ask for a function: with the literal kinds where its axes declare them.
+fn asked_kinds(literal: bool) -> Vec<&'static str> {
+    ASKED_KINDS
+        .iter()
+        .chain(ASKED_LITERAL_KINDS.iter().filter(|_| literal))
+        .copied()
+        .collect()
+}
 
 /// Integers tried either side of a product of two positions (`k` beside `n p`).
 const PRODUCT_OFFSETS: [f64; 9] = [0.0, 1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 100.0, 300.0];
@@ -1018,8 +1053,26 @@ const LANDMARKS: [f64; 44] = [
     8.673617379884035e-19,
 ];
 
-/// The token that stands for `kind` at a position whose number is `base`.
+/// The token that stands for `kind` at a position whose number is `base`. An array holds the
+/// number with the text "2", TRUE and (in two dimensions) a blank, so a function that skips text,
+/// logicals or blanks in an array shows it; its cell form is a range, its literal form an array
+/// expression. A literal scalar is `{"literal": token}`.
 fn kind_token(kind: &str, base: &Value) -> Option<Value> {
+    if let Some(of) = kind.strip_suffix("@literal") {
+        let token = kind_token(of, base)?;
+        return Some(match token.get("range") {
+            Some(array) => array.clone(),
+            None => json!({ "literal": token }),
+        });
+    }
+    let array = |rows: Value| Some(json!({ "range": rows }));
+    match kind {
+        "array-1x1" => return array(json!([[base]])),
+        "array-row" => return array(json!([[base, "2", true]])),
+        "array-column" => return array(json!([[base], ["2"], [true]])),
+        "array-2d" => return array(json!([[base, "2"], [true, null]])),
+        _ => {}
+    }
     let number = || {
         decode_argument(base, "base")
             .ok()
@@ -1056,6 +1109,7 @@ struct Request {
 /// kinds over a base row, and one row of each error not held, in every position.
 fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
     let arity = base.len();
+    let asked = asked_kinds(pool.axes.as_ref().is_some_and(|(a, _)| a.literal_forms()));
     let held: BTreeSet<&str> = pool
         .candidates
         .iter()
@@ -1065,8 +1119,8 @@ fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
     let mut todo: BTreeSet<(usize, usize, usize, usize)> = BTreeSet::new();
     for i in 0..arity {
         for j in i + 1..arity {
-            for (a, ka) in ASKED_KINDS.iter().enumerate() {
-                for (b, kb) in ASKED_KINDS.iter().enumerate() {
+            for (a, ka) in asked.iter().enumerate() {
+                for (b, kb) in asked.iter().enumerate() {
                     if !held.contains(format!("pair {i} {ka} {j} {kb}").as_str()) {
                         todo.insert((i, a, j, b));
                     }
@@ -1092,7 +1146,7 @@ fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
                     })
                     .count()
             };
-            let best = (0..ASKED_KINDS.len())
+            let best = (0..asked.len())
                 .max_by_key(|c| (gain(*c), std::cmp::Reverse(*c)))
                 .unwrap_or(0);
             kinds[p] = Some(best);
@@ -1106,9 +1160,9 @@ fn typed_requests(pool: &Pool, base: &[Value]) -> Vec<Request> {
         let args: Vec<Value> = kinds
             .iter()
             .zip(base)
-            .map(|(k, b)| kind_token(ASKED_KINDS[*k], b).unwrap_or(Value::Null))
+            .map(|(k, b)| kind_token(asked[*k], b).unwrap_or(Value::Null))
             .collect();
-        let name: Vec<&str> = kinds.iter().map(|k| ASKED_KINDS[*k]).collect();
+        let name: Vec<&str> = kinds.iter().map(|k| asked[*k]).collect();
         out.push(Request {
             id: format!("typed:{}", name.join(",")),
             args,
@@ -1176,6 +1230,13 @@ fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
             .collect()
     };
     let mut out = Vec::new();
+    // A variadic function's cells can depend on how many arguments there are: a grid at every
+    // count up to the declared arity, fewest first.
+    let shorter: Vec<Vec<Vec<f64>>> = if axes.variadic() {
+        (1..arity).map(|c| choices[..c].to_vec()).collect()
+    } else {
+        Vec::new()
+    };
     let mut try_point = |point: &[f64], wanted: &mut BTreeSet<String>| -> Result<(), String> {
         let args: Vec<CalcValue> = point.iter().map(|x| CalcValue::number(*x)).collect();
         let Some(cell) = axes.cell(&args)? else {
@@ -1193,6 +1254,23 @@ fn cell_requests(pool: &Pool) -> Result<Vec<Request>, String> {
         }
         Ok(())
     };
+    for grid in &shorter {
+        let size: usize = grid.iter().map(Vec::len).product();
+        for mut index in 0..size.min(GRID_LIMIT) {
+            if wanted.is_empty() {
+                break;
+            }
+            let point: Vec<f64> = grid
+                .iter()
+                .map(|c| {
+                    let v = c[index % c.len()];
+                    index /= c.len();
+                    v
+                })
+                .collect();
+            try_point(&point, &mut wanted)?;
+        }
+    }
     for index in 0..total.min(GRID_LIMIT) {
         if wanted.is_empty() {
             break;
@@ -1427,8 +1505,9 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
             .args
             .iter()
             .enumerate()
-            .map(|(i, a)| decode_argument(a, &format!("{}[{i}]", r.id)))
+            .map(|(i, a)| decode_formed_argument(a, &format!("{}[{i}]", r.id)).map(|(v, _)| v))
             .collect::<Result<Vec<_>, _>>()?;
+        let forms = token_forms(&r.args, &r.id)?;
         let typed = values
             .iter()
             .map(calc_verdict::typed_json)
@@ -1436,7 +1515,7 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         let id = calc_verdict::row_id(
             function,
             &typed,
-            None,
+            forms.as_deref(),
             &calc_verdict::context_json(Some(&context)),
         )?;
         if !known.contains(id.as_str()) && seen.insert(id) {
@@ -1713,8 +1792,8 @@ fn hole_reason(item: &str) -> &'static str {
         "arguments are written through Value2, which carries no -0 and no subnormal (dc-p0pvr)"
     } else if words[0] == "error" && !CELL_ERRORS.contains(&words[2]) {
         "touchstone/1 writes only the seven classic errors into argument cells (dc-p0pvr)"
-    } else if words.iter().any(|w| w.starts_with("array-")) {
-        "array arguments: which worksheet form a version 1 array token stood for is not recorded (dc-7r507)"
+    } else if words.iter().any(|w| *w == "number@literal" || *w == "error@literal") {
+        "touchstone/1 has no token for a number or an error written in the formula (dc-p0pvr)"
     } else {
         "no candidate holds it: a reading request"
     }
@@ -1744,13 +1823,9 @@ fn check(options: &Options) -> Result<ExitCode, String> {
             let args = w
                 .args
                 .iter()
-                .map(|a| decode_argument(a, &w.id))
+                .map(|a| decode_formed_argument(a, &w.id).map(|(v, _)| v))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok((
-                args,
-                w.v2.as_ref().and_then(|v| v.forms.clone()),
-                decode_result(&w.expected)?,
-            ))
+            Ok((args, token_forms(&w.args, &w.id)?, decode_result(&w.expected)?))
         })
         .collect::<Result<_, String>>()?;
     let range = portfolio::measure(
@@ -1784,8 +1859,9 @@ fn check(options: &Options) -> Result<ExitCode, String> {
     }
     let mut held: BTreeSet<String> = BTreeSet::new();
     for (args, forms, _) in &rows {
-        held.extend(portfolio::typed_items(args, forms.as_deref()));
-        held.extend(portfolio::strata_items(args));
+        let (projected, pforms) = classified(axes.as_ref().map(|(a, _)| a), args, forms.as_deref());
+        held.extend(portfolio::typed_items(&projected, pforms.as_deref()));
+        held.extend(portfolio::strata_items(&projected));
         if let Some((a, _)) = &axes
             && let Some(cell) = a.cell(args)?
         {
@@ -1891,7 +1967,21 @@ mod tests {
         assert!(hole_reason("cell k<0 | p=0 | n<=64 | mass").contains("reading request"));
         assert!(hole_reason("error 1 spill").contains("seven classic errors"));
         assert!(hole_reason("error 1 num").contains("reading request"));
-        assert!(hole_reason("pair 0 array-row 1 number").contains("dc-7r507"));
+        assert!(hole_reason("pair 0 array-row 1 number").contains("reading request"));
+        assert!(hole_reason("pair 0 number@literal 1 number").contains("formula (dc-p0pvr)"));
+        assert!(hole_reason("kind 3 error@literal").contains("formula (dc-p0pvr)"));
+        assert_eq!(
+            kind_token("text-numeric@literal", &json!("0x3ff0000000000000")),
+            Some(json!({"literal": "1"}))
+        );
+        assert_eq!(
+            kind_token("array-row", &json!("0x3ff0000000000000")),
+            Some(json!({"range": [["0x3ff0000000000000", "2", true]]}))
+        );
+        assert_eq!(
+            kind_token("array-row@literal", &json!("0x3ff0000000000000")),
+            Some(json!([["0x3ff0000000000000", "2", true]]))
+        );
         assert_eq!(cell_name(&["a".into(), "b".into()]), "cell a | b");
         assert!(discrete(&CalcValue::number(1.0)));
         assert!(!discrete(&CalcValue::number(0.5)));
