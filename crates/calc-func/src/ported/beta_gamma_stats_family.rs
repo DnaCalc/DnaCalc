@@ -144,9 +144,12 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             // start that underflows completely is #NUM! (fc8).
             Some(BetaStart::LowerEndpoint)
         } else if x <= 0.0 {
-            // Excel 16.0.20625 (fc8, dc-j9k.559): both shapes above 1 and a start that underflows (a huge
-            // second shape, tiny p) is #NUM!; a first shape below 1 starts at 1e-6 (dc-j9k.558).
-            Some(BetaStart::Failed)
+            // A start that underflows completely (`b * exp(2 w)` overflows at tiny p) is the interior
+            // 0.5 (Excel 16.0.20527 through Touchstone, dc-n4jwx: BETAINV(1.47e-297, 1.0065, 78.2) is
+            // 6.575468422814728e-152, the iterate whose correction first falls to the 1e-150 tolerance on
+            // the descent from 0.5). With a huge second shape the distribution at 0.5 is #NUM!, so those
+            // rows stay #NUM! (fc8, dc-j9k.559: p = 1e-300, a = 40, b = 1e303).
+            Some(BetaStart::Interior(0.5))
         } else if x >= 1.0 {
             Some(BetaStart::UpperEndpoint)
         } else {
