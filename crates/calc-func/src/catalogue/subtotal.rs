@@ -16,6 +16,7 @@ use super::kit::{fail, num};
 use crate::call::{EvalServices, SubtotalExclusions};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::percentile_common::{percentile_exc_kernel, percentile_inc_kernel};
+use crate::ported::rank_common::order_statistic_index;
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 use std::collections::BTreeSet;
@@ -338,15 +339,9 @@ ported_shared_family! {
         let mut numbers = numbers_of(&values)?;
         let result = match function {
             14 | 15 => {
-                let k = k.trunc();
-                if k < 1.0 || k > numbers.len() as f64 {
-                    return fail(WorksheetErrorCode::Num);
-                }
+                let index = order_statistic_index(numbers.len(), k, function == 14).map_err(Exit::Error)?;
                 numbers.sort_by(f64::total_cmp);
-                if function == 14 {
-                    numbers.reverse();
-                }
-                Ok(numbers[k as usize - 1])
+                Ok(numbers[index])
             }
             16 => percentile_inc_kernel(&mut numbers, k),
             17 => {

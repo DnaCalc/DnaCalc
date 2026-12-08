@@ -20,7 +20,7 @@ use crate::kernel::{Exit, Site, Step};
 use crate::ported::excel_numeric::{crt_exp, crt_log};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
-use crate::ported::rank_common::{RankOrder, rank_avg, rank_eq};
+use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::ported::{self as k};
 use crate::value::{CalcArray, CalcValue, CoreRef, WorksheetErrorCode};
@@ -109,18 +109,13 @@ fn nth(
 ) -> Step<CalcValue> {
     let mut values = order_values(site, a, 0, sv)?;
     let k = num(site, a, 1)?;
-    if k < 1.0 || k > values.len() as f64 {
-        return fail(WorksheetErrorCode::Num);
-    }
-    // Excel validates the unrounded rank. LARGE selects from ascending order after the stored
-    // subtraction, whose rounding matters for ranks adjacent to an integer.
-    let rank = if largest { (values.len() as f64 + 1.0 - k).trunc() } else { k.trunc() };
+    let index = order_statistic_index(values.len(), k, largest).map_err(Exit::Error)?;
     values.sort_by(|x, y| {
         x.as_number()
             .expect("numeric order value")
             .total_cmp(&y.as_number().expect("numeric order value"))
     });
-    let chosen = &values[rank as usize - 1];
+    let chosen = &values[index];
     if chosen.is_excel_overflow() {
         Ok(chosen.clone())
     } else {
