@@ -603,7 +603,7 @@ pub(crate) fn resolve_library_from_descriptor(
 /// 2026-12-08) compiles an undeclared member on As Office.CommandBarControl, Range, Workbook and
 /// Application, and refuses it on As Office.CommandBar and As Worksheet, exactly as the flags
 /// read from EXCEL.EXE and MSO.DLL say. Only those two libraries count: msforms.json is written
-/// from OxForms' fact file, which records no `nonextensible` flag, so an MSForms type stays
+/// from CalcForms' fact file, which records no `nonextensible` flag, so an MSForms type stays
 /// closed until its flags are read from FM20.DLL.
 fn interface_extensible(descriptor: &Descriptor, library: &str, iface_id: InterfaceId) -> bool {
     (library.eq_ignore_ascii_case("Excel") || library.eq_ignore_ascii_case("Office"))
@@ -649,7 +649,7 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
 }
 
 /// First token of the members the VBE adds to a UserForm; FM20's type library does not declare
-/// them (OxForms FM20 facts, `FormEvents` "does not include Initialize, Activate, Deactivate,
+/// them (CalcForms FM20 facts, `FormEvents` "does not include Initialize, Activate, Deactivate,
 /// QueryClose, Resize, or Terminate in this FM20 capture"). Their names and signatures are those of
 /// the public documentation (`UserForm.Show`, `UserForm.Hide`, the `QueryClose` event: `Cancel As
 /// Integer, CloseMode As Integer`); what they do is not modelled and refuses where it is reached.

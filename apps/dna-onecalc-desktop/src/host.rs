@@ -1299,6 +1299,78 @@ mod tests {
         assert!(after.libraries.is_empty() && after.functions.is_empty());
     }
 
+    /// The C add-in whose `DnaCallerKind()` asks for its caller, compiled from the portable header
+    /// into a file named as an add-in.
+    #[cfg(unix)]
+    fn caller_addin() -> PathBuf {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let include = manifest.join("../../crates/calc-xll-abi/include");
+        let dir = std::env::temp_dir().join(format!("dna-onecalc-caller-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let addin = dir.join("dna-caller.xll");
+        let build = std::process::Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
+            .arg(&include)
+            .arg(manifest.join("../../crates/calc-xll-host/tests/fixtures/caller_addin.c"))
+            .arg(include.join("xlcall.c"))
+            .arg("-o")
+            .arg(&addin)
+            .output()
+            .expect("a C compiler (cc) is required");
+        assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+        addin
+    }
+
+    /// Native-only: runs the system C compiler and dlopens the result through the portable loader.
+    /// dc-snz.2: the Formula Explorer hosts functions on values only (owner policy 2026-11-11). A
+    /// C add-in recompiled against the portable header loads through the page's requests; its
+    /// xlfCaller is refused as needing a workbook, the refusal `ROW()` gets, and the stage shows
+    /// the refused callback.
+    #[cfg(unix)]
+    #[test]
+    fn the_formula_explorer_refuses_an_add_ins_xlf_caller_as_needing_a_workbook() {
+        use dna_onecalc::skin::{Refusal, Trial};
+        let addin = caller_addin();
+        let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
+        let files = Scripted { addin: Some(addin.clone()), ..Scripted::default() };
+        let mut host = Host::new(session, files, crate::addins::Addins::new(set));
+        let provider = |operation| Request::SkinOperation(FormulaOperation::Provider(operation));
+        let Reply::SkinFormula(Ok(FormulaAnswer::ProviderCandidate(Some(_)))) =
+            host.handle(provider(ProviderOperation::ChooseNative))
+        else {
+            panic!("the chosen add-in is offered for trust")
+        };
+        let Reply::SkinFormula(Ok(FormulaAnswer::Providers(catalogue))) =
+            host.handle(provider(ProviderOperation::LoadNative))
+        else {
+            panic!("the add-in loads")
+        };
+        assert!(catalogue.functions.iter().any(|f| f.name.eq_ignore_ascii_case("DnaCallerKind")));
+        let mut evaluate = |formula: &str| {
+            host.handle(Request::SkinFormula(FormulaQuery::Evaluate(Trial {
+                formula: formula.to_owned(),
+                ..Trial::default()
+            })))
+        };
+        for formula in ["=ROW()", "=DnaCallerKind()"] {
+            match evaluate(formula) {
+                Reply::SkinFormula(Err(Refusal::RequiresWorkbook { route, .. })) => assert_eq!(route.0, formula),
+                other => panic!("{formula}: expected the needs-a-workbook refusal, got {other:?}"),
+            }
+        }
+        let Reply::SkinFormula(Ok(FormulaAnswer::Stage(shown))) =
+            host.handle(Request::SkinFormula(FormulaQuery::Stage(Trial {
+                formula: "=DnaCallerKind()".into(),
+                ..Trial::default()
+            })))
+        else {
+            panic!("the stage answers")
+        };
+        assert_eq!(shown.calls.len(), 1, "{shown:?}");
+        let callbacks: Vec<_> = shown.calls[0].callbacks.iter().map(|c| (c.name.as_str(), c.status)).collect();
+        assert_eq!(callbacks, [("CALLER", 32)], "{shown:?}");
+    }
+
     /// The add-in set the tests script: loading a file named `*.xll` registers `Double` (documented
     /// as `xlfRegister` would), and a file called `broken.xll` fails to load.
     #[derive(Default)]

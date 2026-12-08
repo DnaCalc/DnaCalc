@@ -131,6 +131,9 @@ pub(crate) struct State {
     pub rtd: Option<Rc<dyn crate::RtdService>>,
     /// The per-call marshalling record, shared with the calculation workers (dc-svxa0).
     pub stage: crate::stage::SharedLog,
+    /// The host has no workbook cells to give an add-in (the Formula Explorer's values-only
+    /// profile): xlfCaller inside a formula is refused as needing a workbook.
+    pub values_only: bool,
 }
 impl State {
     pub fn refusal(&mut self, why: impl Into<String>) {
@@ -183,6 +186,7 @@ impl XllHost {
                 async_continuations: false,
                 rtd: None,
                 stage: crate::stage::new_log(),
+                values_only: false,
             })),
         }
     }
@@ -503,6 +507,12 @@ impl XllHost {
                 .any(|m| m.handle == handle)
     }
     /// Sets the sink XLC_MESSAGE writes the status bar through (once).
+    /// The values-only profile (the Formula Explorer): an add-in's xlfCaller inside a formula is
+    /// refused as needing a workbook, as `ROW()` is there; DNA Calc keeps the default, the full
+    /// profile, where it gives the calling cell.
+    pub fn set_values_only(&self, values_only: bool) {
+        self.state.borrow_mut().values_only = values_only;
+    }
     pub fn set_status_sink(&self, sink: Rc<dyn crate::StatusSink>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         if state.closed || state.status.is_some() {

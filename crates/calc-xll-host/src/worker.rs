@@ -176,7 +176,7 @@ pub(crate) fn submit(
     let info = function.registration.info.clone();
     let uses = function.registration.uses.get();
     let stage = function.state.borrow().stage.clone();
-    let (sheets, sheet_names, active_sheet, hwnd, closed, main_thread, allocations) = {
+    let (sheets, sheet_names, active_sheet, hwnd, closed, main_thread, allocations, values_only) = {
         let state = function.state.borrow();
         (
             state.sheets.clone(),
@@ -186,6 +186,7 @@ pub(crate) fn submit(
             state.closed,
             state.thread,
             state.allocations.clone(),
+            state.values_only,
         )
     };
     if main_thread != crate::sys::current_thread_id() {
@@ -233,6 +234,7 @@ pub(crate) fn submit(
                     async_continuations: false,
                     rtd: None,
                     stage,
+                    values_only,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {

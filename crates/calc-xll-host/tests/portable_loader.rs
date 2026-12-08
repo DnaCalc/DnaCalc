@@ -236,3 +236,50 @@ fn a_traced_call_records_its_arguments_callbacks_return_and_refusals() {
     assert!(host.take_call_traces().is_empty());
     host.close().unwrap();
 }
+
+fn build_caller_addin() -> PathBuf {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let include = manifest.join("../calc-xll-abi/include");
+    let dir = std::env::temp_dir().join(format!("caller_addin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let library = dir.join("caller_addin.so");
+    let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
+        .arg(&include)
+        .arg(manifest.join("tests/fixtures/caller_addin.c"))
+        .arg(include.join("xlcall.c"))
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .expect("a C compiler (cc) is required for the Linux loader test");
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    library
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// dc-snz.2: xlfCaller gives a formula's own cell in DNA Calc. A values-only host (the Formula
+/// Explorer) has no cell to give: the call is refused as needing a workbook, the refusal
+/// ROW() gets there, and the formula has no value. Nothing the callback allocated is left.
+#[test]
+fn xlf_caller_gives_the_calling_cell_and_a_values_only_host_refuses_it() {
+    let library = build_caller_addin();
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 3, 2, "=DnaCallerKind()");
+    assert_eq!(text(&session, 3, 2).as_deref(), Some("R3C2"));
+
+    host.set_values_only(true);
+    enter(&mut session, 4, 2, "=DnaCallerKind()");
+    let projection = project(session.host(), &ProjectionRequest { cells: vec![at(&session, 4, 2)] }).unwrap();
+    match projection.cells()[0].value() {
+        ProjectedValue::NotModeled {
+            refusal: calc_host::NotModeled::Evaluation(calc_fml::EvalFault::NotModelled { owner, .. }),
+            ..
+        } => assert_eq!(*owner, "dc-iopjy"),
+        other => panic!("expected the requires-a-workbook refusal, got {other:?}"),
+    }
+    assert_eq!(host.live_callback_allocations(), 0, "no callback result leaked");
+    host.close().unwrap();
+}

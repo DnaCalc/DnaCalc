@@ -4,7 +4,7 @@
 //! Nothing else of the form is read: no property, position or picture; a control's class is not
 //! needed to compile code against it (dc-1jia7).
 //!
-//! Layout facts: OxForms `ms_oforms_persistence_facts.v1.json` (MS-OFORMS revision 9.1): field
+//! Layout facts: CalcForms `ms_oforms_persistence_facts.v1.json` (MS-OFORMS revision 9.1): field
 //! order, the `FormPropMask`, `FormFlags`, `SitePropMask` and `FormObjectDepthTypeCount` bit
 //! layouts, `CountOfBytesWithCompressionFlag`.
 
