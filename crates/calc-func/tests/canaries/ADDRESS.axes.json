@@ -1,0 +1,19 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "ADDRESS",
+ "aliases": [],
+ "arity": 5,
+ "variadic": true,
+ "inputs": ["number", "number", "number", "flag", "number"],
+ "forms": ["cell"],
+ "let": [],
+ "axes": [
+  {"name": "address", "strata": [["row<1", "a1 < 1"], ["column<1", "count < 2 or a2 < 1"], ["row>1048576", "floor(a1) > 1048576"], ["column>16384", "floor(a2) > 16384"], ["A..Z", "floor(a2) <= 26"], ["AA..ZZ", "floor(a2) <= 702"], ["AAA..XFD", "true"]]},
+  {"name": "abs_num", "strata": [["absent", "count < 3"], ["1", "floor(a3) == 1"], ["2", "floor(a3) == 2"], ["3", "floor(a3) == 3"], ["4", "floor(a3) == 4"], ["other", "true"]]},
+  {"name": "style", "strata": [["absent", "count < 4"], ["R1C1", "a4 == 0"], ["A1", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"abs_num": "absent", "style": "R1C1"}, "reason": "a style is the fourth argument, so the third is there"},
+  {"where": {"abs_num": "absent", "style": "A1"}, "reason": "a style is the fourth argument, so the third is there"}
+ ]
+}

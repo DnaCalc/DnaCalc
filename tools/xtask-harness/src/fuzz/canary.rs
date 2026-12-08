@@ -1451,7 +1451,7 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
     let pool = pool(options)?;
     let function = options.function.as_str();
     // The base row: the lowest-hash candidate whose arguments are numbers and logicals and whose
-    // answer is a number, of the declared arity where one is (else its last number repeated).
+    // answer is no error, of the declared arity where one is (else its last number repeated).
     let arity = pool.axes.as_ref().map_or_else(
         || {
             pool.candidates
@@ -1462,8 +1462,9 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         },
         |(a, _)| a.arity(),
     );
+    // Any answer but an error (ADDRESS answers text).
     let numeric = |c: &&Candidate| {
-        c.result.as_number().is_some()
+        !matches!(c.result.core(), CoreValue::Error(_) | CoreValue::Array(_))
             && c.args
                 .iter()
                 .all(|a| matches!(a.core(), CoreValue::Number(_) | CoreValue::Logical(_)))
@@ -1488,7 +1489,8 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
         tokens
     })
     .or_else(|| options.only_inputs.then(Vec::new))
-    .ok_or("no candidate gives a base row of numbers")?;
+    // A bank of array arguments alone (TRANSPOSE) gives no base row: the number 1 everywhere.
+    .unwrap_or_else(|| vec![json!("0x3ff0000000000000"); arity.max(1)]);
     let mut asked = Vec::new();
     if !options.only_inputs {
         asked.extend(typed_requests(&pool, &base));

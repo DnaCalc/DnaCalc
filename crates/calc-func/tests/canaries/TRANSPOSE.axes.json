@@ -1,0 +1,13 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "TRANSPOSE",
+ "aliases": [],
+ "arity": 1,
+ "inputs": ["number"],
+ "forms": ["cell", "literal"],
+ "let": [],
+ "axes": [
+  {"name": "value", "strata": [["0", "a1 == 0"], ["other", "true"]]}
+ ],
+ "unreachable": []
+}

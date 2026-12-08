@@ -13,8 +13,9 @@ ACOT	full	20430	16924	16924	-	exact	0377801bcd	0	16924	0	0	0	0	0	-	-	-	-	-	-	-	-
 ACOT	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 ACOTH	full	16.0.20527.20150,20131,20228,20430	270010	269994	1	last_bit	0377801bcd	0	269994	16	0	0	0	0	-	-	-	-	-	-	-	-
 ACOTH	pinned	20131,20228,20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
-ADDRESS	full	20430	1284	1284	-	exact	0377801bcd	0	1284	0	0	0	0	0	-	-	-	-	-	-	-	-
-ADDRESS	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+ADDRESS	canary	20430,20625	388	251	-	structural	173fb7377a+changes	0	251	0	0	0	0	137	168	1300	1570	75	90	112	112	hard/INTEL-6-60
+ADDRESS	full	20430	1284	1284	-	exact	173fb7377a+changes	0	1284	0	0	0	0	0	3	10	1570	13	90	67	112	hard/INTEL-6-60
+ADDRESS	pinned	20625	120	22	-	structural	173fb7377a+changes	0	22	0	0	0	0	98	120	1130	1570	6	90	1	112	hard/INTEL-6-60
 AGGREGATE	full	20527	5747	5747	-	exact	0377801bcd	0	5747	0	0	0	0	0	-	-	-	-	-	-	-	-
 AMORDEGRC	full	20527	2957	2957	-	exact	0377801bcd	0	2957	0	0	0	0	0	-	-	-	-	-	-	-	-
 AMORLINC	full	20527	4354	4354	-	exact	0377801bcd	0	4354	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -737,7 +738,8 @@ TINV	full	20131,20527,20625,?	4308	4308	-	exact	d2118f812d+changes	0	4308	0	0	0	
 TINV	pinned	20131	32	32	-	exact	4ca02d158a+changes	0	32	0	0	0	0	0	-	-	-	-	-	-	-	-
 TOCOL	full	20527	3000	3000	-	exact	0377801bcd	0	3000	0	0	0	0	0	-	-	-	-	-	-	-	-
 TOROW	full	20527	3000	3000	-	exact	0377801bcd	0	3000	0	0	0	0	0	-	-	-	-	-	-	-	-
-TRANSPOSE	full	20527	1277	1277	-	exact	0377801bcd	0	1277	0	0	0	0	0	-	-	-	-	-	-	-	-
+TRANSPOSE	canary	20527,20625	63	63	-	exact	173fb7377a+changes	0	63	0	0	0	0	0	19	26	36	15	18	2	2	hard/INTEL-6-60
+TRANSPOSE	full	20527	1277	1277	-	exact	173fb7377a+changes	0	1277	0	0	0	0	0	7	14	36	7	18	2	2	hard/INTEL-6-60
 TREND	full	20131,20527	1532	1532	-	exact	0377801bcd	0	1532	0	0	0	0	0	-	-	-	-	-	-	-	-
 TREND	pinned	20131	12	12	-	exact	0377801bcd	0	12	0	0	0	0	0	-	-	-	-	-	-	-	-
 TRIM	full	20527	2092	2092	-	exact	0377801bcd	0	2092	0	0	0	0	0	-	-	-	-	-	-	-	-
