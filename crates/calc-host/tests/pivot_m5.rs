@@ -1752,6 +1752,41 @@ fn open_clean() -> HostSession {
     book
 }
 
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_15__a_column_typed_beside_a_range_source_is_no_pivot_field() {
+    // lay-source-column-added (rangeclean): `Extra` and 1 typed into Src!F2:F3, beside the source Src!B2:E14; Excel
+    // has no such pivot field (`PivotFields("Extra")` fails), and its refresh keeps the range and the output.
+    let id = "lay-source-column-added";
+    let want = excel(id);
+    assert!(want.act.contains("PivotFields"), "{}", want.act);
+    let mut book = open_clean();
+    enter(&mut book, "Src", "F2", "Extra");
+    enter(&mut book, "Src", "F3", "1");
+    let out = sheet(&book, "Out");
+    let part = book.host().model().definitions().pivots().tables().next().unwrap().part.clone();
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotSetLayout {
+            sheet: out,
+            revision: revision.get(),
+            part,
+            rows: vec![0, 4],
+            columns: vec![1],
+            pages: vec![],
+            values: None,
+        },
+    ));
+    assert!(!receipt.accepted(), "{receipt:?}");
+    assert_eq!(book.host().revision(), revision);
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "1", area));
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "2", area));
+}
+
 /// Value fields as the job's Add-Data made them (`AddDataField(field, caption, xlSum)`): (the position of the value
 /// field kept, source field, aggregation, caption).
 type Values = &'static [(Option<u32>, u32, &'static str, &'static str)];
