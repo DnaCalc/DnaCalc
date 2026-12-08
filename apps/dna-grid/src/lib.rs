@@ -2118,6 +2118,14 @@ fn worksheet(
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
     let cells = session.following::<query::Cells>();
+    let calc = session.following::<query::CalcState>();
+    let format_stale = move || match calc.at(Some(query::CalcState)) {
+        Live::Ready(answer) => dna_kit::stale_values::strikes_stale_cells(
+            answer.body.mode,
+            dna_kit::stale_values::format_stale_values(),
+        ),
+        _ => false,
+    };
     let worksheet_window = Memo::new(move |_| {
         let reference_sheet = point_sheet();
         let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
@@ -2310,6 +2318,7 @@ fn worksheet(
     let worksheet = view! {
         <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
+            data-format-stale=move || format_stale().to_string()
             role="region" aria-label="Worksheet grid"
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
                 if editable && event.key() == "Escape" && range_drag::captured(session)
@@ -2525,13 +2534,19 @@ fn worksheet(
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
                         let accounting = matches!(font.underline, Some(UnderlineStyle::SingleAccounting | UnderlineStyle::DoubleAccounting));
                         let separate_strike = (double && font.strikethrough).then_some("line-through");
+                        let stale_value = !displays_formula && cell.is_some_and(|cell| {
+                            matches!(cell.shown.provenance, Provenance::Stale { .. })
+                        });
+                        // Keep the strike on the text when the cell's underline is double.
+                        let stale_text = double && stale_value;
                         let entry = if wrap {
                             view! {
-                                <span class="dna-wrapped-text" style:max-block-size=format!("calc({drawn_height} - 1px)")
+                                <span class="dna-wrapped-text" class:dna-stale-text=stale_text
+                                    style:max-block-size=format!("calc({drawn_height} - 1px)")
                                     style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
-                        } else if separate_strike.is_some() {
-                            view! { <span style:text-decoration-line=separate_strike>{text}</span> }.into_any()
+                        } else if separate_strike.is_some() || stale_text {
+                            view! { <span class:dna-stale-text=stale_text style:text-decoration-line=separate_strike>{text}</span> }.into_any()
                         } else {
                             text.into_any()
                         };
@@ -2574,6 +2589,7 @@ fn worksheet(
                             font.italic.then_some("dna-font-italic "),
                             font.underline.is_some().then_some("dna-font-underline "),
                             (font.strikethrough && !double).then_some("dna-font-strike "),
+                            (stale_value && !double).then_some("dna-stale-value "),
                             double.then_some("dna-font-double-underline "),
                             accounting.then_some("dna-font-accounting-underline "),
                             has_hyperlink.then_some("dna-cell-hyperlink "),
