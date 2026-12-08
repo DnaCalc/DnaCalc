@@ -4856,6 +4856,51 @@ fn subtotal_neutral_cells_do_not_need_exclusion_locations() {
     refused(call_on(&mut sheet, "SUBTOTAL", vec![n(9.0), number_cell]));
 }
 
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.828): an even count's middle pair (a, b),
+/// a <= b, is a + (b - a) / 2 with the difference stored from the x87 (rounded twice) and the sum
+/// stored from the x87. The first ten pairs sit in the difference's double-rounding window, the
+/// rest in the sum's; Excel answered this on all 78, and on 1,508 earlier random pairs. The last
+/// row is the fuzz sweep's (seed 2330507678731515643). AGGREGATE(12) answers the same bits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn median_middle_pair_stores_the_x87_difference_and_sum() {
+    let rows: [(u64, u64, u64); 21] = [
+        (0xc023_91a6_9773_143e, 0x3ef7_41a5_c25b_fffe, 0xc013_91a3_af3e_5bf2),
+        (0x3ef4_5400_7f7c_3244, 0x41a4_ac3f_770d_e6f2, 0x4194_ac3f_770d_e97d),
+        (0xc1be_d5c6_d326_85a0, 0x40b7_d0a3_75bf_7ff3, 0xc1ae_d5af_0283_0fe0),
+        (0xbecc_3426_3ffc_1aff, 0x40b0_1d32_5d6c_ad35, 0x40a0_1d32_5d34_44e9),
+        (0xc191_76a8_5da3_3b05, 0x40cf_2fe0_e163_7002, 0xc181_75ae_de9c_2fea),
+        (0xc169_56ae_006e_75b1, 0x3f22_20f8_005d_d415, 0xc159_56ae_006d_53a2),
+        (0xc033_e0ae_aa69_c3bd, 0x3f54_92b1_8557_9ffe, 0xc023_e05c_5fa3_ae5e),
+        (0xc192_9bc6_c0e6_eeab, 0xbfc5_4c4a_7001_0488, 0xc182_9bc6_c191_50fe),
+        (0xbf8b_ef96_2a00_35f5, 0x4120_8ab4_c18e_50e6, 0x4110_8ab4_ba92_6b5b),
+        (0xbfbd_dc1e_8003_6a48, 0x41be_9bb2_a75a_4c2a, 0x41ae_9bb2_a73c_700b),
+        (0xbf38_9408_0060_437a, 0x4188_2664_4aac_d352, 0x4178_2664_4aac_0eb2),
+        (0x4041_b217_4784_800a, 0x415e_0384_0f13_6b48, 0x414e_038c_e81f_0f0a),
+        (0xbebf_b237_c9ee_8fff, 0x3f98_1236_f1e9_322d, 0x3f88_11b8_290a_0a72),
+        (0xbf9a_0414_95bf_f85e, 0x4117_fc81_a921_09ba, 0x4107_fc81_8f1c_f524),
+        (0x3fc9_67d1_676f_ff1f, 0x4128_ad84_9d30_16b8, 0x4118_ad85_02cf_5c56),
+        (0x3fe3_1e35_7460_57ff, 0x40b1_c75f_6f7e_074f, 0x40a1_c7f8_6129_aa52),
+        (0x3f64_ed04_0025_95de, 0x41a9_9d0d_42c1_dfdc, 0x4199_9d0d_42c3_2eac),
+        (0x3eb5_7ff2_5853_cac8, 0x41c9_750c_ddca_a351, 0x41b9_750c_ddca_a35c),
+        (0xc0fb_0cea_9d6a_b7ff, 0x41cb_3bf9_3857_2f00, 0x41bb_3b20_d102_43aa),
+        (0x3f70_f27f_98df_ff72, 0x40e7_fc45_d85f_d0f4, 0x40d7_fc45_fa44_d026),
+        (0xbf76_5b4d_2e00_1901, 0x4115_93b3_c921_7399, 0x4105_93b3_c38a_a04d),
+    ];
+    for (a, b, expected) in rows {
+        let (a, b, expected) = (f64::from_bits(a), f64::from_bits(b), f64::from_bits(expected));
+        exact(call("MEDIAN", vec![arr(vec![vec![a], vec![b]])]), expected);
+        exact(call("MEDIAN", vec![arr(vec![vec![-1.7e308], vec![b], vec![a], vec![1.7e308]])]), expected);
+        let mut sheet = Sheet::new();
+        sheet.column(1, 1, vec![n(b), n(a)]);
+        let range = sheet.area(1, 1, 2, 1);
+        exact(call_on(&mut sheet, "AGGREGATE", vec![n(12.0), n(6.0), range]), expected);
+    }
+    // A half difference below the normal range is +0 (2^-1022 and 1.5 * 2^-1022 give 2^-1022).
+    let tiny = 2.0_f64.powi(-1022);
+    exact(call("MEDIAN", vec![n(tiny), n(1.5 * tiny)]), tiny);
+}
+
 /// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.836): SUBTOTAL(6) and (106) and
 /// AGGREGATE(6) with options 0 and 4 multiply as PRODUCT does, so a partial product below the
 /// normal range is +0 before a later factor rescales it. All four answer PRODUCT's bits on every

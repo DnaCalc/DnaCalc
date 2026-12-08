@@ -217,7 +217,7 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
             if sorted.len() % 2 == 1 {
                 sorted[mid]
             } else {
-                sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2.0
+                crate::ported::subtotal_aggregate_family::middle_pair_mean(sorted[mid - 1], sorted[mid])
             }
         }
         13 => {
