@@ -7,6 +7,7 @@
   py -3 tools/excel-session/pivot-fixtures.py cube RESULT.json OUT.tsv     (m4: every stage of CUBE rows, converted and model pivot cells)
   py -3 tools/excel-session/pivot-fixtures.py m5 OUT_DIR RESULT.json [RESULT.json ...]   (m5: scenarios.tsv and cells.tsv; a later result replaces a scenario of an earlier one)
   py -3 tools/excel-session/pivot-fixtures.py m7 OUT_DIR RESULT.json [RESULT.json ...]   (m7: names.tsv, cells.tsv and corners.tsv)
+  py -3 tools/excel-session/pivot-fixtures.py parts OUT_DIR SAVED.xlsx [SAVED.xlsx ...]   (the pivot table and cache definition parts of workbooks Excel saved, as <scenario>.<part>.xml)
   py -3 tools/excel-session/pivot-fixtures.py compare A.tsv B.tsv
 
 `formats` and `--formats` add: number_format, text, font_name, font_size, bold, italic, font_color,
@@ -306,6 +307,28 @@ def write_m7(out_dir, results):
     print(f"{out_dir}: {len(rows)} scenarios, {len(cells)} cells, {len(corners)} corner reads")
 
 
+def write_parts(out_dir, workbooks):
+    """Copy each pivot table and cache definition part of the saved workbooks byte for byte; the scenario is the file name
+    without its job prefix (m5-, m7-) and extension."""
+    import os
+    import zipfile
+    os.makedirs(out_dir, exist_ok=True)
+    count = 0
+    for path in workbooks:
+        scenario = os.path.splitext(os.path.basename(path))[0]
+        for prefix in ("m5-", "m7-"):
+            scenario = scenario.removeprefix(prefix)
+        with zipfile.ZipFile(path) as package:
+            for name in sorted(package.namelist()):
+                if (name.startswith("xl/pivotTables/") or name.startswith("xl/pivotCache/pivotCacheDefinition")) \
+                        and name.endswith(".xml") and "/_rels/" not in name:
+                    part = os.path.basename(name)
+                    with open(os.path.join(out_dir, f"{scenario}.{part}"), "wb") as handle:
+                        handle.write(package.read(name))
+                    count += 1
+    print(f"{out_dir}: {count} pivot parts from {len(workbooks)} workbooks")
+
+
 def main(argv):
     if argv and argv[0] in ("cells", "formats") and len(argv) >= 4:
         sheets = None
@@ -323,6 +346,8 @@ def main(argv):
         write_m5(argv[1], argv[2:])
     elif argv and argv[0] == "m7" and len(argv) >= 3:
         write_m7(argv[1], argv[2:])
+    elif argv and argv[0] == "parts" and len(argv) >= 3:
+        write_parts(argv[1], argv[2:])
     elif argv and argv[0] == "compare" and len(argv) == 3:
         a = open(argv[1], encoding="utf-8").read().splitlines()
         b = open(argv[2], encoding="utf-8").read().splitlines()

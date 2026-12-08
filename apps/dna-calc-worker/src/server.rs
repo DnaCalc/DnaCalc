@@ -2777,12 +2777,14 @@ impl Server {
                 part,
                 rows,
                 columns,
+                pages,
             } => SkinIntent::Command(calc_host::WorkbookCommand::PivotSetLayout {
                 sheet: sheet.id(),
                 revision,
                 part,
                 rows,
                 columns,
+                pages,
             }),
             Intent::PivotRefresh {
                 sheet,

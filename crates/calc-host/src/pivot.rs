@@ -970,6 +970,7 @@ pub(crate) fn prepare_set_layout(
     part: &str,
     rows: Vec<i32>,
     columns: Vec<i32>,
+    pages: Vec<u32>,
 ) -> Result<Vec<CellEdit>, String> {
     if revision != host.revision().get() {
         return Err(fail(
@@ -984,24 +985,57 @@ pub(crate) fn prepare_set_layout(
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    if !selected.page_fields.is_empty()
-        || !selected.filters.is_empty()
-        || !selected.unsupported.is_empty()
-    {
+    if !selected.filters.is_empty() || !selected.unsupported.is_empty() {
         return Err(fail(
-            "Changing this pivot's filters or unsupported metadata is not modelled",
+            "Changing this pivot's value filters or unsupported metadata is not modelled",
+        ));
+    }
+    // Report filters as M5 measured them (lay-clean-page-product): each shows (All), one row each in the first two
+    // columns of the table, down from the top, with one blank row between them and the table.
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
+    let old_pages: Vec<u32> = selected.page_fields.iter().map(|p| p.field).collect();
+    if selected.page_fields.iter().any(|p| {
+        p.selected_item.is_some()
+            || selected
+                .fields
+                .get(p.field as usize)
+                .is_none_or(|f| f.items.iter().any(|i| i.hidden))
+    }) {
+        return Err(unmeasured(
+            "Changing a pivot whose report filter selects items is not modelled",
+        ));
+    }
+    if !old_pages.is_empty()
+        && (selected.location.get("rowPageCount") != Some(&old_pages.len().to_string())
+            || selected.location.get("colPageCount").map(String::as_str) != Some("1")
+            || selected
+                .attributes
+                .get("pageOverThenDown")
+                .is_some_and(|v| v != "0" && v != "false")
+            || selected
+                .attributes
+                .get("pageWrap")
+                .is_some_and(|v| v != "0"))
+    {
+        return Err(unmeasured(
+            "Report filters arranged across or in several columns are not modelled",
         ));
     }
     let mut seen = std::collections::BTreeSet::new();
-    for &field in rows.iter().chain(&columns) {
+    let page_axis: Vec<i32> = pages.iter().map(|&field| field as i32).collect();
+    for &field in rows.iter().chain(&columns).chain(&page_axis) {
         if (field < 0 && field != -2)
             || (field >= 0 && field as usize >= selected.fields.len())
             || !seen.insert(field)
         {
             return Err(fail(
-                "Choose distinct source fields for the row and column axes",
+                "Choose distinct source fields for the row, column and filter areas",
             ));
         }
+    }
+    let pages_changed = pages != old_pages;
+    if pages_changed && pages.len() > 1 {
+        return Err(unmeasured("Several report filters are not modelled"));
     }
     if selected.data_fields.is_empty() || (selected.data_fields.len() > 1) != seen.contains(&-2) {
         return Err(fail("This layout change needs a valid Values position"));
@@ -1053,6 +1087,7 @@ pub(crate) fn prepare_set_layout(
         .iter()
         .chain(&columns)
         .filter_map(|&field| usize::try_from(field).ok())
+        .chain(pages.iter().map(|&field| field as usize))
     {
         let saved_field = cache
             .fields
@@ -1104,12 +1139,58 @@ pub(crate) fn prepare_set_layout(
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     changed.row_fields = rows;
     changed.column_fields = columns;
+    changed.page_fields = pages
+        .iter()
+        .map(|&field| PivotPageField {
+            field,
+            selected_item: None,
+        })
+        .collect();
+    if pages.is_empty() {
+        changed.location.remove("rowPageCount");
+        changed.location.remove("colPageCount");
+    } else {
+        changed
+            .location
+            .insert("rowPageCount".into(), pages.len().to_string());
+        changed.location.insert("colPageCount".into(), "1".into());
+    }
     for field in &mut changed.fields {
         if matches!(
             field.attributes.get("axis").map(String::as_str),
-            Some("axisRow" | "axisCol")
+            Some("axisRow" | "axisCol" | "axisPage")
         ) {
             field.attributes.remove("axis");
+        }
+    }
+    for &field in &pages {
+        changed.fields[field as usize]
+            .attributes
+            .insert("axis".into(), "axisPage".into());
+    }
+    // A field taken off every axis keeps no item list in Excel's save (m5 lay-clean-hide-product); one with hidden,
+    // calculated or missing items keeps its list, as before (not measured).
+    let placed: BTreeSet<usize> = changed
+        .row_fields
+        .iter()
+        .chain(&changed.column_fields)
+        .filter_map(|&f| usize::try_from(f).ok())
+        .chain(pages.iter().map(|&f| f as usize))
+        .collect();
+    let was_placed: BTreeSet<usize> = selected
+        .row_fields
+        .iter()
+        .chain(&selected.column_fields)
+        .filter_map(|&f| usize::try_from(f).ok())
+        .chain(old_pages.iter().map(|&f| f as usize))
+        .collect();
+    for field in was_placed.difference(&placed) {
+        let items = &mut changed.fields[*field].items;
+        if items
+            .iter()
+            .all(|i| !i.hidden && !i.calculated && !i.missing)
+        {
+            items.clear();
         }
     }
     for &field in &changed.row_fields {
@@ -1140,6 +1221,18 @@ pub(crate) fn prepare_set_layout(
     }
     let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
     collapse(&mut after, &blocked);
+    let page_edits = if pages_changed {
+        if blocked.iter().any(|(blocked, _)| blocked.as_str() == part)
+            && !(old_pages.is_empty() && pages.is_empty())
+        {
+            return Err(unmeasured(
+                "A report filter on a pivot without room for its output is not modelled",
+            ));
+        }
+        page_block_edits(host, &after, selected, &old_pages, &pages, &cache)?
+    } else {
+        Vec::new()
+    };
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
@@ -1149,8 +1242,121 @@ pub(crate) fn prepare_set_layout(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    edits.extend(page_edits);
     append_number_formats(host, &formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
+    Ok(edits)
+}
+
+/// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
+/// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
+/// cleared and the new one written as the plain cells a saved workbook holds there. A block that would leave the
+/// sheet or meet any cell that is not blank is not measured and is refused.
+fn page_block_edits(
+    host: &HostState,
+    after: &PivotState,
+    before: &PivotTable,
+    old_pages: &[u32],
+    pages: &[u32],
+    cache: &PivotCache,
+) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
+    let first = before.area.first();
+    let block = |count: usize| -> Result<Option<GridArea>, String> {
+        if count == 0 {
+            return Ok(None);
+        }
+        let top = first
+            .row()
+            .checked_sub(count as u32 + 1)
+            .filter(|r| *r >= 1);
+        let Some(top) = top else {
+            return Err(unmeasured(
+                "Excel moves a pivot down to make room for its report filters; that move is not modelled",
+            ));
+        };
+        let start = CellKey::new(first.sheet(), top, first.column())
+            .map_err(|_| fail("Invalid report filter cell"))?;
+        let end = CellKey::new(first.sheet(), first.row() - 1, first.column() + 1)
+            .map_err(|_| fail("Invalid report filter cell"))?;
+        Ok(Some(
+            GridArea::new(start, end).map_err(|_| fail("Invalid report filter area"))?,
+        ))
+    };
+    let old = block(old_pages.len())?;
+    let new = block(pages.len())?;
+    let mut edits = Vec::new();
+    if let Some(old) = old {
+        edits.push(CellEdit::Clear { area: old });
+    }
+    let Some(new) = new else {
+        return Ok(edits);
+    };
+    // The block and the blank row under it must be empty (or the old block being replaced) and lie in no pivot.
+    if host
+        .model()
+        .cells(new)
+        .into_iter()
+        .flatten()
+        .any(|(at, _)| old.is_none_or(|old| !old.contains(at)))
+        || after
+            .tables()
+            .any(|t| t.part != before.part && overlaps(t.area, new))
+        || host
+            .model()
+            .definitions()
+            .tables()
+            .iter()
+            .any(|t| overlaps(t.area, new))
+        || host
+            .model()
+            .definitions()
+            .arrays_meeting(new)
+            .next()
+            .is_some()
+        || host.engine.spills().any(|s| overlaps(new, s.area()))
+        || host
+            .loaded()
+            .sheet(new.sheet())
+            .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
+    {
+        return Err(unmeasured(
+            "Cells above this pivot are in the way of its report filter; that case is not modelled",
+        ));
+    }
+    let text = |value: &str| {
+        calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
+            value.encode_utf16().collect(),
+        ))
+        .map(calc_doc_model::CellInput::Text)
+        .ok_or_else(|| fail("A report filter caption is too long"))
+    };
+    for (row, &field) in pages.iter().enumerate() {
+        let caption = before
+            .fields
+            .get(field as usize)
+            .and_then(|f| f.attributes.get("name"))
+            .or_else(|| cache.fields.get(field as usize).map(|f| &f.name))
+            .ok_or_else(|| fail("Invalid report filter field"))?;
+        let label = CellKey::new(
+            first.sheet(),
+            new.first().row() + row as u32,
+            first.column(),
+        )
+        .map_err(|_| fail("Invalid report filter cell"))?;
+        let item = CellKey::new(label.sheet(), label.row(), label.column() + 1)
+            .map_err(|_| fail("Invalid report filter cell"))?;
+        crate::can_edit(host, label)?;
+        crate::can_edit(host, item)?;
+        edits.push(CellEdit::Set {
+            at: label,
+            input: text(caption)?,
+        });
+        edits.push(CellEdit::Set {
+            at: item,
+            input: text("(All)")?,
+        });
+    }
     Ok(edits)
 }
 

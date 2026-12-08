@@ -16,6 +16,10 @@ P7 and P8), in owned hidden Excel sessions on private desktops (guard: 0 windows
   unrefreshed pivot (`lay-clean-*` have no markers near the output), `base-*`.
 - `cells.tsv`: every non-empty cell of `Out` and `Src` (A1:P40) at stages 1 and 2 (0 for `base-*`): scenario, stage, sheet, address,
   kind (n, s, b, e), value. Error cells carry Excel's raw code (the collapse code below is -2146826243).
+- `saved/<scenario>.pivotTable1.xml`, `saved/<scenario>.pivotCacheDefinition1.xml`: the pivot table and cache definition
+  parts of the workbooks Excel saved after the `lay-*` scenarios' refresh (stage 3), copied byte for byte by
+  `py -3 tools/excel-session/pivot-fixtures.py parts saved <R2 r4/files/m5-lay--all/*.xlsx>` (16 workbooks;
+  `lay-source-column-added`, refused by Excel, left out). `pivot_m5.rs` compares the layout DNA Calc saves with them.
 - Not committed: `result.json` per job and the saved workbooks. R2 `dnacalc-evidence/excel/pivot-m5-20261109/` (646 files,
   44348457 bytes, copy checked, 0 differences).
 

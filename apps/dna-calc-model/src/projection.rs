@@ -273,6 +273,9 @@ pub enum Intent {
         part: String,
         rows: Vec<i32>,
         columns: Vec<i32>,
+        /// Report filter fields, top to bottom; each shows (All).
+        #[serde(default)]
+        pages: Vec<u32>,
     },
     PivotRefresh {
         sheet: Sheet,

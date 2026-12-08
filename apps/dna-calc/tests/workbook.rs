@@ -3218,6 +3218,7 @@ fn dc_8wp_15__layout_edit_crosses_the_worker_wire() {
         part: pivot.part.clone(),
         rows: vec![1],
         columns: vec![0],
+        pages: vec![],
     };
     let current = server.book().host().revision().get();
     let stale = send(&mut server, swap(revision));

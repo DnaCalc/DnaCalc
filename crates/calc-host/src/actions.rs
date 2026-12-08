@@ -290,6 +290,8 @@ pub enum WorkbookCommand {
         rows: Vec<i32>,
         /// Column field indices in display order. The value `-2` represents the data fields.
         columns: Vec<i32>,
+        /// Report filter (page) field indices, top to bottom. Each shows (All).
+        pages: Vec<u32>,
     },
     /// Set the PivotTable cache to retain zero unused items.
     PivotForgetMissingItems {
@@ -964,7 +966,8 @@ pub(crate) fn prepare(
             part,
             rows,
             columns,
-        } => crate::pivot::prepare_set_layout(host, sheet, revision, &part, rows, columns),
+            pages,
+        } => crate::pivot::prepare_set_layout(host, sheet, revision, &part, rows, columns, pages),
         WorkbookCommand::PivotForgetMissingItems {
             sheet,
             revision,
