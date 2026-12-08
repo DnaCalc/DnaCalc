@@ -84,6 +84,12 @@ Public Function Cnt(ByVal x As Variant, Optional ByVal y As Variant) As Variant
     total = total + 1
     Cnt = total
 End Function
+' The dependent counter with a Double parameter (X4h): Excel coerces the argument at entry.
+Public Function CntD(ByVal x As Double) As Variant
+    Bump "CntD@" & CallerAddr()
+    total = total + 1
+    CntD = total
+End Function
 Public Function CntR(ByRef x As Variant) As Variant
     Bump "Cnt@" & CallerAddr()
     CntR = 0

@@ -1,0 +1,247 @@
+{
+ "xll": "C:\\Work\\DnaCalc\\codex-runs\\vol-1\\work\\xll\\calc_xll_fixture.xll",
+ "probes": [
+  {
+   "id": "x4h",
+   "trials": 3,
+   "xll_cfg": [],
+   "vba_cfg": [],
+   "consts": [
+    [
+     "J1",
+     1
+    ]
+   ],
+   "names": [
+    [
+     "NmSrc1",
+     "=Sheet1!$A$1"
+    ],
+    [
+     "NmSrc3",
+     "=Sheet1!$A$3"
+    ],
+    [
+     "NmSrc5",
+     "=Sheet1!$A$5"
+    ],
+    [
+     "NmSrc7",
+     "=Sheet1!$A$7"
+    ],
+    [
+     "NmSrc9",
+     "=Sheet1!$A$9"
+    ]
+   ],
+   "cells": [
+    [
+     "A1",
+     "=HashTrue()"
+    ],
+    [
+     "C1",
+     "=Cnt(A1)"
+    ],
+    [
+     "D1",
+     "=Cnt(A1&\"\")"
+    ],
+    [
+     "E1",
+     "=Cnt(A1:A2)"
+    ],
+    [
+     "F1",
+     "=Cnt(NmSrc1)"
+    ],
+    [
+     "G1",
+     "=Cnt(+A1)"
+    ],
+    [
+     "H1",
+     "=CntD(A1)"
+    ],
+    [
+     "A3",
+     "=BangHashTrue()"
+    ],
+    [
+     "C3",
+     "=Cnt(A3)"
+    ],
+    [
+     "D3",
+     "=Cnt(A3&\"\")"
+    ],
+    [
+     "E3",
+     "=Cnt(A3:A4)"
+    ],
+    [
+     "F3",
+     "=Cnt(NmSrc3)"
+    ],
+    [
+     "G3",
+     "=Cnt(+A3)"
+    ],
+    [
+     "H3",
+     "=CntD(A3)"
+    ],
+    [
+     "A5",
+     "=Hash()"
+    ],
+    [
+     "C5",
+     "=Cnt(A5)"
+    ],
+    [
+     "D5",
+     "=Cnt(A5&\"\")"
+    ],
+    [
+     "E5",
+     "=Cnt(A5:A6)"
+    ],
+    [
+     "F5",
+     "=Cnt(NmSrc5)"
+    ],
+    [
+     "G5",
+     "=Cnt(+A5)"
+    ],
+    [
+     "H5",
+     "=CntD(A5)"
+    ],
+    [
+     "A7",
+     "=VTrue()"
+    ],
+    [
+     "C7",
+     "=Cnt(A7)"
+    ],
+    [
+     "D7",
+     "=Cnt(A7&\"\")"
+    ],
+    [
+     "E7",
+     "=Cnt(A7:A8)"
+    ],
+    [
+     "F7",
+     "=Cnt(NmSrc7)"
+    ],
+    [
+     "G7",
+     "=Cnt(+A7)"
+    ],
+    [
+     "H7",
+     "=CntD(A7)"
+    ],
+    [
+     "A9",
+     "=RAND()"
+    ],
+    [
+     "C9",
+     "=Cnt(A9)"
+    ],
+    [
+     "D9",
+     "=Cnt(A9&\"\")"
+    ],
+    [
+     "E9",
+     "=Cnt(A9:A10)"
+    ],
+    [
+     "F9",
+     "=Cnt(NmSrc9)"
+    ],
+    [
+     "G9",
+     "=Cnt(+A9)"
+    ],
+    [
+     "H9",
+     "=CntD(A9)"
+    ]
+   ],
+   "watch": [
+    "A1",
+    "A3",
+    "A5",
+    "A7",
+    "A9"
+   ],
+   "steps": [
+    {
+     "op": "calc",
+     "tag": "warm1"
+    },
+    {
+     "op": "calc",
+     "tag": "warm2"
+    },
+    {
+     "op": "calc",
+     "tag": "clean1"
+    },
+    {
+     "op": "calc",
+     "tag": "clean2"
+    },
+    {
+     "op": "calc",
+     "tag": "clean3"
+    },
+    {
+     "op": "setf",
+     "addr": "A1",
+     "formula": "=HashTrue()"
+    },
+    {
+     "op": "setf",
+     "addr": "A3",
+     "formula": "=BangHashTrue()"
+    },
+    {
+     "op": "setf",
+     "addr": "A5",
+     "formula": "=Hash()"
+    },
+    {
+     "op": "setf",
+     "addr": "A7",
+     "formula": "=VTrue()"
+    },
+    {
+     "op": "setf",
+     "addr": "A9",
+     "formula": "=RAND()"
+    },
+    {
+     "op": "calc",
+     "tag": "entered"
+    },
+    {
+     "op": "calc",
+     "tag": "clean4"
+    },
+    {
+     "op": "save",
+     "tag": "final"
+    }
+   ]
+  }
+ ]
+}

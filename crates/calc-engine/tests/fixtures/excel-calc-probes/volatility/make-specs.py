@@ -232,6 +232,27 @@ x4 = standard(["=VAtOne()+E3", "=VAtTwo()+E3", "=VAtThree()+E3", "=VAtFour()+E3"
               extra_cells=[("E1", "=C1*2"), ("E2", "=E1+1"), ("E3", "=E2+1")], post_steps=[{"op": "set", "addr": "C1", "value": 6}, C("edit1"), C("e1"), C("e2")])
 spec("x4", [x4])
 
+# ---- X4h (dc-1nbp.11): the reference-argument rule with XLL '#' sources. ww4 confirmed it for VBA, RAND and '!'
+# sources: a reference, a range and a name passed to a user function skip a volatile source; &"", unary + and a
+# Double parameter do not. Each source row r has the consumers Cnt(Ar), Cnt(Ar&""), Cnt(Ar:A(r+1)), Cnt(name),
+# Cnt(+Ar) and CntD(Ar) (a Double parameter); VTrue and RAND rows repeat ww4's arms as controls, Hash (no request)
+# is the non-volatile control. After the clean Calculates every source is entered again.
+X4H_SOURCES = ["=HashTrue()", "=BangHashTrue()", "=Hash()", "=VTrue()", "=RAND()"]
+x4h_cells, x4h_names, x4h_watch, x4h_again = [], [], [], []
+for i, source in enumerate(X4H_SOURCES):
+    r = 2 * i + 1
+    x4h_cells.append([f"A{r}", source])
+    x4h_names.append([f"NmSrc{r}", f"=Sheet1!$A${r}"])
+    for column, consumer in zip("CDEFGH", [f"=Cnt(A{r})", f'=Cnt(A{r}&"")', f"=Cnt(A{r}:A{r + 1})", f"=Cnt(NmSrc{r})",
+                                         f"=Cnt(+A{r})", f"=CntD(A{r})"]):
+        x4h_cells.append([f"{column}{r}", consumer])
+    x4h_watch.append(f"A{r}")
+    x4h_again.append({"op": "setf", "addr": f"A{r}", "formula": source})
+x4h = {"id": "x4h", "trials": 3, "xll_cfg": [], "vba_cfg": [], "consts": [["J1", 1]], "names": x4h_names, "cells": x4h_cells,
+       "watch": x4h_watch, "steps": [C("warm1"), C("warm2"), C("clean1"), C("clean2"), C("clean3")] + x4h_again
+       + [C("entered"), C("clean4"), {"op": "save", "tag": "final"}]}
+spec("x4h", [x4h], xll=True)
+
 # ---- X5: outside a worksheet call ----
 x5 = standard(["=VPlain()", "=VTrue()"], id="x5", clean=2, post_steps=[
     {"op": "run", "macro": "OutsideVolatile", "tag": "run_function"}, {"op": "run", "macro": "SubVolatile", "tag": "run_sub"}, {"op": "run", "macro": "GetStatus", "tag": "sub_status"},
