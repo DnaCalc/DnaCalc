@@ -498,13 +498,19 @@ fn crate_mode_key() -> &'static str {
 
 /// The Calculation Options button and its menu (dc-scfr4), as on Excel's Formulas tab: Automatic
 /// and Manual, the current one checked. Manual is the mode the link calls `calc=enter`: an edit
-/// leaves the answer out of date until Enter, F9 or Calculate Now.
-fn calc_options(bench: Bench) -> impl IntoView {
+/// leaves the answer out of date until Enter, F9 or Calculate Now. Under them, as in Excel, the
+/// Format Stale Values check (dc-1oo1j, on unless turned off): while it is on an out-of-date
+/// answer is drawn struck through. It is the page's one setting, which the Classic grid reads too.
+fn calc_options(bench: Bench) -> AnyView {
+    use dna_kit::stale_values::{format_stale_values, set_format_stale_values};
     let mode = bench.mode;
     let open = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
     let auto_item = NodeRef::<leptos::html::Button>::new();
     let manual_item = NodeRef::<leptos::html::Button>::new();
+    let stale_item = NodeRef::<leptos::html::Button>::new();
+    // The items in the order the arrow keys move through them.
+    let items = [auto_item, manual_item, stale_item];
     let wrapper = NodeRef::<leptos::html::Div>::new();
     let item_of = move |which: CalcMode| if which == CalcMode::Auto { auto_item } else { manual_item };
     let focus = move |item: NodeRef<leptos::html::Button>| {
@@ -522,6 +528,10 @@ fn calc_options(bench: Bench) -> impl IntoView {
         mode.set(chosen);
         bench.paused.set(false);
         crate::remember(crate_mode_key(), chosen.key());
+        close(true);
+    };
+    let toggle_stale = move |_| {
+        set_format_stale_values(!format_stale_values());
         close(true);
     };
     let toggle = move |_| {
@@ -543,16 +553,23 @@ fn calc_options(bench: Bench) -> impl IntoView {
             open.set(true);
             crate::later(0, move || focus(item_of(mode.get_untracked())));
         }
-        "ArrowDown" | "ArrowUp" | "Home" | "End" => {
+        key @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => {
             event.prevent_default();
-            let on_auto = auto_item
-                .get_untracked()
-                .zip(leptos::web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element()))
-                .is_some_and(|(item, active)| {
+            let active = leptos::web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element());
+            let at = items.iter().position(|item| {
+                item.get_untracked().zip(active.as_ref()).is_some_and(|(item, active)| {
                     let item: &leptos::web_sys::Element = item.as_ref();
-                    item == &active
-                });
-            focus(if on_auto { manual_item } else { auto_item });
+                    item == active
+                })
+            });
+            let last = items.len() - 1;
+            let next = match key {
+                "Home" => 0,
+                "End" => last,
+                "ArrowDown" => at.map_or(0, |at| if at == last { 0 } else { at + 1 }),
+                _ => at.map_or(last, |at| if at == 0 { last } else { at - 1 }),
+            };
+            focus(items[next]);
         }
         "Tab" => close(false),
         _ => {}
@@ -563,13 +580,14 @@ fn calc_options(bench: Bench) -> impl IntoView {
             open.set(false);
         }
     };
+    let check = move |checked: bool| if checked { "✓" } else { "" };
     let item = move |which: CalcMode, label: &'static str, key: &'static str| {
         view! {
             <button type="button" role="menuitemradio" class="fx-menu-item" data-skin0=format!("calc-{key}")
                 node_ref=item_of(which) tabindex="-1"
                 aria-checked=move || (mode.get() == which).to_string()
                 on:click=move |_| choose(which)>
-                <span class="fx-menu-check" aria-hidden="true">{move || if mode.get() == which { "✓" } else { "" }}</span>
+                <span class="fx-menu-check" aria-hidden="true">{move || check(mode.get() == which)}</span>
                 {label}
             </button>
         }
@@ -584,9 +602,20 @@ fn calc_options(bench: Bench) -> impl IntoView {
                 aria-label="Calculation Options" hidden=move || !open.get()>
                 {item(CalcMode::Auto, "Automatic", "auto")}
                 {item(CalcMode::OnEnter, "Manual", "manual")}
+                <div class="fx-menu-separator" role="separator"></div>
+                <button type="button" role="menuitemcheckbox" class="fx-menu-item" data-skin0="calc-format-stale"
+                    node_ref=stale_item tabindex="-1"
+                    aria-checked=move || format_stale_values().to_string()
+                    on:click=toggle_stale>
+                    <span class="fx-menu-check" aria-hidden="true">{move || check(format_stale_values())}</span>
+                    "Format Stale Values"
+                </button>
             </div>
         </div>
     }
+    // Boxed: as a concrete type the menu deepened the bench's view enough to overflow the 1 MiB
+    // stack of a debug wasm test build while mounting.
+    .into_any()
 }
 
 /// Inserts `text` at the caret of the formula field (the key bar, Alt+Enter).

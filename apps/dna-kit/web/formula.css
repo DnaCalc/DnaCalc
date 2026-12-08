@@ -368,6 +368,8 @@
 .dna-fe-workbench .fx-menu button.fx-menu-item:hover,
 .dna-fe-workbench .fx-menu button.fx-menu-item:focus-visible { background: var(--dna-paper-2); }
 .fx-menu-check { display: inline-block; inline-size: 1.2em; color: var(--dna-accent-ink); font-weight: 700; }
+/* Excel puts a line between the modes and Format Stale Values (dc-1oo1j). */
+.fx-menu-separator { block-size: 1px; margin: var(--dna-gap-1) 0; background: var(--dna-line); }
 .dna-fe-workbench button.fx-primary { background: var(--dna-chrome); color: var(--dna-chrome-ink); font-weight: 650; }
 .fx-note:empty { display: none; }
 .fx-note, .fx-hint { color: var(--dna-ink-2); font-size: 0.8125rem; margin: 0; }
@@ -396,9 +398,12 @@
 .fx-answer[data-glow="b"] { animation: fx-glow-b 400ms ease-out; }
 @keyframes fx-glow-a { from { background-color: var(--fx-band-glow); } }
 @keyframes fx-glow-b { from { background-color: var(--fx-band-glow); } }
-/* The value lines up with the formula's text; a pending answer is dimmed by its colour. */
+/* The value lines up with the formula's text; a pending answer is dimmed by its colour. An answer
+   out of date in Manual is drawn as Excel draws a stale value (dc-1oo1j): in its own colour, struck
+   through while Format Stale Values is on (data-struck), plain when it is off. */
 .fx-answer-body { padding-inline-start: calc(var(--dna-gap-2) + 3px); }
-.fx-answer-body.fx-dim .fx-value { color: var(--dna-ink-2); }
+.fx-answer:not([data-phase="stale"]) .fx-answer-body.fx-dim .fx-value { color: var(--dna-ink-2); }
+.fx-answer[data-struck="true"] :is(.fx-value:not(.fx-value-array), .dna-fe-cell) { text-decoration-line: line-through; }
 .fx-value-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--dna-gap-2) var(--dna-gap-3); }
 .fx-value { font: 600 1.75rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--dna-ink); overflow-wrap: anywhere; }
 .fx-value-array { font-size: 1.25rem; }
