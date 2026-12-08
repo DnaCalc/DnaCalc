@@ -1517,13 +1517,23 @@ pub(crate) fn prepare_rename_item(
     text: &str,
 ) -> Option<Result<Vec<CellEdit>, String>> {
     let before = host.model().definitions().pivots();
+    let (table, field, position) = row_label_item(before, at)?;
+    Some(rename_item(host, before, table, field, position, text))
+}
+
+/// The item a row label cell shows: (pivot, field, position in the field's item list), for the measured shape, a
+/// compact pivot with one row field whose label is in its first column.
+fn row_label_item(before: &PivotState, at: CellKey) -> Option<(&PivotTable, usize, usize)> {
     let table = before
         .sheet(at.sheet())?
         .tables
         .iter()
         .find(|t| t.area.contains(at))?;
     let first = table.area.first();
-    let offset = |name: &str| table.location.get(name).and_then(|v| v.parse::<u32>().ok());
+    let data_row = table
+        .location
+        .get("firstDataRow")
+        .and_then(|v| v.parse::<u32>().ok())?;
     if table.collapsed
         || table.row_fields.len() != 1
         || table.row_fields[0] < 0
@@ -1535,16 +1545,53 @@ pub(crate) fn prepare_rename_item(
     {
         return None;
     }
-    let row = at
-        .row()
-        .checked_sub(first.row() + offset("firstDataRow")?)? as usize;
+    let row = at.row().checked_sub(first.row() + data_row)? as usize;
     let item = table.row_items.get(row)?;
     if item.kind != "data" || item.repeat != 0 || item.indexes.len() != 1 {
         return None;
     }
-    let field = table.row_fields[0] as usize;
-    let position = item.indexes[0] as usize;
-    Some(rename_item(host, before, table, field, position, text))
+    Some((
+        table,
+        table.row_fields[0] as usize,
+        item.indexes[0] as usize,
+    ))
+}
+
+/// Deleting cells with a shift up over a row label and the cells right of it, inside a pivot, hides that item
+/// (m5 out-del-cells-partial-up: C7:D7 over North hides North; its row goes and the totals leave it out, through a
+/// refresh). `None` leaves every other shift to the ordinary rules.
+pub(crate) fn prepare_hide_by_shift(
+    host: &HostState,
+    area: GridArea,
+    down: bool,
+    insert: bool,
+) -> Option<Result<Vec<CellEdit>, String>> {
+    if !down || insert || area.row_count() != 1 {
+        return None;
+    }
+    let before = host.model().definitions().pivots();
+    let (table, field, position) = row_label_item(before, area.first())?;
+    if area.last().column() > table.area.last().column() {
+        return None;
+    }
+    Some(relayout_one(host, before, table, |changed| {
+        let shown = changed.fields[field]
+            .items
+            .iter()
+            .filter(|i| i.kind == "data" && !i.hidden)
+            .count();
+        // Excel keeps at least one item showing; what it does then is not measured.
+        if shown <= 1 {
+            return Err("Hiding the last item of a field is not modelled (dc-8wp.16)".into());
+        }
+        let item = changed.fields[field]
+            .items
+            .get_mut(position)
+            .filter(|item| item.kind == "data")
+            .ok_or_else(|| fail("Invalid pivot item"))?;
+        item.hidden = true;
+        Ok(())
+    }))
 }
 
 fn rename_item(
@@ -1610,6 +1657,32 @@ fn rename_item(
     if shown(renamed).as_deref() == Some(caption.as_str()) {
         return Err(fail("The item already has that name"));
     }
+    relayout_one(host, before, table, |changed| {
+        changed.fields[field].items[position].caption = Some(caption);
+        Ok(())
+    })
+}
+
+/// A change to one pivot, laid out again from its cache (the refreshed records, or the saved ones) with every other
+/// pivot of that cache; the old outputs are cleared. A pivot left without room is not measured for these changes.
+fn relayout_one(
+    host: &HostState,
+    before: &PivotState,
+    table: &PivotTable,
+    change: impl FnOnce(&mut PivotTable) -> Result<(), String>,
+) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent this pivot change"));
+    }
+    if !table.unsupported.is_empty() || !table.filters.is_empty() {
+        return Err(fail("Changing this pivot is not modelled"));
+    }
+    let cache = before
+        .caches
+        .caches
+        .get(&table.cache_id)
+        .ok_or_else(|| fail("The source cache is unavailable"))?;
     let axis_fields: Vec<usize> = table
         .row_fields
         .iter()
@@ -1629,7 +1702,7 @@ fn rename_item(
         .get_mut(&table.area.sheet())
         .and_then(|s| s.tables.iter_mut().find(|t| t.part == table.part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    changed.fields[field].items[position].caption = Some(caption);
+    change(changed)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
@@ -1645,7 +1718,7 @@ fn rename_item(
     let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
     if !blocked.is_empty() {
         return Err(unmeasured(
-            "Renaming an item of a pivot without room is not modelled",
+            "Changing a pivot without room for its output is not modelled",
         ));
     }
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));

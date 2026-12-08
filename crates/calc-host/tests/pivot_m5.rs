@@ -2174,31 +2174,65 @@ fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel()
         failures.len(),
         failures.join("\n")
     );
-    // Inside the output Excel turns the shift into a pivot edit (a calculated item `Formula1`, or the item hidden):
+    // out-del-cells-partial-up: deleting C7:D7 with a shift up inside the output hides the item North (its row
+    // goes and the totals leave it out), through the refresh.
+    let id = "out-del-cells-partial-up";
+    let want = excel(id);
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::ShiftCells {
+            area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
+            down: true,
+            insert: false,
+            from_after: false,
+        },
+    ));
+    assert!(receipt.accepted(), "{id}: {receipt:?}");
+    assert_eq!(pivot_now(&book), want.pivots[1], "{id}");
+    assert_eq!(
+        dna_cells(&book, area),
+        excel_cells_at(id, "1", area),
+        "{id}"
+    );
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2], "{id}");
+    assert_eq!(
+        dna_cells(&book, area),
+        excel_cells_at(id, "2", area),
+        "{id}"
+    );
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(pivot_now(&reopened), want.pivots[3], "{id}");
+    assert_eq!(
+        dna_cells(&reopened, area),
+        excel_cells_at(id, "2", area),
+        "{id}"
+    );
+    // out-ins-cells-partial-down: inserting C7:D7 with a shift down makes Excel add a calculated item `Formula1`;
     // not modelled, refused with the owning bead, nothing changed.
-    for (id, insert) in [
-        ("out-ins-cells-partial-down", true),
-        ("out-del-cells-partial-up", false),
-    ] {
-        assert_eq!(excel(id).act, "ok", "{id}");
-        let mut book = open(BASE_RANGE);
-        let out = sheet(&book, "Out");
-        let revision = book.host().revision();
-        let receipt = book.dispatch(SkinIntent::Command(
-            calc_host::WorkbookCommand::ShiftCells {
-                area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
-                down: true,
-                insert,
-                from_after: false,
-            },
-        ));
-        assert!(!receipt.accepted(), "{id}");
-        assert!(
-            format!("{receipt:?}").contains("dc-8wp.16"),
-            "{id}: {receipt:?}"
-        );
-        assert_eq!(book.host().revision(), revision, "{id}");
-    }
+    let id = "out-ins-cells-partial-down";
+    assert_eq!(excel(id).act, "ok", "{id}");
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::ShiftCells {
+            area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
+            down: true,
+            insert: true,
+            from_after: false,
+        },
+    ));
+    assert!(!receipt.accepted(), "{id}");
+    assert!(
+        format!("{receipt:?}").contains("dc-8wp.16"),
+        "{id}: {receipt:?}"
+    );
+    assert_eq!(book.host().revision(), revision, "{id}");
 }
 
 #[test]
