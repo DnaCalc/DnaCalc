@@ -24,8 +24,10 @@ names its tracker epic.
    (dc-ysl). The current state of the site does not matter.
 6. **Add-ins** (dc-snz): user-defined functions hosted by the Formula Explorer first (.xll and VBA;
    JavaScript later), then VBA in workbook files in DNA Calc, then Windows parity with full COM
-   client support. The VBA engine (OxVba, to be renamed) and OxForms continue as their own
-   project, with a debugger and compiled targets beyond Excel's VBA; DNA Calc pins them.
+   client support. The VBA engine CalcVBA (formerly OxVba) and the forms runtime CalcForms (formerly
+   OxForms) continue as their own projects, with a debugger and compiled targets beyond Excel's VBA;
+   DNA Calc pins CalcVBA in its manifests (CalcForms pins the same revision) and records the
+   CalcForms commit its MSForms facts come from (`msforms.interfaces.txt`).
 7. **Pivot tables end to end** (dc-8wp), soon after.
 8. **Functions handbook** (dc-dfl): its own project and the authoritative reference of the
    functions, referenced to calc-func's implementations and metadata.
