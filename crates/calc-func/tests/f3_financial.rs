@@ -807,6 +807,23 @@ fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
     error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
 }
 
+/// Excel 16.0.20527.20150 (Touchstone, AMD Ryzen 7 4800H, lane wj1, dc-rdyv3): FV, PV and NPER read a
+/// subnormal rate as zero and take the zero-rate formulas. The rates were computed in the formula
+/// (`POWER(2,-1022)*(1+m*2^-52)-POWER(2,-1022)`), since a cell write stores a subnormal as 0. A
+/// normal rate whose `1 + rate` rounds to 1 still takes the general route (NPER's #DIV/0!, above).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_pv_nper_read_a_subnormal_rate_as_zero() {
+    let b = f64::from_bits;
+    let (r1, r2) = (b(0x0000_1268_8b70_e62b), b(0x0000_008d_6057_ddf2)); // 1e-310, 3e-312
+    for name in ["FV", "PV"] {
+        exact(call(name, vec![n(r1), n(10.0), n(-100.0), n(1000.0)]), 0.0);
+        exact(call(name, vec![n(r2), n(1e15), n(1.0), n(0.0)]), -1e15);
+    }
+    exact(call("NPER", vec![n(r1), n(-100.0), n(1000.0)]), 10.0);
+    exact(call("NPER", vec![n(r2), n(-1.0), n(1e6)]), 1e6);
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.681): AMORDEGRC with the purchase on the first period's end
 /// date has no stub period, so the schedule is one period shorter: the halving of the last two periods
 /// starts one period earlier and the last charge is 0. 26 of 180 probed rows differed before.

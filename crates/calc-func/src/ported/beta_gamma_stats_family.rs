@@ -54,6 +54,32 @@ pub(crate) fn beta_dist_kernel(
     lower: f64,
     upper: f64,
 ) -> Result<f64, WorksheetErrorCode> {
+    beta_dist_at(x, alpha, beta, cumulative, lower, upper, false)
+}
+
+/// BETA.DIST as the worksheet calls it: the stored coordinate flushes when subnormal on every
+/// interval, the unit interval included (Excel 16.0.20527.20150 through Touchstone, dc-exlvh: an
+/// in-formula subnormal x is 0 for density and cumulative, 6 of 6 rows).
+pub(crate) fn beta_dist_worksheet(
+    x: f64,
+    alpha: f64,
+    beta: f64,
+    cumulative: bool,
+    lower: f64,
+    upper: f64,
+) -> Result<f64, WorksheetErrorCode> {
+    beta_dist_at(x, alpha, beta, cumulative, lower, upper, true)
+}
+
+fn beta_dist_at(
+    x: f64,
+    alpha: f64,
+    beta: f64,
+    cumulative: bool,
+    lower: f64,
+    upper: f64,
+    flush_unit_coordinate: bool,
+) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
     if !x.is_finite() {
         return Err(WorksheetErrorCode::Value);
@@ -66,9 +92,10 @@ pub(crate) fn beta_dist_kernel(
     // Excel 16.0.20625 (fc5, dc-o7sw8): the stored scaled coordinate flushes when subnormal, and the
     // cumulative and the density are then 0 (a bound's value).
     // The inverse's own search calls this on the unit interval, where its subnormal coordinates are
-    // live (the PDF-overflow edge of dc-iuwct.50), so only a scaled interval flushes.
+    // live (the PDF-overflow edge of dc-iuwct.50); the worksheet's call flushes there too (dc-exlvh).
     let z = excel_x87_div(excel_x87_sub(x, lower), width);
-    let z = if lower == 0.0 && upper == 1.0 { z } else { flush_subnormal(z) };
+    let unit = lower == 0.0 && upper == 1.0;
+    let z = if unit && !flush_unit_coordinate { z } else { flush_subnormal(z) };
     if cumulative {
         // Excel's continued-fraction arm returns NUM when the larger shape
         // absorbs a smaller shape of at least 40, within this coordinate
@@ -144,9 +171,12 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             // start that underflows completely is #NUM! (fc8).
             Some(BetaStart::LowerEndpoint)
         } else if x <= 0.0 {
-            // Excel 16.0.20625 (fc8, dc-j9k.559): both shapes above 1 and a start that underflows (a huge
-            // second shape, tiny p) is #NUM!; a first shape below 1 starts at 1e-6 (dc-j9k.558).
-            Some(BetaStart::Failed)
+            // A start that underflows completely (`b * exp(2 w)` overflows at tiny p) is the interior
+            // 0.5 (Excel 16.0.20527 through Touchstone, dc-n4jwx: BETAINV(1.47e-297, 1.0065, 78.2) is
+            // 6.575468422814728e-152, the iterate whose correction first falls to the 1e-150 tolerance on
+            // the descent from 0.5). With a huge second shape the distribution at 0.5 is #NUM!, so those
+            // rows stay #NUM! (fc8, dc-j9k.559: p = 1e-300, a = 40, b = 1e303).
+            Some(BetaStart::Interior(0.5))
         } else if x >= 1.0 {
             Some(BetaStart::UpperEndpoint)
         } else {

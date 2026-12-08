@@ -223,6 +223,8 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
     // The VBA module: its source, and what the session said of loading it.
     let vba_source = RwSignal::new(calc_vba::EXAMPLE_MODULE.to_owned());
     let vba_status = RwSignal::new("No VBA module loaded.".to_owned());
+    // The file's VBA project's portability on this host (dc-8svfs.1); empty without a project.
+    let vba_portability = RwSignal::new(String::new());
     let vba_generation = RwSignal::new(0u64);
     // Whether the file's VBA project may run: Excel's default is not until the person enables it.
     let macros_view = RwSignal::new(MacrosView::Enabled);
@@ -466,6 +468,13 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                 project
                     .as_ref()
                     .map(|view| view.notice.clone())
+                    .unwrap_or_default(),
+            );
+            vba_portability.set(
+                project
+                    .as_ref()
+                    .and_then(|view| view.portability.as_ref())
+                    .map(|view| view.badge())
                     .unwrap_or_default(),
             );
             vba_status.set(match &project {
@@ -1867,6 +1876,12 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                             "Unload module"
                         </button>
                         <p data-onecalc="vba-status">{move || vba_status.get()}</p>
+                        <p
+                            data-onecalc="vba-portability"
+                            hidden=move || vba_portability.with(String::is_empty)
+                        >
+                            {move || vba_portability.get()}
+                        </p>
                         <p class="oc-prov">
                             "Load the example, enter 40 in A1, then try =Module1.Add2(A1,2). Module state lasts until reload or unload. Each call stops at its execution budget. References can supply values, arrays or read-only Excel Range arguments; a write to a cell raises VBA error 1004, as in Excel, and calculation commands remain unsupported. In an .xlsm session the module goes into the file's VBA project and is saved with it; a module typed into a session without a project cannot be saved (dc-0f1k.4)."
                         </p>
