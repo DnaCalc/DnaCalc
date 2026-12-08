@@ -1497,6 +1497,12 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
             .ok_or("the serving Excel's environment names no separators")?;
         context.decimal_separator = Some(decimal.to_owned());
         context.thousands_separator = Some(thousands.to_owned());
+        // The Windows user locale Excel reads typed text in (GB.W's worker records it): text
+        // such as "50%" or "2020-01-01" coerces by it, so predictions and readings carry it.
+        context.locale = env
+            .get("user_culture")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Some(client)
     } else {
         None
@@ -1605,9 +1611,12 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
                 Some(d) != context.decimal_separator.as_deref()
                     || Some(t) != context.thousands_separator.as_deref()
             })
+            || env.is_some_and(|e| {
+                e.get("user_culture").and_then(Value::as_str) != context.locale.as_deref()
+            })
         {
             *unread
-                .entry("answered by an Excel with other separators than predicted".into())
+                .entry("answered by an Excel with other separators or locale than predicted".into())
                 .or_default() += 1;
             continue;
         }
