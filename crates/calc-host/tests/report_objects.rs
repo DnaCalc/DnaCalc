@@ -1754,6 +1754,36 @@ fn dz1_dc_zjsg_7__sparkline_tab_options_save() {
         (g.max_axis.as_deref(), g.manual_max.as_deref()),
         (None, None)
     );
+    // Excel's Date Axis Type: F2:F3's points stand at the dates in A9:E9 (45000 to 45008), then evenly again.
+    assert!(!run(&mut again, "dates", "A8:E9").accepted());
+    assert!(run(&mut again, "dates", "A9:E9").accepted());
+    let saved = reopened(&mut again);
+    let g = group(&saved);
+    assert_eq!(
+        (g.date_axis, g.dates.as_deref()),
+        (true, Some("Spark!A9:E9"))
+    );
+    let f2 = saved
+        .host()
+        .sparklines(sheet)
+        .into_iter()
+        .flat_map(|(_, v)| v)
+        .find(|v| v.cell == at(sheet, "F2"))
+        .unwrap();
+    assert_eq!(
+        f2.dates,
+        vec![
+            Some(45000.0),
+            Some(45001.0),
+            Some(45004.0),
+            Some(45005.0),
+            Some(45008.0)
+        ]
+    );
+    let mut plain = saved;
+    assert!(run(&mut plain, "dates", "").accepted());
+    let g = group(&plain);
+    assert_eq!((g.date_axis, g.dates.as_deref()), (false, None));
 }
 
 /// dc-zjsg.7 (dz1): Excel's Edit Single Sparkline's Data and Ungroup from the page: F3's data becomes B3:E3 (its
@@ -1842,6 +1872,35 @@ fn dz1_dc_zjsg_7__sparkline_data_edit_and_ungroup_save() {
         .find(|v| v.cell == at(sheet, "F3"))
         .unwrap();
     assert_eq!(f3.values, vec![None, Some(4.0), Some(2.0), Some(5.0)]);
+}
+
+/// dc-zjsg.8 (dz1): a form control's linked cell and input range (`$B$2`, `$D$2:$D$5`, written without a sheet) follow
+/// a row inserted above them in the session, as every other reference does: after inserting row 1 the check box
+/// reads B3 (its TRUE) and the list box its items from D3:D6.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz1_dc_zjsg_8__form_control_links_follow_a_row_insert() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let view = |book: &HostSession, name: &str| {
+        book.host()
+            .form_controls(sheet)
+            .into_iter()
+            .find(|c| c.control.name == name)
+            .unwrap()
+    };
+    let before = view(&book, "Check Box 2");
+    assert_eq!(before.link, Some(at(sheet, "B2")));
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 1, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let after = view(&book, "Check Box 2");
+    assert_eq!(after.link, Some(at(sheet, "B3")));
+    assert_eq!(after.linked, before.linked);
+    let list = view(&book, "List Box 5");
+    assert_eq!(list.link, Some(at(sheet, "B5")));
+    assert_eq!(list.items, ["North", "South", "East", "West"]);
 }
 
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
