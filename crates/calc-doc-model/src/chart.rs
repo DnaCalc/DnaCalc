@@ -94,11 +94,15 @@ pub struct ChartErrorBars {
     pub value: Option<String>,
     /// Drawn with end caps (`noEndCap` absent or 0).
     pub end_cap: bool,
+    /// `plus` and `minus`: a custom amount's values (`errValType` `cust`), one per point, as a reference with the
+    /// points Excel cached, or a literal.
+    pub plus: Option<ChartData>,
+    pub minus: Option<ChartData>,
 }
 
 impl Default for ChartErrorBars {
     fn default() -> Self {
-        ChartErrorBars { direction: None, kind: None, value_type: None, value: None, end_cap: true }
+        ChartErrorBars { direction: None, kind: None, value_type: None, value: None, end_cap: true, plus: None, minus: None }
     }
 }
 

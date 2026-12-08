@@ -543,7 +543,26 @@ impl HostState {
                                 Some(SeriesView {
                                     labels,
                                     label_values,
-                                    error_bars: series.error_bars.clone(),
+                                    // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
+                                    error_bars: series
+                                        .error_bars
+                                        .iter()
+                                        .map(|bars| {
+                                            let mut bars = bars.clone();
+                                            for data in [&mut bars.plus, &mut bars.minus].into_iter().flatten() {
+                                                let (now, _) = self.chart_data_values(data, origin, layouts);
+                                                data.cache = now
+                                                    .iter()
+                                                    .map(|v| match v.as_ref().map(CalcValue::core_ref) {
+                                                        Some(CoreRef::Number(n)) => Some(n.to_string()),
+                                                        _ => None,
+                                                    })
+                                                    .collect();
+                                                data.formula = None;
+                                            }
+                                            bars
+                                        })
+                                        .collect(),
                                     trendlines,
                                     sizes,
                                     name,

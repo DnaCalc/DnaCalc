@@ -278,6 +278,9 @@ enum Slot {
     Categories,
     Values,
     BubbleSizes,
+    /// A custom error amount's `c:plus` or `c:minus` (dc-zjsg.6).
+    ErrorPlus,
+    ErrorMinus,
 }
 
 fn read_chart(
@@ -417,6 +420,9 @@ fn read_chart_xml_within(
                     Some("tx" | "cat" | "val" | "xVal" | "yVal" | "bubbleSize")
                         if path.last().is_some_and(|p| p == "ser") =>
                     {
+                        slot = None;
+                    }
+                    Some("plus" | "minus") if path.last().is_some_and(|p| p == "errBars") => {
                         slot = None;
                     }
                     _ => {}
@@ -862,6 +868,11 @@ fn read_chart_xml_within(
                     series.error_bars.push(calc_doc_model::ChartErrorBars::default());
                 }
             }
+            (Some("errBars"), "plus" | "minus")
+                if path.len() >= 2 && path[path.len() - 2] == "ser" =>
+            {
+                slot = Some(if local == "plus" { Slot::ErrorPlus } else { Slot::ErrorMinus });
+            }
             (Some("errBars"), "errDir" | "errBarType" | "errValType" | "noEndCap" | "val")
                 if path.len() >= 2 && path[path.len() - 2] == "ser" =>
             {
@@ -1097,6 +1108,8 @@ fn data_of(plots: &mut [ChartPlot], slot: Option<Slot>) -> Option<&mut ChartData
         Slot::Categories => &mut series.categories,
         Slot::Values => &mut series.values,
         Slot::BubbleSizes => &mut series.bubble_sizes,
+        Slot::ErrorPlus => &mut series.error_bars.last_mut()?.plus,
+        Slot::ErrorMinus => &mut series.error_bars.last_mut()?.minus,
     };
     Some(data.get_or_insert_with(ChartData::default))
 }
@@ -1227,6 +1240,28 @@ mod tests {
             one.repeat(series)
         );
         XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default())
+    }
+
+    /// dz1, dc-zjsg.6: a custom error amount's `c:plus` (a reference with its cache) and `c:minus` (a literal) are
+    /// read into the series' error bars, not into its values.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dz1_custom_error_amounts_read_into_the_error_bars() {
+        let text = format!(
+            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:lineChart><c:ser><c:idx val="0"/><c:order val="0"/><c:errBars><c:errBarType val="both"/><c:errValType val="cust"/><c:noEndCap val="0"/><c:plus><c:numRef><c:f>Sheet1!$C$2:$C$3</c:f><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>4</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:plus><c:minus><c:numLit><c:ptCount val="2"/><c:pt idx="1"><c:v>1.5</c:v></c:pt></c:numLit></c:minus></c:errBars><c:val><c:numRef><c:f>Sheet1!$B$2:$B$3</c:f><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>12</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>"#
+        );
+        let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
+        let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 };
+        let chart = read_chart_xml_within(&xml, "chart.xml", "A".into(), anchor, &mut PointBudget::new(1_000)).unwrap();
+        let series = &chart.plots[0].series[0];
+        let bars = &series.error_bars[0];
+        let plus = bars.plus.as_ref().unwrap();
+        assert_eq!((plus.formula.as_deref(), plus.numeric), (Some("Sheet1!$C$2:$C$3"), true));
+        assert_eq!(plus.cache, vec![Some("4".to_owned()), Some("5".to_owned())]);
+        let minus = bars.minus.as_ref().unwrap();
+        assert_eq!((minus.formula.as_deref(), minus.cache.clone()), (None, vec![None, Some("1.5".to_owned())]));
+        let values = series.values.as_ref().unwrap();
+        assert_eq!((values.formula.as_deref(), values.cache.len()), (Some("Sheet1!$B$2:$B$3"), 2));
     }
 
     /// dc-pun36: a cache keeps a slot for each index up to its last point, taken from one budget
