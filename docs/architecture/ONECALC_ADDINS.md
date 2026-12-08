@@ -205,7 +205,11 @@ in the shared host crates (`calc_vba::Profile`, `AddinHost::with_profile`), two 
 values-only profile refuses what needs a workbook, with the text "needs a workbook: open in DNA Calc":
 a VBA function with an `As Range` (object) parameter is registered as a typed refusal (the module's
 other functions load); `Application.Caller` is refused when it runs (VBA) and as a COM property
-(`Application.Caller` and `Application.ThisCell` answer error 1004 with that text). Not refused:
+(`Application.Caller` and `Application.ThisCell` answer error 1004 with that text). An XLL's
+`xlfCaller` inside a formula is refused the same way (`XllHost::set_values_only`, set by
+`AddinHost::with_profile`): the callback fails with `xlretFailed` and the formula takes the refusal
+`ROW()` gets on the page, "needs a workbook" (dc-snz.2, 2026-12-08; before, the page showed the
+add-in's answer to a `#REF!` caller as a calculated value). Not refused:
 `Application.Volatile`, `xlfVolatile` (OneCalc's volatile flag, F9), `Application.WorksheetFunction`,
 and XLL reference parameter types (`R`, `U`) and `#` registrations: OneCalc never passes a reference.
 A fixed fake value for Caller may replace the refusal later. DNA Calc takes the full profile.

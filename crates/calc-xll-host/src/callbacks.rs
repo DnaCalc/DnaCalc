@@ -398,8 +398,16 @@ pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
     refuse(frame, why)
 }
+/// What a values-only host answers an add-in's xlfCaller inside a formula.
+const VALUES_ONLY_CALLER: &str = "dc-iopjy: xlfCaller needs a workbook: open in DNA Calc";
 fn refuse(frame: &mut Frame<'_>, why: &str) {
     if let Some(context) = &mut frame.context {
+        if why == VALUES_ONLY_CALLER {
+            // The fault calc-fml records when a values-only formula asks for its caller.
+            context.refuse_by("formula requires a workbook", "dc-iopjy");
+            frame.state.borrow_mut().refusal(why);
+            return;
+        }
         context.refuse_by(
             "an XLL callback is not modelled",
             if why.starts_with("dc-snz.23:") {
@@ -856,6 +864,13 @@ fn run(
         }
         XLF_CALLER => {
             require(0)?;
+            // A values-only host (the Formula Explorer) has no calling cell to give: inside a
+            // formula the call is refused as needing a workbook, the refusal ROW() gets there
+            // (owner policy 2026-11-11, dc-svqh). Outside a formula (xlAutoOpen, a command) the
+            // answer is the same in both profiles.
+            if frame.state.borrow().values_only && frame.context.is_some() {
+                return Err((FAILED, VALUES_ONLY_CALLER.into()));
+            }
             match frame.context.as_ref().and_then(|c| c.caller()) {
                 Some(c) => CalcValue::reference(ReferenceLike::cell(c)),
                 None => CalcValue::error(WorksheetErrorCode::Ref),

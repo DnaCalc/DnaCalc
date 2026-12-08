@@ -100,6 +100,7 @@ impl AddinHost {
         profile: calc_vba::Profile,
     ) -> Result<Self, String> {
         let native = Rc::new(XllHost::new(shell.hwnd()));
+        native.set_values_only(profile == calc_vba::Profile::ValuesOnly);
         let projection = attach(shell, &native, document)?;
         Ok(Self {
             native,
@@ -129,6 +130,7 @@ impl AddinHost {
         profile: calc_vba::Profile,
     ) -> Result<Self, String> {
         let native = Rc::new(XllHost::new(0));
+        native.set_values_only(profile == calc_vba::Profile::ValuesOnly);
         for (id, name) in document.sheets {
             native.set_sheet(*id, format!("[{}]{name}", document.workbook), true);
         }
@@ -150,6 +152,7 @@ impl AddinHost {
     pub fn restart(&mut self, shell: &Shell, document: &Document<'_>) -> Result<(), String> {
         self.projection.close_addins()?;
         let native = Rc::new(XllHost::new(shell.hwnd()));
+        native.set_values_only(self.profile == calc_vba::Profile::ValuesOnly);
         let projection = attach(shell, &native, document)?;
         self.native = native;
         self.projection = projection;
