@@ -506,7 +506,7 @@ pub struct RecalcWork {
     boundary_caches: crate::read::BoundarySnapshot,
     interest: Vec<GridArea>,
     preferred: BTreeSet<NodeId>,
-    precedents: BTreeMap<NodeId, Vec<NodeId>>,
+    precedents: Precedents,
     reference_rank: BySlot<usize>,
     segments: BySlot<usize>,
     segment_scheduling: bool,
@@ -913,6 +913,12 @@ impl RecalcWork {
         }
         self
     }
+    /// The entries the static precedents hold (dc-4au75).
+    #[cfg(test)]
+    fn precedent_entries(&self) -> usize {
+        self.precedents.entry_count()
+    }
+
     /// Prioritize existing targets and their prerequisite cone inside each pure segment.
     /// Callback-bearing bindings and unresolved macro calls separate the segments. Pure volatile scalars
     /// keep their command/pass draw identity when interest changes.
@@ -940,12 +946,13 @@ impl RecalcWork {
             }
         }
         let mut stack: Vec<_> = self.preferred.iter().copied().collect();
+        let mut seen = vec![false; producers.groups.len()];
         while let Some(reader) = stack.pop() {
-            for &producer in producers.get(&reader).into_iter().flatten() {
+            producers.each_producer(reader, &mut seen, |producer| {
                 if self.preferred.insert(producer) {
                     stack.push(producer);
                 }
-            }
+            });
         }
         self.precedents = producers;
     }
@@ -966,25 +973,11 @@ impl RecalcWork {
             return;
         }
         if self.precedents.is_empty() {
-            let members: BTreeSet<_> = self.order.iter().copied().collect();
-            let mut readers = Vec::new();
-            for &producer in &self.order {
-                readers_into(
-                    state,
-                    inputs,
-                    producer,
-                    &published_areas(state, inputs, producer),
-                    &mut readers,
-                );
-                for &reader in &readers {
-                    if members.contains(&reader) {
-                        self.precedents.entry(reader).or_default().push(producer);
-                    }
-                }
-            }
+            self.precedents = scheduling_precedents(state, inputs, &self.order);
         }
         let mut cone = BTreeSet::new();
         let mut stack = vec![on];
+        let mut seen = vec![false; self.precedents.groups.len()];
         while let Some(producer) = stack.pop() {
             if self.progress.is_evaluated(producer) || !cone.insert(producer) {
                 continue;
@@ -995,13 +988,8 @@ impl RecalcWork {
             {
                 return;
             }
-            stack.extend(
-                self.precedents
-                    .get(&producer)
-                    .into_iter()
-                    .flatten()
-                    .copied(),
-            );
+            self.precedents
+                .each_producer(producer, &mut seen, |producer| stack.push(producer));
         }
         for producer in cone {
             if let Some(own) = self.segments.get_mut(&producer) {
@@ -1738,7 +1726,7 @@ fn begin_with_scope(
         precedents: if parallel {
             scheduling_precedents(state, inputs, &order)
         } else {
-            BTreeMap::new()
+            Precedents::default()
         },
         reference_rank,
         segments,
@@ -5295,25 +5283,111 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
     }
 }
 
-/// Static prerequisites shared by viewport priority and scalar pool admission.
-fn scheduling_precedents(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    order: &[NodeId],
-) -> BTreeMap<NodeId, Vec<NodeId>> {
-    let members: BTreeSet<_> = order.iter().copied().collect();
-    let mut producers: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-    let mut readers = Vec::new();
-    for &node in order {
-        let footprint = published_areas(state, inputs, node);
-        readers_into(state, inputs, node, &footprint, &mut readers);
-        for &reader in &readers {
-            if members.contains(&reader) {
-                producers.entry(reader).or_default().push(node);
+/// The static prerequisites of an order's nodes, shared by viewport priority and scalar pool
+/// admission: for each reader of the order, the producers of the order it reads directly, and the
+/// shared reads ([`ReadGroup`]) it reads, each group with its producers of the order held once
+/// (dc-4au75: a range that N formulas read gave each of them its M cells, N x M entries).
+#[derive(Debug, Default)]
+pub(crate) struct Precedents {
+    direct: BTreeMap<NodeId, Vec<NodeId>>,
+    reads: BTreeMap<NodeId, Vec<u32>>,
+    groups: Vec<Vec<NodeId>>,
+}
+
+impl Precedents {
+    fn is_empty(&self) -> bool {
+        self.direct.is_empty() && self.reads.is_empty()
+    }
+
+    /// Calls `visit` with each producer `reader` reads: its direct ones, and those of each group
+    /// it reads that `seen` does not hold yet, which it then holds.
+    fn each_producer(&self, reader: NodeId, seen: &mut [bool], mut visit: impl FnMut(NodeId)) {
+        for &producer in self.direct.get(&reader).into_iter().flatten() {
+            visit(producer);
+        }
+        for &group in self.reads.get(&reader).into_iter().flatten() {
+            if !std::mem::replace(&mut seen[group as usize], true) {
+                for &producer in &self.groups[group as usize] {
+                    visit(producer);
+                }
             }
         }
     }
-    producers
+
+    /// For each group, whether `done` holds for every producer of it.
+    fn groups_done(&self, done: impl Fn(NodeId) -> bool) -> Vec<bool> {
+        self.groups
+            .iter()
+            .map(|producers| producers.iter().all(|producer| done(*producer)))
+            .collect()
+    }
+
+    /// Whether `done` holds for every producer `reader` reads, given [`Precedents::groups_done`].
+    fn all_done(
+        &self,
+        reader: NodeId,
+        groups_done: &[bool],
+        done: impl Fn(NodeId) -> bool,
+    ) -> bool {
+        self.direct
+            .get(&reader)
+            .into_iter()
+            .flatten()
+            .all(|producer| done(*producer))
+            && self
+                .reads
+                .get(&reader)
+                .into_iter()
+                .flatten()
+                .all(|group| groups_done[*group as usize])
+    }
+
+    /// The entries held: direct producers, groups read, and group producers.
+    #[cfg(test)]
+    fn entry_count(&self) -> usize {
+        self.direct.values().map(Vec::len).sum::<usize>()
+            + self.reads.values().map(Vec::len).sum::<usize>()
+            + self.groups.iter().map(Vec::len).sum::<usize>()
+    }
+}
+
+/// The [`Precedents`] of `order`: a producer's readers are those [`grouped_readers_into`] finds
+/// with its published areas, the readers [`readers_into`] finds.
+fn scheduling_precedents(state: &EngineState, inputs: &ModelRoot, order: &[NodeId]) -> Precedents {
+    let members: BTreeSet<_> = order.iter().copied().collect();
+    let mut precedents = Precedents::default();
+    let mut index: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
+        HashMap::default();
+    let (mut direct, mut keys, mut readers) = (Vec::new(), Vec::new(), Vec::new());
+    for &node in order {
+        let footprint = published_areas(state, inputs, node);
+        grouped_readers_into(state, inputs, node, &footprint, &mut direct, &mut keys);
+        for &reader in &direct {
+            if members.contains(&reader) {
+                precedents.direct.entry(reader).or_default().push(node);
+            }
+        }
+        for key in &keys {
+            let group = match index.get(key) {
+                Some(group) => *group,
+                None => {
+                    let group =
+                        u32::try_from(precedents.groups.len()).expect("fewer than 2^32 groups");
+                    precedents.groups.push(Vec::new());
+                    index.insert(*key, group);
+                    group_readers_into(state, inputs, *key, &mut readers);
+                    for &reader in &readers {
+                        if members.contains(&reader) {
+                            precedents.reads.entry(reader).or_default().push(group);
+                        }
+                    }
+                    group
+                }
+            };
+            precedents.groups[group as usize].push(node);
+        }
+    }
+    precedents
 }
 
 fn parallel_limit(state: &EngineState, node: NodeId) -> Option<usize> {
@@ -5395,6 +5469,9 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
         .filter(|node| is_array(*node) && !work.progress.is_evaluated(*node))
         .filter(|node| !work.waits_on.contains_key(node))
         .min_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
+    let groups_done = work
+        .precedents
+        .groups_done(|producer| work.progress.is_evaluated(producer));
     let candidates = work
         .ready
         .iter()
@@ -5402,11 +5479,9 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
         .chain(work.order[work.next..].iter().copied())
         .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
         .filter(|node| {
-            work.precedents
-                .get(node)
-                .into_iter()
-                .flatten()
-                .all(|producer| work.progress.is_evaluated(*producer))
+            work.precedents.all_done(*node, &groups_done, |producer| {
+                work.progress.is_evaluated(producer)
+            })
         })
         .filter(|node| work.segments.get(node) == Some(&segment))
         .filter(|node| {
@@ -8278,5 +8353,124 @@ mod closure_tests {
             !grouped.groups.is_empty(),
             "groups are kept under the filter"
         );
+    }
+
+    /// dc-4au75: a viewport interest during a recalculation builds the order's static precedents
+    /// with each shared range's producers held once: px1's share-of-total shape at 300 rows gave
+    /// each C cell all 300 B cells as producers (some 90,000 entries).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn interest_precedents_hold_a_shared_range_once() {
+        const ROWS: u32 = 300;
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let sheet = ids.issue().unwrap();
+        let mut operations = Vec::new();
+        for row in 1..=ROWS {
+            operations.push(set(sheet, row, 1, number(f64::from(row % 10))));
+            operations.push(set(sheet, row, 2, formula(&format!("A{row}*2"))));
+            operations.push(set(
+                sheet,
+                row,
+                3,
+                formula(&format!("B{row}/SUM(B$1:B${ROWS})")),
+            ));
+        }
+        let root = ModelRoot::new(
+            AuthoredRevision::new(0),
+            vec![sheet_entry(sheet, 1, "Sheet1")],
+        )
+        .unwrap()
+        .apply(&OpBatch {
+            base: AuthoredRevision::new(0),
+            operations,
+        })
+        .unwrap();
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let last = CellKey::new(sheet, ROWS, 3).unwrap();
+        work.set_interest(&state, &root, &[GridArea::cell(last)]);
+        assert!(
+            work.precedent_entries() <= 12 * ROWS as usize,
+            "{} precedent entries",
+            work.precedent_entries()
+        );
+        // The interest's cone: the last C cell and every B cell it reads, first.
+        assert_eq!(work.preferred.len(), ROWS as usize + 1);
+        let mut observer = crate::read::Unobserved;
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut observer
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        assert!(matches!(
+            state.result(last),
+            Some(FormulaResult::Calculated { value, .. }) if *value == CalcValue::number(0.0)
+        ));
+    }
+
+    /// dc-4au75: the grouped precedents give each reader of an order the producers the expanded
+    /// readers give, and say a reader's producers are all done exactly when they are.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn grouped_precedents_are_the_expanded_precedents() {
+        let root = workbook(false);
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let mut observer = crate::read::Unobserved;
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut observer
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        let order: Vec<NodeId> = state.by_anchor.values().copied().collect();
+        let members: BTreeSet<NodeId> = order.iter().copied().collect();
+        let mut expected: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        let mut readers = Vec::new();
+        for &node in &order {
+            readers_into(
+                &state,
+                &root,
+                node,
+                &published_areas(&state, &root, node),
+                &mut readers,
+            );
+            for reader in readers.iter().filter(|reader| members.contains(reader)) {
+                expected.entry(*reader).or_default().insert(node);
+            }
+        }
+        let precedents = scheduling_precedents(&state, &root, &order);
+        assert!(!precedents.groups.is_empty());
+        for &reader in &order {
+            let mut seen = vec![false; precedents.groups.len()];
+            let mut found = BTreeSet::new();
+            precedents.each_producer(reader, &mut seen, |producer| {
+                found.insert(producer);
+            });
+            assert_eq!(found, expected.get(&reader).cloned().unwrap_or_default());
+        }
+        // Done: the first half of the order.
+        let done: BTreeSet<NodeId> = order[..order.len() / 2].iter().copied().collect();
+        let groups_done = precedents.groups_done(|producer| done.contains(&producer));
+        for &reader in &order {
+            let all = expected
+                .get(&reader)
+                .is_none_or(|producers| producers.iter().all(|p| done.contains(p)));
+            assert_eq!(
+                precedents.all_done(reader, &groups_done, |producer| done.contains(&producer)),
+                all
+            );
+        }
     }
 }

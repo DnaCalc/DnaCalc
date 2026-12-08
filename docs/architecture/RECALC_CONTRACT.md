@@ -1514,8 +1514,11 @@ and is refused one below).** Closure entries of px1's shapes, against the expand
 | share of total | 100,000 | 200,000 | 300,000 | 10,000,100,000 | 7.82 |
 | whole column | 100,000 | 300,000 | 400,000 | 20,000,100,000 | 11.68 |
 
-Still expanded (dc-4au75): the spill re-wave order (`range_reference_order`), and the segment and parallel
-precedents built for user-call workbooks (`scheduling_precedents`, `RecalcWork` segments). px1's share-of-total shape
+The order's static precedents (`scheduling_precedents`), which a viewport interest during a recalculation, a
+waiting activation's prerequisites and parallel user-call admission read, keep the same groups (`Precedents`: a
+reader's direct producers, the groups it reads, each group's producers once; dc-4au75): px1's share-of-total shape at
+300 rows gave 90,000 entries on the DNA Calc page's first interest. Still expanded (dc-4au75): the spill re-wave
+order (`range_reference_order`). px1's share-of-total shape
 at 300 rows beside a user function that receives a reference unread and a `RAND()` cell was refused at 12 entries a
 row while the filtered closures expanded; it calculates since the filter keeps groups.
 Evaluating the shapes stays quadratic: each `SUM` reads its N cells.
