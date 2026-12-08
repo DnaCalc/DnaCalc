@@ -97,6 +97,49 @@ fn dc_q05bw__refresh_preserves_classic_row_only_headers() {
     assert_eq!(cells.get("B10"), old.get("B9"));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q05bw__refresh_refuses_to_remove_a_classic_values_header_row() {
+    use existing_wire_support::d1::{part_text, replace_part};
+    let part = "xl/pivotTables/pivotTable7.xml";
+    let xml = part_text(WORKBOOK, part)
+        .replacen(
+            "<pivotTableDefinition ",
+            "<pivotTableDefinition gridDropZones=\"1\" ",
+            1,
+        )
+        .replacen("firstHeaderRow=\"0\"", "firstHeaderRow=\"1\"", 1)
+        .replacen("firstDataRow=\"1\"", "firstDataRow=\"2\"", 1);
+    let source: Arc<dyn PackageRead> =
+        Arc::new(MemorySource::new(replace_part(WORKBOOK, part, xml.as_bytes())));
+    let mut book =
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let table = book
+        .host()
+        .model()
+        .definitions()
+        .pivots()
+        .tables()
+        .find(|table| table.part == part)
+        .unwrap();
+    assert_eq!(table.column_fields, [-2]);
+    let sheet = table.area.sheet();
+    let before = held(&book, sheet, 3, 10);
+    let revision = book.host().revision();
+    let receipt = book.dispatch(SkinIntent::Command(
+        calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: revision.get(),
+            part: part.into(),
+        },
+    ));
+    assert!(!receipt.accepted(), "refresh replaced the saved header");
+    assert!(format!("{:?}", receipt.error).contains("dc-q05bw"));
+    assert_eq!(book.host().revision(), revision);
+    assert_eq!(held(&book, sheet, 3, 10), before);
+}
+
 fn expected() -> BTreeMap<String, BTreeMap<String, Cell>> {
     let mut out: BTreeMap<String, BTreeMap<String, Cell>> = BTreeMap::new();
     for line in EXCEL.lines().filter(|l| !l.is_empty()) {

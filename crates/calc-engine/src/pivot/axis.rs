@@ -461,14 +461,27 @@ pub(super) fn render_axes(
     let value_level = table.column_fields.iter().filter(|&&f| f == -2).count();
     let values_only = table.column_fields == [-2];
     let rows_only = table.column_fields.is_empty();
-    let classic_rows_only = rows_only
-        && row_values.is_none()
-        && table.data_fields.len() == 1
-        && truthy(table.attributes.get("gridDropZones"), false);
+    let classic = truthy(table.attributes.get("gridDropZones"), false);
+    let classic_rows_only =
+        classic && rows_only && row_values.is_none() && table.data_fields.len() == 1;
     if classic_rows_only && multiple_rows {
         return Err(PivotIssue {
             part: table.part.clone(),
             detail: "Classic layouts with multiple row fields are not modelled".into(),
+            owner: "dc-q05bw",
+        });
+    }
+    if classic
+        && values_only
+        && table
+            .location
+            .get("firstDataRow")
+            .and_then(|offset| offset.parse::<u32>().ok())
+            .is_some_and(|offset| offset > 1)
+    {
+        return Err(PivotIssue {
+            part: table.part.clone(),
+            detail: "Refresh would remove a saved header row from this classic layout with Values on columns".into(),
             owner: "dc-q05bw",
         });
     }
