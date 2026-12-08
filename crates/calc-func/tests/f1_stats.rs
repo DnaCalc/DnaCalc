@@ -9893,6 +9893,33 @@ fn dc_o7sw8_beta_dist_subnormal_scaled_coordinate_is_zero() {
     assert!(number(call("BETA.DIST", vec![n(1e-300), n(2.0), n(3.0), f1_support::b(true), n(0.0), n(1e-290)])) > 0.0);
 }
 
+/// Touchstone Excel 16.0.20625.20174 (dc-hq2ec): the shape sum overflows for a point
+/// inside the bounds even when its stored scaled coordinate is an endpoint.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cumulative_checks_the_shape_sum_before_scaled_endpoints() {
+    let alpha = f64::from_bits(0x7fe0_0000_0000_0000);
+    let last_finite = f64::from_bits(0x7fdf_ffff_ffff_fffe);
+    let first_overflow = f64::from_bits(0x7fdf_ffff_ffff_ffff);
+    let modern = |x, beta, cumulative| {
+        call(
+            "BETA.DIST",
+            vec![n(x), n(alpha), n(beta), b(cumulative), n(-1e308)],
+        )
+    };
+    let legacy = |x, beta| {
+        call("BETADIST", vec![n(x), n(alpha), n(beta), n(-1e-6), n(1e308)])
+    };
+
+    exact(modern(-f64::MIN_POSITIVE, last_finite, true), 1.0);
+    error(modern(-f64::MIN_POSITIVE, first_overflow, true), Num);
+    exact(modern(1.0, first_overflow, true), 1.0);
+    exact(modern(-f64::MIN_POSITIVE, first_overflow, false), 0.0);
+
+    exact(legacy(0.5, last_finite), 0.0);
+    error(legacy(0.5, first_overflow), Num);
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.671): the gamma inverse's stored residual `Q - p` (or
 /// `cdf - p`) flushes when subnormal, so at probabilities near DBL_MIN the solver stops at the first
 /// iterate whose residual is below DBL_MIN. Before, CHISQ.INV.RT(2^-1020, 100) was 11,678,144,632 ULP
