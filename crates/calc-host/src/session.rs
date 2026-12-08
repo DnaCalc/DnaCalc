@@ -1698,9 +1698,19 @@ impl HostSession {
                         done
                     })
             }
-            SkinIntent::EnterCell { at, text } => self
-                .prepare_cell_entry(at, &text)
-                .and_then(|edits| self.enter(edits, &mut receipt)),
+            SkinIntent::EnterCell { at, text } => {
+                let was_blank = self.host.model().cell(at).is_none();
+                let done = self
+                    .prepare_cell_entry(at, &text)
+                    .and_then(|edits| self.enter(edits, &mut receipt));
+                if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
+                    // Excel's table AutoExpansion is its own undo step after the typing.
+                    if let Some(edits) = crate::tables::auto_expansion(&self.host, at) {
+                        let _ = self.dispatch(SkinIntent::Edit { edits });
+                    }
+                }
+                done
+            }
             SkinIntent::EnterCellAndLayout { at, text, layout } => self
                 .prepare_entries(at, &text, &[GridArea::cell(at)])
                 .and_then(|mut edits| {

@@ -524,7 +524,8 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                         "rowFields" | "colFields" => local == "field",
                         "rowItems" | "colItems" => local == "i",
                         "i" => local == "x",
-                        "pivotCacheDefinition" => local == "cacheFields",
+                        "pivotCacheDefinition" => local == "cacheFields" || local == "cacheSource",
+                        "cacheSource" => local == "worksheetSource",
                         "cacheFields" => local == "cacheField",
                         "cacheField" => matches!(local, "sharedItems" | "fieldGroup"),
                         "fieldGroup" => matches!(local, "rangePr" | "groupItems" | "discretePr"),
@@ -549,6 +550,9 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                             | "items" | "cacheFields" | "dataFields" | "pageFields" => {
                                 a.name.local.as_str() == "count"
                             }
+                            // The moved-source rewrite writes these back; a named or external source is not rewritten.
+                            "cacheSource" => a.name.local.as_str() == "type",
+                            "worksheetSource" => matches!(a.name.local.as_str(), "ref" | "sheet"),
                             // The page field model holds these three; a name or caption would be lost.
                             "pageField" => matches!(a.name.local.as_str(), "fld" | "item" | "hier"),
                             "dataField" => true,

@@ -500,17 +500,10 @@ fn dc_8wp_16__table_source_grows_with_its_table_and_the_next_refresh_reads_the_n
             .accepted()
         );
     }
-    let (part, area) = {
-        let table = &book.host().model().definitions().tables()[0];
-        (table.part.clone(), table.area)
-    };
-    assert_eq!(a1(area), "B2:E14");
-    let grown = GridArea::new(at(src, "B2"), at(src, "E15")).unwrap();
-    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
-        revision: book.host().revision().get(),
-        change: calc_host::TableChange::Resize { part, area: grown },
-    }));
-    assert!(receipt.accepted(), "{receipt:?}");
+    // Typing B15 under the table already gives it the row (Excel's AutoExpansion, m5 tbl-type-below: B2:E15); the
+    // job's Resize to B2:E15 then changes nothing.
+    let area = book.host().model().definitions().tables()[0].area;
+    assert_eq!(a1(area), "B2:E15");
     assert_eq!(want.tables[2], "TblSrc=B2:E15");
     assert_eq!(pivot_now(&book), "m5@C4:H9@TblSrc");
     refresh(&mut book).unwrap();
@@ -2434,6 +2427,97 @@ fn dc_8wp_16__other_pivots_source_edits_and_table_rows_then_refresh_follow_excel
         "{} of {} differ:\n{}",
         failures.len(),
         cases.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_8wp_16__typing_next_to_a_table_grows_it_and_the_pivot_reads_it_as_excel_does() {
+    // Excel's table AutoExpansion (Range.Value2 into the blank row under TblSrc B2:E14, or the column right of
+    // it): the table takes the row or column, and the pivot over the table reads it at its next refresh. A column
+    // typed into its header cell takes that text; one typed below its header is named after its left neighbour.
+    type Cells = &'static [(&'static str, &'static str)];
+    let row_below =
+        |product: &'static str, region: &'static str| -> [(&'static str, &'static str); 4] {
+            [
+                ("B15", region),
+                ("C15", product),
+                ("D15", "500"),
+                ("E15", "9"),
+            ]
+        };
+    let west_alpha = row_below("Alpha", "West");
+    let north_alpha = row_below("Alpha", "North");
+    let west_epsilon = row_below("Epsilon", "West");
+    let cases: [(&str, bool, &[(&str, &str)]); 6] = [
+        ("tbl-type-below", false, &west_alpha),
+        ("tbl-type-below-existing-keys", false, &north_alpha),
+        ("tbl-grow-new-product", false, &west_epsilon),
+        (
+            "tbl-type-right-header",
+            false,
+            &[("F2", "Extra"), ("F3", "1")] as Cells,
+        ),
+        ("tbl-col-type-right", true, &[("F3", "x")] as Cells),
+        (
+            "tbl-col-type-header-right",
+            true,
+            &[("F2", "Extra")] as Cells,
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (id, m7, typed) in cases {
+        let want = if m7 {
+            excel_in(M7_NAMES, id)
+        } else {
+            excel(id)
+        };
+        let mut book = open(BASE_TABLE);
+        for (address, text) in typed {
+            enter(&mut book, "Src", address, text);
+        }
+        let table = book.host().model().definitions().tables()[0].clone();
+        // m5 spells a table name=range, m7 name=range=columns.
+        let now = if m7 {
+            format!(
+                "{}={}={}",
+                table.name,
+                a1(table.area),
+                table.columns.join("|")
+            )
+        } else {
+            format!("{}={}", table.name, a1(table.area))
+        };
+        if now != want.tables[1] {
+            failures.push(format!("{id}: table want {} got {now}", want.tables[1]));
+            continue;
+        }
+        if m7 {
+            continue;
+        }
+        if let Err(why) = refresh(&mut book) {
+            failures.push(format!("{id}: refresh refused: {why}"));
+            continue;
+        }
+        if pivot_now(&book) != want.pivots[2] {
+            failures.push(format!(
+                "{id}: refreshed want {} got {}",
+                want.pivots[2],
+                pivot_now(&book)
+            ));
+            continue;
+        }
+        let out = sheet(&book, "Out");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        if dna_cells(&book, area) != excel_cells(id, area) {
+            failures.push(format!("{id}: refreshed cells differ"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of 6 differ:\n{}",
+        failures.len(),
         failures.join("\n")
     );
 }

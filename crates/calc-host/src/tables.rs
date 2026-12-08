@@ -1163,6 +1163,97 @@ pub(crate) fn prepare(
     }
     Ok(edits)
 }
+/// Excel's table AutoExpansion after a value is typed into a blank cell beside a table (m5 tbl-type-below,
+/// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the row under the last row, within the
+/// table's columns, or the column right of the last column, within its rows, joins the table. A new column whose
+/// header cell is blank is named after its left neighbour (`calc_doc_model::added_column_name`, m7). A table with a
+/// totals row or without one header row, or a new row or column with any other cell filled, is not measured and
+/// does not grow; nor does one the resize refuses. The edits are a separate undo step from the typing.
+pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>> {
+    let table = host.model().definitions().tables().iter().find(|t| {
+        let (first, last) = (t.area.first(), t.area.last());
+        t.sheet == at.sheet()
+            && ((at.row() == last.row() + 1
+                && (first.column()..=last.column()).contains(&at.column()))
+                || (at.column() == last.column() + 1
+                    && (first.row()..=last.row()).contains(&at.row())))
+    })?;
+    if table.totals_rows != 0 || table.header_rows != 1 || table.opaque || table.axis_opaque {
+        return None;
+    }
+    let (first, last) = (table.area.first(), table.area.last());
+    let column = at.column() == last.column() + 1;
+    let (new_first, new_last) = if column {
+        (
+            CellKey::new(at.sheet(), first.row(), at.column()).ok()?,
+            CellKey::new(at.sheet(), last.row(), at.column()).ok()?,
+        )
+    } else {
+        (
+            CellKey::new(at.sheet(), at.row(), first.column()).ok()?,
+            CellKey::new(at.sheet(), at.row(), last.column()).ok()?,
+        )
+    };
+    let added = GridArea::new(new_first, new_last).ok()?;
+    if host
+        .model()
+        .cells(added)
+        .into_iter()
+        .flatten()
+        .any(|(cell, _)| cell != at)
+    {
+        return None;
+    }
+    let grown = GridArea::new(first, if column { new_last } else { added.last() }).ok()?;
+    let mut edits = prepare(
+        host,
+        host.revision().get(),
+        TableChange::Resize {
+            part: table.part.clone(),
+            area: grown,
+        },
+    )
+    .ok()?;
+    // A pivot cache whose worksheet range is exactly the table's range grows with it (ui28 add-row: Source!A1:E37
+    // became A1:E38 when a row typed under SalesTable joined it).
+    let pivots = host.model().definitions().pivots();
+    let mut next = (**pivots).clone();
+    let mut moved = false;
+    for cache in next.caches.caches.values_mut() {
+        if cache.source_type != "worksheet" || cache.source_name.is_some() {
+            continue;
+        }
+        let Some(any) = pivots.tables().find(|t| t.cache_id == cache.id) else {
+            continue;
+        };
+        if crate::pivot::source_area(host, cache, any.area.first()).ok() == Some(table.area) {
+            std::sync::Arc::make_mut(cache).source_range = Some(format!(
+                "{}:{}",
+                crate::chart::cell_a1(grown.first()),
+                crate::chart::cell_a1(grown.last())
+            ));
+            moved = true;
+        }
+    }
+    if moved {
+        edits.push(CellEdit::Pivots(std::sync::Arc::new(next)));
+    }
+    if column && new_first != at {
+        let name = calc_doc_model::added_column_name(&table.columns, table.columns.len());
+        for edit in &mut edits {
+            match edit {
+                CellEdit::Tables(tables) => {
+                    let grown = tables.iter_mut().find(|t| t.part == table.part)?;
+                    *grown.columns.last_mut()? = name.clone();
+                }
+                CellEdit::Set { at, input } if *at == new_first => *input = text(&name),
+                _ => {}
+            }
+        }
+    }
+    Some(edits)
+}
+
 pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String> {
     if tables.len() > 256 {
         return Err(refusal("A workbook can author at most 256 tables"));
