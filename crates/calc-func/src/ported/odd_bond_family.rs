@@ -111,7 +111,10 @@ fn odd_last_coupon_date(serial: i64, months: i64, align_month_end: bool) -> Opti
         return None;
     }
     let target_month = month_index.rem_euclid(12) + 1;
-    let source_is_month_end = align_month_end && months != 12 && day == days_in_month(year, month);
+    // The count aligns a month-end coupon for every frequency, annual included: from 28 February
+    // it reaches a 29 February maturity (Excel 16.0.20625.20174, dc-j9k.831). The accrual walk
+    // passes `false` and keeps a clamped February day (dc-j9k.445).
+    let source_is_month_end = align_month_end && day == days_in_month(year, month);
     let target_day = if source_is_month_end {
         days_in_month(target_year, target_month)
     } else {

@@ -5858,3 +5858,51 @@ fn cumprinc_flushes_a_subnormal_discount() {
         exact(call("CUMPRINC", values), 0.0);
     }
 }
+
+/// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.831): the odd-last coupon count aligns
+/// an end-of-February last interest date to month end for annual coupons as well, so with maturity
+/// on 29 February 2024 the schedule from 28 February reaches maturity after 124 periods, not 125;
+/// the accrual walk keeps the clamped 28th (dc-j9k.445). The fuzz sweep's row (seed
+/// 1928607731829866269) and batch rows for last interest 28 Feb 1900, 1901 and 1903.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn odd_last_annual_count_aligns_an_end_of_february_last_interest() {
+    let sweep = [
+        0x40e3_57c0_0000_0000_u64, 0x40e6_24e0_0000_0000, 0x404d_8000_0000_0000, 0x3fd5_6d55_8b60_98e4,
+        0x4116_eefd_8570_7e8b, 0x411b_7892_6b53_16c0, 0x3ff0_0000_0000_0000,
+    ];
+    exact(
+        dated("ODDLYIELD", sweep.into_iter().map(|bits| n(f64::from_bits(bits))).collect()),
+        f64::from_bits(0x3f89_c5a6_15ad_bfca),
+    );
+    let rate = f64::from_bits(0x3fd5_6d54_9731_098d);
+    for (function, last, basis, expected) in [
+        ("ODDLYIELD", 59.0, 0.0, 0x3f89_c5a6_15d7_f37e_u64),
+        ("ODDLPRICE", 59.0, 0.0, 0xc051_b877_dd6e_a5e0_u64),
+        ("ODDLYIELD", 59.0, 1.0, 0x3f89_bc26_1ca4_b258_u64),
+        ("ODDLPRICE", 59.0, 1.0, 0xc051_f237_fef0_9520_u64),
+        ("ODDLYIELD", 59.0, 3.0, 0x3f89_bc26_1ca4_b258_u64),
+        ("ODDLPRICE", 59.0, 3.0, 0xc051_f237_fef0_9520_u64),
+        ("ODDLYIELD", 425.0, 0.0, 0x3f89_c63b_2799_a8ea_u64),
+        ("ODDLPRICE", 425.0, 0.0, 0xc050_5947_5e06_7e80_u64),
+        ("ODDLYIELD", 425.0, 1.0, 0x3f89_bcba_f773_f284_u64),
+        ("ODDLPRICE", 425.0, 1.0, 0xc050_929b_3540_f920_u64),
+        ("ODDLYIELD", 1155.0, 0.0, 0x3f89_c765_5f53_6c60_u64),
+        ("ODDLPRICE", 1155.0, 0.0, 0xc04b_35cc_be6c_5fc0_u64),
+        ("ODDLYIELD", 1155.0, 1.0, 0x3f89_bde4_c141_584e_u64),
+        ("ODDLPRICE", 1155.0, 1.0, 0xc04b_a6c3_43c3_82c0_u64),
+    ] {
+        let (value, redemption) = if function == "ODDLYIELD" {
+            (f64::from_bits(0x4116_eefd_8570_8249), f64::from_bits(0x411b_7892_6b38_d60a))
+        } else {
+            (0.0125, 100.0)
+        };
+        exact(
+            dated(
+                function,
+                vec![n(39614.0), n(45351.0), n(last), n(rate), n(value), n(redemption), n(1.0), n(basis)],
+            ),
+            f64::from_bits(expected),
+        );
+    }
+}
