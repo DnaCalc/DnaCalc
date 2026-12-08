@@ -1754,6 +1754,36 @@ fn dz1_dc_zjsg_7__sparkline_tab_options_save() {
         (g.max_axis.as_deref(), g.manual_max.as_deref()),
         (None, None)
     );
+    // Excel's Date Axis Type: F2:F3's points stand at the dates in A9:E9 (45000 to 45008), then evenly again.
+    assert!(!run(&mut again, "dates", "A8:E9").accepted());
+    assert!(run(&mut again, "dates", "A9:E9").accepted());
+    let saved = reopened(&mut again);
+    let g = group(&saved);
+    assert_eq!(
+        (g.date_axis, g.dates.as_deref()),
+        (true, Some("Spark!A9:E9"))
+    );
+    let f2 = saved
+        .host()
+        .sparklines(sheet)
+        .into_iter()
+        .flat_map(|(_, v)| v)
+        .find(|v| v.cell == at(sheet, "F2"))
+        .unwrap();
+    assert_eq!(
+        f2.dates,
+        vec![
+            Some(45000.0),
+            Some(45001.0),
+            Some(45004.0),
+            Some(45005.0),
+            Some(45008.0)
+        ]
+    );
+    let mut plain = saved;
+    assert!(run(&mut plain, "dates", "").accepted());
+    let g = group(&plain);
+    assert_eq!((g.date_axis, g.dates.as_deref()), (false, None));
 }
 
 /// dc-zjsg.7 (dz1): Excel's Edit Single Sparkline's Data and Ungroup from the page: F3's data becomes B3:E3 (its
