@@ -177,13 +177,16 @@ CUBEVALUE	full	20527	4246	4246	-	exact	0377801bcd	0	4246	0	0	0	0	0	-	-	-	-	-	-	-
 CUMIPMT	full	20527	4393	4393	-	exact	0377801bcd	0	4393	0	0	0	0	0	-	-	-	-	-	-	-	-
 CUMPRINC	full	20228,20527	3541	3541	-	exact	0377801bcd	0	3541	0	0	0	0	0	-	-	-	-	-	-	-	-
 CUMPRINC	pinned	20228	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+DATE	canary	20430,20625	220	117	-	structural	805987003c+changes	0	117	0	0	0	8	95	139	417	510	45	54	48	48	hard/INTEL-6-60
 DATE	full	20430,20527	22250	22250	-	exact	0377801bcd	0	22250	0	0	0	0	0	-	-	-	-	-	-	-	-
 DATE	pinned	20430,20527	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 DATEDIF	full	20527	2914	2914	-	exact	0377801bcd	0	2914	0	0	0	0	0	-	-	-	-	-	-	-	-
 DATEVALUE	full	20527	2263	2263	-	exact	0377801bcd	0	2263	0	0	0	0	0	-	-	-	-	-	-	-	-
 DAVERAGE	full	20527	5674	5674	-	exact	0377801bcd	0	5674	0	0	0	0	0	-	-	-	-	-	-	-	-
+DAY	canary	20430,20625	71	67	-	structural	805987003c+changes	0	67	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 DAY	full	20430	10153	10153	-	exact	0377801bcd	0	10153	0	0	0	0	0	-	-	-	-	-	-	-	-
 DAY	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+DAYS	canary	20430,20625	172	100	-	structural	805987003c+changes	0	100	0	0	0	0	72	121	157	196	30	36	15	15	hard/INTEL-6-60
 DAYS	full	20430	9565	9565	-	exact	0377801bcd	0	9565	0	0	0	0	0	-	-	-	-	-	-	-	-
 DAYS	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 DAYS360	full	20430	4564	4564	-	exact	0377801bcd	0	4564	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -339,6 +342,7 @@ HEX2DEC	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 HEX2OCT	full	20430	1218	1218	-	exact	0377801bcd	0	1218	0	0	0	0	0	-	-	-	-	-	-	-	-
 HEX2OCT	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 HLOOKUP	full	20527	3360	3360	-	exact	0377801bcd	0	3360	0	0	0	0	0	-	-	-	-	-	-	-	-
+HOUR	canary	20430,20527,20625	70	66	-	structural	805987003c+changes	0	66	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 HOUR	full	20430,20527	14706	14706	-	exact	0377801bcd	0	14706	0	0	0	0	0	-	-	-	-	-	-	-	-
 HOUR	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 HSTACK	full	20527	3000	3000	-	exact	0377801bcd	0	3000	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -435,6 +439,7 @@ ISO.CEILING	full	20430	1335	1335	-	exact	0377801bcd	0	1335	0	0	0	0	0	-	-	-	-	-	-
 ISO.CEILING	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 ISODD	full	20430	57016	57016	-	exact	0377801bcd	0	57016	0	0	0	0	0	-	-	-	-	-	-	-	-
 ISODD	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+ISOWEEKNUM	canary	20430,20625	71	67	-	structural	805987003c+changes	0	67	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 ISOWEEKNUM	full	20430	10153	10153	-	exact	0377801bcd	0	10153	0	0	0	0	0	-	-	-	-	-	-	-	-
 ISOWEEKNUM	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 ISPMT	full	20527	4341	4341	-	exact	0377801bcd	0	4341	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -492,6 +497,7 @@ MINA	canary	20430,20625	557	557	-	exact	1960c95f52+changes	0	557	0	0	0	0	0	457	2
 MINA	full	20430	1212	1212	-	exact	1960c95f52+changes	0	1212	0	0	0	0	0	7	10	3048	34	72	22	43	hard/INTEL-6-60
 MINA	pinned	20430,20625	120	120	-	exact	1960c95f52+changes	0	120	0	0	0	0	0	120	804	3048	7	72	1	43	hard/INTEL-6-60
 MINIFS	full	20527	1400	1400	-	exact	0377801bcd	0	1400	0	0	0	0	0	-	-	-	-	-	-	-	-
+MINUTE	canary	20430,20625	70	66	-	structural	805987003c+changes	0	66	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 MINUTE	full	20430	14631	14631	-	exact	0377801bcd	0	14631	0	0	0	0	0	-	-	-	-	-	-	-	-
 MINUTE	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 MINVERSE	full	20131,20228,20527	2243	2243	-	exact	0377801bcd	0	2243	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -503,6 +509,7 @@ MOD	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 MODE	full	20527	2799	2799	-	exact	0377801bcd	0	2799	0	0	0	0	0	-	-	-	-	-	-	-	-
 MODE.MULT	full	20527	1277	1277	-	exact	0377801bcd	0	1277	0	0	0	0	0	-	-	-	-	-	-	-	-
 MODE.SNGL	full	20527	2792	2792	-	exact	0377801bcd	0	2792	0	0	0	0	0	-	-	-	-	-	-	-	-
+MONTH	canary	20430,20625	71	67	-	structural	805987003c+changes	0	67	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 MONTH	full	20430	10153	10153	-	exact	0377801bcd	0	10153	0	0	0	0	0	-	-	-	-	-	-	-	-
 MONTH	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 MROUND	full	20430	50782	50782	-	exact	0377801bcd	0	50782	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -643,6 +650,7 @@ SEC	full	20131,20430,?	2138	2138	-	exact	0377801bcd	0	2138	0	0	0	0	0	-	-	-	-	-	-
 SEC	pinned	20131,20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 SECH	full	20430	30424	30423	1	last_bit	0377801bcd	0	30423	1	0	0	0	0	-	-	-	-	-	-	-	-
 SECH	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+SECOND	canary	20430,20625	70	66	-	structural	805987003c+changes	0	66	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 SECOND	full	20430	14631	14631	-	exact	0377801bcd	0	14631	0	0	0	0	0	-	-	-	-	-	-	-	-
 SECOND	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 SEQUENCE	full	20527	1567	1567	-	exact	0377801bcd	0	1567	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -731,6 +739,7 @@ TEXTAFTER	full	20527	4319	4319	-	exact	0377801bcd	0	4319	0	0	0	0	0	-	-	-	-	-	-	-
 TEXTBEFORE	full	20527	4319	4319	-	exact	0377801bcd	0	4319	0	0	0	0	0	-	-	-	-	-	-	-	-
 TEXTJOIN	full	20527	2949	2949	-	exact	0377801bcd	0	2949	0	0	0	0	0	-	-	-	-	-	-	-	-
 TEXTSPLIT	full	20527	1415	1413	-	excluded	0377801bcd	2	1413	0	0	0	0	0	-	-	-	-	-	-	-	-
+TIME	canary	16.0.20625.20108,16.0.20625.20142,20430,20625	725	630	-	structural	805987003c+changes	0	630	0	0	0	0	95	139	417	510	45	54	64	64	hard/INTEL-6-60
 TIME	full	20430	1296	1296	-	exact	0377801bcd	0	1296	0	0	0	0	0	-	-	-	-	-	-	-	-
 TIME	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 TIMEVALUE	full	20527	2189	2189	-	exact	0377801bcd	0	2189	0	0	0	0	0	-	-	-	-	-	-	-	-
@@ -774,8 +783,10 @@ VDB	full	20430	2201	2201	-	exact	0377801bcd	0	2201	0	0	0	0	0	-	-	-	-	-	-	-	-
 VDB	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 VLOOKUP	full	20527	3680	3680	-	exact	0377801bcd	0	3680	0	0	0	0	0	-	-	-	-	-	-	-	-
 VSTACK	full	20527	3000	3000	-	exact	0377801bcd	0	3000	0	0	0	0	0	-	-	-	-	-	-	-	-
+WEEKDAY	canary	20430,20625	197	125	-	structural	805987003c+changes	0	125	0	0	0	0	72	122	157	196	30	36	36	36	hard/INTEL-6-60
 WEEKDAY	full	20430	19523	19523	-	exact	0377801bcd	0	19523	0	0	0	0	0	-	-	-	-	-	-	-	-
 WEEKDAY	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+WEEKNUM	canary	16.0.20625.20142,20430,20527,20625	220	213	-	excluded	805987003c+changes	7	213	0	0	0	0	0	50	77	196	30	36	36	36	hard/INTEL-6-60
 WEEKNUM	full	20430,20527	13498	13478	-	excluded	0377801bcd	20	13478	0	0	0	0	0	-	-	-	-	-	-	-	-
 WEEKNUM	pinned	20430	120	106	-	excluded	0377801bcd	14	106	0	0	0	0	0	-	-	-	-	-	-	-	-
 WEIBULL	full	20527	2952	2951	1	last_bit	0377801bcd	0	2951	1	0	0	0	0	-	-	-	-	-	-	-	-
@@ -794,6 +805,7 @@ XNPV	full	20131,?	3406	3406	-	exact	0377801bcd	0	3406	0	0	0	0	0	-	-	-	-	-	-	-	-
 XNPV	pinned	20131,?	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 XOR	full	20430	1212	1212	-	exact	0377801bcd	0	1212	0	0	0	0	0	-	-	-	-	-	-	-	-
 XOR	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
+YEAR	canary	20430,20527,20625	70	66	-	structural	805987003c+changes	0	66	0	0	0	0	4	11	18	26	15	18	24	24	hard/INTEL-6-60
 YEAR	full	20430,20527	10228	10228	-	exact	0377801bcd	0	10228	0	0	0	0	0	-	-	-	-	-	-	-	-
 YEAR	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 YEARFRAC	full	20430	4506	4506	-	exact	0377801bcd	0	4506	0	0	0	0	0	-	-	-	-	-	-	-	-

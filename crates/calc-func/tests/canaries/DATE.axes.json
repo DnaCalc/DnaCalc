@@ -1,0 +1,15 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "DATE",
+ "aliases": [],
+ "arity": 3,
+ "inputs": ["number", "number", "number"],
+ "forms": ["cell"],
+ "let": [["y", "floor(a1)"], ["m", "floor(a2)"], ["d", "floor(a3)"]],
+ "axes": [
+  {"name": "year", "strata": [["<0", "y < 0"], ["0..1899", "y < 1900"], ["1900..9999", "y < 10000"], [">9999", "true"]]},
+  {"name": "month", "strata": [["<1", "m < 1"], ["1..12", "m <= 12"], [">12", "true"]]},
+  {"name": "day", "strata": [["<1", "d < 1"], ["1..28", "d <= 28"], ["29..31", "d <= 31"], [">31", "true"]]}
+ ],
+ "unreachable": []
+}

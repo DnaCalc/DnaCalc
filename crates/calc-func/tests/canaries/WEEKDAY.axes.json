@@ -1,0 +1,15 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "WEEKDAY",
+ "aliases": [],
+ "arity": 2,
+ "variadic": true,
+ "inputs": ["number", "number"],
+ "forms": ["cell"],
+ "let": [],
+ "axes": [
+  {"name": "serial", "strata": [["<0", "a1 < 0"], ["0..<1", "a1 < 1"], ["1..<60", "a1 < 60"], ["60", "a1 < 61"], ["61..9999-12-31", "a1 < 2958466"], [">9999-12-31", "true"]]},
+  {"name": "return_type", "strata": [["absent", "count < 2"], ["1", "floor(a2) == 1"], ["2", "floor(a2) == 2"], ["3", "floor(a2) == 3"], ["11..17", "floor(a2) >= 11 and floor(a2) <= 17"], ["other", "true"]]}
+ ],
+ "unreachable": []
+}

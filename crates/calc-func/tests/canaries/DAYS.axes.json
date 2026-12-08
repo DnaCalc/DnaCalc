@@ -1,0 +1,28 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "DAYS",
+ "aliases": [],
+ "arity": 2,
+ "inputs": ["number", "number"],
+ "forms": ["cell"],
+ "let": [],
+ "axes": [
+  {"name": "end_date", "strata": [["<0", "a1 < 0"], ["0..9999-12-31", "a1 < 2958466"], [">9999-12-31", "true"]]},
+  {"name": "start_date", "strata": [["<0", "a2 < 0"], ["0..9999-12-31", "a2 < 2958466"], [">9999-12-31", "true"]]},
+  {"name": "order", "strata": [["end<start", "floor(a1) < floor(a2)"], ["same day", "floor(a1) == floor(a2)"], ["end>start", "true"]]}
+ ],
+ "unreachable": [
+  {"where": {"end_date": "0..9999-12-31", "start_date": "<0", "order": "end<start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "0..9999-12-31", "start_date": "<0", "order": "same day"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "0..9999-12-31", "start_date": ">9999-12-31", "order": "same day"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "0..9999-12-31", "start_date": ">9999-12-31", "order": "end>start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "<0", "start_date": "0..9999-12-31", "order": "same day"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "<0", "start_date": "0..9999-12-31", "order": "end>start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "<0", "start_date": ">9999-12-31", "order": "same day"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": "<0", "start_date": ">9999-12-31", "order": "end>start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": ">9999-12-31", "start_date": "0..9999-12-31", "order": "end<start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": ">9999-12-31", "start_date": "0..9999-12-31", "order": "same day"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": ">9999-12-31", "start_date": "<0", "order": "end<start"}, "reason": "the bands fix the order of the two dates"},
+  {"where": {"end_date": ">9999-12-31", "start_date": "<0", "order": "same day"}, "reason": "the bands fix the order of the two dates"}
+ ]
+}

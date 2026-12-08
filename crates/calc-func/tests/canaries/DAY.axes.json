@@ -1,0 +1,14 @@
+{
+ "format": "dnacalc-axes/1",
+ "function": "DAY",
+ "aliases": [],
+ "arity": 1,
+ "inputs": ["number"],
+ "forms": ["cell"],
+ "let": [],
+ "axes": [
+  {"name": "serial", "strata": [["<0", "a1 < 0"], ["0..<1", "a1 < 1"], ["1..<60", "a1 < 60"], ["60", "a1 < 61"], ["61..9999-12-31", "a1 < 2958466"], [">9999-12-31", "true"]]},
+  {"name": "time of day", "strata": [["midnight", "a1 == floor(a1)"], ["<half second", "a1 - floor(a1) < 0.5 / 86400"], [">=last half second", "a1 - floor(a1) >= 1 - 0.5 / 86400"], ["other", "true"]]}
+ ],
+ "unreachable": []
+}
