@@ -2566,7 +2566,7 @@ mod parallel {
     }
 
     /// The positions of `order` grouped by level, or `None` when a node's readers are not known.
-    fn levels(state: &EngineState, order: &[NodeId]) -> Option<Levels> {
+    pub(super) fn levels(state: &EngineState, order: &[NodeId]) -> Option<Levels> {
         const NONE: u32 = u32::MAX;
         let mut position = vec![NONE; state.nodes.len()];
         for (at, node) in order.iter().enumerate() {
@@ -8021,5 +8021,71 @@ mod closure_tests {
                 }
             }
         }
+    }
+
+    /// dc-1nbp.10: the parallel levels read from the grouped readers cache are the levels of the
+    /// expanded edges: a node's level is one more than the highest level of the nodes ordered
+    /// before it that it reads.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn parallel_levels_from_groups_are_the_expanded_levels() {
+        let root = workbook(false);
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let mut observer = crate::read::Unobserved;
+        assert_eq!(
+            step(
+                &mut state,
+                &root,
+                &mut work,
+                WorkBudget::UNLIMITED,
+                &mut observer
+            ),
+            RecalcProgress::Complete
+        );
+        finish(&mut state, &root, work).unwrap();
+        // A second full recalculation orders every formula through the filled readers cache.
+        let every: BTreeSet<NodeId> = state.by_anchor.values().copied().collect();
+        let mut cache = std::mem::take(&mut state.readers_cache);
+        cache.validate(&state, &root);
+        let areas = |node| published_areas(&state, &root, node);
+        let scheduled = schedule(
+            &state,
+            &root,
+            every.clone(),
+            Some(&mut cache),
+            &areas,
+            None,
+            None,
+        )
+        .unwrap();
+        state.readers_cache = cache;
+        let order = scheduled.order;
+        assert_eq!(order.len(), every.len());
+        let levels = parallel::levels(&state, &order).expect("every reader is cached");
+        let all = |_: NodeId, _: NodeId| true;
+        let areas = |node| published_areas(&state, &root, node);
+        let expanded =
+            bounded_closure(&state, &root, &every, None, &areas, Some(&all), None).unwrap();
+        let position: BTreeMap<NodeId, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(at, node)| (*node, at))
+            .collect();
+        let mut level = vec![0u32; order.len()];
+        for (at, node) in order.iter().enumerate() {
+            for reader in expanded.readers(*node) {
+                if let Some(&to) = position.get(reader)
+                    && to > at
+                {
+                    level[to] = level[to].max(level[at] + 1);
+                }
+            }
+        }
+        assert_eq!(levels.level, level);
+        assert!(
+            level.iter().any(|held| *held > 1),
+            "the workbook has chains"
+        );
     }
 }
