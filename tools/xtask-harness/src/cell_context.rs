@@ -512,6 +512,151 @@ pub fn range_single(
     format_single_result(built)
 }
 
+/// DNA Calc's answer, through the application's host route, for a call Touchstone evaluated in
+/// its special path (Program.cs `EvaluateSpecial`: a call with a range `rRxC` or an array
+/// expression `mRxC`), so that calc-fml lifts a function over a range or an array given to a
+/// value parameter as Excel does (dc-8zpu8). The layout is the special path's: sheets S, A and
+/// Q; each range on Q from A1, side by side; every argument token takes as many columns of S's
+/// row 1, from B, as it has values (a range's stay empty there); an array expression is
+/// `CHOOSE({1,2;...},S!$B$1,...)` over its cells; a scalar is its S cell; a literal
+/// (`{"literal"}`) is written in the formula (its cell holds it too, as the worker writes it);
+/// `=F(...)` is in A!A1 when the oracle asked for the spill ([`crate::fuzz::oracle::row_lifts`])
+/// and in S!A1 otherwise. The value, or the spilled array, in the result encoding.
+pub fn special_single(
+    function: &str,
+    args: &[Value],
+    index: Option<(usize, usize)>,
+    context: Option<&calc_verdict::WitnessInvocation>,
+) -> String {
+    let locale = context.and_then(|c| {
+        let profile = calc_host::FormatProfile::for_culture(c.locale.as_deref()?)?;
+        profile.with_separators(c.decimal_separator.as_deref()?, c.thousands_separator.as_deref()?)
+    });
+    let rows_of = |node: &Value| -> Result<Vec<Vec<Value>>, String> {
+        let list = node.as_array().ok_or("an array argument is a list")?;
+        let rows: Vec<Vec<Value>> = if !list.is_empty() && list.iter().all(Value::is_array) {
+            list.iter().map(|r| r.as_array().cloned().unwrap_or_default()).collect()
+        } else {
+            vec![list.clone()]
+        };
+        let width = rows.first().map_or(0, Vec::len);
+        if width == 0 || rows.iter().any(|r| r.len() != width) {
+            return Err("an array argument is a non-empty rectangle".to_owned());
+        }
+        Ok(rows)
+    };
+    let built = (|| -> Result<Value, String> {
+        let mut s_cells = serde_json::Map::new();
+        let mut q_cells = serde_json::Map::new();
+        let mut refs = Vec::new();
+        let (mut offset, mut range_column) = (0u32, 1u32);
+        let mut sent = Vec::new();
+        for arg in args {
+            sent.push(crate::fuzz::oracle::json_arg_to_touchstone(arg)?);
+            let literal = arg
+                .as_object()
+                .filter(|o| o.len() == 1)
+                .and_then(|o| o.get("literal"));
+            if let Some(range) = arg.get("range").filter(|_| literal.is_none()) {
+                let rows = rows_of(range)?;
+                let (height, width) = (rows.len() as u32, rows[0].len() as u32);
+                for (r, row) in rows.iter().enumerate() {
+                    for (c, cell) in row.iter().enumerate() {
+                        if let Some(content) = argument_cell(cell)? {
+                            let at = format!("{}{}", column_letters(range_column + c as u32), r + 1);
+                            q_cells.insert(at, Value::String(content));
+                        }
+                    }
+                }
+                refs.push(format!(
+                    "Q!${}$1:${}${height}",
+                    column_letters(range_column),
+                    column_letters(range_column + width - 1)
+                ));
+                range_column += width;
+                offset += height * width;
+            } else if let (Some(_), None) = (arg.as_array(), literal) {
+                let rows = rows_of(arg)?;
+                let (mut indices, mut sources, mut k) = (Vec::new(), Vec::new(), 0u32);
+                for row in &rows {
+                    let mut line = Vec::new();
+                    for cell in row {
+                        let at = format!("{}1", column_letters(2 + offset + k));
+                        if let Some(content) = argument_cell(cell)? {
+                            s_cells.insert(at.clone(), Value::String(content));
+                        }
+                        k += 1;
+                        line.push(k.to_string());
+                        sources.push(format!("S!${}$1", column_letters(1 + offset + k)));
+                    }
+                    indices.push(line.join(","));
+                }
+                refs.push(format!("CHOOSE({{{}}},{})", indices.join(";"), sources.join(",")));
+                offset += k;
+            } else {
+                let at_column = column_letters(2 + offset);
+                match literal {
+                    Some(Value::String(text)) => {
+                        refs.push(format!("\"{}\"", text.replace('"', "\"\"")));
+                        s_cells.insert(format!("{at_column}1"), Value::String(format!("text:{text}")));
+                    }
+                    Some(Value::Bool(b)) => {
+                        refs.push(if *b { "TRUE" } else { "FALSE" }.to_owned());
+                        s_cells.insert(format!("{at_column}1"), Value::String(format!("logical:{b}")));
+                    }
+                    Some(_) => return Err("a literal is text or a logical".to_owned()),
+                    None => {
+                        if let Some(content) = argument_cell(arg)? {
+                            s_cells.insert(format!("{at_column}1"), Value::String(content));
+                        }
+                        refs.push(format!("S!${at_column}$1"));
+                    }
+                }
+                offset += 1;
+            }
+        }
+        let mut formula = format!("{function}({})", refs.join(","));
+        if let Some((r, c)) = index {
+            formula = format!("INDEX({formula},{r},{c})");
+        }
+        let at = if crate::fuzz::oracle::row_lifts(function, &sent) { "A!A1" } else { "S!A1" };
+        let case = json!({
+            "sheets": [{"name": "S", "cells": s_cells}, {"name": "A"}, {"name": "Q", "cells": q_cells}],
+            "names": {},
+            "at": at,
+            "formula": format!("={formula}"),
+        });
+        evaluate(&case, locale, None)
+    })();
+    match &built {
+        Ok(answer) if answer["spill"].is_array() => spilled(&answer["spill"]),
+        _ => format_single_result(built),
+    }
+}
+
+/// A spilled area in the result encoding: each shown cell decoded as a value (a blank as empty).
+fn spilled(rows: &Value) -> String {
+    let decoded = (|| -> Option<calc_verdict::value::CalcValue> {
+        let rows = rows
+            .as_array()?
+            .iter()
+            .map(|row| {
+                row.as_array()?
+                    .iter()
+                    .map(|cell| match cell.as_str()? {
+                        "blank" => Some(calc_verdict::value::CalcValue::empty()),
+                        text => calc_verdict::decode_result(text).ok(),
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        calc_verdict::value::CalcArray::from_rows(rows).map(calc_verdict::value::CalcValue::array)
+    })();
+    decoded
+        .and_then(|value| calc_verdict::encode_result(&value))
+        .unwrap_or_else(|| "fault:Unshown".to_owned())
+}
+
 fn format_single_result(built: Result<Value, String>) -> String {
     match built {
         Ok(answer) => match answer["value"].as_str() {

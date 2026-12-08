@@ -1072,32 +1072,33 @@ fn chunk_requests_spill(
     {
         return true;
     }
+    sent_rows.iter().any(|row| row_lifts(function, row))
+}
+
+/// Whether Excel lifts `function` over one of the row's arguments, a range or an array of more
+/// than one cell at a parameter the catalogue lifts element-wise or per reference: the oracle then
+/// asks for the spill (anchor on sheet A).
+pub(crate) fn row_lifts(function: &str, row: &[Arg]) -> bool {
     let Some(entry) = calc_catalogue::named(function) else {
         return false;
     };
-    sent_rows.iter().any(|row| {
-        row.iter().enumerate().any(|(col, arg)| {
-            let origin = match arg {
-                Arg::Array { rows, cols, .. } | Arg::ArrayExpr { rows, cols, .. }
-                    if rows * cols > 1 =>
-                {
-                    calc_catalogue::LiftingOrigin::Array
-                }
-                Arg::Range { rows, cols, .. } if rows * cols > 1 => {
-                    calc_catalogue::LiftingOrigin::Range
-                }
-                _ => return false,
-            };
-            matches!(
-                calc_catalogue::parameter_lifting(
-                    entry,
-                    col,
-                    calc_catalogue::LiftingMode::Dynamic,
-                    origin,
-                ),
-                Some(calc_catalogue::Lifting::Elementwise | calc_catalogue::Lifting::PerReference)
-            )
-        })
+    row.iter().enumerate().any(|(col, arg)| {
+        let origin = match arg {
+            Arg::Array { rows, cols, .. } | Arg::ArrayExpr { rows, cols, .. } if rows * cols > 1 => {
+                calc_catalogue::LiftingOrigin::Array
+            }
+            Arg::Range { rows, cols, .. } if rows * cols > 1 => calc_catalogue::LiftingOrigin::Range,
+            _ => return false,
+        };
+        matches!(
+            calc_catalogue::parameter_lifting(
+                entry,
+                col,
+                calc_catalogue::LiftingMode::Dynamic,
+                origin,
+            ),
+            Some(calc_catalogue::Lifting::Elementwise | calc_catalogue::Lifting::PerReference)
+        )
     })
 }
 

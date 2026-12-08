@@ -2471,13 +2471,39 @@ pub(crate) fn calculate_with_context(
     context: Option<&calc_verdict::WitnessInvocation>,
     apply: bool,
 ) -> String {
+    calculate_with_route(function, args, index, context, apply).0
+}
+
+/// Whether the judge answers a row through the application's host route (dc-8zpu8): calc-func
+/// refused a range or an array given to a value parameter, which Excel lifts (calc-fml's work, so
+/// calc-func alone cannot), and the reading was asked in Touchstone's bulk layout, whose special
+/// path [`crate::cell_context::special_single`] rebuilds.
+fn host_lifted(
+    direct: &str,
+    args: &[Value],
+    context: Option<&calc_verdict::WitnessInvocation>,
+) -> bool {
+    matches!(direct, "fault:ReferenceArgument" | "fault:ReferenceRequired")
+        && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-bulk"))
+        && args.iter().any(|a| a.get("range").is_some() || a.is_array())
+}
+
+/// The judged result and whether it came through the host route, which calc-func's portable
+/// pinned test cannot take (so such a row is left out of a pinned set, as a slow row is).
+fn calculate_with_route(
+    function: &str,
+    args: &[Value],
+    index: Option<(usize, usize)>,
+    context: Option<&calc_verdict::WitnessInvocation>,
+    apply: bool,
+) -> (String, bool) {
     catch_unwind(AssertUnwindSafe(|| {
         let nameless = apply && context.is_some_and(|c| c.defined_names.as_deref() == Some(""));
         let serial_single = apply
             && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-serial-single"));
         let range_single = apply
             && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-range-single"));
-        if serial_single {
+        let result = if serial_single {
             // The recaptured call's whole sheet is known: judge it where Excel calculated it.
             crate::cell_context::serial_single(function, args, index, context)
         } else if range_single {
@@ -2493,10 +2519,15 @@ pub(crate) fn calculate_with_context(
                 function, args, index, context, apply, Some(&mut reference_text),
             )
         } else {
-            witness_call::calculate(function, args, index, context, apply)
-        }
+            let direct = witness_call::calculate(function, args, index, context, apply);
+            if apply && host_lifted(&direct, args, context) {
+                return (crate::cell_context::special_single(function, args, index, context), true);
+            }
+            direct
+        };
+        (result, false)
     }))
-    .unwrap_or_else(|_| "fault:Panic".to_owned())
+    .unwrap_or_else(|_| ("fault:Panic".to_owned(), false))
 }
 
 /// How long one row may calculate before it is given up as `fault:Timeout`.
@@ -2631,9 +2662,12 @@ fn calculate_all(
         std::thread::spawn(move || {
             for (args, index, context) in todo {
                 let started = std::time::Instant::now();
-                let result =
-                    calculate_with_context(&name, &args, index, context.as_deref(), apply_context);
-                let result = if started.elapsed() > std::time::Duration::from_millis(SLOW_MILLIS) {
+                let (result, host) =
+                    calculate_with_route(&name, &args, index, context.as_deref(), apply_context);
+                // A row the host route answered is left out of pinned sets, as a slow row is.
+                let result = if host
+                    || started.elapsed() > std::time::Duration::from_millis(SLOW_MILLIS)
+                {
                     format!("{SLOW}{result}")
                 } else {
                     result
@@ -6265,6 +6299,59 @@ mod tests {
         assert_eq!(
             commands[1],
             expected("-I /r/crates/calc-func/witness-reference/summarize.py o")
+        );
+    }
+
+    /// Excel 16.0.20625 (Touchstone bulk, en-ZA, lane pfc1, 2026-12-08; dc-8zpu8): Excel lifts a
+    /// function over a range or an array expression given to a value parameter. calc-func refuses
+    /// it (ReferenceArgument, ReferenceRequired); the judge answers such a row through the
+    /// application's host route, in the sheet layout Touchstone's special path builds.
+    #[test]
+    fn the_judge_lifts_a_value_parameter_over_a_range_as_excel_does() {
+        let context = calc_verdict::WitnessInvocation {
+            input_transport: Some("cell_value2_bulk".into()),
+            cell_layout: Some("touchstone/1-bulk".into()),
+            compatibility_version: Some("2".into()),
+            date_system: Some("1900".into()),
+            decimal_separator: Some(".".into()),
+            thousands_separator: Some("\u{a0}".into()),
+            locale: Some("en-ZA".into()),
+            ..Default::default()
+        };
+        let judge_row = |function: &str, args: Value| {
+            calculate_with_context(function, args.as_array().unwrap(), None, Some(&context), true)
+        };
+        let same = |expected: &str, actual: String| {
+            assert_eq!(judge(expected, &actual).0, Severity::Exact, "{expected} vs {actual}");
+        };
+        let month = "0x4142174d66731aec";
+        same("0x4008000000000000", judge_row("MONTH", json!([{"range": [[month]]}])));
+        same(
+            r#"array:{"array":{"rows":1,"columns":3,"cells":[{"number":"4008000000000000"},{"number":"3ff0000000000000"},{"number":"3ff0000000000000"}]}}"#,
+            judge_row("MONTH", json!([{"range": [[month, "2", true]]}])),
+        );
+        same(
+            r#"array:{"array":{"rows":3,"columns":1,"cells":[{"number":"4008000000000000"},{"number":"3ff0000000000000"},{"number":"3ff0000000000000"}]}}"#,
+            judge_row("MONTH", json!([{"range": [[month], ["2"], [true]]}])),
+        );
+        same(
+            r#"array:{"array":{"rows":1,"columns":3,"cells":[{"error":"value"},{"error":"value"},{"error":"value"}]}}"#,
+            judge_row("COUNTBLANK", json!([[["0x48b0a37c2039e478", "2", true]]])),
+        );
+        same(
+            r#"array:{"array":{"rows":1,"columns":3,"cells":[{"error":"num"},{"error":"num"},{"error":"num"}]}}"#,
+            judge_row(
+                "DATE",
+                json!(["0xc1e0000000200002", {"range": [["0x402a000000000000", "2", true]]}, {"range": [["0x3ff0000000000000", "2", true]]}]),
+            ),
+        );
+        let row = json!(["0x40c4c68000000000", "2", true]);
+        same(
+            r#"array:{"array":{"rows":1,"columns":3,"cells":[{"error":"value"},{"error":"value"},{"text":"00270031003000360033003700270021002400410024003600360031003300310038"}]}}"#,
+            judge_row(
+                "ADDRESS",
+                json!(["0x41242e8c00000000", {"range": [row]}, {"range": [row]}, {"range": [row]}, {"range": [["0x40c4c68000000000"]]}]),
+            ),
         );
     }
 
