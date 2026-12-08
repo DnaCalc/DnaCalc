@@ -75,6 +75,8 @@ pub enum Arg {
     /// Text as a formula literal.
     TextLiteral(String),
     Boolean(bool),
+    /// A logical as a formula literal (`TRUE`, `FALSE`).
+    BooleanLiteral(bool),
     /// A worksheet error such as `#N/A`.
     Error(String),
     Blank,
@@ -86,6 +88,13 @@ pub enum Arg {
     },
     /// A real rectangular worksheet range (`rRxC`, row-major typed cells) placed on sheet `Q`.
     Range {
+        rows: usize,
+        cols: usize,
+        cells: Vec<RangeCell>,
+    },
+    /// An array expression (`mRxC`): the same typed cells, written to cells and gathered by
+    /// `CHOOSE({1,2;...},...)` in the formula rather than passed as a reference.
+    ArrayExpr {
         rows: usize,
         cols: usize,
         cells: Vec<RangeCell>,
@@ -105,30 +114,34 @@ impl Arg {
             Arg::Text(_) => "s".into(),
             Arg::TextLiteral(_) => "S".into(),
             Arg::Boolean(_) => "b".into(),
+            Arg::BooleanLiteral(_) => "B".into(),
             Arg::Error(_) => "e".into(),
             Arg::Blank => "z".into(),
             Arg::Array { rows, cols, .. } => format!("a{rows}x{cols}"),
             Arg::Range { rows, cols, .. } => format!("r{rows}x{cols}"),
+            Arg::ArrayExpr { rows, cols, .. } => format!("m{rows}x{cols}"),
         }
     }
     fn push_values(&self, out: &mut Vec<Value>) {
         match self {
             Arg::Number(bits) => out.push(Value::String(format!("{bits:016x}"))),
             Arg::Text(s) | Arg::TextLiteral(s) => out.push(Value::String(s.clone())),
-            Arg::Boolean(b) => out.push(Value::Bool(*b)),
+            Arg::Boolean(b) | Arg::BooleanLiteral(b) => out.push(Value::Bool(*b)),
             Arg::Error(code) => out.push(Value::String(code.clone())),
             Arg::Blank => out.push(Value::Null),
             Arg::Array { bits, .. } => {
                 out.extend(bits.iter().map(|b| Value::String(format!("{b:016x}"))))
             }
-            Arg::Range { cells, .. } => {
+            Arg::Range { cells, .. } | Arg::ArrayExpr { cells, .. } => {
                 out.extend(cells.iter().map(RangeCell::to_wire_json));
             }
         }
     }
     fn width(&self) -> usize {
         match self {
-            Arg::Array { rows, cols, .. } | Arg::Range { rows, cols, .. } => rows * cols,
+            Arg::Array { rows, cols, .. }
+            | Arg::Range { rows, cols, .. }
+            | Arg::ArrayExpr { rows, cols, .. } => rows * cols,
             _ => 1,
         }
     }

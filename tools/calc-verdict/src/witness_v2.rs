@@ -19,7 +19,7 @@ use crate::portfolio::{Form, typed_value};
 use crate::typed::compare;
 use crate::value::{CalcValue, CoreValue};
 use crate::witness::{
-    ReadingSource, WitnessInvocation, WitnessRow, WitnessSet, decode_argument, decode_result,
+    ReadingSource, WitnessInvocation, WitnessRow, WitnessSet, decode_argument, decode_formed_argument, decode_result,
     encode_result,
 };
 use serde_json::{Map, Value, json};
@@ -393,7 +393,8 @@ fn context_of<'a>(set: &'a WitnessSet, reading: &str) -> Option<&'a WitnessInvoc
 }
 
 impl WitnessSet {
-    /// The typed arguments of a row and its id under this set's function and readings.
+    /// The typed arguments of a row and its id under this set's function and readings. The forms
+    /// are the argument tokens' (`decode_formed_argument`); a row's `forms`, when given, agree.
     pub fn typed_row(&self, row: &WitnessRow) -> Result<(Vec<Value>, String), String> {
         if row.result_index.is_some() {
             return Err(format!(
@@ -406,17 +407,22 @@ impl WitnessSet {
             .iter()
             .enumerate()
             .map(|(i, token)| {
-                if token.get("range").is_some() {
-                    return Err(format!("{}: args[{i}] is a range token", row.id));
-                }
-                typed_json(&decode_argument(token, &format!("{}.args[{i}]", row.id))?)
+                typed_json(&decode_formed_argument(token, &format!("{}.args[{i}]", row.id))?.0)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let forms = row.v2.as_ref().and_then(|v| v.forms.as_deref());
+        let forms = crate::witness::token_forms(&row.args, &row.id)?;
+        if let Some(given) = row.v2.as_ref().and_then(|v| v.forms.as_deref())
+            && forms.as_deref().map_or_else(
+                || given.iter().any(|f| *f != Form::Cell),
+                |forms| forms != given,
+            )
+        {
+            return Err(format!("{}: its forms are not its argument tokens'", row.id));
+        }
         let id = row_id(
             &self.function,
             &args,
-            forms,
+            forms.as_deref(),
             &context_json(context_of(self, &row.reading)),
         )?;
         Ok((args, id))
@@ -457,7 +463,7 @@ impl WitnessSet {
                 format!("\"args\":{}", Value::Array(args)),
             ];
             let v2 = row.v2.clone().unwrap_or_default();
-            if let Some(forms) = &v2.forms {
+            if let Some(forms) = crate::witness::token_forms(&row.args, &id)? {
                 let names: Vec<&str> = forms.iter().map(|f| form_name(*f)).collect();
                 fields.push(format!("\"forms\":{}", json!(names)));
             }
@@ -579,21 +585,13 @@ pub(crate) fn decode(text: &str) -> Result<WitnessSet, String> {
         if !listed(&reading_id) {
             return Err(format!("{path}: reading {reading_id} is not listed"));
         }
-        let args = node
+        let typed = node
             .get("args")
             .and_then(Value::as_array)
-            .ok_or_else(|| format!("{path}.args: a list is required"))?
-            .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                typed_value(a)
-                    .and_then(|v| argument_token(&v))
-                    .map_err(|e| format!("{path}.args[{i}]: {e}"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+            .ok_or_else(|| format!("{path}.args: a list is required"))?;
         let forms = match node.get("forms") {
             None => None,
-            Some(Value::Array(forms)) if forms.len() == args.len() => Some(
+            Some(Value::Array(forms)) if forms.len() == typed.len() => Some(
                 forms
                     .iter()
                     .map(|f| form_of(f, &format!("{path}.forms")))
@@ -601,6 +599,17 @@ pub(crate) fn decode(text: &str) -> Result<WitnessSet, String> {
             ),
             Some(_) => return Err(format!("{path}.forms: one form per argument")),
         };
+        // Each argument as a token that carries its form (`{"literal"}`, `{"range"}`).
+        let args = typed
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let form = forms.as_ref().map_or(Form::Cell, |f| f[i]);
+                typed_value(a)
+                    .and_then(|v| crate::witness::formed_token(&v, form))
+                    .map_err(|e| format!("{path}.args[{i}]: {e}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let result = |node: Option<&Value>, at: &str| -> Result<String, String> {
             let node = node.ok_or_else(|| format!("{at}: required"))?;
             let value = typed_value(node).map_err(|e| format!("{at}: {e}"))?;

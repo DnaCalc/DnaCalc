@@ -273,6 +273,19 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
                 Ok(Arg::Text(s.clone()))
             }
         }
+        Value::Object(map) if map.len() == 1 && map.contains_key("literal") => {
+            // Written in the formula: touchstone/1 has `S` and `B`, and `mRxC` for an array
+            // expression; no token writes a number or an error in the formula (dc-p0pvr).
+            match json_arg_to_touchstone(&map["literal"])? {
+                Arg::Text(text) => Ok(Arg::TextLiteral(text)),
+                Arg::Boolean(b) => Ok(Arg::BooleanLiteral(b)),
+                arg @ (Arg::Array { .. } | Arg::ArrayExpr { .. }) => Ok(arg),
+                _ => Err(
+                    "touchstone/1 has no token for a number, error or blank written in the formula (dc-p0pvr)"
+                        .to_owned(),
+                ),
+            }
+        }
         Value::Object(map) => {
             if let Some(code) = map.get("error").and_then(Value::as_str) {
                 Ok(Arg::Error(error_variant_to_excel(code)?.to_owned()))
@@ -319,6 +332,20 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
         Value::Array(items) => {
             if items.is_empty() {
                 return Err("empty array argument".into());
+            }
+            // An array expression with a cell that is not a number: `mRxC` with typed cells.
+            let flat: Vec<&Value> = if items[0].is_array() {
+                items.iter().flat_map(|r| r.as_array().into_iter().flatten()).collect()
+            } else {
+                items.iter().collect()
+            };
+            if flat.iter().any(|c| parse_hex_bits(c).is_none()) {
+                let Arg::Range { rows, cols, cells } =
+                    json_arg_to_touchstone(&serde_json::json!({ "range": value }))?
+                else {
+                    return Err("array expression argument".into());
+                };
+                return Ok(Arg::ArrayExpr { rows, cols, cells });
             }
             if items[0].is_array() {
                 let rows = items.len();
@@ -454,7 +481,7 @@ pub fn echo_row_matches_sent(sent: &[Arg], echoed: &[Answer]) -> bool {
                     pos += bits.len();
                 }
             }
-            Arg::Range { cells, .. } => {
+            Arg::Range { cells, .. } | Arg::ArrayExpr { cells, .. } => {
                 if pos + cells.len() > echoed.len() {
                     return false;
                 }
@@ -483,7 +510,7 @@ pub fn echo_row_matches_sent(sent: &[Arg], echoed: &[Answer]) -> bool {
 pub fn echo_matches_arg(sent: &Arg, echoed: &Answer) -> bool {
     match (sent, echoed) {
         (Arg::Number(a), Answer::Number(b)) => a == b,
-        (Arg::Boolean(a), Answer::Boolean(b)) => a == b,
+        (Arg::Boolean(a) | Arg::BooleanLiteral(a), Answer::Boolean(b)) => a == b,
         (Arg::Text(a) | Arg::TextLiteral(a), Answer::Text(b)) => a == b,
         (Arg::Error(a), Answer::Error(b)) => a.eq_ignore_ascii_case(b),
         (Arg::Blank, Answer::Blank) => true,
@@ -838,7 +865,7 @@ fn ask_bulk_and_interactive(
     let has_range = bulk_sendable
         .iter()
         .chain(inter_sendable.iter())
-        .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. })));
+        .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. })));
     let sweep = config.is_some_and(|cfg| cfg.sweep.is_some());
     // Touchstone's `rRxC` path (`EvaluateSpecial`) runs one call at a time; in sweep mode, keep
     // range chunks short and serial so queued requests never hit the 12s sweep-deferral timeout.
@@ -962,7 +989,7 @@ pub(crate) fn ask_single_priority(
     let per_call_sheet_work = requests_spill(function)
         || sendable
             .iter()
-            .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. })));
+            .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. })));
     if config.is_some_and(|cfg| cfg.sweep.is_some()) && per_call_sheet_work {
         batch_size = batch_size.clamp(1, 8);
         in_flight = 1;
@@ -1043,7 +1070,9 @@ fn chunk_requests_spill(
     sent_rows.iter().any(|row| {
         row.iter().enumerate().any(|(col, arg)| {
             let origin = match arg {
-                Arg::Array { rows, cols, .. } if rows * cols > 1 => {
+                Arg::Array { rows, cols, .. } | Arg::ArrayExpr { rows, cols, .. }
+                    if rows * cols > 1 =>
+                {
                     calc_catalogue::LiftingOrigin::Array
                 }
                 Arg::Range { rows, cols, .. } if rows * cols > 1 => {

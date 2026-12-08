@@ -10221,6 +10221,20 @@ fn aggregate_k_cell_error_is_value() {
     exact(call_on(&mut sheet, "AGGREGATE", vec![n(14.0), n(4.0), data, k_two]), 3.0);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn aggregate_validates_rank_before_selecting_the_order_statistic() {
+    // Touchstone Excel 16.0.20625.20174: neither selector admits the word above
+    // the count. Within the range, selector 14 converts to ascending order first.
+    let eval = |selector, rank| call("AGGREGATE", vec![n(selector), n(7.0), col(&[3.0, 1.0, 2.0]), n(rank)]);
+    error(eval(14.0, 3.0_f64.next_up()), Num);
+    error(eval(15.0, 3.0_f64.next_up()), Num);
+    exact(eval(14.0, 3.0), 1.0);
+    exact(eval(15.0, 3.0), 3.0);
+    exact(eval(14.0, 1.5), 2.0);
+    exact(eval(15.0, 1.5), 1.0);
+}
+
 
 /// dc-j9k.686/687 (Excel 16.0.20625): x / beta overflowing is #NUM! for every shape, cumulative or density,
 /// before the normaliser's #DIV/0!; a finite quotient with a huge shape stays #DIV/0!.

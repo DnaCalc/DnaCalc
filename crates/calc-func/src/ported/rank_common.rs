@@ -6,6 +6,17 @@ pub enum RankOrder {
     Ascending,
 }
 
+/// Index into ascending data for LARGE, SMALL and the corresponding AGGREGATE selectors.
+pub(crate) fn order_statistic_index(len: usize, rank: f64, largest: bool) -> Result<usize, WorksheetErrorCode> {
+    if !(1.0..=len as f64).contains(&rank) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    // Excel validates the unrounded rank. LARGE reverses its direction with a stored
+    // subtraction before truncating, which matters for ranks adjacent to an integer.
+    let ascending_rank = if largest { len as f64 + 1.0 - rank } else { rank };
+    Ok(ascending_rank as usize - 1)
+}
+
 pub fn rank_eq(number: f64, values: &[f64], order: RankOrder) -> Result<f64, WorksheetErrorCode> {
     if values.is_empty() {
         return Err(WorksheetErrorCode::NA);

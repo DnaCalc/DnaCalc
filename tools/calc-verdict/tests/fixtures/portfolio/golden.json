@@ -851,5 +851,481 @@
     ]
    }
   }
- ]
+ ],
+ "variadic": {
+  "axes": "crates/calc-func/tests/canaries/SUM.axes.json",
+  "declared": 68,
+  "literal_kinds": [
+   {
+    "value": {
+     "number": "0000000000000000"
+    },
+    "kind": "number@literal"
+   },
+   {
+    "value": {
+     "number": "c004000000000000"
+    },
+    "kind": "number@literal"
+   },
+   {
+    "value": {
+     "logical": true
+    },
+    "kind": "logical@literal"
+   },
+   {
+    "value": {
+     "logical": false
+    },
+    "kind": "logical@literal"
+   },
+   {
+    "value": {
+     "text": ""
+    },
+    "kind": "text-empty@literal"
+   },
+   {
+    "value": {
+     "text": "00310032"
+    },
+    "kind": "text-numeric@literal"
+   },
+   {
+    "value": {
+     "text": "0020002d0031002e0035006500330020"
+    },
+    "kind": "text-numeric@literal"
+   },
+   {
+    "value": {
+     "text": "002e0035"
+    },
+    "kind": "text-numeric@literal"
+   },
+   {
+    "value": {
+     "text": "0031002c003000300030"
+    },
+    "kind": "text-other@literal"
+   },
+   {
+    "value": {
+     "text": "003000780033006600660030003000300030003000300030003000300030003000300030"
+    },
+    "kind": "text-other@literal"
+   },
+   {
+    "value": {
+     "text": "0054005200550045"
+    },
+    "kind": "text-other@literal"
+   },
+   {
+    "value": {
+     "text": "d800"
+    },
+    "kind": "text-other@literal"
+   },
+   {
+    "value": {
+     "empty": true
+    },
+    "kind": "blank"
+   },
+   {
+    "value": {
+     "missing": true
+    },
+    "kind": "missing"
+   },
+   {
+    "value": {
+     "error": "div0"
+    },
+    "kind": "error@literal"
+   },
+   {
+    "value": {
+     "error": "getting_data"
+    },
+    "kind": "error@literal"
+   },
+   {
+    "value": {
+     "array": {
+      "rows": 1,
+      "columns": 1,
+      "cells": [
+       {
+        "number": "3ff0000000000000"
+       }
+      ]
+     }
+    },
+    "kind": "array-1x1@literal"
+   },
+   {
+    "value": {
+     "array": {
+      "rows": 1,
+      "columns": 3,
+      "cells": [
+       {
+        "number": "3ff0000000000000"
+       },
+       {
+        "text": "0061"
+       },
+       {
+        "empty": true
+       }
+      ]
+     }
+    },
+    "kind": "array-row@literal"
+   },
+   {
+    "value": {
+     "array": {
+      "rows": 2,
+      "columns": 1,
+      "cells": [
+       {
+        "number": "3ff0000000000000"
+       },
+       {
+        "number": "4000000000000000"
+       }
+      ]
+     }
+    },
+    "kind": "array-column@literal"
+   },
+   {
+    "value": {
+     "array": {
+      "rows": 2,
+      "columns": 2,
+      "cells": [
+       {
+        "number": "3ff0000000000000"
+       },
+       {
+        "number": "4000000000000000"
+       },
+       {
+        "number": "4008000000000000"
+       },
+       {
+        "error": "na"
+       }
+      ]
+     }
+    },
+    "kind": "array-2d@literal"
+   }
+  ],
+  "rows": [
+   {
+    "args": [
+     {
+      "number": "3ff0000000000000"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0
+    ],
+    "cell": [
+     "1",
+     "all >= 0",
+     "below 2^31",
+     "plain"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "0000000000000000"
+     },
+     {
+      "number": "0000000000000000"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1
+    ],
+    "cell": [
+     "2",
+     "zeros",
+     "below 1",
+     "0"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "4341c37937e08000"
+     },
+     {
+      "number": "3ff0000000000000"
+     },
+     {
+      "number": "c341c37937e08000"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1,
+     2
+    ],
+    "cell": [
+     "3+",
+     "mixed",
+     "below 2^1000",
+     "0"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "7fe1ccf385ebc8a0"
+     },
+     {
+      "number": "7fe1ccf385ebc8a0"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1
+    ],
+    "cell": [
+     "2",
+     "all >= 0",
+     "from 2^1000",
+     "overflow"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "7fe1ccf385ebc8a0"
+     },
+     {
+      "number": "7fe1ccf385ebc8a0"
+     },
+     {
+      "number": "ffe1ccf385ebc8a0"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1,
+     2
+    ],
+    "cell": [
+     "3+",
+     "mixed",
+     "from 2^1000",
+     "overflow"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "3fb999999999999a"
+     },
+     {
+      "number": "3fc999999999999a"
+     },
+     {
+      "number": "bfd3333333333333"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1,
+     2
+    ],
+    "cell": [
+     "3+",
+     "mixed",
+     "below 1",
+     "cancelled"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "3ff0000000000000"
+     },
+     {
+      "number": "4000000000000000"
+     },
+     {
+      "number": "4008000000000000"
+     },
+     {
+      "number": "4010000000000000"
+     },
+     {
+      "number": "4014000000000000"
+     }
+    ],
+    "forms": null,
+    "positions": [
+     0,
+     1,
+     2,
+     4
+    ],
+    "cell": [
+     "3+",
+     "all >= 0",
+     "below 2^31",
+     "plain"
+    ]
+   },
+   {
+    "args": [
+     {
+      "number": "3ff0000000000000"
+     },
+     {
+      "text": "0032"
+     },
+     {
+      "logical": true
+     },
+     {
+      "number": "4010000000000000"
+     },
+     {
+      "text": "0035"
+     }
+    ],
+    "forms": [
+     "cell",
+     "literal",
+     "literal",
+     "cell",
+     "literal"
+    ],
+    "positions": [
+     0,
+     1,
+     2,
+     4
+    ],
+    "cell": null
+   },
+   {
+    "args": [
+     {
+      "empty": true
+     },
+     {
+      "missing": true
+     },
+     {
+      "number": "c004000000000000"
+     }
+    ],
+    "forms": [
+     "literal",
+     "literal",
+     "cell"
+    ],
+    "positions": [
+     0,
+     1,
+     2
+    ],
+    "cell": null
+   },
+   {
+    "args": [
+     {
+      "array": {
+       "rows": 1,
+       "columns": 3,
+       "cells": [
+        {
+         "number": "3ff0000000000000"
+        },
+        {
+         "text": "0032"
+        },
+        {
+         "logical": true
+        }
+       ]
+      }
+     }
+    ],
+    "forms": [
+     "literal"
+    ],
+    "positions": [
+     0
+    ],
+    "cell": null
+   },
+   {
+    "args": [
+     {
+      "array": {
+       "rows": 1,
+       "columns": 3,
+       "cells": [
+        {
+         "number": "3ff0000000000000"
+        },
+        {
+         "text": "0032"
+        },
+        {
+         "logical": true
+        }
+       ]
+      }
+     },
+     {
+      "error": "na"
+     }
+    ],
+    "forms": [
+     "cell",
+     "cell"
+    ],
+    "positions": [
+     0,
+     1
+    ],
+    "cell": null
+   }
+  ],
+  "measure": {
+   "rows": 11,
+   "signatures": 8,
+   "typed": 29,
+   "typed_declared": 3048,
+   "strata": 16,
+   "strata_declared": 72,
+   "results": [
+    "+0"
+   ],
+   "cells": 7,
+   "cells_declared": 68,
+   "cells_outside_declared": 0
+  }
+ }
 }

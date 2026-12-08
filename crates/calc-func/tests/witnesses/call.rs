@@ -29,7 +29,11 @@ impl PreparedArguments for Given<'_> {
 /// and UTF-16 code units (including lone surrogates) without JSON serialization.
 #[derive(Clone, Debug)]
 pub enum WitnessInput {
+    /// A value in a worksheet cell (an array value: an array expression in the formula).
     Value(CalcValue),
+    /// A scalar written in the formula itself (`=SUM("1")`, Touchstone's `S` and `B`): never a
+    /// cell reference, so a function that skips text or logicals in a reference counts it.
+    Literal(CalcValue),
     Range(CalcArray),
 }
 
@@ -463,6 +467,7 @@ fn invoke_resolved_general(
     let value2_transport = value2_written(context);
     let mut values = Vec::with_capacity(inputs.len());
     let mut is_range = Vec::with_capacity(inputs.len());
+    let mut is_literal = Vec::with_capacity(inputs.len());
     for item in inputs {
         match item {
             WitnessInput::Value(v) => {
@@ -472,6 +477,13 @@ fn invoke_resolved_general(
                 }
                 values.push(v);
                 is_range.push(false);
+                is_literal.push(false);
+            }
+            // Written in the formula, not through Value2.
+            WitnessInput::Literal(v) => {
+                values.push(v.clone());
+                is_range.push(false);
+                is_literal.push(true);
             }
             WitnessInput::Range(arr) => {
                 let mut v = CalcValue::array(arr.clone());
@@ -480,6 +492,7 @@ fn invoke_resolved_general(
                 }
                 values.push(v);
                 is_range.push(true);
+                is_literal.push(false);
             }
         }
     }
@@ -538,6 +551,9 @@ fn invoke_resolved_general(
     };
     if cell_transport {
         for (position, value) in values.iter().enumerate() {
+            if is_literal[position] {
+                continue;
+            }
             grid.insert((1, 1, position as u32 + first_column), value.clone());
             if let CoreRef::Error(code) = value.core_ref() {
                 bulk_sheet
@@ -546,7 +562,7 @@ fn invoke_resolved_general(
             }
         }
         for (position, argument) in prepared.iter_mut().enumerate() {
-            if !argument.is_missing() && matches!(
+            if !argument.is_missing() && !is_literal[position] && matches!(
                 target.parameter_class(position),
                 Some(ParameterClass::Reference | ParameterClass::ValueOrReference)
             ) {
@@ -582,6 +598,7 @@ fn invoke_resolved_general(
         for (position, argument) in prepared.iter_mut().enumerate() {
             if target.id().is_database_field(position)
                 && !is_range[position]
+                && !is_literal[position]
                 && matches!(values[position].core_ref(), CoreRef::Error(_))
             {
                 *argument = CalcValue::error(WorksheetErrorCode::Value);
@@ -591,6 +608,7 @@ fn invoke_resolved_general(
     if mixed_bulk_scalar_cells {
         for (position, argument) in prepared.iter_mut().enumerate() {
             if !is_range[position]
+                && !is_literal[position]
                 && !values[position].is_missing()
                 && !matches!(values[position].core_ref(), CoreRef::Array(_))
                 && matches!(
@@ -743,7 +761,7 @@ impl DirectCaller {
         };
         let fast_eligible = !row_free_spelling
             && inputs.iter().enumerate().all(|(pos, inp)| match inp {
-                WitnessInput::Range(_) => false,
+                WitnessInput::Range(_) | WitnessInput::Literal(_) => false,
                 WitnessInput::Value(v) => {
                     !matches!(v.core_ref(), CoreRef::Array(_))
                         && !matches!(
@@ -821,7 +839,18 @@ pub fn calculate_with_reference_text(
     };
     let mut inputs = Vec::with_capacity(args.len());
     for (i, a) in args.iter().enumerate() {
-        if let Some(rng_node) = a.get("range") {
+        // `{"literal": token}`: the argument was written in the formula. A literal array is an
+        // array expression, which the route already evaluates as an array value.
+        if let Some(node) = a.get("literal").filter(|_| a.as_object().is_some_and(|o| o.len() == 1)) {
+            let Ok(decoded) = decode_argument(node, &format!("args[{i}]")) else {
+                return "fault:Unreadable".to_owned();
+            };
+            inputs.push(if decoded.as_array().is_some() {
+                WitnessInput::Value(decoded)
+            } else {
+                WitnessInput::Literal(decoded)
+            });
+        } else if let Some(rng_node) = a.get("range") {
             let Ok(decoded) = decode_argument(rng_node, &format!("args[{i}]")) else {
                 return "fault:Unreadable".to_owned();
             };
@@ -856,6 +885,33 @@ mod tests {
             input_transport: Some("cell_value2_bulk".into()),
             ..Default::default()
         }
+    }
+
+    /// Excel 16.0.20625 (Touchstone bulk, lane pfc1, 2026-12-08; dc-yzv1r): SUM counts the text "1"
+    /// and TRUE written in the formula (`S`, `B`) and skips them in a cell (`s`, `b`); a range skips
+    /// text, logicals and blanks (1); an array expression skips text and logicals (1 + 4 = 5).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sum_counts_a_literal_and_skips_the_same_value_in_a_cell() {
+        let context = touchstone_bulk_context();
+        let sum = |args: &[Value]| calculate("SUM", args, None, Some(&context), true);
+        let (zero, one) = ("0x0000000000000000", "0x3ff0000000000000");
+        assert_eq!(sum(&[json!("1")]), zero);
+        assert_eq!(sum(&[json!({"literal": "1"})]), one);
+        assert_eq!(sum(&[json!(true)]), zero);
+        assert_eq!(sum(&[json!({"literal": true})]), one);
+        assert_eq!(
+            sum(&[json!({"range": [["0x3ff0000000000000", "2"], [true, null]]})]),
+            one
+        );
+        assert_eq!(
+            sum(&[json!([["0x3ff0000000000000", "2"], [true, "0x4010000000000000"]])]),
+            "0x4014000000000000"
+        );
+        assert_eq!(
+            sum(&[json!("0x3ff0000000000000"), json!({"error": "Div0"}), json!({"error": "NA"})]),
+            "error:Div0"
+        );
     }
 
     /// Excel 16.0.20527: the selected blank is displayed as a zero by the formula cell.

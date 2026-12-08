@@ -145,9 +145,18 @@ pub fn kind(value: &CalcValue, form: Form) -> String {
         CoreValue::Reference(_) => "reference",
     };
     match form {
-        Form::Cell => base.to_owned(),
-        Form::Literal => format!("{base}@literal"),
+        // A formula has no literal for an empty cell, and an omitted argument has no form.
+        Form::Literal if !matches!(base, "blank" | "missing") => format!("{base}@literal"),
+        _ => base.to_owned(),
     }
+}
+
+/// The kinds a literal written in the formula can have: every kind but `blank` and `missing`.
+pub fn literal_kinds() -> impl Iterator<Item = &'static str> {
+    KINDS
+        .iter()
+        .copied()
+        .filter(|k| !matches!(*k, "blank" | "missing"))
 }
 
 /// The stratum of a number: one of [`STRATA`], or `nan`, `neg/infinite` or `pos/infinite`, which
@@ -579,6 +588,8 @@ pub struct Axes {
     function: String,
     aliases: Vec<String>,
     arity: usize,
+    /// Rows may have any number of arguments: the first `arity - 1` and the last are classified.
+    variadic: bool,
     inputs: Vec<Input>,
     forms: usize,
     lets: Vec<(String, Expr)>,
@@ -629,6 +640,13 @@ impl Axes {
             None => 1,
             Some(f) => list_of(f, "axes.forms")?.len(),
         };
+        let variadic = match root.get("variadic") {
+            None => false,
+            Some(v) => v.as_bool().ok_or("axes.variadic: true or false")?,
+        };
+        if variadic && arity < 2 {
+            return Err("axes.variadic: a variadic file declares at least two positions".to_owned());
+        }
         let mut lets = Vec::new();
         if let Some(list) = root.get("let") {
             for pair in list_of(list, "axes.let")? {
@@ -684,6 +702,7 @@ impl Axes {
             function,
             aliases,
             arity,
+            variadic,
             inputs,
             forms,
             lets,
@@ -748,20 +767,75 @@ impl Axes {
             .collect()
     }
 
+    /// Whether rows may have any number of arguments (the file's `variadic`).
+    pub fn variadic(&self) -> bool {
+        self.variadic
+    }
+
+    /// The arguments of a row at the declared positions, with their forms where the file declares
+    /// the literal form (`None` otherwise): every argument, or in a variadic file the first
+    /// `arity - 1` and, from `arity` arguments on, the last.
+    pub fn project(
+        &self,
+        args: &[CalcValue],
+        forms: Option<&[Form]>,
+    ) -> (Vec<CalcValue>, Option<Vec<Form>>) {
+        let forms = forms.filter(|_| self.literal_forms());
+        let keep: Vec<usize> = if self.variadic && args.len() > self.arity {
+            (0..self.arity - 1).chain([args.len() - 1]).collect()
+        } else {
+            (0..args.len()).collect()
+        };
+        (
+            keep.iter().map(|i| args[*i].clone()).collect(),
+            forms.map(|f| keep.iter().map(|i| f[*i]).collect()),
+        )
+    }
+
     /// The regime cell of a row, `None` when an argument is not of the kind the function computes
-    /// on, or an error of the file.
+    /// on, or an error of the file. In a variadic file the names are `count` (the number of
+    /// arguments), `total` (their sum, left to right in binary64), `least`, `greatest`, `largest`
+    /// (the greatest magnitude), and `a1` on for the positions the row has.
     pub fn cell(&self, args: &[CalcValue]) -> Result<Option<Vec<String>>, String> {
-        if args.len() != self.arity {
+        if !(args.len() == self.arity || (self.variadic && !args.is_empty())) {
             return Ok(None);
         }
-        let mut env = BTreeMap::new();
-        for (i, (input, value)) in self.inputs.iter().zip(args).enumerate() {
-            let x = match (input, value.core()) {
+        let mut numbers = Vec::with_capacity(args.len());
+        for (i, value) in args.iter().enumerate() {
+            let input = self.inputs[i.min(self.arity - 1)];
+            numbers.push(match (input, value.core()) {
                 (_, CoreValue::Number(x)) => *x,
                 (Input::Flag, CoreValue::Logical(b)) => f64::from(u8::from(*b)),
                 _ => return Ok(None),
+            });
+        }
+        let mut env = BTreeMap::new();
+        if self.variadic {
+            let positions = if numbers.len() > self.arity {
+                (0..self.arity - 1).chain([numbers.len() - 1]).collect::<Vec<_>>()
+            } else {
+                (0..numbers.len()).collect()
             };
-            env.insert(format!("a{}", i + 1), x);
+            for (p, i) in positions.into_iter().enumerate() {
+                env.insert(format!("a{}", p + 1), numbers[i]);
+            }
+            env.insert("count".to_owned(), numbers.len() as f64);
+            env.insert("total".to_owned(), numbers.iter().fold(0.0, |t, x| t + x));
+            let first = |better: fn(f64, f64) -> bool| {
+                numbers[1..]
+                    .iter()
+                    .fold(numbers[0], |b, x| if better(*x, b) { *x } else { b })
+            };
+            env.insert("least".to_owned(), first(|x, b| x < b));
+            env.insert("greatest".to_owned(), first(|x, b| x > b));
+            env.insert(
+                "largest".to_owned(),
+                numbers.iter().fold(0.0, |b: f64, x| if x.abs() > b { x.abs() } else { b }),
+            );
+        } else {
+            for (i, x) in numbers.iter().enumerate() {
+                env.insert(format!("a{}", i + 1), *x);
+            }
         }
         for (name, expr) in &self.lets {
             let x = number(evaluate(expr, &env)?)?;
@@ -846,8 +920,7 @@ pub fn declared_typed(arity: usize, literal: bool) -> Vec<String> {
         .iter()
         .map(|k| (*k).to_owned())
         .chain(
-            KINDS
-                .iter()
+            literal_kinds()
                 .filter(|_| literal)
                 .map(|k| format!("{k}@literal")),
         )
@@ -889,18 +962,24 @@ pub fn measure<'a>(
         BTreeSet::new(),
     );
     let mut arity = 0;
+    let literal = axes.is_some_and(Axes::literal_forms);
     for row in rows {
         range.rows += 1;
         arity = arity.max(row.args.len());
+        let forms = row.forms.filter(|_| literal);
         let kinds: Vec<String> = row
             .args
             .iter()
             .enumerate()
-            .map(|(i, v)| kind(v, row.forms.map_or(Form::Cell, |f| f[i])))
+            .map(|(i, v)| kind(v, forms.map_or(Form::Cell, |f| f[i])))
             .collect();
         signatures.insert(kinds);
-        typed.extend(typed_items(row.args, row.forms));
-        strata.extend(strata_items(row.args));
+        let (args, forms) = match axes {
+            Some(axes) => axes.project(row.args, row.forms),
+            None => (row.args.to_vec(), None),
+        };
+        typed.extend(typed_items(&args, forms.as_deref()));
+        strata.extend(strata_items(&args));
         range.results.insert(result_class(row.result));
         if let Some(axes) = axes
             && let Some(cell) = axes.cell(row.args)?
@@ -909,7 +988,7 @@ pub fn measure<'a>(
         }
     }
     let arity = axes.map_or(arity, |a| a.arity);
-    let kinds = KINDS.len() * axes.map_or(1, |a| a.forms);
+    let kinds = KINDS.len() + if literal { literal_kinds().count() } else { 0 };
     let errors = WorksheetErrorCode::all().into_iter().count();
     range.signatures = signatures.len();
     range.typed = typed.len();

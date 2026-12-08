@@ -234,6 +234,65 @@ pub fn decode_argument(node: &Value, path: &str) -> Result<CalcValue, String> {
         .ok_or_else(|| format!("{path}: an array argument has rows of different lengths or none"))
 }
 
+/// One argument token with the form it was asked in: `{"literal": token}` was written in the
+/// formula, `{"range": token}` is a worksheet range, a plain list is an array expression (the
+/// literal form of an array, as the witness route evaluates it), and any other token a value in a
+/// cell.
+pub fn decode_formed_argument(
+    node: &Value,
+    path: &str,
+) -> Result<(CalcValue, crate::portfolio::Form), String> {
+    use crate::portfolio::Form;
+    if let Value::Object(fields) = node
+        && fields.len() == 1
+    {
+        if let Some(inner) = fields.get("literal") {
+            return Ok((decode_argument(inner, path)?, Form::Literal));
+        }
+        if let Some(inner) = fields.get("range") {
+            let value = decode_argument(inner, path)?;
+            if value.as_array().is_none() {
+                return Err(format!("{path}: a range holds an array"));
+            }
+            return Ok((value, Form::Cell));
+        }
+    }
+    let value = decode_argument(node, path)?;
+    let form = if value.as_array().is_some() {
+        Form::Literal
+    } else {
+        Form::Cell
+    };
+    Ok((value, form))
+}
+
+/// The token of an argument asked in `form` ([`decode_formed_argument`] read backwards).
+pub fn formed_token(value: &CalcValue, form: crate::portfolio::Form) -> Result<Value, String> {
+    use crate::portfolio::Form;
+    let token = crate::witness_v2::argument_token(value)?;
+    Ok(match (value.as_array().is_some(), form) {
+        (false, Form::Cell) | (true, Form::Literal) => token,
+        (false, Form::Literal) => serde_json::json!({ "literal": token }),
+        (true, Form::Cell) => serde_json::json!({ "range": token }),
+    })
+}
+
+/// The forms of a row's argument tokens, `None` when every argument stood in a cell.
+pub fn token_forms(
+    args: &[Value],
+    path: &str,
+) -> Result<Option<Vec<crate::portfolio::Form>>, String> {
+    let forms = args
+        .iter()
+        .enumerate()
+        .map(|(i, a)| decode_formed_argument(a, &format!("{path}.args[{i}]")).map(|(_, f)| f))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(forms
+        .iter()
+        .any(|f| *f != crate::portfolio::Form::Cell)
+        .then_some(forms))
+}
+
 /// A witness result as a value: Excel's reading or a pinned calculated result. A pinned refusal
 /// (`fault:...`) is not a value and is an error here.
 pub fn decode_result(text: &str) -> Result<CalcValue, String> {

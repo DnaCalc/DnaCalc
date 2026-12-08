@@ -4,12 +4,13 @@
 
 use calc_verdict::portfolio::{self, Axes, Form, Row};
 use calc_verdict::value::CalcValue;
-use calc_verdict::{WitnessSet, decode_argument, decode_result};
+use calc_verdict::{WitnessSet, decode_argument, decode_formed_argument, decode_result};
 use serde_json::Value;
 
 const GOLDEN: &[u8] = include_bytes!("fixtures/portfolio/golden.json");
 const BINOM_DIST_AXES: &[u8] =
     include_bytes!("../../../crates/calc-func/tests/canaries/BINOM.DIST.axes.json");
+const SUM_AXES: &[u8] = include_bytes!("../../../crates/calc-func/tests/canaries/SUM.axes.json");
 const PINNED: [(&str, &[u8]); 3] = [
     (
         "crates/calc-func/tests/witnesses/BINOM.DIST.json",
@@ -85,6 +86,71 @@ fn binom_dist_regime_cells_match_the_reference() {
             .map(|c| c.iter().map(|s| s.as_str().unwrap().to_owned()).collect());
         assert_eq!(cell, want, "{}", case["args"]);
     }
+}
+
+/// A variadic file with both forms (SUM's axes): the positions of a row, its cell from `count`,
+/// `total`, `least`, `greatest` and `largest`, the literal kinds, and a measure, as the reference.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn variadic_cells_and_literal_forms_match_the_reference() {
+    let g = &golden()["variadic"];
+    let axes = Axes::decode(SUM_AXES).unwrap();
+    assert!(axes.variadic() && axes.literal_forms());
+    assert_eq!(axes.declared_cells().len() as u64, g["declared"].as_u64().unwrap());
+    for case in g["literal_kinds"].as_array().unwrap() {
+        assert_eq!(
+            portfolio::kind(&value(&case["value"]), Form::Literal),
+            case["kind"],
+            "{}",
+            case["value"]
+        );
+    }
+    let form = |f: &Value| match f.as_str() {
+        Some("literal") => Form::Literal,
+        _ => Form::Cell,
+    };
+    let mut rows = Vec::new();
+    for case in g["rows"].as_array().unwrap() {
+        let args: Vec<CalcValue> = case["args"].as_array().unwrap().iter().map(value).collect();
+        let forms: Option<Vec<Form>> = case["forms"].as_array().map(|f| f.iter().map(form).collect());
+        let want: Option<Vec<String>> = case["cell"]
+            .as_array()
+            .map(|c| c.iter().map(|s| s.as_str().unwrap().to_owned()).collect());
+        assert_eq!(axes.cell(&args).unwrap(), want, "{}", case["args"]);
+        let positions: Vec<usize> = case["positions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_u64().unwrap() as usize)
+            .collect();
+        let (projected, pforms) = axes.project(&args, forms.as_deref());
+        let expect: Vec<CalcValue> = positions.iter().map(|i| args[*i].clone()).collect();
+        assert_eq!(projected.len(), expect.len(), "{}", case["args"]);
+        assert_eq!(pforms.map(|f| f.len()), forms.map(|_| positions.len()));
+        rows.push((args, case["forms"].clone()));
+    }
+    let decoded: Vec<(Vec<CalcValue>, Option<Vec<Form>>)> = rows
+        .into_iter()
+        .map(|(args, f)| (args, f.as_array().map(|f| f.iter().map(form).collect())))
+        .collect();
+    let zero = CalcValue::number(0.0);
+    let range = portfolio::measure(
+        decoded.iter().map(|(args, forms)| Row {
+            args,
+            forms: forms.as_deref(),
+            result: &zero,
+        }),
+        Some(&axes),
+    )
+    .unwrap();
+    let m = &g["measure"];
+    let n = |key: &str| m[key].as_u64().unwrap() as usize;
+    assert_eq!(
+        (range.rows, range.signatures, range.typed, range.typed_declared),
+        (n("rows"), n("signatures"), n("typed"), n("typed_declared"))
+    );
+    assert_eq!((range.strata, range.strata_declared), (n("strata"), n("strata_declared")));
+    assert_eq!(range.cells, Some((n("cells"), n("cells_declared"), 0)));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -233,9 +299,10 @@ fn the_version_2_vector_decodes_with_its_ids_and_writes_back_unchanged() {
             let args = w
                 .args
                 .iter()
-                .map(|a| decode_argument(a, &w.id).unwrap())
+                .map(|a| decode_formed_argument(a, &w.id).unwrap().0)
                 .collect();
-            let forms = w.v2.as_ref().and_then(|v| v.forms.clone());
+            let forms = calc_verdict::token_forms(&w.args, &w.id).unwrap();
+            assert_eq!(forms, w.v2.as_ref().and_then(|v| v.forms.clone()));
             (args, forms, decode_result(&w.expected).unwrap())
         })
         .collect();
@@ -268,7 +335,8 @@ fn the_version_2_vector_decodes_with_its_ids_and_writes_back_unchanged() {
 fn declared_items_count_as_the_measure_declares() {
     assert_eq!(portfolio::declared_typed(4, false).len(), 968);
     assert_eq!(portfolio::declared_typed(3, false).len(), 510);
-    assert_eq!(portfolio::declared_typed(1, true).len(), 24 + 14);
+    // A literal is never blank or missing: 12 kinds in a cell and 10 written in the formula.
+    assert_eq!(portfolio::declared_typed(1, true).len(), 22 + 14);
     assert_eq!(portfolio::declared_strata(4).len(), 72);
     let one = CalcValue::number(1.0);
     let items = portfolio::typed_items(&[one.clone(), CalcValue::missing()], None);

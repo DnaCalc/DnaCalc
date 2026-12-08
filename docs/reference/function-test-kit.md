@@ -51,7 +51,9 @@ Every argument has one of twelve kinds:
 | `array-1x1`, `array-row`, `array-column`, `array-2d` | an array of one cell, one row, one column, or more than one of each |
 
 Where a function's axes file declares more forms than `cell`, a kind written as a literal in the
-formula is a separate kind, `<kind>@literal` (section 6).
+formula is a separate kind, `<kind>@literal` (section 6). A formula has no literal for an empty
+cell and an omitted argument has no form, so `blank` and `missing` never carry `@literal`: there
+are ten literal kinds.
 
 A **signature** is the arity and the kind of each argument, in order.
 
@@ -89,7 +91,8 @@ For a set of rows of one function:
   argument there), (error, position, wire name) for every error argument, and (pair, i, kind at i,
   j, kind at j) for every two positions `i < j`. Declared: `A * K + A * 14 + C(A, 2) * K^2`, where
   `A` is the arity of the axes file, or the largest arity among the rows when there is none, and
-  `K` is 12 times the number of forms the axes file declares (1 without one). Every kind is a
+  `K` is 12, or 22 when the axes file declares the literal form (the ten literal kinds of section
+  2). In a variadic file the positions are the declared ones (section 5). Every kind is a
   possible input at every position, so the declared range can be held in full.
 - **strata**, held of declared: distinct (position, stratum) of the numeric arguments among the
   18, of `A * 18`. This stands in for regime cells until the function has an axes file.
@@ -120,6 +123,15 @@ A function's regimes are declared in `crates/calc-func/tests/canaries/<FUNCTION>
 
 - `inputs` names, per position, the kind the function computes on: `number`, or `flag`, which
   takes a number or a logical (TRUE as 1, FALSE as 0). The arguments are `a1` to `aN`.
+- `variadic` (optional, default `false`): rows may have any number of arguments, as SUM's do.
+  `arity` (at least 2) then counts the classified positions: the first `arity - 1` arguments, and
+  from `arity` arguments on the last one; the arguments between count toward the signature only.
+  A row of fewer arguments has fewer positions. A row has a regime cell when every argument has
+  the kind of its position's input (the last input for the arguments between), and its names are
+  `a1` on for the positions it has, `count` (the number of arguments), `total` (their sum, added
+  left to right in binary64, so it may be infinite), `least`, `greatest` and `largest` (the
+  greatest magnitude). A condition that names an `a` the row does not have is an error, so guard
+  it with `count` and `and`.
 - `let` defines names in order; each expression may use the arguments and the names before it.
 - Each axis lists its strata in order. A row's stratum on the axis is the first whose condition
   holds; the last condition is normally `true`, and a row that no condition holds is an error in
@@ -164,8 +176,17 @@ binary64.
 An axes file whose `forms` is `["cell", "literal"]` declares that the function coerces an
 argument differently when it is written in the formula than when it stands in a cell (SUM counts
 the literal `"1"` and skips a cell holding the text `1`). Rows then carry, per argument, the form
-it was asked in, and the kinds double. The default, `["cell"]`, is how the reading path places
-arguments.
+it was asked in, and the ten literal kinds join the twelve. Without that declaration a row's forms
+are not part of its kinds. The default, `["cell"]`, is how the reading path places arguments.
+
+An array argument's cell form is a worksheet range; its literal form is an array written in the
+formula, which the reading path asks as an array expression (touchstone/1 `mRxC`). A literal text
+or logical is asked with `S` or `B`; touchstone/1 has no token that writes a number or an error in
+the formula (dc-p0pvr).
+
+DnaCalc's version 1 tokens say the form themselves: `{"literal": token}` was written in the formula,
+`{"range": token}` is a range, a plain list is an array expression, and any other token a value in a
+cell. A version 2 reader turns `forms` into those tokens and a writer takes `forms` from them.
 
 ## 7. The reference and its vectors
 
