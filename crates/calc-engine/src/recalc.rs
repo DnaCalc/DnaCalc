@@ -8657,11 +8657,8 @@ mod closure_tests {
             let previous: Vec<NodeId> = state.by_anchor.values().copied().collect();
             let grouped = range_reference_closure(&state, &root, &previous);
             if !cached {
-                assert!(
-                    grouped.entry_count() <= 12 * ROWS as usize,
-                    "{} entries",
-                    grouped.entry_count()
-                );
+                // Each B cell: its C cell directly, and B$1:B$300 once; the group its 300 readers.
+                assert_eq!(grouped.entry_count(), 3 * ROWS as usize);
             }
             // Before groups: each producer's expanded readers among the members, less the pairs
             // the provisional filter drops.
