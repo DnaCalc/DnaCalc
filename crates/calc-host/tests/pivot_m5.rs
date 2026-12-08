@@ -2275,3 +2275,165 @@ fn dc_8wp_16__writing_and_clearing_pivot_output_cells_follow_excel() {
     assert!(!receipt.accepted());
     assert_eq!(book.host().revision(), revision);
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook files of the fixture set.
+fn dc_8wp_16__other_pivots_source_edits_and_table_rows_then_refresh_follow_excel() {
+    // M5 scenarios the earlier tests did not replay, each an edit then a refresh of pvt_m5, compared on every
+    // pivot's range after the edit and after the refresh and on Out!A1:P40 after the refresh.
+    type Act = fn(&mut HostSession);
+    fn rows(book: &mut HostSession, change: AxisChange, first: u32) {
+        let src = sheet(book, "Src");
+        assert!(
+            book.dispatch(SkinIntent::EditAxis(
+                AxisEdit::new(src, Axis::Rows, change, first, 1).unwrap()
+            ))
+            .accepted()
+        );
+    }
+    fn other(book: &mut HostSession, destination: &str) {
+        // pvt_other: Region on the rows, the sum of Units, created over the same source (it takes one cell: the
+        // base workbook's markers are in its way).
+        let src = sheet(book, "Src");
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotCreateLayout {
+                revision: book.host().revision().get(),
+                source: GridArea::new(at(src, "B2"), at(src, "E14")).unwrap(),
+                destination: destination.into(),
+                rows: vec![0],
+                columns: vec![],
+                values: vec![(3, "sum".into())],
+            },
+        ));
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let cases: [(&str, bool, Act); 11] = [
+        ("ovl-other-pivot-below", false, |b| {
+            other(b, "Out!C11");
+            enter(b, "Src", "B14", "West");
+        }),
+        ("ovl-other-pivot-right", false, |b| {
+            other(b, "Out!I4");
+            enter(b, "Src", "C14", "Epsilon");
+        }),
+        ("rng-add-row-below", false, |b| {
+            for (address, text) in [
+                ("B15", "West"),
+                ("C15", "Alpha"),
+                ("D15", "500"),
+                ("E15", "9"),
+            ] {
+                enter(b, "Src", address, text);
+            }
+        }),
+        ("src-edit-header", false, |b| enter(b, "Src", "C2", "Item")),
+        ("src-edit-value-then-refresh", false, |b| {
+            enter(b, "Src", "E3", "1000");
+            enter(b, "Src", "D4", "East");
+        }),
+        ("tbl-del-row-first-data", true, |b| {
+            rows(b, AxisChange::Delete, 3)
+        }),
+        ("tbl-ins-row-first-data", true, |b| {
+            rows(b, AxisChange::Insert, 3)
+        }),
+        ("tbl-ins-row-last", true, |b| {
+            rows(b, AxisChange::Insert, 14)
+        }),
+        ("tbl-del-row-after", true, |b| {
+            rows(b, AxisChange::Delete, 15)
+        }),
+        ("tbl-resize-shrink", true, |b| {
+            let src = sheet(b, "Src");
+            let part = b.host().model().definitions().tables()[0].part.clone();
+            let receipt = b.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+                revision: b.host().revision().get(),
+                change: calc_host::TableChange::Resize {
+                    part,
+                    area: GridArea::new(at(src, "B2"), at(src, "E10")).unwrap(),
+                },
+            }));
+            assert!(receipt.accepted(), "{receipt:?}");
+        }),
+        ("tbl-rename-header", true, |b| {
+            // Excel takes C2 typed as `Item` as the column's new name; DNA Calc's route is the table command.
+            let part = b.host().model().definitions().tables()[0].part.clone();
+            let receipt = b.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+                revision: b.host().revision().get(),
+                change: calc_host::TableChange::RenameColumn {
+                    part,
+                    column: 3,
+                    name: "Item".into(),
+                },
+            }));
+            assert!(receipt.accepted(), "{receipt:?}");
+        }),
+    ];
+    // DNA Calc names the created pivot itself (PivotTable1); the job named it pvt_other.
+    let now = |book: &HostSession| {
+        let mut all: Vec<String> = pivots_now(book)
+            .into_iter()
+            .map(|p| p.replace("PivotTable1@", "other@"))
+            .collect();
+        all.sort();
+        all
+    };
+    let mut failures = Vec::new();
+    for (id, table, act) in cases {
+        let want = excel(id);
+        let mut book = open(if table { BASE_TABLE } else { BASE_RANGE });
+        act(&mut book);
+        if now(&book) != excel_pivots(&want.pivots[1]) {
+            failures.push(format!(
+                "{id} after the edit: want {} got {:?}",
+                want.pivots[1],
+                now(&book)
+            ));
+            continue;
+        }
+        if table {
+            let tables = book.host().model().definitions().tables();
+            let now = format!("{}={}", tables[0].name, a1(tables[0].area));
+            if now != want.tables[1] {
+                failures.push(format!("{id} table: want {} got {now}", want.tables[1]));
+                continue;
+            }
+        }
+        let (sheet_id, part) = {
+            let state = book.host().model().definitions().pivots();
+            let table = state.tables().find(|t| t.name == "pvt_m5").unwrap();
+            (table.area.sheet(), table.part.clone())
+        };
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::PivotRefresh {
+                sheet: sheet_id,
+                revision: book.host().revision().get(),
+                part,
+            },
+        ));
+        if !receipt.accepted() {
+            failures.push(format!("{id}: refresh refused: {:?}", receipt.error));
+            continue;
+        }
+        if now(&book) != excel_pivots(&want.pivots[2]) {
+            failures.push(format!(
+                "{id} refreshed: want {} got {:?}",
+                want.pivots[2],
+                now(&book)
+            ));
+            continue;
+        }
+        let out = sheet(&book, "Out");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        if dna_cells(&book, area) != excel_cells(id, area) {
+            failures.push(format!("{id}: refreshed cells differ"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} differ:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.join("\n")
+    );
+}
