@@ -914,6 +914,43 @@ mod tests {
         );
     }
 
+    /// Excel 16.0.20625 (Touchstone bulk, en-ZA, lane pfc1, 2026-12-08; dc-yzv1r): AVERAGE,
+    /// AVERAGEA, MAX, MIN, MAXA, MINA, PRODUCT and SUMSQ read their direct arguments before the values cells
+    /// and arrays hold, as SUM does, so a literal that is not a number is #VALUE! even when a cell or
+    /// an array before it holds an error (13 canary requests per function, all answered so).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn aggregates_read_their_direct_arguments_before_held_errors() {
+        let context = touchstone_bulk_context();
+        for function in ["AVERAGE", "AVERAGEA", "MAX", "MIN", "MAXA", "MINA", "PRODUCT", "SUMSQ"] {
+            aggregate_reads_direct_arguments_first(function, &context);
+        }
+    }
+
+    fn aggregate_reads_direct_arguments_first(function: &str, context: &WitnessInvocation) {
+        let average = |args: &[Value]| calculate(function, args, None, Some(context), true);
+        let na = json!({"error": "NA"});
+        assert_eq!(
+            average(&[json!("x"), na.clone(), json!(""), json!({"literal": "x"})]),
+            "error:Value"
+        );
+        assert_eq!(
+            average(&[json!([["0x3ff0000000000000", {"error": "Ref"}]]), json!({"literal": "a"})]),
+            "error:Value"
+        );
+        assert_eq!(
+            average(&[
+                na.clone(),
+                json!({"range": [["0xc06ac02962500f7e"], ["2"], [true]]}),
+                json!(true),
+                json!({"literal": ""})
+            ]),
+            "error:Value"
+        );
+        // A cell's error is still the result when every direct argument is a number.
+        assert_eq!(average(&[na, json!({"literal": true})]), "error:NA");
+    }
+
     /// Excel 16.0.20527: the selected blank is displayed as a zero by the formula cell.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
