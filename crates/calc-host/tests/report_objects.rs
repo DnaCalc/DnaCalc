@@ -2006,6 +2006,48 @@ fn dz2_dc_zjsg_8__form_controls_move_with_inserted_rows_and_columns_on_save() {
     assert_eq!(check.link, Some(at(sheet, "C2")));
 }
 
+/// dc-zjsg.8 (dz2): a sheet with an OLE object (kept-objects.xlsx: a text box, a SmartArt diagram, ink and an embedded
+/// package, as Excel opened it in ww4) saves after a row and a column are inserted: the OLE object's `objectPr` anchor
+/// and its VML picture move with the cells as the drawing's anchors do, and every object reopens one row down and one
+/// column right. Before, the save was refused (the worksheet's `oleObjects`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dz2_dc_zjsg_8__an_ole_object_moves_with_inserted_rows_and_columns_on_save() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, ChartAnchor};
+    let mut book =
+        open(include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let placed = |book: &HostSession| -> Vec<(String, Option<String>, (u32, u32, u32, u32))> {
+        book.host()
+            .shapes(sheet)
+            .iter()
+            .map(|s| match &s.anchor {
+                ChartAnchor::TwoCell { from, to } => (
+                    s.name.clone(),
+                    s.kept.clone(),
+                    (from.row, from.column, to.row, to.column),
+                ),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let before = placed(&book);
+    assert!(
+        before.iter().any(|(_, kept, _)| kept.is_some()),
+        "{before:?}"
+    );
+    for axis in [Axis::Rows, Axis::Columns] {
+        let edit = AxisEdit::new(sheet, axis, AxisChange::Insert, 1, 1).unwrap();
+        assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    }
+    let reloaded = reopened(&mut book);
+    let moved: Vec<_> = before
+        .into_iter()
+        .map(|(name, kept, (r0, c0, r1, c1))| (name, kept, (r0 + 1, c0 + 1, r1 + 1, c1 + 1)))
+        .collect();
+    assert_eq!(placed(&reloaded), moved);
+}
+
 /// dc-zjsg.8 (dz1): an ActiveX control on a sheet with no drawing part reads as its kept picture; a new shape beside
 /// it saves (a new drawing part) and both read back, the control unmoved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
