@@ -10,6 +10,10 @@ use crate::value::WorksheetErrorCode;
 const HYPERBOLIC_SINGLE_EXP_MIN: f64 = 20.0;
 const HYPERBOLIC_COSH_SERIES_MAX: f64 = 0.0001;
 
+fn flush_subnormal(value: f64) -> f64 {
+    if value.is_subnormal() { 0.0 } else { value }
+}
+
 /// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
 /// significant digits and converted to the nearest binary64; `None` outside that form or with a
 /// scale outside -308..308 (OxFunc coercion.rs parse_ascii_decimal_15).
@@ -110,20 +114,22 @@ impl ParsedComplex {
         // imaginary residual in (3e150+4e150i)/(3e150+4e150i).
         // Excel 16.0.20625 (dc-j9k.682): the final quotients are x87 extended divisions stored to binary64
         // (84.00048828125 / -1048575.9999847412 is one unit below the binary64 quotient).
-        use crate::ported::excel_numeric::excel_x87_div as xdiv;
+        // Excel flushes the ratio and products before the additions. The final divisions
+        // still consume a subnormal numerator produced by cancellation (dc-j9k.837).
+        let product = |value, ratio| flush_subnormal(value * ratio);
         let (re, im) = if other.re.abs() >= other.im.abs() {
-            let ratio = other.im / other.re;
-            let denominator = other.re + other.im * ratio;
+            let ratio = flush_subnormal(other.im / other.re);
+            let denominator = other.re + product(other.im, ratio);
             (
-                xdiv(self.re + self.im * ratio, denominator),
-                xdiv(self.im - self.re * ratio, denominator),
+                excel_x87_div(self.re + product(self.im, ratio), denominator),
+                excel_x87_div(self.im - product(self.re, ratio), denominator),
             )
         } else {
-            let ratio = other.re / other.im;
-            let denominator = other.im + other.re * ratio;
+            let ratio = flush_subnormal(other.re / other.im);
+            let denominator = other.im + product(other.re, ratio);
             (
-                xdiv(self.re * ratio + self.im, denominator),
-                xdiv(self.im * ratio - self.re, denominator),
+                excel_x87_div(product(self.re, ratio) + self.im, denominator),
+                excel_x87_div(product(self.im, ratio) - self.re, denominator),
             )
         };
         Ok(Self::quotient(re, im))
@@ -150,8 +156,7 @@ impl ParsedComplex {
     fn quotient(re: f64, im: f64) -> Self {
         // Arithmetic underflow is a zero component before text assembly. This differs
         // from formatting a nonzero normal input whose 15-digit decimal falls below MIN.
-        let normal_or_zero = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
-        Self::new(normal_or_zero(re), normal_or_zero(im), None)
+        Self::new(flush_subnormal(re), flush_subnormal(im), None)
     }
     pub(crate) fn conj(self) -> Self {
         Self::new(self.re, -self.im, None)

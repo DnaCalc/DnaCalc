@@ -3170,6 +3170,23 @@ fn imdiv_real_quotient_is_the_x87_double_rounding_dc_j9k_682() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn imdiv_flushes_subnormal_ratios_and_products() {
+    // Touchstone, Excel 16.0.20625.20174. Exercise both dominant components and keep the
+    // subnormal difference from cancellation in the final pair of numerators.
+    for (numerator, denominator, expected) in [
+        ("1e100", "1e-300-1e9i", "1E+91i"),
+        ("1e100", "1e9+2.22507385850720e-299i", "1E+91"),
+        ("1e100", "1e9+2.22507385850721e-299i", "1E+91-2.22507385850721E-217i"),
+        ("1e-109", "1e-203+1e-3i", "-1E-106i"),
+        ("1e-100", "2.3e-308+2.23e-308i", "4.34782608695652E+207-4.21550094517958E+207i"),
+        ("5e-308+2.6e-308i", "1e-307+5e-308i", "0.4+0.00800000000000002i"),
+    ] {
+        text(call("IMDIV", vec![t(numerator), t(denominator)]), expected);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
     // Excel 16.0.20625: the radius of a large negative real is sqrt(sqrt(x^2)) with each root an extended
     // result stored to binary64: -4503599627371027 gives 67108864.000004, not 67108864.0000039.
