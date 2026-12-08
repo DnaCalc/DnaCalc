@@ -408,6 +408,9 @@
 .dna-sheet .dna-font-underline.dna-font-strike { text-decoration-line: underline line-through; }
 .dna-sheet .dna-font-double-underline { text-decoration-style: double; }
 .dna-sheet .dna-font-accounting-underline { text-underline-position: under; }
+/* Format Stale Values is a display setting. Keep the cell's authored underline if it has one. */
+.dna-sheet[data-format-stale="true"] :is(.dna-stale-value, .dna-stale-text) { text-decoration-line: line-through; }
+.dna-sheet[data-format-stale="true"] .dna-stale-value.dna-font-underline { text-decoration-line: underline line-through; }
 .dna-sheet .dna-wrapped-text {
     display: block;
     white-space: pre-wrap;

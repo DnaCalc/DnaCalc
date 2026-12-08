@@ -1309,7 +1309,9 @@ mod test_support {
 /// Excel's result. Four rows were listed until 2026-12-04 (0x3fe4a631cec5f8da, 0x3ff1f4e8c801c7ce,
 /// 0x400381fcca4a56ce, 0xbff5a2abdfff61bf): the chain took the reciprocal for every negative
 /// argument, Excel takes it for every negative fraction after `FRNDINT` (ww34, dc-0x8zi); with
-/// that rule all 136 rows match, as do 12,063 fresh EXP answers.
+/// that rule all 136 rows match, as do 12,063 fresh EXP answers. The three leaves of dc-ymjf.2.31
+/// (the POISSON.DIST oc33238 exponential and the GAMMA oc4360 and reflection exponentials), which
+/// the earlier chain missed by one unit, were added on 2026-12-08: 139 rows.
 #[cfg(test)]
 const EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY: [u64; 0] = [];
 
@@ -1590,7 +1592,7 @@ mod tests {
                 _ => {}
             }
         }
-        assert_eq!((exp_rows, ln_rows), (136, 113));
+        assert_eq!((exp_rows, ln_rows), (139, 113));
         assert_eq!(
             exp_differ,
             EXP_WITNESSES_THE_CLEAN_ROOM_CHAIN_ROUNDS_THE_OTHER_WAY
