@@ -2587,6 +2587,12 @@ pub struct SavedPivotLayout {
     pub source_fields: Vec<String>,
     pub rows: Vec<i32>,
     pub columns: Vec<i32>,
+    /// Report filter fields, top to bottom; each shows (All).
+    #[serde(default)]
+    pub pages: Vec<u32>,
+    /// Value fields in display order, each naming its own position as the one it keeps.
+    #[serde(default)]
+    pub values: Vec<PivotValue>,
 }
 
 impl SavedPivotLayout {

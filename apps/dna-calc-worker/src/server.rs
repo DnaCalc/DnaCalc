@@ -5153,7 +5153,13 @@ impl Server {
                         && cache.fields.len() == p.fields.len()
                         && cache.unsupported.is_empty()
                         && (cache.records_part.is_some() || cache.snapshot.is_some())
-                        && p.page_fields.is_empty()
+                        // Report filters showing (All) are edited with the layout (dc-8wp.15).
+                        && p.page_fields.iter().all(|page| {
+                            page.selected_item.is_none()
+                                && p.fields
+                                    .get(page.field as usize)
+                                    .is_some_and(|f| f.items.iter().all(|i| !i.hidden))
+                        })
                         && p.filters.is_empty()
                         && p.unsupported.is_empty()
                         && !p.data_fields.is_empty())
@@ -5161,6 +5167,18 @@ impl Server {
                         source_fields: cache.fields.iter().map(|field| field.name.clone()).collect(),
                         rows: p.row_fields.clone(),
                         columns: p.column_fields.clone(),
+                        pages: p.page_fields.iter().map(|page| page.field).collect(),
+                        values: p
+                            .data_fields
+                            .iter()
+                            .enumerate()
+                            .map(|(index, data)| wire::PivotValue {
+                                existing: Some(index as u32),
+                                field: data.field,
+                                subtotal: data.subtotal.clone(),
+                                caption: data.name.clone().unwrap_or_default(),
+                            })
+                            .collect(),
                     })
                 });
                 wire::SavedPivot {

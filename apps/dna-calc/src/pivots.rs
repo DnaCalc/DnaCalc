@@ -64,7 +64,7 @@ fn pivot_axis(
     name: &'static str,
     add_selector: &'static str,
     axis: RwSignal<Vec<i32>>,
-    other: RwSignal<Vec<i32>>,
+    others: [RwSignal<Vec<i32>>; 2],
     fields: StoredValue<Vec<(i32, String)>>,
 ) -> impl IntoView {
     view! {
@@ -108,7 +108,7 @@ fn pivot_axis(
                 <select data-dnacalc=add_selector on:change=move |ev| {
                     let Ok(field) = event_target_value(&ev).parse::<i32>() else { return };
                     if !axis.with_untracked(|ids| ids.contains(&field))
-                        && !other.with_untracked(|ids| ids.contains(&field))
+                        && !others.iter().any(|other| other.with_untracked(|ids| ids.contains(&field)))
                     {
                         axis.update(|ids| ids.push(field));
                     }
@@ -116,7 +116,7 @@ fn pivot_axis(
                     <option value="">"Choose a field"</option>
                     <For
                         each=move || {
-                            let occupied = [axis.get(), other.get()];
+                            let occupied = [axis.get(), others[0].get(), others[1].get()];
                             fields.with_value(|fields| {
                                 fields.iter()
                                     .filter(|(field, _)| !occupied.iter().any(|ids| ids.contains(field)))
@@ -126,6 +126,120 @@ fn pivot_axis(
                         key=|(field, _)| *field
                         children={move |(field, label)| view! { <option value=field.to_string()>{label}</option> }}
                     />
+                </select>
+            </label>
+        </fieldset>
+    }
+}
+
+const AGGREGATIONS: [(&str, &str); 6] = [
+    ("sum", "Sum"),
+    ("count", "Count"),
+    ("countNums", "Count Numbers"),
+    ("average", "Average"),
+    ("min", "Min"),
+    ("max", "Max"),
+];
+
+/// Excel's caption of a new value field, `Sum of Amount`, as the host gives it to an empty caption.
+fn default_caption(subtotal: &str, field: &str) -> Option<String> {
+    AGGREGATIONS
+        .iter()
+        .find(|(token, _)| *token == subtotal)
+        .map(|(_, operation)| format!("{operation} of {field}"))
+}
+
+/// The value fields of the layout: each with its aggregation and a way to remove it, and a list to add one. A value
+/// field whose caption is the default for its aggregation is sent with an empty caption, so the host names it for
+/// the new aggregation.
+fn pivot_values(
+    values: RwSignal<Vec<wire::PivotValue>>,
+    source_fields: StoredValue<Vec<String>>,
+) -> impl IntoView {
+    let name = move |field: u32| {
+        source_fields.with_value(|names| names.get(field as usize).cloned().unwrap_or_default())
+    };
+    view! {
+        <fieldset data-dnacalc="pivot-values">
+            <legend>"Values"</legend>
+            <ol>
+                {move || {
+                    values
+                        .get()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, value)| {
+                            let label = if value.caption.is_empty() {
+                                default_caption(&value.subtotal, &name(value.field)).unwrap_or_default()
+                            } else {
+                                value.caption.clone()
+                            };
+                            let subtotal = value.subtotal.clone();
+                            view! {
+                                <li>
+                                    {label}
+                                    <select
+                                        data-dnacalc="pivot-value-subtotal"
+                                        on:change=move |ev| {
+                                            let next = event_target_value(&ev);
+                                            values.update(|values| {
+                                                if let Some(value) = values.get_mut(index) {
+                                                    let field = name(value.field);
+                                                    if default_caption(&value.subtotal, &field).as_deref()
+                                                        == Some(value.caption.as_str())
+                                                    {
+                                                        value.caption.clear();
+                                                    }
+                                                    value.subtotal = next;
+                                                }
+                                            });
+                                        }
+                                    >
+                                        {AGGREGATIONS
+                                            .iter()
+                                            .map(|(token, operation)| {
+                                                let selected = *token == subtotal;
+                                                view! {
+                                                    <option value=*token selected=selected>{*operation}</option>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        disabled=move || values.with(Vec::len) == 1
+                                        on:click=move |_| values.update(|values| {
+                                            if values.len() > 1 && index < values.len() {
+                                                values.remove(index);
+                                            }
+                                        })
+                                    >
+                                        "Remove"
+                                    </button>
+                                </li>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </ol>
+            <label>
+                "Add value field "
+                <select data-dnacalc="pivot-value-add" on:change=move |ev| {
+                    let Ok(field) = event_target_value(&ev).parse::<u32>() else { return };
+                    values.update(|values| values.push(wire::PivotValue {
+                        existing: None,
+                        field,
+                        subtotal: "sum".into(),
+                        caption: String::new(),
+                    }));
+                }>
+                    <option value="">"Choose a field"</option>
+                    {source_fields
+                        .get_value()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(field, label)| view! { <option value=field.to_string()>{label}</option> })
+                        .collect_view()}
                 </select>
             </label>
         </fieldset>
@@ -151,14 +265,55 @@ fn pivot_layout_editor(
     if has_values {
         fields.push((values, "Values".into()));
     }
+    let source_only = StoredValue::new(
+        fields
+            .iter()
+            .filter(|(field, _)| *field >= 0)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    let source_fields = StoredValue::new(
+        fields
+            .iter()
+            .filter(|(field, _)| *field >= 0)
+            .map(|(_, name)| name.clone())
+            .collect::<Vec<_>>(),
+    );
     let fields = StoredValue::new(fields);
     let original_rows = StoredValue::new(layout.rows.clone());
     let original_columns = StoredValue::new(layout.columns.clone());
+    let original_pages = StoredValue::new(
+        layout
+            .pages
+            .iter()
+            .map(|&field| field as i32)
+            .collect::<Vec<_>>(),
+    );
+    let original_values = StoredValue::new(layout.values.clone());
     let rows = RwSignal::new(layout.rows);
     let columns = RwSignal::new(layout.columns);
+    let pages = RwSignal::new(original_pages.get_value());
+    let value_fields = RwSignal::new(layout.values);
     let apply = move |_| {
-        let rows = rows.get_untracked();
-        let columns = columns.get_untracked();
+        let mut rows = rows.get_untracked();
+        let mut columns = columns.get_untracked();
+        let pages: Vec<u32> = pages
+            .get_untracked()
+            .iter()
+            .map(|&field| field as u32)
+            .collect();
+        let chosen = value_fields.get_untracked();
+        // Several value fields need the Values position; Excel's AddDataField puts it last on the columns (m5
+        // lay-clean-add-data). One value field has none.
+        if chosen.len() > 1 {
+            if !rows.contains(&values) && !columns.contains(&values) {
+                columns.push(values);
+            }
+        } else {
+            rows.retain(|&field| field != values);
+            columns.retain(|&field| field != values);
+        }
+        let values_changed = original_values.with_value(|original| *original != chosen);
         let part = part.clone();
         controller.after_input(move || {
             if controller.generation.get_untracked() != generation
@@ -175,8 +330,8 @@ fn pivot_layout_editor(
                     part,
                     rows,
                     columns,
-                    pages: Vec::new(),
-                    values: None,
+                    pages,
+                    values: values_changed.then_some(chosen),
                 },
                 move |outcome| {
                     if outcome.accepted {
@@ -189,17 +344,20 @@ fn pivot_layout_editor(
     view! {
         <details data-dnacalc="pivot-layout">
             <summary>"Edit field layout"</summary>
-            {pivot_axis("Rows", "pivot-row-add", rows, columns, fields)}
-            {pivot_axis("Columns", "pivot-column-add", columns, rows, fields)}
+            {pivot_axis("Filters", "pivot-filter-add", pages, [rows, columns], source_only)}
+            {pivot_axis("Rows", "pivot-row-add", rows, [columns, pages], fields)}
+            {pivot_axis("Columns", "pivot-column-add", columns, [rows, pages], fields)}
+            {pivot_values(value_fields, source_fields)}
             <button
                 type="button"
                 data-dnacalc="pivot-layout-apply"
                 disabled=move || {
                     let rows = rows.get();
                     let columns = columns.get();
-                    (has_values && !rows.contains(&values) && !columns.contains(&values))
-                        || original_rows.with_value(|original| *original == rows)
-                            && original_columns.with_value(|original| *original == columns)
+                    original_rows.with_value(|original| *original == rows)
+                        && original_columns.with_value(|original| *original == columns)
+                        && original_pages.with_value(|original| *original == pages.get())
+                        && original_values.with_value(|original| *original == value_fields.get())
                 }
                 on:click=apply
             >

@@ -3470,3 +3470,137 @@ fn dc_0f1k_7__the_formula_bar_traces_the_edit_and_completes_registered_functions
         controller.cancel_edit();
     });
 }
+
+#[test]
+/// Native-only: opens the M5 pivot fixture through the worker.
+fn dc_8wp_15__field_list_filters_and_values_cross_the_worker_wire() {
+    // The field list reads a pivot's report filters and value fields from the worker and sends them back with
+    // PivotSetLayout (m5 base: Region rows, Product columns, Sum Amount at Out!C4).
+    use dna_calc_worker::{
+        server::{Server, answer_text},
+        wire::{self, FromServer, Intent, PivotValue, Reply, Request, Sheet, ToServer},
+    };
+    let mut server = Server::new();
+    let bytes = include_bytes!(
+        "../../../crates/calc-host/tests/fixtures/pivot/m5-structure/base-range.xlsx"
+    );
+    assert!(
+        server
+            .execute_current(
+                Request::Open {
+                    name: "m5.xlsx".into()
+                },
+                Some(bytes.to_vec())
+            )
+            .reply
+            .is_ok()
+    );
+    let out = server
+        .book()
+        .host()
+        .sheets()
+        .iter()
+        .find(|s| s.name().text().to_string_lossy() == "Out")
+        .unwrap()
+        .id();
+    let layout = |server: &mut Server| {
+        let Ok(Reply::PivotTables { tables, issues }) = server
+            .execute_current(Request::PivotTables(Sheet::of(out)), None)
+            .reply
+        else {
+            panic!("expected saved pivots");
+        };
+        assert!(issues.is_empty(), "{issues:?}");
+        (tables[0].part.clone(), tables[0].layout.clone().unwrap())
+    };
+    let send = |server: &mut Server, intent| {
+        let request = server.envelope(Request::Intent(intent));
+        let (reply, _) = answer_text(server, &wire::encode(&ToServer { id: 815, request }), None);
+        let result: FromServer = wire::decode(&reply).unwrap();
+        let FromServer::Reply {
+            reply: Reply::Done { outcome, .. },
+            ..
+        } = result
+        else {
+            panic!("{result:?}");
+        };
+        outcome
+    };
+    let (part, before) = layout(&mut server);
+    assert_eq!(
+        (&before.rows[..], &before.columns[..]),
+        (&[0][..], &[1][..])
+    );
+    assert!(before.pages.is_empty());
+    let amount = PivotValue {
+        existing: Some(0),
+        field: 2,
+        subtotal: "sum".into(),
+        caption: "Sum Amount".into(),
+    };
+    assert_eq!(before.values, [amount.clone()]);
+    // Product to the report filter, with C2 (a marker of the base workbook) cleared first as the job's clean mode
+    // has it: a filter over a nonblank cell is not modelled.
+    let cleared = send(
+        &mut server,
+        Intent::EnterCell {
+            at: wire::Key::of(CellKey::new(out, 2, 3).unwrap()),
+            text: String::new(),
+        },
+    );
+    assert!(cleared.accepted, "{cleared:?}");
+    let revision = server.book().host().revision().get();
+    let filtered = send(
+        &mut server,
+        Intent::PivotSetLayout {
+            sheet: Sheet::of(out),
+            revision,
+            part: part.clone(),
+            rows: vec![0],
+            columns: vec![],
+            pages: vec![1],
+            values: None,
+        },
+    );
+    assert!(filtered.accepted, "{filtered:?}");
+    let (_, now) = layout(&mut server);
+    assert_eq!(
+        (&now.rows[..], &now.columns[..], &now.pages[..]),
+        (&[0][..], &[][..], &[1][..])
+    );
+    // A second value field with Excel's default caption; Values go to the columns.
+    let revision = server.book().host().revision().get();
+    let units = PivotValue {
+        existing: None,
+        field: 3,
+        subtotal: "sum".into(),
+        caption: String::new(),
+    };
+    let added = send(
+        &mut server,
+        Intent::PivotSetLayout {
+            sheet: Sheet::of(out),
+            revision,
+            part,
+            rows: vec![0],
+            columns: vec![wire::SavedPivotLayout::VALUES],
+            pages: vec![1],
+            values: Some(vec![amount.clone(), units]),
+        },
+    );
+    assert!(added.accepted, "{added:?}");
+    let (_, now) = layout(&mut server);
+    assert_eq!(now.pages, [1]);
+    assert_eq!(
+        now.values,
+        [
+            amount,
+            PivotValue {
+                existing: Some(1),
+                field: 3,
+                subtotal: "sum".into(),
+                caption: "Sum of Units".into(),
+            }
+        ]
+    );
+}
