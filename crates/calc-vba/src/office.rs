@@ -112,6 +112,73 @@ pub struct PortabilityAnalysis {
     pub object_model_needs: Vec<ObjectModelNeed>,
 }
 
+pub use calc_object_model::policy::HostKind as PortabilityHostKind;
+
+impl PortabilityAnalysis {
+    /// References the host cannot resolve, including libraries no procedure uses.
+    pub fn dormant_references(&self) -> impl Iterator<Item = &PortabilityReference> {
+        self.vba
+            .references
+            .iter()
+            .filter(|reference| reference.state == TypeLibraryState::Unknown)
+    }
+
+    /// Procedure counts `(runs, may_stop, cannot_run)`.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let (mut runs, mut may_stop, mut cannot_run) = (0, 0, 0);
+        for entry in &self.vba.procedures {
+            match entry.status {
+                PortabilityEntryStatus::Runs => runs += 1,
+                PortabilityEntryStatus::MayStop => may_stop += 1,
+                PortabilityEntryStatus::CannotRun => cannot_run += 1,
+            }
+        }
+        (runs, may_stop, cannot_run)
+    }
+
+    /// The review a portability badge shows (`dnacalc portability`, DNA Calc's workbook and the
+    /// Formula Explorer's VBA panel): `unknown_references`, `partial_report`, `cannot_run`,
+    /// `some_cannot_run`, `may_stop`, `runs_with_emulation` or `runs`.
+    pub fn review(&self) -> &'static str {
+        if self.dormant_references().next().is_some() {
+            return "unknown_references";
+        }
+        if !self.vba.analysis_complete || !self.vba.effects_complete {
+            return "partial_report";
+        }
+        let (runs, may_stop, cannot_run) = self.counts();
+        let total = runs + may_stop + cannot_run;
+        let emulated = |support: PortabilitySupport| {
+            matches!(
+                support,
+                PortabilitySupport::Shim
+                    | PortabilitySupport::Replace
+                    | PortabilitySupport::Mediated
+            )
+        };
+        if total > 0 && cannot_run == total {
+            "cannot_run"
+        } else if cannot_run > 0 {
+            "some_cannot_run"
+        } else if may_stop > 0 {
+            "may_stop"
+        } else if self
+            .object_model_needs
+            .iter()
+            .any(|need| emulated(need.verdict))
+            || self
+                .vba
+                .procedures
+                .iter()
+                .any(|proc| proc.may.iter().any(|effect| emulated(effect.verdict)))
+        {
+            "runs_with_emulation"
+        } else {
+            "runs"
+        }
+    }
+}
+
 /// The size limits CalcVBA reads a project blob under (the whole blob, the `dir` stream, the
 /// module count, each module's and all modules' source).
 pub use office::ReadLimits as OfficeReadLimits;
@@ -289,6 +356,22 @@ impl OfficeProject {
     /// The references, in the project's order.
     pub fn references(&self) -> &[OfficeReference] {
         &self.references
+    }
+
+    /// [`OfficeProject::portability_analysis`] on a host of `kind`: the dialect host it reads as,
+    /// under that host's profile of facility provisions. Nothing is resolved or run.
+    pub fn portability_on(&self, kind: PortabilityHostKind) -> Result<PortabilityAnalysis, String> {
+        let host = match kind {
+            PortabilityHostKind::Windows => PortabilityHost::Windows,
+            PortabilityHostKind::Macos => PortabilityHost::MacOs,
+            PortabilityHostKind::Linux
+            | PortabilityHostKind::Server
+            | PortabilityHostKind::WebHosted => PortabilityHost::Linux,
+            PortabilityHostKind::WebWasm => PortabilityHost::Browser,
+            PortabilityHostKind::Wasi => PortabilityHost::Wasi,
+        };
+        let profile = calc_object_model::policy::HostProfile::new(kind);
+        self.portability_analysis(host, &|need| profile.provision(need))
     }
 
     /// Analyse this workbook's source and references without resolving native libraries or running VBA.
@@ -546,24 +629,22 @@ fn bind_portability_effects(
         return Vec::new();
     };
     let program_refs: Vec<_> = programs.iter().collect();
-    let mut effects = calcvba_engine::portability::check_programs(
-        &program_refs,
-        report.host,
-        Default::default(),
-    );
-    let object_model_needs = crate::portability::join_descriptor_effects(
-        &program_refs,
-        report,
-        &mut effects,
-        provision,
-    );
+    let mut effects =
+        calcvba_engine::portability::check_programs(&program_refs, report.host, Default::default());
+    let object_model_needs =
+        crate::portability::join_descriptor_effects(&program_refs, report, &mut effects, provision);
     let mut originals = std::collections::BTreeMap::new();
     let mut offset = 0;
     for (unit, program) in units.iter().zip(&programs) {
-        originals.extend(unit.procedures.iter().map(|entry| (offset + entry.index, entry)));
+        originals.extend(
+            unit.procedures
+                .iter()
+                .map(|entry| (offset + entry.index, entry)),
+        );
         offset += program.funcs.len();
     }
-    report.procedures = effects.procedures
+    report.procedures = effects
+        .procedures
         .into_iter()
         .enumerate()
         .filter_map(|(index, mut entry)| {

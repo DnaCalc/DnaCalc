@@ -527,22 +527,9 @@ fn examples_for_portable_contract() -> Vec<u8> {
     if cfg!(windows) {
         return EXAMPLES_XLSM.to_vec();
     }
-    let mut file =
-        calc_doc::read_session(EXAMPLES_XLSM.to_vec(), dna_onecalc::file::NAMESPACE).unwrap();
-    let vba = file.vba.as_mut().unwrap();
-    let project = calc_vba::read_office_project(&vba.project).unwrap();
-    let module = project
-        .modules()
-        .iter()
-        .find(|m| m.name == "DnaExamples")
-        .unwrap();
-    let source = "Public DnaOpened As Long\r\nPublic DnaInstalled As Boolean\r\nPublic Function DnaAdd(ByVal a As Double, ByVal b As Double) As Double\r\n    DnaAdd = a + b\r\nEnd Function\r\n";
-    vba.project = project
-        .with_module(&module.name, module.kind, source)
-        .unwrap()
-        .to_blob()
-        .unwrap();
-    calc_doc::write_session(&file).unwrap()
+    examples_with_module(
+        "Public DnaOpened As Long\r\nPublic DnaInstalled As Boolean\r\nPublic Function DnaAdd(ByVal a As Double, ByVal b As Double) As Double\r\n    DnaAdd = a + b\r\nEnd Function\r\n",
+    )
 }
 
 fn example_contract_inputs() -> Vec<(Vec<u8>, bool)> {
@@ -1045,5 +1032,62 @@ fn the_macro_security_level_decides_what_runs_and_what_the_buttons_do() {
             pinned.send(Request::SetMacroSecurity { level: MacroSecurity::Off }),
             Reply::Refused { message } if message.contains("pinned")
         ));
+    }
+}
+
+/// The examples project with its module replaced by `source`, as an .xlsm the page opens.
+fn examples_with_module(source: &str) -> Vec<u8> {
+    let mut file =
+        calc_doc::read_session(EXAMPLES_XLSM.to_vec(), dna_onecalc::file::NAMESPACE).unwrap();
+    let vba = file.vba.as_mut().unwrap();
+    let project = calc_vba::read_office_project(&vba.project).unwrap();
+    let module = project
+        .modules()
+        .iter()
+        .find(|m| m.name == "DnaExamples")
+        .unwrap();
+    vba.project = project
+        .with_module(&module.name, module.kind, source)
+        .unwrap()
+        .to_blob()
+        .unwrap();
+    calc_doc::write_session(&file).unwrap()
+}
+
+// dc-8svfs.1: the VBA panel shows the opened project's portability on this host, read from its
+// source as DNA Calc's workbook badge reads it, before anything is enabled or run. A Declare into
+// user32 that no other host emulates stops that one procedure everywhere but Windows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_opened_project_shows_its_portability_on_this_host() {
+    let source = "Public DnaOpened As Long\r\nPublic DnaInstalled As Boolean\r\nPrivate Declare PtrSafe Function MessageBeep Lib \"user32\" (ByVal kind As Long) As Long\r\nPublic Function DnaAdd(ByVal a As Double, ByVal b As Double) As Double\r\n    DnaAdd = a + b\r\nEnd Function\r\nPublic Function DnaBeep() As Long\r\n    DnaBeep = MessageBeep(0)\r\nEnd Function\r\n";
+    let (_, opened) = opened_example_bytes(examples_with_module(source));
+    let held = opened.project.expect("the file's project");
+    let view = held.portability.expect("a portability view");
+    let host = calc_vba::office::PortabilityHostKind::local().key();
+    assert_eq!(view.host, host, "{view:?}");
+    assert!(view.error.is_empty(), "{view:?}");
+    let total = view.runs + view.may_stop + view.cannot_run;
+    if cfg!(target_arch = "wasm32") {
+        // The browser build binds no effects, so its report is partial.
+        assert_eq!(view.review, "partial_report", "{view:?}");
+        assert_eq!(view.badge(), "VBA portability · partial report");
+    } else if cfg!(windows) {
+        // The Declare is native on Windows: no procedure is stopped.
+        assert_eq!(view.cannot_run, 0, "{view:?}");
+        assert!(
+            matches!(view.review.as_str(), "runs" | "runs_with_emulation"),
+            "{view:?}"
+        );
+    } else {
+        assert_eq!(
+            (view.review.as_str(), view.cannot_run),
+            ("some_cannot_run", 1),
+            "{view:?}"
+        );
+        assert_eq!(
+            view.badge(),
+            format!("VBA portability · some macros cannot run here (1 of {total})")
+        );
     }
 }

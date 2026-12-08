@@ -1022,6 +1022,20 @@ impl SessionProject {
     pub fn is_running(&self) -> bool {
         self.load.is_some()
     }
+    /// The project's portability on a host of `kind` (dc-8svfs.1), read from its source and
+    /// references as DNA Calc's workbook badge reads it; nothing is compiled or run. An error says
+    /// why the project or its report could not be read.
+    pub fn portability(
+        &self,
+        kind: calc_vba::office::PortabilityHostKind,
+    ) -> Result<calc_vba::office::PortabilityAnalysis, String> {
+        match &self.parsed {
+            Some(project) => project.portability_on(kind),
+            None => Err(calc_vba::read_office_project(&self.vba.project)
+                .err()
+                .unwrap_or_else(|| "the project did not read".to_owned())),
+        }
+    }
 }
 
 /// What compiling a session's project gave: its worksheet functions (bare names), and what of its
