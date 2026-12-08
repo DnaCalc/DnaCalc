@@ -45,8 +45,8 @@ pub(crate) fn shift_cell_edits_from(
     )
     .unwrap();
     let tail = GridArea::new(area.first(), end).unwrap();
-    // A delete over a pivot's row label hides that item (dc-8wp.16).
-    if let Some(prepared) = crate::pivot::prepare_hide_by_shift(host, area, down, insert) {
+    // A delete over a pivot's row label hides that item, an insert adds a calculated item (dc-8wp.16).
+    if let Some(prepared) = crate::pivot::prepare_item_by_shift(host, area, down, insert) {
         return prepared;
     }
     let pivots_checked = crate::pivot::cell_shift_beside_pivots(host, area, tail, down)?;

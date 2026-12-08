@@ -19,7 +19,9 @@ P7 and P8), in owned hidden Excel sessions on private desktops (guard: 0 windows
 - `saved/<scenario>.pivotTable1.xml`, `saved/<scenario>.pivotCacheDefinition1.xml`: the pivot table and cache definition
   parts of the workbooks Excel saved after the `lay-*` scenarios' refresh (stage 3), copied byte for byte by
   `py -3 tools/excel-session/pivot-fixtures.py parts saved <R2 r4/files/m5-lay--all/*.xlsx>` (16 workbooks;
-  `lay-source-column-added`, refused by Excel, left out). `pivot_m5.rs` compares the layout DNA Calc saves with them.
+  `lay-source-column-added`, refused by Excel, left out), and of `out-del-cells-partial-up` and `out-ins-cells-partial-down`
+  (R2 `r2/files/m5-out-del--all/`, `r2/files/m5-out-ins--all/`; the insert's cache holds Excel's calculated item `Formula1`,
+  which has no formula). `pivot_m5.rs` compares the layout DNA Calc saves with them.
 - Not committed: `result.json` per job and the saved workbooks. R2 `dnacalc-evidence/excel/pivot-m5-20261109/` (646 files,
   44348457 bytes, copy checked, 0 differences).
 

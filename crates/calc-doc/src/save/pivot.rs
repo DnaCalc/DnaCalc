@@ -267,6 +267,34 @@ fn cache_fields(cache: &PivotCache) -> Result<Vec<u8>, SaveRefusal> {
     out.extend_from_slice(b"</cacheFields>");
     Ok(out)
 }
+/// The cache's calculated items as Excel saves them: each names its field and shared item, and an item with no formula
+/// (Excel's empty item from inserting cells inside a pivot) has no `formula` attribute. No items gives no element.
+fn calculated_items(cache: &PivotCache) -> Vec<u8> {
+    if cache.calculated_items.is_empty() {
+        return Vec::new();
+    }
+    let mut out = format!(
+        "<calculatedItems xmlns=\"{M}\" count=\"{}\">",
+        cache.calculated_items.len()
+    )
+    .into_bytes();
+    for item in &cache.calculated_items {
+        out.extend_from_slice(b"<calculatedItem");
+        if !item.formula.is_empty() {
+            string_attr("formula", &item.formula, &mut out);
+        }
+        out.extend_from_slice(
+            format!(
+                "><pivotArea cacheIndex=\"1\" outline=\"0\" fieldPosition=\"0\"><references count=\"1\">\
+                 <reference field=\"{}\" count=\"1\"><x v=\"{}\"/></reference></references></pivotArea></calculatedItem>",
+                item.field, item.item
+            )
+            .as_bytes(),
+        );
+    }
+    out.extend_from_slice(b"</calculatedItems>");
+    out
+}
 fn fields(table: &PivotTable) -> Vec<u8> {
     let mut out = format!(
         "<pivotFields xmlns=\"{M}\" count=\"{}\">",
@@ -700,6 +728,19 @@ fn rewrite(
                         }
                     }
                 }
+                // CT_PivotCacheDefinition: calculatedItems comes before these siblings.
+                if root_name == "pivotCacheDefinition"
+                    && !seen.contains("calculatedItems")
+                    && e.name.namespace.as_deref() == Some(M)
+                    && matches!(
+                        e.name.local.as_str(),
+                        "calculatedMembers" | "dimensions" | "measureGroups" | "maps" | "extLst"
+                    )
+                    && let Some(bytes) = children.get("calculatedItems")
+                {
+                    splice.replace((span.0, span.0), bytes);
+                    seen.insert("calculatedItems".to_owned());
+                }
                 if e.name.namespace.as_deref() == Some(M)
                     && let Some(bytes) = children.get(e.name.local.as_str())
                 {
@@ -709,7 +750,16 @@ fn rewrite(
                     splice.replace((span.0, end), bytes);
                 }
             }
-            (XmlEvent::End(_), _) => break,
+            (XmlEvent::End(_), span) => {
+                if root_name == "pivotCacheDefinition"
+                    && !seen.contains("calculatedItems")
+                    && let Some(bytes) = children.get("calculatedItems")
+                {
+                    splice.replace((span.0, span.0), bytes);
+                    seen.insert("calculatedItems".to_owned());
+                }
+                break;
+            }
             _ => {}
         }
     }
@@ -1068,6 +1118,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.snapshot = old.snapshot.clone();
         retained.source_range = old.source_range.clone();
         retained.source_sheet = old.source_sheet.clone();
+        retained.calculated_items = old.calculated_items.clone();
         if retained.attributes.get("missingItemsLimit") != old.attributes.get("missingItemsLimit") {
             if !matches!(
                 retained
@@ -1104,6 +1155,10 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         let mut children = BTreeMap::from([("cacheFields", cache_fields(cache)?)]);
         if let Some(source) = cache_source {
             children.insert("cacheSource", source);
+        }
+        // The loader reads only calculated items of the exact form written here, so nothing else is replaced.
+        if cache.calculated_items != old.calculated_items {
+            children.insert("calculatedItems", calculated_items(cache));
         }
         let bytes = rewrite(
             &xml,
@@ -1334,6 +1389,7 @@ fn fresh_cache(cache: &PivotCache, records_id: Option<&str>) -> Result<Vec<u8>, 
     }
     out.extend(b"/></cacheSource>");
     out.extend(cache_fields(cache)?);
+    out.extend(calculated_items(cache));
     out.extend(b"</pivotCacheDefinition>");
     Ok(out)
 }

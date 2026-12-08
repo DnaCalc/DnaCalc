@@ -169,11 +169,12 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                     let names: Vec<_> = path.iter().map(String::as_str).collect();
                     let known = match (*step, names.as_slice(), e.name.local.as_str()) {
                         (0, ["calculatedItems"], "calculatedItem") => {
-                            *formula = e
-                                .attribute("formula")
-                                .filter(|value| !value.is_empty())
-                                .map(str::to_owned);
-                            e.attributes.len() == 1 && formula.is_some()
+                            // No formula attribute: Excel's empty item from inserting cells inside a pivot.
+                            *formula = match e.attribute("formula") {
+                                None if e.attributes.is_empty() => Some(String::new()),
+                                value => value.filter(|value| !value.is_empty()).map(str::to_owned),
+                            };
+                            e.attributes.len() <= 1 && formula.is_some()
                         }
                         (1, ["calculatedItems", "calculatedItem"], "pivotArea") => {
                             e.attributes.len() == 3

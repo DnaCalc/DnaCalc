@@ -1512,6 +1512,8 @@ fn excel_saved_part(id: &str) -> Option<(&'static str, &'static str)> {
         };
     }
     saved!(
+        "out-del-cells-partial-up",
+        "out-ins-cells-partial-down",
         "lay-add-data-after-source-edit",
         "lay-clean-add-data",
         "lay-clean-add-units-column",
@@ -1636,6 +1638,23 @@ fn saved_layout(table: &str, cache: &str) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// The calculated items a cache definition part records, one line per element under `calculatedItems` in document
+/// order with its attributes, after the cache's formula items (`sharedItems` entries flagged `f`) by value.
+fn saved_calculated_items(cache: &str) -> Vec<String> {
+    xml_tags(cache)
+        .into_iter()
+        .filter(|(path, name, attributes)| {
+            name == "calculatedItems"
+                || path.iter().any(|p| p == "calculatedItems")
+                || path.last().map(String::as_str) == Some("sharedItems") && attributes.contains_key("f")
+        })
+        .map(|(path, name, attributes)| {
+            let pairs: Vec<String> = attributes.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{}/{name} {}", path[1..].join("/"), pairs.join(" "))
+        })
+        .collect()
 }
 
 /// The base workbook as the `rangeclean` mode built it: the markers near the output are elsewhere.
@@ -2176,65 +2195,71 @@ fn dc_8wp_16__shifting_cells_beside_a_pivot_or_inside_its_source_follows_excel()
         failures.len(),
         failures.join("\n")
     );
-    // out-del-cells-partial-up: deleting C7:D7 with a shift up inside the output hides the item North (its row
-    // goes and the totals leave it out), through the refresh.
-    let id = "out-del-cells-partial-up";
-    let want = excel(id);
-    let mut book = open(BASE_RANGE);
-    let out = sheet(&book, "Out");
-    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
-    let receipt = book.dispatch(SkinIntent::Command(
-        calc_host::WorkbookCommand::ShiftCells {
-            area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
-            down: true,
-            insert: false,
-            from_after: false,
-        },
-    ));
-    assert!(receipt.accepted(), "{id}: {receipt:?}");
-    assert_eq!(pivot_now(&book), want.pivots[1], "{id}");
-    assert_eq!(
-        dna_cells(&book, area),
-        excel_cells_at(id, "1", area),
-        "{id}"
-    );
-    refresh(&mut book).unwrap();
-    assert_eq!(pivot_now(&book), want.pivots[2], "{id}");
-    assert_eq!(
-        dna_cells(&book, area),
-        excel_cells_at(id, "2", area),
-        "{id}"
-    );
-    let mut saved = Vec::new();
-    book.save(&SavePolicy::default(), &mut saved).unwrap();
-    let reopened = open(&saved);
-    assert_eq!(pivot_now(&reopened), want.pivots[3], "{id}");
-    assert_eq!(
-        dna_cells(&reopened, area),
-        excel_cells_at(id, "2", area),
-        "{id}"
-    );
-    // out-ins-cells-partial-down: inserting C7:D7 with a shift down makes Excel add a calculated item `Formula1`;
-    // not modelled, refused with the owning bead, nothing changed.
-    let id = "out-ins-cells-partial-down";
-    assert_eq!(excel(id).act, "ok", "{id}");
-    let mut book = open(BASE_RANGE);
-    let out = sheet(&book, "Out");
-    let revision = book.host().revision();
-    let receipt = book.dispatch(SkinIntent::Command(
-        calc_host::WorkbookCommand::ShiftCells {
-            area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
-            down: true,
-            insert: true,
-            from_after: false,
-        },
-    ));
-    assert!(!receipt.accepted(), "{id}");
-    assert!(
-        format!("{receipt:?}").contains("dc-8wp.16"),
-        "{id}: {receipt:?}"
-    );
-    assert_eq!(book.host().revision(), revision, "{id}");
+    // Shifting C7:D7 (the row label North and the cell right of it) inside the output changes the pivot, not the
+    // cells around it (C12 stays): out-del-cells-partial-up (a shift up) hides the item North, its row goes and the
+    // totals leave it out; out-ins-cells-partial-down (a shift down) adds the calculated item `Formula1` with no
+    // formula before North, its row blank and the totals unchanged. Both hold through a refresh and a reopen, and the
+    // saved layout and calculated item are those of Excel's save.
+    for (id, insert) in [
+        ("out-del-cells-partial-up", false),
+        ("out-ins-cells-partial-down", true),
+    ] {
+        let want = excel(id);
+        let mut book = open(BASE_RANGE);
+        let out = sheet(&book, "Out");
+        let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+        let receipt = book.dispatch(SkinIntent::Command(
+            calc_host::WorkbookCommand::ShiftCells {
+                area: GridArea::new(at(out, "C7"), at(out, "D7")).unwrap(),
+                down: true,
+                insert,
+                from_after: false,
+            },
+        ));
+        assert!(receipt.accepted(), "{id}: {receipt:?}");
+        assert_eq!(pivot_now(&book), want.pivots[1], "{id}");
+        assert_eq!(
+            dna_cells(&book, area),
+            excel_cells_at(id, "1", area),
+            "{id}"
+        );
+        refresh(&mut book).unwrap();
+        assert_eq!(pivot_now(&book), want.pivots[2], "{id}");
+        assert_eq!(
+            dna_cells(&book, area),
+            excel_cells_at(id, "2", area),
+            "{id}"
+        );
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let (table, cache) = excel_saved_part(id).unwrap();
+        let dna_cache = package_part(&saved, "xl/pivotCache/pivotCacheDefinition1.xml");
+        assert_eq!(
+            saved_layout(&pivot_part(&saved), &dna_cache),
+            saved_layout(table, cache),
+            "{id}"
+        );
+        assert_eq!(
+            saved_calculated_items(&dna_cache),
+            saved_calculated_items(cache),
+            "{id}"
+        );
+        let mut reopened = open(&saved);
+        assert_eq!(pivot_now(&reopened), want.pivots[3], "{id}");
+        assert_eq!(
+            dna_cells(&reopened, area),
+            excel_cells_at(id, "2", area),
+            "{id}"
+        );
+        // Excel's refresh of its reopened save keeps the range (stage 4); its cells were not read.
+        refresh(&mut reopened).unwrap();
+        assert_eq!(pivot_now(&reopened), want.pivots[4], "{id}");
+        assert_eq!(
+            dna_cells(&reopened, area),
+            excel_cells_at(id, "2", area),
+            "{id}"
+        );
+    }
 }
 
 #[test]

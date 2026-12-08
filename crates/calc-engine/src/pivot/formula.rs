@@ -266,6 +266,11 @@ pub(super) fn evaluate_item(
         .fields
         .get(item.field as usize)
         .ok_or_else(|| bad("Invalid calculated-item field"))?;
+    // An item with no formula (Excel's `Formula1` from inserting cells inside a pivot, m5
+    // out-ins-cells-partial-down) shows blank cells and adds nothing to the totals.
+    if item.formula.is_empty() {
+        return Ok(CalcValue::empty());
+    }
     if !item.formula.is_ascii() || values.len() != field.items.len() || values.len() > 256 {
         return Err(bad("This calculated-item formula is not modelled"));
     }

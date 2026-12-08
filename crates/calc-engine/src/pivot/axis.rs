@@ -1052,14 +1052,23 @@ pub(super) fn render_axes(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let rows = &row_levels[0];
+    // The index of each shown group's item in the field's saved item list. A hidden item keeps its slot there (m5
+    // out-del-cells-partial-up: Excel saves East, North hidden, South and its rows name South as item 2); value
+    // sorting refuses hidden items.
     let positions = |groups: &[Group], preserve_items: bool| {
-        let mut order: Vec<_> = (0..groups.len()).filter(|&i| !groups[i].hidden).collect();
-        if preserve_items {
-            order.sort_by_key(|&i| (groups[i].old, groups[i].first));
-        }
         let mut result = vec![None; groups.len()];
-        for (position, i) in order.into_iter().enumerate() {
-            result[i] = Some(position as u32);
+        if preserve_items {
+            let mut order: Vec<_> = (0..groups.len()).filter(|&i| !groups[i].hidden).collect();
+            order.sort_by_key(|&i| (groups[i].old, groups[i].first));
+            for (position, i) in order.into_iter().enumerate() {
+                result[i] = Some(position as u32);
+            }
+        } else {
+            for (slot, group) in groups.iter().enumerate() {
+                if !group.hidden {
+                    result[slot] = Some(slot as u32);
+                }
+            }
         }
         result
     };
@@ -2712,28 +2721,44 @@ pub(super) fn render_axes(
     next.location
         .insert("firstDataCol".into(), label_width.to_string());
     let rebuild = |field: usize, groups: &[Group], positions: &[Option<u32>], add_default: bool| {
+        // Shown items in their positions, a hidden item in its own slot; hidden items of no current group follow.
+        let saved_hidden = |shared: u32| {
+            table.fields[field]
+                .items
+                .iter()
+                .find(|item| item.hidden && item.kind == "data" && item.index == Some(shared))
+        };
         let mut order: Vec<_> = (0..groups.len())
-            .filter(|&i| positions[i].is_some())
+            .filter(|&i| positions[i].is_some() || groups[i].hidden)
             .collect();
-        order.sort_by_key(|&i| positions[i]);
+        order.sort_by_key(|&i| positions[i].unwrap_or(i as u32));
         let mut out = order
-            .into_iter()
-            .map(|i| PivotFieldItem {
-                index: Some(groups[i].shared),
-                kind: "data".into(),
-                hidden: false,
-                missing: false,
-                calculated: cache.fields[field]
-                    .formula_items
-                    .contains(&groups[i].shared),
-                caption: groups[i].caption.clone(),
+            .iter()
+            .map(|&i| match saved_hidden(groups[i].shared) {
+                Some(hidden) if positions[i].is_none() => hidden.clone(),
+                _ => PivotFieldItem {
+                    index: Some(groups[i].shared),
+                    kind: "data".into(),
+                    hidden: false,
+                    missing: false,
+                    calculated: cache.fields[field]
+                        .formula_items
+                        .contains(&groups[i].shared),
+                    caption: groups[i].caption.clone(),
+                },
             })
             .collect::<Vec<_>>();
         out.extend(
             table.fields[field]
                 .items
                 .iter()
-                .filter(|i| i.hidden)
+                .filter(|item| {
+                    item.hidden
+                        && !(item.kind == "data"
+                            && item.index.is_some_and(|shared| {
+                                order.iter().any(|&i| groups[i].hidden && groups[i].shared == shared)
+                            }))
+                })
                 .cloned(),
         );
         if retains_missing {

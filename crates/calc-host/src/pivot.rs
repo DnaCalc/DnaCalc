@@ -1557,16 +1557,18 @@ fn row_label_item(before: &PivotState, at: CellKey) -> Option<(&PivotTable, usiz
     ))
 }
 
-/// Deleting cells with a shift up over a row label and the cells right of it, inside a pivot, hides that item
-/// (m5 out-del-cells-partial-up: C7:D7 over North hides North; its row goes and the totals leave it out, through a
-/// refresh). `None` leaves every other shift to the ordinary rules.
-pub(crate) fn prepare_hide_by_shift(
+/// Deleting or inserting cells with a shift up or down over a row label and the cells right of it, inside a pivot,
+/// changes the pivot and leaves the cells around it in place (m5, C7:D7 over North). A delete hides that item; its
+/// row goes and the totals leave it out (out-del-cells-partial-up). An insert adds a calculated item `Formula1` with no
+/// formula before it; its row is blank and the totals are unchanged (out-ins-cells-partial-down). Both hold through a
+/// refresh. `None` leaves every other shift to the ordinary rules.
+pub(crate) fn prepare_item_by_shift(
     host: &HostState,
     area: GridArea,
     down: bool,
     insert: bool,
 ) -> Option<Result<Vec<CellEdit>, String>> {
-    if !down || insert || area.row_count() != 1 {
+    if !down || area.row_count() != 1 {
         return None;
     }
     let before = host.model().definitions().pivots();
@@ -1574,7 +1576,35 @@ pub(crate) fn prepare_hide_by_shift(
     if area.last().column() > table.area.last().column() {
         return None;
     }
-    Some(relayout_one(host, before, table, |changed| {
+    if insert {
+        if before.tables().filter(|t| t.cache_id == table.cache_id).count() > 1 {
+            return Some(Err(
+                "Inserting cells inside a pivot that shares its cache is not modelled (dc-8wp.16)".into(),
+            ));
+        }
+        let part = table.part.clone();
+        let edits = relayout_one(host, before, table, |changed, cache| {
+            add_blank_calculated_item(changed, cache, field, position)
+        });
+        // The new item shows in the row inserted at (measured before North; other rows follow the same item order).
+        let in_place = |edits: &Vec<CellEdit>| {
+            edits.iter().any(|edit| match edit {
+                CellEdit::Pivots(after) => after.tables().any(|t| {
+                    t.part == part
+                        && t.fields[field].items.get(position).is_some_and(|item| item.calculated)
+                }),
+                _ => false,
+            })
+        };
+        return Some(edits.and_then(|edits| {
+            if in_place(&edits) {
+                Ok(edits)
+            } else {
+                Err("Inserting cells where the new item would not show in that row is not modelled (dc-8wp.16)".into())
+            }
+        }));
+    }
+    Some(relayout_one(host, before, table, |changed, _| {
         let shown = changed.fields[field]
             .items
             .iter()
@@ -1592,6 +1622,70 @@ pub(crate) fn prepare_hide_by_shift(
         item.hidden = true;
         Ok(())
     }))
+}
+
+/// The calculated item an insert over a row label adds (m5 out-ins-cells-partial-down, Excel 16.0.20527): a shared
+/// item `Formula1` flagged as a formula item at the end of the cache field, a calculated item with no formula, and a
+/// field item before the one at `position`. Only the first such item of a cache is measured.
+fn add_blank_calculated_item(
+    table: &mut PivotTable,
+    cache: &mut PivotCache,
+    field: usize,
+    position: usize,
+) -> Result<(), String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    const NAME: &str = "Formula1";
+    if !cache.calculated_items.is_empty()
+        || cache.fields.iter().any(|f| !f.formula_items.is_empty() || !f.unused_items.is_empty())
+    {
+        return Err(unmeasured(
+            "Inserting cells inside a pivot whose cache has calculated or retained items is not modelled",
+        ));
+    }
+    let cache_field = cache
+        .fields
+        .get_mut(field)
+        .filter(|f| f.group.is_none())
+        .ok_or_else(|| unmeasured("Inserting cells over a grouped field is not modelled"))?;
+    let folded = calc_value::fold_workbook_name(NAME);
+    if cache_field.items.iter().any(|item| {
+        matches!(item, PivotItem::Text(text) if calc_value::fold_workbook_name(text) == folded)
+    }) || table.fields[field].items.iter().any(|item| {
+        item.caption
+            .as_deref()
+            .is_some_and(|caption| calc_value::fold_workbook_name(caption) == folded)
+    }) {
+        return Err(unmeasured(
+            "Inserting cells where an item is already named Formula1 is not modelled",
+        ));
+    }
+    let shared = u32::try_from(cache_field.items.len()).map_err(|_| fail("Too many pivot items"))?;
+    cache_field.items.push(PivotItem::Text(NAME.into()));
+    cache_field.formula_items.push(shared);
+    if let Some(count) = cache_field.shared_items.as_mut() {
+        *count += 1;
+    }
+    cache.calculated_items.push(PivotCalculatedItem {
+        formula: String::new(),
+        field: field as u32,
+        item: shared,
+    });
+    let items = &mut table.fields[field].items;
+    if items.get(position).is_none_or(|item| item.kind != "data") {
+        return Err(fail("Invalid pivot item"));
+    }
+    items.insert(
+        position,
+        PivotFieldItem {
+            index: Some(shared),
+            kind: "data".into(),
+            hidden: false,
+            missing: false,
+            calculated: true,
+            caption: None,
+        },
+    );
+    Ok(())
 }
 
 fn rename_item(
@@ -1657,7 +1751,7 @@ fn rename_item(
     if shown(renamed).as_deref() == Some(caption.as_str()) {
         return Err(fail("The item already has that name"));
     }
-    relayout_one(host, before, table, |changed| {
+    relayout_one(host, before, table, |changed, _| {
         changed.fields[field].items[position].caption = Some(caption);
         Ok(())
     })
@@ -1669,7 +1763,7 @@ fn relayout_one(
     host: &HostState,
     before: &PivotState,
     table: &PivotTable,
-    change: impl FnOnce(&mut PivotTable) -> Result<(), String>,
+    change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
@@ -1702,7 +1796,8 @@ fn relayout_one(
         .get_mut(&table.area.sheet())
         .and_then(|s| s.tables.iter_mut().find(|t| t.part == table.part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    change(changed)?;
+    let mut cache = cache;
+    change(changed, Arc::make_mut(&mut cache))?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
