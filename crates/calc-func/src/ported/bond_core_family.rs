@@ -17,6 +17,7 @@ use crate::locale::{
 use crate::ported::excel_numeric::{
     excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
 };
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -393,7 +394,9 @@ pub fn accrintm_kernel(
     }
     // Touchstone Excel 16.0.20625.20142 (dc-j9k.819): store both products
     // after x87 rounding, including the principal-rate product before scaling.
-    let interest = excel_x87_mul(par, rate_);
+    // Excel 16.0.20625 (dc-j9k.833): a stored principal-rate product below the normal range is +0
+    // before the year fraction scales it back into range.
+    let interest = excel_underflow_to_zero(excel_x87_mul(par, rate_));
     let accrued = excel_x87_mul(interest, yf(issue, settlement, basis_)?);
     // Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.792; 153 of 264 rows overflow and were #NUM! before the fix; 0 mismatches after): an interest that
     // overflows binary64 is 0, not #NUM!.

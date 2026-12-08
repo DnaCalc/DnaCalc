@@ -5808,3 +5808,17 @@ fn accrint_true_anchors_the_backward_grid_at_the_last_clipped_coupon() {
         exact(dated("ACCRINT", args.into_iter().map(n).collect()), f64::from_bits(expected));
     }
 }
+
+/// Excel 16.0.20625.20142 (fuzz sweep, seed 4630025834114654102, dc-j9k.833): ACCRINTM stores
+/// par * rate first, and a product below the normal range is +0 before the year fraction scales
+/// it (0.5 * 2^-1022 times about 126 years would be a normal 1.4e-306).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrintm_flushes_a_subnormal_principal_rate_product() {
+    for (issue, rate) in [(1.0, 0x0010_0000_0000_0000_u64), (31.0, 0x0010_0000_0000_0000), (1.0, 0x0010_0000_0000_0010)] {
+        exact(
+            dated("ACCRINTM", vec![n(issue), n(45351.0), n(f64::from_bits(rate)), n(0.5)]),
+            0.0,
+        );
+    }
+}
