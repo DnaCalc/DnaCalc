@@ -346,6 +346,8 @@ pub struct RuntimeState {
     pub download_unconfirmed: bool,
     /// VBA is stopped in the desktop app's debugger (`Event::VbaStopped`, dc-dkxbo).
     pub vba_stopped: bool,
+    /// ... inside a calculation, where typing is ignored (dc-ghy0n).
+    pub vba_stopped_in_calculation: bool,
     pub pending_actions: usize,
     pub saving: bool,
     pub replacing: bool,
@@ -441,6 +443,7 @@ impl Default for RuntimeState {
             transport: Health::default(),
             download_unconfirmed: false,
             vba_stopped: false,
+            vba_stopped_in_calculation: false,
             pending_actions: 0,
             saving: false,
             replacing: false,

@@ -162,9 +162,13 @@ pub fn failure(id: Option<u64>, message: String) -> String {
 }
 
 /// The desktop's notice to the page that VBA stopped in the debugger, or that the call that
-/// stopped returned (dc-dkxbo).
-pub fn vba_stopped(workbook: u64, stopped: bool) -> String {
-    wire::encode(&FromServer::Event(Event::VbaStopped { workbook, stopped }))
+/// stopped returned (dc-dkxbo), and whether it stopped inside a calculation (dc-ghy0n).
+pub fn vba_stopped(workbook: u64, stopped: bool, in_calculation: bool) -> String {
+    wire::encode(&FromServer::Event(Event::VbaStopped {
+        workbook,
+        stopped,
+        in_calculation,
+    }))
 }
 
 pub fn started() -> String {
@@ -280,10 +284,11 @@ mod tests {
             (Some(19), crate::server::VBA_NOT_STOPPED.to_owned())
         );
         assert_eq!(
-            wire::decode(&vba_stopped(3, true)),
+            wire::decode(&vba_stopped(3, true, true)),
             Ok(FromServer::Event(Event::VbaStopped {
                 workbook: 3,
-                stopped: true
+                stopped: true,
+                in_calculation: true,
             }))
         );
     }

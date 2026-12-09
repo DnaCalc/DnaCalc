@@ -121,8 +121,9 @@ pub struct VbaDebugging {
     edits: Rc<RefCell<Vec<(String, String)>>>,
     /// Set while the agent runs the pump inside a stop.
     in_break: Rc<Cell<bool>>,
-    /// Set from a stop's first pump until the call that stopped returned: the page was told.
-    stopped: Rc<Cell<bool>>,
+    /// Set from a stop's first pump until the call that stopped returned: where VBA stopped, as
+    /// the page was last told.
+    stopped: Rc<Cell<Option<Stopped>>>,
     /// Posts a message to the page.
     notice: Rc<dyn Fn(String)>,
     /// What takes the page's entries at a stop: the debugged project's lent session.
@@ -156,7 +157,7 @@ impl VbaDebugging {
         let entries = book.stopped_entries();
         let edits: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
         let in_break = Rc::new(Cell::new(false));
-        let stopped = Rc::new(Cell::new(false));
+        let stopped = Rc::new(Cell::new(None));
         let flag = Rc::clone(&in_break);
         let told = Rc::clone(&stopped);
         let tell = Rc::clone(&notice);
@@ -167,13 +168,19 @@ impl VbaDebugging {
             wake: Some(wake),
             pump: Some((
                 Box::new(move || {
-                    if !told.replace(true) {
-                        tell(dna_calc_worker::message::vba_stopped(workbook, true));
-                    }
                     let stopped = match &lent {
                         Some(entries) if !entries.in_calculation() => Stopped::InRun,
                         _ => Stopped::InCalculation,
                     };
+                    // The page hears of a stop, and again when a later stop of the same call is
+                    // of the other kind (dc-ghy0n).
+                    if told.replace(Some(stopped)) != Some(stopped) {
+                        tell(dna_calc_worker::message::vba_stopped(
+                            workbook,
+                            true,
+                            stopped == Stopped::InCalculation,
+                        ));
+                    }
                     let outer = flag.replace(true);
                     pump(stopped);
                     flag.set(outer);
@@ -233,8 +240,12 @@ impl VbaDebugging {
     /// edits the run took go into the workbook's VBA project. Edits for a workbook the server no
     /// longer holds are dropped with it.
     pub fn settle(&self, server: &mut Server) -> Result<(), String> {
-        if self.stopped.replace(false) {
-            (self.notice)(dna_calc_worker::message::vba_stopped(self.workbook, false));
+        if self.stopped.replace(None).is_some() {
+            (self.notice)(dna_calc_worker::message::vba_stopped(
+                self.workbook,
+                false,
+                false,
+            ));
         }
         let edits = std::mem::take(&mut *self.edits.borrow_mut());
         if !self.debugs(server) {
@@ -499,11 +510,11 @@ mod tests {
         );
         assert_eq!(held(&server, 1, 3), None);
         let workbook = server.workbook_id();
-        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true, true)]);
         debugging.settle(&mut server).unwrap();
         assert_eq!(
             *notices.borrow(),
-            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+            [vba_stopped(workbook, true, true), vba_stopped(workbook, false, false)]
         );
         assert!(server.book().changed());
         enter(&mut server, 1, 1, "8");
@@ -941,11 +952,11 @@ mod tests {
         assert_eq!(held(&server, 1, 6), Some(1.0));
         assert_eq!(held(&server, 2, 6), Some(2.0));
         let workbook = server.workbook_id();
-        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true, false)]);
         debugging.settle(&mut server).unwrap();
         assert_eq!(
             *notices.borrow(),
-            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+            [vba_stopped(workbook, true, false), vba_stopped(workbook, false, false)]
         );
         while woken.try_recv().is_ok() {
             debugging.idle();
@@ -1090,11 +1101,11 @@ mod tests {
         // A1's Change ran for the entry before debugging, not for the one made at the stop.
         assert_eq!(held(&server, 2, 8), Some(1.0));
         let workbook = server.workbook_id();
-        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true, false)]);
         debugging.settle(&mut server).unwrap();
         assert_eq!(
             *notices.borrow(),
-            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+            [vba_stopped(workbook, true, false), vba_stopped(workbook, false, false)]
         );
         while woken.try_recv().is_ok() {
             debugging.idle();

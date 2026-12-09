@@ -163,6 +163,8 @@ pub struct Controller {
     pub download_unconfirmed: ModelField<bool>,
     /// VBA is stopped in the desktop app's debugger (dc-dkxbo).
     pub vba_stopped: ModelField<bool>,
+    /// ... inside a calculation, where typing is ignored as Excel ignores it (dc-ghy0n).
+    pub vba_stopped_in_calculation: ModelField<bool>,
     pub pending_actions: ModelField<usize>,
     pub saving: ModelField<bool>,
     pub replacing: ModelField<bool>,
@@ -423,6 +425,11 @@ impl Controller {
                 model,
                 |m| &m.runtime.vba_stopped,
                 |m| &mut m.runtime.vba_stopped,
+            ),
+            vba_stopped_in_calculation: Field::new(
+                model,
+                |m| &m.runtime.vba_stopped_in_calculation,
+                |m| &mut m.runtime.vba_stopped_in_calculation,
             ),
             pending_actions: Field::new(
                 model,
@@ -745,9 +752,16 @@ impl Controller {
     fn receive(&self, event: Event) {
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
         // That VBA went on holds whatever workbook it names.
-        if let Event::VbaStopped { workbook, stopped } = event {
+        if let Event::VbaStopped {
+            workbook,
+            stopped,
+            in_calculation,
+        } = event
+        {
             if !stopped || self.summary.with_untracked(|s| s.workbook) == workbook {
                 self.vba_stopped.set(stopped);
+                self.vba_stopped_in_calculation
+                    .set(stopped && in_calculation);
                 if stopped {
                     self.say("VBA is stopped in the debugger", false);
                 } else {
@@ -2937,6 +2951,7 @@ mod template_lifecycle_tests {
             controller.receive(Event::VbaStopped {
                 workbook,
                 stopped: true,
+                in_calculation: false,
             });
             assert!(controller.vba_stopped.get_untracked());
 
@@ -2974,8 +2989,56 @@ mod template_lifecycle_tests {
             controller.receive(Event::VbaStopped {
                 workbook,
                 stopped: false,
+                in_calculation: false,
             });
             assert!(!controller.vba_stopped.get_untracked());
+        });
+    }
+
+    /// dc-ghy0n: stopped inside a calculation, typing into a cell is ignored: no edit begins and
+    /// nothing is said, as Excel ignores it there (dba1's VBE answers D1 b). A later stop of the
+    /// same command at a macro's Stop takes typing again (D3 b).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn typing_while_vba_is_stopped_inside_a_calculation_is_ignored() {
+        let root = Owner::new();
+        root.with(|| {
+            let transport = std::rc::Rc::new(HeldTransport::default());
+            let controller = Controller::with_transport(transport.clone());
+            let at = controller.active_key_untracked().unwrap();
+            let workbook = controller.summary.with_untracked(|s| s.workbook);
+            // The command VBA stops in: held, as the stopped call holds the server.
+            transport.hold.set(true);
+            controller.enter(at, "1".into(), |_| {});
+            controller.receive(Event::VbaStopped {
+                workbook,
+                stopped: true,
+                in_calculation: true,
+            });
+            let said = controller.status.get_untracked();
+            controller.begin_edit(EditOrigin::Cell, Some("9".into()));
+            assert!(controller.editing.get_untracked().is_none());
+            assert_eq!(controller.status.get_untracked(), said);
+
+            controller.receive(Event::VbaStopped {
+                workbook,
+                stopped: true,
+                in_calculation: false,
+            });
+            controller.begin_edit(EditOrigin::Cell, Some("9".into()));
+            assert!(controller.editing.get_untracked().is_some());
+            controller.cancel_edit();
+
+            controller.receive(Event::VbaStopped {
+                workbook,
+                stopped: false,
+                in_calculation: false,
+            });
+            assert!(!controller.vba_stopped.get_untracked());
+            transport.hold.set(false);
+            for (request, bytes, answer) in transport.pending.take() {
+                transport.inner.call(request, bytes, answer);
+            }
         });
     }
 

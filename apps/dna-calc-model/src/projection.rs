@@ -2284,10 +2284,14 @@ pub enum Event {
     },
     /// VBA stopped in the debugger, or the call that stopped returned (`stopped` false), in the
     /// desktop app (dc-dkxbo). While it is stopped the server answers nothing: the page sends
-    /// entries as [`Request::EnterWhileStopped`].
+    /// entries as [`Request::EnterWhileStopped`]. `in_calculation`: stopped inside a calculation,
+    /// where Excel ignores typing (dc-ghy0n); sent again when a later stop of the same call is of
+    /// the other kind.
     VbaStopped {
         workbook: u64,
         stopped: bool,
+        #[serde(default)]
+        in_calculation: bool,
     },
     /// A macro wrote `count` more files (Chart.Export); the page takes them with
     /// [`Request::TakeMacroFile`] and offers each as a download.

@@ -25,6 +25,11 @@ impl Controller {
             }
             return;
         }
+        // Stopped inside a calculation, Excel ignores typing: no edit, no message (dba1's VBE
+        // answers D1 b; dc-ghy0n).
+        if self.vba_stopped_in_calculation.get_untracked() {
+            return;
+        }
         if self.waiting_input() {
             let controller = *self;
             self.enqueue(move || controller.begin_edit(origin, seed));
