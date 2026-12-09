@@ -98,22 +98,35 @@ LEVELS = {
 UNSUBSCRIBE = f"mailto:{TO}?subject=Unsubscribe%20me%20from%20What%20does%20Excel%20say"
 
 
+SUBJECT_FORMULA_MAX = 60
+
+
+def subject(p):
+    """The Outlook channel makes the first line the subject and also shows it as the body's first
+    line, so it must read well twice: sentence case, and the formula itself when it is short."""
+    if len(p["formula"]) <= SUBJECT_FORMULA_MAX:
+        return f"What does Excel say about {p['formula']}?"
+    return f"What does Excel say? Today's {p['topic'].capitalize()} puzzle"
+
+
 def compose(date):
     """Plain text laid out for mail readers with proportional fonts: no column alignment, one
-    URL per line (mail clients turn them into links), blank lines between the parts."""
+    URL per line (mail clients turn them into links), blank lines between the parts. The line
+    after the subject is the question, so the inbox preview shows the puzzle, not the title again
+    (owner 2026-12-09: the all-caps title repeated in the preview read as shouting)."""
     p = puzzle_for(date)
     choices = order(p)
     level = LEVELS.get(p["tier"], p["tier"].capitalize() + " level")
     lines = [
-        f"WHAT DOES EXCEL SAY?  ·  {date.strftime('%A')} {date.day} {date.strftime('%B %Y')}",
-        f"{level}  ·  {p['topic'].capitalize()}",
-        "",
-        "Today's formula:",
-        "",
-        f"        {p['formula']}",
-        "",
+        subject(p),
         p["question"],
         "",
+        f"{level}  ·  {p['topic'].capitalize()}  ·  {date.strftime('%A')} {date.day} {date.strftime('%B %Y')}",
+        "",
+    ]
+    if len(p["formula"]) > SUBJECT_FORMULA_MAX:
+        lines += ["Today's formula:", "", f"        {p['formula']}", ""]
+    lines += [
         "Your guess? Tap one to see whether Excel agrees:",
         "",
     ]
