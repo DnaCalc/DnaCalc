@@ -25,6 +25,8 @@ mod support;
 mod vba_project;
 
 const UDFS: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = 3\n    Scale = x * factor\nEnd Function\n";
+/// `Scale` takes its factor from `Three`, which an edit at a stop in `Scale` can change.
+const UDFS_CALLING: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
 /// A workbook whose project has a standard module `Module1` (calc-doc's source-ingestion
 /// fixture; its module texts are replaced, nothing of Excel's is read from it).
 const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
@@ -117,8 +119,6 @@ struct Seen {
     locals: Vec<(String, String)>,
     /// A watch and an Immediate line evaluated at the stop: the adapter's result, or its error.
     evaluated: Vec<String>,
-    /// The adapter's answer to an edit of the stopped module.
-    edit: Value,
 }
 
 /// A process has one rendezvous file: one debug host at a time.
@@ -147,7 +147,7 @@ fn attached(module: &str, line: u32) -> Client {
 
 /// The IDE: attach, set the breakpoint, tell the owner thread it may calculate, then read the
 /// stop and continue.
-fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen {
+fn ide(module: &'static str, line: u32, ready: Sender<()>) -> Seen {
     let mut client = attached(module, line);
     ready.send(()).unwrap();
     let stopped = client.event("stopped");
@@ -188,13 +188,6 @@ fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen
             }
         })
         .collect();
-    let edit = client.respond(
-        "applyEdits",
-        json!({"edits": [{
-            "source": {"name": module},
-            "text": text.replace("x * factor", "x * factor + 1"),
-        }]}),
-    );
     client.request("continue", json!({"threadId": 1}));
     client.request("disconnect", json!({}));
     Seen {
@@ -202,7 +195,6 @@ fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen
         frames: stack["stackFrames"].clone(),
         locals,
         evaluated,
-        edit,
     }
 }
 
@@ -253,14 +245,12 @@ fn debug_a_recalculation(
         .expect("a project loaded for the debugger");
     // The line in the text the project compiled, which the adapter shows: a module read from a
     // file keeps its Attribute lines, as an exported .bas file does.
-    let text = debugger
+    let line = debugger
         .modules()
         .iter()
         .find(|m| m.name == module)
         .expect("the module")
         .text
-        .clone();
-    let line = text
         .lines()
         .position(|text| text.trim() == "Scale = x * factor")
         .map(|index| index as u32 + 1)
@@ -290,13 +280,14 @@ fn debug_a_recalculation(
                 let _ = wake.send(());
             })),
             pump: Some((Box::new(pump), Duration::from_millis(5))),
+            on_edit: None,
         },
     )
     .unwrap();
     assert!(host.rendezvous().exists());
 
     let (ready, configured) = mpsc::channel();
-    let ide = std::thread::spawn(move || ide(module, text, line, ready));
+    let ide = std::thread::spawn(move || ide(module, line, ready));
     // The owner thread's message loop: answer the adapter between calls until it is set up.
     let deadline = Instant::now() + Duration::from_secs(60);
     while configured.try_recv().is_err() {
@@ -343,7 +334,8 @@ fn debug_a_recalculation(
     assert_eq!(seen.reason, "breakpoint", "{seen:?}");
     assert_eq!(
         seen.frames[0]["name"],
-        format!("{module}.Scale"),
+        // As the VBE's Call Stack names it: project, module, procedure.
+        format!("VBAProject.{module}.Scale"),
         "{seen:?}"
     );
     assert_eq!(seen.frames[0]["line"], line, "{seen:?}");
@@ -357,14 +349,6 @@ fn debug_a_recalculation(
     assert_eq!(local("factor"), Some("3"), "{seen:?}");
     // Watches and the Immediate window compile in the stopped procedure.
     assert_eq!(seen.evaluated, ["21", "10"], "{seen:?}");
-    // An edit is refused, naming the bead that owns it; the run goes on unchanged.
-    assert_eq!(seen.edit["success"], false, "{seen:?}");
-    assert!(
-        seen.edit["message"]
-            .as_str()
-            .is_some_and(|message| message.contains(calc_vba_debug::EDIT_REFUSED)),
-        "{seen:?}"
-    );
     let competing = competing.borrow();
     assert_eq!(competing.len(), 1, "the pump ran while VBA was stopped");
     let refused = competing[0]
@@ -492,7 +476,9 @@ fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_n
     let sheet = session.host().sheets()[0].id();
     let a1 = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
     let b1 = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
-    let debugger = project.debugger().expect("a project loaded for the debugger");
+    let debugger = project
+        .debugger()
+        .expect("a project loaded for the debugger");
     project.clone().install(&mut session);
     let (wake, woken) = mpsc::channel();
     let host = DebugHost::listen(
@@ -503,6 +489,7 @@ fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_n
                 let _ = wake.send(());
             })),
             pump: None,
+            on_edit: None,
         },
     )
     .unwrap();
@@ -546,10 +533,190 @@ fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_n
     let seen = ide.join().unwrap();
     assert_eq!(seen.stops[0]["reason"], "breakpoint", "{seen:?}");
     assert_eq!(seen.stops[1]["reason"], "breakpoint", "{seen:?}");
-    assert_eq!(seen.frame["name"], "Udfs.Scale", "{seen:?}");
+    assert_eq!(seen.frame["name"], "VBAProject.Udfs.Scale", "{seen:?}");
     assert_eq!(seen.frame["line"], 4, "{seen:?}");
     assert!(
         seen.events.iter().all(|e| e["event"] != "terminated"),
         "{seen:?}"
     );
+}
+
+/// What the IDE saw around an edit.
+#[derive(Debug)]
+struct Edit {
+    /// The adapter's answer to the edit.
+    applied: Value,
+    /// The watch `factor` at the stop after the edit.
+    factor: Value,
+}
+
+/// The IDE for edit and continue: at the first stop it applies `edited` (the module's whole new
+/// text) and continues; at the next stop it reads the watch `factor` and continues.
+fn ide_editing(module: &'static str, line: u32, edited: String, ready: Sender<()>) -> Edit {
+    let mut client = attached(module, line);
+    ready.send(()).unwrap();
+    client.event("stopped");
+    let applied = client.respond(
+        "applyEdits",
+        json!({"edits": [{"source": {"name": module}, "text": edited}]}),
+    );
+    client.request("continue", json!({"threadId": 1}));
+    client.event("stopped");
+    let stack = client.request("stackTrace", json!({"threadId": 1}));
+    let factor = client.respond(
+        "evaluate",
+        json!({"expression": "factor", "frameId": stack["stackFrames"][0]["id"], "context": "watch"}),
+    );
+    client.request("continue", json!({"threadId": 1}));
+    client.request("disconnect", json!({}));
+    Edit { applied, factor }
+}
+
+/// Edit `project`'s `module` (UDFS_CALLING) at a stop in `Scale` during a recalculation: `Three`
+/// returns 4 from its next call, and the host gets the module's new text.
+fn edit_at_a_stop(mut session: HostSession, project: Rc<WorkbookEvents>, module: &'static str) {
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let sheet = session.host().sheets()[0].id();
+    let a1 = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+    let b1 = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+    let debugger = project
+        .debugger()
+        .expect("a project loaded for the debugger");
+    // The text the project compiled (a file's module keeps its Attribute lines), as the IDE
+    // shows and edits it.
+    let text = debugger
+        .modules()
+        .iter()
+        .find(|m| m.name == module)
+        .expect("the module")
+        .text
+        .clone();
+    let line = text
+        .lines()
+        .position(|text| text.trim() == "Scale = x * factor")
+        .map(|index| index as u32 + 1)
+        .expect("the statement's line");
+    let edited = text.replace("Three = 3", "Three = 4");
+    assert_ne!(edited, text);
+    project.clone().install(&mut session);
+    let (wake, woken) = mpsc::channel();
+    let edits = Rc::new(RefCell::new(Vec::new()));
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            pump: None,
+            on_edit: Some(Box::new({
+                let edits = Rc::clone(&edits);
+                move |module: &str, text: &str| {
+                    edits
+                        .borrow_mut()
+                        .push((module.to_string(), text.to_string()));
+                }
+            })),
+        },
+    )
+    .unwrap();
+    let (ready, configured) = mpsc::channel();
+    let ide = {
+        let edited = edited.clone();
+        std::thread::spawn(move || ide_editing(module, line, edited, ready))
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while configured.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "the adapter did not configure");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            assert!(host.idle());
+        }
+    }
+    let enter = |session: &mut HostSession, at, text: &str| {
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted()
+        );
+        drain(session);
+    };
+    enter(&mut session, a1, "7");
+    // Stopped in Scale after `factor = Three()` ran: the edit changes Three from its next call.
+    enter(&mut session, b1, "=Scale(A1)");
+    assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(21.0));
+    enter(&mut session, a1, "8");
+    assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(32.0));
+    while !ide.is_finished() {
+        assert!(Instant::now() < deadline + Duration::from_secs(60));
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    let seen = ide.join().unwrap();
+    assert_eq!(seen.applied["success"], true, "{seen:?}");
+    assert_eq!(seen.factor["body"]["result"], "4", "{seen:?}");
+    assert_eq!(*edits.borrow(), [(module.to_string(), edited)]);
+}
+
+/// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
+/// in the temp folder.
+#[test]
+fn an_edit_at_a_udf_stop_runs_in_the_next_recalculation_and_reaches_the_host() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package()).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_for_debugging(
+        &Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[ModuleSource {
+            name: "Udfs".into(),
+            source: UDFS_CALLING.into(),
+            target: ModuleTarget::Standard,
+        }],
+        10_000,
+    )
+    .unwrap();
+    edit_at_a_stop(session, project, "Udfs");
+}
+
+/// Native-only: as above, for an opened workbook's project (Excel references, Attribute lines).
+#[test]
+fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalculation() {
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", UDFS_CALLING),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(bytes).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
+    let project = calc_host_vba::prepare_file_project_for_debugging(
+        &Placement::thread_default(),
+        &grant,
+        session.host(),
+        "book.xlsm",
+        10_000,
+        true,
+    )
+    .unwrap()
+    .expect("the workbook's project");
+    edit_at_a_stop(session, project, "Module1");
 }

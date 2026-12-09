@@ -14,7 +14,9 @@
 //! with the host. While no VBA runs, requests reach the owner thread through the host's waker
 //! ([`Options::wake`]), and the host's idle handler ([`DebugHost::idle`]) lets the agent answer.
 //! Watch expressions and Immediate lines compile in the stopped procedure against the libraries
-//! the project was compiled with; edit and continue in a workbook project is refused (dc-lgrtp).
+//! the project was compiled with. An edit the IDE applies at a stop compiles the same way; the run
+//! takes it when only the bodies of procedures not on the stack change (CalcVBA's
+//! `Vm3::debug_replace_program`), and the host gets the new module text ([`Options::on_edit`]).
 //! The VBE's Reset (DAP `terminate`) ends the stopped call as `End` does, so its formula gets
 //! `#VALUE!` as in Excel; the session then resets the project's module-level and Static state and
 //! keeps the agent, its breakpoints and the attached IDE.
@@ -58,6 +60,9 @@ pub struct Options {
     /// Run every interval while VBA is stopped and no request arrives (the window's message
     /// loop). It must not start VBA in the stopped session.
     pub pump: Option<(Box<dyn FnMut()>, Duration)>,
+    /// Called on the owner thread when the run takes an edit, with each edited module's name
+    /// and whole text: the host carries it into the workbook's VBA project.
+    pub on_edit: Option<Box<dyn FnMut(&str, &str)>>,
 }
 
 /// The agent in one project session, listening for adapters.
@@ -85,13 +90,11 @@ struct Installed {
     error: Option<io::Error>,
 }
 
-/// What the agent answers an edit with: DNA Calc does not yet carry an edit into the workbook's
-/// VBA project.
-pub const EDIT_REFUSED: &str =
-    "DNA Calc does not apply edits to a running workbook project yet (dc-lgrtp)";
-
-/// The agent's compiler: watches and Immediate lines compile in the stopped procedure.
-struct Compiler<'a>(FrameCompiler<'a>);
+/// The agent's compiler: watches, Immediate lines and edits compile against the project.
+struct Compiler<'a> {
+    frame: FrameCompiler<'a>,
+    on_edit: Option<Box<dyn FnMut(&str, &str)>>,
+}
 
 impl DebugCompiler for Compiler<'_> {
     fn compile_in_frame(
@@ -102,19 +105,26 @@ impl DebugCompiler for Compiler<'_> {
         func: FuncId,
         input: FrameInput<'_>,
     ) -> Result<FrameCode, FrameCompileError> {
-        self.0.compile_in_frame(unit, program, map, func, input)
+        self.frame.compile_in_frame(unit, program, map, func, input)
     }
 
     fn compile_edit(
         &mut self,
-        _unit: usize,
-        _edits: &[(&str, &str)],
-        _linked: &CalcProgram,
+        unit: usize,
+        edits: &[(&str, &str)],
+        linked: &CalcProgram,
     ) -> Result<(CalcProgram, SourceMap), String> {
-        Err(EDIT_REFUSED.into())
+        self.frame.compile_edit(unit, edits, linked)
     }
 
-    fn edited(&mut self, _unit: usize, _edits: &[(&str, &str)]) {}
+    fn edited(&mut self, unit: usize, edits: &[(&str, &str)]) {
+        self.frame.edited(unit, edits);
+        if let Some(on_edit) = self.on_edit.as_mut() {
+            for (module, text) in edits {
+                on_edit(module, text);
+            }
+        }
+    }
 }
 
 struct Installer {
@@ -123,6 +133,7 @@ struct Installer {
     pause: Arc<Mutex<Option<DebugPauseHandle>>>,
     waker: Waker,
     pump: Option<(Box<dyn FnMut()>, Duration)>,
+    on_edit: Option<Box<dyn FnMut(&str, &str)>>,
     installed: Rc<RefCell<Installed>>,
 }
 
@@ -148,7 +159,10 @@ impl DebugInstaller for Installer {
             this.sources,
             target.pause,
         );
-        session.set_compiler(Box::new(Compiler(target.compiler)));
+        session.set_compiler(Box::new(Compiler {
+            frame: target.compiler,
+            on_edit: this.on_edit,
+        }));
         match AttachPoint::open(hello, this.waker) {
             Ok((point, incoming)) => {
                 session.adopt_from(incoming);
@@ -215,6 +229,7 @@ impl DebugHost {
                 pause,
                 waker,
                 pump: options.pump,
+                on_edit: options.on_edit,
                 installed: Rc::clone(&installed),
             }))
             .map_err(io::Error::other)?;
