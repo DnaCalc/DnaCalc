@@ -1037,6 +1037,13 @@ pub enum Request {
     UnloadAddin {
         path: String,
     },
+    /// Debug VBA in the desktop app (dc-21icn): on, the open workbook's enabled VBA project runs
+    /// under the VBA debugger and an IDE attaches to the app's process by its id; off, it runs as
+    /// before, with the edits the IDE made. [`Reply::VbaDebugging`]. A browser worker cannot host
+    /// the debugger and refuses.
+    SetVbaDebugging {
+        on: bool,
+    },
     CalculateName {
         id: (u32, u32),
         version: u64,
@@ -1527,6 +1534,9 @@ pub struct Summary {
     /// Whether the workbook's own VBA project runs (dc-0f1k.22).
     #[serde(default)]
     pub macros: MacroStatus,
+    /// Whether that project runs under the VBA debugger ([`Request::SetVbaDebugging`]).
+    #[serde(default)]
+    pub vba_debugging: bool,
     /// The macro security level in force, and what pins it, always shown on the page (dc-15dk).
     #[serde(default)]
     pub macro_policy: MacroPolicy,
@@ -1936,6 +1946,11 @@ pub enum Reply {
     Trace(crate::parts::Trace),
     UserFunctions(Vec<String>),
     Addins(AddinList),
+    /// Debug VBA's state after [`Request::SetVbaDebugging`]: the process an IDE attaches to while
+    /// it is on.
+    VbaDebugging {
+        process: Option<u32>,
+    },
     NameCalculation(crate::names::NameCalculationReply),
     FormatSelection(Result<crate::format::FormatSelection, String>),
     FormatPreview(Result<Cell, String>),

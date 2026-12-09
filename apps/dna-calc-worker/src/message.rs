@@ -20,6 +20,8 @@ pub enum DesktopCommand<'a> {
     OpenStartupFile,
     ChooseWorkbook,
     Addin(AddinCommand<'a>),
+    /// Debug VBA on or off ([`Request::SetVbaDebugging`]).
+    VbaDebugging(bool),
 }
 
 pub enum AddinCommand<'a> {
@@ -49,6 +51,9 @@ impl PageMessage {
             };
             if let Some(command) = command {
                 return Some(DesktopCommand::Addin(command));
+            }
+            if let Request::SetVbaDebugging { on } = self.message.request {
+                return Some(DesktopCommand::VbaDebugging(on));
             }
         }
 
@@ -85,6 +90,14 @@ impl PageMessage {
 
     pub fn addins(&self, result: Result<AddinList, String>) -> String {
         reply(self.message.id, result.map(Reply::Addins))
+    }
+
+    /// The desktop's answer to Debug VBA: the process an IDE attaches to while it is on.
+    pub fn vba_debugging(&self, result: Result<Option<u32>, String>) -> String {
+        reply(
+            self.message.id,
+            result.map(|process| Reply::VbaDebugging { process }),
+        )
     }
 
     /// The answer to this message while VBA is stopped in the debugger (dc-21icn), given without
@@ -282,6 +295,30 @@ mod tests {
             Ok(FromServer::Failed {
                 id: Some(19),
                 message: crate::server::ADDINS_DESKTOP_ONLY.to_owned(),
+            })
+        );
+
+        // Debug VBA: the desktop answers it; a worker on its own refuses.
+        let debug = call(Request::SetVbaDebugging { on: true }, None);
+        assert!(matches!(
+            debug.desktop_command(false),
+            Some(DesktopCommand::VbaDebugging(true))
+        ));
+        assert_eq!(
+            wire::decode(&debug.vba_debugging(Ok(Some(4242)))),
+            Ok(FromServer::Reply {
+                id: 19,
+                reply: Reply::VbaDebugging {
+                    process: Some(4242)
+                }
+            })
+        );
+        let (text, _) = answer(&mut server, Ok(debug));
+        assert_eq!(
+            wire::decode(&text),
+            Ok(FromServer::Failed {
+                id: Some(19),
+                message: crate::server::VBA_DEBUGGING_DESKTOP_ONLY.to_owned(),
             })
         );
     }

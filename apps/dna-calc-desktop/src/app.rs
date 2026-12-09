@@ -604,6 +604,21 @@ impl App {
                     self.post(&page.addins(result), None);
                     return;
                 }
+                Some(DesktopCommand::VbaDebugging(on)) => {
+                    let result = crate::vba_debug::switch(
+                        &mut self.vba_debugging.borrow_mut(),
+                        &mut self.server.borrow_mut(),
+                        on,
+                        // Requests reach the agent on the 8 ms tick (`tick` calls `idle`).
+                        std::sync::Arc::new(|| {}),
+                        Box::new(calc_platform_desktop::pump_window_messages),
+                    );
+                    // A workbook the person switched off stays off under --debug-vba.
+                    self.vba_debug_tried
+                        .set(Some(self.server.borrow().workbook_id()));
+                    self.post(&page.vba_debugging(result), None);
+                    return;
+                }
                 Some(DesktopCommand::OpenStartupFile) => self.opening.borrow_mut().take(),
                 Some(DesktopCommand::ChooseWorkbook) => {
                     match calc_platform_desktop::dialogs::open_file(

@@ -61,6 +61,32 @@ pub fn answer_in_break(text: &str, bytes: Option<Vec<u8>>) -> BreakAnswer {
     }
 }
 
+/// The page's Debug VBA switch (`Request::SetVbaDebugging`), for the server's workbook: on starts
+/// debugging ([`VbaDebugging::start`]) unless it runs, off stops it ([`VbaDebugging::stop`]).
+/// Debugging of a workbook the server no longer holds is dropped first. The answer is the process
+/// an IDE attaches to while debugging is on.
+pub fn switch(
+    debugging: &mut Option<VbaDebugging>,
+    server: &mut Server,
+    on: bool,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    pump: Box<dyn FnMut()>,
+) -> Result<Option<u32>, String> {
+    if debugging
+        .as_ref()
+        .is_some_and(|current| !current.debugs(server))
+    {
+        *debugging = None;
+    }
+    match (on, debugging.take()) {
+        (true, Some(current)) => *debugging = Some(current),
+        (true, None) => *debugging = Some(VbaDebugging::start(server, wake, pump)?),
+        (false, Some(current)) => current.stop(server)?,
+        (false, None) => {}
+    }
+    Ok(debugging.is_some().then(std::process::id))
+}
+
 /// The workbook's project under the debugger, listening for an IDE.
 pub struct VbaDebugging {
     host: DebugHost,
@@ -164,11 +190,9 @@ impl VbaDebugging {
         Ok(())
     }
 
-    /// Debug VBA off, between calls into the server (the app's `--debug-vba` keeps it on for the
-    /// workbook's life; a page toggle is to come): the agent goes (an attached IDE sees the
+    /// Debug VBA off, between calls into the server: the agent goes (an attached IDE sees the
     /// connection close, the rendezvous file is removed) and the project, with the edits the
     /// IDE made, is compiled to run again.
-    #[cfg_attr(all(windows, not(test)), allow(dead_code))]
     pub fn stop(self, server: &mut Server) -> Result<(), String> {
         let settled = self.settle(server);
         let Self { host, workbook, .. } = self;
@@ -550,5 +574,71 @@ mod tests {
             debugging.idle();
         }
         debugging.stop(&mut server).unwrap();
+    }
+
+    /// Native-only: the agent listens on a loopback socket and writes the rendezvous file in the
+    /// temp folder. The page's Debug VBA switch: refused before the person enabled the macros;
+    /// on listens (the summary says so), on again keeps it, off removes the rendezvous file, and
+    /// a replaced workbook drops the old one's debugging.
+    #[test]
+    fn the_pages_debug_vba_switch_turns_the_debugger_on_and_off() {
+        let _one = ONE_HOST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = vba_project::replace_sources(
+            LOCAL,
+            &[
+                ("Module1", MACROS),
+                ("PrivateModule", "Option Private Module\n"),
+                ("Sheet1", ""),
+                ("ThisWorkbook", ""),
+            ],
+        );
+        let mut server = opened(bytes.clone());
+        let mut debugging = None;
+        let turn = |server: &mut Server, debugging: &mut Option<VbaDebugging>, on| {
+            switch(debugging, server, on, Arc::new(|| {}), Box::new(|| {}))
+        };
+        assert!(turn(&mut server, &mut debugging, true).is_err());
+        assert!(debugging.is_none());
+        assert!(
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .is_ok()
+        );
+        let summary =
+            |server: &mut Server| match server.execute_current(Request::Summary, None).reply {
+                Ok(Reply::Summary(summary)) => summary.vba_debugging,
+                other => panic!("not a summary: {other:?}"),
+            };
+        assert!(!summary(&mut server));
+        let process = Some(std::process::id());
+        assert_eq!(turn(&mut server, &mut debugging, true), Ok(process));
+        let rendezvous = debugging.as_ref().unwrap().rendezvous().to_path_buf();
+        assert!(rendezvous.exists());
+        assert!(summary(&mut server));
+        assert_eq!(turn(&mut server, &mut debugging, true), Ok(process));
+        assert_eq!(turn(&mut server, &mut debugging, false), Ok(None));
+        assert!(!rendezvous.exists());
+        assert!(!summary(&mut server));
+        assert_eq!(turn(&mut server, &mut debugging, false), Ok(None));
+
+        // A replaced workbook: the old one's debugging goes, the new one is not debugged.
+        assert_eq!(turn(&mut server, &mut debugging, true), Ok(process));
+        assert!(
+            server
+                .execute_current(
+                    Request::Open {
+                        name: "other.xlsm".into()
+                    },
+                    Some(bytes)
+                )
+                .reply
+                .is_ok()
+        );
+        assert_eq!(turn(&mut server, &mut debugging, false), Ok(None));
+        assert!(!rendezvous.exists());
+        assert!(!summary(&mut server));
     }
 }

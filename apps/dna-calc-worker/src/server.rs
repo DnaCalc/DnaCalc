@@ -882,6 +882,9 @@ impl Server {
                 Request::LoadAddinNative
                 | Request::LoadAddin { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
+                // The VBA debugger's agent listens on a socket: the desktop app answers this
+                // itself (dc-21icn).
+                Request::SetVbaDebugging { .. } => Err(VBA_DEBUGGING_DESKTOP_ONLY.to_owned()),
                 Request::CalculateName {
                     id,
                     version,
@@ -2359,6 +2362,7 @@ impl Server {
                 },
                 crate::workbook::Macros::Enabled => wire::MacroStatus::Enabled,
             },
+            vba_debugging: self.book.debugging(),
             template: self.book.output_format().is_template(),
             undo: self.book.session().history_depth().0,
             redo: self.book.session().history_depth().1,
@@ -5636,6 +5640,9 @@ fn area(area: Area) -> Result<GridArea, String> {
 /// What a worker without a native host answers to an add-in load or unload (dc-0f1k.23).
 pub const ADDINS_DESKTOP_ONLY: &str =
     "Add-ins (.xll, .xlam) load in the DNA Calc desktop app; a browser page cannot load them";
+/// What a worker without a native host answers to Debug VBA (dc-21icn).
+pub const VBA_DEBUGGING_DESKTOP_ONLY: &str =
+    "Debug VBA runs in the DNA Calc desktop app; a browser page cannot host the VBA debugger";
 
 const OVERHANG_COLUMNS: u32 = 2048;
 const OVERHANG_CELLS: u64 = 32_768;
