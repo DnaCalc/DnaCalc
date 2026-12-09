@@ -2,7 +2,8 @@
 //! (`calcvba_dap::serve`, what `calcvba-cli dap` runs for DNA Kode) attaches to this process by
 //! its id, sets a breakpoint in a worksheet function, and the recalculation of a formula calling
 //! it stops there on this thread. The adapter reads the stack and the locals, continues, and the
-//! formula's result is published once the call returns.
+//! formula's result is published once the call returns. The VBE's Reset at the stop ends the call:
+//! the cell gets #VALUE!, as in Excel, and the IDE stays attached.
 use std::cell::RefCell;
 use std::io::{BufReader, PipeWriter};
 use std::rc::Rc;
@@ -120,9 +121,11 @@ struct Seen {
     edit: Value,
 }
 
-/// The IDE: attach by process id, set a breakpoint at `line` of `module`, tell the owner thread
-/// it may calculate, then read the stop and continue.
-fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen {
+/// A process has one rendezvous file: one debug host at a time.
+static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Attach by process id and set a breakpoint at `line` of `module`.
+fn attached(module: &str, line: u32) -> Client {
     let mut client = Client::start();
     client.request(
         "initialize",
@@ -139,6 +142,13 @@ fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen
         "{breakpoints}"
     );
     client.request("configurationDone", json!({}));
+    client
+}
+
+/// The IDE: attach, set the breakpoint, tell the owner thread it may calculate, then read the
+/// stop and continue.
+fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen {
+    let mut client = attached(module, line);
     ready.send(()).unwrap();
     let stopped = client.event("stopped");
     // Leave the owner thread waiting long enough to run its pump.
@@ -234,8 +244,6 @@ fn debug_a_recalculation(
     project: Rc<WorkbookEvents>,
     module: &'static str,
 ) {
-    // A process has one rendezvous file: one debug host at a time.
-    static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_HOST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -424,4 +432,124 @@ fn an_opened_workbook_project_stops_in_its_udf_under_the_debugger() {
     .unwrap()
     .expect("the workbook's project");
     debug_a_recalculation(session, project, "Module1");
+}
+
+/// What the IDE saw around a Reset.
+#[derive(Debug)]
+struct Reset {
+    /// The stop it reset at, and the next one.
+    stops: [Value; 2],
+    /// The top frame at the second stop.
+    frame: Value,
+    /// Events other than the ones it waited for (no `terminated`: it stays attached).
+    events: Vec<Value>,
+}
+
+/// The IDE for a Reset: at the first stop it asks for the VBE's Reset (DAP `terminate`), then
+/// waits for the next stop at the same breakpoint and continues.
+fn ide_resetting(module: &'static str, line: u32, ready: Sender<()>) -> Reset {
+    let mut client = attached(module, line);
+    ready.send(()).unwrap();
+    let first = client.event("stopped");
+    client.request("terminate", json!({}));
+    let second = client.event("stopped");
+    let stack = client.request("stackTrace", json!({"threadId": 1}));
+    client.request("continue", json!({"threadId": 1}));
+    client.request("disconnect", json!({}));
+    Reset {
+        stops: [first, second],
+        frame: stack["stackFrames"][0].clone(),
+        events: client.events,
+    }
+}
+
+/// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
+/// in the temp folder.
+#[test]
+fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_next_recalculation()
+{
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package()).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_for_debugging(
+        &Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[ModuleSource {
+            name: "Udfs".into(),
+            source: UDFS.into(),
+            target: ModuleTarget::Standard,
+        }],
+        10_000,
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let a1 = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+    let b1 = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+    let debugger = project.debugger().expect("a project loaded for the debugger");
+    project.clone().install(&mut session);
+    let (wake, woken) = mpsc::channel();
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            pump: None,
+        },
+    )
+    .unwrap();
+    let (ready, configured) = mpsc::channel();
+    let ide = std::thread::spawn(move || ide_resetting("Udfs", 4, ready));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while configured.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "the adapter did not configure");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            assert!(host.idle());
+        }
+    }
+    let enter = |session: &mut HostSession, at, text: &str| {
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted()
+        );
+        drain(session);
+    };
+    enter(&mut session, a1, "7");
+    // Stops in Scale; the IDE resets there. The call ends, the recalculation completes and the
+    // cell gets #VALUE!, as Excel gives it (dba1's VBE answers D1 d, Excel 16.0 build 20625).
+    enter(&mut session, b1, "=Scale(A1)");
+    assert_eq!(
+        value(&session, 1, 2),
+        calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value)
+    );
+    // The IDE stayed attached and the breakpoint stays: the next recalculation stops again.
+    enter(&mut session, a1, "8");
+    assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(24.0));
+    while !ide.is_finished() {
+        assert!(Instant::now() < deadline + Duration::from_secs(60));
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    let seen = ide.join().unwrap();
+    assert_eq!(seen.stops[0]["reason"], "breakpoint", "{seen:?}");
+    assert_eq!(seen.stops[1]["reason"], "breakpoint", "{seen:?}");
+    assert_eq!(seen.frame["name"], "Udfs.Scale", "{seen:?}");
+    assert_eq!(seen.frame["line"], 4, "{seen:?}");
+    assert!(
+        seen.events.iter().all(|e| e["event"] != "terminated"),
+        "{seen:?}"
+    );
 }

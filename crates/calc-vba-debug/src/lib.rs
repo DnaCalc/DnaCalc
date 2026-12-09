@@ -15,6 +15,9 @@
 //! ([`Options::wake`]), and the host's idle handler ([`DebugHost::idle`]) lets the agent answer.
 //! Watch expressions and Immediate lines compile in the stopped procedure against the libraries
 //! the project was compiled with; edit and continue in a workbook project is refused (dc-lgrtp).
+//! The VBE's Reset (DAP `terminate`) ends the stopped call as `End` does, so its formula gets
+//! `#VALUE!` as in Excel; the session then resets the project's module-level and Static state and
+//! keeps the agent, its breakpoints and the attached IDE.
 //!
 //! Native only: the agent listens on a socket and the rendezvous file lives in the temp folder.
 
@@ -159,12 +162,16 @@ impl DebugInstaller for Installer {
         this.installed.borrow_mut().tap = Some(session.output_tap());
         let session = Rc::new(RefCell::new(session));
         let idle = Rc::clone(&session);
+        let reset = Rc::clone(&session);
         DebugInstall {
             host: Box::new(AgentHost(session)),
             idle: Box::new(move |vm: &mut Vm3<'a>| {
                 // A pause or terminate request has nothing to stop while no VBA runs.
                 let _ = idle.borrow_mut().attention(vm);
             }),
+            // The VBE's Reset (DAP terminate): the session resets the project once the call has
+            // returned, or after the idle handler, and keeps the agent.
+            take_reset: Box::new(move || reset.borrow_mut().take_reset()),
         }
     }
 }
