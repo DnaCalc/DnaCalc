@@ -812,7 +812,9 @@ mod tests {
 
     /// `StopMacro` stops at a `Stop` between two writes; `Unused` never runs (the IDE's
     /// breakpoint).
-    const STOP_MACRO: &str = "Attribute VB_Name = \"Module1\"\nPublic Sub StopMacro()\n    Range(\"F1\").Value = 1\n    Stop\n    Range(\"F2\").Value = 2\nEnd Sub\n\nPublic Sub Unused()\n    Range(\"H1\").Value = 1\nEnd Sub\n";
+    /// `State` reads Application.CalculationState for a watch at the Stop (a watch naming it
+    /// directly is refused while the project does not use it, dc-k7ic2).
+    const STOP_MACRO: &str = "Attribute VB_Name = \"Module1\"\nPublic Sub StopMacro()\n    Range(\"F1\").Value = 1\n    Stop\n    Range(\"F2\").Value = 2\nEnd Sub\n\nPublic Sub Unused()\n    Range(\"H1\").Value = 1\nEnd Sub\n\nPublic Function State() As Long\n    State = Application.CalculationState\nEnd Function\n";
 
     /// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous
     /// file from the temp folder. A macro (run as COM's Application.Run runs it; the page has no
@@ -896,9 +898,10 @@ mod tests {
             };
             let read_a1 = read("Range(\"A1\").Value");
             let read_b1 = read("Range(\"B1\").Value");
+            let state = read("State()");
             client.request("continue", json!({"threadId": 1}));
             client.request("disconnect", json!({}));
-            (stack["stackFrames"].clone(), read_a1, read_b1)
+            (stack["stackFrames"].clone(), read_a1, read_b1, state)
         });
         let deadline = Instant::now() + Duration::from_secs(60);
         while configured.try_recv().is_err() {
@@ -920,7 +923,7 @@ mod tests {
             ),
             other => panic!("not a macro run: {other:?}"),
         }
-        let (frames, read_a1, read_b1) = ide.join().unwrap();
+        let (frames, read_a1, read_b1, state) = ide.join().unwrap();
         assert_eq!(
             frames[0]["name"], "VBAProject.Module1.StopMacro",
             "{frames}"
@@ -930,6 +933,8 @@ mod tests {
         // At the stop: A1 took the entry, B1 had not recalculated.
         assert_eq!(read_a1["body"]["result"], "5", "{read_a1}");
         assert_eq!(read_b1["body"]["result"], "3", "{read_b1}");
+        // Its calculation is pending: xlPending (2), as Excel reports it there (dba1 D3 b).
+        assert_eq!(state["body"]["result"], "2", "{state}");
         settle(&mut server);
         assert_eq!(held(&server, 1, 1), Some(5.0));
         assert_eq!(number(&server, 1, 2), Some(15.0));

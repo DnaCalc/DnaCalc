@@ -1804,14 +1804,17 @@ fn an_external_call_is_rejected_while_calls_are_refused_and_served_after() {
     let _apartment = Apartment::new();
     let projection = projection();
     let app = projection.application().unwrap();
-    let marshalled =
-        Marshalled(unsafe { CoMarshalInterThreadInterfaceInStream(&IDispatch::IID, &app) }.unwrap());
+    let marshalled = Marshalled(
+        unsafe { CoMarshalInterThreadInterfaceInStream(&IDispatch::IID, &app) }.unwrap(),
+    );
     let (ask, asked) = mpsc::channel::<()>();
     let (answer, answers) = mpsc::channel::<Option<Result<u32, HRESULT>>>();
     // The external client, in the multithreaded apartment: one call each time it is asked.
     let client = std::thread::spawn(move || {
         let marshalled = marshalled;
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().unwrap();
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .unwrap();
         let app: IDispatch = unsafe { CoGetInterfaceAndReleaseStream(&marshalled.0) }.unwrap();
         answer.send(None).unwrap();
         for () in asked {
