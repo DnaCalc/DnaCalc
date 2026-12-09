@@ -181,6 +181,15 @@ impl App {
 
 pub(crate) const CALC_FONT_LICENCE: &str = "apps/dna-calc/web/fonts/LICENSE.txt";
 
+/// The names of the icon files a page links and the site's page rewriting gives the asset prefix.
+pub(crate) const PAGE_ICON_LINKS: [&str; 5] = [
+    "favicon.ico",
+    "dna-calc.svg",
+    "formula-explorer.svg",
+    "apple-touch-icon.png",
+    "manifest.json",
+];
+
 /// The applications.
 pub static APPS: [App; 3] = [
     App {
@@ -192,7 +201,15 @@ pub static APPS: [App; 3] = [
         page: "apps/dna-onecalc/web/index.html",
         stack_bytes: PAGE_STACK_BYTES,
         scripts: &[],
-        files: &[],
+        // The icons index.html links; apps/dna-strand/icons/make-icons.py writes them (dc-9oe02).
+        files: &[
+            "apps/dna-onecalc/web/icons/favicon.ico",
+            "apps/dna-strand/icons/formula-explorer.svg",
+            "apps/dna-onecalc/web/icons/apple-touch-icon.png",
+            "apps/dna-onecalc/web/icons/manifest.json",
+            "apps/dna-onecalc/web/icons/icon-192.png",
+            "apps/dna-onecalc/web/icons/icon-512.png",
+        ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
             "apps/dna-onecalc/web/css/surface.css",
@@ -240,6 +257,13 @@ pub static APPS: [App; 3] = [
             "apps/dna-calc/web/fonts/calc-mono-italic.woff2",
             "apps/dna-calc/web/fonts/calc-mono-bold-italic.woff2",
             CALC_FONT_LICENCE,
+            // The icons index.html links; apps/dna-strand/icons/make-icons.py writes them.
+            "apps/dna-calc/web/icons/favicon.ico",
+            "apps/dna-strand/icons/dna-calc.svg",
+            "apps/dna-calc/web/icons/apple-touch-icon.png",
+            "apps/dna-calc/web/icons/manifest.json",
+            "apps/dna-calc/web/icons/icon-192.png",
+            "apps/dna-calc/web/icons/icon-512.png",
         ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
@@ -785,6 +809,8 @@ pub(crate) fn content_type(name: &str) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("woff2") => "font/woff2",
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
         _ => match name.rsplit('/').next() {
             Some("LICENSE") => "text/plain; charset=utf-8",
             _ => "application/octet-stream",
@@ -5209,6 +5235,8 @@ mod tests {
         assert_eq!(served_name("/a%2fb"), None);
         assert_eq!(content_type("assets/x/a_bg.wasm"), "application/wasm");
         assert_eq!(content_type("LICENSE"), "text/plain; charset=utf-8");
+        assert_eq!(content_type("assets/x/icon-192.png"), "image/png");
+        assert_eq!(content_type("assets/x/dna-calc.svg"), "image/svg+xml");
     }
 
     #[test]

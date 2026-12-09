@@ -716,6 +716,13 @@ fn app_page(mut page: String, prefix: &str) -> Result<String, String> {
         }
         page = page.replace(&from, &format!("{attribute}=\"{prefix}/{name}\""));
     }
+    // The icons and manifest the page links sit beside its scripts (dc-9oe02).
+    for name in app::PAGE_ICON_LINKS {
+        page = page.replace(
+            &format!("href=\"{name}\""),
+            &format!("href=\"{prefix}/{name}\""),
+        );
+    }
     Ok(page)
 }
 
@@ -1487,6 +1494,40 @@ fn rollback(ws: &Workspace, site: &Site, release: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: the site's page rewriting, a packaging step that runs on the build machine.
+    #[test]
+    fn an_app_page_links_its_scripts_icons_and_manifest_under_the_asset_prefix() {
+        let page = app_page(
+            [
+                r#"<link rel="stylesheet" href="app.css">"#,
+                r#"<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">"#,
+                r#"<link rel="icon" href="dna-calc.svg" type="image/svg+xml">"#,
+                r#"<link rel="apple-touch-icon" href="apple-touch-icon.png">"#,
+                r#"<link rel="manifest" href="manifest.json">"#,
+                r#"<script type="module" src="boot.js"></script>"#,
+            ]
+            .concat(),
+            "/assets/0123",
+        )
+        .unwrap();
+        for name in [
+            "app.css",
+            "favicon.ico",
+            "dna-calc.svg",
+            "apple-touch-icon.png",
+            "manifest.json",
+        ] {
+            assert!(
+                page.contains(&format!(r#"href="/assets/0123/{name}""#)),
+                "{name}: {page}"
+            );
+        }
+        assert!(page.contains(r#"src="/assets/0123/boot.js""#));
+        // Pages without icons (the classic preview) keep working.
+        let plain = r#"<link href="app.css"><script src="boot.js"></script>"#;
+        assert!(app_page(plain.into(), "/a").is_ok());
+    }
 
     /// Native-only: exercises the Cargo text/metadata boundary used during local packaging.
     #[test]

@@ -153,6 +153,13 @@ impl Shell {
             });
             wc.hInstance = instance;
             wc.lpszClassName = class.as_ptr();
+            if name == "XLMAIN" {
+                // The executable's application icon (icon resource 1, which both desktop apps'
+                // version.rc name) on the frame: title bar, taskbar button and Alt+Tab. A shared
+                // resource icon lets Windows take each size from the resource (the small one too).
+                // An executable without it (tests) gets null, the default icon.
+                wc.hIcon = unsafe { LoadIconW(instance, std::ptr::without_provenance(1)) };
+            }
             if unsafe { RegisterClassW(&wc) } == 0
                 && unsafe { GetLastError() } != ERROR_CLASS_ALREADY_EXISTS
             {

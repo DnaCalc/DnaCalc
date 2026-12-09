@@ -351,7 +351,7 @@ pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String>
     let root = &ws.root;
     write_nested(
         &staging.join("favicon.ico"),
-        &read(&root.join("apps/dna-calc-desktop/icon/calc.ico"))?,
+        &read(&root.join("apps/dna-calc/web/icons/favicon.ico"))?,
     )?;
     let mut css = dna_strand::stylesheet();
     css.push_str(&source(root, "docs/site/site.css")?);
@@ -970,11 +970,13 @@ fn markdown_doc(root: &Path, path: &str) -> Result<(String, String), String> {
 
 pub(super) fn with_site_metadata(page: String, prefix: &str) -> String {
     let discovery = llms::DESCRIBED_BY;
-    page.replacen(
-        "<title>",
-        &format!(r#"<link rel="icon" href="{prefix}/favicon.ico">{discovery}<title>"#),
-        1,
-    )
+    // An app page links its own icons (dc-9oe02); the others take the site's.
+    let icon = if page.contains(r#"rel="icon""#) {
+        String::new()
+    } else {
+        format!(r#"<link rel="icon" href="{prefix}/favicon.ico">"#)
+    };
+    page.replacen("<title>", &format!("{icon}{discovery}<title>"), 1)
 }
 
 /// The small formula box for pages about something else (fxi1 pick 18): the cold-start field and

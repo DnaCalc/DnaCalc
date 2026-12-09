@@ -124,8 +124,10 @@ taskbar at 100 %). No wordmark at any size.
 - **DNA Calc - Formula Explorer** (`formula-explorer.svg`): teal-400 tile (OneCalc's colour);
   the two petrol-800 blocks form an equals sign.
 
-`python apps/dna-strand/icons/make-icons.py` writes both executables' `.ico` (which the MSIs and
-the site's favicon reuse) and each web app's `web/icons/` (favicon, touch and manifest icons);
+`python apps/dna-strand/icons/make-icons.py` writes both executables' `.ico` (which the MSIs
+reuse; the window class takes the same icon from the executable, so the title bar and taskbar show
+it) and each web app's `web/icons/` (favicon, touch and manifest icons; DNA Calc's favicon is also
+the site's);
 `--check` compares them with a fresh render, `--exe X.exe --ico Y.ico` checks a built executable.
 Fills must be `palette.rs` colours; the script refuses others.
 
