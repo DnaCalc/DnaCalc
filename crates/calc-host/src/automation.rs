@@ -620,6 +620,22 @@ impl WorkbookAutomation {
     pub fn is_lent(&self) -> bool {
         event_loan(self, |_| ()).is_some()
     }
+    /// Run `call` on the session a running macro or event lent this workbook ([`Self::is_lent`]):
+    /// `None` when nothing is lent or the loan is in use (VBA stopped inside a calculation or a
+    /// write). While VBA is stopped in the debugger the host takes the person's entries this way
+    /// (dc-dkxbo).
+    pub fn with_lent_session<T>(&self, call: impl FnOnce(&mut HostSession) -> T) -> Option<T> {
+        let mut call = Some(call);
+        let mut value = None;
+        crate::runtime::BookHandle::with_loaned_session(self, &mut |session| {
+            if let Some(call) = call.take() {
+                value = Some(call(session));
+            }
+            Ok(())
+        })?
+        .ok()?;
+        value
+    }
     /// The workbook object identity for the current scope.
     pub fn workbook_object(&self) -> Result<ObjectRef, AutoError> {
         let meta = self.metadata()?;

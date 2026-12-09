@@ -344,6 +344,8 @@ pub struct RuntimeState {
     pub timings: Timings,
     pub transport: Health,
     pub download_unconfirmed: bool,
+    /// VBA is stopped in the desktop app's debugger (`Event::VbaStopped`, dc-dkxbo).
+    pub vba_stopped: bool,
     pub pending_actions: usize,
     pub saving: bool,
     pub replacing: bool,
@@ -438,6 +440,7 @@ impl Default for RuntimeState {
             timings: Timings::default(),
             transport: Health::default(),
             download_unconfirmed: false,
+            vba_stopped: false,
             pending_actions: 0,
             saving: false,
             replacing: false,

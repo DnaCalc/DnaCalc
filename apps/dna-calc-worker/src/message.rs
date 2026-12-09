@@ -15,6 +15,10 @@ pub const BREAK_MODE: &str = "Can't execute code in break mode";
 pub const BREAK_MODE_TITLE: &str = "Microsoft Visual Basic for Applications";
 /// The answer to any other request from the page while VBA is stopped in the debugger.
 pub const VBA_STOPPED: &str = "VBA is stopped in the debugger: continue or reset it there";
+/// The answer to an entry while VBA is stopped inside a calculation, where Excel ignores typing
+/// (dba1 D1 b), or with no project to take it (dc-dkxbo).
+pub const VBA_STOPPED_IN_CALCULATION: &str =
+    "VBA is stopped inside a calculation: continue or reset it in the debugger before editing";
 
 pub enum DesktopCommand<'a> {
     OpenStartupFile,
@@ -102,13 +106,24 @@ impl PageMessage {
 
     /// The answer to this message while VBA is stopped in the debugger (dc-21icn), given without
     /// the server, which the stopped call holds, and whether it starts a macro (the desktop then
-    /// shows VBA's message box, [`BREAK_MODE`]). Nothing reaches the workbook: in Excel's break
-    /// mode a macro does not run (dba1 D3 a) and typing into a cell is ignored (D1 b).
-    pub fn in_break(&self) -> (String, bool) {
+    /// shows VBA's message box, [`BREAK_MODE`]). A macro does not run (Excel's break mode, dba1
+    /// D3 a). An entry the page sends as made while stopped ([`Request::EnterWhileStopped`]) goes
+    /// to `entries`, the session the stopped macro or event lent (dc-dkxbo); anything else is
+    /// refused.
+    pub fn in_break(&self, entries: Option<&crate::workbook::StoppedEntries>) -> (String, bool) {
         let request = match &self.message.request {
             Request::Command(envelope) => envelope.request.as_ref(),
             request => request,
         };
+        if let Request::EnterWhileStopped { at, text } = request {
+            let entered = match (at.cell(), entries) {
+                (None, _) => Err("not a cell".to_owned()),
+                (Some(_), None) => Err(VBA_STOPPED_IN_CALCULATION.to_owned()),
+                (Some(at), Some(entries)) => entries.enter(at, text.clone()),
+            };
+            let entered = entered.map(|()| Reply::EnteredWhileStopped);
+            return (reply(self.message.id, entered), false);
+        }
         let starts_macro = matches!(request, Request::RunVbaProcedure { .. });
         let message = if starts_macro {
             BREAK_MODE
@@ -144,6 +159,12 @@ fn reply(id: u64, result: Result<Reply, String>) -> String {
 
 pub fn failure(id: Option<u64>, message: String) -> String {
     wire::encode(&FromServer::Failed { id, message })
+}
+
+/// The desktop's notice to the page that VBA stopped in the debugger, or that the call that
+/// stopped returned (dc-dkxbo).
+pub fn vba_stopped(workbook: u64, stopped: bool) -> String {
+    wire::encode(&FromServer::Event(Event::VbaStopped { workbook, stopped }))
 }
 
 pub fn started() -> String {
@@ -222,7 +243,7 @@ mod tests {
                 procedure: "Main".into(),
             }),
         ] {
-            let (text, starts_macro) = call(request, None).in_break();
+            let (text, starts_macro) = call(request, None).in_break(None);
             assert!(starts_macro);
             assert_eq!(failed(&text), (Some(19), BREAK_MODE.to_owned()));
         }
@@ -236,10 +257,35 @@ mod tests {
             Request::Summary,
             server.envelope(Request::New),
         ] {
-            let (text, starts_macro) = call(request, None).in_break();
+            let (text, starts_macro) = call(request, None).in_break(None);
             assert!(!starts_macro);
             assert_eq!(failed(&text), (Some(19), VBA_STOPPED.to_owned()));
         }
+        // An entry the page made while stopped needs a lent session (dc-dkxbo); a server that is
+        // not stopped refuses it.
+        let entry = Request::EnterWhileStopped {
+            at: wire::Key::of(at),
+            text: "9".into(),
+        };
+        let (text, starts_macro) = call(entry.clone(), None).in_break(None);
+        assert!(!starts_macro);
+        assert_eq!(
+            failed(&text),
+            (Some(19), VBA_STOPPED_IN_CALCULATION.to_owned())
+        );
+        let mut server = server;
+        let (text, _) = answer(&mut server, Ok(call(entry, None)));
+        assert_eq!(
+            failed(&text),
+            (Some(19), crate::server::VBA_NOT_STOPPED.to_owned())
+        );
+        assert_eq!(
+            wire::decode(&vba_stopped(3, true)),
+            Ok(FromServer::Event(Event::VbaStopped {
+                workbook: 3,
+                stopped: true
+            }))
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

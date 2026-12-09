@@ -161,6 +161,8 @@ pub struct Controller {
     pub timings: ModelField<Timings>,
     pub transport: ModelField<port::Health>,
     pub download_unconfirmed: ModelField<bool>,
+    /// VBA is stopped in the desktop app's debugger (dc-dkxbo).
+    pub vba_stopped: ModelField<bool>,
     pub pending_actions: ModelField<usize>,
     pub saving: ModelField<bool>,
     pub replacing: ModelField<bool>,
@@ -416,6 +418,11 @@ impl Controller {
                 model,
                 |m| &m.runtime.download_unconfirmed,
                 |m| &mut m.runtime.download_unconfirmed,
+            ),
+            vba_stopped: Field::new(
+                model,
+                |m| &m.runtime.vba_stopped,
+                |m| &mut m.runtime.vba_stopped,
             ),
             pending_actions: Field::new(
                 model,
@@ -731,6 +738,19 @@ impl Controller {
     /// Projection controls bracket binary fragments. Only a closed transaction and its
     /// completion barrier replace the root a skin can read.
     fn receive(&self, event: Event) {
+        // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
+        // That VBA went on holds whatever workbook it names.
+        if let Event::VbaStopped { workbook, stopped } = event {
+            if !stopped || self.summary.with_untracked(|s| s.workbook) == workbook {
+                self.vba_stopped.set(stopped);
+                if stopped {
+                    self.say("VBA is stopped in the debugger", false);
+                } else {
+                    self.say("VBA went on", false);
+                }
+            }
+            return;
+        }
         if let Event::WorkbookEventFailed {
             workbook,
             event,
@@ -971,7 +991,8 @@ impl Controller {
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
-            | Event::WorkbookEventFailed { .. } => {
+            | Event::WorkbookEventFailed { .. }
+            | Event::VbaStopped { .. } => {
                 unreachable!("owner controls are handled above")
             }
         };
@@ -989,7 +1010,8 @@ impl Controller {
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
-            | Event::WorkbookEventFailed { .. } => {
+            | Event::WorkbookEventFailed { .. }
+            | Event::VbaStopped { .. } => {
                 unreachable!("owner controls are handled above")
             }
             Event::ProjectionFailed { .. } => {

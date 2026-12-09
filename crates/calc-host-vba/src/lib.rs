@@ -513,6 +513,14 @@ impl WorkbookEvents {
     pub fn debugger(&self) -> Option<calc_vba::debug::DebugSession> {
         self.project.debugger()
     }
+    /// Run `call` on the session a running macro or event of this project lent: `None` when
+    /// nothing is lent or the loan is in use (`WorkbookAutomation::with_lent_session`, dc-dkxbo).
+    pub fn with_lent_session<T>(
+        &self,
+        call: impl FnOnce(&mut calc_host::HostSession) -> T,
+    ) -> Option<T> {
+        self.automation.with_lent_session(call)
+    }
     /// File providers may compose native entries before publishing the complete registry. The
     /// table holds the workbook's own project ([`calc_host::CallableTable::with_workbook_project`]):
     /// a call of a name it does not hold is #NAME?, as Excel gives it, not a refusal.

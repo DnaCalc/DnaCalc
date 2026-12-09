@@ -885,6 +885,7 @@ impl Server {
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).
                 Request::SetVbaDebugging { .. } => Err(VBA_DEBUGGING_DESKTOP_ONLY.to_owned()),
+                Request::EnterWhileStopped { .. } => Err(VBA_NOT_STOPPED.to_owned()),
                 Request::CalculateName {
                     id,
                     version,
@@ -4194,7 +4195,8 @@ impl Server {
             | Event::SaveReady { .. }
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
-            | Event::WorkbookEventFailed { .. } => true,
+            | Event::WorkbookEventFailed { .. }
+            | Event::VbaStopped { .. } => true,
         });
     }
 
@@ -5643,6 +5645,9 @@ pub const ADDINS_DESKTOP_ONLY: &str =
 /// What a worker without a native host answers to Debug VBA (dc-21icn).
 pub const VBA_DEBUGGING_DESKTOP_ONLY: &str =
     "Debug VBA runs in the DNA Calc desktop app; a browser page cannot host the VBA debugger";
+/// What the server answers to an entry sent as made while VBA is stopped, when it is not stopped
+/// (it continued first): the page enters the cell again as usual (dc-dkxbo).
+pub const VBA_NOT_STOPPED: &str = "VBA is no longer stopped in the debugger; enter the cell again";
 
 const OVERHANG_COLUMNS: u32 = 2048;
 const OVERHANG_CELLS: u64 = 32_768;
@@ -7489,7 +7494,8 @@ mod tile_tests {
                 | Event::SaveReady { .. }
                 | Event::MacroFiles { .. }
                 | Event::MountWritesPending { .. }
-                | Event::WorkbookEventFailed { .. } => {
+                | Event::WorkbookEventFailed { .. }
+                | Event::VbaStopped { .. } => {
                     unreachable!("projection helper removes owner controls")
                 }
             }

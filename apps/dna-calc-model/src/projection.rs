@@ -1044,6 +1044,15 @@ pub enum Request {
     SetVbaDebugging {
         on: bool,
     },
+    /// A cell entry the person made while VBA is stopped in the debugger ([`Event::VbaStopped`],
+    /// dc-dkxbo). Not a command: the command that stopped is still active. At a macro's `Stop`
+    /// Excel takes the entry at once, its calculation pending and its Change dropped (dba1 D3 b,
+    /// D4); stopped inside a calculation it ignores the typing (D1 b), and this is refused.
+    /// [`Reply::EnteredWhileStopped`]. A server whose VBA is not stopped refuses it.
+    EnterWhileStopped {
+        at: Key,
+        text: String,
+    },
     CalculateName {
         id: (u32, u32),
         version: u64,
@@ -1951,6 +1960,8 @@ pub enum Reply {
     VbaDebugging {
         process: Option<u32>,
     },
+    /// [`Request::EnterWhileStopped`] took the entry; its calculation waits for VBA to continue.
+    EnteredWhileStopped,
     NameCalculation(crate::names::NameCalculationReply),
     FormatSelection(Result<crate::format::FormatSelection, String>),
     FormatPreview(Result<Cell, String>),
@@ -2270,6 +2281,13 @@ pub enum Event {
     SaveReady {
         workbook: u64,
         token: u64,
+    },
+    /// VBA stopped in the debugger, or the call that stopped returned (`stopped` false), in the
+    /// desktop app (dc-dkxbo). While it is stopped the server answers nothing: the page sends
+    /// entries as [`Request::EnterWhileStopped`].
+    VbaStopped {
+        workbook: u64,
+        stopped: bool,
     },
     /// A macro wrote `count` more files (Chart.Export); the page takes them with
     /// [`Request::TakeMacroFile`] and offers each as a download.

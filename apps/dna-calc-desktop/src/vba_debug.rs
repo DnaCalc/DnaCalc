@@ -8,6 +8,9 @@
 //! a breakpoint then stops on this thread, inside the call into the server; while it is stopped the
 //! agent runs the host's pump between the IDE's requests, and [`VbaDebugging::in_break`] says so:
 //! a page message the pump dispatches then must not reach the server, which the stopped call holds.
+//! The page is told VBA stopped, and that it went on once the call returned (`Event::VbaStopped`);
+//! meanwhile it sends a cell entry as made while stopped, which goes to the session the stopped
+//! macro or event lent ([`StoppedEntries`], dc-dkxbo).
 //! When no VBA runs, the waker tells the owner thread to call [`VbaDebugging::idle`]. Edits the IDE
 //! applies at a stop are taken into the workbook's VBA project once the call returned
 //! ([`VbaDebugging::settle`]). [`VbaDebugging::stop`] drops the agent (an attached IDE sees the
@@ -26,6 +29,7 @@ use std::time::Duration;
 use calc_vba_debug::{DebugHost, Options};
 use dna_calc_worker::message::PageMessage;
 use dna_calc_worker::server::Server;
+use dna_calc_worker::workbook::StoppedEntries;
 
 /// How often the agent runs the host's pump while VBA is stopped and no request arrives.
 pub const PUMP_INTERVAL: Duration = Duration::from_millis(15);
@@ -43,12 +47,17 @@ pub struct BreakAnswer {
 
 /// What the app answers a page message (its text and the bytes beside it) while VBA is stopped
 /// in the debugger: never the server, which the stopped call holds. As in Excel's break mode, a
-/// macro does not run and VBA says so in its message box; anything else is refused
+/// macro does not run and VBA says so in its message box; an entry the page made while stopped
+/// goes to `entries` ([`VbaDebugging::entries`]); anything else is refused
 /// ([`PageMessage::in_break`]).
-pub fn answer_in_break(text: &str, bytes: Option<Vec<u8>>) -> BreakAnswer {
+pub fn answer_in_break(
+    text: &str,
+    bytes: Option<Vec<u8>>,
+    entries: Option<&StoppedEntries>,
+) -> BreakAnswer {
     match PageMessage::decode(text, bytes) {
         Ok(page) => {
-            let (reply, break_mode_box) = page.in_break();
+            let (reply, break_mode_box) = page.in_break(entries);
             BreakAnswer {
                 reply: Some(reply),
                 break_mode_box,
@@ -71,6 +80,7 @@ pub fn switch(
     on: bool,
     wake: Arc<dyn Fn() + Send + Sync>,
     pump: Box<dyn FnMut()>,
+    notice: Rc<dyn Fn(String)>,
 ) -> Result<Option<u32>, String> {
     if debugging
         .as_ref()
@@ -80,7 +90,7 @@ pub fn switch(
     }
     match (on, debugging.take()) {
         (true, Some(current)) => *debugging = Some(current),
-        (true, None) => *debugging = Some(VbaDebugging::start(server, wake, pump)?),
+        (true, None) => *debugging = Some(VbaDebugging::start(server, wake, pump, notice)?),
         (false, Some(current)) => current.stop(server)?,
         (false, None) => {}
     }
@@ -97,6 +107,12 @@ pub struct VbaDebugging {
     edits: Rc<RefCell<Vec<(String, String)>>>,
     /// Set while the agent runs the pump inside a stop.
     in_break: Rc<Cell<bool>>,
+    /// Set from a stop's first pump until the call that stopped returned: the page was told.
+    stopped: Rc<Cell<bool>>,
+    /// Posts a message to the page.
+    notice: Rc<dyn Fn(String)>,
+    /// What takes the page's entries at a stop: the debugged project's lent session.
+    entries: Option<StoppedEntries>,
 }
 
 impl std::fmt::Debug for VbaDebugging {
@@ -112,24 +128,33 @@ impl VbaDebugging {
     /// Debug VBA on for the server's workbook, whose macros the person enabled. `wake` is called
     /// on another thread when an IDE attaches or sends a request while no VBA runs: it must make
     /// this thread call [`Self::idle`]. `pump` runs while VBA is stopped (the window's messages).
+    /// `notice` posts to the page: at a stop's first pump, that VBA stopped.
     pub fn start(
         server: &mut Server,
         wake: Arc<dyn Fn() + Send + Sync>,
         mut pump: Box<dyn FnMut()>,
+        notice: Rc<dyn Fn(String)>,
     ) -> Result<Self, String> {
         let workbook = server.workbook_id();
         let book = server.book_mut();
         let program = book.name().to_owned();
         let session = book.begin_debugging()?;
+        let entries = book.stopped_entries();
         let edits: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
         let in_break = Rc::new(Cell::new(false));
+        let stopped = Rc::new(Cell::new(false));
         let flag = Rc::clone(&in_break);
+        let told = Rc::clone(&stopped);
+        let tell = Rc::clone(&notice);
         let sink = Rc::clone(&edits);
         let options = Options {
             program,
             wake: Some(wake),
             pump: Some((
                 Box::new(move || {
+                    if !told.replace(true) {
+                        tell(dna_calc_worker::message::vba_stopped(workbook, true));
+                    }
                     let outer = flag.replace(true);
                     pump();
                     flag.set(outer);
@@ -146,6 +171,9 @@ impl VbaDebugging {
                 workbook,
                 edits,
                 in_break,
+                stopped,
+                notice,
+                entries,
             }),
             Err(error) => {
                 let _ = book.end_debugging();
@@ -166,6 +194,11 @@ impl VbaDebugging {
         self.in_break.get()
     }
 
+    /// What takes the page's entries while VBA is stopped ([`answer_in_break`]).
+    pub fn entries(&self) -> Option<&StoppedEntries> {
+        self.entries.as_ref()
+    }
+
     /// The rendezvous file an IDE's adapter reads to attach by process id.
     pub fn rendezvous(&self) -> &Path {
         self.host.rendezvous()
@@ -177,9 +210,13 @@ impl VbaDebugging {
         server.workbook_id() == self.workbook
     }
 
-    /// After a call into the server returned: the edits the run took go into the workbook's VBA
-    /// project. Edits for a workbook the server no longer holds are dropped with it.
+    /// After a call into the server returned: a page told VBA stopped is told it went on, and the
+    /// edits the run took go into the workbook's VBA project. Edits for a workbook the server no
+    /// longer holds are dropped with it.
     pub fn settle(&self, server: &mut Server) -> Result<(), String> {
+        if self.stopped.replace(false) {
+            (self.notice)(dna_calc_worker::message::vba_stopped(self.workbook, false));
+        }
         let edits = std::mem::take(&mut *self.edits.borrow_mut());
         if !self.debugs(server) {
             return Ok(());
@@ -209,7 +246,9 @@ impl VbaDebugging {
 mod tests {
     use super::*;
     use crate::{ide, vba_project};
-    use dna_calc_worker::message::{BREAK_MODE, VBA_STOPPED};
+    use dna_calc_worker::message::{
+        BREAK_MODE, VBA_STOPPED, VBA_STOPPED_IN_CALCULATION, vba_stopped,
+    };
     use dna_calc_worker::wire::{self, FromServer, Intent, Key, Reply, Request, ToServer};
     use dna_calc_worker::workbook::FileOrigin;
     use serde_json::json;
@@ -339,7 +378,13 @@ mod tests {
         );
         let mut server = opened(bytes);
         assert!(
-            VbaDebugging::start(&mut server, Arc::new(|| {}), Box::new(|| {})).is_err(),
+            VbaDebugging::start(
+                &mut server,
+                Arc::new(|| {}),
+                Box::new(|| {}),
+                Rc::new(|_| {})
+            )
+            .is_err(),
             "macros the person did not enable are not debugged"
         );
         assert!(
@@ -350,18 +395,34 @@ mod tests {
         );
         let (wake, woken) = mpsc::channel();
         let pumped = Rc::new(Cell::new(0u32));
+        // An entry the page makes at the stop, inside a calculation: refused (dba1 D1 b).
+        let entries = Rc::new(RefCell::new(None));
+        let entered = Rc::new(RefCell::new(None));
+        let c1 = cell(&server, 1, 3);
         let pump = {
             let pumped = Rc::clone(&pumped);
-            move || pumped.set(pumped.get() + 1)
+            let entries = Rc::clone(&entries);
+            let entered = Rc::clone(&entered);
+            move || {
+                pumped.set(pumped.get() + 1);
+                if entered.borrow().is_none() {
+                    let text = entry(8, c1, "9");
+                    let answer = answer_in_break(&text, None, entries.borrow().as_ref());
+                    *entered.borrow_mut() = Some(answer);
+                }
+            }
         };
+        let (notices, notice) = notices();
         let debugging = VbaDebugging::start(
             &mut server,
             Arc::new(move || {
                 let _ = wake.send(());
             }),
             Box::new(pump),
+            notice,
         )
         .unwrap();
+        *entries.borrow_mut() = debugging.entries().cloned();
         assert!(debugging.rendezvous().exists());
         assert!(server.book().debugging());
         let rendezvous = debugging.rendezvous().to_path_buf();
@@ -400,7 +461,19 @@ mod tests {
         assert_eq!(seen.applied["success"], true, "{seen:?}");
         // The stopped call kept its factor; the next call runs the edit.
         assert_eq!(number(&server, 1, 2), Some(21.0));
+        let entered = entered.take().expect("the pump answered the entry");
+        assert_eq!(
+            failed(&entered),
+            (Some(8), VBA_STOPPED_IN_CALCULATION.to_owned())
+        );
+        assert_eq!(held(&server, 1, 3), None);
+        let workbook = server.workbook_id();
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
         debugging.settle(&mut server).unwrap();
+        assert_eq!(
+            *notices.borrow(),
+            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+        );
         assert!(server.book().changed());
         enter(&mut server, 1, 1, "8");
         settle(&mut server);
@@ -431,6 +504,41 @@ mod tests {
         assert!(!module.contains("Three = 3"), "{module}");
         drop(session);
         server.book_mut().end_debugging().unwrap();
+    }
+
+    fn cell(server: &Server, row: u32, column: u32) -> calc_value::CellKey {
+        let sheet = server.book().host().sheets()[0].id();
+        calc_value::CellKey::new(sheet, row, column).unwrap()
+    }
+
+    /// The page's message for an entry made while VBA is stopped.
+    fn entry(id: u64, at: calc_value::CellKey, text: &str) -> String {
+        let request = Request::EnterWhileStopped {
+            at: Key::of(at),
+            text: text.into(),
+        };
+        wire::encode(&ToServer { id, request })
+    }
+
+    /// What the app posted to the page, and the notice that posts it.
+    fn notices() -> (Rc<RefCell<Vec<String>>>, Rc<dyn Fn(String)>) {
+        let notices: Rc<RefCell<Vec<String>>> = Rc::default();
+        let sink = Rc::clone(&notices);
+        (notices, Rc::new(move |text| sink.borrow_mut().push(text)))
+    }
+
+    fn failed(answer: &BreakAnswer) -> (Option<u64>, String) {
+        match answer.reply.as_deref().map(wire::decode) {
+            Some(Ok(FromServer::Failed { id, message })) => (id, message),
+            other => panic!("not a failure: {other:?}"),
+        }
+    }
+
+    fn replied(answer: &BreakAnswer) -> (u64, Reply) {
+        match answer.reply.as_deref().map(wire::decode) {
+            Some(Ok(FromServer::Reply { id, reply })) => (id, reply),
+            other => panic!("not a reply: {other:?}"),
+        }
     }
 
     /// The value a cell holds: its literal, or what the engine calculated.
@@ -470,12 +578,14 @@ mod tests {
                 .reply
                 .is_ok()
         );
-        let sheet = server.book().host().sheets()[0].id();
-        let c1 = calc_value::CellKey::new(sheet, 1, 3).unwrap();
+        let c1 = cell(&server, 1, 3);
+        let c2 = cell(&server, 2, 3);
         // The page's messages while the macro is stopped, as the app's pump dispatches them.
         let answers = Rc::new(RefCell::new(Vec::new()));
+        let entries = Rc::new(RefCell::new(None));
         let pump = {
             let answers = Rc::clone(&answers);
+            let entries = Rc::clone(&entries);
             move || {
                 if !answers.borrow().is_empty() {
                     return;
@@ -490,8 +600,11 @@ mod tests {
                     }),
                 ] {
                     let text = wire::encode(&ToServer { id: 7, request });
-                    answers.borrow_mut().push(answer_in_break(&text, None));
+                    let answer = answer_in_break(&text, None, entries.borrow().as_ref());
+                    answers.borrow_mut().push(answer);
                 }
+                let answer = answer_in_break(&entry(7, c2, "6"), None, entries.borrow().as_ref());
+                answers.borrow_mut().push(answer);
             }
         };
         let (wake, woken) = mpsc::channel();
@@ -501,8 +614,10 @@ mod tests {
                 let _ = wake.send(());
             }),
             Box::new(pump),
+            Rc::new(|_| {}),
         )
         .unwrap();
+        *entries.borrow_mut() = debugging.entries().cloned();
         // The IDE: attached with a breakpoint in OtherMacro, which never runs; the stop is the
         // `Stop` statement's.
         let line = MACROS
@@ -547,24 +662,29 @@ mod tests {
             frames[0]["name"], "VBAProject.Module1.FirstMacro",
             "{frames}"
         );
-        let failed = |answer: &BreakAnswer| match answer.reply.as_deref().map(wire::decode) {
-            Some(Ok(FromServer::Failed { id, message })) => (id, message),
-            other => panic!("not a failure: {other:?}"),
-        };
         let answers = answers.take();
-        assert_eq!(answers.len(), 2, "{answers:?}");
+        assert_eq!(answers.len(), 3, "{answers:?}");
         assert!(answers[0].break_mode_box);
         assert_eq!(failed(&answers[0]), (Some(7), BREAK_MODE.to_owned()));
         assert!(!answers[1].break_mode_box);
         assert_eq!(failed(&answers[1]), (Some(7), VBA_STOPPED.to_owned()));
-        // The macro ran on after the stop; the other macro and the edit never reached the workbook.
+        // An entry the page made while stopped (not a command) is taken at the macro's Stop.
+        assert!(!answers[2].break_mode_box);
+        assert_eq!(
+            replied(&answers[2]),
+            (7, Reply::EnteredWhileStopped),
+            "{answers:?}"
+        );
+        // The macro ran on after the stop; the other macro and the command never reached the
+        // workbook; the entry did.
         assert_eq!(held(&server, 1, 4), Some(1.0));
         assert_eq!(held(&server, 2, 4), Some(2.0));
         assert_eq!(held(&server, 3, 4), None);
         assert_eq!(held(&server, 1, 3), None);
+        assert_eq!(held(&server, 2, 3), Some(6.0));
         // Not a request: a new page's start is dropped.
         assert_eq!(
-            answer_in_break("hello", None),
+            answer_in_break("hello", None, None),
             BreakAnswer {
                 reply: None,
                 break_mode_box: false
@@ -597,7 +717,14 @@ mod tests {
         let mut server = opened(bytes.clone());
         let mut debugging = None;
         let turn = |server: &mut Server, debugging: &mut Option<VbaDebugging>, on| {
-            switch(debugging, server, on, Arc::new(|| {}), Box::new(|| {}))
+            switch(
+                debugging,
+                server,
+                on,
+                Arc::new(|| {}),
+                Box::new(|| {}),
+                Rc::new(|_| {}),
+            )
         };
         assert!(turn(&mut server, &mut debugging, true).is_err());
         assert!(debugging.is_none());
@@ -640,5 +767,144 @@ mod tests {
         assert_eq!(turn(&mut server, &mut debugging, false), Ok(None));
         assert!(!rendezvous.exists());
         assert!(!summary(&mut server));
+    }
+
+    /// `StopMacro` stops at a `Stop` between two writes; `Unused` never runs (the IDE's
+    /// breakpoint).
+    const STOP_MACRO: &str = "Attribute VB_Name = \"Module1\"\nPublic Sub StopMacro()\n    Range(\"F1\").Value = 1\n    Stop\n    Range(\"F2\").Value = 2\nEnd Sub\n\nPublic Sub Unused()\n    Range(\"H1\").Value = 1\nEnd Sub\n";
+
+    /// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous
+    /// file from the temp folder. A macro (run as COM's Application.Run runs it; the page has no
+    /// macro route, dc-euei) stops at its `Stop` under the debugger, and the page is told VBA
+    /// stopped. The entry the page then makes (A1 = 5) is taken through the session the stopped
+    /// macro lent, as Excel's break mode at a macro's Stop takes it (dba1's VBE answers D3 b): at
+    /// the stop A1 reads 5 and B1 = A1*3 still 3. On continue the macro finishes and the waiting
+    /// calculation runs (B1 = 15), and the page is told VBA went on. (That the entry's Change is
+    /// dropped is the session's, calc-host's events test: a document event handler does not attach
+    /// under the debugger yet, nor does a VBA function recalculated inside the macro run there.)
+    #[test]
+    fn an_entry_at_a_macro_stop_is_taken_and_its_calculation_waits_for_the_macro() {
+        let _one = ONE_HOST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = vba_project::replace_sources(
+            LOCAL,
+            &[
+                ("Module1", STOP_MACRO),
+                ("PrivateModule", "Option Private Module\n"),
+                ("Sheet1", ""),
+                ("ThisWorkbook", ""),
+            ],
+        );
+        let mut server = opened(bytes);
+        assert!(
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .is_ok()
+        );
+        enter(&mut server, 1, 1, "1");
+        enter(&mut server, 1, 2, "=A1*3");
+        settle(&mut server);
+        assert_eq!(number(&server, 1, 2), Some(3.0));
+
+        let a1 = cell(&server, 1, 1);
+        let entries = Rc::new(RefCell::new(None));
+        let entered = Rc::new(RefCell::new(None));
+        let pump = {
+            let entries = Rc::clone(&entries);
+            let entered = Rc::clone(&entered);
+            move || {
+                if entered.borrow().is_none() {
+                    let text = entry(9, a1, "5");
+                    let answer = answer_in_break(&text, None, entries.borrow().as_ref());
+                    *entered.borrow_mut() = Some(answer);
+                }
+            }
+        };
+        let (notices, notice) = notices();
+        let (wake, woken) = mpsc::channel();
+        let debugging = VbaDebugging::start(
+            &mut server,
+            Arc::new(move || {
+                let _ = wake.send(());
+            }),
+            Box::new(pump),
+            notice,
+        )
+        .unwrap();
+        *entries.borrow_mut() = debugging.entries().cloned();
+        let line = STOP_MACRO
+            .lines()
+            .position(|text| text.trim() == "Range(\"H1\").Value = 1")
+            .map(|index| index as u32 + 1)
+            .unwrap();
+        let (ready, configured) = mpsc::channel();
+        let ide = std::thread::spawn(move || {
+            let mut client = ide::attached("Module1", line);
+            ready.send(()).unwrap();
+            client.event("stopped");
+            // Leave the owner thread waiting long enough to run its pump, which takes the entry.
+            std::thread::sleep(Duration::from_millis(200));
+            let stack = client.request("stackTrace", json!({"threadId": 1}));
+            let frame = stack["stackFrames"][0]["id"].clone();
+            let mut read = |expression: &str| {
+                client.respond(
+                    "evaluate",
+                    json!({"expression": expression, "frameId": frame, "context": "watch"}),
+                )
+            };
+            let read_a1 = read("Range(\"A1\").Value");
+            let read_b1 = read("Range(\"B1\").Value");
+            client.request("continue", json!({"threadId": 1}));
+            client.request("disconnect", json!({}));
+            (stack["stackFrames"].clone(), read_a1, read_b1)
+        });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while configured.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "the adapter did not configure");
+            if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+                assert!(debugging.idle());
+            }
+        }
+        let run = server.execute_current(
+            Request::RunVbaProcedure {
+                procedure: "Module1.StopMacro".into(),
+            },
+            None,
+        );
+        match run.reply {
+            Ok(Reply::VbaRun(outcome)) => assert!(
+                matches!(outcome.outcome, wire::VbaOutcome::Success { .. }),
+                "{outcome:?}"
+            ),
+            other => panic!("not a macro run: {other:?}"),
+        }
+        let (frames, read_a1, read_b1) = ide.join().unwrap();
+        assert_eq!(
+            frames[0]["name"], "VBAProject.Module1.StopMacro",
+            "{frames}"
+        );
+        let entered = entered.take().expect("the pump answered the entry");
+        assert_eq!(replied(&entered), (9, Reply::EnteredWhileStopped));
+        // At the stop: A1 took the entry, B1 had not recalculated.
+        assert_eq!(read_a1["body"]["result"], "5", "{read_a1}");
+        assert_eq!(read_b1["body"]["result"], "3", "{read_b1}");
+        settle(&mut server);
+        assert_eq!(held(&server, 1, 1), Some(5.0));
+        assert_eq!(number(&server, 1, 2), Some(15.0));
+        assert_eq!(held(&server, 1, 6), Some(1.0));
+        assert_eq!(held(&server, 2, 6), Some(2.0));
+        let workbook = server.workbook_id();
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
+        debugging.settle(&mut server).unwrap();
+        assert_eq!(
+            *notices.borrow(),
+            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+        );
+        while woken.try_recv().is_ok() {
+            debugging.idle();
+        }
+        debugging.stop(&mut server).unwrap();
     }
 }

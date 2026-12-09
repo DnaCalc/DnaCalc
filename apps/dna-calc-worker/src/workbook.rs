@@ -773,6 +773,12 @@ impl Workbook {
         project.install_with_registry(&mut *self.session.borrow_mut(), functions);
     }
 
+    /// What takes the person's entries while VBA is stopped in the debugger, for the project that
+    /// runs ([`StoppedEntries`]); the host keeps it while the stopped call holds this workbook.
+    pub fn stopped_entries(&self) -> Option<StoppedEntries> {
+        self.macro_events.clone().map(StoppedEntries)
+    }
+
     /// Debug VBA on (dc-21icn): the enabled project, as it now stands, is compiled again for
     /// CalcVBA's debugger (VM3 with a source map) and installed in place of the running one, with
     /// the same functions. Its module-level and Static variables start empty, as after the VBE's
@@ -1472,6 +1478,40 @@ impl Workbook {
 }
 
 pub use dna_calc_model::projection::{Census, SheetCensus};
+
+/// The person's entries while VBA is stopped in the debugger (dc-dkxbo), taken through the session
+/// the stopped macro or event lent: committed with the calculation pending and no Change raised,
+/// as Excel's break mode at a macro `Stop` takes them (dba1's VBE answers D3 b, D4). Stopped inside
+/// a calculation nothing is lent free and the entry is refused: Excel ignores the typing (D1 b).
+#[derive(Clone)]
+pub struct StoppedEntries(Rc<calc_host_vba::WorkbookEvents>);
+
+impl StoppedEntries {
+    /// Enter `text` into `at`, as the page's entry would. A cell whose data validation would ask
+    /// the person (a warning or information rule) is refused: that question waits for VBA.
+    pub fn enter(&self, at: CellKey, text: String) -> Result<(), String> {
+        self.0
+            .with_lent_session(|session| {
+                let host = session.host();
+                if let Ok(input) =
+                    calc_host::interpret_entry_in(&text, Some(&host.entry_environment()))
+                    && let Err(failure) = host.check_entry(at, input.as_ref())
+                    && failure.style != calc_host::ErrorStyle::Stop
+                {
+                    return Err(
+                        "This cell's data validation asks about the entry; it is not modelled \
+                         while VBA is stopped (dc-dkxbo)"
+                            .to_owned(),
+                    );
+                }
+                match session.enter_in_break_mode(at, text).error {
+                    None => Ok(()),
+                    Some(error) => Err(error.to_string()),
+                }
+            })
+            .unwrap_or_else(|| Err(crate::message::VBA_STOPPED_IN_CALCULATION.to_owned()))
+    }
+}
 
 #[cfg(test)]
 mod template_tests {

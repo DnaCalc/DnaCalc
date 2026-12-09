@@ -230,6 +230,8 @@ struct App {
     /// a refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<u64>>,
+    /// This app, for the VBA debugger's notices to the page, which it posts from inside a stop.
+    this: std::rc::Weak<App>,
 }
 
 /// The native dialog's choices for Load add-in.
@@ -413,12 +415,17 @@ impl App {
     }
 
     /// A page message while VBA is stopped in the debugger, answered without the server, as
-    /// Excel's break mode: a macro does not run and VBA says so in its message box; anything
-    /// else (typing into a cell, a command) is refused. A new page's start waits for the stop.
+    /// Excel's break mode: a macro does not run and VBA says so in its message box; an entry the
+    /// page made while stopped goes to the session the stopped macro lent (dc-dkxbo); anything
+    /// else (a command) is refused. A new page's start waits for the stop.
     fn request_in_vba_break(&self, message: &str) {
         let (channel, message) = channel_of(message);
         let (text, bytes) = split_message(message);
-        let answer = crate::vba_debug::answer_in_break(text, bytes);
+        let answer = {
+            let debugging = self.vba_debugging.borrow();
+            let entries = debugging.as_ref().and_then(|d| d.entries());
+            crate::vba_debug::answer_in_break(text, bytes, entries)
+        };
         if answer.break_mode_box {
             calc_platform_desktop::dialogs::message(
                 self.frame,
@@ -434,6 +441,16 @@ impl App {
         }
     }
 
+    /// What the VBA debugger posts to the page (that VBA stopped, or went on).
+    fn vba_notice(&self) -> Rc<dyn Fn(String)> {
+        let this = self.this.clone();
+        Rc::new(move |text: String| {
+            if let Some(app) = this.upgrade() {
+                app.post(&text, None);
+            }
+        })
+    }
+
     /// After a call into the server returned: the edits the IDE made go into the workbook's VBA
     /// project; a replaced workbook ends debugging (its agent goes); with `--debug-vba`, a
     /// workbook whose macros the person enabled starts it.
@@ -445,11 +462,11 @@ impl App {
             return;
         };
         if let Some(current) = debugging.as_ref() {
-            if current.debugs(&server) {
-                if let Err(why) = current.settle(&mut server) {
-                    eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}");
-                }
-            } else {
+            // Also for a replaced workbook: a page told VBA stopped is told it went on.
+            if let Err(why) = current.settle(&mut server) {
+                eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}");
+            }
+            if !current.debugs(&server) {
                 *debugging = None;
             }
         }
@@ -467,6 +484,7 @@ impl App {
             &mut server,
             std::sync::Arc::new(|| {}),
             Box::new(calc_platform_desktop::pump_window_messages),
+            self.vba_notice(),
         ) {
             Ok(started) => {
                 eprintln!(
@@ -612,6 +630,7 @@ impl App {
                         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`).
                         std::sync::Arc::new(|| {}),
                         Box::new(calc_platform_desktop::pump_window_messages),
+                        self.vba_notice(),
                     );
                     // A workbook the person switched off stays off under --debug-vba.
                     self.vba_debug_tried
@@ -1221,7 +1240,8 @@ Open the download page now?"
         (set, rtd)
     };
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
-    let app = Rc::new(App {
+    let app = Rc::new_cyclic(|this| App {
+        this: this.clone(),
         automation_server: RefCell::default(),
         publish_automation: Cell::new(o.automation),
         start_com_addins: Cell::new(true),
