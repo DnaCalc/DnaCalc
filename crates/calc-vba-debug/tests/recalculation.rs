@@ -423,6 +423,8 @@ fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_n
         value(&session, 1, 2),
         calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value)
     );
+    // ... and the calculation is done: CalculationState xlDone (0), as Excel reports it there.
+    assert_eq!(session.host().calculation_state(), 0);
     // The IDE stayed attached and the breakpoint stays: the next recalculation stops again.
     enter(&mut session, a1, "8");
     assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(24.0));
