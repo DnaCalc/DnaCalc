@@ -1043,3 +1043,59 @@ fn the_default_selection_raises_no_selection_event() {
     session.dispatch(SkinIntent::Select(calc_host::value::Selection::cell(b2)));
     assert_eq!(count.0.get(), 1);
 }
+
+/// dc-dkxbo: an entry made while VBA is stopped in the debugger outside a calculation (Excel's break
+/// mode at a macro `Stop`) is committed, its calculation waits and its Change is dropped, not queued
+/// (dba1's VBE answers D3 b and D4, Excel 16.0 build 20625): the dependent keeps its value until the
+/// pending calculation runs, and that calculation raises no Change for the entry either.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_entry_in_break_mode_leaves_its_calculation_pending_and_drops_its_change() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    enter(&mut session, 1, "1");
+    enter(&mut session, 2, "=A1*2");
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    let (a1, b1) = (cell(&session, 1), cell(&session, 2));
+    assert_eq!(number(session.host(), b1), Some(2.0));
+    let log = Rc::new(RefCell::new(Vec::new()));
+    session.set_workbook_event_observer(Some(Rc::new(NativeProbe {
+        log: log.clone(),
+        targets: RefCell::default(),
+        switch: RefCell::default(),
+    })));
+    let changes = || {
+        log.borrow()
+            .iter()
+            .filter(|event| event.starts_with("native"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    let receipt = session.enter_in_break_mode(a1, "5".into());
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    assert!(receipt.committed.is_some());
+    assert_eq!(receipt.recalc, None);
+    assert_eq!(number(session.host(), a1), Some(5.0));
+    assert_eq!(number(session.host(), b1), Some(2.0));
+    assert!(session.has_pending_calculation());
+    assert_eq!(changes(), Vec::<String>::new());
+
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert_eq!(number(session.host(), b1), Some(10.0));
+    assert_eq!(changes(), Vec::<String>::new());
+    // The next ordinary entry raises its Change as before.
+    enter(&mut session, 3, "x");
+    while session.has_pending_calculation() {
+        session.advance_calculation();
+    }
+    assert_eq!(changes(), ["native 3"]);
+}

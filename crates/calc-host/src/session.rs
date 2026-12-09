@@ -523,6 +523,8 @@ pub struct HostSession {
     screen_updating: RefCell<Rc<Cell<bool>>>,
     /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
     default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
+    /// Set while [`HostSession::enter_in_break_mode`] commits: VBA is stopped in the debugger.
+    in_break_mode: bool,
 }
 
 struct CommandLoan {
@@ -789,6 +791,7 @@ impl HostSession {
             active_command: Rc::new(Cell::new(None)),
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
+            in_break_mode: false,
         }
     }
 
@@ -1568,6 +1571,17 @@ impl HostSession {
     /// Carries out `intent` and logs it.
     pub fn dispatch(&mut self, intent: SkinIntent) -> IntentReceipt {
         self.dispatch_from(CommandIngress::UserInterface, intent)
+    }
+
+    /// Enters `text` into `at` as the person typed it while VBA is stopped in the debugger outside
+    /// a calculation (Excel's break mode at a macro `Stop`, dc-dkxbo): the entry commits as a user
+    /// edit, its calculation waits ([`Self::has_pending_calculation`]) and its Change is dropped,
+    /// not queued (dba1's VBE answers D3 b and D4).
+    pub fn enter_in_break_mode(&mut self, at: CellKey, text: String) -> IntentReceipt {
+        let held = std::mem::replace(&mut self.in_break_mode, true);
+        let receipt = self.dispatch(SkinIntent::EnterCell { at, text });
+        self.in_break_mode = held;
+        receipt
     }
 
     /// Carries out a UI-free [`crate::SessionCommand`] through the same commit path as
@@ -2829,6 +2843,11 @@ impl HostSession {
             .as_ref()
             .is_some_and(|commit| commit.base() == commit.revision())
         {
+            return;
+        }
+        if self.in_break_mode {
+            // VBA is stopped in the debugger: the calculation the commit made pending waits for
+            // the next advance, and no Change is raised for this edit (dba1 D3 b, D4).
             return;
         }
         if receipt.ingress == CommandIngress::UserInterface

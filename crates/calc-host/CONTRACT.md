@@ -19,7 +19,8 @@ workbook commands, recalculation, projection and save.
   workbook identity and one `BookState` record in the runtime (dc-hsr68).
 - Session save accepts an Excel save context; document writing happens through the prepared save
   (`src/session.rs:759`, `src/save.rs:157`). Workbook event sources and failure records go through
-  the session and its event contract (`src/events.rs`).
+  the session and its event contract (`src/events.rs`). `HostSession::enter_in_break_mode` takes an entry
+  while VBA is stopped in the debugger: committed with its calculation pending and no Change (dc-dkxbo).
 - `tests/round_trip.rs` and `tests/events.rs` exercise the host route. Calculation and save ordering
   are specified in `docs/architecture/RECALC_CONTRACT.md`.
 
