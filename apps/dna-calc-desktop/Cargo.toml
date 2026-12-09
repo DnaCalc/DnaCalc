@@ -42,7 +42,18 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 # (the architecture check wasm-refusal wants it from this package's sources), so wasm32 does not reach it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calc-host = { path = "../../crates/calc-host" }
+# Debug VBA (dc-21icn): the CalcVBA debug agent in the workbook's project (vba_debug.rs).
+calc-vba-debug = { path = "../../crates/calc-vba-debug" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 serde_json = "=1.0.154"
+
+# Debug VBA's test (vba_debug.rs): an IDE through the real adapter, over a workbook whose module
+# texts calc-doc's test support replaces.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+calc-doc = { path = "../../crates/calc-doc" }
+calc-vba = { path = "../../crates/calc-vba" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
+cfb = "=0.10.0"
+miniz_oxide = "=0.8.9"

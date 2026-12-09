@@ -27,8 +27,22 @@ mod fetch;
 mod carrier;
 mod file_import;
 mod origin;
+mod vba_debug;
 #[cfg(any(windows, test))]
 mod xlc;
+// Debug VBA's test (vba_debug.rs): the IDE's side of the real adapter, and calc-doc's helper that
+// replaces a test workbook's module texts.
+#[cfg(test)]
+#[path = "../../../crates/calc-vba-debug/tests/support/ide.rs"]
+mod ide;
+#[cfg(test)]
+#[path = "../../../crates/calc-doc/tests/cdoc_m1_1_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+#[cfg(test)]
+#[path = "../../../crates/calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
+#[allow(dead_code)]
+mod vba_project;
 
 #[cfg(windows)]
 #[unsafe(no_mangle)]

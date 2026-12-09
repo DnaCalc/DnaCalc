@@ -245,6 +245,11 @@ pub struct Workbook {
     placement: Option<calc_host_vba::Placement>,
     /// Whether that project runs ([`Macros`]).
     macros: Macros,
+    /// The permission the file's project was enabled under, kept to compile it again for the
+    /// debugger and back ([`Workbook::begin_debugging`]).
+    grant: Option<calc_host_vba::ProjectGrant>,
+    /// Whether the enabled project is loaded for the VBA debugger (dc-21icn).
+    debugging: bool,
     /// An information notice about macros that ran for a marked or network file (dc-15dk).
     macro_note: Option<String>,
     /// Cached static analysis of the project saved in this workbook.
@@ -406,6 +411,8 @@ impl Workbook {
             macro_file_loader: None,
             placement: None,
             macros,
+            grant: None,
+            debugging: false,
             macro_note: None,
             portability: OnceCell::new(),
             addin_functions: None,
@@ -692,19 +699,60 @@ impl Workbook {
             }
         });
         let placement = self.placement();
-        let Some(project) = calc_host_vba::prepare_file_project_with_events(
-            &placement,
-            &grant,
-            self.session.borrow().host(),
-            &self.name,
-            calc_vba::DEFAULT_STEP_BUDGET,
-            None,
-            self.session.borrow().workbook_events_enabled(),
-        )
-        .map_err(EnableRefused::Project)?
-        else {
-            return Err(EnableRefused::NoProject);
-        };
+        let project = self
+            .prepare_file_project(&placement, &grant, false)
+            .map_err(EnableRefused::Project)?
+            .ok_or(EnableRefused::NoProject)?;
+        self.macros = Macros::Enabled;
+        self.grant = Some(grant);
+        self.macro_note = note;
+        self.install_file_project(&placement, project);
+        self.session.borrow_mut().notify_workbook_open();
+        if self.session.borrow().calc_mode() != CalcMode::Manual {
+            self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
+        }
+        Ok(())
+    }
+
+    /// The file's project as it now stands (with the edits the debugger took,
+    /// [`Self::take_debugger_edit`]), compiled to run or, with `debug`, for the VBA debugger.
+    fn prepare_file_project(
+        &self,
+        placement: &calc_host_vba::Placement,
+        grant: &calc_host_vba::ProjectGrant,
+        debug: bool,
+    ) -> Result<Option<Rc<calc_host_vba::WorkbookEvents>>, calc_host_vba::FileProjectError> {
+        let session = self.session.borrow();
+        let events = session.workbook_events_enabled();
+        if debug {
+            calc_host_vba::prepare_file_project_for_debugging(
+                placement,
+                grant,
+                session.host(),
+                &self.name,
+                calc_vba::DEFAULT_STEP_BUDGET,
+                events,
+            )
+        } else {
+            calc_host_vba::prepare_file_project_with_events(
+                placement,
+                grant,
+                session.host(),
+                &self.name,
+                calc_vba::DEFAULT_STEP_BUDGET,
+                None,
+                events,
+            )
+        }
+    }
+
+    /// Installs the file's prepared project: its functions are published beside the host's
+    /// add-ins' and its events run.
+    fn install_file_project(
+        &mut self,
+        placement: &calc_host_vba::Placement,
+        project: Rc<calc_host_vba::WorkbookEvents>,
+    ) {
         let own = project.functions();
         let mut functions = own.clone();
         if let Some(addins) = &self.addin_functions {
@@ -714,8 +762,6 @@ impl Workbook {
             }
         }
         self.project_functions = Some(own);
-        self.macros = Macros::Enabled;
-        self.macro_note = note;
         self.macro_events = Some(project.clone());
         calc_host_vba::install_application_in(placement.runtime(), calc_host_vba::ApplicationOptions {
             max_steps: calc_vba::DEFAULT_STEP_BUDGET,
@@ -725,10 +771,64 @@ impl Workbook {
             grant: None,
         });
         project.install_with_registry(&mut *self.session.borrow_mut(), functions);
-        self.session.borrow_mut().notify_workbook_open();
-        if self.session.borrow().calc_mode() != CalcMode::Manual {
-            self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
+    }
+
+    /// Debug VBA on (dc-21icn): the enabled project, as it now stands, is compiled again for
+    /// CalcVBA's debugger (VM3 with a source map) and installed in place of the running one, with
+    /// the same functions. Its module-level and Static variables start empty, as after the VBE's
+    /// Reset; no event is raised and nothing recalculates. The host gives the returned session to
+    /// its debug agent (`calc-vba-debug`), on the thread that owns this workbook. Refused unless
+    /// the person enabled the file's macros, and while debugging.
+    pub fn begin_debugging(&mut self) -> Result<calc_vba::debug::DebugSession, String> {
+        if self.debugging {
+            return Err("VBA is already being debugged".into());
         }
+        let (Macros::Enabled, Some(grant)) = (&self.macros, self.grant.clone()) else {
+            return Err("Enable the workbook's macros to debug them".into());
+        };
+        let placement = self.placement();
+        let project = self
+            .prepare_file_project(&placement, &grant, true)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| EnableRefused::NoProject.to_string())?;
+        let session = project
+            .debugger()
+            .ok_or("the project was not loaded for the debugger")?;
+        self.install_file_project(&placement, project);
+        self.debugging = true;
+        Ok(session)
+    }
+
+    /// Debug VBA off, once the host dropped its debug agent: the project, as it now stands, is
+    /// compiled to run again and installed, as [`Self::begin_debugging`] installed it.
+    pub fn end_debugging(&mut self) -> Result<(), String> {
+        if !std::mem::take(&mut self.debugging) {
+            return Ok(());
+        }
+        let grant = self.grant.clone().ok_or("the project has no grant")?;
+        let placement = self.placement();
+        let project = self
+            .prepare_file_project(&placement, &grant, false)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| EnableRefused::NoProject.to_string())?;
+        self.install_file_project(&placement, project);
+        Ok(())
+    }
+
+    /// Whether the project is loaded for the VBA debugger ([`Self::begin_debugging`]).
+    pub fn debugging(&self) -> bool {
+        self.debugging
+    }
+
+    /// Takes an edit the debugger's run took into the workbook's VBA project
+    /// (`calc_host_vba::take_debugger_edit`): `code` is the module's code as the VBE shows it.
+    /// The project read from now on (by Debug VBA on and off, and by the save) is the edited
+    /// one, and the workbook has changes to save. Call it after the call into the workbook that
+    /// ran the edit returned.
+    pub fn take_debugger_edit(&mut self, module: &str, code: &str) -> Result<(), String> {
+        calc_host_vba::take_debugger_edit(&mut self.session.borrow_mut(), module, code)
+            .map_err(|error| error.to_string())?;
+        self.changed = true;
         Ok(())
     }
 

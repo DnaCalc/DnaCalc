@@ -5,18 +5,19 @@
 //! formula's result is published once the call returns. The VBE's Reset at the stop ends the call:
 //! the cell gets #VALUE!, as in Excel, and the IDE stays attached.
 use std::cell::RefCell;
-use std::io::{BufReader, PipeWriter};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
 use calc_host_vba::{ModuleSource, ModuleTarget, Placement, WorkbookEvents};
 use calc_vba_debug::{DebugHost, Options};
-use calcvba_dap::framing::{read_dap, write_dap};
 use serde_json::{Value, json};
 
+#[path = "support/ide.rs"]
+mod ide;
+use ide::attached;
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
 #[allow(dead_code)]
 mod support;
@@ -33,86 +34,6 @@ const UDFS_DESCRIBED: &str = "Attribute VB_Name = \"Module1\"\nPublic Function S
 /// fixture; its module texts are replaced, nothing of Excel's is read from it).
 const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 
-/// The IDE's side of an adapter running on a thread of this process.
-struct Client {
-    input: PipeWriter,
-    messages: Receiver<Value>,
-    seq: i64,
-    events: Vec<Value>,
-}
-
-impl Client {
-    fn start() -> Self {
-        let (adapter_in, input) = std::io::pipe().unwrap();
-        let (output, adapter_out) = std::io::pipe().unwrap();
-        std::thread::spawn(move || {
-            let config = calcvba_dap::AdapterConfig {
-                host: "calcvba-cli".into(),
-                host_args: vec!["debug".into()],
-            };
-            let _ = calcvba_dap::serve(adapter_in, adapter_out, config);
-        });
-        let (tx, messages) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut output = BufReader::new(output);
-            while let Ok(Some(message)) = read_dap(&mut output) {
-                if tx.send(message).is_err() {
-                    return;
-                }
-            }
-        });
-        Self {
-            input,
-            messages,
-            seq: 0,
-            events: Vec::new(),
-        }
-    }
-
-    fn next(&mut self) -> Value {
-        self.messages
-            .recv_timeout(Duration::from_secs(60))
-            .expect("a message from the adapter")
-    }
-
-    /// The whole response to `command`, whether it succeeded or not.
-    fn respond(&mut self, command: &str, arguments: Value) -> Value {
-        self.seq += 1;
-        let seq = self.seq;
-        write_dap(
-            &mut self.input,
-            &json!({"seq": seq, "type": "request", "command": command, "arguments": arguments}),
-        )
-        .unwrap();
-        loop {
-            let message = self.next();
-            if message["type"] == "response" && message["request_seq"] == seq {
-                return message;
-            }
-            self.events.push(message);
-        }
-    }
-
-    fn request(&mut self, command: &str, arguments: Value) -> Value {
-        let message = self.respond(command, arguments);
-        assert_eq!(message["success"], true, "{command}: {message}");
-        message["body"].clone()
-    }
-
-    fn event(&mut self, name: &str) -> Value {
-        if let Some(index) = self.events.iter().position(|e| e["event"] == name) {
-            return self.events.remove(index)["body"].clone();
-        }
-        loop {
-            let message = self.next();
-            if message["type"] == "event" && message["event"] == name {
-                return message["body"].clone();
-            }
-            self.events.push(message);
-        }
-    }
-}
-
 /// What the IDE thread saw while the recalculation was stopped.
 #[derive(Debug)]
 struct Seen {
@@ -125,27 +46,6 @@ struct Seen {
 
 /// A process has one rendezvous file: one debug host at a time.
 static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Attach by process id and set a breakpoint at `line` of `module`.
-fn attached(module: &str, line: u32) -> Client {
-    let mut client = Client::start();
-    client.request(
-        "initialize",
-        json!({"adapterID": "calcvba", "linesStartAt1": true}),
-    );
-    client.request("attach", json!({"processId": std::process::id()}));
-    client.event("initialized");
-    let breakpoints = client.request(
-        "setBreakpoints",
-        json!({"source": {"name": module}, "breakpoints": [{"line": line}]}),
-    );
-    assert_eq!(
-        breakpoints["breakpoints"][0]["verified"], true,
-        "{breakpoints}"
-    );
-    client.request("configurationDone", json!({}));
-    client
-}
 
 /// The IDE: attach, set the breakpoint, tell the owner thread it may calculate, then read the
 /// stop and continue.
