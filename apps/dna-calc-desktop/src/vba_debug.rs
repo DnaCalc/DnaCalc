@@ -17,7 +17,8 @@
 //! connection close) and compiles the project, edits included, to run again.
 //!
 //! Native only, as `calc-vba-debug` is; the Windows app wires the waker to a thread message and
-//! the pump to its window messages.
+//! the pump to its window messages, and while VBA is stopped inside a calculation ([`Stopped`])
+//! it turns down external COM calls meanwhile, as Excel rejects them there (dc-kimh9).
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::cell::{Cell, RefCell};
@@ -33,6 +34,19 @@ use dna_calc_worker::workbook::StoppedEntries;
 
 /// How often the agent runs the host's pump while VBA is stopped and no request arrives.
 pub const PUMP_INTERVAL: Duration = Duration::from_millis(15);
+
+/// Where VBA stopped, as the pump is told each time it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// Inside a calculation (a worksheet function a recalculation called): Excel takes nothing in
+    /// there, neither the person's typing (dba1's VBE answers D1 b) nor an external COM call,
+    /// which it rejects with RPC_E_CALL_REJECTED (D1 a). The Windows app turns those calls down
+    /// meanwhile (dc-kimh9).
+    InCalculation,
+    /// In a macro or event run, whose session is lent: entries are taken (D3 b) and external COM
+    /// calls are served, as Excel serves them at a macro's Stop (D1 a, D3).
+    InRun,
+}
 
 /// The answer to a page message the pump dispatched while VBA is stopped ([`answer_in_break`]).
 #[derive(Debug, PartialEq, Eq)]
@@ -79,7 +93,7 @@ pub fn switch(
     server: &mut Server,
     on: bool,
     wake: Arc<dyn Fn() + Send + Sync>,
-    pump: Box<dyn FnMut()>,
+    pump: Box<dyn FnMut(Stopped)>,
     notice: Rc<dyn Fn(String)>,
 ) -> Result<Option<u32>, String> {
     if debugging
@@ -127,12 +141,12 @@ impl std::fmt::Debug for VbaDebugging {
 impl VbaDebugging {
     /// Debug VBA on for the server's workbook, whose macros the person enabled. `wake` is called
     /// on another thread when an IDE attaches or sends a request while no VBA runs: it must make
-    /// this thread call [`Self::idle`]. `pump` runs while VBA is stopped (the window's messages).
-    /// `notice` posts to the page: at a stop's first pump, that VBA stopped.
+    /// this thread call [`Self::idle`]. `pump` runs while VBA is stopped (the window's messages),
+    /// told where it stopped. `notice` posts to the page: at a stop's first pump, that VBA stopped.
     pub fn start(
         server: &mut Server,
         wake: Arc<dyn Fn() + Send + Sync>,
-        mut pump: Box<dyn FnMut()>,
+        mut pump: Box<dyn FnMut(Stopped)>,
         notice: Rc<dyn Fn(String)>,
     ) -> Result<Self, String> {
         let workbook = server.workbook_id();
@@ -147,6 +161,7 @@ impl VbaDebugging {
         let told = Rc::clone(&stopped);
         let tell = Rc::clone(&notice);
         let sink = Rc::clone(&edits);
+        let lent = entries.clone();
         let options = Options {
             program,
             wake: Some(wake),
@@ -155,8 +170,12 @@ impl VbaDebugging {
                     if !told.replace(true) {
                         tell(dna_calc_worker::message::vba_stopped(workbook, true));
                     }
+                    let stopped = match &lent {
+                        Some(entries) if !entries.in_calculation() => Stopped::InRun,
+                        _ => Stopped::InCalculation,
+                    };
                     let outer = flag.replace(true);
-                    pump();
+                    pump(stopped);
                     flag.set(outer);
                 }),
                 PUMP_INTERVAL,
@@ -381,7 +400,7 @@ mod tests {
             VbaDebugging::start(
                 &mut server,
                 Arc::new(|| {}),
-                Box::new(|| {}),
+                Box::new(|_| {}),
                 Rc::new(|_| {})
             )
             .is_err(),
@@ -395,15 +414,18 @@ mod tests {
         );
         let (wake, woken) = mpsc::channel();
         let pumped = Rc::new(Cell::new(0u32));
+        let stops = Rc::new(RefCell::new(Vec::new()));
         // An entry the page makes at the stop, inside a calculation: refused (dba1 D1 b).
         let entries = Rc::new(RefCell::new(None));
         let entered = Rc::new(RefCell::new(None));
         let c1 = cell(&server, 1, 3);
         let pump = {
             let pumped = Rc::clone(&pumped);
+            let stops = Rc::clone(&stops);
             let entries = Rc::clone(&entries);
             let entered = Rc::clone(&entered);
-            move || {
+            move |stopped| {
+                stops.borrow_mut().push(stopped);
                 pumped.set(pumped.get() + 1);
                 if entered.borrow().is_none() {
                     let text = entry(8, c1, "9");
@@ -452,6 +474,15 @@ mod tests {
         settle(&mut server);
         assert!(!debugging.in_break());
         assert!(pumped.get() > 0, "the pump ran while VBA was stopped");
+        // Stopped inside the recalculation: the app turns down external COM calls meanwhile, as
+        // Excel rejects them there (dba1 D1 a, dc-kimh9).
+        assert!(
+            stops
+                .borrow()
+                .iter()
+                .all(|stopped| *stopped == Stopped::InCalculation),
+            "{stops:?}"
+        );
         let seen = ide.join().unwrap();
         assert_eq!(
             seen.frames[0]["name"], "VBAProject.Module1.Scale",
@@ -582,11 +613,14 @@ mod tests {
         let c2 = cell(&server, 2, 3);
         // The page's messages while the macro is stopped, as the app's pump dispatches them.
         let answers = Rc::new(RefCell::new(Vec::new()));
+        let stops = Rc::new(RefCell::new(Vec::new()));
         let entries = Rc::new(RefCell::new(None));
         let pump = {
             let answers = Rc::clone(&answers);
+            let stops = Rc::clone(&stops);
             let entries = Rc::clone(&entries);
-            move || {
+            move |stopped| {
+                stops.borrow_mut().push(stopped);
                 if !answers.borrow().is_empty() {
                     return;
                 }
@@ -662,6 +696,13 @@ mod tests {
             frames[0]["name"], "VBAProject.Module1.FirstMacro",
             "{frames}"
         );
+        // Stopped in a macro run: external COM calls are served, as Excel serves them (dba1 D3).
+        let stops = stops.take();
+        assert!(!stops.is_empty());
+        assert!(
+            stops.iter().all(|stopped| *stopped == Stopped::InRun),
+            "{stops:?}"
+        );
         let answers = answers.take();
         assert_eq!(answers.len(), 3, "{answers:?}");
         assert!(answers[0].break_mode_box);
@@ -722,7 +763,7 @@ mod tests {
                 server,
                 on,
                 Arc::new(|| {}),
-                Box::new(|| {}),
+                Box::new(|_| {}),
                 Rc::new(|_| {}),
             )
         };
@@ -813,7 +854,7 @@ mod tests {
         let pump = {
             let entries = Rc::clone(&entries);
             let entered = Rc::clone(&entered);
-            move || {
+            move |_| {
                 if entered.borrow().is_none() {
                     let text = entry(9, a1, "5");
                     let answer = answer_in_break(&text, None, entries.borrow().as_ref());
@@ -952,10 +993,13 @@ mod tests {
         let a1 = cell(&server, 1, 1);
         let entries = Rc::new(RefCell::new(None));
         let entered = Rc::new(RefCell::new(None));
+        let stops = Rc::new(RefCell::new(Vec::new()));
         let pump = {
+            let stops = Rc::clone(&stops);
             let entries = Rc::clone(&entries);
             let entered = Rc::clone(&entered);
-            move || {
+            move |stopped| {
+                stops.borrow_mut().push(stopped);
                 if entered.borrow().is_none() {
                     let text = entry(9, a1, "5");
                     let answer = answer_in_break(&text, None, entries.borrow().as_ref());
@@ -1020,6 +1064,13 @@ mod tests {
             frames[0]["name"], "VBAProject.Sheet1.Worksheet_Change",
             "{frames}"
         );
+        // Stopped in an event run: external COM calls are served, as at a macro's Stop.
+        let stops = stops.take();
+        assert!(!stops.is_empty());
+        assert!(
+            stops.iter().all(|stopped| *stopped == Stopped::InRun),
+            "{stops:?}"
+        );
         let entered = entered.take().expect("the pump answered the entry");
         assert_eq!(replied(&entered), (9, Reply::EnteredWhileStopped));
         // At the stop: A1 took the entry, B1 had not recalculated, F1 and G1 were written.
@@ -1081,7 +1132,7 @@ mod tests {
 
         let (_notices, notice) = notices();
         let debugging =
-            VbaDebugging::start(&mut server, Arc::new(|| {}), Box::new(|| {}), notice).unwrap();
+            VbaDebugging::start(&mut server, Arc::new(|| {}), Box::new(|_| {}), notice).unwrap();
         let run = server.execute_current(
             Request::RunVbaProcedure {
                 procedure: "Module1.Feed".into(),

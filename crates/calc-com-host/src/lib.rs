@@ -112,7 +112,7 @@ mod typeinfo;
 #[cfg(windows)]
 mod values;
 #[cfg(windows)]
-pub use automation::{APPLICATION_CLSID, LocalAutomation};
+pub use automation::{APPLICATION_CLSID, LocalAutomation, RefusingCalls};
 #[cfg(windows)]
 pub use typeinfo::{identity, write_type_library};
 #[cfg(windows)]

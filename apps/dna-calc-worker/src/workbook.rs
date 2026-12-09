@@ -1511,6 +1511,14 @@ impl StoppedEntries {
             })
             .unwrap_or_else(|| Err(crate::message::VBA_STOPPED_IN_CALCULATION.to_owned()))
     }
+
+    /// Whether VBA stopped inside a calculation: the stopped macro or event lent nothing free
+    /// (or nothing runs that could lend), so an entry is refused, as Excel ignores the typing
+    /// (dba1 D1 b), and the desktop turns down external COM calls, which Excel rejects there
+    /// (D1 a, dc-kimh9).
+    pub fn in_calculation(&self) -> bool {
+        self.0.with_lent_session(|_| ()).is_none()
+    }
 }
 
 #[cfg(test)]

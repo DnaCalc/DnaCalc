@@ -266,6 +266,35 @@ fn read_open_file(
     calc_platform_desktop::origin::open_file(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// What runs while VBA is stopped in the debugger: the window's messages. Stopped inside a
+/// calculation, external COM calls are turned down meanwhile (RPC_E_CALL_REJECTED), as Excel
+/// rejects them there (dba1's VBE answers D1 a; dc-kimh9); stopped in a macro or event run they
+/// are served, as in Excel.
+fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
+    let mut told = false;
+    Box::new(move |stopped| {
+        let refusing = match stopped {
+            crate::vba_debug::Stopped::InCalculation => {
+                match calc_com_host::RefusingCalls::register() {
+                    Ok(refusing) => Some(refusing),
+                    Err(why) => {
+                        if !std::mem::replace(&mut told, true) {
+                            eprintln!(
+                                "dna-calc-desktop: external COM calls are served while VBA is \
+                                 stopped in a calculation: {why}"
+                            );
+                        }
+                        None
+                    }
+                }
+            }
+            crate::vba_debug::Stopped::InRun => None,
+        };
+        calc_platform_desktop::pump_window_messages();
+        drop(refusing);
+    })
+}
+
 impl App {
     fn post(&self, text: &str, bytes: Option<&[u8]>) {
         self.post_to(0, text, bytes);
@@ -483,7 +512,7 @@ impl App {
         match crate::vba_debug::VbaDebugging::start(
             &mut server,
             std::sync::Arc::new(|| {}),
-            Box::new(calc_platform_desktop::pump_window_messages),
+            vba_pump(),
             self.vba_notice(),
         ) {
             Ok(started) => {
@@ -629,7 +658,7 @@ impl App {
                         on,
                         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`).
                         std::sync::Arc::new(|| {}),
-                        Box::new(calc_platform_desktop::pump_window_messages),
+                        vba_pump(),
                         self.vba_notice(),
                     );
                     // A workbook the person switched off stays off under --debug-vba.

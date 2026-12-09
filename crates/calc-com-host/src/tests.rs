@@ -1770,3 +1770,81 @@ fn com_before_save_sink_cancels_save_via_byref_bool() {
     assert!(!destination.is_empty());
     assert_eq!(calls.get(), 1);
 }
+
+/// Native-only: a COM message filter and a call from another apartment. While VBA is stopped in
+/// the debugger inside a calculation the desktop registers [`crate::RefusingCalls`] on its thread
+/// (dc-kimh9): an external call is then rejected with RPC_E_CALL_REJECTED, the answer Excel gives
+/// there (dba1's VBE answers D1 a, Excel 16.0 build 20625); once it is dropped the call is served.
+#[test]
+fn an_external_call_is_rejected_while_calls_are_refused_and_served_after() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    use windows::Win32::System::Com::{
+        Marshal::CoMarshalInterThreadInterfaceInStream,
+        StructuredStorage::CoGetInterfaceAndReleaseStream,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+    };
+    /// This thread's window messages, dispatched as the desktop's pump dispatches them: an
+    /// incoming call from another apartment is served (or turned down) here.
+    fn dispatch_messages() {
+        let mut message = MSG::default();
+        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+    }
+    /// A marshalled interface, made to be unmarshalled on another thread.
+    struct Marshalled(IStream);
+    unsafe impl Send for Marshalled {}
+
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let app = projection.application().unwrap();
+    let marshalled =
+        Marshalled(unsafe { CoMarshalInterThreadInterfaceInStream(&IDispatch::IID, &app) }.unwrap());
+    let (ask, asked) = mpsc::channel::<()>();
+    let (answer, answers) = mpsc::channel::<Option<Result<u32, HRESULT>>>();
+    // The external client, in the multithreaded apartment: one call each time it is asked.
+    let client = std::thread::spawn(move || {
+        let marshalled = marshalled;
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().unwrap();
+        let app: IDispatch = unsafe { CoGetInterfaceAndReleaseStream(&marshalled.0) }.unwrap();
+        answer.send(None).unwrap();
+        for () in asked {
+            let count = unsafe { app.GetTypeInfoCount() }.map_err(|e| e.code());
+            answer.send(Some(count)).unwrap();
+        }
+        drop(app);
+        unsafe { CoUninitialize() };
+    });
+    let serve = || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            dispatch_messages();
+            if let Ok(answer) = answers.try_recv() {
+                return answer;
+            }
+            assert!(Instant::now() < deadline, "the client did not answer");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    assert_eq!(serve(), None, "the client has the application");
+    let refusing = crate::RefusingCalls::register().unwrap();
+    ask.send(()).unwrap();
+    let refused = serve();
+    drop(refusing);
+    ask.send(()).unwrap();
+    let served = serve();
+    drop(ask);
+    while !client.is_finished() {
+        dispatch_messages();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    client.join().unwrap();
+    assert_eq!(refused, Some(Err(RPC_E_CALL_REJECTED)));
+    assert!(matches!(served, Some(Ok(_))), "{served:?}");
+}
