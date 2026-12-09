@@ -12,12 +12,12 @@ portability = "native-only"
 
 [dependencies]
 calc-vba = { path = "../calc-vba" }
-calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
-calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
-calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
-calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
-calcvba-ir = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
-calcvba-vm3 = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
+calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-ir = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-vm3 = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
 
 [dev-dependencies]
 calc-doc = { path = "../calc-doc" }
@@ -28,7 +28,7 @@ calc-value = { path = "../calc-value" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
 # The adapter DNA Kode starts (`calcvba-cli dap`), run in the test's own process.
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c94d33d3c50e5834f49b4536cd3f1de8b99889a7" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
 serde_json = "=1.0.154"
 
 [[test]]

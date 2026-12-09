@@ -780,8 +780,7 @@ mod tests {
     /// macro lent, as Excel's break mode at a macro's Stop takes it (dba1's VBE answers D3 b): at
     /// the stop A1 reads 5 and B1 = A1*3 still 3. On continue the macro finishes and the waiting
     /// calculation runs (B1 = 15), and the page is told VBA went on. (That the entry's Change is
-    /// dropped is the session's, calc-host's events test: a document event handler does not attach
-    /// under the debugger yet, nor does a VBA function recalculated inside the macro run there.)
+    /// dropped: a_worksheet_change_under_the_debugger_stops_at_its_stop_and_an_entry_there_is_taken.)
     #[test]
     fn an_entry_at_a_macro_stop_is_taken_and_its_calculation_waits_for_the_macro() {
         let _one = ONE_HOST
@@ -895,6 +894,145 @@ mod tests {
         assert_eq!(number(&server, 1, 2), Some(15.0));
         assert_eq!(held(&server, 1, 6), Some(1.0));
         assert_eq!(held(&server, 2, 6), Some(2.0));
+        let workbook = server.workbook_id();
+        assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
+        debugging.settle(&mut server).unwrap();
+        assert_eq!(
+            *notices.borrow(),
+            [vba_stopped(workbook, true), vba_stopped(workbook, false)]
+        );
+        while woken.try_recv().is_ok() {
+            debugging.idle();
+        }
+        debugging.stop(&mut server).unwrap();
+    }
+
+    /// Sheet1's `Worksheet_Change`: an entry into E1 doubles into F1, stops at `Stop`, then
+    /// writes F2. The Change of F1 (the handler's own write) sets G1; each Change of A1 counts
+    /// in H2.
+    const SHEET_CHANGE: &str = "Private Sub Worksheet_Change(ByVal Target As Range)\n    If Target.Address = \"$A$1\" Then Range(\"H2\").Value = Range(\"H2\").Value + 1\n    If Target.Address = \"$F$1\" Then Range(\"G1\").Value = 1\n    If Target.Address <> \"$E$1\" Then Exit Sub\n    Range(\"F1\").Value = Target.Value * 2\n    Stop\n    Range(\"F2\").Value = 2\nEnd Sub\n";
+    /// A line the IDE's breakpoint holds and nothing runs.
+    const UNUSED: &str = "Attribute VB_Name = \"Module1\"\nPublic Sub Unused()\n    Range(\"H1\").Value = 1\nEnd Sub\n";
+
+    /// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous
+    /// file from the temp folder. dc-95pu4: under the debugger a workbook's document event
+    /// handlers attach and run in VM3 frames. The page's entry E1 = 7 raises Sheet1's
+    /// Worksheet_Change, which writes F1 = 14 (whose own Change, raised inside the handler, runs
+    /// nested on its run and sets G1) and stops at its `Stop`. The entry the page makes at the stop
+    /// (A1 = 5) is taken through the session the event lent, with its calculation pending (B1 =
+    /// A1*3 still 3) and its own Change dropped (H2 stays 1), as Excel's break mode takes it
+    /// (dba1 D3 b, D4). On continue the handler finishes (F2) and the waiting calculation runs
+    /// (B1 = 15).
+    #[test]
+    fn a_worksheet_change_under_the_debugger_stops_at_its_stop_and_an_entry_there_is_taken() {
+        let _one = ONE_HOST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = vba_project::replace_sources(
+            LOCAL,
+            &[
+                ("Module1", UNUSED),
+                ("PrivateModule", "Option Private Module\n"),
+                ("Sheet1", SHEET_CHANGE),
+                ("ThisWorkbook", ""),
+            ],
+        );
+        let mut server = opened(bytes);
+        assert!(
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .is_ok()
+        );
+        enter(&mut server, 1, 1, "1");
+        enter(&mut server, 1, 2, "=A1*3");
+        settle(&mut server);
+        assert_eq!(number(&server, 1, 2), Some(3.0));
+
+        let a1 = cell(&server, 1, 1);
+        let entries = Rc::new(RefCell::new(None));
+        let entered = Rc::new(RefCell::new(None));
+        let pump = {
+            let entries = Rc::clone(&entries);
+            let entered = Rc::clone(&entered);
+            move || {
+                if entered.borrow().is_none() {
+                    let text = entry(9, a1, "5");
+                    let answer = answer_in_break(&text, None, entries.borrow().as_ref());
+                    *entered.borrow_mut() = Some(answer);
+                }
+            }
+        };
+        let (notices, notice) = notices();
+        let (wake, woken) = mpsc::channel();
+        let debugging = VbaDebugging::start(
+            &mut server,
+            Arc::new(move || {
+                let _ = wake.send(());
+            }),
+            Box::new(pump),
+            notice,
+        )
+        .unwrap();
+        *entries.borrow_mut() = debugging.entries().cloned();
+        let line = UNUSED
+            .lines()
+            .position(|text| text.trim() == "Range(\"H1\").Value = 1")
+            .map(|index| index as u32 + 1)
+            .unwrap();
+        let (ready, configured) = mpsc::channel();
+        let ide = std::thread::spawn(move || {
+            let mut client = ide::attached("Module1", line);
+            ready.send(()).unwrap();
+            client.event("stopped");
+            // Leave the owner thread waiting long enough to run its pump, which takes the entry.
+            std::thread::sleep(Duration::from_millis(200));
+            let stack = client.request("stackTrace", json!({"threadId": 1}));
+            let frame = stack["stackFrames"][0]["id"].clone();
+            let mut read = |expression: &str| {
+                client.respond(
+                    "evaluate",
+                    json!({"expression": expression, "frameId": frame, "context": "watch"}),
+                )["body"]["result"]
+                    .clone()
+            };
+            let reads = [
+                read("Range(\"A1\").Value"),
+                read("Range(\"B1\").Value"),
+                read("Range(\"F1\").Value"),
+                read("Range(\"G1\").Value"),
+            ];
+            client.request("continue", json!({"threadId": 1}));
+            client.request("disconnect", json!({}));
+            (stack["stackFrames"].clone(), reads)
+        });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while configured.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "the adapter did not configure");
+            if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+                assert!(debugging.idle());
+            }
+        }
+        // The page's entry into E1: its Change stops at the handler's Stop.
+        enter(&mut server, 1, 5, "7");
+        let (frames, reads) = ide.join().unwrap();
+        assert_eq!(
+            frames[0]["name"], "VBAProject.Sheet1.Worksheet_Change",
+            "{frames}"
+        );
+        let entered = entered.take().expect("the pump answered the entry");
+        assert_eq!(replied(&entered), (9, Reply::EnteredWhileStopped));
+        // At the stop: A1 took the entry, B1 had not recalculated, F1 and G1 were written.
+        assert_eq!(reads, [json!("5"), json!("3"), json!("14"), json!("1")]);
+        settle(&mut server);
+        assert_eq!(held(&server, 1, 1), Some(5.0));
+        assert_eq!(number(&server, 1, 2), Some(15.0));
+        assert_eq!(held(&server, 1, 5), Some(7.0));
+        assert_eq!(held(&server, 1, 6), Some(14.0));
+        assert_eq!(held(&server, 2, 6), Some(2.0));
+        assert_eq!(held(&server, 1, 7), Some(1.0));
+        // A1's Change ran for the entry before debugging, not for the one made at the stop.
+        assert_eq!(held(&server, 2, 8), Some(1.0));
         let workbook = server.workbook_id();
         assert_eq!(*notices.borrow(), [vba_stopped(workbook, true)]);
         debugging.settle(&mut server).unwrap();
