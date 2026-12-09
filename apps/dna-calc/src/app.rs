@@ -1564,6 +1564,28 @@ pub fn app_with_transport(
                         <option value="unguarded">"Unguarded"</option>
                     </select>
                 </label>
+                // Debug VBA (dc-21icn): the desktop app hosts the VBA debugger for a workbook whose
+                // macros run; an IDE attaches to the app's process.
+                <label
+                    class="dc-vba-debugging"
+                    data-dnacalc="vba-debugging-label"
+                    hidden=move || !native_file_picker() || !controller.vba_debugging().0
+                >
+                    <input
+                        type="checkbox"
+                        data-dnacalc="vba-debugging"
+                        prop:checked=move || controller.vba_debugging().1
+                        on:change=move |ev| {
+                            // The box shows the state the app reports: it changes when the
+                            // summary that follows says so, not when the switch is refused.
+                            let on = event_target_checked(&ev);
+                            event_target::<web_sys::HtmlInputElement>(&ev)
+                                .set_checked(controller.vba_debugging().1);
+                            controller.set_vba_debugging(on);
+                        }
+                    />
+                    "Debug VBA"
+                </label>
                 <span
                     data-dnacalc="worker-status"
                     role="status"

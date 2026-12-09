@@ -1910,6 +1910,43 @@ impl Controller {
         self.summary.with(|summary| summary.macro_policy)
     }
 
+    /// Whether Debug VBA can be switched for the open workbook: its macros run (the desktop app
+    /// alone hosts the debugger, which the page checks itself), or it is being debugged.
+    pub fn vba_debugging(&self) -> (bool, bool) {
+        self.summary.with(|summary| {
+            (
+                summary.macros == wire::MacroStatus::Enabled || summary.vba_debugging,
+                summary.vba_debugging,
+            )
+        })
+    }
+
+    /// The person switched Debug VBA in the desktop app (dc-21icn): on, an IDE attaches to the
+    /// app's process by its id. The summary is asked again for the state that resulted.
+    pub fn set_vba_debugging(&self, on: bool) {
+        let controller = *self;
+        self.ask_result(Request::SetVbaDebugging { on }, move |reply| {
+            match reply {
+                Ok(Reply::VbaDebugging {
+                    process: Some(process),
+                }) => controller.say(
+                    format!("Debug VBA is on: attach an IDE to process {process}"),
+                    false,
+                ),
+                Ok(Reply::VbaDebugging { process: None }) => {
+                    controller.say("Debug VBA is off", false)
+                }
+                Err(error) => controller.say(format!("Debug VBA: {error}"), true),
+                Ok(_) => controller.say("Debug VBA did not answer", true),
+            }
+            controller.ask_result(Request::Summary, move |reply| {
+                if let Ok(Reply::Summary(summary)) = reply {
+                    controller.summary.set(summary.into());
+                }
+            });
+        });
+    }
+
     /// The person chose a macro security level in the page; the native host stores it per user.
     pub fn set_macro_security(&self, level: MacroSecurity) {
         let controller = *self;
