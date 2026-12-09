@@ -79,6 +79,12 @@ impl WorkbookAutomation {
         on("Window", "Index", Get, Self::window_index);
         on("Window", "Zoom", Get, Self::window_get);
         on("Window", "Zoom", Put, Self::window_put);
+        on(
+            "Window",
+            "SmallScroll",
+            InvokeKind::Method,
+            Self::window_small_scroll,
+        );
         for member in [
             "ScrollRow",
             "ScrollColumn",
@@ -382,6 +388,95 @@ impl WorkbookAutomation {
         }
     }
 
+    fn set_window_scroll(
+        &self,
+        session: &mut HostSession,
+        window: WindowId,
+        sheet: SheetId,
+        position: (u32, u32),
+    ) -> Result<(), AutoError> {
+        let (row, column) = position;
+        if window.number == 1 {
+            HostRuntime::apply_view(
+                self.actor(),
+                session,
+                &ViewCommand::Scroll {
+                    workbook: window.workbook,
+                    window: 1,
+                    sheet,
+                    row,
+                    column,
+                },
+            )
+        } else {
+            self.window_view_cell(window, session)
+                .borrow_mut()
+                .entry(sheet)
+                .or_default()
+                .top_left = Some(position);
+            Ok(())
+        }
+    }
+
+    /// Excel's SmallScroll subtracts Up from Down and ToLeft from ToRight.
+    fn window_small_scroll(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 4 {
+            return Err(geometry::bad_count());
+        }
+        let unsupported = |detail| AutoError::not_modelled(detail, REMAINDER);
+        if call.args.iter().all(AutoValue::is_missing) {
+            return Err(unsupported("Window.SmallScroll with all arguments omitted"));
+        }
+        let steps = |index| match call.arg(index) {
+            AutoValue::Missing => Ok(0),
+            value => geometry::integer(value),
+        };
+        let down = steps(0)? - steps(1)?;
+        let right = steps(2)? - steps(3)?;
+        let (window, sheet) = self.window_sheet(target)?;
+        self.with_write(|session| {
+            if session.active_chart().is_some() {
+                return Err(unsupported("Window.SmallScroll of a chart sheet"));
+            }
+            let cell = self.window_view_cell(window, session);
+            let view = session
+                .host()
+                .sheet_view_with(sheet, &cell)
+                .unwrap_or_default();
+            if view.pane_layout().is_some() {
+                return Err(unsupported("Window.SmallScroll with split or frozen panes"));
+            }
+            let (old_row, old_column) = view.top_left.unwrap_or((1, 1));
+            let shifted = |origin: u32, delta: i64, last: u32| {
+                let position = i64::from(origin) + delta;
+                if (1..=i64::from(last)).contains(&position) {
+                    Ok(position as u32)
+                } else {
+                    Err(unsupported("Window.SmallScroll beyond the grid"))
+                }
+            };
+            let row = shifted(old_row, down, calc_value::MAX_ROWS)?;
+            let column = shifted(old_column, right, calc_value::MAX_COLUMNS)?;
+            if (row, column) != (old_row, old_column) {
+                use calc_doc_model::Axis;
+                let layouts = session.host().model().definitions().visible_axis_layouts();
+                let crosses_hidden = |axis, start: u32, end: u32| {
+                    start != end
+                        && layouts.bands(sheet, axis).any(|(index, format)| {
+                            (start.min(end)..=start.max(end)).contains(&index) && format.hidden()
+                        })
+                };
+                if crosses_hidden(Axis::Rows, old_row, row)
+                    || crosses_hidden(Axis::Columns, old_column, column)
+                {
+                    return Err(unsupported("Window.SmallScroll across hidden rows or columns"));
+                }
+                self.set_window_scroll(session, window, sheet, (row, column))?;
+            }
+            Ok(AutoValue::Empty)
+        })
+    }
+
     fn window_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (window, sheet) = self.window_sheet(target)?;
@@ -481,11 +576,7 @@ impl WorkbookAutomation {
                         .and_then(|v| v.top_left)
                         .unwrap_or((1, 1));
                     let (row, column) = if row { (n, c) } else { (r, n) };
-                    if window.number == 1 {
-                        HostRuntime::apply_view(self.actor(), session, &ViewCommand::Scroll { workbook, window: 1, sheet, row, column })?;
-                    } else {
-                        cell.borrow_mut().entry(sheet).or_default().top_left = Some((row, column));
-                    }
+                    self.set_window_scroll(session, window, sheet, (row, column))?;
                     Ok(AutoValue::Empty)
                 });
             }

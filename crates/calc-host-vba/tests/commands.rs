@@ -179,6 +179,32 @@ fn backends() -> Vec<calc_vba::Backend> {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn small_scroll_applies_signed_row_and_column_deltas() {
+    const SOURCE: &str = r#"
+Public Function ScrollPosition() As String
+    Dim view As Window
+    Set view = ActiveWindow
+    view.ScrollRow = 10
+    view.ScrollColumn = 10
+    view.SmallScroll Down:=3, Up:=6, ToRight:=6, ToLeft:=3
+    ScrollPosition = CStr(view.ScrollRow) & "/" & CStr(view.ScrollColumn)
+    view.SmallScroll Down:=-1, ToLeft:=-2
+    ScrollPosition = ScrollPosition & "|" & CStr(view.ScrollRow) & "/" & CStr(view.ScrollColumn)
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) = project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.ScrollPosition", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("7/13|6/15".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn module_value_remembers_a_stale_cell_after_the_read_log_is_drained() {
     const SOURCE: &str = r#"
 Private held As Variant
