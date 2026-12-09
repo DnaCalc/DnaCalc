@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
+  <!-- DNA Calc - Formula Explorer, hinted for 20 px (and 40 px): formula-explorer.svg on whole pixels. -->
+  <title>DNA Calc - Formula Explorer</title>
+  <rect x="0" y="0" width="20" height="20" rx="2" fill="#3DB6CF"/>
+  <rect x="2" y="2" width="5" height="2" rx="1" fill="#FFB301"/>
+  <rect x="9" y="7" width="9" height="4" rx="1" fill="#193F49"/>
+  <rect x="9" y="14" width="9" height="4" rx="1" fill="#193F49"/>
+</svg>

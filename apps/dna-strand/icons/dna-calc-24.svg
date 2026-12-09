@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- DNA Calc, hinted for 24 px (the taskbar at 100 %): dna-calc.svg on whole pixels, 2 px gaps. -->
+  <title>DNA Calc</title>
+  <rect x="0" y="0" width="24" height="24" rx="2.25" fill="#193F49"/>
+  <rect x="3" y="3" width="6" height="3" rx="1.125" fill="#FFB301"/>
+  <rect x="11" y="8" width="10" height="5" rx="1.125" fill="#318995"/>
+  <rect x="3" y="15" width="6" height="6" rx="1.125" fill="#3DB6CF"/>
+  <rect x="11" y="15" width="10" height="6" rx="1.125" fill="#3DB6CF"/>
+</svg>

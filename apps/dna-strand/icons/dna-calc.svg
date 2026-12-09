@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- DNA Calc application icon, master (dc-9oe02). DNA Kode's simplified app icon on Strand's petrol
+       tile, its wide block split on the stagger line so the blocks read as a grid fragment: the amber
+       cell is the active cell. Every edge sits on a 16-unit grid, so 16, 32, 48, 64, 128 and 256 px
+       render exactly; dna-calc-20.svg and dna-calc-24.svg are the hinted 20 and 24 px forms.
+       Colours: dna-strand palette.rs (PETROL_800, AMBER, TEAL_600, TEAL_400). make-icons.py renders it. -->
+  <title>DNA Calc</title>
+  <rect x="0" y="0" width="256" height="256" rx="24" fill="#193F49"/>
+  <rect x="32" y="32" width="64" height="32" rx="12" fill="#FFB301"/>
+  <rect x="112" y="80" width="112" height="64" rx="12" fill="#318995"/>
+  <rect x="32" y="160" width="64" height="64" rx="12" fill="#3DB6CF"/>
+  <rect x="112" y="160" width="112" height="64" rx="12" fill="#3DB6CF"/>
+</svg>

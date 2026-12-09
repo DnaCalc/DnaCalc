@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- DNA Calc - Formula Explorer application icon, master (dc-9oe02). DNA Kode's simplified app icon
+       in DNA Calc's colours turned over: a cyan tile (Strand's OneCalc identity colour, TEAL_400) with
+       the amber block, then the two petrol blocks staggered right as an equals sign, the start of every
+       formula. Every edge sits on a 16-unit grid, so 16, 32, 48, 64, 128 and 256 px render exactly;
+       formula-explorer-20.svg and formula-explorer-24.svg are the hinted 20 and 24 px forms.
+       Colours: dna-strand palette.rs (TEAL_400, AMBER, PETROL_800). make-icons.py renders it. -->
+  <title>DNA Calc - Formula Explorer</title>
+  <rect x="0" y="0" width="256" height="256" rx="24" fill="#3DB6CF"/>
+  <rect x="32" y="32" width="64" height="32" rx="12" fill="#FFB301"/>
+  <rect x="112" y="96" width="112" height="48" rx="12" fill="#193F49"/>
+  <rect x="112" y="176" width="112" height="48" rx="12" fill="#193F49"/>
+</svg>
