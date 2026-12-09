@@ -368,6 +368,36 @@ pub fn pump_pending() {
     }
 }
 
+/// Dispatches every window message waiting for this thread, while code below the message loop
+/// is paused (VBA stopped in the debugger): a message posted to the thread itself (a timer's
+/// tick, a finished [`crate::Background`] job) is not for that code and stays for the thread's
+/// own loop, which gets it again once the pause ends. A tick is not kept: its timer raises the
+/// next.
+pub fn pump_window_messages() {
+    let mut message: MSG = unsafe { std::mem::zeroed() };
+    let mut held = Vec::new();
+    while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if message.hwnd.is_null() {
+            if message.message != WM_TIMER {
+                held.push(message);
+            }
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    for message in held {
+        if message.message == WM_QUIT {
+            unsafe { PostQuitMessage(message.wParam as i32) };
+        } else {
+            unsafe { PostThreadMessageW(thread, message.message, message.wParam, message.lParam) };
+        }
+    }
+}
+
 impl Drop for Shell {
     fn drop(&mut self) {
         // Detach the handler before anything it reaches is released. A later WM_GETOBJECT

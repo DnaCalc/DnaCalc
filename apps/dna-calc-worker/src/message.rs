@@ -8,6 +8,14 @@ pub struct PageMessage {
     bytes: Option<Vec<u8>>,
 }
 
+/// VBA's message for a macro started while VBA is stopped in the debugger, in a message box
+/// titled [`BREAK_MODE_TITLE`] with OK and Help (Excel 16.0 build 20625, dba1's VBE answer D3 a).
+pub const BREAK_MODE: &str = "Can't execute code in break mode";
+/// The title of VBA's message box.
+pub const BREAK_MODE_TITLE: &str = "Microsoft Visual Basic for Applications";
+/// The answer to any other request from the page while VBA is stopped in the debugger.
+pub const VBA_STOPPED: &str = "VBA is stopped in the debugger: continue or reset it there";
+
 pub enum DesktopCommand<'a> {
     OpenStartupFile,
     ChooseWorkbook,
@@ -77,6 +85,27 @@ impl PageMessage {
 
     pub fn addins(&self, result: Result<AddinList, String>) -> String {
         reply(self.message.id, result.map(Reply::Addins))
+    }
+
+    /// The answer to this message while VBA is stopped in the debugger (dc-21icn), given without
+    /// the server, which the stopped call holds, and whether it starts a macro (the desktop then
+    /// shows VBA's message box, [`BREAK_MODE`]). Nothing reaches the workbook: in Excel's break
+    /// mode a macro does not run (dba1 D3 a) and typing into a cell is ignored (D1 b).
+    pub fn in_break(&self) -> (String, bool) {
+        let request = match &self.message.request {
+            Request::Command(envelope) => envelope.request.as_ref(),
+            request => request,
+        };
+        let starts_macro = matches!(request, Request::RunVbaProcedure { .. });
+        let message = if starts_macro {
+            BREAK_MODE
+        } else {
+            VBA_STOPPED
+        };
+        (
+            failure(Some(self.message.id), message.to_owned()),
+            starts_macro,
+        )
     }
 }
 
@@ -161,6 +190,42 @@ mod tests {
                 })
             );
             assert_eq!(page.bytes, Some(vec![2, 3]));
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn requests_while_vba_is_stopped_are_answered_without_the_server() {
+        let server = Server::new();
+        let failed = |text: &str| match wire::decode(text) {
+            Ok(FromServer::Failed { id, message }) => (id, message),
+            other => panic!("not a failure: {other:?}"),
+        };
+        for request in [
+            Request::RunVbaProcedure {
+                procedure: "Module1.Main".into(),
+            },
+            server.envelope(Request::RunVbaProcedure {
+                procedure: "Main".into(),
+            }),
+        ] {
+            let (text, starts_macro) = call(request, None).in_break();
+            assert!(starts_macro);
+            assert_eq!(failed(&text), (Some(19), BREAK_MODE.to_owned()));
+        }
+        let sheet = server.book().host().sheets()[0].id();
+        let at = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+        for request in [
+            Request::Intent(wire::Intent::EnterCell {
+                at: wire::Key::of(at),
+                text: "9".into(),
+            }),
+            Request::Summary,
+            server.envelope(Request::New),
+        ] {
+            let (text, starts_macro) = call(request, None).in_break();
+            assert!(!starts_macro);
+            assert_eq!(failed(&text), (Some(19), VBA_STOPPED.to_owned()));
         }
     }
 

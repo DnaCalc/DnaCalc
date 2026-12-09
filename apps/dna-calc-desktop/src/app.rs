@@ -84,6 +84,9 @@ struct Options {
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
     /// accepted as an alias for `guarded`).
     macros: Option<calc_macro_security::MacroSecurity>,
+    /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
+    /// debugger and an IDE attaches to this process by its id (dc-21icn).
+    debug_vba: bool,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -103,6 +106,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         headless: false,
         trust_macros: false,
         macros: None,
+        debug_vba: false,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -128,6 +132,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--save-dir" => o.save_dir = Some(PathBuf::from(value()?)),
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
+            "--debug-vba" => o.debug_vba = true,
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -219,6 +224,12 @@ struct App {
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
     settings: PathBuf,
+    /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
+    debug_vba: bool,
+    /// The server's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so
+    /// a refusal is reported once.
+    vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
+    vba_debug_tried: Cell<Option<u64>>,
 }
 
 /// The native dialog's choices for Load add-in.
@@ -385,6 +396,92 @@ impl App {
     /// One request from the page, answered as the browser worker answers it: events first, then
     /// the reply.
     fn request(&self, message: &str) {
+        if self.in_vba_break() {
+            return self.request_in_vba_break(message);
+        }
+        self.request_to_server(message);
+        self.sync_vba_debugging();
+    }
+
+    /// Whether VBA is stopped in the debugger and its pump is dispatching this message: the
+    /// stopped call holds the server.
+    fn in_vba_break(&self) -> bool {
+        self.vba_debugging
+            .try_borrow()
+            .ok()
+            .is_some_and(|debugging| debugging.as_ref().is_some_and(|d| d.in_break()))
+    }
+
+    /// A page message while VBA is stopped in the debugger, answered without the server, as
+    /// Excel's break mode: a macro does not run and VBA says so in its message box; anything
+    /// else (typing into a cell, a command) is refused. A new page's start waits for the stop.
+    fn request_in_vba_break(&self, message: &str) {
+        let (channel, message) = channel_of(message);
+        let (text, bytes) = split_message(message);
+        let Ok(page) = PageMessage::decode(text, bytes) else {
+            eprintln!("dna-calc-desktop: VBA is stopped in the debugger; a page message waits");
+            return;
+        };
+        let (reply, starts_macro) = page.in_break();
+        if starts_macro {
+            calc_platform_desktop::dialogs::message(
+                self.frame,
+                message::BREAK_MODE_TITLE,
+                message::BREAK_MODE,
+                calc_platform_desktop::dialogs::Buttons::Ok,
+                false,
+            );
+        }
+        self.post_to(channel, &reply, None);
+    }
+
+    /// After a call into the server returned: the edits the IDE made go into the workbook's VBA
+    /// project; a replaced workbook ends debugging (its agent goes); with `--debug-vba`, a
+    /// workbook whose macros the person enabled starts it.
+    fn sync_vba_debugging(&self) {
+        let (Ok(mut debugging), Ok(mut server)) = (
+            self.vba_debugging.try_borrow_mut(),
+            self.server.try_borrow_mut(),
+        ) else {
+            return;
+        };
+        if let Some(current) = debugging.as_ref() {
+            if current.debugs(&server) {
+                if let Err(why) = current.settle(&mut server) {
+                    eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}");
+                }
+            } else {
+                *debugging = None;
+            }
+        }
+        let workbook = server.workbook_id();
+        if debugging.is_some()
+            || !self.debug_vba
+            || server.book().macros() != &dna_calc_worker::workbook::Macros::Enabled
+            || self.vba_debug_tried.replace(Some(workbook)) == Some(workbook)
+        {
+            return;
+        }
+        // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
+        // nothing to post.
+        match crate::vba_debug::VbaDebugging::start(
+            &mut server,
+            std::sync::Arc::new(|| {}),
+            Box::new(calc_platform_desktop::pump_window_messages),
+        ) {
+            Ok(started) => {
+                eprintln!(
+                    "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
+                    std::process::id(),
+                    started.rendezvous().display()
+                );
+                *debugging = Some(started);
+            }
+            Err(why) => eprintln!("dna-calc-desktop: Debug VBA: {why}"),
+        }
+    }
+
+    fn request_to_server(&self, message: &str) {
         let (channel, message) = channel_of(message);
         if channel != 0 {
             if is_skin_handshake(message) {
@@ -882,6 +979,16 @@ impl App {
     }
 
     fn tick(&self) {
+        if let Ok(debugging) = self.vba_debugging.try_borrow()
+            && let Some(debugging) = debugging.as_ref()
+        {
+            debugging.idle();
+        }
+        self.tick_server();
+        self.sync_vba_debugging();
+    }
+
+    fn tick_server(&self) {
         self.update_ribbon(None);
         if let Some(web) = &self.web {
             web.sync_parent();
@@ -1130,6 +1237,9 @@ Open the download page now?"
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
         settings,
+        debug_vba: o.debug_vba,
+        vba_debugging: RefCell::new(None),
+        vba_debug_tried: Cell::new(None),
     });
     if let Some(web) = &app.web {
         let weak = Rc::downgrade(&app);

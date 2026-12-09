@@ -15,9 +15,7 @@
 //!
 //! Native only, as `calc-vba-debug` is; the Windows app wires the waker to a thread message and
 //! the pump to its window messages.
-// The Windows app calls it once its message loop wires Debug VBA (dc-21icn); until then only the
-// test does.
-#![allow(dead_code)]
+#![cfg_attr(not(windows), allow(dead_code))]
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -110,11 +108,6 @@ impl VbaDebugging {
         self.in_break.get()
     }
 
-    /// The flag behind [`Self::in_break`], for a handler that runs inside the pump.
-    pub fn break_flag(&self) -> Rc<Cell<bool>> {
-        Rc::clone(&self.in_break)
-    }
-
     /// The rendezvous file an IDE's adapter reads to attach by process id.
     pub fn rendezvous(&self) -> &Path {
         self.host.rendezvous()
@@ -139,9 +132,11 @@ impl VbaDebugging {
         Ok(())
     }
 
-    /// Debug VBA off, between calls into the server: the agent goes (an attached IDE sees the
+    /// Debug VBA off, between calls into the server (the app's `--debug-vba` keeps it on for the
+    /// workbook's life; a page toggle is to come): the agent goes (an attached IDE sees the
     /// connection close, the rendezvous file is removed) and the project, with the edits the
     /// IDE made, is compiled to run again.
+    #[cfg_attr(all(windows, not(test)), allow(dead_code))]
     pub fn stop(self, server: &mut Server) -> Result<(), String> {
         let settled = self.settle(server);
         let Self { host, workbook, .. } = self;
