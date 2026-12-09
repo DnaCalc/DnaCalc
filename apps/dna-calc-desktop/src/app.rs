@@ -418,12 +418,8 @@ impl App {
     fn request_in_vba_break(&self, message: &str) {
         let (channel, message) = channel_of(message);
         let (text, bytes) = split_message(message);
-        let Ok(page) = PageMessage::decode(text, bytes) else {
-            eprintln!("dna-calc-desktop: VBA is stopped in the debugger; a page message waits");
-            return;
-        };
-        let (reply, starts_macro) = page.in_break();
-        if starts_macro {
+        let answer = crate::vba_debug::answer_in_break(text, bytes);
+        if answer.break_mode_box {
             calc_platform_desktop::dialogs::message(
                 self.frame,
                 message::BREAK_MODE_TITLE,
@@ -432,7 +428,10 @@ impl App {
                 false,
             );
         }
-        self.post_to(channel, &reply, None);
+        match answer.reply {
+            Some(reply) => self.post_to(channel, &reply, None),
+            None => eprintln!("dna-calc-desktop: VBA is stopped; {message:?} is dropped"),
+        }
     }
 
     /// After a call into the server returned: the edits the IDE made go into the workbook's VBA
