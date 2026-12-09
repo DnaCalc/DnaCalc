@@ -343,7 +343,7 @@ file's size and SHA-256 in `package-manifest.json`:
 - `dna-onecalc-desktop.exe` carries OneCalc's page inside it (the bundle's five files packed into one
   block, `calc_platform_desktop::assets`, embedded by `build.rs` from `DNACALC_ONECALC_PAGE`; the
   WebView2 host answers the page's requests from memory at `https://dnacalc.app/`). It has an icon
-  (`icon/make-icon.py` draws it) and a version resource, is a window program (no console), and is built
+  (`apps/dna-strand/icons/make-icons.py` draws it, docs/plan/STRAND.md §4.1) and a version resource, is a window program (no console), and is built
   in the release profile with the C runtime linked statically, so the folder needs no Visual C++
   redistributable; the command fails if the exe or the companion imports a `vcruntime`/`msvcp` DLL.
 - `XLCALL32.DLL` (the `calc-xll-shim` companion) beside it, for .xll add-ins.

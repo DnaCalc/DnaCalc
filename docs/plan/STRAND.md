@@ -112,6 +112,23 @@ cards 9px · panels 14px · stage corners 14px. Gap scale: 2 · 4 · 6 · 10 · 
 Formula tokens, name chips, node cards and map districts are all the same component family at
 different sizes — one border treatment, one hover/focus grammar (amber outline, 1px offset).
 
+### 4.1 Application icons
+
+DNA Kode's simplified app icon in DNA Calc's colours (owner, 2026-12-09; dc-9oe02): a rounded
+tile, the small amber block top left, a larger block staggered right, a wide block below. The
+masters are `apps/dna-strand/icons/*.svg`, every edge on a 16-unit grid of the 256-unit tile so
+16, 32, 48 and 64 px land on whole pixels, with hand-hinted 20 and 24 px forms (24 px is the
+taskbar at 100 %). No wordmark at any size.
+- **DNA Calc** (`dna-calc.svg`): petrol-800 tile; the wide block split on the stagger line, so
+  the blocks read as a grid fragment with the amber active cell (teal-600 above, teal-400 below).
+- **DNA Calc - Formula Explorer** (`formula-explorer.svg`): teal-400 tile (OneCalc's colour);
+  the two petrol-800 blocks form an equals sign.
+
+`python apps/dna-strand/icons/make-icons.py` writes both executables' `.ico` (which the MSIs and
+the site's favicon reuse) and each web app's `web/icons/` (favicon, touch and manifest icons);
+`--check` compares them with a fresh render, `--exe X.exe --ico Y.ico` checks a built executable.
+Fills must be `palette.rs` colours; the script refuses others.
+
 ## 5. Motion & density
 
 - Durations 120–160 ms, standard decel curve; `prefers-reduced-motion` honored everywhere.
