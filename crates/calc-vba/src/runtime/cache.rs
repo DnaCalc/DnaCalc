@@ -130,6 +130,42 @@ impl OwnedSession {
     ) -> Result<Value, Error> {
         spreadsheet::with_context(context, || self.call_inner(index, args, max_steps))
     }
+    /// Function `index` on the run of this session that is active further up this thread (a
+    /// macro whose write recalculates the function, or under the debugger any call: VM3 runs
+    /// both), as `Application.Run` from that run calls it: inside `context`, with the budget the
+    /// run has left. `None` when no run of this session is active on this thread (an event
+    /// handler on the owning typed route has none).
+    pub fn call_on_active_run(
+        &self,
+        index: usize,
+        args: &[Value],
+        context: &mut dyn SpreadsheetContext,
+    ) -> Option<Result<Value, Error>> {
+        let no_run = std::cell::Cell::new(false);
+        let result = spreadsheet::with_context(context, || {
+            call_function(
+                &self.functions,
+                self.spreadsheet.as_deref(),
+                index,
+                args,
+                |mut values, tail| {
+                    if let Some(tail) = tail {
+                        values.push(Variant::from_safearray(SafeArray::from_variants(tail)));
+                    }
+                    calcvba_host_api::Session::call_bound_reentrant(
+                        self,
+                        &self.bound[index],
+                        &values,
+                    )
+                    .map_err(|error| {
+                        no_run.set(matches!(error, calcvba_host_api::Error::Reentry));
+                        neutral::adapter_error(error)
+                    })
+                },
+            )
+        });
+        (!no_run.get()).then_some(result)
+    }
     fn call_inner(&self, index: usize, args: &[Value], max_steps: u64) -> Result<Value, Error> {
         call_function(
             &self.functions,

@@ -907,4 +907,65 @@ mod tests {
         }
         debugging.stop(&mut server).unwrap();
     }
+
+    /// `Feed` writes A1, which B1 = Scale(A1) reads, then copies B1 to C1.
+    const FEED: &str = "Attribute VB_Name = \"Module1\"\nPublic Function Scale(ByVal x As Double) As Double\n    Scale = x * 3\nEnd Function\n\nPublic Sub Feed()\n    Range(\"A1\").Value = 7\n    Range(\"C1\").Value = Range(\"B1\").Value\nEnd Sub\n";
+
+    /// Native-only: the agent listens on a loopback socket (its rendezvous file is in the temp
+    /// folder). dc-95pu4: under the debugger every call runs in VM3 frames, so the VBA function a
+    /// macro's write recalculates runs on that macro's run, as `Application.Run` from the macro
+    /// does: B1 = Scale(A1) becomes 21 inside the macro, which copies it to C1.
+    #[test]
+    fn a_vba_function_a_macro_recalculates_under_the_debugger_runs_on_the_macros_run() {
+        let _one = ONE_HOST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = vba_project::replace_sources(
+            LOCAL,
+            &[
+                ("Module1", FEED),
+                ("PrivateModule", "Option Private Module\n"),
+                ("Sheet1", ""),
+                ("ThisWorkbook", ""),
+            ],
+        );
+        let mut server = opened(bytes);
+        assert!(
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .is_ok()
+        );
+        enter(&mut server, 1, 1, "1");
+        enter(&mut server, 1, 2, "=Scale(A1)");
+        settle(&mut server);
+        assert_eq!(number(&server, 1, 2), Some(3.0));
+
+        let (_notices, notice) = notices();
+        let debugging =
+            VbaDebugging::start(&mut server, Arc::new(|| {}), Box::new(|| {}), notice).unwrap();
+        let run = server.execute_current(
+            Request::RunVbaProcedure {
+                procedure: "Module1.Feed".into(),
+            },
+            None,
+        );
+        match run.reply {
+            Ok(Reply::VbaRun(outcome)) => assert!(
+                matches!(outcome.outcome, wire::VbaOutcome::Success { .. }),
+                "{outcome:?}"
+            ),
+            other => panic!("not a macro run: {other:?}"),
+        }
+        settle(&mut server);
+        let b1 = cell(&server, 1, 2);
+        assert_eq!(
+            number(&server, 1, 2),
+            Some(21.0),
+            "{:?}",
+            server.book().project(vec![b1])[0].value()
+        );
+        assert_eq!(held(&server, 1, 3), Some(21.0));
+        debugging.stop(&mut server).unwrap();
+    }
 }

@@ -430,13 +430,10 @@ impl UserFunction for VbaFunction {
         context: &mut dyn UserFunctionContext,
     ) -> Result<CalcValue, String> {
         // A function a document project runs on the dynamic runtime cannot enter the session
-        // while a document event holds it (the owning typed route shares the event's context).
-        if self.session.dynamic(self.index).is_some() && events::callback_active() {
-            return Err(context.refuse_by(
-                "a worksheet function outside the owning typed route, called inside a document event",
-                "dc-hsa5.12",
-            ));
-        }
+        // while a document callback holds it. It runs on the callback's own run when that is a
+        // VM3 run (a macro's; under the debugger every call's, dc-95pu4), as `Application.Run`
+        // from that run does; the owning typed route (an event handler) has no such run.
+        let on_callback = self.session.dynamic(self.index).is_some() && events::callback_active();
         let mut bridge = ContextBridge {
             context: RefCell::new(context),
             sheets: self.sheets.clone(),
@@ -445,6 +442,18 @@ impl UserFunction for VbaFunction {
             .iter()
             .map(|value| bridge.argument(value))
             .collect::<Result<Vec<_>, _>>()?;
+        if on_callback {
+            return match self
+                .session
+                .call_on_active_run(self.index, &arguments, &mut bridge)
+            {
+                Some(result) => from_vba(result.map_err(|e| bridge.execution_error(e))?),
+                None => Err(bridge.context.get_mut().refuse_by(
+                    "a worksheet function outside the owning typed route, called inside a document event",
+                    "dc-hsa5.12",
+                )),
+            };
+        }
         from_vba(
             self.session
                 .call_with_context(self.index, &arguments, self.max_steps, &mut bridge)
