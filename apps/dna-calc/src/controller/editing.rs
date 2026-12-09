@@ -493,6 +493,10 @@ impl Controller {
             then(true);
             return;
         }
+        if self.vba_stopped.get_untracked() {
+            self.enter_while_stopped(at, text, fill_selection, then);
+            return;
+        }
         self.assist.readonly.set(true);
         let controller = *self;
         self.dispatch_result(
@@ -514,6 +518,51 @@ impl Controller {
                 then(accepted);
             },
         );
+    }
+
+    /// The edited text while VBA is stopped in the desktop app's debugger (dc-dkxbo). The command
+    /// that stopped is still active, so the entry goes as [`Request::EnterWhileStopped`] instead of
+    /// waiting behind it: at a macro's `Stop` it is taken with its calculation pending, as Excel's
+    /// break mode takes it; stopped inside a calculation it is refused (Excel ignores the typing).
+    /// Filling a selection waits for VBA.
+    fn enter_while_stopped(
+        &self,
+        at: CellKey,
+        text: String,
+        fill_selection: bool,
+        then: impl FnOnce(bool) + 'static,
+    ) {
+        if fill_selection {
+            self.say(
+                "VBA is stopped in the debugger: fill the selection once it goes on",
+                true,
+            );
+            then(false);
+            return;
+        }
+        self.assist.readonly.set(true);
+        let controller = *self;
+        let request = Request::EnterWhileStopped {
+            at: wire::Key::of(at),
+            text,
+        };
+        self.ask_result(request, move |reply| {
+            controller.assist.readonly.set(false);
+            let accepted = matches!(reply, Ok(Reply::EnteredWhileStopped));
+            match reply {
+                Ok(Reply::EnteredWhileStopped) => {
+                    controller.model.update(|model| model.edit.finish());
+                    controller.assist.reset();
+                    controller.say(
+                        "Entered while VBA is stopped: it calculates when VBA goes on",
+                        false,
+                    );
+                }
+                Err(error) => controller.say(error, true),
+                Ok(_) => controller.say("The entry did not answer", true),
+            }
+            then(accepted);
+        });
     }
 
     /// Text entered into any cell, one undoable edit (the notebook's blocks, a drop-down's item);

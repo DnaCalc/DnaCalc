@@ -525,8 +525,13 @@ impl Controller {
         self.deferred.with_value(|queue| !queue.is_empty())
     }
     fn waiting_input(&self) -> bool {
+        // While VBA is stopped in the desktop app's debugger the command it stopped in stays
+        // pending; input goes on meanwhile, as in Excel's break mode (dc-dkxbo). Input queued
+        // before the stop stays queued, and later input keeps its place behind it.
         !self.replaying.get_value()
-            && (self.pending_actions.get_untracked() > 0 || self.has_deferred())
+            && (self.has_deferred()
+                || (self.pending_actions.get_untracked() > 0
+                    && !self.vba_stopped.get_untracked()))
     }
     /// Keep a pointer command's meaning behind earlier keys, including a queued formula seed.
     pub fn after_input(&self, action: impl FnOnce() + 'static) {
@@ -2910,6 +2915,68 @@ mod template_lifecycle_tests {
                 self.inner.call(r, b, a);
             }
         }
+    }
+
+    /// dc-dkxbo: while VBA is stopped in the desktop app's debugger, the command it stopped in
+    /// stays pending; the person can still edit a cell, and the entry goes beside that command as
+    /// made while stopped, not behind it. (This worker hosts no debugger and refuses it: the edit
+    /// stays open with the reason.) When VBA goes on, input waits for pending commands again.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_entry_while_vba_is_stopped_goes_beside_the_stopped_command() {
+        let root = Owner::new();
+        root.with(|| {
+            let transport = std::rc::Rc::new(HeldTransport::default());
+            let controller = Controller::with_transport(transport.clone());
+            let at = controller.active_key_untracked().unwrap();
+            let workbook = controller.summary.with_untracked(|s| s.workbook);
+            // The command VBA stops in: held, as the stopped call holds the server.
+            transport.hold.set(true);
+            controller.enter(at, "1".into(), |outcome| assert!(outcome.accepted));
+            assert_eq!(transport.pending.borrow().len(), 1);
+            controller.receive(Event::VbaStopped {
+                workbook,
+                stopped: true,
+            });
+            assert!(controller.vba_stopped.get_untracked());
+
+            controller.begin_edit(EditOrigin::Cell, Some("5".into()));
+            assert!(controller.editing.get_untracked().is_some());
+            let accepted = std::rc::Rc::new(std::cell::Cell::new(None));
+            let heard = accepted.clone();
+            controller.commit_edit(move |ok| heard.set(Some(ok)));
+            {
+                // The editor's own queries go too; the only command is the one VBA stopped in.
+                let pending = transport.pending.borrow();
+                let commands = pending
+                    .iter()
+                    .filter(|(request, ..)| matches!(request, Request::Command(_)))
+                    .count();
+                assert_eq!(commands, 1);
+                assert_eq!(
+                    pending.last().map(|(request, ..)| request),
+                    Some(&Request::EnterWhileStopped {
+                        at: wire::Key::of(at),
+                        text: "5".into(),
+                    })
+                );
+            }
+            transport.hold.set(false);
+            for (request, bytes, answer) in transport.pending.take() {
+                transport.inner.call(request, bytes, answer);
+            }
+            assert_eq!(accepted.get(), Some(false));
+            assert!(controller.editing.get_untracked().is_some());
+            let status = controller.status.get_untracked();
+            assert!(status.refused);
+            assert_eq!(status.text, dna_calc_worker::server::VBA_NOT_STOPPED);
+
+            controller.receive(Event::VbaStopped {
+                workbook,
+                stopped: false,
+            });
+            assert!(!controller.vba_stopped.get_untracked());
+        });
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
