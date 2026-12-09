@@ -200,10 +200,6 @@ ruling on dc-as2q1).
    calc-func --features soft-x87` (the pinned witness sets) and, once it can run on that backend,
    the full witness bank (dc-6ndeo). It lands when it wins on net, every lost row listed with its
    owning bead.
-5. **Stop rule.** If after the map more than 1% of a chain shape's rows need the internal rounding
-   sequence and the residual shows no structure by operand bits, the model lane for that
-   instruction and class stops at a partial model with its residual rows counted, and the class
-   stays a bookkeeping matter (function-test-portfolio.md, section 7).
 
 ### 5.4 Order and what each buys
 
