@@ -102,8 +102,9 @@ SUBJECT_FORMULA_MAX = 60
 
 
 def subject(p):
-    """The Outlook channel makes the first line the subject and also shows it as the body's first
-    line, so it must read well twice: sentence case, and the formula itself when it is short."""
+    """Sentence case, with the formula itself when it is short. The Outlook channel takes a first
+    line `Subject: <text>` as the subject and leaves it out of the body (koderbot's microsoft-graph
+    plugin, src/subject.ts, owner 2026-12-09)."""
     if len(p["formula"]) <= SUBJECT_FORMULA_MAX:
         return f"What does Excel say about {p['formula']}?"
     return f"What does Excel say? Today's {p['topic'].capitalize()} puzzle"
@@ -111,14 +112,15 @@ def subject(p):
 
 def compose(date):
     """Plain text laid out for mail readers with proportional fonts: no column alignment, one
-    URL per line (mail clients turn them into links), blank lines between the parts. The line
-    after the subject is the question, so the inbox preview shows the puzzle, not the title again
-    (owner 2026-12-09: the all-caps title repeated in the preview read as shouting)."""
+    URL per line (mail clients turn them into links), blank lines between the parts. The body
+    starts with the question, so the inbox preview shows the puzzle, not the title again (owner
+    2026-12-09: the all-caps title repeated in the preview read as shouting)."""
     p = puzzle_for(date)
     choices = order(p)
     level = LEVELS.get(p["tier"], p["tier"].capitalize() + " level")
     lines = [
-        subject(p),
+        f"Subject: {subject(p)}",
+        "",
         p["question"],
         "",
         f"{level}  ·  {p['topic'].capitalize()}  ·  {date.strftime('%A')} {date.day} {date.strftime('%B %Y')}",
