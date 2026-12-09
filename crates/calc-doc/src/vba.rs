@@ -72,11 +72,12 @@ impl fmt::Display for VbaReadError {
 }
 impl std::error::Error for VbaReadError {}
 
-pub(crate) fn read(
-    package: &Package,
+/// The name of the workbook's project part: the one internal part its one project relationship
+/// names, when it has one.
+pub(crate) fn part_name<'p>(
+    package: &'p Package,
     workbook: &str,
-    policy: &VbaReadPolicy,
-) -> Result<Option<VbaProjectPart>, VbaReadError> {
+) -> Result<Option<&'p str>, VbaReadError> {
     let mut links = package
         .relationships_of(Some(workbook))
         .into_iter()
@@ -89,6 +90,18 @@ pub(crate) fn read(
         return Err(VbaReadError::Relationship);
     }
     let part = link.resolved.as_deref().ok_or(VbaReadError::Relationship)?;
+    package.part(part).ok_or(VbaReadError::Relationship)?;
+    Ok(Some(part))
+}
+
+pub(crate) fn read(
+    package: &Package,
+    workbook: &str,
+    policy: &VbaReadPolicy,
+) -> Result<Option<VbaProjectPart>, VbaReadError> {
+    let Some(part) = part_name(package, workbook)? else {
+        return Ok(None);
+    };
     let entry = package.part(part).ok_or(VbaReadError::Relationship)?;
     if entry.size() > policy.max_project_bytes as u64 {
         return Err(VbaReadError::Limit("project bytes"));

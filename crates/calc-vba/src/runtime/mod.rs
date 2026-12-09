@@ -312,6 +312,8 @@ impl Module {
             .map_err(engine_error)
         };
         let mut engine = compile(&manifest)?;
+        // Where each module's own text ends: the private worksheet entries follow it.
+        let own: Vec<usize> = manifest.modules.iter().map(|m| m.source.len()).collect();
         let entries = if private_worksheet_lookup {
             let entries = worksheet::private_entries(&mut manifest, &engine)?;
             if !entries.bridges.is_empty() {
@@ -401,9 +403,11 @@ impl Module {
             manifest
                 .modules
                 .iter()
-                .map(|module| crate::debug::DebugModule {
+                .zip(&own)
+                .map(|(module, &own)| crate::debug::DebugModule {
                     name: module.module_name.clone(),
                     text: module.source.clone(),
+                    generated: module.source[own..].to_owned(),
                 })
                 .collect()
         });
@@ -573,15 +577,21 @@ fn blank_class_export_header(source: &mut String) {
     }
 }
 
-/// Excel exports these descriptive member attributes inside the procedure. The
-/// pinned frontend accepts them at module level. Relocate only complete, parsed
-/// metadata statements and retain their values for the matching compiler-discovered member.
-fn exported_source(source: &str) -> (String, BTreeMap<String, MemberMetadata>) {
+/// One statement of a module's source, with its newline.
+struct SourceStatement<'s> {
+    text: String,
+    /// Whether its first significant token is `Attribute`.
+    attribute: bool,
+    /// For one of the descriptive member attributes Excel exports inside a procedure
+    /// (`Attribute F.VB_Description = "…"`, `Attribute F.VB_ProcData.VB_Invoke_Func = "…"`),
+    /// complete and parsed: the member, the value's literal, and whether it is the description.
+    metadata: Option<(&'s str, &'s str, bool)>,
+}
+
+fn source_statements(source: &str) -> Vec<SourceStatement<'_>> {
     use calcvba_syntax::{SyntaxKind as K, lexer::tokenize};
     let tokens = tokenize(source);
-    let mut body = String::with_capacity(source.len());
-    let mut attributes = String::new();
-    let mut members = BTreeMap::<String, MemberMetadata>::new();
+    let mut statements = Vec::new();
     let mut start = 0;
     for end in (0..tokens.len())
         .filter(|&i| tokens[i].0 == K::Newline)
@@ -618,25 +628,50 @@ fn exported_source(source: &str) -> (String, BTreeMap<String, MemberMetadata>) {
                 body.bytes().rev().take_while(|byte| *byte == b'"').count() % 2 == 1
             });
         let text: String = statement.iter().map(|(_, text)| *text).collect();
-        if metadata && calcvba_syntax::parse(&text).errors().is_empty() {
+        let metadata = (metadata && calcvba_syntax::parse(&text).errors().is_empty()).then(|| {
             let literal = significant.last().expect("parsed attribute value").1;
-            let value = &literal[1..literal.len() - 1];
-            let member = members
-                .entry(fold_workbook_name(significant[1].1))
-                .or_default();
-            if description {
-                member.description = value.replace("\"\"", "\"");
-            } else if let Some((_, number)) = value.rsplit_once("\\n") {
-                member.category_number = number.parse().ok();
-            }
-            attributes.push_str(&text);
-            attributes.push('\n');
-            for ch in text.chars() {
-                body.push(if matches!(ch, '\r' | '\n') { ch } else { ' ' });
-            }
-        } else {
-            body.push_str(&text);
+            (significant[1].1, literal, description)
+        });
+        statements.push(SourceStatement {
+            attribute: significant
+                .first()
+                .is_some_and(|(kind, _)| *kind == K::KwAttribute),
+            text,
+            metadata,
+        });
+    }
+    statements
+}
+
+/// The text with every character but its line breaks made a space.
+fn blanked(text: &str) -> String {
+    text.chars()
+        .map(|ch| if matches!(ch, '\r' | '\n') { ch } else { ' ' })
+        .collect()
+}
+
+/// Excel exports these descriptive member attributes inside the procedure. The
+/// pinned frontend accepts them at module level. Relocate only complete, parsed
+/// metadata statements and retain their values for the matching compiler-discovered member.
+fn exported_source(source: &str) -> (String, BTreeMap<String, MemberMetadata>) {
+    let mut body = String::with_capacity(source.len());
+    let mut attributes = String::new();
+    let mut members = BTreeMap::<String, MemberMetadata>::new();
+    for statement in source_statements(source) {
+        let Some((member, literal, description)) = statement.metadata else {
+            body.push_str(&statement.text);
+            continue;
+        };
+        let value = &literal[1..literal.len() - 1];
+        let member = members.entry(fold_workbook_name(member)).or_default();
+        if description {
+            member.description = value.replace("\"\"", "\"");
+        } else if let Some((_, number)) = value.rsplit_once("\\n") {
+            member.category_number = number.parse().ok();
         }
+        attributes.push_str(&statement.text);
+        attributes.push('\n');
+        body.push_str(&blanked(&statement.text));
     }
     if !attributes.is_empty() {
         body.push('\n');
@@ -645,9 +680,118 @@ fn exported_source(source: &str) -> (String, BTreeMap<String, MemberMetadata>) {
     (body, members)
 }
 
+/// Whether the statement declares the procedure `member` (`Sub`, `Function` or `Property`).
+fn declares(statement: &str, member: &str) -> bool {
+    use calcvba_syntax::{SyntaxKind as K, lexer::tokenize};
+    let tokens = tokenize(statement);
+    let mut significant = tokens
+        .iter()
+        .filter(|(kind, _)| {
+            !matches!(
+                kind,
+                K::Whitespace | K::Comment | K::Newline | K::LineContinuation
+            )
+        })
+        .skip_while(|(kind, _)| {
+            matches!(kind, K::KwPublic | K::KwPrivate | K::KwFriend | K::KwStatic)
+        });
+    let name = match significant.next() {
+        Some((K::KwSub | K::KwFunction, _)) => significant.next(),
+        Some((K::KwProperty, _)) => significant.nth(1),
+        _ => None,
+    };
+    name.is_some_and(|(_, name)| fold_workbook_name(name) == fold_workbook_name(member))
+}
+
+/// The code of a module as the VBE shows it, from the text the project compiled for it
+/// ([`exported_source`]'s, which the debugger shows and edits): without its `Attribute`
+/// statements, the blank stand-ins the procedure attributes left after their procedure's
+/// declaration, and the empty lines around those attributes at the end. What follows them other
+/// than those empty lines (an edit typed after them) stays.
+pub(crate) fn module_code(text: &str) -> String {
+    let statements = source_statements(text);
+    let first = statements
+        .iter()
+        .position(|statement| statement.metadata.is_some())
+        .unwrap_or(statements.len());
+    // exported_source puts one empty line before the attributes it moved.
+    let body = if first < statements.len() && first > 0 && statements[first - 1].text == "\n" {
+        first - 1
+    } else {
+        first
+    };
+    let mut code: Vec<(&str, bool)> = statements[..body]
+        .iter()
+        .map(|statement| (statement.text.as_str(), statement.attribute))
+        .collect();
+    for moved in &statements[first..] {
+        let Some((member, ..)) = moved.metadata else {
+            continue;
+        };
+        // A procedure's attributes stood right after its declaration, and one for a member the
+        // module does not declare among the module's own attributes at its head: each stand-in
+        // after the ones before it, which are taken out first.
+        let stand_in = blanked(&moved.text);
+        if let Some(at) = (1..code.len()).find(|&at| {
+            let ((before, attribute), (text, _)) = (code[at - 1], code[at]);
+            text == stand_in && (attribute || declares(before, member))
+        }) {
+            code.remove(at);
+        }
+    }
+    let mut code: String = code
+        .into_iter()
+        .filter(|(_, attribute)| !attribute)
+        .map(|(text, _)| text)
+        .collect();
+    code.extend(
+        statements[first..]
+            .iter()
+            .filter(|statement| !statement.attribute && statement.text != "\n")
+            .map(|statement| statement.text.as_str()),
+    );
+    code
+}
+
 #[cfg(test)]
 mod exported_tests {
-    use super::exported_source;
+    use super::{exported_source, module_code};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn module_code_is_the_exported_source_without_its_attribute_lines() {
+        let crlf = "Attribute VB_Name = \"Module1\"\r\nPublic Function F() As Long\r\nAttribute F.VB_Description = \"text\"\r\nAttribute F.VB_ProcData.VB_Invoke_Func = \" \\n14\"\r\n    F = 7\r\nEnd Function\r\n\r\nSub G()\r\nAttribute G.VB_Description = \"g\"\r\n    \r\nEnd Sub\r\n\r\n";
+        let lf = crlf.replace("\r\n", "\n");
+        for source in [
+            crlf,
+            lf.as_str(),
+            "Function F()\n    F = 1\nEnd Function\n",
+            "Attribute VB_Name = \"M\"\nFunction F()\nEnd Function\n",
+            // A blank line as wide as an attribute elsewhere stays.
+            format!(
+                "Sub A()\n{}\nEnd Sub\nFunction F()\nAttribute F.VB_Description = \"x\"\nEnd Function\n",
+                " ".repeat("Attribute F.VB_Description = \"x\"".len())
+            )
+            .as_str(),
+            "Public Property Get P() As Long\nAttribute P.VB_Description = \"p\"\nEnd Property\n",
+            // Attributes of a member the module does not declare, among the module's own.
+            "Attribute VB_Name = \"M\"\r\nAttribute Gone.VB_Description = \"g\"\r\nAttribute Gone.VB_ProcData.VB_Invoke_Func = \" \\n14\"\r\nFunction F()\r\nAttribute F.VB_Description = \"f\"\r\nEnd Function\r\n",
+        ] {
+            let code: String = source
+                .split_inclusive('\n')
+                .filter(|line| !line.starts_with("Attribute "))
+                .collect();
+            let (compiled, _) = exported_source(source);
+            assert_eq!(module_code(&compiled), code, "{source:?}");
+        }
+        // An edit typed after the moved attributes stays.
+        let (compiled, _) = exported_source(crlf);
+        assert_eq!(
+            module_code(&format!("{compiled}Sub H()\r\nEnd Sub\r\n")),
+            format!("{}Sub H()\r\nEnd Sub\r\n", module_code(&compiled))
+        );
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn exported_metadata_never_removes_executable_or_unknown_source() {

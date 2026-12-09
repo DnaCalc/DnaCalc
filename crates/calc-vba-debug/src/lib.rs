@@ -34,7 +34,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use calc_vba::debug::{DebugInstall, DebugInstaller, DebugSession, DebugTarget, FrameCompiler};
+use calc_vba::debug::{
+    DebugInstall, DebugInstaller, DebugModule, DebugSession, DebugTarget, FrameCompiler,
+    module_code,
+};
 use calcvba_bind::frame_code::{FrameCompileError, FrameInput};
 use calcvba_debug_agent::{
     AgentHost, AttachPoint, DebugCompiler, ModuleSource, Session, Waker, module_infos,
@@ -60,8 +63,10 @@ pub struct Options {
     /// Run every interval while VBA is stopped and no request arrives (the window's message
     /// loop). It must not start VBA in the stopped session.
     pub pump: Option<(Box<dyn FnMut()>, Duration)>,
-    /// Called on the owner thread when the run takes an edit, with each edited module's name
-    /// and whole text: the host carries it into the workbook's VBA project.
+    /// Called on the owner thread when the run takes an edit, with each edited module's name and
+    /// its code as the VBE shows it ([`calc_vba::debug::DebugModule::code`]: without its
+    /// `Attribute` lines and what the compile appended): the host carries it into the workbook's
+    /// VBA project (`calc_host_vba::take_debugger_edit`) once the run's recalculation returned.
     pub on_edit: Option<Box<dyn FnMut(&str, &str)>>,
 }
 
@@ -93,6 +98,8 @@ struct Installed {
 /// The agent's compiler: watches, Immediate lines and edits compile against the project.
 struct Compiler<'a> {
     frame: FrameCompiler<'a>,
+    /// The project's modules as compiled, for the code of an edited text.
+    modules: Vec<DebugModule>,
     on_edit: Option<Box<dyn FnMut(&str, &str)>>,
 }
 
@@ -121,7 +128,12 @@ impl DebugCompiler for Compiler<'_> {
         self.frame.edited(unit, edits);
         if let Some(on_edit) = self.on_edit.as_mut() {
             for (module, text) in edits {
-                on_edit(module, text);
+                let code = self
+                    .modules
+                    .iter()
+                    .find(|compiled| compiled.name.eq_ignore_ascii_case(module))
+                    .map_or_else(|| module_code(text), |compiled| compiled.code(text));
+                on_edit(module, &code);
             }
         }
     }
@@ -133,6 +145,7 @@ struct Installer {
     pause: Arc<Mutex<Option<DebugPauseHandle>>>,
     waker: Waker,
     pump: Option<(Box<dyn FnMut()>, Duration)>,
+    modules: Vec<DebugModule>,
     on_edit: Option<Box<dyn FnMut(&str, &str)>>,
     installed: Rc<RefCell<Installed>>,
 }
@@ -161,6 +174,7 @@ impl DebugInstaller for Installer {
         );
         session.set_compiler(Box::new(Compiler {
             frame: target.compiler,
+            modules: this.modules,
             on_edit: this.on_edit,
         }));
         match AttachPoint::open(hello, this.waker) {
@@ -229,6 +243,7 @@ impl DebugHost {
                 pause,
                 waker,
                 pump: options.pump,
+                modules: session.modules().to_vec(),
                 on_edit: options.on_edit,
                 installed: Rc::clone(&installed),
             }))

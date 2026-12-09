@@ -217,12 +217,7 @@ fn decode(bytes: &[u8], compressed: bool, _code_page: u16) -> String {
 /// classes are late bound, so a call on one compiles whatever its control type. A name that is
 /// not a VBA identifier, or repeats an earlier control's, is left out.
 pub fn declare_controls(source: &str, controls: &[String]) -> String {
-    let mut seen = std::collections::BTreeSet::new();
-    let declarations: String = controls
-        .iter()
-        .filter(|name| is_identifier(name) && seen.insert(name.to_lowercase()))
-        .map(|name| format!("Public {name} As Object\r\n"))
-        .collect();
+    let declarations = control_declarations(controls);
     if declarations.is_empty() {
         return source.to_owned();
     }
@@ -245,6 +240,33 @@ pub fn declare_controls(source: &str, controls: &[String]) -> String {
     out.push_str(&declarations);
     out.push_str(&source[at..]);
     out
+}
+
+/// One `Public <name> As Object` line per control [`declare_controls`] declares.
+fn control_declarations(controls: &[String]) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    controls
+        .iter()
+        .filter(|name| is_identifier(name) && seen.insert(name.to_lowercase()))
+        .map(|name| format!("Public {name} As Object\r\n"))
+        .collect()
+}
+
+/// `source` with the declarations [`declare_controls`] put into it for `controls` taken out: the
+/// form's own code, as the VBE shows it.
+pub fn undeclare_controls(source: &str, controls: &[String]) -> String {
+    let declarations = control_declarations(controls);
+    match source
+        .find(&declarations)
+        .filter(|_| !declarations.is_empty())
+    {
+        Some(at) => {
+            let mut out = source.to_owned();
+            out.replace_range(at..at + declarations.len(), "");
+            out
+        }
+        None => source.to_owned(),
+    }
 }
 
 fn is_identifier(name: &str) -> bool {
@@ -332,5 +354,26 @@ mod tests {
         assert_eq!(declare_controls("Sub A()\nEnd Sub", &names[4..]), "Public lstInfo As Object\r\nSub A()\nEnd Sub");
         assert_eq!(declare_controls("Option Explicit", &names[4..]), "Option Explicit\r\nPublic lstInfo As Object\r\n");
         assert_eq!(declare_controls("Sub A()\nEnd Sub", &[]), "Sub A()\nEnd Sub");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_declared_controls_are_taken_out_of_an_edited_form_again() {
+        let names: Vec<String> = ["TextBox1", "lstInfo"].map(String::from).to_vec();
+        for source in [
+            "Option Explicit\r\n' note\r\nPrivate Sub A()\r\nEnd Sub\r\n",
+            "Sub A()\nEnd Sub",
+            "Option Explicit\nSub A()\nEnd Sub\n",
+        ] {
+            let edited = declare_controls(source, &names).replace("Sub A()", "Sub B()");
+            assert_eq!(
+                undeclare_controls(&edited, &names),
+                source.replace("Sub A()", "Sub B()")
+            );
+        }
+        assert_eq!(
+            undeclare_controls("Sub A()\nEnd Sub", &[]),
+            "Sub A()\nEnd Sub"
+        );
     }
 }

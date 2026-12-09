@@ -1236,6 +1236,15 @@ impl HostSession {
         self.host.calc_mode()
     }
 
+    /// Sets the workbook's VBA project, as the `vbaProject.bin` blob CalcVBA wrote for a module
+    /// an edit in the debugger changed (dc-lgrtp): the project [`HostState::vba_project`] reads
+    /// from now on and the workbook saved next carries, in the package's project part. It is not
+    /// a workbook edit: it makes no revision and no Undo step. The workbook must have a project
+    /// part; a save refuses otherwise.
+    pub fn set_vba_project(&mut self, project: Vec<u8>) {
+        self.host.vba_project = Some(project.into());
+    }
+
     /// The number of steps an undo can take back and a redo can commit again.
     pub fn history_depth(&self) -> (usize, usize) {
         (self.history.undo_depth(), self.history.redo_depth())
@@ -2883,6 +2892,7 @@ impl HostSession {
             crate::command::restore_package_source(&mut self.host, source.model(), &source)
                 .map_err(IntentError::Command)?;
         self.host.loaded = source;
+        self.host.vba_project = None;
         self.host.axis_edits.clear();
         let revision = committed.revision();
         receipt.committed = Some(committed);
@@ -3044,6 +3054,7 @@ impl HostSession {
         .map_err(IntentError::Command)?;
         if let Some(source) = source {
             self.host.loaded = source;
+            self.host.vba_project = None;
             self.host.axis_edits = axis_edits;
         }
         let revision = committed.revision();

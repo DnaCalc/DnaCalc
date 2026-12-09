@@ -16,6 +16,26 @@ use std::rc::Rc;
 pub struct DebugModule {
     pub name: String,
     pub text: String,
+    /// What the compile appended to the module's own text for DNA Calc's use (the forwarding
+    /// entries of its private worksheet functions), which the VBE does not show.
+    pub(crate) generated: String,
+}
+
+impl DebugModule {
+    /// The code, as the VBE shows it, of `text`, this module's text as the IDE edited it: without
+    /// what the compile appended ([`Self::text`] ends with it) and without the `Attribute` lines
+    /// ([`module_code`]).
+    pub fn code(&self, text: &str) -> String {
+        module_code(text.strip_suffix(self.generated.as_str()).unwrap_or(text))
+    }
+}
+
+/// The code of a module as the VBE shows it, from its text as the project compiled it
+/// ([`DebugModule::text`], which the IDE shows and edits): without its `Attribute` lines and the
+/// blank lines the procedure attributes left where they stood. What
+/// [`crate::OfficeProject::with_module`] takes; the project keeps the module's attributes.
+pub fn module_code(text: &str) -> String {
+    crate::runtime::module_code(text)
 }
 
 /// The session of a project loaded for the debugger.

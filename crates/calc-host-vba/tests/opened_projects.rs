@@ -111,6 +111,80 @@ fn opened(bytes: &[u8], name: &str) -> HostSession {
     .unwrap()
 }
 
+/// A module edit the debug host hands over (dc-lgrtp) is the project the host reads at once and
+/// what an XML or a binary save writes into the project part, with the module's attributes where
+/// Excel wrote them; Undo of a workbook edit leaves it, and the reopened workbook runs it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_module_edit_taken_from_the_debugger_is_saved_in_the_workbooks_project() {
+    let binary = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+    for (source, format) in [
+        (LOCAL, calc_host::SaveFormat::Xml),
+        (binary.as_slice(), calc_host::SaveFormat::Xlsb),
+    ] {
+        // Opened under one name, as above: B1:B4 call MyFunc through it.
+        let name = "local.xlsm";
+        let module = |session: &HostSession| {
+            calc_host_vba::file_module_source(session.host(), "Module1")
+                .unwrap()
+                .expect("Module1")
+        };
+        let mut session = opened(source, name);
+        let before = module(&session);
+        assert!(
+            before.contains("Attribute MyFunc.VB_Description"),
+            "{format:?}: {before}"
+        );
+        let expected = before.replace("MyFunc = x + 100\r\n", "MyFunc = x + 150\r\n");
+        assert_ne!(expected, before, "{format:?}");
+        // The edited code as the VBE shows it.
+        let code: String = expected
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("Attribute "))
+            .collect();
+        enter(&mut session, 60, 1, "5");
+        calc_host_vba::take_debugger_edit(&mut session, "Module1", &code).unwrap();
+        assert_eq!(module(&session), expected, "{format:?}");
+        assert!(session.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(
+            module(&session),
+            expected,
+            "{format:?}: Undo leaves the project"
+        );
+        let mut saved = Vec::new();
+        session
+            .save(
+                &calc_host::SavePolicy {
+                    format,
+                    ..Default::default()
+                },
+                &mut saved,
+            )
+            .unwrap();
+        let mut reopened = opened(&saved, name);
+        assert_eq!(module(&reopened), expected, "{format:?}");
+        reopened.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        reopened.set_workbook_events_enabled(false);
+        calc_host_vba::activate_file_project(
+            &calc_host_vba::Placement::thread_default(),
+            &grant(),
+            &mut reopened,
+            name,
+            100_000,
+            Some(calc_vba::Backend::Interpreter),
+        )
+        .unwrap();
+        full(&mut reopened);
+        for row in [1, 2, 3, 4] {
+            assert_eq!(
+                value(&reopened, row, 2).as_number(),
+                Some(152.0),
+                "{format:?} B{row}"
+            );
+        }
+    }
+}
+
 /// Excel's retained local workbook fixture calls MyFunc through its own workbook index.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

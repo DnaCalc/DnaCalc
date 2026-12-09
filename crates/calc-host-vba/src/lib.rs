@@ -214,9 +214,9 @@ impl std::error::Error for FileProjectError {}
 fn read_file_project(
     host: &HostState,
 ) -> Result<Option<(calc_vba::OfficeProject, calc_host::VbaProjectPart)>, FileProjectError> {
-    // CalcDoc hands over the project part as a blob. CalcVBA reads its storage and source.
-    host.loaded()
-        .vba_project(&Default::default())
+    // CalcDoc hands over the project part as a blob (as edited since the load, when it was).
+    // CalcVBA reads its storage and source.
+    host.vba_project(&Default::default())
         .map_err(FileProjectError::Read)?
         .map(|part| {
             calc_vba::read_office_project(&part.bytes)
@@ -224,6 +224,42 @@ fn read_file_project(
                 .map_err(FileProjectError::Project)
         })
         .transpose()
+}
+
+/// Takes an edit the debugger's run took (dc-lgrtp) into the workbook's VBA project: `code` is the
+/// edited module's code as the VBE shows it, as the debug host hands it over (`calc-vba-debug`'s
+/// `Options::on_edit`, [`calc_vba::debug::DebugModule::code`]); for a form, the control
+/// declarations preparation added are taken out. The module keeps its kind, its stream and its
+/// attributes. The project the host reads from now on is the edited one, and the workbook saved
+/// next carries it ([`calc_host::HostSession::set_vba_project`]). Nothing is compiled or run.
+/// Call it after the recalculation or macro the run belongs to returned, not from inside it.
+pub fn take_debugger_edit(
+    session: &mut calc_host::HostSession,
+    name: &str,
+    code: &str,
+) -> Result<(), FileProjectError> {
+    let Some((project, part)) = read_file_project(session.host())? else {
+        return Err(FileProjectError::Project(
+            "the workbook has no VBA project for the edit".to_owned(),
+        ));
+    };
+    let module = project
+        .modules()
+        .iter()
+        .find(|module| module.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| FileProjectError::Project(format!("the project has no module {name:?}")))?;
+    let code = if module.kind == calc_vba::OfficeModuleKind::Designer {
+        let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
+        forms::undeclare_controls(code, &controls)
+    } else {
+        code.to_owned()
+    };
+    let changed = project
+        .with_module(&module.name, module.kind, &code)
+        .and_then(|changed| changed.to_blob())
+        .map_err(FileProjectError::Project)?;
+    session.set_vba_project(changed);
+    Ok(())
 }
 
 /// Read the named VBA module for review without preparing or executing the project.

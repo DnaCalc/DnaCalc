@@ -121,6 +121,9 @@ pub(crate) struct Edited {
     pivot_outputs: Arc<BTreeMap<CellKey, calc_doc_model::value::CalcValue>>,
     /// Custom XML items the save writes (added, or replacing the item of the same namespace).
     custom_xml: Vec<crate::CustomXmlItem>,
+    /// The workbook's VBA project as the host changed it since the load
+    /// ([`DocumentSnapshot::with_vba_project`]); `None` keeps the package's part.
+    vba_project: Option<Arc<[u8]>>,
     /// What the load repaired as Excel does ([`crate::LoadRepair`]); an edited save writes it.
     repairs: Vec<crate::LoadRepair>,
 }
@@ -171,6 +174,7 @@ impl DocumentSnapshot {
                 calc_overrides: (None, None),
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
+                vba_project: None,
                 repairs,
             }),
         }
@@ -203,6 +207,18 @@ impl DocumentSnapshot {
     pub fn with_custom_xml(mut self, items: Vec<crate::CustomXmlItem>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.custom_xml = items;
+        }
+        self
+    }
+
+    /// The workbook's VBA project as the host changed it since the load (a module an edit in the
+    /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the save writes
+    /// it as the package's project part, whose relationship and content type stay. A package with
+    /// no project part refuses the save. `None` keeps the part as loaded; a snapshot of a package
+    /// as opened is left as it is.
+    pub fn with_vba_project(mut self, project: Option<Arc<[u8]>>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.vba_project = project;
         }
         self
     }
@@ -1352,14 +1368,31 @@ fn drop_related_part(
     Some(())
 }
 
+/// The workbook part the package's officeDocument relationship names.
+fn workbook_part_named(package: &Package) -> Result<&str, SaveRefusal> {
+    package
+        .relationships_of(None)
+        .and_then(|r| {
+            r.items()
+                .iter()
+                .find(|r| r.kind.ends_with("/officeDocument"))
+        })
+        .and_then(|r| r.resolved.as_deref())
+        .ok_or_else(|| SaveRefusal::InvalidPart {
+            part: "_rels/.rels".into(),
+            detail: "missing workbook relationship".into(),
+        })
+}
+
 /// Plans the save of `snapshot` under `policy`. Every entry the save does not rewrite is copied,
 /// in the order its bytes were stored. For a revision of a loaded workbook whose cells differ from
 /// the loaded ones, the changed worksheet parts, the shared strings, the workbook part and, when
 /// the set of formula cells changed, the relationships and content types without the calculation
 /// chain are serialized here; for one whose skin layout differs, the view manifest (rewritten, or
 /// added with its item properties, its relationships, a relationship from the workbook part and
-/// its content types) and the workbook part's locator names. A refusal comes before any of it is
-/// written.
+/// its content types) and the workbook part's locator names; for a snapshot carrying a changed VBA
+/// project ([`DocumentSnapshot::with_vba_project`]), the project part. A refusal comes before any
+/// of it is written.
 pub fn prepare_save(
     snapshot: &DocumentSnapshot,
     policy: &SavePolicy,
@@ -1388,18 +1421,7 @@ pub fn prepare_save(
         relocate::links(converted, &mut changes, relocation)?;
     }
     if let SaveFormat::Spreadsheet(format) = policy.format {
-        let relationship = converted
-            .relationships_of(None)
-            .and_then(|r| {
-                r.items()
-                    .iter()
-                    .find(|r| r.kind.ends_with("/officeDocument"))
-            })
-            .and_then(|r| r.resolved.as_deref())
-            .ok_or_else(|| SaveRefusal::InvalidPart {
-                part: "_rels/.rels".into(),
-                detail: "missing workbook relationship".into(),
-            })?;
+        let relationship = workbook_part_named(converted)?;
         if !format.macro_enabled()
             && (crate::vba::has_project(converted, relationship)
                 || converted.parts().iter().any(|p| {
@@ -1476,6 +1498,21 @@ pub fn prepare_save(
             original
         }
     };
+    if let Some(project) = snapshot
+        .edit
+        .as_ref()
+        .and_then(|edit| edit.vba_project.as_ref())
+    {
+        let workbook = workbook_part_named(package)?;
+        let part = crate::vba::part_name(package, workbook)
+            .map_err(|error| error.to_string())
+            .and_then(|part| part.ok_or_else(|| "the package has no VBA project part".to_owned()))
+            .map_err(|detail| SaveRefusal::InvalidPart {
+                part: workbook.to_owned(),
+                detail: format!("the changed VBA project cannot be written: {detail}"),
+            })?;
+        changes.rewritten.insert(part.to_owned(), project.to_vec());
+    }
     let archive = package.archive();
     let mut new_content: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
     for (name, content) in changes.rewritten {

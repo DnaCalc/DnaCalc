@@ -255,6 +255,11 @@ pub struct HostState {
         std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
+    /// The workbook's VBA project as edited since the file was opened (a module an edit in the
+    /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the project
+    /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
+    /// revisions, so Undo and Redo of workbook edits leave it. `None`: the package's own.
+    pub(crate) vba_project: Option<Arc<[u8]>>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -690,6 +695,7 @@ impl HostState {
             sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
             display_objects: None,
+            vba_project: None,
         };
         // The package's date system, the options' locale profile, and no clock until one is set:
         // NOW, TODAY and a date read without a year are refused.
@@ -716,6 +722,7 @@ impl HostState {
         host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
         host.display_objects = self.display_objects;
+        host.vba_project = self.vba_project.clone();
         host
     }
 
@@ -783,6 +790,26 @@ impl HostState {
     /// Borrows the workbook package and model as loaded at open.
     pub fn loaded(&self) -> &LoadedWorkbook {
         &self.loaded
+    }
+
+    /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the
+    /// project as edited since the file was opened ([`crate::HostSession::set_vba_project`]),
+    /// or else the package's own ([`LoadedWorkbook::vba_project`]). Nothing is compiled or run.
+    pub fn vba_project(
+        &self,
+        policy: &calc_doc::VbaReadPolicy,
+    ) -> Result<Option<calc_doc::VbaProjectPart>, calc_doc::VbaReadError> {
+        let part = self.loaded.vba_project(policy)?;
+        let Some(edited) = &self.vba_project else {
+            return Ok(part);
+        };
+        if edited.len() > policy.max_project_bytes {
+            return Err(calc_doc::VbaReadError::Limit("project bytes"));
+        }
+        Ok(part.map(|part| calc_doc::VbaProjectPart {
+            part: part.part,
+            bytes: edited.to_vec(),
+        }))
     }
 
     /// The chart sheet selected in the saved workbook view, when it is visible.

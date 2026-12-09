@@ -19,5 +19,9 @@ authored workbook as CalcDoc model and keeps package metadata for round trips.
   bodies. `source_vba_package` and `source_vba_package_for_sheets` embed it in a fresh .xlsm
   and bind its document modules by code name. The writer encodes source and metadata without
   executing code (`src/vba_write.rs`).
+- `DocumentSnapshot::with_vba_project` carries a VBA project the host changed since the load (a
+  module edited in the debugger, dc-lgrtp): the save writes those bytes as the package's project
+  part, keeping its relationship and content type; a package without a project part refuses the
+  save (`src/save/mod.rs`).
 
 Surface: e6c5c73f8c5ed012 at 4fb74eaf

@@ -27,6 +27,8 @@ mod vba_project;
 const UDFS: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = 3\n    Scale = x * factor\nEnd Function\n";
 /// `Scale` takes its factor from `Three`, which an edit at a stop in `Scale` can change.
 const UDFS_CALLING: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
+/// The same as the VBE writes a module: its name, and Scale's description inside the procedure.
+const UDFS_DESCRIBED: &str = "Attribute VB_Name = \"Module1\"\nPublic Function Scale(ByVal x As Double) As Double\nAttribute Scale.VB_Description = \"Scales x by three\"\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
 /// A workbook whose project has a standard module `Module1` (calc-doc's source-ingestion
 /// fixture; its module texts are replaced, nothing of Excel's is read from it).
 const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
@@ -574,7 +576,13 @@ fn ide_editing(module: &'static str, line: u32, edited: String, ready: Sender<()
 
 /// Edit `project`'s `module` (UDFS_CALLING) at a stop in `Scale` during a recalculation: `Three`
 /// returns 4 from its next call, and the host gets the module's new text.
-fn edit_at_a_stop(mut session: HostSession, project: Rc<WorkbookEvents>, module: &'static str) {
+/// Stops in Scale, edits Three at the stop, continues, and returns the session with the edits
+/// the run took (module name and text), as the host got them.
+fn edit_at_a_stop(
+    mut session: HostSession,
+    project: Rc<WorkbookEvents>,
+    module: &'static str,
+) -> (HostSession, Vec<(String, String)>) {
     let _one = ONE_HOST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -660,7 +668,23 @@ fn edit_at_a_stop(mut session: HostSession, project: Rc<WorkbookEvents>, module:
     let seen = ide.join().unwrap();
     assert_eq!(seen.applied["success"], true, "{seen:?}");
     assert_eq!(seen.factor["body"]["result"], "4", "{seen:?}");
-    assert_eq!(*edits.borrow(), [(module.to_string(), edited)]);
+    // The host gets the module's code as the VBE shows it.
+    let got = edits.borrow().clone();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, module);
+    assert!(got[0].1.contains("    Three = 4"), "{got:?}");
+    assert!(!got[0].1.contains("Attribute"), "{got:?}");
+    assert!(!got[0].1.contains("DnaCalcWorksheetPrivate"), "{got:?}");
+    assert!(
+        !got[0]
+            .1
+            .lines()
+            .any(|line| !line.is_empty() && line.trim().is_empty()),
+        "{got:?}"
+    );
+    drop(host);
+    let edits = edits.take();
+    (session, edits)
 }
 
 /// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
@@ -685,27 +709,47 @@ fn an_edit_at_a_udf_stop_runs_in_the_next_recalculation_and_reaches_the_host() {
         10_000,
     )
     .unwrap();
-    edit_at_a_stop(session, project, "Udfs");
+    let _ = edit_at_a_stop(session, project, "Udfs");
 }
 
-/// Native-only: as above, for an opened workbook's project (Excel references, Attribute lines).
+/// Native-only: as above, for an opened workbook's project (Excel references, Attribute lines);
+/// the host takes the edit into the workbook's project, and the workbook saved afterwards carries
+/// the edited module, with its attributes, and runs it without the debugger.
 #[test]
-fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalculation() {
+fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalculation_and_is_saved()
+{
     let bytes = vba_project::replace_sources(
         LOCAL,
         &[
-            ("Module1", UDFS_CALLING),
+            ("Module1", UDFS_DESCRIBED),
             ("PrivateModule", "Option Private Module\n"),
             ("Sheet1", ""),
             ("ThisWorkbook", ""),
         ],
     );
-    let session = HostSession::open(
-        Arc::new(MemorySource::new(bytes).named("book.xlsm")),
-        &OpenPolicy::default(),
-        HostOptions::default(),
-    )
-    .unwrap();
+    let open = |bytes: Vec<u8>| {
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes).named("book.xlsm")),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap()
+    };
+    let session = open(bytes);
+    let module = |session: &HostSession| {
+        calc_host_vba::file_module_source(session.host(), "Module1")
+            .unwrap()
+            .expect("the module")
+    };
+    let before = module(&session);
+    assert!(
+        before.contains("Attribute VB_Name = \"Module1\""),
+        "{before}"
+    );
+    assert!(
+        before.contains("Attribute Scale.VB_Description"),
+        "{before}"
+    );
     let grant =
         calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
     let project = calc_host_vba::prepare_file_project_for_debugging(
@@ -718,5 +762,43 @@ fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalcul
     )
     .unwrap()
     .expect("the workbook's project");
-    edit_at_a_stop(session, project, "Module1");
+    let (mut session, edits) = edit_at_a_stop(session, project, "Module1");
+    // The host takes the run's edits into the workbook's project once the recalculation returned.
+    for (name, text) in &edits {
+        calc_host_vba::take_debugger_edit(&mut session, name, text).unwrap();
+    }
+    let expected = before.replace("Three = 3", "Three = 4");
+    assert_ne!(expected, before);
+    assert_eq!(module(&session), expected);
+    let mut saved = Vec::new();
+    session
+        .save(&calc_host::SavePolicy::default(), &mut saved)
+        .unwrap();
+    let mut reopened = open(saved);
+    assert_eq!(module(&reopened), expected);
+    let project = calc_host_vba::prepare_file_project(
+        &Placement::thread_default(),
+        &grant,
+        reopened.host(),
+        "book.xlsm",
+        10_000,
+        None,
+    )
+    .unwrap()
+    .expect("the saved workbook's project");
+    project.install(&mut reopened);
+    let sheet = reopened.host().sheets()[0].id();
+    for (column, text) in [(1, "8"), (2, "=Scale(A1)")] {
+        let at = calc_host::value::CellKey::new(sheet, 1, column).unwrap();
+        assert!(
+            reopened
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted()
+        );
+        drain(&mut reopened);
+    }
+    assert_eq!(value(&reopened, 1, 2), calc_value::CalcValue::number(32.0));
 }
