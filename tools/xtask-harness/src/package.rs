@@ -39,6 +39,9 @@ pub const EXE: &str = "dna-onecalc-desktop.exe";
 pub const CALC_EXE: &str = "dna-calc-desktop.exe";
 /// DNA Calc's own folder (`--without-calc` leaves it out): the same executable on its own, with its README.
 pub const CALC_FOLDER: &str = "DNA-Calc";
+/// The application icons each executable embeds (version.rc) and each MSI shows (dc-9oe02).
+pub const ONECALC_ICON: &str = "apps/dna-onecalc-desktop/icon/onecalc.ico";
+pub const CALC_ICON: &str = "apps/dna-calc-desktop/icon/calc.ico";
 
 pub(crate) fn windows_package_name(folder: &str, version: &str, extension: &str) -> String {
     format!("{folder}-{version}-win-x64.{extension}")
@@ -212,6 +215,30 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
         }
         imports[name] = json!(list);
     }
+    // The application icon: each executable's first icon group is its committed .ico, every size
+    // byte for byte (dc-9oe02), so the window, the taskbar and Explorer show the same images.
+    let mut icons = json!({});
+    let mut carriers = vec![(EXE, &exe, ONECALC_ICON)];
+    if let Some(bytes) = &calc_exe {
+        carriers.push((CALC_EXE, bytes, CALC_ICON));
+    }
+    for (name, bytes, ico) in carriers {
+        let path = ws.root.join(ico);
+        let want = ico_images(&fs::read(&path).map_err(|e| io("cannot read", &path, e))?)
+            .map_err(|e| format!("{ico}: {e}"))?;
+        let got = pe_icon(bytes).map_err(|e| format!("{name}: {e}"))?;
+        let sizes =
+            |images: &[(usize, Vec<u8>)]| images.iter().map(|(s, _)| *s).collect::<Vec<_>>();
+        if got != want {
+            return Err(format!(
+                "{name} does not carry {ico}: its icon sizes {:?}, the file's {:?}",
+                sizes(&got),
+                sizes(&want)
+            ));
+        }
+        println!("PACKAGE {name} carries {ico}: {:?} px", sizes(&want));
+        icons[name] = json!({ "file": ico, "sizes": sizes(&want) });
+    }
 
     // 4. The folder, the zip and the record.
     let folder = out.join(FOLDER);
@@ -290,6 +317,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
         "calc_page": calc_files.iter().map(|(name, size)| json!({"name": name, "bytes": size})).collect::<Vec<_>>(),
         "calc_page_block_bytes": fs::metadata(&calc_block).map(|m| m.len()).unwrap_or(0),
         "imports": imports,
+        "icons": icons,
     });
     let folder_bytes: usize = files.iter().map(|(_, b)| b.len()).sum();
     manifest["folder_bytes"] = json!(folder_bytes);
@@ -338,71 +366,193 @@ fn readme(calc: bool) -> String {
     }
 }
 
-/// The import table's DLL names of a PE image (lower case).
-pub fn pe_imports(image: &[u8]) -> Result<Vec<String>, String> {
-    let bad = |what: &str| format!("not a 64-bit PE image: {what}");
-    let u16_at = |at: usize| -> Result<usize, String> {
-        image
+/// A PE32+ image's section table: reads its little-endian fields and maps addresses to offsets.
+struct Pe<'a> {
+    image: &'a [u8],
+    optional: usize,
+    sections: usize,
+    table: usize,
+}
+
+fn not_pe(what: &str) -> String {
+    format!("not a 64-bit PE image: {what}")
+}
+
+impl<'a> Pe<'a> {
+    fn parse(image: &'a [u8]) -> Result<Self, String> {
+        if image.get(..2) != Some(b"MZ") {
+            return Err(not_pe("no MZ header"));
+        }
+        let mut pe = Pe {
+            image,
+            optional: 0,
+            sections: 0,
+            table: 0,
+        };
+        let header = pe.u32_at(0x3c)?;
+        if image.get(header..header + 4) != Some(b"PE\0\0") {
+            return Err(not_pe("no PE signature"));
+        }
+        pe.sections = pe.u16_at(header + 6)?;
+        pe.optional = header + 24;
+        pe.table = pe.optional + pe.u16_at(header + 20)?;
+        if pe.u16_at(pe.optional)? != 0x20b {
+            return Err(not_pe("not PE32+"));
+        }
+        Ok(pe)
+    }
+
+    fn u16_at(&self, at: usize) -> Result<usize, String> {
+        self.image
             .get(at..at + 2)
             .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-            .ok_or_else(|| bad("short"))
-    };
-    let u32_at = |at: usize| -> Result<usize, String> {
-        image
+            .ok_or_else(|| not_pe("short"))
+    }
+
+    fn u32_at(&self, at: usize) -> Result<usize, String> {
+        self.image
             .get(at..at + 4)
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-            .ok_or_else(|| bad("short"))
-    };
-    if image.get(..2) != Some(b"MZ") {
-        return Err(bad("no MZ header"));
+            .ok_or_else(|| not_pe("short"))
     }
-    let pe = u32_at(0x3c)?;
-    if image.get(pe..pe + 4) != Some(b"PE\0\0") {
-        return Err(bad("no PE signature"));
+
+    /// The address (RVA) of a data directory: 1 imports, 2 resources.
+    fn directory(&self, index: usize) -> Result<usize, String> {
+        self.u32_at(self.optional + 112 + 8 * index)
     }
-    let sections = u16_at(pe + 6)?;
-    let optional_size = u16_at(pe + 20)?;
-    let optional = pe + 24;
-    if u16_at(optional)? != 0x20b {
-        return Err(bad("not PE32+"));
-    }
-    // Data directory 1 is the import table.
-    let import_rva = u32_at(optional + 112 + 8)?;
-    let table = optional + optional_size;
-    let to_offset = |rva: usize| -> Result<usize, String> {
-        for section in 0..sections {
-            let header = table + section * 40;
+
+    /// The file offset of an address.
+    fn offset(&self, rva: usize) -> Result<usize, String> {
+        for section in 0..self.sections {
+            let header = self.table + section * 40;
             let (virtual_size, virtual_address, raw_size, raw_pointer) = (
-                u32_at(header + 8)?,
-                u32_at(header + 12)?,
-                u32_at(header + 16)?,
-                u32_at(header + 20)?,
+                self.u32_at(header + 8)?,
+                self.u32_at(header + 12)?,
+                self.u32_at(header + 16)?,
+                self.u32_at(header + 20)?,
             );
             if rva >= virtual_address && rva < virtual_address + virtual_size.max(raw_size) {
                 return Ok(raw_pointer + rva - virtual_address);
             }
         }
-        Err(bad("an address outside every section"))
-    };
+        Err(not_pe("an address outside every section"))
+    }
+
+    /// The data of a resource of type `kind` and id `id` (`None`: the first), in its first
+    /// language.
+    fn resource(&self, root: usize, kind: usize, id: Option<usize>) -> Result<&'a [u8], String> {
+        let entry = |directory: usize, want: Option<usize>| -> Result<usize, String> {
+            let count = self.u16_at(directory + 12)? + self.u16_at(directory + 14)?;
+            for i in 0..count {
+                let (name, target) = (
+                    self.u32_at(directory + 16 + 8 * i)?,
+                    self.u32_at(directory + 20 + 8 * i)?,
+                );
+                if want.is_none_or(|want| name == want) {
+                    return Ok(target & 0x7fff_ffff);
+                }
+            }
+            Err(format!("no resource {kind}/{want:?}"))
+        };
+        let names = root + entry(root, Some(kind))?;
+        let languages = root + entry(names, id)?;
+        let leaf = root + entry(languages, None)?;
+        let (rva, size) = (self.u32_at(leaf)?, self.u32_at(leaf + 4)?);
+        let at = self.offset(rva)?;
+        self.image
+            .get(at..at + size)
+            .ok_or_else(|| not_pe("a resource past the end"))
+    }
+}
+
+/// The import table's DLL names of a PE image (lower case).
+pub fn pe_imports(image: &[u8]) -> Result<Vec<String>, String> {
+    let pe = Pe::parse(image)?;
+    let import_rva = pe.directory(1)?;
     if import_rva == 0 {
         return Ok(Vec::new());
     }
     let mut names = Vec::new();
-    let mut descriptor = to_offset(import_rva)?;
+    let mut descriptor = pe.offset(import_rva)?;
     loop {
-        let (name_rva, first_thunk) = (u32_at(descriptor + 12)?, u32_at(descriptor + 16)?);
+        let (name_rva, first_thunk) = (pe.u32_at(descriptor + 12)?, pe.u32_at(descriptor + 16)?);
         if name_rva == 0 && first_thunk == 0 {
             break;
         }
-        let at = to_offset(name_rva)?;
+        let at = pe.offset(name_rva)?;
         let end = image[at..]
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| bad("an unterminated name"))?;
+            .ok_or_else(|| not_pe("an unterminated name"))?;
         names.push(String::from_utf8_lossy(&image[at..at + end]).to_ascii_lowercase());
         descriptor += 20;
     }
     Ok(names)
+}
+
+/// The images of a PE image's first icon group (RT_GROUP_ICON, its RT_ICON entries) as
+/// `(width, bytes)`, in the group's order: the bytes an .ico file holds for each image.
+pub fn pe_icon(image: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
+    const RT_ICON: usize = 3;
+    const RT_GROUP_ICON: usize = 14;
+    let pe = Pe::parse(image)?;
+    let rva = pe.directory(2)?;
+    if rva == 0 {
+        return Err("no resources".into());
+    }
+    let root = pe.offset(rva)?;
+    let group = pe.resource(root, RT_GROUP_ICON, None)?;
+    let count = group
+        .get(4..6)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+        .ok_or("a short icon group")?;
+    let mut images = Vec::new();
+    for i in 0..count {
+        let entry = group
+            .get(6 + 14 * i..6 + 14 * (i + 1))
+            .ok_or("a short icon group")?;
+        let width = if entry[0] == 0 {
+            256
+        } else {
+            entry[0] as usize
+        };
+        let id = u16::from_le_bytes([entry[12], entry[13]]) as usize;
+        images.push((width, pe.resource(root, RT_ICON, Some(id))?.to_vec()));
+    }
+    Ok(images)
+}
+
+/// The images of an .ico file as `(width, bytes)`, in its directory's order.
+pub fn ico_images(ico: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
+    let u16_at = |at: usize| {
+        ico.get(at..at + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32_at = |at: usize| {
+        ico.get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    if (u16_at(0), u16_at(2)) != (Some(0), Some(1)) {
+        return Err("not an icon file".into());
+    }
+    let count = u16_at(4).ok_or("not an icon file")?;
+    let mut images = Vec::new();
+    for i in 0..count {
+        let entry = 6 + 16 * i;
+        let (size, offset) = (
+            u32_at(entry + 8).ok_or("a short icon directory")?,
+            u32_at(entry + 12).ok_or("a short icon directory")?,
+        );
+        let width = match ico[entry] {
+            0 => 256,
+            w => w as usize,
+        };
+        let bytes = ico
+            .get(offset..offset + size)
+            .ok_or("an image past the end")?;
+        images.push((width, bytes.to_vec()));
+    }
+    Ok(images)
 }
 
 /// Whether a DLL is part of the Visual C++ redistributable (the universal C runtime, `ucrtbase` and
@@ -632,6 +782,38 @@ mod tests {
             !needs_redistributable("kernel32.dll")
                 && !needs_redistributable("api-ms-win-crt-heap-l1-1-0.dll")
         );
+    }
+
+    /// Native-only: reads the committed application icons; the package step compares each
+    /// executable's icon group with them (dc-9oe02).
+    #[test]
+    fn both_application_icons_hold_every_size_windows_asks_for() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for ico in [ONECALC_ICON, CALC_ICON] {
+            let images = ico_images(&fs::read(root.join(ico)).unwrap()).unwrap();
+            let sizes: Vec<_> = images.iter().map(|(size, _)| *size).collect();
+            assert_eq!(sizes, [16, 20, 24, 32, 40, 48, 64, 96, 128, 256], "{ico}");
+            for (size, bytes) in &images {
+                // 32-bit BMP entries (header width, doubled height, 32 bits) below 64 px, PNG above.
+                if *size < 64 {
+                    assert_eq!(bytes[..4], 40u32.to_le_bytes(), "{ico} {size}");
+                    assert_eq!(bytes[4..8], (*size as i32).to_le_bytes(), "{ico} {size}");
+                    assert_eq!(
+                        bytes[8..12],
+                        (2 * *size as i32).to_le_bytes(),
+                        "{ico} {size}"
+                    );
+                    assert_eq!(bytes[14..16], 32u16.to_le_bytes(), "{ico} {size}");
+                } else {
+                    assert_eq!(bytes[..8], *b"\x89PNG\r\n\x1a\n", "{ico} {size}");
+                    assert_eq!(bytes[16..20], (*size as u32).to_be_bytes(), "{ico} {size}");
+                }
+            }
+        }
+        assert!(ico_images(b"not an icon").is_err());
+        // This test's own executable has no icon group, or is not a PE image: a typed error.
+        assert!(pe_icon(&fs::read(std::env::current_exe().unwrap()).unwrap()).is_err());
+        assert!(pe_icon(b"MZ").is_err());
     }
 
     /// Native-only: the version comes from the workspace package table.
