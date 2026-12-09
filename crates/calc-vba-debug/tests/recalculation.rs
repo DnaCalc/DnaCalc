@@ -783,3 +783,111 @@ fn a_watch_and_an_immediate_line_run_in_the_project_while_no_vba_runs() {
     }
     assert_eq!(ide.join().unwrap(), ["6", "9"]);
 }
+
+/// `Scale` counts its calls in a module-level variable, which `Calls` reads.
+const UDFS_COUNTED: &str = "Dim counted As Long\n\nPublic Function Scale(ByVal x As Double) As Double\n    counted = counted + 1\n    Scale = x * 3\nEnd Function\n\nPublic Function Calls() As Long\n    Calls = counted\nEnd Function\n";
+
+/// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
+/// in the temp folder. One entry calls its worksheet function once and stops at its breakpoint
+/// once, as in Excel (dba1's VBE answers D1 c: one stop for one Enter, the value after F5): once
+/// the IDE continues, the formula gets its value with no second stop, and a watch read while no
+/// VBA runs finds one call.
+#[test]
+fn one_entry_calls_its_udf_once_and_stops_at_its_breakpoint_once() {
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package()).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_for_debugging(
+        &Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[ModuleSource {
+            name: "Udfs".into(),
+            source: UDFS_COUNTED.into(),
+            target: ModuleTarget::Standard,
+        }],
+        10_000,
+    )
+    .unwrap();
+    let debugger = project
+        .debugger()
+        .expect("a project loaded for the debugger");
+    let line = debugger.modules()[0]
+        .text
+        .lines()
+        .position(|text| text.trim() == "Scale = x * 3")
+        .map(|index| index as u32 + 1)
+        .expect("the statement's line");
+    project.clone().install(&mut session);
+    let sheet = session.host().sheets()[0].id();
+    let (wake, woken) = mpsc::channel();
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let (ready, configured) = mpsc::channel();
+    let (finished, calculated) = mpsc::channel::<()>();
+    let ide = std::thread::spawn(move || {
+        let mut client = attached("Udfs", line);
+        ready.send(()).unwrap();
+        let mut stops = 0;
+        loop {
+            client.event("stopped");
+            stops += 1;
+            client.request("continue", json!({"threadId": 1}));
+            // A second stop would hold the calculation: it is continued and counted.
+            if calculated.recv_timeout(Duration::from_secs(10)).is_ok() {
+                break;
+            }
+        }
+        let calls = client.respond(
+            "evaluate",
+            json!({"expression": "Calls()", "context": "watch"}),
+        );
+        client.request("disconnect", json!({}));
+        (stops, calls["body"]["result"].clone())
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while configured.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "the adapter did not configure");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            assert!(host.idle());
+        }
+    }
+    for (column, text) in [(1, "7"), (2, "=Scale(A1)")] {
+        let at = calc_host::value::CellKey::new(sheet, 1, column).unwrap();
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at,
+                    text: text.into()
+                })
+                .accepted()
+        );
+        drain(&mut session);
+    }
+    assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(21.0));
+    finished.send(()).unwrap();
+    while !ide.is_finished() {
+        assert!(Instant::now() < deadline, "the adapter did not finish");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    let (stops, calls) = ide.join().unwrap();
+    assert_eq!(stops, 1);
+    assert_eq!(calls, "1");
+}
