@@ -2,7 +2,9 @@
 use super::*;
 use calcvba_host_api as api;
 pub struct OwnedSession {
-    inner: calcvba_host::OwnedSession,
+    /// Shared with the debugger, which holds the session it answers in
+    /// ([`crate::debug::DebugSession::host_session`]).
+    inner: std::rc::Rc<calcvba_host::OwnedSession>,
     functions: Vec<(Function, calcvba_host::Procedure)>,
     spreadsheet: Option<Arc<spreadsheet::SpreadsheetHost>>,
     bound: Vec<calcvba_host_api::BoundProcedure>,
@@ -74,7 +76,7 @@ impl OwnedSession {
             dynamic,
             typed,
             catalogue,
-            inner,
+            inner: std::rc::Rc::new(inner),
             functions,
             spreadsheet,
             bound,
@@ -108,6 +110,10 @@ impl OwnedSession {
     }
     pub(crate) fn debug_idle(&self) -> bool {
         self.inner.debug_idle().is_ok()
+    }
+    /// The host session the debugger answers in.
+    pub(crate) fn host_session(&self) -> std::rc::Rc<calcvba_host::OwnedSession> {
+        std::rc::Rc::clone(&self.inner)
     }
     /// Why function `index` of a document project runs on the dynamic runtime, if it does.
     pub fn dynamic(&self, index: usize) -> Option<&str> {

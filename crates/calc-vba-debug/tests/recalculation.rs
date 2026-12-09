@@ -702,3 +702,84 @@ fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalcul
     }
     assert_eq!(value(&reopened, 1, 2), calc_value::CalcValue::number(32.0));
 }
+
+/// `Scale` as in [`UDFS`], and `Twice`, which no breakpoint is in.
+const UDFS_TWO: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = 3\n    Scale = x * factor\nEnd Function\n\nPublic Function Twice(ByVal x As Double) As Double\n    Twice = x * 2\nEnd Function\n";
+
+/// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
+/// in the temp folder. The VBE's design mode (dc-a7y5x): while no VBA runs, a watch and an
+/// Immediate line run in the project, in the owner thread's idle handler. (`1 + Twice(4)` is not a
+/// statement, so the Immediate line shows its value; `Twice(4) + 1` would call `Twice` with 5.)
+#[test]
+fn a_watch_and_an_immediate_line_run_in_the_project_while_no_vba_runs() {
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package()).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_for_debugging(
+        &Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[ModuleSource {
+            name: "Udfs".into(),
+            source: UDFS_TWO.into(),
+            target: ModuleTarget::Standard,
+        }],
+        10_000,
+    )
+    .unwrap();
+    let debugger = project
+        .debugger()
+        .expect("a project loaded for the debugger");
+    let line = debugger.modules()[0]
+        .text
+        .lines()
+        .position(|text| text.trim() == "Scale = x * factor")
+        .map(|index| index as u32 + 1)
+        .expect("the statement's line");
+    project.clone().install(&mut session);
+    let (wake, woken) = mpsc::channel();
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let ide = std::thread::spawn(move || {
+        let mut client = attached("Udfs", line);
+        let evaluated: Vec<String> = [("Twice(3)", "watch"), ("1 + Twice(4)", "repl")]
+            .into_iter()
+            .map(|(expression, context)| {
+                let reply = client.respond(
+                    "evaluate",
+                    json!({"expression": expression, "context": context}),
+                );
+                match reply["success"].as_bool() {
+                    Some(true) => reply["body"]["result"].as_str().unwrap().to_string(),
+                    _ => format!("error: {}", reply["message"]),
+                }
+            })
+            .collect();
+        client.request("disconnect", json!({}));
+        evaluated
+    });
+    // The owner thread's message loop, with no VBA running: the agent answers in the idle handler.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !ide.is_finished() {
+        assert!(Instant::now() < deadline, "the adapter did not finish");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    assert_eq!(ide.join().unwrap(), ["6", "9"]);
+}

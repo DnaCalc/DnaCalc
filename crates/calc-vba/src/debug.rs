@@ -80,4 +80,10 @@ impl DebugSession {
     pub fn idle(&self) -> bool {
         self.session.debug_idle()
     }
+
+    /// The CalcVBA host session the project runs in, for the debug agent's host
+    /// (`calcvba_debug_agent::SessionDebugger`), which installs the agent in it and answers there.
+    pub fn host_session(&self) -> Rc<calcvba_host::OwnedSession> {
+        self.session.host_session()
+    }
 }

@@ -159,7 +159,13 @@ impl api::Session for OwnedSession {
             .map_err(|e| api::Error::Compile(e.to_string()))?;
         let (image, functions, spreadsheet, event_project, debug_modules) =
             split_module(module, None, false);
-        self.inner.reload(image).map_err(error)?;
+        // The debugger holds the session it answers in; a project under it is not replaced.
+        std::rc::Rc::get_mut(&mut self.inner)
+            .ok_or_else(|| {
+                api::Error::Backend("a project under the debugger is not reloaded".into())
+            })?
+            .reload(image)
+            .map_err(error)?;
         self.catalogue = catalogue(&self.inner);
         self.bound = bind_functions(&functions, |p| self.inner.bind(&p.module, &p.name, p.kind))
             .map_err(|e| api::Error::Backend(e.to_string()))?
