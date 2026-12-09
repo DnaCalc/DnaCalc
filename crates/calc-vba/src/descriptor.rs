@@ -214,6 +214,47 @@ impl TypeLibResolver for WithReferences<'_> {
     }
 }
 
+/// [`WithReferences`] owning what it resolves against: a project compiled for the debugger keeps
+/// it to compile watch expressions and Immediate lines at a stop (dc-jz14k.16).
+pub(crate) struct OwnedReferences {
+    /// DNA Calc's descriptor libraries; `None` for a project without the spreadsheet objects,
+    /// which resolves against CalcVBA's catalogue.
+    pub(crate) own: Option<DescriptorTypeLibResolver>,
+    pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
+    pub(crate) libraries: Vec<String>,
+}
+
+impl OwnedReferences {
+    fn borrowed(&self) -> WithReferences<'_> {
+        WithReferences {
+            own: match &self.own {
+                Some(own) => own,
+                None => &calcvba_symbol::CatalogTypeLibResolver,
+            },
+            types_only: &self.types_only,
+            libraries: &self.libraries,
+        }
+    }
+}
+
+impl TypeLibResolver for OwnedReferences {
+    fn dictionary_source(&self) -> calcvba_symbol::DictionarySource {
+        self.borrowed().dictionary_source()
+    }
+
+    fn interface_iid(
+        &self,
+        request: &TypeLibResolveRequest,
+        blob: &TypeLibMetadataBlob,
+    ) -> Option<ComInterfaceIid> {
+        self.borrowed().interface_iid(request, blob)
+    }
+
+    fn resolve(&self, request: &TypeLibResolveRequest) -> Option<TypeLibMetadataBlob> {
+        self.borrowed().resolve(request)
+    }
+}
+
 impl DescriptorTypeLibResolver {
     fn match_library(request: &TypeLibResolveRequest) -> Option<&'static str> {
         if request

@@ -292,7 +292,20 @@ impl Module {
         let compile = |manifest: &sym::SymbolProjectManifest| {
             let mode = calcvba_host::portability::Mode::WindowsFaithful;
             if debug {
-                calcvba_host::Module::load_project_for_debugging(manifest, resolver, mode)
+                // The session compiles watches and Immediate lines against the same libraries.
+                let references = crate::descriptor::OwnedReferences {
+                    own: spreadsheet_objects.then_some(crate::descriptor::DescriptorTypeLibResolver {
+                        has_workbook: events,
+                        events: document_events,
+                    }),
+                    types_only: references.types_only.clone(),
+                    libraries: references.libraries.clone(),
+                };
+                calcvba_host::Module::load_project_for_debugging(
+                    manifest,
+                    std::sync::Arc::new(references),
+                    mode,
+                )
             } else {
                 calcvba_host::Module::load_project_with_portability(manifest, resolver, mode)
             }

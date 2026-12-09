@@ -7,7 +7,7 @@
 //! call returns. This crate is portable and has no transport: the native host
 //! (`calc-vba-debug`) links the agent and listens for the adapter.
 use crate::OwnedSession;
-pub use calcvba_host::{DebugInstall, DebugInstaller, DebugTarget};
+pub use calcvba_host::{DebugInstall, DebugInstaller, DebugTarget, FrameCompiler};
 use std::rc::Rc;
 
 /// One module as the project compiled it: the text breakpoints and the adapter's source view

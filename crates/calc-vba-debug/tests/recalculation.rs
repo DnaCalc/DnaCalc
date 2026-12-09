@@ -70,7 +70,8 @@ impl Client {
             .expect("a message from the adapter")
     }
 
-    fn request(&mut self, command: &str, arguments: Value) -> Value {
+    /// The whole response to `command`, whether it succeeded or not.
+    fn respond(&mut self, command: &str, arguments: Value) -> Value {
         self.seq += 1;
         let seq = self.seq;
         write_dap(
@@ -81,11 +82,16 @@ impl Client {
         loop {
             let message = self.next();
             if message["type"] == "response" && message["request_seq"] == seq {
-                assert_eq!(message["success"], true, "{command}: {message}");
-                return message["body"].clone();
+                return message;
             }
             self.events.push(message);
         }
+    }
+
+    fn request(&mut self, command: &str, arguments: Value) -> Value {
+        let message = self.respond(command, arguments);
+        assert_eq!(message["success"], true, "{command}: {message}");
+        message["body"].clone()
     }
 
     fn event(&mut self, name: &str) -> Value {
@@ -108,11 +114,15 @@ struct Seen {
     reason: Value,
     frames: Value,
     locals: Vec<(String, String)>,
+    /// A watch and an Immediate line evaluated at the stop: the adapter's result, or its error.
+    evaluated: Vec<String>,
+    /// The adapter's answer to an edit of the stopped module.
+    edit: Value,
 }
 
 /// The IDE: attach by process id, set a breakpoint at `line` of `module`, tell the owner thread
 /// it may calculate, then read the stop and continue.
-fn ide(module: &'static str, line: u32, ready: Sender<()>) -> Seen {
+fn ide(module: &'static str, text: String, line: u32, ready: Sender<()>) -> Seen {
     let mut client = Client::start();
     client.request(
         "initialize",
@@ -155,12 +165,34 @@ fn ide(module: &'static str, line: u32, ready: Sender<()>) -> Seen {
             )
         })
         .collect();
+    let evaluated = [("x * factor", "watch"), ("x + factor", "repl")]
+        .into_iter()
+        .map(|(expression, context)| {
+            let reply = client.respond(
+                "evaluate",
+                json!({"expression": expression, "frameId": frame, "context": context}),
+            );
+            match reply["success"].as_bool() {
+                Some(true) => reply["body"]["result"].as_str().unwrap().to_string(),
+                _ => format!("error: {}", reply["message"]),
+            }
+        })
+        .collect();
+    let edit = client.respond(
+        "applyEdits",
+        json!({"edits": [{
+            "source": {"name": module},
+            "text": text.replace("x * factor", "x * factor + 1"),
+        }]}),
+    );
     client.request("continue", json!({"threadId": 1}));
     client.request("disconnect", json!({}));
     Seen {
         reason: stopped["reason"].clone(),
         frames: stack["stackFrames"].clone(),
         locals,
+        evaluated,
+        edit,
     }
 }
 
@@ -213,15 +245,16 @@ fn debug_a_recalculation(
         .expect("a project loaded for the debugger");
     // The line in the text the project compiled, which the adapter shows: a module read from a
     // file keeps its Attribute lines, as an exported .bas file does.
-    let line = debugger
+    let text = debugger
         .modules()
         .iter()
         .find(|m| m.name == module)
-        .and_then(|m| {
-            m.text
-                .lines()
-                .position(|text| text.trim() == "Scale = x * factor")
-        })
+        .expect("the module")
+        .text
+        .clone();
+    let line = text
+        .lines()
+        .position(|text| text.trim() == "Scale = x * factor")
         .map(|index| index as u32 + 1)
         .expect("the statement's line");
     project.clone().install(&mut session);
@@ -255,7 +288,7 @@ fn debug_a_recalculation(
     assert!(host.rendezvous().exists());
 
     let (ready, configured) = mpsc::channel();
-    let ide = std::thread::spawn(move || ide(module, line, ready));
+    let ide = std::thread::spawn(move || ide(module, text, line, ready));
     // The owner thread's message loop: answer the adapter between calls until it is set up.
     let deadline = Instant::now() + Duration::from_secs(60);
     while configured.try_recv().is_err() {
@@ -314,6 +347,16 @@ fn debug_a_recalculation(
     };
     assert_eq!(local("x"), Some("7"), "{seen:?}");
     assert_eq!(local("factor"), Some("3"), "{seen:?}");
+    // Watches and the Immediate window compile in the stopped procedure.
+    assert_eq!(seen.evaluated, ["21", "10"], "{seen:?}");
+    // An edit is refused, naming the bead that owns it; the run goes on unchanged.
+    assert_eq!(seen.edit["success"], false, "{seen:?}");
+    assert!(
+        seen.edit["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(calc_vba_debug::EDIT_REFUSED)),
+        "{seen:?}"
+    );
     let competing = competing.borrow();
     assert_eq!(competing.len(), 1, "the pump ran while VBA was stopped");
     let refused = competing[0]

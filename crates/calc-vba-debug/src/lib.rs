@@ -13,6 +13,8 @@
 //! that would run VBA in the stopped session is refused by the session (`Reentry`) and stays
 //! with the host. While no VBA runs, requests reach the owner thread through the host's waker
 //! ([`Options::wake`]), and the host's idle handler ([`DebugHost::idle`]) lets the agent answer.
+//! Watch expressions and Immediate lines compile in the stopped procedure against the libraries
+//! the project was compiled with; edit and continue in a workbook project is refused (dc-lgrtp).
 //!
 //! Native only: the agent listens on a socket and the rendezvous file lives in the temp folder.
 
@@ -27,10 +29,15 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use calc_vba::debug::{DebugInstall, DebugInstaller, DebugSession, DebugTarget};
-use calcvba_debug_agent::{AgentHost, AttachPoint, ModuleSource, Session, Waker, module_infos};
+use calc_vba::debug::{DebugInstall, DebugInstaller, DebugSession, DebugTarget, FrameCompiler};
+use calcvba_bind::frame_code::{FrameCompileError, FrameInput};
+use calcvba_debug_agent::{
+    AgentHost, AttachPoint, DebugCompiler, ModuleSource, Session, Waker, module_infos,
+};
 use calcvba_debug_wire::{Hello, PROTOCOL, RunState};
 use calcvba_hal::{HostOutputTap, ThreadOutputTapGuard, install_thread_output_tap};
+use calcvba_ir::source_map::{FrameCode, SourceMap};
+use calcvba_ir::{CalcProgram, FuncId};
 use calcvba_vm3::Vm3;
 use calcvba_vm3::debug::DebugPauseHandle;
 
@@ -75,6 +82,38 @@ struct Installed {
     error: Option<io::Error>,
 }
 
+/// What the agent answers an edit with: DNA Calc does not yet carry an edit into the workbook's
+/// VBA project.
+pub const EDIT_REFUSED: &str =
+    "DNA Calc does not apply edits to a running workbook project yet (dc-lgrtp)";
+
+/// The agent's compiler: watches and Immediate lines compile in the stopped procedure.
+struct Compiler<'a>(FrameCompiler<'a>);
+
+impl DebugCompiler for Compiler<'_> {
+    fn compile_in_frame(
+        &mut self,
+        unit: usize,
+        program: &CalcProgram,
+        map: &SourceMap,
+        func: FuncId,
+        input: FrameInput<'_>,
+    ) -> Result<FrameCode, FrameCompileError> {
+        self.0.compile_in_frame(unit, program, map, func, input)
+    }
+
+    fn compile_edit(
+        &mut self,
+        _unit: usize,
+        _edits: &[(&str, &str)],
+        _linked: &CalcProgram,
+    ) -> Result<(CalcProgram, SourceMap), String> {
+        Err(EDIT_REFUSED.into())
+    }
+
+    fn edited(&mut self, _unit: usize, _edits: &[(&str, &str)]) {}
+}
+
 struct Installer {
     program: String,
     sources: Vec<ModuleSource>,
@@ -106,6 +145,7 @@ impl DebugInstaller for Installer {
             this.sources,
             target.pause,
         );
+        session.set_compiler(Box::new(Compiler(target.compiler)));
         match AttachPoint::open(hello, this.waker) {
             Ok((point, incoming)) => {
                 session.adopt_from(incoming);
