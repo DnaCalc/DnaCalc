@@ -67,6 +67,15 @@ impl LoadedProject {
     pub fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
         self.session.windows_path_for_host(path)
     }
+    /// The session under the debugger, when the project was loaded for it
+    /// ([`load_project_for_debugging`]).
+    pub fn debugger(&self) -> Option<crate::debug::DebugSession> {
+        self.session
+            .debuggable()
+            .then(|| crate::debug::DebugSession {
+                session: self.session.clone(),
+            })
+    }
 }
 
 /// Which document events a project's handlers receive.
@@ -258,6 +267,7 @@ pub fn load_project_with_references(
         DocumentEvents::All,
         crate::Profile::Full,
         None,
+        false,
     )
 }
 
@@ -278,6 +288,31 @@ pub fn load_project_with_model(
         DocumentEvents::All,
         crate::Profile::Full,
         Some(model),
+        false,
+    )
+}
+
+/// [`load_project_with_model`], or with `file` [`load_file_project_with_model`], compiled for the
+/// debugger (dc-jz14k.16): the project runs on VM3, every call in frames, and its session takes
+/// the host's debug agent ([`LoadedProject::debugger`]).
+pub fn load_project_for_debugging(
+    modules: &[ProjectModule],
+    references: &ProjectReferences,
+    max_steps: u64,
+    file: bool,
+    events: DocumentEvents,
+    model: Rc<dyn calc_object_model::ObjectModel>,
+) -> Result<LoadedProject, String> {
+    load_project_impl(
+        modules,
+        references,
+        max_steps,
+        Some(Backend::Interpreter),
+        file,
+        events,
+        crate::Profile::Full,
+        Some(model),
+        true,
     )
 }
 
@@ -328,6 +363,7 @@ pub fn load_file_project_with(
         events,
         crate::Profile::Full,
         None,
+        false,
     )
 }
 
@@ -349,6 +385,7 @@ pub fn load_file_project_with_model(
         events,
         crate::Profile::Full,
         Some(model),
+        false,
     )
 }
 
@@ -362,6 +399,7 @@ fn load_project_impl(
     events: DocumentEvents,
     profile: crate::Profile,
     model: Option<Rc<dyn calc_object_model::ObjectModel>>,
+    debug: bool,
 ) -> Result<LoadedProject, String> {
     if modules.is_empty()
         || modules.len() > 1024
@@ -370,7 +408,7 @@ fn load_project_impl(
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());
     }
-    let module = Module::load_event_project(modules, references, private_worksheet_lookup, events)
+    let module = Module::load_event_project(modules, references, private_worksheet_lookup, events, debug)
         .map_err(|e| {
             if references.unavailable.is_empty() {
                 format!("document project (dc-hsa5.12): {e}")
@@ -474,6 +512,7 @@ pub fn load_office_project(
         DocumentEvents::Workbook,
         profile,
         None,
+        false,
     )?;
     let workbook = match workbook_module {
         Some(module) => {

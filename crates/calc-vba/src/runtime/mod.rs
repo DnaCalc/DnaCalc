@@ -101,6 +101,8 @@ pub struct Module {
     types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// The ProgIDs the project's source activates late-bound.
     late: late_binding::LateBinding,
+    /// The modules as compiled, when the project was compiled for the debugger.
+    debug_modules: Option<Vec<crate::debug::DebugModule>>,
 }
 impl Module {
     pub fn load_spreadsheet(module_name: &str, source: &str) -> Result<Self, Error> {
@@ -124,6 +126,7 @@ impl Module {
             // Excel calls a Private function of the workbook from a cell (dc-wti6).
             true,
             crate::events::DocumentEvents::None,
+            false,
         )
     }
     pub(crate) fn load_event_project(
@@ -131,6 +134,7 @@ impl Module {
         references: &crate::events::ProjectReferences,
         private_worksheet_lookup: bool,
         events: crate::events::DocumentEvents,
+        debug: bool,
     ) -> Result<Self, Error> {
         let modules = modules
             .iter()
@@ -166,6 +170,7 @@ impl Module {
             true,
             private_worksheet_lookup,
             events,
+            debug,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -176,6 +181,7 @@ impl Module {
         events: bool,
         private_worksheet_lookup: bool,
         document_events: crate::events::DocumentEvents,
+        debug: bool,
     ) -> Result<Self, Error> {
         let automatic_events = document_events == crate::events::DocumentEvents::All;
         let _policy = crate::policy::compilation_scope(&references.compiler);
@@ -282,21 +288,21 @@ impl Module {
         if events {
             validate_project_modules(&manifest, resolver, automatic_events)?;
         }
-        let mut engine = calcvba_host::Module::load_project_with_portability(
-            &manifest,
-            resolver,
-            calcvba_host::portability::Mode::WindowsFaithful,
-        )
-        .map_err(engine_error)?;
+        // A project under the debugger compiles with a source map and runs on VM3 (dc-jz14k.16).
+        let compile = |manifest: &sym::SymbolProjectManifest| {
+            let mode = calcvba_host::portability::Mode::WindowsFaithful;
+            if debug {
+                calcvba_host::Module::load_project_for_debugging(manifest, resolver, mode)
+            } else {
+                calcvba_host::Module::load_project_with_portability(manifest, resolver, mode)
+            }
+            .map_err(engine_error)
+        };
+        let mut engine = compile(&manifest)?;
         let entries = if private_worksheet_lookup {
             let entries = worksheet::private_entries(&mut manifest, &engine)?;
             if !entries.bridges.is_empty() {
-                engine = calcvba_host::Module::load_project_with_portability(
-                    &manifest,
-                    resolver,
-                    calcvba_host::portability::Mode::WindowsFaithful,
-                )
-                .map_err(engine_error)?;
+                engine = compile(&manifest)?;
             }
             entries
         } else {
@@ -378,6 +384,16 @@ impl Module {
         // module's worksheet function does (OwnedSession::dynamic, dc-hsa5.12).
         let late =
             late_binding::LateBinding::of(manifest.modules.iter().map(|m| m.source.as_str()));
+        let debug_modules = debug.then(|| {
+            manifest
+                .modules
+                .iter()
+                .map(|module| crate::debug::DebugModule {
+                    name: module.module_name.clone(),
+                    text: module.source.clone(),
+                })
+                .collect()
+        });
         Ok(Self {
             engine,
             functions,
@@ -387,6 +403,7 @@ impl Module {
             com: references.com,
             types_only: references.types_only.clone(),
             late,
+            debug_modules,
         })
     }
     pub fn predicted_capabilities(&self) -> calcvba_lib::Prediction {

@@ -15,6 +15,7 @@ members = [
     "crates/calc-formula-kernel",
     "crates/calc-formula-host",
     "crates/calc-vba",
+    "crates/calc-vba-debug",
     "crates/calc-xll-abi",
     "crates/calc-xll-host",
     "crates/calc-object-model",

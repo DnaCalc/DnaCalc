@@ -1,0 +1,384 @@
+//! A DNA Calc recalculation under the VBA debugger (dc-jz14k.16): a debug adapter
+//! (`calcvba_dap::serve`, what `calcvba-cli dap` runs for DNA Kode) attaches to this process by
+//! its id, sets a breakpoint in a worksheet function, and the recalculation of a formula calling
+//! it stops there on this thread. The adapter reads the stack and the locals, continues, and the
+//! formula's result is published once the call returns.
+use std::cell::RefCell;
+use std::io::{BufReader, PipeWriter};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
+use calc_host_vba::{ModuleSource, ModuleTarget, Placement, WorkbookEvents};
+use calc_vba_debug::{DebugHost, Options};
+use calcvba_dap::framing::{read_dap, write_dap};
+use serde_json::{Value, json};
+
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
+#[allow(dead_code)]
+mod vba_project;
+
+const UDFS: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = 3\n    Scale = x * factor\nEnd Function\n";
+/// A workbook whose project has a standard module `Module1` (calc-doc's source-ingestion
+/// fixture; its module texts are replaced, nothing of Excel's is read from it).
+const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+
+/// The IDE's side of an adapter running on a thread of this process.
+struct Client {
+    input: PipeWriter,
+    messages: Receiver<Value>,
+    seq: i64,
+    events: Vec<Value>,
+}
+
+impl Client {
+    fn start() -> Self {
+        let (adapter_in, input) = std::io::pipe().unwrap();
+        let (output, adapter_out) = std::io::pipe().unwrap();
+        std::thread::spawn(move || {
+            let config = calcvba_dap::AdapterConfig {
+                host: "calcvba-cli".into(),
+                host_args: vec!["debug".into()],
+            };
+            let _ = calcvba_dap::serve(adapter_in, adapter_out, config);
+        });
+        let (tx, messages) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut output = BufReader::new(output);
+            while let Ok(Some(message)) = read_dap(&mut output) {
+                if tx.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            input,
+            messages,
+            seq: 0,
+            events: Vec::new(),
+        }
+    }
+
+    fn next(&mut self) -> Value {
+        self.messages
+            .recv_timeout(Duration::from_secs(60))
+            .expect("a message from the adapter")
+    }
+
+    fn request(&mut self, command: &str, arguments: Value) -> Value {
+        self.seq += 1;
+        let seq = self.seq;
+        write_dap(
+            &mut self.input,
+            &json!({"seq": seq, "type": "request", "command": command, "arguments": arguments}),
+        )
+        .unwrap();
+        loop {
+            let message = self.next();
+            if message["type"] == "response" && message["request_seq"] == seq {
+                assert_eq!(message["success"], true, "{command}: {message}");
+                return message["body"].clone();
+            }
+            self.events.push(message);
+        }
+    }
+
+    fn event(&mut self, name: &str) -> Value {
+        if let Some(index) = self.events.iter().position(|e| e["event"] == name) {
+            return self.events.remove(index)["body"].clone();
+        }
+        loop {
+            let message = self.next();
+            if message["type"] == "event" && message["event"] == name {
+                return message["body"].clone();
+            }
+            self.events.push(message);
+        }
+    }
+}
+
+/// What the IDE thread saw while the recalculation was stopped.
+#[derive(Debug)]
+struct Seen {
+    reason: Value,
+    frames: Value,
+    locals: Vec<(String, String)>,
+}
+
+/// The IDE: attach by process id, set a breakpoint at `line` of `module`, tell the owner thread
+/// it may calculate, then read the stop and continue.
+fn ide(module: &'static str, line: u32, ready: Sender<()>) -> Seen {
+    let mut client = Client::start();
+    client.request(
+        "initialize",
+        json!({"adapterID": "calcvba", "linesStartAt1": true}),
+    );
+    client.request("attach", json!({"processId": std::process::id()}));
+    client.event("initialized");
+    let breakpoints = client.request(
+        "setBreakpoints",
+        json!({"source": {"name": module}, "breakpoints": [{"line": line}]}),
+    );
+    assert_eq!(
+        breakpoints["breakpoints"][0]["verified"], true,
+        "{breakpoints}"
+    );
+    client.request("configurationDone", json!({}));
+    ready.send(()).unwrap();
+    let stopped = client.event("stopped");
+    // Leave the owner thread waiting long enough to run its pump.
+    std::thread::sleep(Duration::from_millis(50));
+    let stack = client.request("stackTrace", json!({"threadId": 1}));
+    let frame = stack["stackFrames"][0]["id"].clone();
+    let scopes = client.request("scopes", json!({"frameId": frame}));
+    let locals = scopes["scopes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|scope| scope["name"] == "Locals")
+        .expect("a Locals scope")["variablesReference"]
+        .clone();
+    let variables = client.request("variables", json!({"variablesReference": locals}));
+    let locals = variables["variables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["name"].as_str().unwrap().to_string(),
+                v["value"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    client.request("continue", json!({"threadId": 1}));
+    client.request("disconnect", json!({}));
+    Seen {
+        reason: stopped["reason"].clone(),
+        frames: stack["stackFrames"].clone(),
+        locals,
+    }
+}
+
+fn drain(session: &mut HostSession) {
+    for _ in 0..1000 {
+        if !session.has_pending_calculation() {
+            return;
+        }
+        let progress = session.advance_calculation();
+        assert!(
+            !matches!(
+                progress,
+                calc_host::HostProgress::Failed(_) | calc_host::HostProgress::Waiting { .. }
+            ),
+            "{progress:?}"
+        );
+    }
+    panic!("calculation did not complete");
+}
+
+fn value(session: &HostSession, row: u32, column: u32) -> calc_value::CalcValue {
+    let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+    let page = calc_host::project(
+        session.host(),
+        &calc_host::ProjectionRequest { cells: vec![at] },
+    )
+    .unwrap();
+    match page.cells()[0].value() {
+        calc_host::ProjectedValue::Calculated { value, .. } => value.clone(),
+        other => panic!("expected an engine calculation at {at:?}: {other:?}"),
+    }
+}
+
+/// Debug `project`, installed in `session`, while a formula calling `Scale` is entered: the
+/// recalculation stops at `Scale = x * factor` in `module` and the IDE reads the stop and
+/// continues.
+fn debug_a_recalculation(
+    mut session: HostSession,
+    project: Rc<WorkbookEvents>,
+    module: &'static str,
+) {
+    // A process has one rendezvous file: one debug host at a time.
+    static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let sheet = session.host().sheets()[0].id();
+    let debugger = project
+        .debugger()
+        .expect("a project loaded for the debugger");
+    // The line in the text the project compiled, which the adapter shows: a module read from a
+    // file keeps its Attribute lines, as an exported .bas file does.
+    let line = debugger
+        .modules()
+        .iter()
+        .find(|m| m.name == module)
+        .and_then(|m| {
+            m.text
+                .lines()
+                .position(|text| text.trim() == "Scale = x * factor")
+        })
+        .map(|index| index as u32 + 1)
+        .expect("the statement's line");
+    project.clone().install(&mut session);
+    let (wake, woken) = mpsc::channel();
+    // While VBA is stopped the host's pump runs; VBA it would start in the stopped session is
+    // refused there, never run inside the stop.
+    let competing = Rc::new(RefCell::new(Vec::new()));
+    let pump = {
+        let project = Rc::clone(&project);
+        let competing = Rc::clone(&competing);
+        move || {
+            if competing.borrow().is_empty() {
+                let call = project
+                    .functions()
+                    .call("Scale", &[calc_value::CalcValue::number(1.0)]);
+                competing.borrow_mut().push(call);
+            }
+        }
+    };
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            pump: Some((Box::new(pump), Duration::from_millis(5))),
+        },
+    )
+    .unwrap();
+    assert!(host.rendezvous().exists());
+
+    let (ready, configured) = mpsc::channel();
+    let ide = std::thread::spawn(move || ide(module, line, ready));
+    // The owner thread's message loop: answer the adapter between calls until it is set up.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while configured.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "the adapter did not configure");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            assert!(host.idle());
+        }
+    }
+
+    let a1 = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+    let b1 = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+    assert!(
+        session
+            .dispatch(SkinIntent::EnterCell {
+                at: a1,
+                text: "7".into()
+            })
+            .accepted()
+    );
+    // Entering the formula calculates it: the call stops at the breakpoint on this thread until
+    // the adapter continues.
+    assert!(
+        session
+            .dispatch(SkinIntent::EnterCell {
+                at: b1,
+                text: "=Scale(A1)".into()
+            })
+            .accepted()
+    );
+    drain(&mut session);
+    assert_eq!(value(&session, 1, 2), calc_value::CalcValue::number(21.0));
+
+    // The adapter's disconnect reaches the agent between calls.
+    while !ide.is_finished() {
+        assert!(
+            Instant::now() < deadline + Duration::from_secs(60),
+            "the adapter did not finish"
+        );
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    let seen = ide.join().unwrap();
+    assert_eq!(seen.reason, "breakpoint", "{seen:?}");
+    assert_eq!(
+        seen.frames[0]["name"],
+        format!("{module}.Scale"),
+        "{seen:?}"
+    );
+    assert_eq!(seen.frames[0]["line"], line, "{seen:?}");
+    let local = |name: &str| {
+        seen.locals
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(local("x"), Some("7"), "{seen:?}");
+    assert_eq!(local("factor"), Some("3"), "{seen:?}");
+    let competing = competing.borrow();
+    assert_eq!(competing.len(), 1, "the pump ran while VBA was stopped");
+    let refused = competing[0]
+        .as_ref()
+        .expect_err("no VBA runs in the stopped session");
+    assert!(refused.contains("reentry"), "{refused}");
+    drop(host);
+    assert!(!calcvba_debug_wire::rendezvous_path(std::process::id()).exists());
+}
+
+/// Native-only: the agent listens on a loopback socket and the adapter reads the rendezvous file
+/// in the temp folder.
+#[test]
+fn a_recalculation_stops_at_a_breakpoint_in_a_udf_and_continue_publishes_its_result() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package()).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_for_debugging(
+        &Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[ModuleSource {
+            name: "Udfs".into(),
+            source: UDFS.into(),
+            target: ModuleTarget::Standard,
+        }],
+        10_000,
+    )
+    .unwrap();
+    debug_a_recalculation(session, project, "Udfs");
+}
+
+/// Native-only: as above, for the project of an opened workbook file, which is how DNA Calc
+/// loads a workbook's VBA.
+#[test]
+fn an_opened_workbook_project_stops_in_its_udf_under_the_debugger() {
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", UDFS),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(bytes).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
+    let project = calc_host_vba::prepare_file_project_for_debugging(
+        &Placement::thread_default(),
+        &grant,
+        session.host(),
+        "book.xlsm",
+        10_000,
+        true,
+    )
+    .unwrap()
+    .expect("the workbook's project");
+    debug_a_recalculation(session, project, "Module1");
+}

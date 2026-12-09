@@ -1,0 +1,34 @@
+[package]
+autotests = false
+name = "calc-vba-debug"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "DNA Calc's host of the CalcVBA debug agent: a workbook project's session under the VBA debugger, listening for a debug adapter"
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[dependencies]
+calc-vba = { path = "../calc-vba" }
+calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c908bb90fbd3490d0f5a992c9a85aeefa214f6a" }
+calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c908bb90fbd3490d0f5a992c9a85aeefa214f6a" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c908bb90fbd3490d0f5a992c9a85aeefa214f6a" }
+calcvba-vm3 = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c908bb90fbd3490d0f5a992c9a85aeefa214f6a" }
+
+[dev-dependencies]
+calc-doc = { path = "../calc-doc" }
+calc-host = { path = "../calc-host" }
+calc-host-vba = { path = "../calc-host-vba" }
+calc-macro-security = { path = "../calc-macro-security" }
+calc-value = { path = "../calc-value" }
+cfb = "=0.10.0"
+miniz_oxide = "=0.8.9"
+# The adapter DNA Kode starts (`calcvba-cli dap`), run in the test's own process.
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c908bb90fbd3490d0f5a992c9a85aeefa214f6a" }
+serde_json = "=1.0.154"
+
+[[test]]
+name = "calc-vba-debug-integration"
+path = "tests/integration.rs"

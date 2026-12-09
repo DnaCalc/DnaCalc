@@ -6,6 +6,7 @@ use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, Wor
 use calc_func::value::{CellKey, ReferenceLike};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::Backend;
+pub mod debug;
 mod descriptor;
 pub mod dialog;
 mod msforms_constants;

@@ -331,6 +331,57 @@ pub fn prepare_file_project_with_events(
     backend: Option<calc_vba::Backend>,
     automatic_events: bool,
 ) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
+    prepare_file_project_selected(
+        placement,
+        grant,
+        host,
+        name,
+        max_steps,
+        Compile::Run(backend),
+        automatic_events,
+    )
+}
+
+/// [`prepare_file_project_with_events`] compiled for the debugger (dc-jz14k.16): the file's
+/// project runs on VM3, every call in frames, and [`WorkbookEvents::debugger`] gives its session
+/// to the host's debug agent. The host installs it in place of the running project when the user
+/// turns debugging on.
+pub fn prepare_file_project_for_debugging(
+    placement: &Placement,
+    grant: &ProjectGrant,
+    host: &HostState,
+    name: &str,
+    max_steps: u64,
+    automatic_events: bool,
+) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
+    prepare_file_project_selected(
+        placement,
+        grant,
+        host,
+        name,
+        max_steps,
+        Compile::Debug,
+        automatic_events,
+    )
+}
+
+/// How a project compiles: to run (on the backend given, or the JIT where admitted) or for the
+/// debugger (VM3 with a source map).
+#[derive(Clone, Copy)]
+enum Compile {
+    Run(Option<calc_vba::Backend>),
+    Debug,
+}
+
+fn prepare_file_project_selected(
+    placement: &Placement,
+    grant: &ProjectGrant,
+    host: &HostState,
+    name: &str,
+    max_steps: u64,
+    compile: Compile,
+    automatic_events: bool,
+) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
     let Some((project, part)) = read_file_project(host)? else {
         return Ok(None);
     };
@@ -396,7 +447,7 @@ pub fn prepare_file_project_with_events(
         &modules,
         &references,
         max_steps,
-        backend,
+        compile,
         Some(grant.clone()),
         automatic_events,
     )
@@ -420,6 +471,11 @@ impl WorkbookEvents {
     /// Why the file's project runs ([`ProjectGrant`]); `None` for source modules a person loaded.
     pub fn grant(&self) -> Option<&ProjectGrant> {
         self.grant.as_ref()
+    }
+    /// The project's session under the debugger, when it was prepared for the debugger
+    /// ([`prepare_for_debugging`], [`prepare_file_project_for_debugging`]).
+    pub fn debugger(&self) -> Option<calc_vba::debug::DebugSession> {
+        self.project.debugger()
     }
     /// File providers may compose native entries before publishing the complete registry. The
     /// table holds the workbook's own project ([`calc_host::CallableTable::with_workbook_project`]):
@@ -510,7 +566,29 @@ pub fn prepare(
         modules,
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
-        backend,
+        Compile::Run(backend),
+        None,
+        true,
+    )
+}
+
+/// [`prepare`] compiled for the debugger (dc-jz14k.16): see
+/// [`prepare_file_project_for_debugging`].
+pub fn prepare_for_debugging(
+    placement: &Placement,
+    host: &HostState,
+    name: &str,
+    modules: &[ModuleSource],
+    max_steps: u64,
+) -> Result<Rc<WorkbookEvents>, String> {
+    prepare_project(
+        placement,
+        host,
+        name,
+        modules,
+        &calc_vba::events::ProjectReferences::none(),
+        max_steps,
+        Compile::Debug,
         None,
         true,
     )
@@ -524,7 +602,7 @@ fn prepare_project(
     modules: &[ModuleSource],
     references: &calc_vba::events::ProjectReferences,
     max_steps: u64,
-    backend: Option<calc_vba::Backend>,
+    compile: Compile,
     grant: Option<ProjectGrant>,
     automatic_events: bool,
 ) -> Result<Rc<WorkbookEvents>, String> {
@@ -579,27 +657,35 @@ fn prepare_project(
             calc_macro_security::VbaPolicy::Full => calc_vba::policy::PolicyMode::Full,
         })
     });
-    let loaded = if file_project {
-        calc_vba::events::load_file_project_with_model(
-            &modules,
-            references,
-            max_steps,
-            backend,
-            if automatic_events {
-                calc_vba::events::DocumentEvents::All
-            } else {
-                calc_vba::events::DocumentEvents::None
-            },
-            automation.clone(),
-        )
+    let events = if automatic_events || !file_project {
+        calc_vba::events::DocumentEvents::All
     } else {
-        calc_vba::events::load_project_with_model(
+        calc_vba::events::DocumentEvents::None
+    };
+    let loaded = match compile {
+        Compile::Debug => calc_vba::events::load_project_for_debugging(
+            &modules,
+            references,
+            max_steps,
+            file_project,
+            events,
+            automation.clone(),
+        ),
+        Compile::Run(backend) if file_project => calc_vba::events::load_file_project_with_model(
+            &modules,
+            references,
+            max_steps,
+            backend,
+            events,
+            automation.clone(),
+        ),
+        Compile::Run(backend) => calc_vba::events::load_project_with_model(
             &modules,
             references,
             max_steps,
             backend,
             automation.clone(),
-        )
+        ),
     };
     let project = loaded?;
     let audit = _policy.as_ref().and_then(|_| calc_vba::policy::current_audit());

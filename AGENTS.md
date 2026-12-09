@@ -22,7 +22,7 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
 
 | Directory | Packages |
 |---|---|
-| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model` and `calc-doc` (CalcDoc); `calc-engine` (CalcEngine); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope) |
+| `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model` and `calc-doc` (CalcDoc); `calc-engine` (CalcEngine); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
 | `apps/` | `dna-onecalc`, `dna-calc`; `dna-onecalc-desktop` and `dna-calc-desktop` (the two Windows executables); `dna-formula-ui` (the formula UI both show) and `dna-strand` (design tokens) |
 | `platform/` | `calc-platform-desktop` (window chain, WebView2 host, WinHTTP, file dialogs; no product dependency), `calc-oracle-excel` (native-only adapters) |
 | `tools/` | `calc-verdict` (capture records and the verdict path), `xtask` (repository tooling) |

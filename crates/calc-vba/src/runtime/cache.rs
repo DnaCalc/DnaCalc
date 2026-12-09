@@ -12,6 +12,8 @@ pub struct OwnedSession {
     /// Reason a document function uses the dynamic runtime. The owning entry requires a
     /// supported signature and a linked body. `None` selects the owning entry (dc-hsa5.12).
     dynamic: Vec<Option<String>>,
+    /// The modules as compiled for the debugger; empty for an ordinary project.
+    debug_modules: Vec<crate::debug::DebugModule>,
 }
 impl OwnedSession {
     pub(crate) fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
@@ -25,6 +27,7 @@ impl OwnedSession {
         functions: Vec<(Function, calcvba_host::Procedure)>,
         spreadsheet: Option<Arc<spreadsheet::SpreadsheetHost>>,
         event_project: bool,
+        debug_modules: Vec<crate::debug::DebugModule>,
     ) -> Result<Self, Error> {
         let bound = bind_functions(&functions, |p| inner.bind(&p.module, &p.name, p.kind))?;
         let bound: Vec<_> = bound
@@ -76,10 +79,35 @@ impl OwnedSession {
             spreadsheet,
             bound,
             event_project,
+            debug_modules,
         })
     }
     pub fn backend(&self) -> Backend {
         self.inner.backend()
+    }
+    /// Whether the project was compiled for the debugger and runs on VM3.
+    pub fn debuggable(&self) -> bool {
+        self.inner.debuggable()
+    }
+    pub(crate) fn debug_modules(&self) -> &[crate::debug::DebugModule] {
+        &self.debug_modules
+    }
+    pub(crate) fn attach_debugger(
+        &self,
+        installer: Box<dyn calcvba_host::DebugInstaller>,
+    ) -> Result<(), String> {
+        self.inner
+            .attach_debugger(installer)
+            .map_err(|e| e.to_string())
+    }
+    pub(crate) fn detach_debugger(&self) -> Result<(), String> {
+        self.inner.detach_debugger().map_err(|e| e.to_string())
+    }
+    pub(crate) fn debugger_attached(&self) -> bool {
+        self.inner.debugger_attached()
+    }
+    pub(crate) fn debug_idle(&self) -> bool {
+        self.inner.debug_idle().is_ok()
     }
     /// Why function `index` of a document project runs on the dynamic runtime, if it does.
     pub fn dynamic(&self, index: usize) -> Option<&str> {
@@ -151,6 +179,7 @@ type SplitModule = (
     Vec<(Function, calcvba_host::Procedure)>,
     Option<Arc<spreadsheet::SpreadsheetHost>>,
     bool,
+    Vec<crate::debug::DebugModule>,
 );
 fn split_module(
     module: Module,
@@ -174,7 +203,13 @@ fn split_module(
     } else {
         module.engine
     };
-    (engine, module.functions, spreadsheet, module.event_project)
+    (
+        engine,
+        module.functions,
+        spreadsheet,
+        module.event_project,
+        module.debug_modules.unwrap_or_default(),
+    )
 }
 pub struct CodeCache(calcvba_host::CodeCache);
 impl CodeCache {
@@ -212,12 +247,14 @@ impl CodeCache {
                 "dynamic native WithEvents binding requires the interpreter (dc-snz)".into(),
             ));
         }
-        let (module, functions, spreadsheet, event_project) = split_module(module, model, values_only);
+        let (module, functions, spreadsheet, event_project, debug_modules) =
+            split_module(module, model, values_only);
         OwnedSession::wrap(
             self.0.prepare(module, backend).map_err(engine_error)?,
             functions,
             spreadsheet,
             event_project,
+            debug_modules,
         )
     }
 }
