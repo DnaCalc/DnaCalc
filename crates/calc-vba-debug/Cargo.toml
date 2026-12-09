@@ -12,7 +12,7 @@ portability = "native-only"
 
 [dependencies]
 calc-vba = { path = "../calc-vba" }
-calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a7593f5073f480184a2168a11d03e46f65530318" }
 
 [dev-dependencies]
 calc-doc = { path = "../calc-doc" }
@@ -23,9 +23,9 @@ calc-value = { path = "../calc-value" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
 # The adapter DNA Kode starts (`calcvba-cli dap`), run in the test's own process.
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a7593f5073f480184a2168a11d03e46f65530318" }
 # The rendezvous file the agent writes.
-calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a1eddaec64b492069003c12c9cfd573bf042d15b" }
+calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a7593f5073f480184a2168a11d03e46f65530318" }
 serde_json = "=1.0.154"
 
 [[test]]
