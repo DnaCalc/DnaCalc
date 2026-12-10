@@ -18424,6 +18424,35 @@ fn dc_b7k85__special_cells_returns_data_validation_areas() {
     assert_eq!(error.description(), "No cells were found.");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b7k85__intersect_tests_a_cell_against_disjoint_ranges() {
+    let (_, model, _) = blank_report();
+    let app = model.application();
+    let call = |method, args| invoke_kind(&model, &app, method, InvokeKind::Method, args);
+    let areas = call(
+        "Union",
+        vec![
+            AutoValue::Object(range(&model, "B2:B4")),
+            AutoValue::Object(range(&model, "D7:D9")),
+        ],
+    )
+    .unwrap();
+    for address in ["B3", "D8"] {
+        let hit = obj(call(
+            "Intersect",
+            vec![areas.clone(), AutoValue::Object(range(&model, address))],
+        ).unwrap());
+        assert_eq!(text(&model, &hit, "Address").replace('$', ""), address);
+    }
+    let miss = call(
+        "Intersect",
+        vec![AutoValue::Object(range(&model, "C5")), areas],
+    )
+    .unwrap();
+    assert!(matches!(miss, AutoValue::Empty));
+}
+
 /// Excel 16.0.20625, mac1 Windows case 4. SmallScroll skips hidden row 2.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
