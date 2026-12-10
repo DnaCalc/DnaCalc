@@ -365,9 +365,9 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                 if next == x {
                     // A full correction that rounds back to x ends the search
                     // at the best iterate (Excel 16.0.20625.20142, dc-j9k.74).
-                    // When backtracking stalls, the upper endpoint or a
-                    // converged residual can still answer (dc-j9k.676, dc-j9k.678).
-                    return if factor == 1.0 || x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
+                    // Excel also keeps the best iterate after a stalled
+                    // damped correction for a unit second shape (dc-mtage).
+                    return if factor == 1.0 || b == 1.0 || x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
                         Ok(Some(best_x))
                     } else {
                         Err(WorksheetErrorCode::Num)

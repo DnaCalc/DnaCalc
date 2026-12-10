@@ -2289,6 +2289,24 @@ fn vdb_empty_final_interval_at_or_below_salvage() {
     exact(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0018_0000_0000_0000)), 0.0);
 }
 
+/// Excel 16.0.20625 still evaluates the first year of a no-switch interval
+/// with equal endpoints. A fractional endpoint can round the two parts differently.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_no_switch_evaluates_equal_endpoints_dc_qig4i() {
+    for (cost, salvage, factor, expected) in [
+        (0x412a_5756_9a1f_03aa, 0x4125_ee87_4c57_4a94, 0x0010_0000_0000_0000, 0x8000_0000_0010_0000),
+        (0x4103_a3b1_37cb_b7e3, 0x40ff_6c4e_bfac_596c, 0x4011_e817_d8b6_76bb, 0xbd80_0000_0000_0000),
+    ] {
+        let mut args = [f64::from_bits(cost), f64::from_bits(salvage), 0.2, 0.2, 0.2, f64::from_bits(factor)]
+            .map(n).to_vec();
+        args.push(b(true));
+        exact(call("VDB", args), f64::from_bits(expected));
+    }
+    error(call("VDB", vec![n(1.7e308), n(1e308), n(1.0), n(0.0), n(0.0), n(9.0), b(true)]), Num);
+}
+
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn amortisation_needs_the_date_system() {
@@ -3132,6 +3150,71 @@ fn bond_redemption_divisions_store_from_pc64() {
         ),
         f64::from_bits(0x40400515edc6dc14),
     );
+}
+
+/// Touchstone Excel 20625 (dc-bz31s) stores the coupon, day fractions, and
+/// discounted amount when PRICE discounts a single coupon.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn price_single_coupon_stages() {
+    for (args, expected) in [
+        (
+            [
+                0x40e5_c960_0000_8000, 0x40e5_cfc8_0000_0000, 0x4069_3fff_ffff_fffe,
+                0x4078_ffff_ffff_ffff, 0x4067_dfff_ffff_ffff, 0x4010_0000_0000_0000,
+                0x3fff_ffff_fe00_0000,
+            ],
+            0xc0a0_62e5_db7f_c0db,
+        ),
+        (
+            [
+                0x40e6_5320_0000_0000, 0x40e6_5d40_0000_0000, 0x4013_8a8c_0ada_3509,
+                0x4057_dba0_7fa5_6ad4, 0x400d_6f49_2f33_3df3, 0x4010_0000_0000_0000,
+                0x3ff0_0000_0000_0000,
+            ],
+            0xc015_c1a2_8c8e_2c90,
+        ),
+        (
+            [
+                0x40e3_a100_0000_0000, 0x40e3_a920_0000_0000, 0x3fd4_acb4_c112_c345,
+                0x3fe3_7844_3c0a_f4cb, 0x3f36_afa2_6fc7_d0b2, 0x4000_0000_0000_0000,
+                0x3ff0_0000_0000_0000,
+            ],
+            0x4010_d704_19d7_4b04,
+        ),
+    ] {
+        exact(
+            dated("PRICE", args.into_iter().map(|bits| n(f64::from_bits(bits))).collect()),
+            f64::from_bits(expected),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20174, seed 612001279420261252 and the
+/// minimum-normal redemption holdout.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn price_flushes_subnormal_discount_and_accrual_stages() {
+    for (args, expected) in [
+        (
+            [
+                1_873_054.0, 2_179_549.0, 1e-300, f64::from_bits(0x3fd3_5ecb_e452_8e9a),
+                f64::from_bits(0x0010_0000_0000_0006), 4.0,
+            ],
+            0x022b_a402_596c_d090,
+        ),
+        (
+            [
+                1_873_419.0, 2_179_549.0, f64::from_bits(0x0010_5725_3eaa_eca6),
+                f64::from_bits(0x3f63_5ecb_e452_8e9a), f64::from_bits(0x0010_0000_0000_0008), 4.0,
+            ],
+            0x0102_2fa4_1386_bfce,
+        ),
+        ([44_000.0, 44_100.0, f64::MIN_POSITIVE, 0.5, f64::MIN_POSITIVE, 4.0], 0x0067_5d7d_db7b_02a9),
+        ([44_000.0, 44_021.0, 0.0, 0.5, f64::MIN_POSITIVE, 4.0], 0),
+    ] {
+        exact(dated("PRICE", args.into_iter().map(n).collect()), f64::from_bits(expected));
+    }
 }
 
 /// R33 zero-coupon division tie. Public DURATION is exactly3 here; the final

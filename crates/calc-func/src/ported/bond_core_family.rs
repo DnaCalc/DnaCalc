@@ -336,20 +336,27 @@ fn pcomp_disc(
         return Err(derr(WorksheetErrorCode::Num));
     }
     let r_per = excel_x87_div(rate, f);
-    let coup = excel_x87_mul(100.0, r_per);
-    let accr = excel_x87_mul(100.0, excel_x87_mul(r_per, excel_x87_div(a, e)));
+    // Scale the coupon before a subnormal per-period rate loses bits. The
+    // accrued rate and each discounted payment have their own underflow stores.
+    let coup = excel_x87_mul(rate, 100.0 / f);
+    let accrued_fraction = excel_x87_div(a, e);
     if p.n == 1 {
-        let den = 1.0 + (yld / f) * (dsc / e);
+        // The single-coupon path prorates the stored coupon (dc-bz31s).
+        let accr = excel_x87_mul(coup, accrued_fraction);
+        let discount_fraction = excel_x87_div(dsc, e);
+        let den = excel_x87_add(1.0, excel_x87_mul(yld / f, discount_fraction));
         if den <= 0.0 {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let dirty = (red + coup) / den;
+        let dirty = excel_underflow_to_zero(excel_x87_div(red + coup, den));
         let ans = dirty - accr;
         if !ans.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
         return Ok((ans, dirty, coup, a, e));
     }
+    let accrued_rate = excel_underflow_to_zero(excel_x87_mul(r_per, accrued_fraction));
+    let accr = excel_x87_mul(100.0, accrued_rate);
     let base = excel_x87_add(1.0, excel_x87_div(yld, f));
     if base <= 0.0 {
         return Err(derr(WorksheetErrorCode::Num));
@@ -361,13 +368,15 @@ fn pcomp_disc(
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        pv = excel_x87_add(pv, excel_x87_div(coup, disc));
+        let coupon_value = excel_underflow_to_zero(excel_x87_div(coup, disc));
+        pv = excel_x87_add(pv, coupon_value);
     }
     let redemption_discount = excel_bond_pow(base, excel_x87_add(off, (p.n - 1) as f64));
     if !redemption_discount.is_finite() {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let dirty = excel_x87_add(pv, excel_x87_div(red, redemption_discount));
+    let redemption_value = excel_underflow_to_zero(excel_x87_div(red, redemption_discount));
+    let dirty = excel_x87_add(pv, redemption_value);
     let ans = excel_x87_sub(dirty, accr);
     if !ans.is_finite() {
         return Err(derr(WorksheetErrorCode::Num));
