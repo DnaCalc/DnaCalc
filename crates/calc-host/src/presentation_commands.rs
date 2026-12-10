@@ -14,7 +14,9 @@ pub fn can_edit(host: &HostState, at: CellKey) -> Result<(), String> {
     if host
         .loaded()
         .sheet(at.sheet())
-        .is_some_and(|s| s.protected() || s.is_macro_sheet())
+        .is_some_and(|s| {
+            s.is_macro_sheet() || (s.protected() && host.sheet_contents_protected(at.sheet()))
+        })
     {
         return Err("Editing protected or macro worksheets is unavailable".into());
     }
