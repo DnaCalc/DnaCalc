@@ -579,6 +579,35 @@ fn run_all_reports_one_outcome_per_entry() {
     assert_eq!(code, 2);
 }
 
+#[test]
+fn run_all_keeps_each_open_events_application_state() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    let bytes = calc_doc::source_vba_package(&[
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: "Private Sub Workbook_Open()\n Application.StatusBar = \"opened\"\nEnd Sub\n",
+        },
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: "Public Function ChangeStatus() As String\n ChangeStatus = Application.StatusBar\n\
+                     Application.StatusBar = \"changed by the entry\"\nEnd Function\n\
+                     Public Function ReadStatus() As String\n ReadStatus = Application.StatusBar\nEnd Function\n",
+        },
+    ])
+    .unwrap();
+    let path = temp("open-status-bar.xlsm");
+    std::fs::write(&path, bytes).unwrap();
+    let (report, code, text) = dnacalc(&["run", &path, "--all", "--fixtures", "--macro-level", "guarded", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let rows = report["invocations"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["outcome"]["result"]["value"], "opened", "{row}");
+    }
+}
+
 /// `--steps <n>` sets the most steps one VBA call may take (default 50,000,000): a long Monte Carlo
 /// entry finishes with a larger budget, and a small one ends the entry with the typed budget failure.
 /// (dc-re3qu)
