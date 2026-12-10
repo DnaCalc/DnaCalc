@@ -432,6 +432,7 @@ dependencies = [
  "calc-com-host",
  "calc-fml",
  "calc-func",
+ "calc-host",
  "calc-js-host",
  "calc-macro-security",
  "calc-object-model",
