@@ -61,6 +61,9 @@ impl api::Session for OwnedSession {
     fn procedures(&self) -> &[api::Procedure] {
         &self.catalogue
     }
+    fn document_procedures(&self) -> &[api::Procedure] {
+        &self.document_catalogue
+    }
     fn bind(
         &self,
         module: &str,
@@ -166,7 +169,8 @@ impl api::Session for OwnedSession {
             })?
             .reload(image)
             .map_err(error)?;
-        self.catalogue = catalogue(&self.inner);
+        self.catalogue = catalogue(&self.inner, self.inner.procedures());
+        self.document_catalogue = catalogue(&self.inner, self.inner.document_procedures());
         self.bound = bind_functions(&functions, |p| self.inner.bind(&p.module, &p.name, p.kind))
             .map_err(|e| api::Error::Backend(e.to_string()))?
             .into_iter()
@@ -180,9 +184,11 @@ impl api::Session for OwnedSession {
         Ok(())
     }
 }
-pub(super) fn catalogue(session: &calcvba_host::OwnedSession) -> Vec<api::Procedure> {
-    session
-        .procedures()
+pub(super) fn catalogue<'a>(
+    session: &calcvba_host::OwnedSession,
+    procedures: impl Iterator<Item = &'a calcvba_host::Procedure>,
+) -> Vec<api::Procedure> {
+    procedures
         .map(|p| api::Procedure {
             project: p.project.clone(),
             module: p.module.clone(),
