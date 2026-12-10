@@ -29,6 +29,23 @@ fn beta_inverse_trials_distinguish_an_error_from_a_rounded_endpoint() {
     }
 }
 
+/// Excel 16.0.20625.20174 (dc-mtage) keeps the best iterate when the unit
+/// second-shape search stalls before exhausting its correction trials.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_unit_second_shape_keeps_best_stalled_iterate() {
+    for name in ["BETA.INV", "BETAINV"] {
+        for (probability, shape, expected) in [
+            (5e-16, 1e6, 0x3fef_ffb6_35ad_b99c),
+            (1e-16, 1e7, 0x3fef_fff8_5b36_d345),
+            (1e-18, 1e8, 0x3fef_fffe_d78c_102d),
+        ] {
+            exact(call(name, vec![n(probability), n(shape), n(1.0)]), f64::from_bits(expected));
+        }
+        error(call(name, vec![n(1e-16), n(1e6), n(1.0)]), Num);
+    }
+}
+
 /// The two F coordinates have different logarithms. Student t uses the
 /// stored reciprocal of its reflected beta coordinate. These public calls
 /// separate both transformations on the full Excel 20527 bank.
