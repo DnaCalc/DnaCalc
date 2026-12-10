@@ -5471,3 +5471,67 @@ fn a_persons_open_raises_activate_and_window_activate_then_runs_auto_open() {
         );
     }
 }
+
+/// An assignment to a project's object-valued getter uses the returned Range's default Value.
+/// https://learn.microsoft.com/en-us/office/vba/api/excel.range.value
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn guarded_assignment_uses_the_default_property_of_a_read_only_getter() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+
+    let bytes = source_vba_package(&[
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub WriteThroughGetter()
+    Dim panel As NoticePanel
+    Set panel = New NoticePanel
+    panel.Notice = 17
+    With panel
+        .Notice = .Notice.Value + 12
+    End With
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "NoticePanel",
+            kind: SourceModuleKind::Class,
+            source: r#"
+Public Property Get Notice() As Object
+    Set Notice = ThisWorkbook.Worksheets(1).Range("A1")
+End Property
+"#,
+        },
+    ])
+    .unwrap();
+    let name = "default-property-getter.xlsm";
+    let guard =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut session = opened(&bytes, name);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &guard,
+            &mut session,
+            name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let result = project.run_procedure(&mut session, "Module1.WriteThroughGetter", &[]);
+        assert!(
+            matches!(result.outcome, calc_host_vba::Outcome::Success(_)),
+            "{backend:?}: {:?}",
+            result.outcome
+        );
+        let host = session.host();
+        let cell = calc_value::CellKey::new(host.sheets()[0].id(), 1, 1).unwrap();
+        assert!(
+            matches!(host.model().cell(cell), Some(calc_host::CellInput::Number(n)) if n.get() == 29.0)
+        );
+    }
+}
