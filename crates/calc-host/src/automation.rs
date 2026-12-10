@@ -459,6 +459,7 @@ impl WorkbookAutomation {
         handlers.on("Window", "Parent", InvokeKind::Get, Self::current_book);
         handlers.on("Range", "Value", InvokeKind::Get, Self::range_value);
         handlers.on("Range", "Value2", InvokeKind::Get, Self::range_value2);
+        handlers.on("Range", "GoalSeek", InvokeKind::Method, Self::range_goal_seek);
         handlers.on("Range", "Address", InvokeKind::Get, Self::range_address);
         handlers.on("Range", "Row", InvokeKind::Get, Self::range_row);
         handlers.on("Range", "Column", InvokeKind::Get, Self::range_column);
@@ -1102,6 +1103,53 @@ impl WorkbookAutomation {
             f(&mut access, &meta)
         })
     }
+
+    fn range_goal_seek(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [goal, changing] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let invalid = || AutoError::excel(1004, "Reference isn't valid.");
+        let goal = match goal {
+            AutoValue::Text(value) => value
+                .to_string_lossy()
+                .trim()
+                .parse()
+                .map_err(|_| invalid())?,
+            value => self::report_draw::number(value).map_err(|_| invalid())?,
+        };
+        if !goal.is_finite() {
+            return Err(invalid());
+        }
+        let AutoValue::Object(changing) = changing else {
+            return Err(invalid());
+        };
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            self.validate(changing, &meta)?;
+            let mut access = Access::Session(session, false);
+            let mut cell = |object: &ObjectRef| {
+                let held = match &object.key {
+                    ObjectKey::Range(reference)
+                    | ObjectKey::RangeView { reference, .. }
+                    | ObjectKey::RangeEdge { reference, .. } => reference,
+                    _ => return Err(invalid()),
+                };
+                let range = self.resolve(&mut access, held)?;
+                match range.areas() {
+                    [area] if area.cell_count() == 1 => Ok(area.first()),
+                    _ => Err(invalid()),
+                }
+            };
+            let target = cell(target)?;
+            let changing = cell(changing)?;
+            self.guard_area(session, GridArea::cell(changing))?;
+            let result = session.goal_seek(target, changing, goal);
+            self.context_changed(session);
+            result.map(AutoValue::Bool)
+        })
+    }
+
     /// Access for the application-level collections (`Workbooks`, `Application.Windows`): they need no workbook, so
     /// the workbook this object model holds is `None` when it holds none (a runtime with no workbook open).
     fn with_app_target<T>(

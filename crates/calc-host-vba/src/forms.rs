@@ -596,16 +596,90 @@ pub fn declare_controls(source: &str, controls: &[String]) -> String {
 /// class, so the handlers are called by name (for-calcvba.md). `others` are designer members the
 /// design does not type: late bound, unset.
 pub fn declare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
-    let (declarations, members) = form_members(source, design, others);
-    let mut out = declare_lines(source, &declarations);
+    let (unloads, source) = unload_statements(source, UNLOAD_STATEMENT, UNLOAD_CALL);
+    let (declarations, mut members) = form_members(&source, design, others);
+    if unloads > 0 {
+        if members.is_empty() {
+            members.push_str(GENERATED);
+        }
+        members.push_str(&format!(
+            "Private Sub {UNLOAD_CALL}()\r\n    Dim dnaCalcForm As MSForms.UserForm\r\n    Set dnaCalcForm = Me\r\n    dnaCalcForm.{}\r\nEnd Sub\r\n",
+            calc_vba::forms::UNLOAD_MEMBER
+        ));
+    }
+    let mut out = declare_lines(&source, &declarations);
     out.push_str(&members);
     out
+}
+
+/// `Unload Me` in a form's code, and the generated procedure that stands for it: the form unloads
+/// itself as Excel's does (QueryClose, Terminate, controls back to their design).
+const UNLOAD_STATEMENT: &str = "Unload Me";
+const UNLOAD_CALL: &str = "DnaCalcUnloadMe";
+
+/// `source` with each `from` statement outside strings and comments replaced by `to`, and how many.
+/// Only whole words match, in any case and with any spaces between them.
+fn unload_statements(source: &str, from: &str, to: &str) -> (usize, String) {
+    let words: Vec<&str> = from.split(' ').collect();
+    let mut count = 0;
+    let mut out = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        let bytes = line.as_bytes();
+        let (mut at, mut copied, mut quoted) = (0, 0, false);
+        while at < bytes.len() {
+            match bytes[at] {
+                b'"' => quoted = !quoted,
+                b'\'' if !quoted => break,
+                _ if !quoted && (at == 0 || !is_word_byte(bytes[at - 1])) => {
+                    if let Some(end) = match_words(line, at, &words) {
+                        out.push_str(&line[copied..at]);
+                        out.push_str(to);
+                        count += 1;
+                        copied = end;
+                        at = end;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        out.push_str(&line[copied..]);
+    }
+    (count, out)
+}
+
+fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The end of `words` in `line` at `at`, separated by spaces or tabs and ending a word.
+fn match_words(line: &str, mut at: usize, words: &[&str]) -> Option<usize> {
+    let bytes = line.as_bytes();
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 {
+            let start = at;
+            while at < bytes.len() && (bytes[at] == b' ' || bytes[at] == b'\t') {
+                at += 1;
+            }
+            if at == start {
+                return None;
+            }
+        }
+        let end = at + word.len();
+        if !line.get(at..end).is_some_and(|text| text.eq_ignore_ascii_case(word)) {
+            return None;
+        }
+        at = end;
+    }
+    (at >= bytes.len() || !is_word_byte(bytes[at])).then_some(at)
 }
 
 /// `source` with what [`declare_form`] added taken out again: the form's code as the VBE shows it.
 pub fn undeclare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
     let authored = source.rfind(GENERATED).map_or(source, |at| &source[..at]);
-    let (declarations, _) = form_members(authored, design, others);
+    let (_, authored) = unload_statements(authored, UNLOAD_CALL, UNLOAD_STATEMENT);
+    let (declarations, _) = form_members(&authored, design, others);
     let mut out = authored.to_owned();
     if !declarations.is_empty()
         && let Some(at) = out.find(&declarations)
@@ -618,10 +692,50 @@ pub fn undeclare_form(source: &str, design: &calc_vba::forms::FormDesign, others
 /// The line that starts the members [`declare_form`] appends.
 const GENERATED: &str = "\r\n' DNA Calc: the form's controls (dc-3ir9d)\r\n";
 
-/// The control event procedures of a form's code that take no arguments, as (control, event).
-fn event_procedures(source: &str, controls: &[&str]) -> Vec<(String, String)> {
+/// A control event procedure of a form's code: the control, the event and its parameters' types.
+struct EventProcedure {
+    control: String,
+    event: String,
+    parameters: Vec<&'static str>,
+}
+
+/// The scalar type a parameter declares (`Cancel As Integer`, `KeyAscii%`), or `None` for an
+/// object or a type the generated handler cannot hold in a local.
+fn scalar_parameter(text: &str) -> Option<&'static str> {
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    while let Some(first) = words.first() {
+        if ["byval", "byref", "optional"].contains(&first.to_ascii_lowercase().as_str()) {
+            words.remove(0);
+        } else {
+            break;
+        }
+    }
+    const TYPES: [&str; 10] = ["Integer", "Long", "Single", "Double", "Boolean", "String", "Variant", "Byte", "Currency", "Date"];
+    match words.as_slice() {
+        [name] => Some(match name.chars().last()? {
+            '%' => "Integer",
+            '&' => "Long",
+            '!' => "Single",
+            '#' => "Double",
+            '$' => "String",
+            '@' => "Currency",
+            _ if is_identifier(name) => "Variant",
+            _ => return None,
+        }),
+        [name, as_, ty] if is_identifier(name) && as_.eq_ignore_ascii_case("as") => {
+            let ty = ty.strip_prefix("VBA.").unwrap_or(ty);
+            TYPES.iter().find(|known| known.eq_ignore_ascii_case(ty)).copied()
+        }
+        _ => None,
+    }
+}
+
+/// The control event procedures of a form's code that the generated handler can call: those
+/// without parameters, and those whose parameters are all scalars (`UserForm_QueryClose`).
+fn event_procedures(source: &str, controls: &[&str]) -> Vec<EventProcedure> {
     let mut found = Vec::new();
-    for line in source.lines() {
+    let joined = source.replace(" _\r\n", " ").replace(" _\n", " ");
+    for line in joined.lines() {
         let mut words = line.trim_start();
         for prefix in ["Private ", "Public ", "Friend "] {
             if words.len() >= prefix.len() && words[..prefix.len()].eq_ignore_ascii_case(prefix) {
@@ -633,15 +747,28 @@ fn event_procedures(source: &str, controls: &[&str]) -> Vec<(String, String)> {
         }
         let rest = words[4..].trim_start();
         let Some(open) = rest.find('(') else { continue };
-        let (name, after) = (rest[..open].trim_end(), &rest[open + 1..]);
-        if !after.trim_start().starts_with(')') {
-            continue;
-        }
+        let Some(close) = rest[open..].find(')') else { continue };
+        let (name, inside) = (rest[..open].trim_end(), rest[open + 1..open + close].trim());
         let Some((control, event)) = name.rsplit_once('_') else { continue };
-        if let Some(control) = controls.iter().find(|c| c.eq_ignore_ascii_case(control))
+        let parameters: Option<Vec<&'static str>> = if inside.is_empty() {
+            Some(Vec::new())
+        } else {
+            inside.split(',').map(scalar_parameter).collect()
+        };
+        let Some(parameters) = parameters else { continue };
+        let control = if control.eq_ignore_ascii_case("UserForm") && event.eq_ignore_ascii_case("QueryClose") {
+            // QueryClose is not one of the form's events CalcVBA delivers (descriptor.rs).
+            Some("UserForm")
+        } else if parameters.is_empty() {
+            controls.iter().find(|c| c.eq_ignore_ascii_case(control)).copied()
+        } else {
+            // Parameterised control events wait for the input that raises them (dc-3ir9d).
+            None
+        };
+        if let Some(control) = control
             && is_identifier(event)
         {
-            found.push(((*control).to_owned(), event.to_owned()));
+            found.push(EventProcedure { control: control.to_owned(), event: event.to_owned(), parameters });
         }
     }
     found
@@ -674,11 +801,26 @@ fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[St
             calc_vba::forms::CONTROL_EVENT,
             calc_vba::forms::CONTROL_EVENT_NAME,
         ));
-        for (control, event) in procedures {
-            members.push_str(&format!(
-                "    Case \"{}\"\r\n        {control}_{event}\r\n",
-                format!("{control}_{event}").to_ascii_lowercase()
-            ));
+        for (at, EventProcedure { control, event, parameters }) in procedures.into_iter().enumerate() {
+            members.push_str(&format!("    Case \"{}\"\r\n", format!("{control}_{event}").to_ascii_lowercase()));
+            // Each argument goes through a local of its declared type, so ByRef writes come back.
+            let local = |index: usize| format!("dnaCalc{at}a{index}");
+            for (index, ty) in parameters.iter().enumerate() {
+                members.push_str(&format!(
+                    "        Dim {local} As {ty}\r\n        {local} = dnaCalcForm.{argument}({index})\r\n",
+                    local = local(index),
+                    argument = calc_vba::forms::EVENT_ARGUMENT,
+                ));
+            }
+            let call: Vec<String> = (0..parameters.len()).map(local).collect();
+            members.push_str(&format!("        {control}_{event} {}\r\n", call.join(", ")));
+            for index in 0..parameters.len() {
+                members.push_str(&format!(
+                    "        dnaCalcForm.{argument}({index}) = {local}\r\n",
+                    local = local(index),
+                    argument = calc_vba::forms::EVENT_ARGUMENT,
+                ));
+            }
         }
         members.push_str("    End Select\r\nEnd Sub\r\n");
     }
@@ -1076,11 +1218,32 @@ mod tests {
         assert_eq!(control.tab_index, 3);
         assert!(control.visible && control.enabled && control.tab_stop);
         // The form's code gains a property per control, and loses it again for the VBE.
-        let code = "Option Explicit\r\nPrivate Sub OkButton_Click()\r\nEnd Sub\r\n";
+        let code = "Option Explicit\r\nPrivate Sub OkButton_Click()\r\nEnd Sub\r\n\
+                    Private Sub UserForm_QueryClose(Cancel As Integer, _\r\n CloseMode As Integer)\r\nEnd Sub\r\n\
+                    Private Sub OkButton_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)\r\nEnd Sub\r\n";
         let declared = declare_form(code, &design, &[]);
         assert!(declared.contains("Public Property Get OkButton() As Object"), "{declared}");
         assert!(declared.contains("Case \"okbutton_click\""), "{declared}");
+        // QueryClose's ByRef arguments go through typed locals and come back to the form.
+        assert!(
+            declared.contains(
+                "    Case \"userform_queryclose\"\r\n        Dim dnaCalc1a0 As Integer\r\n        \
+                 dnaCalc1a0 = dnaCalcForm.DnaCalcEventArgument(0)\r\n"
+            ) && declared.contains(
+                "        UserForm_QueryClose dnaCalc1a0, dnaCalc1a1\r\n        dnaCalcForm.DnaCalcEventArgument(0) = dnaCalc1a0\r\n"
+            ),
+            "{declared}"
+        );
+        assert!(!declared.contains("okbutton_keypress"), "{declared}");
         assert_eq!(undeclare_form(&declared, &design, &[]), code);
+        let code = "Private Sub OkButton_Click()\r\n    If x Then unload  me: MsgBox \"Unload Me\" ' Unload Me\r\nEnd Sub\r\n";
+        let declared = declare_form(code, &design, &[]);
+        assert!(
+            declared.starts_with("Private Sub OkButton_Click()\r\n    If x Then DnaCalcUnloadMe: MsgBox \"Unload Me\" ' Unload Me\r\n"),
+            "{declared}"
+        );
+        assert!(declared.contains("Private Sub DnaCalcUnloadMe()"), "{declared}");
+        assert_eq!(undeclare_form(&declared, &design, &[]), code.replace("unload  me", "Unload Me"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
