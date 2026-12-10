@@ -1472,6 +1472,12 @@ impl Server {
                     self.browser_fs.close_backing();
                     Ok(self.done(true, None, 0.0))
                 }
+                Request::PressF12 => {
+                    let files = self.browser_fs.file_session();
+                    let result = files.with(|| self.book.press_f12(&self.runtime));
+                    self.collect();
+                    result.map(Reply::F12Handled)
+                }
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
