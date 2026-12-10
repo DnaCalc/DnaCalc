@@ -97,7 +97,7 @@ pub(crate) fn imported_style(sheet: Option<&LoadedSheet>, edits: &[AxisEdit], at
 pub(crate) const REFERENCE_DPI: f64 = 96.0;
 
 /// The default font of a workbook: the first cell style's font, else the first font, else
-/// Excel's default (Calibri 11 when the styles part has no font).
+/// Excel's default (Aptos Narrow 11 when the styles part has no font).
 fn default_font(styles: &StyleTable) -> Option<(&str, f64)> {
     let font = styles
         .cell_style_formats
@@ -120,32 +120,28 @@ pub(crate) fn default_font_name(styles: &StyleTable) -> Option<&str> {
     default_font(styles).map(|(name, _)| name)
 }
 
-/// The maximum digit width, in pixels at 96 DPI, of a font Excel uses as a workbook's default
-/// font, which a column width in characters counts in. Measured in normal-mode Excel (build
-/// 20527, 96 DPI; UI30, dw2 `om.json`, dw3 `dw3-spark-weights.xlsx`): both Calibri 11 and
-/// Aptos Narrow 11 are 7 pixels (px = 7 * characters + 5; a default column of 64 pixels, 48 pt,
-/// 8.43 characters). The earlier dc-piw0 Q9 reading of 8 px / 54 pt / 14.25 pt came from Safe
-/// Mode, which disables Office Cloud Fonts so Aptos Narrow fell back to Arial 11.
-fn digit_width_96(name: &str, size: f64) -> Option<f64> {
-    match (name, size) {
-        ("Calibri" | "Aptos Narrow", 11.0) => Some(7.0),
+/// The Normal font's maximum digit width in pixels at 96 DPI and default row height in points.
+/// Calibri and Aptos Narrow were measured in Excel build 20527 (UI30, dw2 `om.json`, dw3
+/// `dw3-spark-weights.xlsx`). Mac1 Windows case 41 measured Yu Gothic in build 20625.
+/// The earlier dc-piw0 Q9 Safe Mode capture used an Arial fallback for Aptos Narrow.
+fn default_font_metrics(styles: &StyleTable) -> Option<(f64, f64)> {
+    match default_font(styles)? {
+        ("Calibri" | "Aptos Narrow", 11.0) => Some((7.0, 15.0)),
+        ("Yu Gothic" | "游ゴシック", 11.0) => Some((8.0, 18.75)),
         _ => None,
     }
 }
 
-/// The default row height in points of the default font (normal-mode Excel build 20527: both
-/// Calibri 11 and Aptos Narrow 11 are 15 pt, 20 px; sheets that explicitly record
-/// `defaultRowHeight` in `sheetFormatPr` keep their stored value).
+/// The default row height in points when a sheet has no stored `defaultRowHeight`.
 pub(crate) fn default_row_points(styles: &StyleTable) -> f64 {
-    let _ = styles;
-    15.0
+    default_font_metrics(styles).map_or(15.0, |(_, height)| height)
 }
 
 /// The maximum digit width, in pixels at `dpi`, of the workbook's default font. The 96 DPI
 /// measure scales with the density; points and file widths do not depend on it.
 pub(crate) fn maximum_digit_width_at(styles: &StyleTable, dpi: f64) -> Option<f64> {
-    let (name, size) = default_font(styles)?;
-    Some((digit_width_96(name, size)? * dpi / REFERENCE_DPI).round())
+    let (width, _) = default_font_metrics(styles)?;
+    Some((width * dpi / REFERENCE_DPI).round())
 }
 
 fn maximum_digit_width(styles: &StyleTable) -> Option<f64> {

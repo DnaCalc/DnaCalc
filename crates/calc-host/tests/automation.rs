@@ -685,6 +685,52 @@ fn dc_oxh8w_2_wrap_text_reports_mixed_null_and_round_trips() {
     ));
 }
 
+/// Excel 16.0.20625, mac1 Windows case 41 at 96 DPI.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn column_width_uses_the_yu_gothic_normal_font_measurement() {
+    use existing_wire_support::d1::{part_text, replace_part};
+    let blank = blank_package();
+    for font in ["Yu Gothic", "游ゴシック"] {
+        let xml = part_text(&blank, "xl/styles.xml")
+            .replace("name val=\"Calibri\"", &format!("name val=\"{font}\""))
+            .replace("<scheme val=\"minor\"/>", "");
+        let package = replace_part(&blank, "xl/styles.xml", xml.as_bytes());
+        let (host, model) = setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(package)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        );
+        let cell = range(&model, "A1");
+        let width = |target, cell| invoke(target, cell, "ColumnWidth", vec![]).unwrap();
+        assert!(matches!(width(&model, &cell), AutoValue::R8(8.38)));
+        assert!(matches!(
+            invoke(&model, &cell, "RowHeight", vec![]).unwrap(),
+            AutoValue::R8(18.75)
+        ));
+        for characters in [1.0, 2.0, 8.0, 20.0] {
+            put_font(&model, &cell, "ColumnWidth", AutoValue::R8(characters)).unwrap();
+            let actual = width(&model, &cell);
+            assert!(matches!(actual, AutoValue::R8(n) if n == characters), "{font}, {characters}: {actual:?}");
+        }
+        {
+            let session = host.session.borrow();
+            let state = session.host();
+            let stored = state.model().definitions().axis_layouts().get(
+                state.sheets()[0].id(),
+                calc_host::Axis::Columns,
+                1,
+            );
+            assert_eq!(stored.size(), Some(20.625));
+        }
+        let reopened = reopen_formatting(&host);
+        assert!(matches!(width(&reopened, &range(&reopened, "A1")), AutoValue::R8(20.0)));
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_column_width_uses_excel_character_units() {

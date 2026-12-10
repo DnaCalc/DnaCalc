@@ -1728,7 +1728,13 @@ fn axis_formats(
         );
     }
     let size = size_bits
-        .map(|b| stored_axis_size(rows, f64::from_bits(b)))
+        .map(|b| {
+            calc_value::stored_axis_size_with_digit_width(
+                rows,
+                f64::from_bits(b),
+                host.default_digit_px() as u32,
+            )
+        })
         .transpose()
         .map_err(str::to_owned)?;
     let mut edits = Vec::new();

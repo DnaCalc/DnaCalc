@@ -129,6 +129,16 @@ pub fn matrix_shape(rows: &[Vec<String>]) -> Result<(u32, u32), String> {
 /// Excel's documented points/characters input, with zero meaning Hide. Small character widths
 /// below one need a separate default-font measurement and are explicitly unavailable here.
 pub fn stored_axis_size(rows: bool, value: f64) -> Result<Option<f64>, &'static str> {
+    stored_axis_size_with_digit_width(rows, value, 7)
+}
+
+/// Convert an axis size using the workbook's measured maximum digit width in pixels at 96 DPI.
+/// Row heights and zero (Hide) do not depend on the font.
+pub fn stored_axis_size_with_digit_width(
+    rows: bool,
+    value: f64,
+    digit_width: u32,
+) -> Result<Option<f64>, &'static str> {
     let limit = if rows { 409.0 } else { 255.0 };
     if !value.is_finite() || value < 0.0 || value > limit {
         return Err(if rows {
@@ -143,11 +153,13 @@ pub fn stored_axis_size(rows: bool, value: f64) -> Result<Option<f64>, &'static 
     if !rows && value < 1.0 {
         return Err("Column widths below one character are not available here; use 0 to hide");
     }
-    // The retained grid uses Excel's default maximum digit width, seven pixels. The file's
-    // character width includes five pixels of padding (ECMA-376 18.3.1.13).
-    Ok(Some(if rows {
-        value
-    } else {
-        ((value * 7.0 + 5.0) / 7.0 * 256.0).trunc() / 256.0
-    }))
+    if rows {
+        return Ok(Some(value));
+    }
+    if digit_width == 0 {
+        return Err("The maximum digit width must be positive");
+    }
+    // The file's character width includes five pixels of padding (ECMA-376 18.3.1.13).
+    let digit_width = f64::from(digit_width);
+    Ok(Some(((value * digit_width + 5.0) / digit_width * 256.0).trunc() / 256.0))
 }
