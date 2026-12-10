@@ -1,0 +1,336 @@
+{
+ "about": "dc-5rwgm: the Excel-DNA samples (github.com/Excel-DNA/samples at ba5732c7) that use RTD or async, run on Linux by crates/calc-addin-host/tests/exceldna_linux_samples.rs after migration/exceldna-linux/samples.py built them. Per sample: the steps (a formula entered in a cell: its value at entry, what it shows within wait_ms, how many distinct values it shows; or a command run), whether all its formulas are cleared at the end and every topic must disconnect, and the outcome expected here (works, or fails with the note naming the cause and its bead). Expectations come from the samples' own code and READMEs; Excel recorded only that they load (docs/plan/exceldna-samples.tsv).",
+ "samples": [
+  {
+   "sample": "AsyncHelloWorld",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=SayHelloAsync(\"DNA\")",
+     "first": "#N/A",
+     "until": "Hello DNA"
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "AsyncBatch",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=SlowFunction(\"a\",1)",
+     "first": "#N/A",
+     "until_prefix": "SlowFunction - a : 0/1",
+     "wait_ms": 40000
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "AsyncBatch.ThreadSafe",
+   "build": "AsyncBatch",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=SlowFunctionThreadSafe(\"b\",2)",
+     "first": "#N/A",
+     "until_prefix": "SlowFunctionThreadSafe - b : 0/1",
+     "wait_ms": 40000
+    }
+   ],
+   "expect": "fails",
+   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+  },
+  {
+   "sample": "AsyncThreadSafe",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=SayHelloAsyncNotThreadSafe(\"DNA\")",
+     "first": "#N/A",
+     "until_prefix": "Hello DNA (thread "
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "AsyncThreadSafe.ThreadSafe",
+   "build": "AsyncThreadSafe",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=SayHelloAsyncThreadSafe(\"DNA\")",
+     "first": "#N/A",
+     "until_prefix": "Hello DNA (thread "
+    }
+   ],
+   "expect": "fails",
+   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+  },
+  {
+   "sample": "AsyncAwaitMacro",
+   "steps": [
+    {
+     "run": "DumpDataSlowly"
+    },
+    {
+     "cell": "A1",
+     "until_prefix": "> ",
+     "wait_ms": 12000
+    }
+   ],
+   "expect": "fails",
+   "note": "fails: the queued macro writes through Excel's COM object model (ExcelDnaUtil.Application), which Excel-DNA on Linux does not have (dc-viod1)"
+  },
+  {
+   "sample": "BatchedFunctionCalls",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=BatchedCall(\"MSFT\",2020)",
+     "first": "#N/A",
+     "until_not": "#N/A"
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "HttpClient",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=httpGetString(\"https://example.com\")",
+     "first": "#N/A",
+     "until_prefix": "<!doctype html>",
+     "wait_ms": 30000
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "LimitedConcurrencyAsync",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=Sleep(1)",
+     "first": "#N/A",
+     "until_prefix": "Slept on Thread "
+    },
+    {
+     "cell": "A2",
+     "formula": "=SleepPerCaller(1)",
+     "first": "#N/A",
+     "until_prefix": "Slept on Thread "
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "LosslessObservable",
+   "steps": [],
+   "expect": "fails",
+   "note": "fails to build for Linux: needs Application.RTD.ThrottleInterval through Excel's COM object model, which Excel-DNA on Linux does not have (dc-viod1)"
+  },
+  {
+   "sample": "ObjectHandles",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=TestHandleSample()",
+     "until": "Hello form ObjectHandles!"
+    },
+    {
+     "cell": "A2",
+     "formula": "=CreateDataObject1(\"X\")",
+     "until_not": "#N/A"
+    },
+    {
+     "cell": "B2",
+     "formula": "=GetCode(A2)",
+     "until": "X"
+    }
+   ],
+   "expect": "works"
+  },
+  {
+   "sample": "Registration.Sample",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaSayHello(\"Lane\")",
+     "until": "Hello Lane!"
+    },
+    {
+     "cell": "A2",
+     "formula": "=dnaDelayedTaskHello(\"DNA\",500)",
+     "first": "#N/A",
+     "until_not": "#N/A"
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "Registration.Sample.FSharp",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaFsHelloAsync(\"DNA\",200)",
+     "first": "#N/A",
+     "until": "Hello DNA"
+    }
+   ],
+   "expect": "works",
+   "disconnect": true
+  },
+  {
+   "sample": "Registration.Sample.VisualBasic",
+   "steps": [],
+   "expect": "fails",
+   "note": "fails to build for Linux: needs Excel's COM Application type, which Excel-DNA on Linux does not have (dc-viod1)"
+  },
+  {
+   "sample": "RtdArrayTest",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=RtdArrayTest(\"p\")",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClock-ExcelRtdServer",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_ExcelRtdServer()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClock-ExcelRtdServer-PreRegistered",
+   "steps": [
+    {
+     "run": "RegisterRtdClockComServer"
+    },
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_ExcelRtdServer_PreRegistered()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClock-IExcelObservable",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_IExcelObservable(\"x\")",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClock-IExcelObservable.ThreadSafe",
+   "build": "RtdClock-IExcelObservable",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_IExcelObservableThreadSafe(\"x\")",
+     "changes": 2
+    }
+   ],
+   "expect": "fails",
+   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+  },
+  {
+   "sample": "RtdClock-Rx",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_Rx()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClock-Rx-Registration",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_Rx_Registration()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdClockVB-ExcelRtdServer",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaRtdClock_ExcelRtdServer()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
+  },
+  {
+   "sample": "RtdPerformance-v032",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=rtdHello()",
+     "until": "Hello from RtdPerformance Add-in!",
+     "wait_ms": 2000
+    }
+   ],
+   "expect": "fails",
+   "note": "fails in the sample itself: the project compiles none of ../Source/*.cs, so the add-in registers no function (#NAME?; docs/plan/exceldna-samples-problems.md)"
+  },
+  {
+   "sample": "RtdPerformance-v110",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=rtdHello()",
+     "until": "Hello from RtdPerformance Add-in!",
+     "wait_ms": 2000
+    }
+   ],
+   "expect": "fails",
+   "note": "fails in the sample itself: the project compiles none of ../Source/*.cs, so the add-in registers no function (#NAME?; docs/plan/exceldna-samples-problems.md)"
+  },
+  {
+   "sample": "Uploader",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=UploadCreate(1,2,3)",
+     "until_not": "#N/A"
+    }
+   ],
+   "expect": "works"
+  }
+ ]
+}

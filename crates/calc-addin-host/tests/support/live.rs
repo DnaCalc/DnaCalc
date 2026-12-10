@@ -27,20 +27,34 @@ pub struct Live {
 impl Live {
     /// The test add-in of the Excel-DNA Linux build (EXCELDNA_LINUX_BUILD).
     pub fn start() -> Self {
-        let dir = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+        let dir =
+            PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
         Self::load(&dir.join("ExcelDnaTest.xll"))
     }
     /// Loads `library` into a new add-in set and opens a blank workbook over it.
     pub fn load(library: &std::path::Path) -> Self {
-        assert!(library.exists(), "{} is missing: run migration/exceldna-linux/build.sh", library.display());
-        let document = Document { workbook: "Book1", active_sheet: Some("Sheet1"), sheets: &[] };
+        assert!(
+            library.exists(),
+            "{} is missing: run migration/exceldna-linux/build.sh",
+            library.display()
+        );
+        let document = Document {
+            workbook: "Book1",
+            active_sheet: Some("Sheet1"),
+            sheets: &[],
+        };
         let mut addins = AddinHost::new(&document).unwrap();
-        addins.load(library).unwrap_or_else(|e| panic!("{e}: {:?}", addins.native().diagnostics()));
+        addins
+            .load(library)
+            .unwrap_or_else(|e| panic!("{e}: {:?}", addins.native().diagnostics()));
         let rtd = addins.enable_rtd().unwrap();
         let mut book = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
-            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..Default::default()
+            },
         )
         .unwrap();
         book.set_rtd_connector(rtd.clone());
@@ -48,8 +62,18 @@ impl Live {
         // The providers are the handles the session's table gives the registrations: what each call (and so each RTD
         // declaration) carries.
         let bindings = book.host().user_function_bindings();
-        let providers = addins.registrations().iter().filter_map(|r| bindings.bind(None, &r.name)).collect();
-        Self { book, rtd, providers, cells: BTreeSet::new(), addins }
+        let providers = addins
+            .registrations()
+            .iter()
+            .filter_map(|r| bindings.bind(None, &r.name))
+            .collect();
+        Self {
+            book,
+            rtd,
+            providers,
+            cells: BTreeSet::new(),
+            addins,
+        }
     }
     pub fn at(&self, row: u32, column: u32) -> CellKey {
         CellKey::new(self.book.host().sheets()[0].id(), row, column).unwrap()
@@ -67,7 +91,10 @@ impl Live {
         for (topic, lease) in self.rtd.begin_replacement(&self.providers, at).unwrap() {
             assert_eq!(self.book.retire_rtd(topic, lease), RtdDisposition::Accepted);
         }
-        let receipt = self.book.dispatch(SkinIntent::EnterCell { at, text: text.into() });
+        let receipt = self.book.dispatch(SkinIntent::EnterCell {
+            at,
+            text: text.into(),
+        });
         assert!(receipt.accepted(), "{:?}", receipt.error);
         self.cells.insert(at);
     }
@@ -82,7 +109,12 @@ impl Live {
         let inputs = self.addins.poll_rtd(evaluating)?;
         let mut admitted = false;
         for input in inputs {
-            match self.book.update_rtd(input.topic.clone(), input.lease, input.sequence, input.value.clone()) {
+            match self.book.update_rtd(
+                input.topic.clone(),
+                input.lease,
+                input.sequence,
+                input.value.clone(),
+            ) {
                 RtdDisposition::Duplicate => continue,
                 RtdDisposition::Accepted => admitted = true,
                 other => panic!("RTD input was not admitted: {other:?}"),
@@ -102,20 +134,41 @@ impl Live {
         Ok(())
     }
     pub fn reconcile(&self) {
-        let page = project(self.book.host(), &ProjectionRequest { cells: self.cells.iter().copied().collect() }).unwrap();
+        let page = project(
+            self.book.host(),
+            &ProjectionRequest {
+                cells: self.cells.iter().copied().collect(),
+            },
+        )
+        .unwrap();
         for cell in page.cells() {
-            self.rtd.finish_replacement(&self.providers, cell.at()).unwrap();
+            self.rtd
+                .finish_replacement(&self.providers, cell.at())
+                .unwrap();
             if let ProjectedValue::Calculated { calculation, .. } = cell.value() {
                 let stamp = calculation.stamp().expect("a producing stamp");
-                let invocations = stamp.reads.invocations.iter().map(|call| call.runtime).collect();
-                self.rtd.reconcile_evaluation(&self.providers, cell.at(), &invocations).unwrap();
+                let invocations = stamp
+                    .reads
+                    .invocations
+                    .iter()
+                    .map(|call| call.runtime)
+                    .collect();
+                self.rtd
+                    .reconcile_evaluation(&self.providers, cell.at(), &invocations)
+                    .unwrap();
             }
         }
     }
     pub fn value(&self, row: u32, column: u32) -> Option<CalcValue> {
         let at = self.at(row, column);
-        match project(self.book.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value() {
-            ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => Some(value.clone()),
+        match project(self.book.host(), &ProjectionRequest { cells: vec![at] })
+            .unwrap()
+            .cells()[0]
+            .value()
+        {
+            ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => {
+                Some(value.clone())
+            }
             _ => None,
         }
     }
@@ -129,7 +182,13 @@ impl Live {
         }
     }
     /// Turns until `done` holds; the values each turn showed for (row, column) are recorded.
-    pub fn until(&mut self, what: &str, limit: Duration, watch: (u32, u32), done: impl Fn(&Self) -> bool) -> Vec<CalcValue> {
+    pub fn until(
+        &mut self,
+        what: &str,
+        limit: Duration,
+        watch: (u32, u32),
+        done: impl Fn(&Self) -> bool,
+    ) -> Vec<CalcValue> {
         let deadline = Instant::now() + limit;
         let mut seen: Vec<CalcValue> = Vec::new();
         loop {
@@ -142,7 +201,11 @@ impl Live {
             if done(self) {
                 return seen;
             }
-            assert!(Instant::now() < deadline, "{what}: not reached in {limit:?}; saw {seen:?}; {:?}", self.addins.native().diagnostics());
+            assert!(
+                Instant::now() < deadline,
+                "{what}: not reached in {limit:?}; saw {seen:?}; {:?}",
+                self.addins.native().diagnostics()
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -155,13 +218,17 @@ impl Live {
         }
     }
     pub fn close(mut self) {
-        self.book.set_user_functions(calc_host::CallableTable::new());
+        self.book
+            .set_user_functions(calc_host::CallableTable::new());
         self.addins.close_addins().unwrap();
     }
 }
 
 pub fn is_na(value: &Option<CalcValue>) -> bool {
-    matches!(value.as_ref().map(|v| v.core_ref()), Some(CoreRef::Error(WorksheetErrorCode::NA)))
+    matches!(
+        value.as_ref().map(|v| v.core_ref()),
+        Some(CoreRef::Error(WorksheetErrorCode::NA))
+    )
 }
 pub fn is_error(value: &Option<CalcValue>, code: WorksheetErrorCode) -> bool {
     matches!(value.as_ref().map(|v| v.core_ref()), Some(CoreRef::Error(c)) if c == code)
