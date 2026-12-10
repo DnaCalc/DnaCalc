@@ -1659,6 +1659,15 @@ impl WorkbookAutomation {
             if ranges.iter().any(|range| range.sheet() != sheet) {
                 return Err(AutoError::excel(1004, "Intersect method of Application class failed"));
             }
+            if let Some(cell) = ranges.iter().find_map(|range| match range.areas() {
+                [area] if area.cell_count() == 1 => Some(area.first()),
+                _ => None,
+            }) {
+                let contained = ranges
+                    .iter()
+                    .all(|range| range.areas().iter().any(|area| area.contains(cell)));
+                return Ok(contained.then_some(ReferenceLike::cell(cell)));
+            }
             if ranges.iter().any(|range| range.areas().len() != 1) {
                 return Err(AutoError::not_modelled("Application.Intersect with multi-area ranges", OWNER));
             }

@@ -18451,6 +18451,35 @@ fn dc_b7k85__special_cells_returns_data_validation_areas() {
     assert_eq!(error.description(), "No cells were found.");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b7k85__intersect_tests_a_cell_against_disjoint_ranges() {
+    let (_, model, _) = blank_report();
+    let app = model.application();
+    let call = |method, args| invoke_kind(&model, &app, method, InvokeKind::Method, args);
+    let areas = call(
+        "Union",
+        vec![
+            AutoValue::Object(range(&model, "B2:B4")),
+            AutoValue::Object(range(&model, "D7:D9")),
+        ],
+    )
+    .unwrap();
+    for address in ["B3", "D8"] {
+        let hit = obj(call(
+            "Intersect",
+            vec![areas.clone(), AutoValue::Object(range(&model, address))],
+        ).unwrap());
+        assert_eq!(text(&model, &hit, "Address").replace('$', ""), address);
+    }
+    let miss = call(
+        "Intersect",
+        vec![AutoValue::Object(range(&model, "C5")), areas],
+    )
+    .unwrap();
+    assert!(matches!(miss, AutoValue::Empty));
+}
+
 /// Excel 16.0.20625, mac1 Windows case 4. SmallScroll skips hidden row 2.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -18899,6 +18928,35 @@ fn auto_filter_can_change_after_unprotecting_an_imported_sheet() {
         invoke(&model, &sheet, "AutoFilterMode", vec![]).unwrap(),
         AutoValue::Bool(false)
     ));
+}
+
+/// Excel allows a whole row to be hidden after the worksheet's protection is removed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b7k85__range_hidden_honors_unprotect_after_reopening() {
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part).replace(
+        "</worksheet>",
+        r#"<sheetProtection sheet="1"/></worksheet>"#,
+    );
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let row = range(&model, "3:3");
+    let hide = || invoke_kind(&model, &row, "Hidden", InvokeKind::Put, vec![AutoValue::Bool(true)]);
+    assert_eq!(excel_error(hide()).0, 1004);
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    hide().unwrap();
+    assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
 }
 
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
