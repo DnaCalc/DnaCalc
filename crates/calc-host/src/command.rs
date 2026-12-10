@@ -636,8 +636,7 @@ fn stage_slice<T>(
             WorkbookOp::EditSheet(
                 calc_doc_model::SheetEdit::Rename { sheet, .. }
                 | calc_doc_model::SheetEdit::Move { sheet, .. }
-                | calc_doc_model::SheetEdit::Remove { sheet }
-                | calc_doc_model::SheetEdit::SetVisibility { sheet, .. },
+                | calc_doc_model::SheetEdit::Remove { sheet },
             ) => Some(*sheet),
             _ => None,
         };

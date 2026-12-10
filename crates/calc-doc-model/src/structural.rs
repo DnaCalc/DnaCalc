@@ -245,11 +245,12 @@ impl ModelRoot {
                 }
                 WorkbookOp::EditSheet(edit) => {
                     let sheet = match edit {
-                        SheetEdit::Insert { .. } | SheetEdit::InsertChartSheet { .. } => None,
+                        SheetEdit::Insert { .. }
+                        | SheetEdit::InsertChartSheet { .. }
+                        | SheetEdit::SetVisibility { .. } => None,
                         SheetEdit::Rename { sheet, .. }
                         | SheetEdit::Move { sheet, .. }
-                        | SheetEdit::Remove { sheet }
-                        | SheetEdit::SetVisibility { sheet, .. } => Some(*sheet),
+                        | SheetEdit::Remove { sheet } => Some(*sheet),
                     };
                     if sheet.is_some_and(|sheet| current.pivot_uses_sheet(sheet)) {
                         return Err(ApplyError::PivotStructural {

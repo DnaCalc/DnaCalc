@@ -10799,6 +10799,44 @@ fn dc_oxh8w_3_embedded_chart_selection_and_visibility() {
     is_bool(invoke(&mv2, &cov2, "Visible", vec![]).unwrap(), true);
 }
 
+/// Excel permits hidden tabs that supply or contain PivotTables. Changing tab visibility
+/// preserves the table and cache, including in the saved workbook.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sheet_visibility_preserves_pivot_source_and_output() {
+    use existing_wire_support::d1::part_text;
+
+    let fixture = include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx");
+    for index in [1, 2] {
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(fixture.to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        let (host, model) = setup_session(session);
+        let book_sheets = worksheets(&model);
+        let sheet = obj(invoke(&model, &book_sheets, "Item", vec![AutoValue::I4(index)]).unwrap());
+        for _ in 0..2 {
+            invoke_kind(&model, &sheet, "Visible", InvokeKind::Put, vec![AutoValue::I4(2)]).unwrap();
+            assert_eq!(int(invoke(&model, &sheet, "Visible", vec![]).unwrap()), 2);
+        }
+        let mut saved = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+        for part in ["xl/pivotTables/pivotTable1.xml", "xl/pivotCache/pivotCacheDefinition1.xml"] {
+            assert_eq!(part_text(fixture, part), part_text(&saved, part));
+        }
+        let reopened = HostSession::open(
+            Arc::new(MemorySource::new(saved)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        assert_eq!(
+            reopened.host().sheets()[index as usize - 1].visibility(),
+            calc_doc_model::SheetVisibility::VeryHidden
+        );
+    }
+}
+
 /// Filtering preserves indexes in the full collection (ww36 chart-axes.tsv).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
