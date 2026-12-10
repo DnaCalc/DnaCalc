@@ -15,6 +15,7 @@ const CODEPAGE: u16 = 0x0042;
 const DATEMODE: u16 = 0x0022;
 const FILEPASS: u16 = 0x002F;
 const BOUNDSHEET: u16 = 0x0085;
+const ADDIN: u16 = 0x0087;
 const WINDOW1: u16 = 0x003D;
 const SST: u16 = 0x00FC;
 const NAME: u16 = 0x0018;
@@ -79,6 +80,8 @@ pub(crate) enum SupBookRecord {
 pub(crate) struct Globals {
     pub(crate) code_page: Option<u16>,
     pub(crate) date_1904: bool,
+    /// An ADDIN record marks the workbook as an Excel add-in.
+    pub(crate) addin: bool,
     /// Workbook precision setting, when the globals contain one unambiguous valid record.
     pub(crate) full_precision: Option<bool>,
     pub(crate) sheets: Vec<BoundSheet>,
@@ -181,6 +184,7 @@ pub(crate) fn read(records: &[Record<'_>], biff5: bool) -> Result<Globals, Strin
                 let mut c = Cursor::new(record.body);
                 globals.date_1904 = c.u16("Date1904").map_err(|e| e.0)? == 1;
             }
+            ADDIN if depth == 1 && record.body.is_empty() => globals.addin = true,
             FILEPASS => globals.encrypted = true,
             0x013D => {
                 let body = record.joined();

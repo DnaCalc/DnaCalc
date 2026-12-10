@@ -19,6 +19,27 @@ fn source(bytes: &[u8]) -> Arc<dyn PackageRead> {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn biff_addin_keeps_its_workbook_kind_on_xml_save() {
+    let bytes = xls(
+        false,
+        &record(0x0087, &[]),
+        &[Sheet::worksheet("AddinData", number(0, 0, 42.0))],
+    );
+    let loaded = load(&bytes);
+    assert_eq!(loaded.spreadsheet_format(), calc_doc::SpreadsheetFormat::Xlam);
+    assert_eq!(cells(loaded.model(), 0), vec!["A1 n:42.0"]);
+
+    let document = calc_doc::open(source(&bytes), &OpenPolicy::default()).unwrap();
+    let plan = calc_doc::prepare_save(&document.snapshot(), &calc_doc::SavePolicy::default()).unwrap();
+    let mut saved = Vec::new();
+    calc_doc::write(plan, &mut saved).unwrap();
+    let reopened = load(&saved);
+    assert_eq!(reopened.spreadsheet_format(), loaded.spreadsheet_format());
+    assert_eq!(cells(reopened.model(), 0), cells(loaded.model(), 0));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn raw_biff_headers_reach_the_owned_typed_refusal() {
     let bytes = [record(0x0009, &u16s(&[2, 0x10])), record(6, &[0; 18]), record(0x000a, &[])].concat();
     assert_eq!(calc_doc::LegacyFormat::sniff(&bytes), Some(calc_doc::LegacyFormat::RawBiff { version: 2 }));
