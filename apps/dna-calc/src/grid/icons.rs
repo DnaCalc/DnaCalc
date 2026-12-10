@@ -101,7 +101,8 @@ fn symbol(kind: usize, circled: bool) -> String {
 pub fn icon_svg(set: &str, index: usize) -> String {
     let count: usize = set.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(3) as usize;
     let top = count.saturating_sub(1).max(1);
-    let name = &set[1..];
+    // The set name comes from the file: an empty or non-ASCII first character draws the grey circle.
+    let name = set.get(1..).unwrap_or_default();
     match name {
         "Arrows" | "ArrowsGray" => {
             let angle = 90 - (180 * index / top) as i32;
@@ -184,5 +185,13 @@ mod tests {
         }
         assert!(icon_svg("3Arrows", 2).contains(GREEN));
         assert!(icon_svg("3Arrows", 0).contains(RED));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn any_set_name_a_file_holds_draws_an_icon() {
+        for set in ["", "\u{e9}Arrows", "\u{1F600}", "3"] {
+            assert!(icon_svg(set, 0).starts_with("<svg "), "{set:?}");
+        }
     }
 }

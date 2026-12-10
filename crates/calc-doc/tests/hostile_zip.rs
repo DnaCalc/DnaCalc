@@ -305,14 +305,25 @@ const RICH: [&[u8]; 2] = [
     include_bytes!("fixtures/cdoc_m1_1/pivot-saved.xlsx"),
 ];
 
+/// The package's parts, first its `[Content_Types].xml` written again from what opening read, so a
+/// repacked copy opens and its part readers are reached.
 fn parts_of(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     let document = open_bytes(bytes.to_vec()).expect("the rich fixture opens");
-    document
-        .package()
-        .parts()
-        .iter()
-        .map(|part| (part.name().to_owned(), document.package().read_part(part.name()).expect("part reads")))
-        .collect()
+    let package = document.package();
+    let mut types = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#);
+    for (extension, kind) in package.content_types().defaults() {
+        types += &format!(r#"<Default Extension="{extension}" ContentType="{kind}"/>"#);
+    }
+    for (name, kind) in package.content_types().overrides() {
+        let slash = if name.starts_with('/') { "" } else { "/" };
+        types += &format!(r#"<Override PartName="{slash}{name}" ContentType="{kind}"/>"#);
+    }
+    types += "</Types>";
+    let mut parts = vec![("[Content_Types].xml".to_owned(), types.into_bytes())];
+    parts.extend(
+        package.parts().iter().map(|part| (part.name().to_owned(), package.read_part(part.name()).expect("part reads"))),
+    );
+    parts
 }
 
 fn repack(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
@@ -327,7 +338,9 @@ fn every_part_of_a_rich_workbook_damaged_in_turn_never_panics() {
         let parts = parts_of(fixture);
         assert!(parts.len() > 5);
         // control: the repacked package still opens and loads
-        open_and_load(repack(&parts));
+        let document = open_bytes(repack(&parts)).expect("the repacked fixture opens");
+        let mut ids = calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+        calc_doc::load(&document, &mut ids).expect("the repacked fixture loads");
         for index in 0..parts.len() {
             let original = &parts[index].1;
             let mut damaged: Vec<Vec<u8>> = Vec::new();
@@ -393,4 +406,24 @@ fn a_damaged_vba_project_never_panics_the_open_or_the_load() {
             open_and_load(repack(&copy));
         }
     }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn theme_colours_that_are_not_six_hex_digits_are_not_read() {
+    let mut parts = parts_of(include_bytes!("fixtures/drawing/sparklines.xlsx"));
+    let theme = parts.iter_mut().find(|(name, _)| name == "xl/theme/theme1.xml").expect("theme part");
+    let text = String::from_utf8(theme.1.clone()).unwrap();
+    let text = text
+        .replacen(r#"<a:srgbClr val="4472C4"/>"#, r#"<a:srgbClr val="&quot;&gt;&lt;!--"/>"#, 1)
+        .replacen(r#"lastClr="000000""#, r#"lastClr="12 45Z""#, 1);
+    theme.1 = text.into_bytes();
+    let document = open_bytes(repack(&parts)).expect("the package opens");
+    let mut ids = calc_doc::model::value::IdAllocator::<calc_doc::model::value::SheetId>::new();
+    let loaded = calc_doc::load(&document, &mut ids).expect("the workbook loads");
+    let colors = loaded.theme_colors();
+    assert_eq!(colors[0], "", "dk1");
+    assert_eq!(colors[4], "", "accent1");
+    assert!(colors.iter().all(|c| c.is_empty() || (c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))), "{colors:?}");
+    assert_eq!(colors[5].len(), 6, "the other colours are still read: {colors:?}");
 }
