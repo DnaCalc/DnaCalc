@@ -1,7 +1,11 @@
 //! Workbook event positions. The runtime owns handler selection and project state;
 //! the host supplies committed authored inputs and completed calculation views.
-use crate::{BeforeSaveOutcome, CommandReceipt, HostProgress, HostSession, SaveOperation};
-use calc_value::{GridArea, SheetId};
+use crate::{
+    BeforeSaveOutcome, CellEdit, CellInput, CommandIngress, CommandReceipt, HostProgress,
+    HostSession, HostState, SaveOperation,
+};
+use calc_func::{ReferenceHandles, StoredReference};
+use calc_value::{CellKey, GridArea, ReferenceLike, SheetId};
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -273,6 +277,73 @@ thread_local! {
     static NEXT_OBSERVATION_TAG: Cell<u32> = const { Cell::new(0) };
 }
 
+pub(crate) struct EntryUndo {
+    at: CellKey,
+    expected: Option<CellInput>,
+    restore: Vec<CellEdit>,
+    references: Rc<dyn ReferenceHandles>,
+    reference: StoredReference,
+}
+
+impl EntryUndo {
+    pub(crate) fn for_entry(
+        host: &HostState,
+        forward: &[CellEdit],
+        inverse: &Result<crate::history::Inverse, crate::history::Irreversible>,
+    ) -> Option<Self> {
+        let (at, expected) = match forward {
+            [CellEdit::Set { at, input }] => (*at, Some(input.clone())),
+            [CellEdit::Clear { area }] if area.cell_count() == 1 => (area.first(), None),
+            _ => return None,
+        };
+        let Ok(crate::history::Inverse::Edits(restore)) = inverse else {
+            return None;
+        };
+        let area = GridArea::cell(at);
+        if !restore.iter().all(|edit| match edit {
+            CellEdit::Set { at: edited, .. } => *edited == at,
+            CellEdit::Clear { area: edited } => *edited == area,
+            _ => false,
+        }) {
+            return None;
+        }
+        // A handler can move or delete the target before asking to undo it.
+        let references = host.reference_view();
+        let range = ReferenceLike::from_areas(vec![area]).ok()?;
+        let reference = references.retain(&range).ok()?;
+        Some(Self {
+            at,
+            expected,
+            restore: restore.clone(),
+            references,
+            reference,
+        })
+    }
+}
+
+impl Drop for EntryUndo {
+    fn drop(&mut self) {
+        self.references.release(&self.reference);
+    }
+}
+
+struct WorksheetChange {
+    areas: Vec<GridArea>,
+    entry: Option<EntryUndo>,
+}
+
+struct ActiveChange {
+    ingress: CommandIngress,
+    entry: Option<EntryUndo>,
+    discard_history: bool,
+}
+
+pub(crate) enum UndoChange {
+    Restore(Vec<CellEdit>),
+    Unavailable,
+    Unsupported,
+}
+
 pub(crate) struct WorkbookEventState {
     pub(crate) observations: std::cell::RefCell<VecDeque<MacroObservation>>,
     // Retained values may outlive a drain of the observation report.
@@ -293,7 +364,8 @@ pub(crate) struct WorkbookEventState {
     calculation: Option<(crate::CalcCommandId, BTreeSet<SheetId>)>,
     /// The input areas of person-entered commits whose Change waits for the automatic calculation
     /// the entry started (ww8: SheetCalculate and AfterCalculate, then SheetChange).
-    pending_changes: Vec<Vec<GridArea>>,
+    pending_changes: Vec<WorksheetChange>,
+    active_change: Option<ActiveChange>,
 }
 impl Default for WorkbookEventState {
     fn default() -> Self {
@@ -313,6 +385,7 @@ impl Default for WorkbookEventState {
             observer_open_delivered: false,
             calculation: None,
             pending_changes: Vec::new(),
+            active_change: None,
         }
     }
 }
@@ -521,26 +594,45 @@ impl HostSession {
             reason,
         });
     }
-    pub(crate) fn notify_workbook_change(&mut self, receipt: &CommandReceipt) {
-        self.notify_change_of(receipt.input_writes());
+    pub(crate) fn can_observe_change(&self) -> bool {
+        self.workbook_events_enabled()
+            && (self.workbook_events.owner.is_some() || !self.workbook_events.observers.is_empty())
+    }
+    pub(crate) fn notify_workbook_change(
+        &mut self,
+        receipt: &CommandReceipt,
+        ingress: CommandIngress,
+        undo: Option<EntryUndo>,
+    ) {
+        self.notify_change_of(receipt.input_writes(), ingress, undo);
     }
     /// A person's entry in Automatic calculation raises its Change after the calculation it
     /// starts, which then sees the calculated values: Excel 16.0.20527 committed B3
     /// `=X0.Hello("single")` through its grid and raised SheetCalculate, AfterCalculate, then
     /// SheetChange whose Target held the new result (ww8); a VBA A1 Change saw the recalculated
     /// value (ww13 E4). Raised by [`Self::raise_pending_changes`].
-    pub(crate) fn defer_workbook_change(&mut self, receipt: &CommandReceipt) {
-        self.workbook_events
-            .pending_changes
-            .push(receipt.input_writes().to_vec());
+    pub(crate) fn defer_workbook_change(
+        &mut self,
+        receipt: &CommandReceipt,
+        entry: Option<EntryUndo>,
+    ) {
+        self.workbook_events.pending_changes.push(WorksheetChange {
+            areas: receipt.input_writes().to_vec(),
+            entry,
+        });
     }
     /// Raises the deferred Changes, oldest first, once their calculation has ended.
     pub(crate) fn raise_pending_changes(&mut self) {
-        for areas in std::mem::take(&mut self.workbook_events.pending_changes) {
-            self.notify_change_of(&areas);
+        for change in std::mem::take(&mut self.workbook_events.pending_changes) {
+            self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
         }
     }
-    fn notify_change_of(&mut self, areas: &[GridArea]) {
+    fn notify_change_of(
+        &mut self,
+        areas: &[GridArea],
+        ingress: CommandIngress,
+        mut entry: Option<EntryUndo>,
+    ) {
         if !self.workbook_events_enabled() {
             return;
         }
@@ -561,6 +653,12 @@ impl HostSession {
                 continue;
             }
             let target = crate::copy_metadata::merge(target);
+            let undo = entry.take_if(|entry| target == [GridArea::cell(entry.at)]);
+            let enclosing = self.workbook_events.active_change.replace(ActiveChange {
+                ingress,
+                entry: undo,
+                discard_history: false,
+            });
             if let Some(owner) = &owner {
                 if let Err(reason) = owner.worksheet_change(self, sheet, &target) {
                     self.record_event_failure(
@@ -582,7 +680,38 @@ impl HostSession {
                     |observer, session| observer.worksheet_change(session, sheet, &target),
                 );
             }
+            let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
+            if change.is_some_and(|change| change.discard_history) {
+                self.discard_undo_history();
+            }
         }
+    }
+
+    pub(crate) fn take_worksheet_change_undo(&mut self) -> UndoChange {
+        let enabled = self.workbook_events_enabled();
+        let Some(change) = &mut self.workbook_events.active_change else {
+            return UndoChange::Unsupported;
+        };
+        if change.ingress == CommandIngress::Automation || change.discard_history {
+            change.discard_history = true;
+            return UndoChange::Unavailable;
+        }
+        let Some(entry) = &change.entry else {
+            return UndoChange::Unsupported;
+        };
+        if enabled {
+            return UndoChange::Unsupported;
+        }
+        let at = entry.at;
+        if self.host.model().cell(at) != entry.expected.as_ref()
+            || !self.host.reference_view().resolve(&entry.reference)
+                .is_ok_and(|range| range.areas() == [GridArea::cell(at)])
+        {
+            return UndoChange::Unavailable;
+        }
+        change.discard_history = true;
+        let mut entry = change.entry.take().expect("checked cell entry");
+        UndoChange::Restore(std::mem::take(&mut entry.restore))
     }
     pub(crate) fn notify_workbook_selection_changed(
         &mut self,
@@ -637,9 +766,9 @@ impl HostSession {
             // A calculation that ended without completing, or parked on a provider (as the
             // Automation route refuses its Change), leaves the waiting Changes unraised.
             if ended || matches!(progress, HostProgress::Waiting { .. }) {
-                for areas in std::mem::take(&mut self.workbook_events.pending_changes) {
+                for change in std::mem::take(&mut self.workbook_events.pending_changes) {
                     let mut targets: BTreeMap<SheetId, Vec<GridArea>> = BTreeMap::new();
-                    for area in areas {
+                    for area in change.areas {
                         targets.entry(area.sheet()).or_default().push(area);
                     }
                     for (sheet, target) in targets {
@@ -715,8 +844,8 @@ impl HostSession {
                 observer.after_calculate(session)
             });
         }
-        for areas in pending {
-            self.notify_change_of(&areas);
+        for change in pending {
+            self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
         }
     }
     /// Raise a document event: the owning handler, then the observers. Returns whether any

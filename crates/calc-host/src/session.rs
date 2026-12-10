@@ -519,7 +519,7 @@ pub struct HostSession {
     log: Vec<IntentRecord>,
     /// The sequence number of the next intent.
     next_seq: u64,
-    active_command: Rc<Cell<Option<u64>>>,
+    active_command: Rc<Cell<Option<ActiveCommand>>>,
     screen_updating: RefCell<Rc<Cell<bool>>>,
     /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
     default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
@@ -527,9 +527,15 @@ pub struct HostSession {
     in_break_mode: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ActiveCommand {
+    seq: u64,
+    cell_entry: bool,
+}
+
 struct CommandLoan {
-    active: Rc<Cell<Option<u64>>>,
-    parent: Option<u64>,
+    active: Rc<Cell<Option<ActiveCommand>>>,
+    parent: Option<ActiveCommand>,
 }
 impl Drop for CommandLoan {
     fn drop(&mut self) {
@@ -984,7 +990,7 @@ impl HostSession {
         let mut receipt = IntentReceipt {
             ingress: CommandIngress::UserInterface,
             seq: self.next_seq,
-            parent: self.active_command.get(),
+            parent: self.active_command.get().map(|command| command.seq),
             error: None,
             committed: None,
             recalc: None,
@@ -1639,11 +1645,16 @@ impl HostSession {
             .next_seq
             .checked_add(1)
             .expect("host command identity exhausted");
-        let parent = self.active_command.replace(Some(seq));
+        let parent_command = self.active_command.replace(Some(ActiveCommand {
+            seq,
+            cell_entry: ingress == CommandIngress::UserInterface
+                && matches!(intent, SkinIntent::EnterCell { .. }),
+        }));
         let _loan = CommandLoan {
             active: self.active_command.clone(),
-            parent,
+            parent: parent_command,
         };
+        let parent = parent_command.map(|command| command.seq);
         let mut receipt = IntentReceipt {
             ingress,
             seq,
@@ -2711,7 +2722,7 @@ impl HostSession {
             }
             self.history.record(step);
         }
-        self.after_commit(receipt);
+        self.after_commit(receipt, None);
         Ok(())
     }
 
@@ -2753,6 +2764,13 @@ impl HostSession {
         self.map_view_part(&mut edits, coordinates.as_ref());
         let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         self.commit_coordinates(&edits, coordinates.as_ref(), receipt)?;
+        // Keep the inverse with this entry's Change even when recalculation defers delivery.
+        let undo_entry = self
+            .active_command
+            .get()
+            .filter(|command| command.cell_entry)
+            .filter(|_| self.can_observe_change())
+            .and_then(|_| crate::events::EntryUndo::for_entry(&self.host, &edits, &inverse));
         if let Some(CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. })) = edits.first()
         {
             self.sheet_keys.insert(*key);
@@ -2778,7 +2796,7 @@ impl HostSession {
             before,
             after: self.selection(),
         });
-        self.after_commit(receipt);
+        self.after_commit(receipt, undo_entry);
         Ok(())
     }
 
@@ -2843,7 +2861,11 @@ impl HostSession {
         Ok(())
     }
 
-    fn after_commit(&mut self, receipt: &mut IntentReceipt) {
+    fn after_commit(
+        &mut self,
+        receipt: &mut IntentReceipt,
+        undo_entry: Option<crate::events::EntryUndo>,
+    ) {
         if receipt
             .committed
             .as_ref()
@@ -2861,9 +2883,9 @@ impl HostSession {
         {
             if self.host.calc_mode() == CalcMode::Manual {
                 // Excel's Manual Change sees the values as they were (ww13 E4).
-                self.notify_workbook_change(committed);
+                self.notify_workbook_change(committed, receipt.ingress, undo_entry);
             } else {
-                self.defer_workbook_change(committed);
+                self.defer_workbook_change(committed, undo_entry);
             }
         }
         if self.host.calc_mode() != CalcMode::Manual {
@@ -2903,7 +2925,7 @@ impl HostSession {
             {
                 self.refuse_automation_change(committed);
             } else {
-                self.notify_workbook_change(committed);
+                self.notify_workbook_change(committed, receipt.ingress, None);
             }
         }
     }
@@ -2953,7 +2975,7 @@ impl HostSession {
             before: self.selection(),
             after: self.selection(),
         });
-        self.after_commit(receipt);
+        self.after_commit(receipt, None);
         Ok(())
     }
 
@@ -3056,7 +3078,7 @@ impl HostSession {
             self.history.undone(step);
         }
         self.select_quietly(selection, receipt);
-        self.after_commit(receipt);
+        self.after_commit(receipt, None);
         Ok(())
     }
 
@@ -3116,7 +3138,7 @@ impl HostSession {
         let selection = step.after.clone();
         self.history.redone(step);
         self.select_quietly(selection, receipt);
-        self.after_commit(receipt);
+        self.after_commit(receipt, None);
         Ok(())
     }
 
