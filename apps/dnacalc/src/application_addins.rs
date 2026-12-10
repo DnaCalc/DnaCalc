@@ -6,6 +6,9 @@ use calc_macro_security::MacroSecurity;
 use dna_calc_protocol::{AddinList, LoadedAddin};
 use std::path::Path;
 
+/// One xlSet: the cells and the value (none clears them).
+pub(crate) type CellSet = (calc_host::value::ReferenceLike, Option<calc_host::value::CalcValue>);
+
 /// What [`ApplicationAddins::poll`] took.
 #[derive(Default)]
 pub(crate) struct Polled {
@@ -27,6 +30,9 @@ pub(crate) struct ApplicationAddins {
     /// xlfRtd), started with the first native add-in.
     #[cfg(target_os = "linux")]
     rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
+    /// The cells a native add-in's macro set with xlSet, in order, for the owner to enter (dc-gn3uh).
+    #[cfg(target_os = "linux")]
+    sets: std::rc::Rc<std::cell::RefCell<Vec<CellSet>>>,
     functions: CallableTable,
     level: MacroSecurity,
 }
@@ -80,6 +86,8 @@ impl ApplicationAddins {
             native: None,
             #[cfg(target_os = "linux")]
             rtd: None,
+            #[cfg(target_os = "linux")]
+            sets: Default::default(),
             functions,
             level,
         };
@@ -143,6 +151,15 @@ impl ApplicationAddins {
                     // owner thread, as in the desktop application: `poll` takes them.
                     host.enable_async_continuations()?;
                     self.rtd = Some(host.enable_rtd()?);
+                    // xlSet from a macro (a command, or a QueueAsMacro callback): taken now, entered
+                    // into the workbook by the owner after the macros ran.
+                    let sets = self.sets.clone();
+                    host.native().set_xl_set_handler(std::rc::Rc::new(
+                        move |destination: &calc_host::value::ReferenceLike, value: Option<&calc_host::value::CalcValue>| {
+                            sets.borrow_mut().push((destination.clone(), value.cloned()));
+                            Ok(())
+                        },
+                    ))?;
                     slot.insert(host)
                 }
             };
@@ -192,6 +209,49 @@ impl ApplicationAddins {
         }
         #[cfg(not(target_os = "linux"))]
         None
+    }
+
+    /// Whether a native add-in set exists (a native add-in was loaded).
+    pub(crate) fn native_loaded(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.native.is_some()
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// Names the workbook's sheets to the native add-ins' C API, the first as the active one: the
+    /// workbook their macros and references address.
+    pub(crate) fn bind_sheets(&self, sheets: &[(calc_host::value::SheetId, String)]) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            for (id, name) in sheets {
+                host.bind_sheet(*id, name);
+            }
+        }
+        let _ = sheets;
+    }
+
+    /// Runs the macros the native add-ins' threads queued (Excel-DNA's QueueAsMacro), as Excel runs
+    /// them when it is idle, and returns the cells they set with xlSet.
+    pub(crate) fn run_queued_macros(&self) -> Result<Vec<CellSet>, String> {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            host.native().run_queued_macros()?;
+            return Ok(self.sets.borrow_mut().drain(..).collect());
+        }
+        Ok(Vec::new())
+    }
+
+    /// Runs a native add-in's registered command by name (xlcRun), as the person runs a macro.
+    pub(crate) fn run_command(&self, name: &str) -> Result<calc_host::value::CalcValue, String> {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            return host.run(name, &[]);
+        }
+        let _ = name;
+        Err("no native add-in is loaded".into())
     }
 
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD

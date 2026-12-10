@@ -520,6 +520,11 @@ struct Owner {
     conns: BTreeMap<u64, Conn>,
     addins: ApplicationAddins,
     level: MacroSecurity,
+    /// The workbook channel the person last acted in: Excel's active workbook, where an add-in's
+    /// macros write (dc-gn3uh).
+    active: Option<(u64, u32)>,
+    /// The channel whose sheets the add-ins' C API was last given.
+    bound: Option<(u64, u32)>,
 }
 
 impl Owner {
@@ -532,6 +537,8 @@ impl Owner {
             conns: BTreeMap::new(),
             addins,
             level,
+            active: None,
+            bound: None,
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -661,6 +668,12 @@ impl Owner {
             if !is_skin && calc_skin_host::is_skin_control(control) {
                 let skin = self.open_skin()?;
                 replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
+            }
+            if matches!(
+                self.conns.get(&id).and_then(|c| c.channels.get(&channel)),
+                Some(Entry::Skin(..) | Entry::Legacy(_))
+            ) {
+                self.active = Some((id, channel));
             }
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
@@ -851,8 +864,98 @@ impl Owner {
         }
     }
 
+    /// Runs the macros native add-ins queued (Excel runs them when it is idle) and enters the cells
+    /// they set into the active workbook (dc-gn3uh). The active workbook's sheets are named to the
+    /// add-ins' C API first.
+    fn run_addin_macros(&mut self) {
+        let Some((id, channel)) = self.active else {
+            return;
+        };
+        if !self.addins.native_loaded() {
+            return;
+        }
+        let rebind = self.bound != self.active;
+        let runtime = self.runtime.clone();
+        let Some(conn) = self.conns.get_mut(&id) else {
+            return;
+        };
+        let Some(entry) = conn.channels.get_mut(&channel) else {
+            return;
+        };
+        let calculating = match entry {
+            Entry::Legacy(server) => server.has_pending_calculation(),
+            Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
+            Entry::Office(_) => return,
+        };
+        if calculating {
+            return;
+        }
+        if rebind {
+            let sheets = entry
+                .with_workbook(&runtime, |_, session| {
+                    session
+                        .host()
+                        .sheets()
+                        .iter()
+                        .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            self.addins.bind_sheets(&sheets);
+            self.bound = self.active;
+        }
+        let sets = match self.addins.run_queued_macros() {
+            Ok(sets) => sets,
+            Err(reason) => {
+                let _ = conn.out.send(Out::Fail(format!("an add-in macro failed: {reason}")));
+                return;
+            }
+        };
+        if sets.is_empty() {
+            return;
+        }
+        let entered = entry.with_workbook(&runtime, |_, session| {
+            for (destination, value) in &sets {
+                for area in destination.areas() {
+                    for row in area.first().row()..=area.last().row() {
+                        for column in area.first().column()..=area.last().column() {
+                            let Ok(at) = calc_host::value::CellKey::new(area.sheet(), row, column) else {
+                                continue;
+                            };
+                            let text = match value.as_ref().map(|v| v.core_ref()) {
+                                None | Some(calc_host::value::CoreRef::Empty) => String::new(),
+                                Some(calc_host::value::CoreRef::Number(n)) => n.to_string(),
+                                Some(calc_host::value::CoreRef::Logical(b)) => (if b { "TRUE" } else { "FALSE" }).into(),
+                                Some(calc_host::value::CoreRef::Text(t)) => {
+                                    format!("'{}", String::from_utf16_lossy(t.utf16_code_units()))
+                                }
+                                Some(other) => return Err(format!("xlSet of {other:?} is not entered yet")),
+                            };
+                            let receipt = session.dispatch(calc_host::SkinIntent::EnterCell { at, text });
+                            if !receipt.accepted() {
+                                return Err(format!("xlSet was refused: {:?}", receipt.error));
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(())
+        });
+        if let Some(Err(reason)) = entered {
+            let _ = conn.out.send(Out::Fail(reason));
+        }
+        let mut posts = Packets::new();
+        if let Err(reason) = entry.workbook_posts(&mut posts) {
+            let _ = conn.out.send(Out::Fail(reason));
+        }
+        for (control, bytes) in posts {
+            let _ = conn.out.send(Out::Post(channel, control, bytes));
+        }
+    }
+
     fn tick(&mut self, elapsed: Duration) {
         self.deliver_addin_results();
+        self.run_addin_macros();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
@@ -1245,6 +1348,8 @@ mod tests {
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[office_path.into()], level, &NO_DOCUMENT).unwrap(),
             level,
+            active: None,
+            bound: None,
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1361,6 +1466,8 @@ mod tests {
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
             level,
+            active: None,
+            bound: None,
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1422,6 +1529,55 @@ mod tests {
         }
     }
 
+    /// Native-only: loads the AsyncAwaitMacro sample of the Excel-DNA Linux build (EXCELDNA_LINUX_BUILD/samples, from
+    /// migration/exceldna-linux/samples.py) and starts CoreCLR. Its command queues macros that write cells through
+    /// ExcelDnaUtil.Application; the owner runs them when idle and the writes land in the active workbook (dc-gn3uh).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the Excel-DNA Linux build and its AsyncAwaitMacro sample: EXCELDNA_LINUX_BUILD"]
+    fn serve_enters_what_an_excel_dna_macro_writes_into_the_active_workbook() {
+        let build = std::path::PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+        let xll = build.join("samples/AsyncAwaitMacro/bin/packed/AsyncAwaitMacro.xll").display().to_string();
+        let level = MacroSecurity::Unguarded;
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+        };
+        let (out, _replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello").unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
+        // The person works in the skin channel: its workbook is the active one.
+        owner.active = Some((1, 1));
+        owner.addins.run_command("DumpDataSlowly").unwrap();
+        let shown = |owner: &mut Owner, channel: u32, row: u32| -> String {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+            entry
+                .with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+                    match crate::session::project(session, vec![at])[0].value() {
+                        calc_host::ProjectedValue::Literal(value) | calc_host::ProjectedValue::Calculated { value, .. } => {
+                            crate::session::value_json(value)["value"].as_str().unwrap_or_default().to_owned()
+                        }
+                        _ => String::new(),
+                    }
+                })
+                .unwrap()
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !(shown(&mut owner, 1, 1).starts_with("> ") && shown(&mut owner, 1, 2).starts_with("> ")) {
+            assert!(std::time::Instant::now() < deadline, "the macro's writes did not arrive");
+            owner.tick(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(shown(&mut owner, 0, 1), "", "the other channel's workbook is not written");
+    }
+
     /// Native-only: runs the same native workbook code and opens a new authored package.
     #[test]
     fn serve_retains_office_functions_when_the_skin_opens_a_workbook() {
@@ -1434,6 +1590,8 @@ mod tests {
             conns: BTreeMap::new(),
             addins,
             level,
+            active: None,
+            bound: None,
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
