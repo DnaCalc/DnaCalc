@@ -705,7 +705,9 @@ fn column_width_uses_the_yu_gothic_normal_font_measurement() {
             .unwrap(),
         );
         let cell = range(&model, "A1");
-        let width = |target, cell| invoke(target, cell, "ColumnWidth", vec![]).unwrap();
+        let width = |target: &WorkbookAutomation, cell: &ObjectRef| {
+            invoke(target, cell, "ColumnWidth", vec![]).unwrap()
+        };
         assert!(matches!(width(&model, &cell), AutoValue::R8(8.38)));
         assert!(matches!(
             invoke(&model, &cell, "RowHeight", vec![]).unwrap(),
@@ -728,6 +730,31 @@ fn column_width_uses_the_yu_gothic_normal_font_measurement() {
         }
         let reopened = reopen_formatting(&host);
         assert!(matches!(width(&reopened, &range(&reopened, "A1")), AutoValue::R8(20.0)));
+        // Case 41 also measured fractional widths below a single character.
+        for (request, readback, file_width) in [(0.1, 0.08, 0.125), (0.5, 0.54, 0.875)] {
+            put_font(&model, &cell, "ColumnWidth", AutoValue::R8(request)).unwrap();
+            assert!(matches!(width(&model, &cell), AutoValue::R8(actual) if actual == readback));
+            let session = host.session.borrow();
+            let state = session.host();
+            let stored = state.model().definitions().axis_layouts().get(
+                state.sheets()[0].id(),
+                calc_host::Axis::Columns,
+                1,
+            );
+            assert_eq!(stored.size(), Some(file_width));
+        }
+        let reopened = reopen_formatting(&host);
+        assert!(matches!(width(&reopened, &range(&reopened, "A1")), AutoValue::R8(0.54)));
+        // Case 59 measured a 10-pixel column and a positive width that hides the band.
+        put_font(&model, &cell, "ColumnWidth", AutoValue::R8(0.77)).unwrap();
+        assert!(matches!(width(&model, &cell), AutoValue::R8(0.77)));
+        put_font(&model, &cell, "ColumnWidth", AutoValue::R8(0.03)).unwrap();
+        let reopened = reopen_formatting(&host);
+        let column = obj(invoke(&reopened, &range(&reopened, "A1"), "Columns", vec![]).unwrap());
+        assert!(matches!(width(&reopened, &column), AutoValue::R8(0.0)));
+        assert!(matches!(invoke(&reopened, &column, "Hidden", vec![]), Ok(AutoValue::Bool(true))));
+        put_font(&reopened, &column, "Hidden", AutoValue::Bool(false)).unwrap();
+        assert!(matches!(width(&reopened, &column), AutoValue::R8(0.77)));
     }
 }
 
