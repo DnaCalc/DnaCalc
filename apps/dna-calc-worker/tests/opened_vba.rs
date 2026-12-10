@@ -162,6 +162,8 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
         let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("click outcome") };
         if let Some(expected) = value {
             assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+            assert!(report.workbook.summary.changed);
+            assert_eq!(report.workbook.summary.revision, server.book().host().revision().get());
             let Reply::VbaRun(result) = server.execute_current(
                 Request::RunVbaProcedure { procedure: "ReadResult".into() }, None,
             ).reply.unwrap() else { panic!("read result") };
