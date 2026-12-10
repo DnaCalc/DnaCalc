@@ -390,7 +390,7 @@ ported_shared_family! {
 }
 
 fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    use crate::ported::excel_numeric::excel_x87_div;
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 
     // Single-cell blanks and errors are checked in argument order before
     // comparing sample shapes or examining errors in multi-cell ranges.
@@ -426,13 +426,15 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         if e == 0.0 {
             return fail(WorksheetErrorCode::Div0);
         }
-        let delta = x - e;
+        // Every step is an x87 operation stored to binary64: the difference, the square, the
+        // term (dc-j9k.823) and the running sum (Excel 16.0.20625, lane fxd1 2026-12-11: fuzz
+        // seeds 1211021 and 1211022, 6,810 of 6,810 rows, where a binary64 difference and square
+        // read 5,435; 4 of 4 constructed rows where only the sum's double rounding decides).
         // Excel 16.0.20625 (dc-j9k.700/690): an overflowing square, term or running sum is #NUM! at its pair.
-        let square = delta * delta;
-        // The stored square is divided at x87 precision before the term is
-        // stored and added to the statistic (dc-j9k.823).
+        let delta = excel_x87_sub(x, e);
+        let square = excel_x87_mul(delta, delta);
         let term = excel_x87_div(square, e);
-        statistic += term;
+        statistic = excel_x87_add(statistic, term);
         if !(square.is_finite() && term.is_finite() && statistic.is_finite()) {
             return fail(WorksheetErrorCode::Num);
         }

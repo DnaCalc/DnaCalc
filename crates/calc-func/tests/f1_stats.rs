@@ -10427,6 +10427,23 @@ fn chisq_test_stores_the_squared_deviation_quotient_through_x87() {
     }
 }
 
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11): the difference, the square and the running sum are x87
+/// operations each stored, like the quotient. Fuzz row fxd1-CHISQ.TEST seed 1211021 (900 ulp with a
+/// binary64 difference and square) and a row built so that only the sum's double rounding decides.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_test_forms_every_step_on_the_x87() {
+    let b = f64::from_bits;
+    let fuzz_observed = [0xc07a_ced1_7155_c44c, 0xc05b_cf40_9ce4_d1d0, 0xc078_b68e_8fbb_f752].map(b);
+    let fuzz_expected = [0xc089_04da_841b_d34c, 0xc067_22c8_2629_997c, 0x4080_16f6_777d_dd4a].map(b);
+    let tie_observed = [0x3f70_0003_0000_2000, 0x3ea7_9d68_0000_0000].map(b);
+    let tie_expected = [0x3f70_0002_0000_0000, 0x3d10_0000_0000_0000].map(b);
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        exact(call(function, vec![col(&fuzz_observed), col(&fuzz_expected)]), b(0x007c_3c00_873e_0f08));
+        exact(call(function, vec![col(&tie_observed), col(&tie_expected)]), b(0x3e2e_875e_2c28_9f17));
+    }
+}
+
 /// dc-j9k.684 (Excel 16.0.20625): inside the last interval of a two- or three-point ascending timeline the
 /// confidence interval is zero, as for four or more points; the interval's ends (within 0.001) and earlier intervals are #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
