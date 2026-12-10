@@ -172,6 +172,8 @@ impl AutomationHost for VbaAutomationHost {
 pub enum ModuleTarget {
     Standard,
     Class,
+    /// A saved worksheet component that has lost its worksheet association.
+    DetachedWorksheet,
     /// A UserForm (designer) module, hosted by `MSForms.UserForm` (dc-1jia7).
     Form,
     Workbook,
@@ -437,11 +439,12 @@ fn prepare_file_project_selected(
         .map_err(FileProjectError::Read)?
     {
         let key = calc_value::fold_workbook_name(&name);
-        if name.is_empty() || documents.insert(key, sheet).is_some() {
+        if name.is_empty() || documents.insert(key, (name.clone(), sheet)).is_some() {
             return Err(FileProjectError::DocumentIdentity(name));
         }
     }
-    let modules = project
+    let mut detached_worksheet = false;
+    let mut modules = project
         .modules()
         .iter()
         .map(|module| {
@@ -455,7 +458,7 @@ fn prepare_file_project_selected(
                 }
                 calc_vba::OfficeModuleKind::Document => {
                     match documents.get(&calc_value::fold_workbook_name(&module.name)) {
-                        Some(Some(sheet)) => {
+                        Some((_, Some(sheet))) => {
                             let tab = host.model().sheet_by_id(*sheet);
                             if tab.is_some_and(|tab| tab.kind() == calc_doc::model::SheetKind::Chart) {
                                 ModuleTarget::Chart(*sheet)
@@ -463,7 +466,11 @@ fn prepare_file_project_selected(
                                 ModuleTarget::Worksheet(*sheet)
                             }
                         }
-                        Some(None) => ModuleTarget::Workbook,
+                        Some((_, None)) => ModuleTarget::Workbook,
+                        None if module.document.as_deref() == Some("Excel.Worksheet") => {
+                            detached_worksheet = true;
+                            ModuleTarget::DetachedWorksheet
+                        }
                         None => return Err(FileProjectError::UnsupportedModule(module.name.clone())),
                     }
                 }
@@ -490,6 +497,9 @@ fn prepare_file_project_selected(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if detached_worksheet {
+        add_replacement_worksheet_modules(host, &documents, &mut modules);
+    }
     prepare_project(
         placement,
         host,
@@ -503,6 +513,55 @@ fn prepare_file_project_selected(
     )
     .map(Some)
     .map_err(FileProjectError::Preparation)
+}
+
+/// Excel keeps an orphaned worksheet module's source and binds an empty document to the sheet.
+fn add_replacement_worksheet_modules(
+    host: &HostState,
+    documents: &BTreeMap<String, (String, Option<SheetId>)>,
+    modules: &mut Vec<ModuleSource>,
+) {
+    let held = modules
+        .iter()
+        .filter_map(|module| match module.target {
+            ModuleTarget::Worksheet(sheet) => Some(sheet),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
+    let persisted = documents
+        .values()
+        .filter_map(|(name, sheet)| sheet.map(|sheet| (sheet, name)))
+        .collect::<BTreeMap<_, _>>();
+    let mut used = documents
+        .keys()
+        .cloned()
+        .chain(modules.iter().map(|module| calc_value::fold_workbook_name(&module.name)))
+        .collect::<BTreeSet<_>>();
+    let mut names = (1..).map(|index| format!("Sheet{index}"));
+    for sheet in host.model().sheets() {
+        let id = sheet.id();
+        if sheet.kind() != calc_doc::model::SheetKind::Worksheet
+            || held.contains(&id)
+            || host.loaded().sheet(id).is_some_and(|loaded| {
+                loaded.is_macro_sheet() || loaded.preserved_kind().is_some()
+            })
+        {
+            continue;
+        }
+        let name = persisted
+            .get(&id)
+            .map(|&name| name.clone())
+            .unwrap_or_else(|| {
+                names
+                    .find(|name| used.insert(calc_value::fold_workbook_name(name)))
+                    .expect("finite set of worksheet and module names")
+            });
+        modules.push(ModuleSource {
+            name,
+            source: String::new(),
+            target: ModuleTarget::Worksheet(id),
+        });
+    }
 }
 
 impl WorkbookEvents {
@@ -674,6 +733,7 @@ fn prepare_project(
             let kind = match module.target {
                 ModuleTarget::Standard => ModuleKind::Standard,
                 ModuleTarget::Class => ModuleKind::Class,
+                ModuleTarget::DetachedWorksheet => ModuleKind::DetachedWorksheet,
                 ModuleTarget::Form => ModuleKind::Form,
                 ModuleTarget::Workbook if !workbook => {
                     workbook = true;

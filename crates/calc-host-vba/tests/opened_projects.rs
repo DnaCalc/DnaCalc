@@ -4081,59 +4081,70 @@ fn dc_z34rd_late_bound_range_assignment_runs() {
     }
 }
 
-/// dc-y7tqj (rw12 finding 17f): an unbound Document module (e.g. a chart sheet or a sheet whose
-/// codeName is not in `vba_document_names`) must refuse with `FileProjectError::UnsupportedModule`
-/// instead of silently loading as a bare `Class` module.
+/// Excel 16.0.20625, mac1 Windows case 15. A renamed or missing worksheet code name
+/// leaves the saved component behind and binds a new document to the worksheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_y7tqj__unbound_document_module_refuses_as_unsupported_module() {
-    let archive = support::parse_zip(LOCAL);
-    let mut patched_sheet = false;
-    let entries: Vec<_> = archive
-        .entries
-        .iter()
-        .map(|entry| {
-            let payload = entry.payload(LOCAL);
-            if entry.name == "xl/worksheets/sheet1.xml" {
-                let raw = if entry.method == 0 {
-                    payload.to_vec()
-                } else {
-                    miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
-                };
-                let xml = String::from_utf8(raw).unwrap();
-                let updated = if xml.contains("codeName=\"Sheet1\"") {
-                    xml.replace("codeName=\"Sheet1\"", "codeName=\"OtherSheet\"")
-                } else {
-                    xml.replace("<sheetPr>", "<sheetPr codeName=\"OtherSheet\">")
-                        .replace("<sheetPr/>", "<sheetPr codeName=\"OtherSheet\"/>")
-                };
-                assert_ne!(xml, updated, "expected sheet1.xml to carry sheetPr/codeName: {xml}");
-                patched_sheet = true;
-                support::RawEntry::stored(&entry.name, updated.as_bytes())
-            } else if entry.method == 0 {
-                support::RawEntry::stored(&entry.name, payload)
-            } else {
-                support::RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32)
-            }
-        })
-        .collect();
-    assert!(patched_sheet, "LOCAL fixture must contain xl/worksheets/sheet1.xml");
-    let bytes = support::build_zip(&entries);
-    let session = opened(&bytes, "unbound-doc.xlsm");
-    let err = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
-        &grant(),
-        session.host(),
-        "unbound-doc.xlsm",
-        100_000,
-        None,
-        false,
-    )
-    .err()
-    .expect("unbound Document module must refuse admission");
-    assert!(
-        matches!(&err, calc_host_vba::FileProjectError::UnsupportedModule(name) if name.eq_ignore_ascii_case("Sheet1")),
-        "expected UnsupportedModule(\"Sheet1\"), got {err:?}"
-    );
+fn changed_worksheet_code_name_binds_a_new_document_and_preserves_the_old_source() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use support::d1::{part_text, replace_part};
+
+    let old_source = "Private Sub StoredMarker()\nEnd Sub\n";
+    for (persisted, replacement) in [(Some("ProbeOther"), "ProbeOther"), (None, "Sheet2")] {
+        let source = format!(
+            r#"
+Option Explicit
+Public Sub NewBinding()
+    {replacement}.Range("A1").Value2 = 17
+End Sub
+
+Public Sub OldBinding()
+    ThisWorkbook.Worksheets(1).Range("B1").Value2 = 23
+    Sheet1.Range("B1").Value2 = 99
+End Sub
+"#
+        );
+        let bytes = source_vba_package(&[
+            SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: &source },
+            SourceModule { name: "Sheet1", kind: SourceModuleKind::Worksheet, source: old_source },
+        ])
+        .unwrap();
+        let part = "xl/worksheets/sheet1.xml";
+        let sheet = part_text(&bytes, part);
+        assert!(sheet.contains(" codeName=\"Sheet1\""));
+        let attr = persisted.map(|name| format!(" codeName=\"{name}\"")).unwrap_or_default();
+        let changed = sheet.replace(" codeName=\"Sheet1\"", &attr);
+        let bytes = replace_part(&bytes, part, changed.as_bytes());
+        let name = "detached-sheet-document.xlsm";
+        let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+        for backend in backends() {
+            let mut session = opened(&bytes, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
+            let project = calc_host_vba::open_file_project(
+                &placement, &grant, &mut session, name, 100_000, Some(backend),
+            )
+            .unwrap()
+            .unwrap();
+            let kept = calc_host_vba::file_module_source(session.host(), "Sheet1").unwrap().unwrap();
+            assert!(kept.contains("Private Sub StoredMarker()"));
+            let old = project.run_procedure(&mut session, "Module1.OldBinding", &[]);
+            assert!(
+                matches!(&old.outcome, calc_host_vba::Outcome::Failed(why)
+                    if why.contains("Method or data member not found") && why.contains("Range")),
+                "{replacement} {backend:?}: {:?}", old.outcome,
+            );
+            let new = project.run_procedure(&mut session, "Module1.NewBinding", &[]);
+            assert_eq!(new.outcome, calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty));
+            assert!(new.denials.is_empty());
+            let state = session.host().model();
+            let sheet = state.sheets()[0].id();
+            let bound = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+            let detached = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+            assert!(matches!(state.cell(bound), Some(calc_host::CellInput::Number(n)) if n.get() == 17.0));
+            assert!(state.cell(detached).is_none());
+        }
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

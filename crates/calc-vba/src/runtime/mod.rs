@@ -140,19 +140,21 @@ impl Module {
             .iter()
             .map(|module| {
                 let host = match module.kind {
-                    crate::events::ModuleKind::Standard => None,
-                    crate::events::ModuleKind::Class => None,
+                    crate::events::ModuleKind::Standard
+                    | crate::events::ModuleKind::Class
+                    | crate::events::ModuleKind::DetachedWorksheet => None,
                     crate::events::ModuleKind::Form => Some("MSForms.UserForm"),
                     crate::events::ModuleKind::Worksheet => Some("Excel.Worksheet"),
                     crate::events::ModuleKind::Chart => Some("Excel.Chart"),
                     crate::events::ModuleKind::Workbook => Some("Excel.Workbook"),
                 };
+                let detached = module.kind == crate::events::ModuleKind::DetachedWorksheet;
                 let mut attributes = sym::ModuleAttributes::named(&module.name);
                 attributes.host_document_type = host.map(str::to_owned);
-                attributes.vb_predeclared_id = host.is_some();
+                attributes.vb_predeclared_id = host.is_some() || detached;
                 sym::ModuleUnit {
                     module_name: module.name.clone(),
-                    module_kind: if module.kind == crate::events::ModuleKind::Class {
+                    module_kind: if module.kind == crate::events::ModuleKind::Class || detached {
                         sym::ModuleKind::Class
                     } else if host.is_some() {
                         sym::ModuleKind::Document

@@ -28,6 +28,8 @@ pub enum CalculationCommand {
 pub enum ModuleKind {
     Standard,
     Class,
+    /// A worksheet component without a worksheet object. Its class remains predeclared.
+    DetachedWorksheet,
     /// A UserForm (designer) module: a class whose default instance is named after it, hosted by
     /// `MSForms.UserForm` (dc-1jia7).
     Form,
