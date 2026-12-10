@@ -5021,6 +5021,42 @@ fn dc_xki2a__range_clear_removes_contents_and_formats() {
     ));
 }
 
+/// Excel 16.0.20625.20174, mac1 Windows answers case 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__clear_removes_validation_only_from_its_target() {
+    use existing_wire_support::d1::{part_text, replace_part};
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part).replace(
+        "</worksheet>",
+        r#"<dataValidations count="1"><dataValidation type="whole" sqref="A1:A2" showErrorMessage="1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations></worksheet>"#,
+    );
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    fill(&host, (1, 1), &[&["3"], &["4"]]);
+    let state = |cell| host.session.borrow().host().validation_status(at(&host, cell, 1));
+    assert_eq!(state(1), Some(ValidationStatus::Valid));
+    assert_eq!(state(2), Some(ValidationStatus::Valid));
+    let reply = invoke_kind(
+        &model,
+        &range(&model, "A1"),
+        "Clear",
+        InvokeKind::Method,
+        vec![],
+    ).unwrap();
+    assert!(matches!(reply, AutoValue::Bool(true)));
+    assert_eq!(state(1), None);
+    assert_eq!(state(2), Some(ValidationStatus::Valid));
+    assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(4.0)));
+}
+
 /// Excel Range.AutoFill extends the series based on the source inside the destination.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

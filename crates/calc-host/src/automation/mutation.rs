@@ -390,12 +390,15 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let mut edits = crate::format::prepare_clear_formats(host, areas).map_err(|why| {
+            let mut edits = crate::copy_metadata::prepare_clear_validations(host, &range)
+                .map_err(|why| AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER))?;
+            edits.extend(crate::format::prepare_clear_formats(host, areas).map_err(|why| {
                 AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER)
-            })?;
+            })?);
             edits.extend(areas.iter().map(|&area| CellEdit::Clear { area }));
             Ok(SessionCommand::Edit { edits })
-        })
+        })?;
+        Ok(AutoValue::Bool(true))
     }
 
     fn clear_comments(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -862,17 +865,6 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
     let sheet = area.sheet();
     let definitions = host.model().definitions();
     let intersects = |other: GridArea| area.intersection(other).is_some();
-    let (first, last) = (area.first(), area.last());
-    let validation = definitions
-        .validations(sheet)
-        .iter()
-        .flat_map(|rule| &rule.areas)
-        .any(|&(top, left, bottom, right)| {
-            first.row() <= bottom
-                && top <= last.row()
-                && first.column() <= right
-                && left <= last.column()
-        });
     let special_sheet_or_import = host.loaded().sheet(sheet).is_some_and(|loaded| {
         let review = loaded.review();
         loaded.is_macro_sheet()
@@ -892,7 +884,6 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
     host.sheet_contents_protected(sheet)
         || special_sheet_or_import
         || authored_axis_style
-        || validation
         || !definitions.sparklines(sheet).is_empty()
         || host.merged_areas(sheet).into_iter().any(intersects)
         || definitions

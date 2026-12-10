@@ -4,7 +4,7 @@ use crate::{CellEdit, CopyRefusal, HostState, PasteMode};
 use calc_doc_model::{
     ConditionalRuleSource, FormulaText, ModelRoot, ReviewNote, ReviewSource, Validation,
 };
-use calc_value::{CellKey, ExcelText, GridArea, SheetId};
+use calc_value::{CellKey, ExcelText, GridArea, ReferenceLike, SheetId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 fn refusal(reason: &'static str) -> CopyRefusal {
@@ -242,6 +242,48 @@ fn valid_texts(
         *f = transform(f)?;
     }
     Ok(())
+}
+
+/// Remove the selected cells from the saved validation ranges.
+pub(crate) fn prepare_clear_validations(
+    host: &HostState,
+    selection: &ReferenceLike,
+) -> Result<Vec<CellEdit>, CopyRefusal> {
+    let sheet = selection.sheet();
+    let originals = host.model().definitions().validations(sheet);
+    let mut rules = Vec::with_capacity(originals.len());
+    for original in originals {
+        let original_areas = areas(original, sheet);
+        let mut remaining = original_areas.clone();
+        for &removed in selection.areas() {
+            remaining = remaining.into_iter().flat_map(|area| subtract(area, removed)).collect();
+            if remaining.len() > crate::COPY_LIMIT as usize {
+                return Err(refusal("Clearing would produce too many validation range fragments"));
+            }
+        }
+        if remaining == original_areas {
+            rules.push(original.clone());
+            continue;
+        }
+        if original_areas.len() != original.areas.len() {
+            return Err(refusal("The validation rule has an unread range"));
+        }
+        let Some(at) = remaining.first().map(|area| area.first()) else {
+            continue;
+        };
+        if !calc_doc::validation_movement_supported(original) {
+            return Err(refusal("The remaining validation source cannot be moved"));
+        }
+        let origin = original_areas[0].first();
+        let mut rule = original.clone();
+        rule.areas = tuples(&remaining);
+        valid_texts(&mut rule, |formula| relocate(host.model(), formula, origin, at))?;
+        rules.push(rule);
+    }
+    if rules == originals {
+        return Ok(Vec::new());
+    }
+    Ok(vec![CellEdit::Validations { sheet, rules }])
 }
 
 pub(crate) fn append(
