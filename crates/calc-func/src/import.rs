@@ -468,6 +468,33 @@ fn delimited_rows(text: &str, delimiter: &[char]) -> Vec<Vec<String>> {
     rows
 }
 
+/// Field values for a local comma QueryTable with the default double-quote qualifier.
+/// The caller checks the saved text settings and validates the output dimensions.
+pub fn local_comma_query_values(
+    bytes: &[u8],
+    mut environment: CalcEnvironment,
+) -> Result<Vec<Vec<Option<CalcValue>>>, &'static str> {
+    if bytes.len() > 1024 * 1024 || !bytes.is_ascii() || bytes.contains(&b'\t') || bytes.contains(&0) {
+        return Err("The text query requires an unsupported file size, character set or delimiter");
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "The text query encoding is unsupported")?;
+    environment.profile = environment.profile.or_else(|| FormatProfile::for_culture("en-US"))
+        .and_then(|profile| profile.with_separators(".", ","));
+    if environment.profile.is_none() {
+        return Err("The text query number format is unavailable");
+    }
+    delimited_rows(text, &[',']).into_iter().map(|row| {
+        row.into_iter().map(|field| {
+            if field.is_empty() {
+                Ok(None)
+            } else {
+                convert(&field, &environment).map(Some)
+                    .map_err(|_| "The text query contains an unsupported field value")
+            }
+        }).collect()
+    }).collect()
+}
+
 /// The rows of a fixed-width text: columns start at the given positions.
 fn fixed_rows(text: &str, widths: &[usize]) -> Vec<Vec<String>> {
     let mut lines = Vec::new();

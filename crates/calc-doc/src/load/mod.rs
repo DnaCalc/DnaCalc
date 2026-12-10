@@ -33,6 +33,7 @@ mod chartex;
 mod drawing;
 pub(crate) mod conditional;
 mod data_model;
+pub use data_model::TextQueryTable;
 mod error;
 mod external;
 pub(crate) mod filter;
@@ -568,6 +569,7 @@ pub struct LoadedWorkbook {
     model: Arc<ModelRoot>,
     workbook_part: String,
     sheets: Arc<[LoadedSheet]>,
+    text_connections: Arc<[data_model::TextConnection]>,
     pivot_caches: Arc<pivot::PivotCaches>,
     cell_formats: u32,
     styles: Arc<StyleTable>,
@@ -592,6 +594,20 @@ pub struct LoadedWorkbook {
 }
 
 impl LoadedWorkbook {
+    /// Resolve saved worksheet QueryTables to their supported local text connections.
+    /// External bytes are read by the host only when a refresh is requested.
+    pub fn text_query_tables(&self) -> Result<Vec<TextQueryTable>, String> {
+        let expected = self
+            .model
+            .definitions()
+            .data_model()
+            .map_or(0, |model| model.other_connections.len());
+        if self.text_connections.len() != expected {
+            return Err("Refresh All includes an unsupported external connection".into());
+        }
+        data_model::text_query_tables(&self.package, &self.sheets, &self.text_connections)
+    }
+
     /// The cells of the saved calculation chain (`xl/calcChain.xml`), in the order the file lists
     /// them (dc-y2o.1); empty when the package has no chain or it cannot be read. An entry's `i`
     /// is the `sheetId` of its sheet and, when left out, the previous entry's (the first entry's
@@ -2410,7 +2426,7 @@ pub fn load_preserving_sheet_ids(
         None => (Vec::new(), Vec::new()),
     };
     let metadata = metadata::read(package, &workbook)?;
-    let data_model = data_model::read(package, &workbook)?;
+    let (data_model, text_connections) = data_model::read(package, &workbook)?;
 
     let mut issued = Vec::with_capacity(declared.len());
     let release = |ids: &mut IdAllocator<SheetId>, issued: &[SheetId]| {
@@ -2822,6 +2838,7 @@ pub fn load_preserving_sheet_ids(
         model,
         workbook_part: workbook,
         sheets: sheets.into(),
+        text_connections: text_connections.into(),
         pivot_caches,
         cell_formats,
         styles,

@@ -17,6 +17,134 @@ const STATE: &str = "Public Opens As Long\nPublic Changes As Long\nPublic Calcs 
 const SHEET: &str = "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Changes = Changes + 1\nEnd Sub\nPrivate Sub Worksheet_Calculate()\n Calcs = Calcs + 1\nEnd Sub\n";
 const BOOK: &str = "Private Sub Workbook_Open()\n Opens = Opens + 1\nEnd Sub\nPrivate Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)\n Saves = Saves + 1\n Cancel = True\nEnd Sub\n";
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_op3is_worksheet_change_waits_for_a_text_query_refresh() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use support::{RawEntry, build_zip, parse_zip, d1::part_text};
+
+    #[derive(Debug)]
+    struct CsvSource {
+        bytes: &'static [u8],
+        reads: std::cell::Cell<usize>,
+    }
+    impl calc_func::ImportRoute for CsvSource {
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            assert_eq!(path, r"C:\Evidence\query.csv");
+            self.reads.set(self.reads.get() + 1);
+            Some(self.bytes.to_vec())
+        }
+    }
+
+    let package = source_vba_package(&[SourceModule {
+        name: "Sheet1",
+        kind: SourceModuleKind::Worksheet,
+        source: r#"
+Private Sub Worksheet_Change(ByVal Target As Range)
+    If Target.Address <> "$B$1" Then Exit Sub
+    Me.Range("H1").Value = Me.Range("E2").Value
+    ThisWorkbook.RefreshAll
+    Me.Range("H2").Value = Me.Range("E2").Value
+End Sub
+"#,
+    }]).unwrap();
+    let workbook = part_text(&package, "xl/workbook.xml").replace(
+        "</workbook>",
+        r#"<definedNames><definedName name="ExternalData_1">Sheet1!$D$1:$E$2</definedName></definedNames></workbook>"#,
+    );
+    let workbook_rels = part_text(&package, "xl/_rels/workbook.xml.rels").replace(
+        "</Relationships>",
+        r#"<Relationship Id="testConnection" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections" Target="connections.xml"/></Relationships>"#,
+    );
+    let sheet_rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="testQuery" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>"#;
+    let query = r#"<queryTable xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="ExternalData_1" connectionId="1"/>"#;
+    let zip = parse_zip(&package);
+    let types = zip.entry("[Content_Types].xml");
+    let content_types = if types.method == 0 {
+        types.payload(&package).to_vec()
+    } else {
+        miniz_oxide::inflate::decompress_to_vec(types.payload(&package)).unwrap()
+    };
+    let content_types = String::from_utf8(content_types).unwrap().replace(
+        "</Types>",
+        r#"<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/><Override PartName="/xl/queryTables/queryTable1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.queryTable+xml"/></Types>"#,
+    );
+    for (background, csv, refreshed) in [
+        (0, b"Subject,Value\r\nTest,19\r\n".as_slice(), Some(19.0)),
+        (1, b"Subject,Value\r\nTest,31\r\n".as_slice(), Some(31.0)),
+        (1, b"Subject,Value\r\nTest,31\r\n".as_slice(), None),
+    ] {
+        let connections = format!(
+            r#"<connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><connection id="1" name="query" type="6" background="{background}" refreshedVersion="8" saveData="1"><textPr sourceFile="C:\Evidence\query.csv" comma="1" prompt="0"><textFields count="1"><textField/></textFields></textPr></connection></connections>"#,
+        );
+        let edited = [
+            ("xl/workbook.xml", workbook.as_str()),
+            ("xl/_rels/workbook.xml.rels", workbook_rels.as_str()),
+            ("[Content_Types].xml", content_types.as_str()),
+            ("xl/worksheets/_rels/sheet1.xml.rels", sheet_rels),
+            ("xl/connections.xml", connections.as_str()),
+            ("xl/queryTables/queryTable1.xml", query),
+        ];
+        let mut entries: Vec<_> = parse_zip(&package).entries.into_iter().filter_map(|entry| {
+            if edited.iter().any(|(name, _)| *name == entry.name) {
+                return None;
+            }
+            let payload = entry.payload(&package);
+            Some(if entry.method == 0 {
+                RawEntry::stored(&entry.name, payload)
+            } else {
+                RawEntry::deflated(&entry.name, payload, entry.size, entry.crc32)
+            })
+        }).collect();
+        entries.extend(edited.into_iter().map(|(name, xml)| RawEntry::stored(name, xml.as_bytes())));
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(build_zip(&entries)).named("Queries.xlsm")),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        enter(&mut session, 2, 5, "7");
+        let provider = std::rc::Rc::new(CsvSource { bytes: csv, reads: std::cell::Cell::new(0) });
+        session.set_import_route(provider.clone());
+        let grant = calc_host_vba::ProjectGrant::trust_all("authored text query control", calc_macro_security::VbaPolicy::Guarded);
+        let owner = calc_host_vba::prepare_file_project_with_events(
+            &calc_host_vba::Placement::thread_default(), &grant, session.host(),
+            "Queries.xlsm", 100_000, None, true,
+        ).unwrap().unwrap();
+        owner.install(&mut session);
+        let policy = calc_host::FormulaPolicy::guarded();
+        session.set_formula_policy(if refreshed.is_some() {
+            policy.with_grant(calc_object_model::descriptor::Capability::FsRead)
+        } else {
+            policy
+        });
+        let sheet = session.host().sheets()[0].id();
+        let at = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+        assert!(session.dispatch(SkinIntent::EnterCell { at, text: "next".into() }).accepted());
+        drain(&mut session);
+        let failures = session.take_workbook_event_failures();
+        let number_at = |row, column| {
+            let at = calc_value::CellKey::new(sheet, row, column).unwrap();
+            match session.host().model().cell(at) {
+                Some(calc_doc::model::CellInput::Number(value)) => Some(value.get()),
+                _ => None,
+            }
+        };
+        assert_eq!(number_at(1, 8), Some(7.0));
+        if let Some(refreshed) = refreshed {
+            assert!(failures.failures.is_empty(), "{failures:?}");
+            assert_eq!(number_at(2, 5), Some(refreshed));
+            assert_eq!(number_at(2, 8), Some(refreshed));
+            assert_eq!(provider.reads.get(), 1);
+        } else {
+            let [failure] = failures.failures.as_slice() else { panic!("{failures:?}") };
+            assert!(failure.reason.contains("lacks approval to read the text query"), "{failure:?}");
+            assert_eq!(number_at(2, 5), Some(7.0));
+            assert_eq!(number_at(2, 8), None);
+            assert_eq!(provider.reads.get(), 0);
+        }
+    }
+}
+
 /// The person enabled macros for these local test files.
 fn grant() -> calc_host_vba::ProjectGrant {
     calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap()
