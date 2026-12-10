@@ -5,7 +5,7 @@ use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
-use calc_macro_security::{MacroPolicy, MacroSecurity};
+use calc_macro_security::{MacroPolicy, MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use calc_platform_desktop::assets::{self, Assets};
 use dna_calc_protocol::{self as wire, Event, FromServer};
 use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
@@ -64,7 +64,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             }
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
-            "--macro-level" => {
+            SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
                 level = MacroSecurity::parse(value)
                     .ok_or_else(|| format!("--macro-level {value:?}: expected off, guarded or unguarded"))?;
@@ -727,9 +727,12 @@ impl Owner {
                 server.set_msgbox_handler(msgbox_handler(channel, conn.out.clone()));
             }
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-            let pinned = (self.addins.native_enabled() || !self.addins.office.loaded.is_empty())
-                .then_some(self.level);
-            server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
+            let policy = if self.addins.native_enabled() || !self.addins.office.loaded.is_empty() {
+                MacroPolicy::pinned_for_serve(self.level)
+            } else {
+                MacroPolicy::stored(self.level)
+            };
+            server.set_macro_policy(policy);
             let functions = self.vba.functions(self.addins.functions())?;
             if functions.names().next().is_some() {
                 server.set_user_functions(functions);
@@ -1721,6 +1724,31 @@ End Function
             check(&mut owner, loaded);
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// Native-only: uses the serve owner and a local Office.js test manifest.
+    #[test]
+    fn the_workbook_shows_the_serve_macro_level_option() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
+        let level = MacroSecurity::Guarded;
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let (out, _replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello").unwrap();
+        let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("expected a workbook worker") };
+        let policy = server.macro_policy();
+        assert_eq!(policy.level(), level);
+        assert_eq!(policy.pinned().unwrap().label(), "--macro-level");
+        assert_eq!(policy.trust_source(), "--macro-level");
     }
 
     /// Native-only: runs a recompiled C add-in through serve's add-ins wire commands.
