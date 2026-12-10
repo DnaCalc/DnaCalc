@@ -16125,6 +16125,28 @@ fn dc_xki2a__shape_top_left_cell_follows_its_position() {
     assert_eq!(text(&model, &cell_of(&shape), "Address"), "$C$2");
 }
 
+/// Chart.Visible reads and writes the XlSheetVisibility of a chart sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__chart_sheet_visibility_uses_the_workbook_tab() {
+    let (host, model, sheet) = blank_report();
+    let app = model.application();
+    let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
+    let charts = obj(invoke(&model, &book, "Charts", vec![]).unwrap());
+    let chart = obj(invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![]).unwrap());
+    invoke_kind(&model, &sheet, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(i4(&model, &chart, "Visible"), -1);
+    invoke_kind(&model, &chart, "Visible", InvokeKind::Put, vec![AutoValue::I4(2)]).unwrap();
+    assert_eq!(i4(&model, &chart, "Visible"), 2);
+    let reopened = reopen_formatting(&host);
+    let book = obj(invoke(&reopened, &reopened.application(), "ActiveWorkbook", vec![]).unwrap());
+    let charts = obj(invoke(&reopened, &book, "Charts", vec![]).unwrap());
+    let chart = obj(invoke(&reopened, &charts, "Item", vec![AutoValue::I4(1)]).unwrap());
+    assert_eq!(i4(&reopened, &chart, "Visible"), 2);
+    invoke_kind(&reopened, &chart, "Visible", InvokeKind::Put, vec![AutoValue::I4(-1)]).unwrap();
+    assert_eq!(i4(&reopened, &chart, "Visible"), -1);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn chart_tab_activation_is_visible_to_automation() {

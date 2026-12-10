@@ -25,24 +25,11 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::worksheet_set_name,
         );
-        handlers.on(
-            "Worksheet",
-            "Visible",
-            InvokeKind::Get,
-            Self::worksheet_visible,
-        );
-        handlers.on(
-            "DialogSheet",
-            "Visible",
-            InvokeKind::Get,
-            Self::worksheet_visible,
-        );
-        handlers.on(
-            "Worksheet",
-            "Visible",
-            InvokeKind::Put,
-            Self::worksheet_set_visible,
-        );
+        handlers.on("Worksheet", "Visible", InvokeKind::Get, Self::sheet_visible);
+        handlers.on("DialogSheet", "Visible", InvokeKind::Get, Self::sheet_visible);
+        handlers.on("Chart", "Visible", InvokeKind::Get, Self::sheet_visible);
+        handlers.on("Worksheet", "Visible", InvokeKind::Put, Self::sheet_set_visible);
+        handlers.on("Chart", "Visible", InvokeKind::Put, Self::sheet_set_visible);
         handlers.on(
             "Worksheet",
             "Delete",
@@ -348,13 +335,24 @@ impl WorkbookAutomation {
         self.sheet_change(target, call, SheetChange::Rename { name })
     }
 
-    /// `Worksheet.Visible`: xlSheetVisible -1, xlSheetHidden 0, xlSheetVeryHidden 2.
-    fn worksheet_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    fn visibility_sheet(target: &ObjectRef, meta: &BookView) -> Result<SheetId, AutoError> {
+        match target.key {
+            ObjectKey::Report { sheet, item: ReportItem::Chart(_), .. } => {
+                if meta.chart_sheets.contains(&sheet) {
+                    Ok(sheet)
+                } else {
+                    Err(AutoError::not_modelled("Chart.Visible on an embedded chart", OWNER))
+                }
+            }
+            _ => Self::worksheet_sheet(target),
+        }
+    }
+
+    /// Sheet visibility: xlSheetVisible -1, xlSheetHidden 0, xlSheetVeryHidden 2.
+    fn sheet_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            let ObjectKey::Worksheet { sheet, .. } = target.key else {
-                return Err(geometry::type_mismatch());
-            };
+            let sheet = Self::visibility_sheet(target, meta)?;
             let visibility = meta
                 .model
                 .sheet_by_id(sheet)
@@ -368,17 +366,20 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Worksheet.Visible = v`: True/False or an xlSheetVisibility value. Hiding the last visible
-    /// sheet, or any other value, is 1004 "Unable to set the Visible property of the Worksheet class".
-    fn worksheet_set_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    /// Set a tab's visibility with the same workbook command used by worksheet tabs.
+    fn sheet_set_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [value] = call.args.as_slice() else {
             return Err(geometry::bad_count());
         };
         let failed = || {
-            AutoError::excel(
-                1004,
-                "Unable to set the Visible property of the Worksheet class",
-            )
+            if matches!(target.key, ObjectKey::Worksheet { .. }) {
+                AutoError::excel(
+                    1004,
+                    "Unable to set the Visible property of the Worksheet class",
+                )
+            } else {
+                AutoError::not_modelled("Chart.Visible on an invalid visibility change", OWNER)
+            }
         };
         let visibility = match value {
             AutoValue::Bool(true) => SheetVisibility::Visible,
@@ -393,10 +394,10 @@ impl WorkbookAutomation {
             }
             _ => return Err(geometry::type_mismatch()),
         };
-        let sheet = Self::worksheet_sheet(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
+            let sheet = Self::visibility_sheet(target, &meta)?;
             let model = session.host().model();
             let sheets = model.sheets();
             let pos = sheets
