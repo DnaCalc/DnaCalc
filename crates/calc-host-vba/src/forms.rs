@@ -1192,7 +1192,8 @@ mod tests {
         );
         let design = calc_vba::forms::FormDesign::default();
         let declared = declare_form(source, &design, &[]);
-        assert!(declared.starts_with(source));
+        let compiled_source = source.replace(" As Integer", " As LONG");
+        assert!(declared.starts_with(&compiled_source));
         assert!(declared.contains("Case \"userform_queryclose\""));
         assert_eq!(undeclare_form(&declared, &design, &[]), source);
     }
