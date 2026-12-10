@@ -231,13 +231,15 @@ fn declining_interval_depreciation(
         return Err(WorksheetErrorCode::Num);
     }
     if no_switch {
-        if start_period == end_period {
-            return Ok(0.0);
-        }
         let mut year = start_period.floor();
         let mut total = 0.0;
-        while year < end_period {
+        loop {
             let dep = ddb_period_depreciation(cost, salvage, life, year + 1.0, factor)?;
+            // Excel evaluates the first annual charge for an empty interval. Equal
+            // fractional endpoints proceed through the separate partial products.
+            if year == end_period {
+                break;
+            }
             // Excel rounds these partial products separately, even when both
             // bounds lie in the same year. The final fraction is formed by
             // subtracting the unused tail from one; end-year loses observed
@@ -255,10 +257,10 @@ fn declining_interval_depreciation(
                 (start_period - year).max(0.0),
             ))?;
             total = crate::ported::excel_numeric::excel_x87_add(total, crate::ported::excel_numeric::excel_x87_sub(final_part, initial_part));
-            if dep == 0.0 {
+            year += 1.0;
+            if dep == 0.0 || year >= end_period {
                 break;
             }
-            year += 1.0;
         }
         // The partial products publish subnormals as zero, but subtraction
         // of two normal products may return a nonzero subnormal Value2.
