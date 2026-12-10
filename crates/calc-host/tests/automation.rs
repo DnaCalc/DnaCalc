@@ -18380,6 +18380,50 @@ fn dc_xki2a__special_cells_last_cell_uses_the_worksheet_extent() {
     assert_eq!(last(&whole_sheet), "$C$5");
 }
 
+/// Excel's xlCellTypeAllValidation searches rule areas, including cells with no entry.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b7k85__special_cells_returns_data_validation_areas() {
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part).replace(
+        "</worksheet>",
+        r#"<dataValidations count="1"><dataValidation type="list" sqref="B2:B4 D7"><formula1>"one,two"</formula1></dataValidation></dataValidations></worksheet>"#,
+    );
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let validation_cells = |target: &ObjectRef| {
+        invoke_kind(
+            &model,
+            target,
+            "SpecialCells",
+            InvokeKind::Method,
+            vec![AutoValue::I4(-4174)],
+        )
+    };
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let cells = obj(invoke(&model, &sheet, "Cells", vec![]).unwrap());
+    for (target, expected) in [
+        (cells, "$B$2:$B$4,$D$7"),
+        (range(&model, "A1"), "$B$2:$B$4,$D$7"),
+        (range(&model, "A3:C5"), "$B$3:$B$4"),
+    ] {
+        let hit = obj(validation_cells(&target).unwrap());
+        assert_eq!(text(&model, &hit, "Address"), expected);
+    }
+    let error = validation_cells(&range(&model, "E1:E2")).unwrap_err();
+    assert_eq!(error.number(), 1004);
+    assert_eq!(error.description(), "No cells were found.");
+}
+
 /// Excel 16.0.20625, mac1 Windows case 4. SmallScroll skips hidden row 2.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -4,6 +4,7 @@ use calc_object_model::ReportItem;
 use calc_session_types::SheetBoundary;
 
 const XL_CELL_TYPE_LAST_CELL: i64 = 11;
+const XL_CELL_TYPE_ALL_VALIDATION: i64 = -4174;
 
 impl WorkbookAutomation {
     pub(super) fn register_navigation(handlers: &mut Handlers<Self>) {
@@ -430,13 +431,22 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `xlCellTypeLastCell` is the same worksheet boundary as Ctrl+End.
+    /// Returns the same validation areas as Go To Special or the same last cell as Ctrl+End.
     fn range_special_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 2 || call.arg(0).is_missing() {
             return Err(geometry::bad_count());
         }
         let unsupported = |what| AutoError::not_modelled(what, "dc-oxh8w");
-        if geometry::integer(call.arg(0))? != XL_CELL_TYPE_LAST_CELL || !call.arg(1).is_missing() {
+        let kind = geometry::integer(call.arg(0))?;
+        if kind == XL_CELL_TYPE_ALL_VALIDATION {
+            return self.with_range(target, |access, meta, range, _| {
+                let areas = crate::validation_areas(&meta.model, range.areas());
+                let result = ReferenceLike::from_areas(areas)
+                    .map_err(|_| AutoError::excel(1004, "No cells were found."))?;
+                self.acquire(access, &result, RangeAxis::Cells)
+            });
+        }
+        if kind != XL_CELL_TYPE_LAST_CELL || !call.arg(1).is_missing() {
             return Err(unsupported("Range.SpecialCells Type or Value"));
         }
         self.with_range(target, |access, _, range, _| {

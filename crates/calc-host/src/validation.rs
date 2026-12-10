@@ -22,8 +22,8 @@ use crate::conditional::projected_value;
 use crate::state::HostState;
 use crate::{ProjectionRequest, project};
 use calc_doc::Validation;
-use calc_doc_model::CellInput;
-use calc_doc_model::value::{CalcValue, CellKey, CoreRef};
+use calc_doc_model::{CellInput, ModelRoot};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea};
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::fmt;
 
@@ -161,6 +161,40 @@ fn failure_of(validation: &Validation) -> ValidationFailure {
                     .into()
             }),
     }
+}
+
+/// Areas with validation rules in a worksheet selection, including empty cells. A single
+/// selected cell searches the whole worksheet, as in Go To Special.
+pub fn validation_areas(model: &ModelRoot, selection: &[GridArea]) -> Vec<GridArea> {
+    let Some(first) = selection.first() else {
+        return Vec::new();
+    };
+    let sheet = first.sheet();
+    let whole_sheet = [GridArea::full_sheet(sheet)];
+    let scope = if selection.len() == 1 && first.cell_count() == 1 {
+        &whole_sheet
+    } else {
+        selection
+    };
+    let mut found = Vec::new();
+    for (top, left, bottom, right) in model
+        .definitions()
+        .validations(sheet)
+        .iter()
+        .flat_map(|rule| rule.areas.iter().copied())
+    {
+        let (Ok(first), Ok(last)) = (CellKey::new(sheet, top, left), CellKey::new(sheet, bottom, right))
+        else {
+            continue;
+        };
+        let area = GridArea::new(first, last).expect("both keys are on the same worksheet");
+        for overlap in scope.iter().filter_map(|clip| area.intersection(*clip)) {
+            if !found.contains(&overlap) {
+                found.push(overlap);
+            }
+        }
+    }
+    found
 }
 
 impl HostState {
