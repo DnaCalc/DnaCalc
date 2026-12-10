@@ -3,7 +3,7 @@
 //! profile; the file's own `sheetProtection` (a sheet that loaded protected) counts as contents-protected too.
 use super::cells::{XL_SHIFT_DOWN, XL_SHIFT_UP};
 use super::*;
-use crate::HostState;
+use crate::{Allow, Editor, HostState, ProtectedEdit};
 use crate::value::{MAX_COLUMNS, MAX_ROWS};
 
 const OWNER: &str = "dc-9b7zd";
@@ -31,7 +31,9 @@ pub(crate) struct ProtectionSave {
     pub(crate) contents: bool,
     objects: bool,
     scenarios: bool,
-    allow: [bool; 11],
+    pub(crate) allow: [bool; 11],
+    /// `UserInterfaceOnly`: held for the session (programs may edit), never saved (dc-l74t0).
+    pub(crate) user_interface_only: bool,
 }
 
 impl ProtectionSave {
@@ -71,6 +73,7 @@ impl SheetProtect {
             objects: self.drawing_objects,
             scenarios: self.scenarios,
             allow: self.allow,
+            user_interface_only: self.user_interface_only,
         }
     }
 
@@ -161,15 +164,6 @@ fn base64_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Index into [`SheetProtect::allow`].
-#[derive(Clone, Copy)]
-pub(super) enum Allow {
-    InsertingColumns = 3,
-    InsertingRows = 4,
-    DeletingColumns = 6,
-    DeletingRows = 7,
-    Filtering = 9,
-}
 
 /// Whether the cells of style `style` are locked: the format's own flag, else its cell style's, else locked.
 pub(crate) fn style_locked(host: &HostState, style: u32) -> bool {
@@ -253,10 +247,19 @@ impl WorkbookAutomation {
         );
     }
 
-    /// The protection a sheet has now: what a macro set, else what the file holds.
+    /// The protection a sheet has now: what a macro's Protect or Unprotect left in the host this session, else what
+    /// the file holds (the host's one record, [`HostState::sheet_protection`], dc-l74t0).
     fn sheet_protection(&self, host: &HostState, sheet: SheetId) -> Option<SheetProtect> {
-        if let Some(held) = self.with_book_state(|state| state.sheet_protect.get(&sheet).cloned()) {
-            return held;
+        if let Some(held) = host.sheet_protection_saves.get(&sheet) {
+            return held.as_ref().map(|save| SheetProtect {
+                password: save.password.clone(),
+                file_hash: None,
+                drawing_objects: save.objects,
+                contents: save.contents,
+                scenarios: save.scenarios,
+                user_interface_only: save.user_interface_only,
+                allow: save.allow,
+            });
         }
         let loaded = host.loaded().sheet(sheet)?;
         let file = loaded.protection();
@@ -293,24 +296,20 @@ impl WorkbookAutomation {
         session: &HostSession,
         reference: &ReferenceLike,
     ) -> Result<(), AutoError> {
-        let host = session.host();
         for area in reference.areas() {
-            let Some(held) = self.sheet_protection(host, area.sheet()) else {
-                continue;
-            };
-            if !held.contents || held.user_interface_only {
-                continue;
-            }
-            let samples = crate::format::format_samples(host, std::slice::from_ref(area))
-                .map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
-            if samples
-                .into_iter()
-                .any(|at| style_locked(host, host.cell_style(at)))
-            {
-                return Err(protected_sheet());
-            }
+            self.guard_edit(session, area.sheet(), ProtectedEdit::Cells(std::slice::from_ref(area)))?;
         }
         Ok(())
+    }
+
+    /// A macro's `edit` of `sheet`: 1004 "protected sheet" when the sheet's protection refuses it to a program
+    /// ([`HostState::protection_refuses_for`], the one rule for every protection gate, dc-l74t0).
+    pub(super) fn guard_edit(&self, session: &HostSession, sheet: SheetId, edit: ProtectedEdit<'_>) -> Result<(), AutoError> {
+        match session.host().protection_refuses_for(sheet, Editor::Program, edit) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(protected_sheet()),
+            Err(reason) => Err(AutoError::not_modelled(reason, OWNER)),
+        }
     }
 
     /// A macro's write to one area: [`Self::guard_locked`] for a [`GridArea`].
@@ -471,10 +470,7 @@ impl WorkbookAutomation {
         session: &HostSession,
         sheet: SheetId,
     ) -> Result<(), AutoError> {
-        match self.sheet_protection(session.host(), sheet) {
-            Some(held) if held.contents && !held.user_interface_only => Err(protected_sheet()),
-            _ => Ok(()),
-        }
+        self.guard_edit(session, sheet, ProtectedEdit::Sheet)
     }
 
     fn worksheet_protect(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -518,7 +514,6 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             match self.sheet_protection(session.host(), sheet) {
                 None => {
-                    self.with_book_state(|state| state.sheet_protect.insert(sheet, Some(protect.clone())));
                     session
                         .host
                         .sheet_protection_saves
@@ -538,7 +533,6 @@ impl WorkbookAutomation {
                     if !held.password_matches(&given)? {
                         return Err(wrong_password());
                     }
-                    self.with_book_state(|state| state.sheet_protect.insert(sheet, Some(protect.clone())));
                     session
                         .host
                         .sheet_protection_saves
@@ -600,7 +594,6 @@ impl WorkbookAutomation {
                     _ => return Err(wrong_password()),
                 }
             }
-            self.with_book_state(|state| state.sheet_protect.insert(sheet, None));
             session.host.sheet_protection_saves.insert(sheet, None);
             Ok(AutoValue::Empty)
         })

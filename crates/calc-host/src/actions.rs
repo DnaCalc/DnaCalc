@@ -1704,7 +1704,7 @@ fn axis_formats(
     if loaded.is_some_and(|s| s.geometry().outline_unsupported) {
         return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
     }
-    if loaded.is_some_and(|s| s.protected()) && host.sheet_contents_protected(sheet) {
+    if host.sheet_edit_refused(sheet) {
         return Err("Dimensions on a protected sheet are not available here".to_owned());
     }
     let axis = if rows {
@@ -2085,7 +2085,7 @@ pub(crate) fn conditional_edits(
     if revision != host.revision().get() {
         return Err("Rules changed; reopen the current rule and try again".into());
     }
-    if host.loaded().sheet(sheet).is_some_and(|s| s.protected()) {
+    if host.sheet_edit_refused(sheet) {
         return Err("Worksheet protection prevents conditional rule edits".into());
     }
     if host

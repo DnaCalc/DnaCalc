@@ -28,7 +28,11 @@ pub(crate) fn shift_cell_edits_from(
         return Err("The worksheet is unavailable".into());
     }
     let loaded = host.loaded().sheet(area.sheet());
-    if loaded.is_some_and(|s| s.protected()) {
+    // A program's Insert or Delete has met Range.Insert/Delete's protection rule (guard_shift) already.
+    if host
+        .protection_refuses(area.sheet(), crate::ProtectedEdit::Checked)
+        .unwrap_or(true)
+    {
         return Err("Cell shifts on protected worksheets are unavailable (dc-971p)".into());
     }
     if area.cell_count() > 10000 {

@@ -254,6 +254,8 @@ pub struct HostState {
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
     pub(crate) sheet_protection_saves:
         std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
+    /// Who the edit under way comes from (dc-l74t0): a program inside an object-model write, else a person.
+    pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
@@ -747,6 +749,7 @@ impl HostState {
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
+            editor: crate::Editor::Person,
             display_objects: None,
             vba_project: None,
         };
