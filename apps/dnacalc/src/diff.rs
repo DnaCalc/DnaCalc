@@ -12,20 +12,21 @@ use calc_host::ProjectedValue;
 use serde_json::{Value, json};
 
 pub(crate) fn diff(cli: &Cli) -> Result<(Value, u8), Failure> {
-    let mut book = session::open(cli)?;
-    let sheets: Vec<_> = book.session.host().sheets().iter().map(|s| s.id()).collect();
+    let book = session::open(cli)?;
+    let mut session = book.session.borrow_mut();
+    let sheets: Vec<_> = session.host().sheets().iter().map(|s| s.id()).collect();
     let mut formulas = Vec::new();
     for sheet in sheets {
-        formulas.extend(book.session.host().formula_cells(sheet));
+        formulas.extend(session.host().formula_cells(sheet));
     }
-    let cached = session::project(&book.session, formulas.clone());
-    session::recalculate(&mut book.session)?;
-    let calculated = session::project(&book.session, formulas.clone());
+    let cached = session::project(&session, formulas.clone());
+    session::recalculate(&mut session)?;
+    let calculated = session::project(&session, formulas.clone());
 
     let mut counts = [0u64; 5];
     let mut rows = Vec::new();
     for (before, after) in cached.iter().zip(&calculated) {
-        let cell = session::a1(&book.session, before.at());
+        let cell = session::a1(&session, before.at());
         let expected = match before.value() {
             ProjectedValue::FileCached(c) => Some(c.value().to_value()),
             _ => None,

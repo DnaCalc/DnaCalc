@@ -4,7 +4,7 @@ use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
 use calc_macro_security::MacroSecurity;
 use dna_calc_protocol::{AddinList, LoadedAddin};
-use std::path::Path;
+use std::{path::{Path, PathBuf}, rc::Rc};
 
 /// One xlSet: the cells and the value (none clears them).
 pub(crate) type CellSet = (calc_host::value::ReferenceLike, Option<calc_host::value::CalcValue>);
@@ -46,6 +46,93 @@ fn native_path(path: &str) -> bool {
     name.ends_with(".xll") || name.ends_with(".so") || name.contains(".so.")
 }
 
+pub(crate) fn vba_path(path: &str) -> bool {
+    Path::new(path).extension().and_then(|extension| extension.to_str())
+        .is_some_and(|extension| ["xla", "xlam"].iter().any(|kind| extension.eq_ignore_ascii_case(kind)))
+}
+
+fn admit_vba(level: MacroSecurity) -> Result<calc_macro_security::VbaPolicy, String> {
+    level.vba_policy().ok_or_else(|| "Choose Guarded or Unguarded to load an Excel VBA add-in".into())
+}
+
+#[derive(Default)]
+pub(crate) struct VbaAddins {
+    loaded: Vec<VbaEntry>,
+}
+
+struct VbaEntry {
+    path: PathBuf,
+    addin: calc_host_vba::VbaAddin,
+    notes: Vec<String>,
+}
+
+impl VbaAddins {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.loaded.is_empty()
+    }
+
+    pub(crate) fn load(
+        &mut self,
+        path: &str,
+        level: MacroSecurity,
+        runtime: &Rc<calc_host::automation::HostRuntime>,
+        base: &CallableTable,
+        install: bool,
+        steps: u64,
+    ) -> Result<(), String> {
+        let policy = admit_vba(level)?;
+        let canonical = std::fs::canonicalize(path).map_err(|why| format!("{path}: {why}"))?;
+        if self.loaded.iter().any(|entry| entry.path == canonical) {
+            return Err(format!("{path} is already loaded"));
+        }
+        let name = crate::session::file_name(path);
+        let bytes = std::fs::read(&canonical).map_err(|why| format!("{path}: {why}"))?;
+        let by = format!("add-in load at {}", level.key());
+        let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
+        let location = canonical.to_string_lossy().replace('/', "\\");
+        let addin = calc_host_vba::VbaAddin::prepare(runtime, &name, &location, bytes, &grant, steps)
+            .map_err(|why| format!("{path}: {why}"))?;
+        self.functions(base)?.add_from(&addin.functions())?;
+        let notes = addin.install(install);
+        self.loaded.push(VbaEntry { path: canonical, addin, notes });
+        Ok(())
+    }
+
+    pub(crate) fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {
+        let mut functions = base.clone();
+        for entry in &self.loaded {
+            functions.add_from(&entry.addin.functions())?;
+        }
+        Ok(functions)
+    }
+
+    pub(crate) fn unload(&mut self, path: &str) -> Result<(), String> {
+        let canonical = std::fs::canonicalize(path).ok();
+        let index = self.loaded.iter().position(|entry| {
+            entry.path == Path::new(path) || canonical.as_ref() == Some(&entry.path)
+        }).ok_or_else(|| format!("{path} is not loaded"))?;
+        self.loaded[index].addin.uninstall()?;
+        self.loaded.remove(index);
+        Ok(())
+    }
+
+    pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
+        self.loaded.iter().map(|entry| {
+            let functions = entry.addin.functions();
+            let names = functions.registrations()
+                .filter(|(provider, name)| provider.is_none() && !name.contains('.'))
+                .map(|(_, name)| name.to_owned())
+                .collect();
+            LoadedAddin {
+                path: entry.path.to_string_lossy().into(),
+                kind: "VBA".into(),
+                functions: names,
+                notes: entry.notes.clone(),
+            }
+        })
+    }
+}
+
 fn admit_native(level: MacroSecurity) -> Result<(), String> {
     if level != MacroSecurity::Unguarded {
         return Err(format!(
@@ -64,7 +151,10 @@ impl ApplicationAddins {
         if paths.iter().any(|path| native_path(path)) {
             admit_native(level)?;
         }
-        if paths.iter().any(|path| !native_path(path)) {
+        if paths.iter().any(|path| vba_path(path)) {
+            admit_vba(level)?;
+        }
+        if paths.iter().any(|path| !native_path(path) && !vba_path(path)) {
             calc_addin_host::JsBackend::QuickJs.admit(level)?;
         }
         Ok(())
@@ -76,8 +166,8 @@ impl ApplicationAddins {
         document: &Document<'_>,
     ) -> Result<Self, String> {
         Self::admit(paths, level)?;
-        let (native, office): (Vec<_>, Vec<_>) =
-            paths.iter().cloned().partition(|path| native_path(path));
+        let (native, office): (Vec<_>, Vec<_>) = paths.iter().filter(|path| !vba_path(path))
+            .cloned().partition(|path| native_path(path));
         let office = OfficeAddins::load(&office, level)?;
         let functions = office.functions().clone();
         let mut addins = Self {
@@ -99,10 +189,6 @@ impl ApplicationAddins {
 
     pub(crate) fn functions(&self) -> &CallableTable {
         &self.functions
-    }
-
-    pub(crate) fn has_functions(&self) -> bool {
-        self.functions.names().next().is_some()
     }
 
     pub(crate) fn native_enabled(&self) -> bool {

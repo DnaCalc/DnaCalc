@@ -647,6 +647,10 @@ impl Workbook {
         self.session.clone()
     }
 
+    pub(crate) fn macro_events(&self) -> Option<&Rc<calc_host_vba::WorkbookEvents>> {
+        self.macro_events.as_ref()
+    }
+
     pub fn session(&self) -> std::cell::Ref<'_, HostSession> {
         self.session.borrow()
     }

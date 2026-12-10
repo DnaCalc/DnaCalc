@@ -32,6 +32,9 @@ mod cells;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/support/native_addin.rs"]
 mod native_addin_fixture;
+#[cfg(test)]
+#[path = "../tests/support/vba_addin.rs"]
+mod vba_addin_fixture;
 mod diff;
 mod office_addins;
 mod office_connection;
@@ -67,6 +70,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
+                         Excel VBA add-ins (.xlam or .xla) require --macro-level guarded or unguarded.
                          Office manifests use local resources relative to the manifest. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.

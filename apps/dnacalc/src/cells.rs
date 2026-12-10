@@ -6,12 +6,12 @@ use calc_host::{HostSession, Selection, SkinIntent};
 use calc_host_vba::{DialogAnswer, DialogAnswers, DialogCall};
 use serde_json::{Value, json};
 
-fn counts(book: &session::Book) -> (u64, u64, u64, u64) {
-    let sheets: Vec<_> = book.session.host().sheets().iter().map(|s| s.id()).collect();
+fn counts(session: &HostSession) -> (u64, u64, u64, u64) {
+    let sheets: Vec<_> = session.host().sheets().iter().map(|s| s.id()).collect();
     let (mut total, mut calculated, mut refused, mut other) = (0, 0, 0, 0);
     for sheet in sheets {
-        let formulas = book.session.host().formula_cells(sheet);
-        for cell in session::project(&book.session, formulas) {
+        let formulas = session.host().formula_cells(sheet);
+        for cell in session::project(session, formulas) {
             total += 1;
             match provenance(cell.value()).0 {
                 "calculated" => calculated += 1,
@@ -24,7 +24,7 @@ fn counts(book: &session::Book) -> (u64, u64, u64, u64) {
 }
 
 fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Value, u8) {
-    let (total, calculated, refused, other) = counts(book);
+    let (total, calculated, refused, other) = counts(&book.session.borrow());
     let mut report = json!({
         "book": cli.book,
         "macros": book.macros,
@@ -43,10 +43,10 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
     if !cli.positional.is_empty() {
         return Err(fail(crate::USAGE));
     }
-    let mut book = session::open(cli)?;
-    session::recalculate(&mut book.session)?;
+    let book = session::open(cli)?;
+    session::recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
         None => None,
     };
     Ok(summary(&book, cli, saved))
@@ -56,20 +56,21 @@ pub(crate) fn get(cli: &Cli) -> Result<(Value, u8), Failure> {
     if cli.positional.is_empty() {
         return Err(fail("get needs at least one cell"));
     }
-    let mut book = session::open(cli)?;
+    let book = session::open(cli)?;
+    let mut session = book.session.borrow_mut();
     let at: Vec<_> = cli
         .positional
         .iter()
-        .map(|t| session::parse_cell(&book.session, t))
+        .map(|t| session::parse_cell(&session, t))
         .collect::<Result<_, _>>()?;
-    let before = session::project(&book.session, at.clone());
-    session::recalculate(&mut book.session)?;
-    let after = session::project(&book.session, at);
+    let before = session::project(&session, at.clone());
+    session::recalculate(&mut session)?;
+    let after = session::project(&session, at);
     let cells: Vec<Value> = before
         .iter()
         .zip(&after)
         .map(|(b, a)| {
-            let mut row = cell_json(&book.session, a);
+            let mut row = cell_json(&session, a);
             if let (_, Some(cached), _) = provenance(b.value())
                 && provenance(b.value()).0 == "file-cached"
             {
@@ -85,11 +86,12 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     if cli.positional.is_empty() || cli.positional.len() % 2 != 0 {
         return Err(fail("set needs <cell> <text> pairs"));
     }
-    let mut book = session::open(cli)?;
+    let book = session::open(cli)?;
+    let mut session = book.session.borrow_mut();
     let mut at = Vec::new();
     for pair in cli.positional.chunks(2) {
-        let cell = session::parse_cell(&book.session, &pair[0])?;
-        let receipt = book.session.dispatch(SkinIntent::EnterCell {
+        let cell = session::parse_cell(&session, &pair[0])?;
+        let receipt = session.dispatch(SkinIntent::EnterCell {
             at: cell,
             text: pair[1].clone(),
         });
@@ -98,13 +100,14 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
         }
         at.push(cell);
     }
-    session::recalculate(&mut book.session)?;
+    session::recalculate(&mut session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut session, &cli.book, path)?)),
         None => None,
     };
-    let after = session::project(&book.session, at);
-    let cells: Vec<Value> = after.iter().map(|c| cell_json(&book.session, c)).collect();
+    let after = session::project(&session, at);
+    let cells: Vec<Value> = after.iter().map(|c| cell_json(&session, c)).collect();
+    drop(session);
     let (mut report, code) = summary(&book, cli, saved);
     report["cells"] = json!(cells);
     Ok((report, code))
@@ -294,7 +297,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
             "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
         )));
     }
-    let mut book = session::open_with_answers(cli, Some(answers))?;
+    let book = session::open_with_answers(cli, Some(answers))?;
     let Some(project) = book.project.clone() else {
         let why = book.macros["reason"]
             .as_str()
@@ -304,13 +307,13 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     let args: Vec<_> = cli.macro_args.iter().map(|a| procedure_argument(a)).collect();
     // The command route: the Sub or Function runs against the live workbook session.
-    let record = project.run_procedure_with_dialog_answers(&mut book.session, name, &args, answers);
+    let record = project.run_procedure_with_dialog_answers(&mut book.session.borrow_mut(), name, &args, answers);
     if let calc_host_vba::Outcome::NotCallable(why) = &record.outcome {
         return Err(fail(format!("{name} was not run: {why}")));
     }
-    session::recalculate(&mut book.session)?;
+    session::recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session, &cli.book, path)?)),
+        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
         None => None,
     };
     let mut report = json!({
@@ -340,45 +343,47 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         return Err(fail("the macro level is off; pass --macro-level guarded or unguarded"));
     }
     let (opened, dialogs) = answers.capture(|| {
-        let mut book = session::open_with_answers(cli, Some(answers))?;
-        if book.project.is_none() {
+        let book = session::open_with_answers(cli, Some(answers))?;
+        if book.project.is_none() && book.vba_addins.is_empty() {
             let reason = book.macros["reason"].as_str().unwrap_or("the file has no VBA project");
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
-        let calculation = session::drain(&mut book.session);
-        let at_open = book.session.workbook_event_failures();
+        let mut session = book.session.borrow_mut();
+        let calculation = session::drain(&mut session);
+        let at_open = session.workbook_event_failures();
         let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
-        let open_revision = book.session.host().revision().get();
+        let open_revision = session.host().revision().get();
         let actions = if calculation.is_ok() {
-            run_actions(&mut book.session, &cli.run_actions)
+            run_actions(&mut session, &cli.run_actions)
         } else {
             Ok(())
         };
+        drop(session);
         Ok((book, calculation, last_open_failure, open_revision, actions))
     });
-    let (mut book, calculation, last_open_failure, open_revision, actions) = opened?;
+    let (book, calculation, last_open_failure, open_revision, actions) = opened?;
+    let mut session = book.session.borrow_mut();
     let at = cli
         .positional
         .iter()
-        .map(|cell| session::parse_cell(&book.session, cell))
+        .map(|cell| session::parse_cell(&session, cell))
         .collect::<Result<_, _>>()?;
-    let cells: Vec<_> = session::project(&book.session, at)
+    let cells: Vec<_> = session::project(&session, at)
         .iter()
-        .map(|cell| cell_json(&book.session, cell))
+        .map(|cell| cell_json(&session, cell))
         .collect();
-    let events = book.session.workbook_event_failures();
+    let events = session.workbook_event_failures();
     let failures: Vec<_> = events.failures.iter().map(|failure| json!({
         "event": format!("{:?}", failure.event),
         "sequence": failure.sequence,
         "phase": if failure.sequence <= last_open_failure { "open" } else { "action" },
         "reason": failure.reason,
     })).collect();
-    let host = book.session.host();
+    let host = session.host();
     let initial_sheet = host.loaded().active_sheet().or_else(|| host.sheets().first().map(|s| s.id()));
-    let active_sheet = book
-        .session
+    let active_sheet = session
         .active_chart()
-        .or_else(|| book.session.selection().active.map(|at| at.sheet()))
+        .or_else(|| session.selection().active.map(|at| at.sheet()))
         .or(initial_sheet);
     let name = |id| {
         host.sheets()
@@ -386,22 +391,27 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             .find(|sheet| Some(sheet.id()) == id)
             .map(|sheet| sheet.name().text().to_string_lossy())
     };
+    let addins: Vec<_> = book.vba_addins.list().collect();
     let code = u8::from(
+        addins.iter().any(|addin| !addin.notes.is_empty()) ||
         !failures.is_empty() || events.omitted > 0 || calculation.is_err() || actions.is_err(),
     );
     let mut report = json!({
         "book": cli.book,
         "macros": book.macros,
         "open_revision": open_revision,
-        "revision": book.session.host().revision().get(),
+        "revision": session.host().revision().get(),
         "initial_sheet": name(initial_sheet),
         "active_sheet": name(active_sheet),
-        "events_enabled": book.session.workbook_events_enabled(),
+        "events_enabled": session.workbook_events_enabled(),
         "event_failures": failures,
         "event_failures_omitted": events.omitted,
         "cells": cells,
         "dialogs": dialog_rows(&dialogs),
     });
+    if !addins.is_empty() {
+        report["addins"] = json!(addins);
+    }
     if let Err(failure) = calculation {
         report["calculation_error"] = json!(failure.message);
     }
@@ -411,7 +421,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if code == 0
         && let Some(path) = &cli.out
     {
-        let bytes = session::save(&mut book.session, &cli.book, path)?;
+        let bytes = session::save(&mut session, &cli.book, path)?;
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
     Ok((report, code))
@@ -472,12 +482,12 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
             continue;
         }
         let missing = fixture.clone().unwrap_or_default();
-        let mut book = session::reopen_with_addins(cli, &prepared, answers, addins.clone())?;
+        let book = session::reopen_with_addins(cli, &prepared, answers, addins.clone())?;
         let Some(project) = book.project.clone() else {
             return Err(fail("the project was not admitted on reopening"));
         };
         let record = project.run_procedure_with_dialog_answers(
-            &mut book.session, &qualified, &missing, answers,
+            &mut book.session.borrow_mut(), &qualified, &missing, answers,
         );
         match &record.outcome {
             calc_host_vba::Outcome::Success(_) => success += 1,

@@ -193,6 +193,11 @@ impl HostRuntime {
     pub fn opener_events_enabled(&self) -> bool {
         self.app.enable_events.get()
     }
+
+    fn is_addin(&self, workbook: u64) -> bool {
+        self.book_state.borrow().get(&workbook).is_some_and(|book| book.is_addin)
+    }
+
     /// Register `handle` as an open workbook of this runtime (once). Drops workbooks whose handle is gone.
     /// A handle that cannot name its identity (never connected) is not registered.
     pub fn attach_book(
@@ -224,18 +229,22 @@ impl HostRuntime {
             let existing = books
                 .entries
                 .iter_mut()
-                .find(|e| std::ptr::addr_eq(e.automation.as_ptr(), Rc::as_ptr(handle)));
+                .find(|e| e.id == workbook);
             match existing {
                 Some(entry) => {
                     if runner.is_some() {
                         // A lent runner never replaces the runner of a session the application owns.
                         if owned || !entry.owned {
+                            entry.automation = Rc::downgrade(handle);
                             entry.runner = runner;
                             entry.owned |= owned;
                         }
                     }
                 }
                 None => books.entries.push(Entry { id: workbook, automation: Rc::downgrade(handle), runner, owned }),
+            }
+            if self.is_addin(workbook) {
+                return;
             }
             if activate || books.active == 0 {
                 books.active = workbook;
@@ -254,6 +263,29 @@ impl HostRuntime {
             .iter()
             .filter(|e| e.automation.strong_count() > 0)
             .count()
+    }
+
+    /// Make a visible workbook current for the application's Automation callers.
+    pub fn activate_workbook(&self, id: u64) {
+        if self.is_addin(id) {
+            return;
+        }
+        let mut books = self.books.borrow_mut();
+        books.active = id;
+        books.history.retain(|other| *other != id);
+        books.history.insert(0, id);
+    }
+
+    /// Remove a workbook from the application and release its session after the owner closes it.
+    pub fn detach_workbook(&self, id: u64) {
+        self.release_session(id);
+        let mut books = self.books.borrow_mut();
+        books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
+        books.history.retain(|other| *other != id);
+        books.read_only.retain(|other| *other != id);
+        if books.active == id {
+            books.active = books.history.first().copied().unwrap_or(0);
+        }
     }
 
     /// Deliver F12 to its registered macro. False lets the application open Save As.
@@ -435,6 +467,7 @@ pub(super) struct Listed {
     pub id: u64,
     pub automation: Option<Rc<dyn crate::runtime::BookHandle>>,
     pub owned: bool,
+    is_addin: bool,
     pub full_name: String,
     pub runner: Option<Rc<dyn BookRunner>>,
 }
@@ -480,6 +513,7 @@ impl WorkbookAutomation {
                         id,
                         automation: Some(automation),
                         owned: e.owned,
+                        is_addin: self.runtime().is_addin(id),
                         full_name,
                         runner: e.runner.clone(),
                     })
@@ -491,6 +525,7 @@ impl WorkbookAutomation {
                 id: meta.workbook,
                 automation: None,
                 owned: false,
+                is_addin: self.runtime().is_addin(meta.workbook),
                 full_name: self.book_full_name(&meta),
                 runner: None,
             });
@@ -551,6 +586,7 @@ impl WorkbookAutomation {
             Self::workbook_read_only,
         );
         handlers.on("Workbooks", "Close", InvokeKind::Method, Self::books_close);
+        handlers.on("Workbook", "IsAddin", InvokeKind::Get, Self::workbook_is_addin);
         handlers.on("Application", "MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on("Application", "_MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on(
@@ -650,29 +686,36 @@ impl WorkbookAutomation {
         })
     }
 
-    pub(super) fn active_book_id(&self, fallback: u64) -> Result<u64, AutoError> {
+    fn active_visible_book(&self, fallback: u64) -> Result<Option<u64>, AutoError> {
         let books = self.open_books()?;
-        let active = self.runtime().with_books(|books| books.borrow().active);
+        let runtime = self.runtime();
+        let active = runtime.with_books(|books| books.borrow().active);
         Ok(books
             .iter()
             .find(|b| {
                 b.id == active
+                    && !b.is_addin
                     && (b.id == fallback
                         || b.owned
                         || b.automation.as_ref().is_some_and(|a| a.is_lent()))
             })
-            .map_or(fallback, |b| b.id))
+            .map(|b| b.id)
+            .or_else(|| (!runtime.is_addin(fallback)).then_some(fallback)))
+    }
+    pub(super) fn active_book_id(&self, fallback: u64) -> Result<u64, AutoError> {
+        self.active_visible_book(fallback)?
+            .ok_or_else(|| AutoError::excel(91, "There is no active workbook"))
     }
     fn active_workbook(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(Self::book_object(self.active_book_id(meta.workbook)?))
+            Ok(self.active_visible_book(meta.workbook)?.map_or(AutoValue::Empty, Self::book_object))
         })
     }
     fn books_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             no_args(call)?;
-            Ok(AutoValue::I4(self.open_books()?.len() as i32))
+            Ok(AutoValue::I4(self.open_books()?.iter().filter(|book| !book.is_addin).count() as i32))
         })
     }
     fn books_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -762,12 +805,7 @@ impl WorkbookAutomation {
         })
     }
     fn make_active(&self, id: u64) {
-        self.runtime().with_books(|books| {
-            let mut books = books.borrow_mut();
-            books.active = id;
-            books.history.retain(|h| *h != id);
-            books.history.insert(0, id);
-        });
+        self.runtime().activate_workbook(id);
     }
     /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
     fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
@@ -785,6 +823,12 @@ impl WorkbookAutomation {
             Ok(AutoValue::Bool(self.runtime().with_books(|books| {
                 books.borrow().read_only.contains(&meta.workbook)
             })))
+        })
+    }
+    fn workbook_is_addin(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| {
+            no_args(call)?;
+            Ok(AutoValue::Bool(self.runtime().is_addin(meta.workbook)))
         })
     }
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -916,8 +960,20 @@ impl WorkbookAutomation {
         let books = self.open_books().ok()?;
         let id = self.foreign_owner(target, &books)?;
         let book = books.into_iter().find(|b| b.id == id)?;
-        if matches!(target.key, ObjectKey::Workbook(_)) && call.member.name == "Close" {
-            return Some(self.close_book(&book, call));
+        if matches!(target.key, ObjectKey::Workbook(_)) {
+            // These properties belong to the workbook registry. In a UDF, the
+            // consumer workbook can already be borrowed by its calculation.
+            let identity = match call.member.name.as_str() {
+                "Name" => Some(AutoValue::text(book_name(&book.full_name))),
+                "FullName" => Some(AutoValue::text(&book.full_name)),
+                "Path" => Some(AutoValue::text(book_path(&book.full_name))),
+                "IsAddin" => Some(AutoValue::Bool(book.is_addin)),
+                "Close" => return Some(self.close_book(&book, call)),
+                _ => None,
+            };
+            if let Some(value) = identity {
+                return Some(no_args(call).map(|()| value));
+            }
         }
         if let Some(automation) = book.automation.as_ref().filter(|a| a.is_lent()) {
             return Some(automation.invoke_in(target, call));
@@ -925,33 +981,20 @@ impl WorkbookAutomation {
         if let Some(runner) = &book.runner {
             return Some(runner.invoke(target, call));
         }
-        // A workbook with no session to route to still answers who it is.
-        let identity = matches!(target.key, ObjectKey::Workbook(_))
-            && matches!(
-                call.member.name.as_str(),
-                "Name" | "FullName" | "Path" | "Activate"
-            );
-        if !identity {
-            return Some(Err(AutoError::not_modelled(
+        if matches!(target.key, ObjectKey::Workbook(_)) && call.member.name == "Activate" {
+            Some(no_args(call).map(|()| {
+                self.make_active(id);
+                AutoValue::Empty
+            }))
+        } else {
+            Some(Err(AutoError::not_modelled(
                 format!(
                     "{} of another open workbook without a session",
                     call.label()
                 ),
                 "dc-oxh8w.75",
-            )));
+            )))
         }
-        if no_args(call).is_err() {
-            return Some(Err(geometry::bad_count()));
-        }
-        Some(Ok(match call.member.name.as_str() {
-            "Name" => AutoValue::text(book_name(&book.full_name)),
-            "FullName" => AutoValue::text(&book.full_name),
-            "Path" => AutoValue::text(book_path(&book.full_name)),
-            _ => {
-                self.make_active(id);
-                AutoValue::Empty
-            }
-        }))
     }
     /// `Workbook.Close(SaveChanges, Filename, RouteWorkbook)` of another open workbook.
     fn close_book(&self, book: &Listed, call: &Call<'_>) -> Reply {
@@ -1044,27 +1087,13 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn unregister(&self, id: u64) {
-        self.runtime().release_session(id);
-        self.runtime().windows.forget(id);
-        self.runtime().with_books(|books| {
-            let mut books = books.borrow_mut();
-            books.entries.retain(|e| {
-                e.automation
-                    .upgrade()
-                    .is_some_and(|a| a.book_identity().is_ok_and(|w| w != id))
-            });
-            books.history.retain(|h| *h != id);
-            books.read_only.retain(|r| *r != id);
-            if books.active == id {
-                books.active = books.history.first().copied().unwrap_or(0);
-            }
-        });
+        self.runtime().detach_workbook(id);
     }
     /// `Workbooks.Close`: closes every open workbook.
     fn books_close(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, _| {
             no_args(call)?;
-            let books = self.open_books()?;
+            let books: Vec<_> = self.open_books()?.into_iter().filter(|book| !book.is_addin).collect();
             let own = self.metadata()?.workbook;
             if books.iter().any(|b| {
                 b.id == own || !b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent())
@@ -1088,7 +1117,7 @@ fn index_book(books: &[Listed], index: f64) -> Option<&Listed> {
     if index.fract() != 0. || index < 1. {
         return None;
     }
-    books.get(index as usize - 1)
+    books.iter().filter(|book| !book.is_addin).nth(index as usize - 1)
 }
 
 /// An `XlWBATemplate` argument of `Workbooks.Add` as its number.

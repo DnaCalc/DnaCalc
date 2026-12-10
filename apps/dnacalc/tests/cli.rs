@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 #[path = "../../../crates/calc-doc/tests/xls_kit/mod.rs"]
 mod xls_kit;
+#[path = "support/vba_addin.rs"]
+mod vba_addin_fixture;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -744,6 +746,26 @@ fn run_all_isolates_cells_project_globals_and_open_event_state() {
     for row in rows {
         assert_eq!(row["outcome"]["result"]["value"], "opened:7:0", "{row}");
     }
+}
+
+#[test]
+fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
+    let addin_path = temp("HiddenFunctions.xlam");
+    let book_path = temp("Consumer.xlsx");
+    std::fs::write(&addin_path, vba_addin_fixture::workbook()).unwrap();
+    std::fs::write(&book_path, calc_doc::blank_package()).unwrap();
+
+    let args = ["run", &book_path, "--open", "A1", "B1", "--addin", &addin_path,
+        "--enter", "A1", "=AddinOpenState()", "--calculate", "--json"];
+    let (off, code, _) = dnacalc(&args);
+    assert_eq!(code, 2, "{off}");
+    let mut guarded = args.to_vec();
+    guarded.extend(["--macro-level", "guarded"]);
+    let (report, code, text) = dnacalc(&guarded);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["cells"][0]["provenance"], "calculated", "{report}");
+    assert_eq!(report["cells"][0]["value"]["value"], "HiddenFunctions.xlam|Consumer.xlsx|1|Consumer.xlsx");
+    assert_eq!(report["cells"][1]["value"]["value"], 42.0);
 }
 
 #[test]
