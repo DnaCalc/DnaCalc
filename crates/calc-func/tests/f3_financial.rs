@@ -3190,6 +3190,33 @@ fn price_single_coupon_stages() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20174, seed 612001279420261252 and the
+/// minimum-normal redemption holdout.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn price_flushes_subnormal_discount_and_accrual_stages() {
+    for (args, expected) in [
+        (
+            [
+                1_873_054.0, 2_179_549.0, 1e-300, f64::from_bits(0x3fd3_5ecb_e452_8e9a),
+                f64::from_bits(0x0010_0000_0000_0006), 4.0,
+            ],
+            0x022b_a402_596c_d090,
+        ),
+        (
+            [
+                1_873_419.0, 2_179_549.0, f64::from_bits(0x0010_5725_3eaa_eca6),
+                f64::from_bits(0x3f63_5ecb_e452_8e9a), f64::from_bits(0x0010_0000_0000_0008), 4.0,
+            ],
+            0x0102_2fa4_1386_bfce,
+        ),
+        ([44_000.0, 44_100.0, f64::MIN_POSITIVE, 0.5, f64::MIN_POSITIVE, 4.0], 0x0067_5d7d_db7b_02a9),
+        ([44_000.0, 44_021.0, 0.0, 0.5, f64::MIN_POSITIVE, 4.0], 0),
+    ] {
+        exact(dated("PRICE", args.into_iter().map(n).collect()), f64::from_bits(expected));
+    }
+}
+
 /// R33 zero-coupon division tie. Public DURATION is exactly3 here; the final
 /// MDURATION division distinguishes strict arithmetic from a PC64 store.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
