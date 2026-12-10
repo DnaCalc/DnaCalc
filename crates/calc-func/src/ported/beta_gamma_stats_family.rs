@@ -1,5 +1,3 @@
-use crate::ported::excel_numeric::crt_exp;
-use crate::ported::excel_numeric::crt_log;
 use crate::ported::special_math_common::{
     bisect_inverse_closest, gratio_checked, ln_gamma, regularized_beta, regularized_beta_checked,
 };
@@ -628,14 +626,10 @@ pub fn gamma_dist_kernel(
             Err(WorksheetErrorCode::Num)
         };
     }
-    let log_normalizer = if alpha == 1.0 { 0.0 } else { ln_gamma(alpha) };
-    let log_pdf = (alpha - 1.0) * crt_log(x) - x / beta - log_normalizer - alpha * crt_log(beta);
-    let pdf = crt_exp(log_pdf);
-    if pdf.is_finite() {
-        Ok(flush_subnormal(pdf))
-    } else {
-        Err(WorksheetErrorCode::Num)
-    }
+    // x == 0: the density is 0 above shape 1 and #NUM! at or below it, whatever the scale
+    // (Excel 16.0.20625, lane fxd1 2026-12-11: 190 of 190 shapes 1e-300 .. DBL_MAX by scales
+    // DBL_MIN .. DBL_MAX). A log form gave NaN where `alpha * ln(beta)` overflows.
+    if alpha > 1.0 { Ok(0.0) } else { Err(WorksheetErrorCode::Num) }
 }
 
 /// Excel's iterative unit-scale gamma inverse solver (cb6, dc-j9k.60; Goldstein 451 start dc-j9k.63):
@@ -1746,6 +1740,26 @@ mod tests {
             let expect =
                 crate::ported::discrete_dist::expon_dist_kernel(x / beta, 1.0, true).unwrap();
             assert_eq!(got.to_bits(), expect.to_bits(), "shape1 x={x} beta={beta}");
+        }
+    }
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11; sweep rows GAMMA.DIST-17431698355866264579):
+    /// the density at x == 0 is 0 above shape 1 and #NUM! at or below it, also where
+    /// `alpha * ln(beta)` overflows (alpha 5.1e307, beta DBL_MIN was #NUM!, Excel 0).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn gamma_density_at_zero_is_zero_above_unit_shape() {
+        for (alpha, beta) in [
+            (5.101_612_190_384_863e307, f64::MIN_POSITIVE),
+            (f64::MAX, 1e-10),
+            (6.225_170_399_673_81e307, f64::MIN_POSITIVE),
+            (1.000_000_000_000_000_2, 0.5),
+            (2.0, 1e300),
+        ] {
+            assert_eq!(gamma_dist_kernel(0.0, alpha, beta, false), Ok(0.0), "alpha={alpha} beta={beta}");
+        }
+        for (alpha, beta) in [(1.0, 2.0), (0.5, f64::MIN_POSITIVE), (1e-300, 1e300)] {
+            assert_eq!(gamma_dist_kernel(0.0, alpha, beta, false), Err(WorksheetErrorCode::Num), "alpha={alpha}");
         }
     }
 

@@ -358,6 +358,8 @@ ported_shared_family! {
                 else { percentile_exc_kernel(&mut numbers, q / 4.0) }
             }
         };
-        super::kit::out(s, result)
+        // The percentile and quartile forms publish a subnormal interpolated value
+        // (Excel 16.0.20625, lane fxd1 2026-12-11: AGGREGATE 16-19, 6 of 6).
+        if function >= 16 { super::kit::out_with_subnormal(s, result) } else { super::kit::out(s, result) }
     }
 }

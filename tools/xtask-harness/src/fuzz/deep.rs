@@ -165,6 +165,8 @@ struct Counts {
     slow_asked: usize,
     slow_unasked: usize,
     slow_note: Option<String>,
+    /// Cases generated and evaluated but not asked: shaped rows past their half of the budget.
+    unasked: usize,
     requests: usize,
     excel_seconds: f64,
     ours_seconds: f64,
@@ -430,6 +432,19 @@ fn visit(opts: &Options) -> Result<(), String> {
 
 type Prepared = (DomainSpec, Client, FuzzConfig);
 
+/// The separators of a worker that answers at bulk priority. The probe waits 15 s; a busy bulk
+/// queue can take longer, so it is asked up to four times.
+fn probe(client: &Client) -> Result<Option<calc_verdict::WitnessInvocation>, String> {
+    let mut last = String::new();
+    for _ in 0..4 {
+        match active_touchstone_invocation(client, Priority::Bulk) {
+            Ok(invocation) => return Ok(invocation),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 fn prepare(opts: &Options) -> Result<Prepared, String> {
     if let Some(reason) = deep_skip_reason(&opts.function) {
         return Err(format!("skipped:{reason}"));
@@ -446,8 +461,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     let client =
         connect_client(opts.endpoint.as_deref()).map_err(|e| format!("error:connect {e}"))?;
     let mut cfg = FuzzConfig::default_for(&opts.function);
-    cfg.live_invocation = active_touchstone_invocation(&client, Priority::Bulk)
-        .map_err(|e| format!("error:probe {e}"))?;
+    cfg.live_invocation = probe(&client).map_err(|e| format!("error:probe {e}"))?;
     Ok((spec, client, cfg))
 }
 
@@ -488,7 +502,8 @@ fn run_cases(
     let mut slow_closed = false;
     let budget = (opts.excel_seconds - CONFIRM_RESERVE_SECONDS).max(opts.excel_seconds * 0.5);
     let mut size = RAMP[0].min(opts.max_request);
-    let mut step = 0usize;
+    let mut scalar_lane = Lane::new(false, opts.max_request);
+    let mut shaped_lane = Lane::new(true, opts.max_request);
     loop {
         if counts.generated >= opts.cases {
             return "cases-reached".to_owned();
@@ -570,58 +585,159 @@ fn run_cases(
                 }
             }
         }
-        if !sendable.is_empty() {
-            let asked_started = Instant::now();
-            let reply = ask_single_priority(
-                client,
-                &opts.function,
-                &sendable,
-                sendable.len(),
-                1,
-                Priority::Bulk,
-                Some(cfg),
-            );
-            let seconds = asked_started.elapsed().as_secs_f64();
-            counts.excel_seconds += seconds;
-            counts.requests += 1;
-            let asked_now = sendable.len();
-            counts.asked += asked_now;
-            let reply = match reply {
-                Ok(reply) => reply,
-                Err(error) => {
-                    counts.unread += sendable.len();
-                    let kind = if error.contains("deadline") {
-                        "deadline"
-                    } else {
-                        "excel-error"
-                    };
-                    return format!("{kind}:{} at {} calls", one_line(&error), sendable.len());
+        // Rows with a range or array argument are answered one call at a time by Excel, so
+        // they go in their own requests, sized by their own measured cost and held to half of
+        // the visit's Excel seconds; scalar rows set the chunk size.
+        let (shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
+            .into_iter()
+            .partition(|case| sheet_work(&case.args));
+        for (lane, rows) in [(&mut scalar_lane, scalar), (&mut shaped_lane, shaped)] {
+            let mut rows = rows;
+            while !rows.is_empty() {
+                let lane_budget = if lane.shaped { budget * 0.5 } else { budget };
+                let left = (lane_budget - lane.seconds).min(budget - counts.excel_seconds);
+                if left <= 0.0 {
+                    counts.unasked += rows.len();
+                    break;
                 }
-            };
-            envs.extend(reply.envs);
-            for (case, judged) in sendable.into_iter().zip(reply.rows) {
-                tally(case, judged, counts, differences);
+                let take = if lane.shaped {
+                    lane.size.min(rows.len())
+                } else {
+                    rows.len()
+                };
+                let batch: Vec<FuzzCase> = rows.drain(..take).collect();
+                let asked_started = Instant::now();
+                let reply = ask_single_priority(
+                    client,
+                    &opts.function,
+                    &batch,
+                    batch.len(),
+                    1,
+                    Priority::Bulk,
+                    Some(cfg),
+                );
+                let seconds = asked_started.elapsed().as_secs_f64();
+                counts.excel_seconds += seconds;
+                lane.seconds += seconds;
+                counts.requests += 1;
+                counts.asked += batch.len();
+                let reply = match reply {
+                    Ok(reply) => reply,
+                    Err(error) => {
+                        counts.unread += batch.len();
+                        counts.unasked += rows.len();
+                        let kind = if error.contains("deadline") {
+                            "deadline"
+                        } else {
+                            "excel-error"
+                        };
+                        let shape = if lane.shaped { " shaped" } else { "" };
+                        keep_failed_request(opts, &batch, &error);
+                        return format!(
+                            "{kind}:{} at {}{shape} calls",
+                            one_line(&error),
+                            batch.len()
+                        );
+                    }
+                };
+                envs.extend(reply.envs);
+                let asked_now = batch.len();
+                for (case, judged) in batch.into_iter().zip(reply.rows) {
+                    tally(case, judged, counts, differences);
+                }
+                lane.grow(seconds / asked_now.max(1) as f64, opts.max_request);
             }
-            // The ramp first (64, 256, 1,024), then grow by four while the measured time per
-            // call predicts the next request stays short; shrink when it does not; never ask
-            // more than the visit's Excel seconds have left room for.
-            let per_call = seconds / asked_now.max(1) as f64;
-            step += 1;
-            let mut next = if step < RAMP.len() {
-                RAMP[step]
-            } else {
-                size.saturating_mul(4)
-            };
-            next = next.min(opts.max_request);
-            while next > RAMP[0] && per_call * next as f64 > TARGET_REQUEST_SECONDS {
-                next /= 2;
-            }
-            let left = budget - counts.excel_seconds;
-            if left <= 0.0 {
-                return "excel-seconds".to_owned();
-            }
-            size = next.min(((left / per_call.max(1e-9)) as usize).max(1));
         }
+        if counts.excel_seconds >= budget {
+            return "excel-seconds".to_owned();
+        }
+        // The next chunk's size follows the scalar lane, and never asks more than the visit's
+        // Excel seconds have left room for.
+        let left = budget - counts.excel_seconds;
+        size = scalar_lane
+            .size
+            .min(((left / scalar_lane.per_call.max(1e-9)) as usize).max(1));
+        if scalar_lane.step == 0 {
+            // No scalar row yet (a function of shaped rows only): chunks follow the shaped lane.
+            size = shaped_lane.size.max(RAMP[0]);
+        }
+    }
+}
+
+/// One kind of request (scalar rows, or rows with a range or array) and its cost ramp: 64, 256
+/// and 1,024 calls, then by four while the measured time per call predicts the next request
+/// stays under `TARGET_REQUEST_SECONDS`; halved while it does not.
+struct Lane {
+    shaped: bool,
+    size: usize,
+    step: usize,
+    per_call: f64,
+    seconds: f64,
+}
+
+impl Lane {
+    fn new(shaped: bool, max_request: usize) -> Self {
+        Self {
+            shaped,
+            size: RAMP[0].min(max_request),
+            step: 0,
+            per_call: 0.0,
+            seconds: 0.0,
+        }
+    }
+
+    fn grow(&mut self, per_call: f64, max_request: usize) {
+        self.per_call = per_call;
+        self.step += 1;
+        let mut next = if self.step < RAMP.len() {
+            RAMP[self.step]
+        } else {
+            self.size.saturating_mul(4)
+        };
+        next = next.min(max_request);
+        while next > RAMP[0] && per_call * next as f64 > TARGET_REQUEST_SECONDS {
+            next /= 2;
+        }
+        self.size = next.max(1);
+    }
+}
+
+/// Whether Excel answers this row one call at a time (a range or an array expression).
+fn sheet_work(args: &[Value]) -> bool {
+    args.iter().any(|arg| {
+        matches!(
+            super::oracle::json_arg_to_touchstone(arg),
+            Ok(touchstone_client::Arg::Range { .. } | touchstone_client::Arg::ArrayExpr { .. })
+        )
+    })
+}
+
+/// The rows of a request Excel did not answer (a deadline kill above all), with ours, so the
+/// slow input can be found: `visits/<function>-<seed>-<skip>-failed.json`.
+fn keep_failed_request(opts: &Options, batch: &[FuzzCase], error: &str) {
+    let dir = opts.out_dir.join("visits");
+    let path = dir.join(format!(
+        "{}-{}-{}-failed.json",
+        opts.function,
+        opts.seed_label().replace('/', "_"),
+        opts.skip
+    ));
+    let rows: Vec<Value> = batch
+        .iter()
+        .map(|case| json!({"args": case.args, "ours": case.prediction}))
+        .collect();
+    let doc = json!({"function": opts.function, "error": error, "rows": rows});
+    let written = fs::create_dir_all(&dir).and_then(|()| {
+        fs::write(
+            &path,
+            serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n",
+        )
+    });
+    if let Err(e) = written {
+        eprintln!(
+            "fuzz deep: cannot keep the failed request: {}: {e}",
+            path.display()
+        );
     }
 }
 
@@ -814,6 +930,9 @@ fn write_visit(
                 .map(|n| format!(" ({n})"))
                 .unwrap_or_default()
         ));
+    }
+    if counts.unasked > 0 {
+        stop.push_str(&format!("; {} shaped rows unasked", counts.unasked));
     }
     let progress = opts.out_dir.join("progress.tsv");
     let fresh = fs::metadata(&progress).map_or(true, |meta| meta.len() == 0);

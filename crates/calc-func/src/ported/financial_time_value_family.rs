@@ -1104,8 +1104,8 @@ pub fn ppmt(
 /// The EXPM1 span preserves small principal amounts without subtracting balances.
 /// Ending payments then multiply the stored core by stored 1+rate: all 160
 /// recorded timing pairs agree, including the addition double-rounding cases.
-/// Beginning payments add their whole first payment after the span from period 2.
-/// None preserves the caller's existing fallback outside PMT's quotient domain.
+/// Beginning payments add their stored first payment after the span from period 2.
+/// An overflowing payment or principal span yields no number.
 pub(crate) fn cumulative_principal(
     periodic_rate: f64,
     periods: f64,
@@ -1119,6 +1119,11 @@ pub(crate) fn cumulative_principal(
     }
     let (log_growth, quotient) = end_payment_quotient(periodic_rate, periods, present_value, 0.0)?;
     let beginning = matches!(timing, PaymentTiming::BeginningOfPeriod);
+    let payment_factor = if beginning { due_coefficient(periodic_rate) } else { periodic_rate };
+    let payment = excel_underflow_to_zero(excel_x87_mul(quotient, payment_factor));
+    if !payment.is_finite() {
+        return None;
+    }
     let first = if beginning { start_period.max(2.0) } else { start_period };
     let mut total = 0.0;
     if end_period >= first {
@@ -1140,16 +1145,13 @@ pub(crate) fn cumulative_principal(
         }
     }
     if beginning && start_period == 1.0 {
-        total = excel_x87_add(total, excel_x87_mul(quotient, due_coefficient(periodic_rate)));
+        total = excel_x87_add(total, payment);
     }
     total.is_finite().then_some(total)
 }
 
-/// The discounted-payment principal expression. The cumulative beginning-payment
-/// fallback still uses it: its singletons differ from public PPMT, whose measured
-/// positive-rate finish uses the shared period component above. Keep this earlier
-/// expression outside the shared quotient domain.
-pub(crate) fn discounted_payment_principal(
+/// The discounted-payment principal when PPMT falls outside the shared quotient domain.
+fn discounted_payment_principal(
     periodic_rate: f64,
     period_index: f64,
     periods: f64,
