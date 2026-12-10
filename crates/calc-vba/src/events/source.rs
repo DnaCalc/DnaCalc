@@ -349,8 +349,7 @@ impl EventSource {
         self.raise(name, &mut [api::Value::Object(Some(sheet_obj))], None, max_steps, next_lease())
     }
 
-    /// `Worksheet_SelectionChange(Target)` / `Worksheet_BeforeDoubleClick`-shaped events whose one
-    /// argument is a range.
+    /// A document event whose only argument is a range, such as `Worksheet_SelectionChange`.
     pub fn range_event_object(&self, name: &str, target: ObjectRef, max_steps: u64) -> Result<(), String> {
         let lease = next_lease();
         let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease), None);
@@ -364,11 +363,47 @@ impl EventSource {
 
     /// `Workbook_BeforeClose(Cancel)`: whether the handler set Cancel.
     pub fn before_close_model(&self, max_steps: u64) -> Result<bool, String> {
-        let mut args = [api::Value::Boolean(false)];
-        self.raise("BeforeClose", &mut args, None, max_steps, next_lease())?;
-        match args[0] {
-            api::Value::Boolean(cancel) => Ok(cancel),
-            _ => Err("invalid BeforeClose Cancel writeback (dc-oxh8w.55)".into()),
+        self.cancellable_model("BeforeClose", Vec::new(), false, max_steps, next_lease())
+    }
+
+    /// `Workbook_BeforePrint(Cancel)`: whether the handler cancelled printing.
+    pub fn before_print_model(&self, max_steps: u64) -> Result<bool, String> {
+        self.cancellable_model("BeforePrint", Vec::new(), false, max_steps, next_lease())
+    }
+
+    /// `Worksheet_BeforeDoubleClick` or its workbook counterpart, with the live cell Target.
+    pub fn before_double_click_object(
+        &self,
+        sheet: Option<ObjectRef>,
+        target: ObjectRef,
+        cancelled: bool,
+        max_steps: u64,
+    ) -> Result<bool, String> {
+        let lease = next_lease();
+        let name = if sheet.is_some() { "SheetBeforeDoubleClick" } else { "BeforeDoubleClick" };
+        let mut args = Vec::new();
+        if let Some(sheet) = sheet {
+            let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None, None);
+            args.push(api::Value::Object(Some(sheet_obj)));
+        }
+        let target = projection::wrap_object(self.model.clone(), target, Some(lease), None);
+        args.push(api::Value::Object(Some(target)));
+        self.cancellable_model(name, args, cancelled, max_steps, lease)
+    }
+
+    fn cancellable_model(
+        &self,
+        name: &str,
+        mut args: Vec<api::Value>,
+        cancelled: bool,
+        max_steps: u64,
+        lease: u64,
+    ) -> Result<bool, String> {
+        args.push(api::Value::Boolean(cancelled));
+        self.raise(name, &mut args, None, max_steps, lease)?;
+        match args.pop() {
+            Some(api::Value::Boolean(cancel)) => Ok(cancel),
+            _ => Err(format!("invalid {name} Cancel writeback (dc-oxh8w.55)")),
         }
     }
 

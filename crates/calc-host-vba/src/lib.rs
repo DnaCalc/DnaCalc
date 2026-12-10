@@ -1018,6 +1018,33 @@ impl WorkbookEventHandler for WorkbookEvents {
                         })?;
                 }
             }
+            E::BeforePrint => {
+                if let Some(book) = &self.book {
+                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                        book.before_print_model(steps)
+                    })?;
+                }
+            }
+            E::BeforeDoubleClick { at } => {
+                let reference = ReferenceLike::from_areas(vec![calc_value::GridArea::cell(at)])
+                    .map_err(|error| error.to_string())?;
+                if let Some(source) = self.sheets.get(&at.sheet()) {
+                    let target = self.automation.acquire_event_range(session, &reference)
+                        .map_err(|error| error.description())?;
+                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                        source.before_double_click_object(None, target, false, steps)
+                    })?;
+                }
+                if session.workbook_events_enabled() && let Some(book) = &self.book {
+                    let target = self.automation.acquire_event_range(session, &reference)
+                        .map_err(|error| error.description())?;
+                    let sheet = self.automation.worksheet_object(at.sheet())
+                        .map_err(|error| error.description())?;
+                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                        book.before_double_click_object(Some(sheet), target, cancel, steps)
+                    })?;
+                }
+            }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
                     self.automation.context_changed(session);

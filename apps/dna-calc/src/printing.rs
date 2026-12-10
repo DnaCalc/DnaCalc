@@ -671,12 +671,32 @@ fn print_pages(
 fn print_pages(_: &web_sys::Element, _: &PrintDocument, _: Controller) -> Result<(), String> {
     Err("Browser printing is available in the browser application".into())
 }
+
+fn validate_print_document(document: &PrintDocument) -> Result<(), String> {
+    drawing_budget(document, window().device_pixel_ratio())?;
+    let context = HeaderContext {
+        page: 1,
+        pages: document.plan.pages.len(),
+        sheet: &document.sheet_name,
+        book: &document.book_name,
+        date: "",
+        time: "",
+    };
+    for (index, page) in document.plan.pages.iter().enumerate() {
+        for footer in [false, true] {
+            header_runs(page_header(&document.settings, index, page.number, footer), &context)?;
+        }
+    }
+    Ok(())
+}
+
 #[component]
 fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
     let data = RwSignal::new(None::<Arc<PrintDocument>>);
     let error = RwSignal::new(String::new());
     let pages = NodeRef::<leptos::html::Div>::new();
     let loaded_epoch = RwSignal::new(None::<(u64, u64)>);
+    let printing = RwSignal::new(false);
     let date = js_sys::Date::new_0()
         .to_locale_date_string("default", &js_sys::Object::new())
         .as_string()
@@ -694,6 +714,9 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
         let revision = controller.summary.get().revision;
         let display_epoch = controller.revision.get();
         let calculation_epoch = controller.validation_epoch().get();
+        if printing.get_untracked() {
+            return;
+        }
         epoch.update_value(|e| *e += 1);
         let request = epoch.get_value();
         data.set(None);
@@ -719,27 +742,7 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                 }
                 match reply {
                     Ok(wire::Reply::PrintPreview(Ok(value))) => {
-                        if let Err(e) = drawing_budget(&value, window().device_pixel_ratio()) {
-                            error.set(e);
-                            return;
-                        }
-                        let context = HeaderContext {
-                            page: 1,
-                            pages: value.plan.pages.len(),
-                            sheet: &value.sheet_name,
-                            book: &value.book_name,
-                            date: "",
-                            time: "",
-                        };
-                        if let Some(e) = value.plan.pages.iter().enumerate().find_map(|(i, p)| {
-                            [false, true].into_iter().find_map(|footer| {
-                                header_runs(
-                                    page_header(&value.settings, i, p.number, footer),
-                                    &context,
-                                )
-                                .err()
-                            })
-                        }) {
+                        if let Err(e) = validate_print_document(&value) {
                             error.set(e);
                             return;
                         }
@@ -765,7 +768,7 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                 .set(true);
             return;
         }
-        if let (Some(root), Some(doc)) = (pages.get_untracked(), data.get_untracked()) {
+        if let Some(doc) = data.get_untracked() {
             if controller.summary.get_untracked().revision != doc.revision
                 || loaded_epoch.get_untracked()
                     != Some((
@@ -776,17 +779,55 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                 error.set("The workbook changed; refresh preview".into());
                 return;
             }
-            if let Err(e) = drawing_budget(&doc, window().device_pixel_ratio()) {
-                error.set(e);
-                return;
-            }
-            match print_pages(root.as_ref(), &doc, controller) {
-                Ok(()) => controller.say(
-                    "Browser print dialog requested; choose a printer or Save as PDF",
-                    false,
-                ),
-                Err(e) => error.set(e),
-            }
+            let generation = controller.generation.get_untracked();
+            printing.set(true);
+            controller.prepare_print(doc.sheet, doc.revision, move |result| {
+                if controller.generation.get_untracked() != generation {
+                    printing.try_set(false);
+                    return;
+                }
+                let updated = match result {
+                    Ok(Some(updated)) => Arc::new(updated),
+                    Ok(None) => {
+                        printing.try_set(false);
+                        controller.tool_field(|s| &s.page.preview, |s| &mut s.page.preview).set(false);
+                        return;
+                    }
+                    Err(reason) => {
+                        printing.try_set(false);
+                        error.try_set(reason);
+                        return;
+                    }
+                };
+                if let Err(reason) = validate_print_document(&updated) {
+                    printing.try_set(false);
+                    error.try_set(reason);
+                    return;
+                }
+                let current = (
+                    controller.revision.get_untracked(), controller.validation_epoch().get_untracked(),
+                );
+                loaded_epoch.try_set(Some(current));
+                data.try_set(Some(updated.clone()));
+                request_animation_frame(move || {
+                    printing.try_set(false);
+                    if controller.generation.get_untracked() != generation
+                        || controller.sheet.get_untracked() != Some(updated.sheet.id())
+                        || controller.summary.get_untracked().revision != updated.revision
+                    {
+                        error.try_set("The workbook changed; refresh preview".into());
+                        return;
+                    }
+                    let Some(root) = pages.get_untracked() else { return };
+                    match print_pages(root.as_ref(), &updated, controller) {
+                        Ok(()) => controller.say(
+                            "Browser print dialog requested. Choose a printer or Save as PDF",
+                            false,
+                        ),
+                        Err(reason) => { error.try_set(reason); }
+                    }
+                });
+            });
         }
     };
     let dates = date.clone();
@@ -803,7 +844,7 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                     type="button"
                     data-dnacalc="print-browser"
                     disabled=move || {
-                        !error.get().is_empty()
+                        printing.get() || !error.get().is_empty()
                             || data.with(|d| d.as_ref().is_none_or(|d| d.plan.pages.is_empty()))
                     }
                     on:click=print

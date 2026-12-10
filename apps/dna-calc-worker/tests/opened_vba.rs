@@ -12,6 +12,98 @@ const LOCAL: &[u8] =
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_55_grid_double_click_and_print_button_deliver_cancellable_events() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use calc_host::CellInput;
+    use dna_calc_worker::{server::Server, wire::{Intent, Key, Reply, Request}};
+
+    let package = source_vba_package(&[
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: r#"
+Private Sub Worksheet_BeforeDoubleClick(ByVal Target As Range, Cancel As Boolean)
+    Me.Range("A1").Value2 = Target.Address
+    Cancel = (Target.Address = "$B$2")
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: r#"
+Private Sub Workbook_Open()
+    Me.Worksheets(1).PageSetup.RightFooter = "original"
+    Me.Worksheets(1).Range("A2").Value2 = "cancel"
+End Sub
+Private Sub Workbook_BeforePrint(Cancel As Boolean)
+    With Me.Worksheets(1)
+        .Range("H1").Value2 = Val(.Range("H1").Value2) + 1
+        .PageSetup.RightFooter = "from handler"
+        .Range("A3").Value2 = .PageSetup.RightFooter
+        Cancel = (.Range("A2").Value2 = "cancel")
+    End With
+End Sub
+"#,
+        },
+    ]).unwrap();
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    let Reply::Done { outcome, .. } = server.execute_current(
+        Request::Open { name: "DocumentEvents.xlsm".into() }, Some(package),
+    ).reply.unwrap() else { panic!("open") };
+    assert!(server.execute_current(Request::EnableMacros, None).reply.is_ok());
+    let sheet = outcome.summary.sheets[0].0;
+    let key = |row, col| Key(sheet.0, sheet.1, row, col);
+    let input = |server: &Server, row, col| {
+        server.book().host().model().cell(key(row, col).cell().unwrap()).cloned()
+    };
+    let text_is = |server: &Server, row, col, expected: &str| {
+        assert!(matches!(input(server, row, col), Some(CellInput::Text(text)) if text.text().to_string_lossy() == expected));
+    };
+    let revision = |server: &Server| server.book().host().revision().get();
+
+    assert!(input(&server, 1, 1).is_none());
+    for (col, expected, cancel) in [(2, "$B$2", true), (3, "$C$2", false)] {
+        let reply = server.execute_current(Request::DoubleClickCell { at: key(2, col) }, None).reply.unwrap();
+        assert!(matches!(reply, Reply::DoubleClickCell { cancelled, .. } if cancelled == cancel), "{reply:?}");
+        text_is(&server, 1, 1, expected);
+    }
+    let Reply::PrintPreview(Ok(preview)) = server.execute_current(
+        Request::PrintPreview { sheet, revision: revision(&server) }, None,
+    ).reply.unwrap() else { panic!("preview") };
+    assert!(preview.settings.headers["oddFooter"].contains("original"));
+    assert!(input(&server, 1, 8).is_none());
+
+    let print = |server: &mut Server| {
+        server.execute_current(Request::PreparePrint { sheet, revision: revision(server) }, None).reply.unwrap()
+    };
+    assert!(matches!(print(&mut server), Reply::PreparedPrint { document: Ok(None), .. }));
+    text_is(&server, 3, 1, "from handler");
+    assert!(matches!(input(&server, 1, 8), Some(CellInput::Number(n)) if n.get() == 1.0));
+    let Reply::PageSetup(Ok(after_cancel)) = server.execute_current(Request::PageSetup(sheet), None).reply.unwrap()
+        else { panic!("page setup after cancelling") };
+    assert!(after_cancel.settings.headers["oddFooter"].contains("from handler"));
+    let change = dna_calc_model::printing::PageSetupChange {
+        headers: vec![("oddFooter".into(), "&Rreset by the operator".into())],
+        ..Default::default()
+    };
+    let reply = server.execute_current(Request::Intent(Intent::PageSetup {
+        sheet, revision: revision(&server), change,
+    }), None).reply.unwrap();
+    assert!(matches!(reply, Reply::Done { outcome, .. } if outcome.accepted));
+    assert!(server.execute_current(Request::Intent(Intent::EnterCell {
+        at: key(2, 1), text: "allow".into(),
+    }), None).reply.is_ok());
+    let Reply::PreparedPrint { document: Ok(Some(prepared)), .. } = print(&mut server) else { panic!("print") };
+    assert!(prepared.settings.headers["oddFooter"].contains("from handler"));
+    assert_eq!(prepared.revision, revision(&server));
+    assert!(matches!(input(&server, 1, 8), Some(CellInput::Number(n)) if n.get() == 2.0));
+    assert!(server.book().session().workbook_event_failures().failures.is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
     use calc_doc::{
         SourceModule, SourceModuleKind, source_vba_package,

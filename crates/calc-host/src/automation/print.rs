@@ -78,6 +78,8 @@ impl WorkbookAutomation {
         };
         use InvokeKind::{Get, Method, Put};
         on("Worksheet", "PageSetup", Get, Self::sheet_page_setup);
+        on("Worksheet", "PrintPreview", Method, Self::worksheet_print);
+        on("Worksheet", "PrintOut", Method, Self::worksheet_print);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
         on(
@@ -116,6 +118,25 @@ impl WorkbookAutomation {
     fn sheet_page_setup(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.collection(target, "PageSetup", ReportItem::PageSetup)
+    }
+
+    fn worksheet_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_write(|session| {
+            let metadata = self.metadata()?;
+            self.validate(target, &metadata)?;
+            if session.automation_print_active() {
+                return Err(AutoError::not_modelled("Printing from a BeforePrint handler", "dc-oxh8w.55"));
+            }
+            let cancelled = session.notify_before_automation_print();
+            self.context_changed(session);
+            if cancelled {
+                Ok(AutoValue::Empty)
+            } else {
+                Err(AutoError::not_modelled(
+                    format!("{} output from Automation", call.label()), "dc-oxh8w.55",
+                ))
+            }
+        })
     }
 
     fn page_setup_pages(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -215,6 +236,10 @@ impl WorkbookAutomation {
         let member = call.member.name.clone();
         let value = from_auto(call.arg(0))?;
         self.print_change(sheet, call.label(), |s| {
+            // Excel 20625 ignores RightFooter writes in the object model's BeforePrint.
+            if member.eq_ignore_ascii_case("RightFooter") && s.automation_print_active() {
+                return Ok(PageSetupChange::default());
+            }
             print_members::write(s.host(), sheet, &member, &value).map_err(error)
         })
     }

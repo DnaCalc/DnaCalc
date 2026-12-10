@@ -59,6 +59,13 @@ pub enum DocumentEvent {
     },
     /// The workbook is closing; a handler may cancel it.
     BeforeClose,
+    /// The workbook is about to print; a handler may cancel it.
+    BeforePrint,
+    /// A worksheet cell was double-clicked; a handler may cancel its default action.
+    BeforeDoubleClick {
+        /// Cell nearest the double-click.
+        at: CellKey,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -107,7 +114,7 @@ pub trait WorkbookEventHandler {
     ) -> Result<(), String> {
         Ok(())
     }
-    /// Handle a document event; return true to cancel (BeforeClose's Cancel).
+    /// Handle a document event; return true to cancel its default action when supported.
     fn document_event(
         &self,
         _session: &mut HostSession,
@@ -172,7 +179,7 @@ pub trait WorkbookEventObserver {
     ) -> Result<(), String> {
         Ok(())
     }
-    /// Observe a document event after the owning handler; set `cancel` to cancel BeforeClose.
+    /// Observe a document event after the owning handler and take part in cancellation.
     fn document_event(
         &self,
         _session: &mut HostSession,
@@ -366,6 +373,7 @@ pub(crate) struct WorkbookEventState {
     /// the entry started (ww8: SheetCalculate and AfterCalculate, then SheetChange).
     pending_changes: Vec<WorksheetChange>,
     active_change: Option<ActiveChange>,
+    automation_print: bool,
 }
 impl Default for WorkbookEventState {
     fn default() -> Self {
@@ -386,6 +394,7 @@ impl Default for WorkbookEventState {
             calculation: None,
             pending_changes: Vec::new(),
             active_change: None,
+            automation_print: false,
         }
     }
 }
@@ -848,8 +857,7 @@ impl HostSession {
             self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
         }
     }
-    /// Raise a document event: the owning handler, then the observers. Returns whether any
-    /// of them cancelled (only BeforeClose can be cancelled).
+    /// Raise a document event, calling the owning handler before the observers.
     pub(crate) fn notify_document_event(&mut self, event: DocumentEvent) -> bool {
         let mut cancel = false;
         if let Some(owner) = self.event_owner() {
@@ -864,7 +872,10 @@ impl HostSession {
             WorkbookEvent::Document(event.clone()),
             |observer, session| observer.document_event(session, &event, &mut cancel),
         );
-        cancel && matches!(event, DocumentEvent::BeforeClose)
+        cancel && matches!(
+            event,
+            DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
+        )
     }
     /// The application finished a save: raises `AfterSave(Success)`.
     pub fn notify_after_save(&mut self, success: bool) {
@@ -874,6 +885,32 @@ impl HostSession {
     /// set Cancel and the close must not proceed.
     pub fn notify_before_close(&mut self) -> bool {
         self.notify_document_event(DocumentEvent::BeforeClose)
+    }
+
+    /// Fire the worksheet event before taking the grid double-click's default action.
+    pub fn notify_before_double_click(&mut self, at: CellKey) -> Result<bool, String> {
+        if !self.host.model().sheet_by_id(at.sheet()).is_some_and(|sheet| {
+            sheet.kind() == calc_doc_model::SheetKind::Worksheet
+        }) {
+            return Err("The double-click target worksheet is unavailable".into());
+        }
+        Ok(self.notify_document_event(DocumentEvent::BeforeDoubleClick { at }))
+    }
+
+    /// A person pressed Print. Build the print snapshot after this event returns unless cancelled.
+    pub fn notify_before_print(&mut self) -> bool {
+        self.notify_document_event(DocumentEvent::BeforePrint)
+    }
+
+    pub(crate) fn notify_before_automation_print(&mut self) -> bool {
+        let previous = std::mem::replace(&mut self.workbook_events.automation_print, true);
+        let cancelled = self.notify_before_print();
+        self.workbook_events.automation_print = previous;
+        cancelled
+    }
+
+    pub(crate) fn automation_print_active(&self) -> bool {
+        self.workbook_events.automation_print
     }
     pub(crate) fn notify_observers_before_save(
         &mut self,

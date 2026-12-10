@@ -1825,27 +1825,41 @@ impl Server {
                 Request::PageSetup(sheet) => Ok(Reply::PageSetup(crate::printing::settings(
                     &self.book, sheet,
                 ))),
+                Request::DoubleClickCell { at } => {
+                    let at = at.cell().ok_or("The double-click target is unavailable")?;
+                    let revision = self.book.host().revision();
+                    let files = self.browser_fs.file_session();
+                    let cancelled = files.with(|| self.book.with_automation_session(|session| {
+                        session.notify_before_double_click(at)
+                    }))?;
+                    self.collect();
+                    let mut outcome = self.outcome(true, None, 0.0);
+                    outcome.committed = self.book.host().revision() != revision;
+                    Ok(Reply::DoubleClickCell { cancelled, outcome })
+                }
+                Request::PreparePrint { sheet, revision } => {
+                    if self.book.host().revision().get() != revision
+                        || self.book.host().model().sheet_by_id(sheet.id()).is_none()
+                    {
+                        return Err("The workbook changed; refresh preview".into());
+                    }
+                    let files = self.browser_fs.file_session();
+                    let cancelled = files.with(|| self.book.with_automation_session(
+                        calc_host::HostSession::notify_before_print,
+                    ));
+                    self.collect();
+                    let current = self.book.host().revision().get();
+                    let document = if cancelled {
+                        Ok(None)
+                    } else {
+                        self.print_preview(sheet, current).map(Some)
+                    };
+                    let mut outcome = self.outcome(true, None, 0.0);
+                    outcome.committed = current != revision;
+                    Ok(Reply::PreparedPrint { document, outcome })
+                }
                 Request::PrintPreview { sheet, revision } => {
-                    Ok(Reply::PrintPreview(crate::printing::preview(
-                        &self.book,
-                        sheet,
-                        revision,
-                        self.geometry(sheet),
-                        self.charts(sheet),
-                        self.drawn_shapes_where(sheet, |shape| shape.prints),
-                        self.drawn_sparklines(sheet),
-                        {
-                            let printed: std::collections::BTreeSet<u32> = self
-                                .book
-                                .host()
-                                .form_controls(sheet.id())
-                                .iter()
-                                .filter(|v| v.control.prints)
-                                .map(|v| v.control.id)
-                                .collect();
-                            self.drawn_controls(sheet).into_iter().filter(|c| printed.contains(&c.id)).collect()
-                        },
-                    )))
+                    Ok(Reply::PrintPreview(self.print_preview(sheet, revision)))
                 }
                 Request::PivotSourceFields { area, revision } => Ok(Reply::PivotSourceFields(
                     if revision != self.book.host().revision().get() {
@@ -2313,6 +2327,21 @@ impl Server {
             area: Area::of(target),
             replaces,
         }))
+    }
+
+    fn print_preview(&self, sheet: Sheet, revision: u64) -> Result<dna_calc_model::printing::PrintDocument, String> {
+        let printed: std::collections::BTreeSet<u32> = self.book.host().form_controls(sheet.id())
+            .iter().filter(|value| value.control.prints).map(|value| value.control.id).collect();
+        crate::printing::preview(
+            &self.book,
+            sheet,
+            revision,
+            self.geometry(sheet),
+            self.charts(sheet),
+            self.drawn_shapes_where(sheet, |shape| shape.prints),
+            self.drawn_sparklines(sheet),
+            self.drawn_controls(sheet).into_iter().filter(|control| printed.contains(&control.id)).collect(),
+        )
     }
 
     fn summary(&self) -> Summary {
@@ -4605,6 +4634,8 @@ impl Server {
                 calc_host::WorkbookEvent::Document(document) => match document {
                     calc_host::DocumentEvent::AfterSave { .. } => "Workbook_AfterSave",
                     calc_host::DocumentEvent::BeforeClose => "Workbook_BeforeClose",
+                    calc_host::DocumentEvent::BeforePrint => "Workbook_BeforePrint",
+                    calc_host::DocumentEvent::BeforeDoubleClick { .. } => "Worksheet_BeforeDoubleClick",
                     calc_host::DocumentEvent::NewSheet { .. } => "Workbook_NewSheet",
                     calc_host::DocumentEvent::SheetDeactivate { .. } => "Workbook_SheetDeactivate",
                     calc_host::DocumentEvent::SheetActivate { .. } => "Workbook_SheetActivate",
