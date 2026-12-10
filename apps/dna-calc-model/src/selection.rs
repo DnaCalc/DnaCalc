@@ -570,6 +570,41 @@ impl KeyChord {
             alt,
         }
     }
+
+    /// The Application.OnKey spelling for this browser key.
+    pub fn excel_shortcut(&self, numpad: bool) -> Option<String> {
+        let mut chord = String::new();
+        for (down, modifier) in [(self.ctrl, '^'), (self.shift, '+'), (self.alt, '%')] {
+            if down {
+                chord.push(modifier);
+            }
+        }
+        let name = match self.key.as_str() {
+            "ArrowDown" => "DOWN",
+            "ArrowLeft" => "LEFT",
+            "ArrowRight" => "RIGHT",
+            "ArrowUp" => "UP",
+            "Enter" if numpad => "ENTER",
+            "Enter" => "RETURN",
+            "PageDown" => "PGDN",
+            "PageUp" => "PGUP",
+            "Pause" => "BREAK",
+            "Backspace" | "CapsLock" | "Clear" | "Delete" | "End" | "Escape" | "Help" | "Home"
+            | "Insert" | "NumLock" | "ScrollLock" | "Tab"
+            | "F1" | "F2" | "F3" | "F4" | "F5" | "F6" | "F7" | "F8" | "F9"
+            | "F10" | "F11" | "F12" | "F13" | "F14" | "F15" => self.key.as_str(),
+            "+" | "^" | "%" | "~" | "{" | "}" => self.key.as_str(),
+            key if key.chars().count() == 1 => {
+                chord.push_str(key);
+                return Some(chord);
+            }
+            _ => return None,
+        };
+        chord.push('{');
+        chord.push_str(&name.to_ascii_uppercase());
+        chord.push('}');
+        Some(chord)
+    }
 }
 
 /// The Sheet stage's closed set of keyboard actions. A binding row targets exactly

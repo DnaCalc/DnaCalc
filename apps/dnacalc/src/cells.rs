@@ -354,12 +354,12 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         let at_open = session.workbook_event_failures();
         let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
         let open_revision = session.host().revision().get();
+        drop(session);
         let actions = if calculation.is_ok() {
-            run_actions(&mut session, &cli.run_actions)
+            run_actions(&book, &cli.run_actions)
         } else {
             Ok(())
         };
-        drop(session);
         Ok((book, calculation, last_open_failure, open_revision, actions))
     });
     let (book, calculation, last_open_failure, open_revision, actions) = opened?;
@@ -428,22 +428,31 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     Ok((report, code))
 }
 
-fn run_actions(session: &mut HostSession, actions: &[RunAction]) -> Result<(), Failure> {
+fn run_actions(book: &session::Book, actions: &[RunAction]) -> Result<(), Failure> {
     for action in actions {
         let intent = match action {
             RunAction::Select(cell) => {
-                SkinIntent::Select(Selection::cell(session::parse_cell(session, cell)?))
+                let at = session::parse_cell(&book.session.borrow(), cell)?;
+                Some(SkinIntent::Select(Selection::cell(at)))
             }
-            RunAction::Enter(cell, text) => SkinIntent::EnterCell {
-                at: session::parse_cell(session, cell)?,
+            RunAction::Enter(cell, text) => Some(SkinIntent::EnterCell {
+                at: session::parse_cell(&book.session.borrow(), cell)?,
                 text: text.clone(),
-            },
-            RunAction::Calculate => SkinIntent::Recalculate,
+            }),
+            RunAction::Key(key) => {
+                let handled = book.macro_runtime.press_shortcut(key).map_err(|why| fail(why.description()))?;
+                if !handled {
+                    return Err(fail(format!("No macro is registered for {key}")));
+                }
+                None
+            }
+            RunAction::Calculate => Some(SkinIntent::Recalculate),
         };
-        if let Some(error) = session.dispatch(intent).error {
+        let mut session = book.session.borrow_mut();
+        if let Some(intent) = intent && let Some(error) = session.dispatch(intent).error {
             return Err(fail(error.to_string()));
         }
-        session::drain(session)?;
+        session::drain(&mut session)?;
     }
     Ok(())
 }
