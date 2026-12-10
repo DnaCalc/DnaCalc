@@ -181,11 +181,7 @@ fn cumulative_out(
     site: &Site<'_>,
     result: Result<f64, cumulative::CumulativeFinanceEvalError>,
 ) -> Step<CalcValue> {
-    match result {
-        Ok(n) => site.number(n),
-        Err(cumulative::CumulativeFinanceEvalError::NotModelled) => Err(site.not_modelled(None)),
-        Err(error) => fail(cumulative::map_cumulative_finance_error_to_ws(&error)),
-    }
+    out_with_subnormal(site, result.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
 }
 
 /// DOLLARDE's and DOLLARFR's argument: a logical is #VALUE! (OxFunc's surface admits numbers,
