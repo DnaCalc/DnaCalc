@@ -16163,6 +16163,38 @@ fn dc_xki2a__line_visibility_is_independent_of_the_shape() {
     assert_eq!(i4(&reopened, &line, "Visible"), 0);
 }
 
+/// Shape.Visible persists visibility on a stored drawing and can restore a hidden shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__shape_visibility_round_trips_a_stored_drawing() {
+    let source = include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx");
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap();
+    let (host, model) = setup_session(open(source.to_vec()));
+    let get_shape = |model: &WorkbookAutomation, name: &str| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let shapes = obj(invoke(model, &sheet, "Shapes", vec![]).unwrap());
+        obj(invoke_kind(model, &shapes, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap())
+    };
+    let shape_name = "Freeform triangle";
+    let neighbour_name = "Freeform curves";
+    let shape = get_shape(&model, shape_name);
+    assert_eq!(i4(&model, &shape, "Visible"), -1);
+    invoke_kind(&model, &shape, "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
+    assert_eq!(i4(&model, &shape, "Visible"), 0);
+    assert_eq!(i4(&model, &get_shape(&model, neighbour_name), "Visible"), -1);
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let (host, model) = setup_session(open(bytes));
+    let shape = get_shape(&model, shape_name);
+    assert_eq!(i4(&model, &shape, "Visible"), 0);
+    invoke_kind(&model, &shape, "Visible", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert_eq!(i4(&model, &shape, "Visible"), -1);
+    let reopened = reopen_formatting(&host);
+    assert_eq!(i4(&reopened, &get_shape(&reopened, shape_name), "Visible"), -1);
+}
+
 /// Chart.Visible reads and writes the XlSheetVisibility of a chart sheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

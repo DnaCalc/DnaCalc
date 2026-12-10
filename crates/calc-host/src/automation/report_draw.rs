@@ -423,7 +423,10 @@ impl WorkbookAutomation {
         let [value] = call.args.as_slice() else {
             return Err(geometry::bad_count());
         };
-        let visible = geometry::boolean(value)?;
+        self.set_chart_frame_visible(target, call, geometry::boolean(value)?)
+    }
+
+    fn set_chart_frame_visible(&self, target: &ObjectRef, call: &Call<'_>, visible: bool) -> Reply {
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         self.with_write(|session| {
@@ -1626,6 +1629,29 @@ impl WorkbookAutomation {
         }
         self.shape_command(target, call, ShapeChange::Name { id, name })
     }
+
+    pub(super) fn shape_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let hidden = if Self::chart_shape_part(target).is_some() {
+            self.real_chart(target, |chart| chart.hidden)?
+        } else {
+            let id = Self::shape_id_of(target)?;
+            self.read_host(target, |session, sheet, _| {
+                Ok(Self::shape_of(session, sheet, id)?.hidden)
+            })?
+        };
+        Ok(AutoValue::I4(if hidden { 0 } else { -1 }))
+    }
+
+    pub(super) fn shape_put_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let visible = drawing_visible_argument(call)?;
+        if Self::chart_shape_part(target).is_some() {
+            return self.set_chart_frame_visible(target, call, visible);
+        }
+        let id = Self::shape_id_of(target)?;
+        self.shape_command(target, call, ShapeChange::Visibility { id, visible })
+    }
+
     pub(super) fn shape_id(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if let Some(part) = Self::chart_shape_part(target) {

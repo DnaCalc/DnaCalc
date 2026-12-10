@@ -90,6 +90,13 @@ pub enum ShapeChange {
         /// The new display name.
         name: String,
     },
+    /// Show or hide a drawing object without changing its properties or position.
+    Visibility {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// Whether the drawing object is visible.
+        visible: bool,
+    },
     /// Set any of the rectangle’s coordinates or dimensions in points. Each `None` keeps its value.
     Place {
         /// The drawing object ID on this sheet.
@@ -1181,14 +1188,12 @@ pub(crate) fn prepare(
         }
         Ok(index)
     };
-    // A shape the file holds may be moved, resized, turned, given text, fill or outline, put in another place of the
-    // drawing order, grouped or deleted (dc-zjsg.4): the save rewrites its stored element in place, or drops it. One
-    // Excel keeps for an object DNA Calc does not edit (an equation, ink, SmartArt, an OLE or ActiveX object) is not,
-    // nor a hidden one. Deleting one a connector is glued to leaves the connector where it is, unglued (Excel).
-    let find_movable = |shapes: &[Shape], id: u32, deleting: bool| -> Result<usize, String> {
+    // Saving a drawing edit rewrites or removes its stored element (dc-zjsg.4).
+    // Visibility is editable even while a shape is hidden. Preserved objects keep their stored XML.
+    let find_editable = |shapes: &[Shape], id: u32, allow_hidden: bool| -> Result<usize, String> {
         let index = shapes
             .iter()
-            .position(|s| s.id == id && !s.hidden)
+            .position(|s| s.id == id && (allow_hidden || !s.hidden))
             .ok_or_else(|| refusal("The shape no longer exists"))?;
         let shape = &shapes[index];
         if shape.kept.is_some() || contains_kept(shape) {
@@ -1196,10 +1201,6 @@ pub(crate) fn prepare(
                 "An equation, ink, SmartArt, OLE or ActiveX object is kept as the file stores it",
             ));
         }
-        if !originals.holds(shape) {
-            return Ok(index);
-        }
-        let _ = deleting;
         Ok(index)
     };
     let next_id = || -> u32 { host.next_drawing_id(sheet) };
@@ -1310,7 +1311,7 @@ pub(crate) fn prepare(
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
-            let index = find_movable(&shapes, id, true)?;
+            let index = find_editable(&shapes, id, false)?;
             shapes.remove(index);
             // A connector glued to the deleted shape stays where it is, unglued (Excel).
             for s in &mut shapes {
@@ -1322,11 +1323,15 @@ pub(crate) fn prepare(
             }
         }
         ShapeChange::Name { id, name } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             if name.is_empty() || name.chars().count() > 255 {
                 return Err(refusal("Use a shape name of 1 to 255 characters"));
             }
             shapes[index].name = name;
+        }
+        ShapeChange::Visibility { id, visible } => {
+            let index = find_editable(&shapes, id, true)?;
+            shapes[index].hidden = !visible;
         }
         ShapeChange::Place {
             id,
@@ -1335,7 +1340,7 @@ pub(crate) fn prepare(
             width,
             height,
         } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             let stored = originals.holds(&shapes[index]);
             let (l, t, w, h) = anchor_rect(host, sheet, &shapes[index], stored);
             let (l, t, w, h) = (
@@ -1351,7 +1356,7 @@ pub(crate) fn prepare(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Text { id, text } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
@@ -1364,15 +1369,15 @@ pub(crate) fn prepare(
             }
         }
         ShapeChange::Fill { id, fill } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             shapes[index].fill = fill;
         }
         ShapeChange::Line { id, line } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             shapes[index].line = line;
         }
         ShapeChange::Rotate { id, rotation } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             if !(0..21_600_000).contains(&rotation) {
                 return Err(refusal("Use a turn from 0 up to 360 degrees"));
             }
@@ -1392,7 +1397,7 @@ pub(crate) fn prepare(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Duplicate { id, dx, dy } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             let source = shapes[index].clone();
             let stored = originals.holds(&source);
             let (dx, dy) = (dx.get(), dy.get());
@@ -1456,7 +1461,7 @@ pub(crate) fn prepare(
             shapes.push(copy);
         }
         ShapeChange::Nudge { id, dx, dy } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             let stored = originals.holds(&shapes[index]);
             let (l, t, w, h) = anchor_rect(host, sheet, &shapes[index], stored);
             let (dx, dy) = (dx.get(), dy.get());
@@ -1468,7 +1473,7 @@ pub(crate) fn prepare(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Flip { id, horizontal } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             if !matches!(
                 shapes[index].kind,
                 ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Picture | ShapeKind::Group
@@ -1514,7 +1519,7 @@ pub(crate) fn prepare(
         ShapeChange::Group { ids } => {
             let mut members = Vec::new();
             for &id in &ids {
-                let index = find_movable(&shapes, id, false)?;
+                let index = find_editable(&shapes, id, false)?;
                 if members.contains(&index) {
                     return Err(refusal("Name each shape once"));
                 }
@@ -1565,7 +1570,7 @@ pub(crate) fn prepare(
             shapes.insert(top + 1 - members.len(), group);
         }
         ShapeChange::Ungroup { id } => {
-            let index = find_movable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id, false)?;
             let group = shapes[index].clone();
             if group.kind != ShapeKind::Group {
                 return Err(refusal("Only a group comes apart"));

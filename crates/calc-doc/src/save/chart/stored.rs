@@ -63,7 +63,7 @@ fn flatten<'a>(shapes: &'a [Shape], out: &mut BTreeMap<u32, &'a Shape>) {
 /// The plan for the stored objects `original` now that the sheet holds `shapes`: a stored top-level object still
 /// at the top level (the same identity and kind) is kept, changed in place if it changed; one no longer there is
 /// deleted (its element may live on in a new group or out of its group: `originals`); the rest are new. A stored
-/// object changed in anything but its anchor, transform, text, fill and outline is refused, as is any edit of a
+/// object changed outside its editable geometry, visibility, name, text, fill and outline is refused, as is any edit of a
 /// kept object (an equation, ink, SmartArt, OLE object: it stays as stored).
 pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<StoredPlan<'a>, SaveRefusal> {
     let mut originals = BTreeMap::new();
@@ -87,6 +87,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
                 (same.fill, same.line, same.text) = (stored.fill.clone(), stored.line.clone(), stored.text.clone());
                 same.name = stored.name.clone();
+                same.hidden = stored.hidden;
                 // A connector unglued (its shape deleted) or glued anew.
                 (same.begin, same.end) = (stored.begin, stored.end);
                 // An elbow rerouted to another class takes other adjust values with it.
@@ -94,7 +95,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                     (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
                 }
                 if same != **stored || stored.kept.is_some() {
-                    return Err(refuse("Editing an imported drawing object other than placing, turning, flipping or naming it, or its text, fill or outline, is not modelled"));
+                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, text, fill or outline is not modelled"));
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
@@ -418,8 +419,15 @@ fn object_patches(
     if now.text != stored.text {
         text_patches(ix, at, obj, now, out)?;
     }
-    if now.name != stored.name || id != stored.id {
-        name_patch(ix, at, &now.name, (id != stored.id).then_some(id), out)?;
+    if now.name != stored.name || id != stored.id || now.hidden != stored.hidden {
+        frame_c_nv_pr_patch(
+            ix,
+            at,
+            (now.name != stored.name || id != stored.id).then_some(now.name.as_str()),
+            (id != stored.id).then_some(id),
+            (now.hidden != stored.hidden).then_some(now.hidden),
+            out,
+        )?;
     }
     if (now.begin, now.end) != (stored.begin, stored.end) {
         glue_patches(ix, at, now, remap, out)?;
@@ -450,11 +458,6 @@ fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &BTreeMap<u32, u3
     body.extend(format!("</{}>", p.name).as_bytes());
     out.push(((p.start, p.end), body));
     Ok(())
-}
-
-/// The object `at`'s `cNvPr` start tag with its `name` attribute set to `name`, everything else in it kept.
-fn name_patch(ix: &Index<'_>, at: usize, name: &str, copy_id: Option<u32>, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
-    frame_c_nv_pr_patch(ix, at, Some(name), copy_id, None, out)
 }
 
 fn frame_c_nv_pr_patch(
