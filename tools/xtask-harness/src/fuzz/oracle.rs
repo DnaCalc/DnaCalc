@@ -598,6 +598,13 @@ pub(super) fn active_touchstone_invocation(
     Ok(Some(WitnessInvocation {
         decimal_separator: Some(decimal.to_owned()),
         thousands_separator: Some(thousands.to_owned()),
+        // The Windows user locale Excel reads and writes typed text in, as `canary requests`
+        // passes it: without it calc-func refuses text such as "50%" or "2020-01-01", and the
+        // sweep counted those refusals as its own faults instead of asking Excel.
+        locale: env
+            .and_then(|env| env.get("user_culture"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
         ..touchstone_bulk_context()
     }))
 }
@@ -4790,8 +4797,8 @@ mod tests {
         assert!(countif.clusters.is_empty());
         assert!(!tmp.join("countif-bank.json").exists());
 
-        // 2. VALUE: partial DNA-side `fault:NotImplemented` (missing locale profile) must be
-        // counted in `total_harness_fault` / `harness_faults`, never mismatched/banked/clustered.
+        // 2. VALUE: text read under the serving Excel's locale; any DNA-side fault left is counted
+        // in `total_harness_fault` / `harness_faults`, never mismatched/banked/clustered.
         let mut val_cfg = cfg.clone();
         val_cfg.function = "VALUE".to_owned();
         val_cfg.out_dir = tmp.join("value");
@@ -4799,11 +4806,6 @@ mod tests {
         val_cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/VALUE")));
         let val = execute_live_run(&val_cfg).expect("VALUE live run");
         assert!(val.total_matched > 0, "VALUE should match non-locale cases");
-        assert!(
-            val.total_harness_fault > 0 && val.harness_faults.contains_key("NotImplemented"),
-            "VALUE should count NotImplemented harness faults: {:?}",
-            val.harness_faults
-        );
         assert_eq!(val.total_mismatched, 0);
         assert!(val.clusters.is_empty());
         assert!(!tmp.join("value-bank.json").exists());

@@ -24586,6 +24586,22 @@ fn dc_l74t0_sort_and_filter_follow_allow_sorting_and_allow_filtering() {
     assert!(refused(filter()));
     protect(false, false, true);
     assert!(refused(filter()));
+    // AllowFiltering lets a macro change no criterion either; only UserInterfaceOnly does (Excel 16.0, mvf1 W4:
+    // "You cannot use this command on a protected sheet", docs/plan/windows-evidence/mvf1, dc-irelq).
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    filter().unwrap();
+    protect(false, false, true);
+    let criterion = || {
+        invoke_kind(&model, &range(&model, "A1"), "AutoFilter", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("a")])
+    };
+    let reply = criterion();
+    assert!(
+        matches!(&reply, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("You cannot use this command on a protected sheet")),
+        "{reply:?}"
+    );
+    protect(true, false, false);
+    criterion().unwrap();
+    filter().unwrap();
     protect(false, true, false);
     assert!(refused(sort("D1:D3", "D1")));
     sort("A1:B3", "A1").unwrap();
