@@ -14,6 +14,14 @@ pub(crate) struct OfficeAddins {
     manifests: BTreeSet<String>,
     scripts: Vec<JsAddin>,
     functions: CallableTable,
+    pub(crate) loaded: Vec<LoadedOfficeAddin>,
+}
+
+pub(crate) struct LoadedOfficeAddin {
+    pub(crate) path: String,
+    pub(crate) functions: Vec<String>,
+    pub(crate) root: PathBuf,
+    pub(crate) manifest: Option<manifest::AddinManifest>,
 }
 
 impl OfficeAddins {
@@ -31,13 +39,22 @@ impl OfficeAddins {
                 {
                     return Err(format!("duplicate Office add-in id {:?}", manifest.id));
                 }
+                let mut functions = Vec::new();
                 source.load_scripts(|id, namespace, script, metadata| {
                     let addin =
                         calc_addin_host::load_js_addin(level, id, namespace, script, metadata)?;
                     addins.functions.add_from(addin.callables())?;
+                    functions.extend(addin.callables().names().map(str::to_owned));
                     addins.scripts.push(addin);
                     Ok(())
-                })
+                })?;
+                addins.loaded.push(LoadedOfficeAddin {
+                    path: path.clone(),
+                    functions,
+                    root: source.root,
+                    manifest: source.manifest,
+                });
+                Ok(())
             };
             load().map_err(|reason| format!("add-in {path}: {reason}"))?;
         }
@@ -60,6 +77,7 @@ impl OfficeAddins {
 /// The selected resources, independent of the owner that installs the callables.
 pub(crate) struct OfficeSource {
     pub(crate) manifest: Option<manifest::AddinManifest>,
+    root: PathBuf,
     scripts: Vec<Script>,
 }
 
@@ -91,6 +109,7 @@ impl OfficeSource {
             let metadata = asset(root, &format!("{namespace}.json"))?;
             return Ok(Self {
                 manifest: None,
+                root: root.into(),
                 scripts: vec![Script {
                     namespace: namespace.into(),
                     source: selected,
@@ -103,8 +122,11 @@ impl OfficeSource {
         if !manifest.runs_in_excel() {
             return Err("the manifest does not target Excel".into());
         }
-        if manifest.custom_functions.is_empty() {
-            return Err("the manifest has no custom functions".into());
+        if manifest.custom_functions.is_empty()
+            && manifest.task_pane_url.is_none()
+            && manifest.commands.is_empty()
+        {
+            return Err("the manifest has no custom functions, task pane or commands".into());
         }
         let scripts = manifest
             .custom_functions
@@ -123,6 +145,7 @@ impl OfficeSource {
             .collect::<Result<_, String>>()?;
         Ok(Self {
             manifest: Some(manifest),
+            root: root.into(),
             scripts,
         })
     }
@@ -144,7 +167,7 @@ impl OfficeSource {
     }
 }
 
-fn asset(root: &Path, resource: &str) -> Result<PathBuf, String> {
+pub(crate) fn asset(root: &Path, resource: &str) -> Result<PathBuf, String> {
     let path = Path::new(resource);
     if resource.is_empty()
         || resource.contains([':', '\\', '?', '#'])
@@ -166,20 +189,25 @@ fn asset(root: &Path, resource: &str) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
-fn text(path: &Path) -> Result<String, String> {
-    let read = || -> std::io::Result<String> {
+pub(crate) fn read_asset(path: &Path) -> Result<Vec<u8>, String> {
+    let read = || -> std::io::Result<Vec<u8>> {
         if !fs::metadata(path)?.is_file() {
             return Err(std::io::Error::other("expected a regular file"));
         }
         let limit = 32 * 1024 * 1024;
-        let mut content = String::new();
+        let mut content = Vec::new();
         fs::File::open(path)?
             .take(limit + 1)
-            .read_to_string(&mut content)?;
+            .read_to_end(&mut content)?;
         if content.len() as u64 > limit {
             return Err(std::io::Error::other("add-in file exceeds 32 MiB"));
         }
         Ok(content)
     };
     read().map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
+fn text(path: &Path) -> Result<String, String> {
+    String::from_utf8(read_asset(path)?)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))
 }

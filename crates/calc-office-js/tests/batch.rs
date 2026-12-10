@@ -174,6 +174,7 @@ fn worksheet_notifications_stay_with_their_workbook_incarnation() {
             workbook,
             worksheet: [sheet.slot(), sheet.generation()],
             kind,
+            subscriptions: Vec::new(),
         })
     };
     // The host raises a person's Change after the calculation it starts (Excel's COM order,

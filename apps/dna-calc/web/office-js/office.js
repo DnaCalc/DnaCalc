@@ -257,7 +257,7 @@
   };
   const actions = new Map();
   const Office = {
-    onReady(cb) { const info = { host: "Excel", platform: "PC" }; return cb ? Promise.resolve(cb(info)) : Promise.resolve(info); },
+    async onReady(cb) { await root.__dnaOfficeReady; const info = { host: "Excel", platform: "PC" }; return cb ? cb(info) : info; },
     actions: { associate(name, fn) { actions.set(name, fn); }, _run(name, ev) { return actions.get(name)(ev); } },
     context: { ui: { displayDialogAsync(url, opts, cb) { if (root.__dnaOfficeDialog) return root.__dnaOfficeDialog(url, opts, cb); cb({ status: "failed", error: { code: 12007, message: "No dialog host" } }); } } },
   };

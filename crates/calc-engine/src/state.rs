@@ -754,12 +754,18 @@ impl EngineState {
     /// nor an async return, and never supplies a formula result directly. Only the formulas whose
     /// published stamp read `topic` are dirtied (dc-snz.23.2): the reverse index names them, and
     /// each is checked against its current stamp before it counts.
+    ///
+    /// `refresh` is false for the value a connection's own ConnectData returned, admitted in the
+    /// step that made the connection: the evaluation already read exactly that value, so it is
+    /// not a new epoch for volatile cells. Every other admission (a RefreshData value, a
+    /// retirement) is one.
     pub fn invalidate_rtd_topic(
         &mut self,
         inputs: &ModelRoot,
         topic: &calc_fml::TopicKey,
         lease: calc_fml::RtdLease,
         sequence: u64,
+        refresh: bool,
     ) {
         let readers = self.rtd_readers.get(topic).cloned().unwrap_or_default();
         let (live, gone): (BTreeSet<_>, BTreeSet<_>) = readers.into_iter().partition(|node| {
@@ -791,10 +797,22 @@ impl EngineState {
             .external_inputs
             .checked_add(1)
             .expect("external input epoch exhausted");
+        if !refresh {
+            return;
+        }
         self.volatile_input_version = self
             .volatile_input_version
             .checked_add(1)
             .expect("external input epoch exhausted");
+        // The new epoch ends every volatile result's certificate (Excel recalculates volatile
+        // cells with each RTD refresh: an unrelated NOW cell changed with both refreshes, ww9).
+        // Schedule them as a clock change does, so no clean result keeps a stale certificate
+        // (dc-5rwgm: a clean volatile cell failed the next recalculation's certificate check).
+        self.pending.extend(self.volatile.iter().copied());
+        self.contract.invalidate(self.volatile.iter().copied());
+        self.contract
+            .facility_roots
+            .extend(self.volatile.iter().copied());
     }
 
     /// The state of the snapshot `inputs`, at its revision: one unbound, pending node for each

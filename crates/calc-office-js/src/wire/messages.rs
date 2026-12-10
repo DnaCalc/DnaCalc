@@ -29,6 +29,8 @@ pub enum Event {
         /// The worksheet's slot and generation in the named workbook.
         worksheet: [u32; 2],
         kind: WorksheetEvent,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subscriptions: Vec<u64>,
     },
 }
 
@@ -38,6 +40,13 @@ pub enum WorksheetEvent {
     Changed {
         address: WireValue,
     },
+    Calculated,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum WorksheetEventKind {
+    Changed,
     Calculated,
 }
 
@@ -138,6 +147,14 @@ pub enum Op {
     },
     Untrack {
         target: u64,
+    },
+    Subscribe {
+        target: u64,
+        subscription: u64,
+        event: WorksheetEventKind,
+    },
+    Unsubscribe {
+        subscription: u64,
     },
 }
 

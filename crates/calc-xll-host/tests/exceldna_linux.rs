@@ -77,7 +77,10 @@ fn an_exceldna_addin_registers_and_calculates_on_linux() {
     names.sort();
     assert_eq!(
         names,
-        ["DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaQueueWorkspace", "DnaQueuedResult", "DnaSquares", "DnaSumRange"],
+        [
+            "DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaQueueWorkspace", "DnaQueuedResult", "DnaRtd",
+            "DnaRtdLog", "DnaRtdPush", "DnaRunDouble", "DnaRunThrow", "DnaSquares", "DnaSumRange", "DnaTicks", "DnaTicksThenFail"
+        ],
         "{:?}",
         host.diagnostics()
     );

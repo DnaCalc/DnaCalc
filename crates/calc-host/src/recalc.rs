@@ -515,7 +515,8 @@ impl HostState {
         let connected = std::mem::take(&mut *self.rtd_connected.borrow_mut());
         let mut changed = false;
         for (topic, lease, sequence, value) in connected {
-            changed |= self.update_rtd(topic, lease, sequence, value) == RtdDisposition::Accepted;
+            changed |=
+                self.admit_rtd(topic, lease, sequence, value, false) == RtdDisposition::Accepted;
         }
         changed
     }
@@ -558,6 +559,18 @@ impl HostState {
         sequence: u64,
         value: calc_doc_model::value::CalcValue,
     ) -> RtdDisposition {
+        self.admit_rtd(topic, lease, sequence, value, true)
+    }
+    /// [`Self::update_rtd`]; `refresh` is false for a connection's own provisional value (see
+    /// `calc_engine::EngineState::invalidate_rtd_topic`).
+    fn admit_rtd(
+        &mut self,
+        topic: calc_fml::TopicKey,
+        lease: calc_fml::RtdLease,
+        sequence: u64,
+        value: calc_doc_model::value::CalcValue,
+        refresh: bool,
+    ) -> RtdDisposition {
         let admitted_value = value.clone();
         let (next, disposition) = calc_fml::rtd::admit(
             &self.rtd_inputs,
@@ -571,7 +584,7 @@ impl HostState {
         if disposition == RtdDisposition::Accepted {
             self.rtd_inputs = std::rc::Rc::new(next);
             self.engine
-                .invalidate_rtd_topic(&self.model, &topic, lease, sequence);
+                .invalidate_rtd_topic(&self.model, &topic, lease, sequence, refresh);
             self.published = None;
             let (held, receipt) = self
                 .rtd_receipts
@@ -621,7 +634,7 @@ impl HostState {
                 self.rtd_receipts.remove(&topic);
             }
             self.engine
-                .invalidate_rtd_topic(&self.model, &topic, lease, 0);
+                .invalidate_rtd_topic(&self.model, &topic, lease, 0, true);
             self.published = None;
         }
         disposition

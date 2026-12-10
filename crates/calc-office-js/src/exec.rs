@@ -1,13 +1,15 @@
 //! Batch execution: ops run in order on the owner lane; the first failure stops the batch.
 //! Earlier ops stay committed, later ones do not run (API_FACES.md 5.2).
 
+use crate::OfficeEventBuffer;
 use crate::map::{self, Operation};
 use crate::wire::*;
 use calc_object_model::{
-    AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef,
+    AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectKey, ObjectModel, ObjectRef,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 const OWNER: &str = "dc-17spk.5";
 
@@ -16,6 +18,7 @@ pub struct Executor<M: ObjectModel> {
     handles: RefCell<HashMap<(u64, u64), Handle>>,
     /// Batch ids already answered: a repeated id is refused, never re-run.
     seen: RefCell<HashSet<u64>>,
+    events: Option<Rc<OfficeEventBuffer>>,
 }
 
 struct Handle {
@@ -29,7 +32,14 @@ impl<M: ObjectModel> Executor<M> {
             model,
             handles: Default::default(),
             seen: Default::default(),
+            events: None,
         }
+    }
+
+    /// Attach the observer that delivers this connection's worksheet subscriptions.
+    pub fn with_events(mut self, events: Rc<OfficeEventBuffer>) -> Self {
+        self.events = Some(events);
+        self
     }
     pub fn model(&self) -> &M {
         &self.model
@@ -265,6 +275,37 @@ impl<M: ObjectModel> Executor<M> {
                     )
                 })?;
                 handle.tracked = matches!(op, Op::Track { .. });
+            }
+            Op::Subscribe {
+                target,
+                subscription,
+                event,
+            } => {
+                let target = self.object(context, *target)?;
+                let ObjectKey::Worksheet { sheet, .. } = target.key else {
+                    return Err(error("InvalidArgument", "expected a worksheet", None, 0));
+                };
+                let events = self.events.as_ref().ok_or_else(|| {
+                    error(
+                        "ApiNotFound",
+                        "the host has no worksheet event connection",
+                        Some(OWNER),
+                        0,
+                    )
+                })?;
+                if !events.subscribe(*subscription, [sheet.slot(), sheet.generation()], *event) {
+                    return Err(error(
+                        "InvalidArgument",
+                        "event subscription id already used",
+                        None,
+                        0,
+                    ));
+                }
+            }
+            Op::Unsubscribe { subscription } => {
+                if let Some(events) = &self.events {
+                    events.unsubscribe(*subscription);
+                }
             }
         }
         Ok(result)

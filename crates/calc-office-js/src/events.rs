@@ -1,12 +1,13 @@
 //! Workbook event projection for a scoped Office.js connection.
 
-use crate::wire::{Event, FromServer, WorksheetEvent, text_to_wire};
+use crate::wire::{Event, FromServer, WorksheetEvent, WorksheetEventKind, text_to_wire};
 use calc_object_model::geometry::type_mismatch;
 use calc_object_model::{
     AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectKey, ObjectModel,
     ObjectRef,
 };
 use std::cell::RefCell;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::rc::Weak;
 
 /// Snapshots worksheet events on the owning thread. The connection drains the packets after
@@ -15,6 +16,7 @@ pub struct OfficeEventBuffer {
     model: Weak<dyn ObjectModel>,
     workbook: u64,
     pending: RefCell<Vec<FromServer>>,
+    subscriptions: Option<RefCell<BTreeMap<u64, ([u32; 2], WorksheetEventKind)>>>,
 }
 
 impl OfficeEventBuffer {
@@ -24,6 +26,29 @@ impl OfficeEventBuffer {
             model,
             workbook,
             pending: RefCell::new(Vec::new()),
+            subscriptions: None,
+        }
+    }
+
+    /// Limit delivery to the worksheet subscriptions registered by this connection's batches.
+    pub fn with_subscriptions(mut self) -> Self {
+        self.subscriptions = Some(RefCell::new(BTreeMap::new()));
+        self
+    }
+
+    pub(crate) fn subscribe(&self, id: u64, sheet: [u32; 2], kind: WorksheetEventKind) -> bool {
+        if let Some(subscriptions) = &self.subscriptions
+            && let Entry::Vacant(slot) = subscriptions.borrow_mut().entry(id)
+        {
+            slot.insert((sheet, kind));
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn unsubscribe(&self, id: u64) {
+        if let Some(subscriptions) = &self.subscriptions {
+            subscriptions.borrow_mut().remove(&id);
         }
     }
 
@@ -47,6 +72,25 @@ impl OfficeEventBuffer {
         if interface != "DocEvents" || *workbook != self.workbook {
             return Ok(None);
         }
+        let worksheet = [sheet.slot(), sheet.generation()];
+        let event_kind = match event {
+            "Change" => WorksheetEventKind::Changed,
+            "Calculate" => WorksheetEventKind::Calculated,
+            _ => return Ok(None),
+        };
+        let subscriptions = if let Some(active) = &self.subscriptions {
+            let matches: Vec<_> = active
+                .borrow()
+                .iter()
+                .filter_map(|(&id, scope)| (*scope == (worksheet, event_kind)).then_some(id))
+                .collect();
+            if matches.is_empty() {
+                return Ok(None);
+            }
+            matches
+        } else {
+            Vec::new()
+        };
         let kind = match (event, args) {
             ("Change", [AutoValue::Object(range)]) => {
                 let member = Descriptor::get()
@@ -69,13 +113,13 @@ impl OfficeEventBuffer {
                 }
             }
             ("Calculate", []) => WorksheetEvent::Calculated,
-            ("Change" | "Calculate", _) => return Err(type_mismatch()),
-            _ => return Ok(None),
+            _ => return Err(type_mismatch()),
         };
         Ok(Some(Event::AutomationEvent {
             workbook: *workbook,
-            worksheet: [sheet.slot(), sheet.generation()],
+            worksheet,
             kind,
+            subscriptions,
         }))
     }
 }

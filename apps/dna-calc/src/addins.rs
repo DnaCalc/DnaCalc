@@ -68,7 +68,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
             </summary>
             <div class="dc-file-body">
                 <h2>"Add-ins"</h2>
-                <p data-dnacalc="addin-browser-note" hidden=native>
+                <p data-dnacalc="addin-browser-note" hidden=move || native() || list.with(|l| !l.loaded.is_empty())>
                     "Add-ins (.xll, .xlam) load in the DNA Calc desktop app; this browser page cannot load them."
                 </p>
                 <p>
@@ -110,6 +110,10 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                             .into_iter()
                             .map(|addin| {
                                 let unload = addin.path.clone();
+                                let pane_path = addin.path.clone();
+                                let office = matches!(addin.kind.as_str(), "office-js" | "office-js-pane");
+                                let pane = addin.kind == "office-js-pane";
+                                let kind = if office { "Office.js".into() } else { addin.kind.clone() };
                                 let functions = if addin.functions.is_empty() {
                                     "no worksheet functions".to_owned()
                                 } else {
@@ -122,7 +126,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                                 };
                                 view! {
                                     <li data-dnacalc="addin-loaded" data-path=addin.path.clone()>
-                                        <strong>{addin.kind.clone()}</strong>
+                                        <strong>{kind}</strong>
                                         " "
                                         {addin.path.clone()}
                                         " - "
@@ -131,7 +135,16 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                                         " "
                                         <button
                                             type="button"
+                                            data-dnacalc="addin-open-pane"
+                                            hidden=!pane
+                                            on:click=move |_| open_office_pane(&pane_path, status)
+                                        >
+                                            "Open pane"
+                                        </button>
+                                        <button
+                                            type="button"
                                             data-dnacalc="addin-unload"
+                                            hidden=office
                                             disabled=move || busy.get()
                                             on:click=move |_| {
                                                 send(
@@ -153,4 +166,21 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
             </div>
         </details>
     }
+}
+
+fn open_office_pane(path: &str, status: RwSignal<String>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast;
+        let open = js_sys::Reflect::get(&js_sys::global(), &"__dnacalcOpenOfficePane".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<js_sys::Function>().ok());
+        if let Some(open) = open
+            && open.call1(&wasm_bindgen::JsValue::UNDEFINED, &path.into()).is_ok()
+        {
+            return;
+        }
+    }
+    let _ = path;
+    status.set("The Office.js pane is unavailable.".into());
 }

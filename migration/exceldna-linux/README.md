@@ -33,7 +33,8 @@ the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `Excel
 | `ExcelDna.Loader` | thunk table, `XlCallImpl` (`XLCALL32`, `kernel32`) | unchanged; the two `DllImport`s fail as `DllNotFoundException` and are already caught (`xlCallVersion = 12`); open errors go to stderr |
 | `ExcelDna.PackedResources` | PE resources (packed assemblies, .dna) | no resources off Windows: loading is from files beside the .xll (`Pack="false"`) |
 | `ExcelDna.Integration` | WinForms log window, Win32 sync window on the Excel message loop (RTD update, `QueueAsMacro`), ribbon/command bars/COM add-ins (Excel COM, `System.Drawing`), registry diagnostics settings, `GetCurrentThreadId`/window handle lookup | fenced by `OperatingSystem.IsWindows()` with the Windows-only types behind `NoInlining` wrappers (the JIT would otherwise fail on the missing `System.Windows.Forms`): diagnostics settings from `EXCELDNA_DIAGNOSTICS_*` only, no log window (listener writes stderr), `SynchronizationManager` reports not installed, custom UI not loaded, no main window handle |
-| COM server, RTD over COM, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for RTD and the object model; owned by dc-viod1's open list below |
+| COM server, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for the object model; owned by dc-viod1's open list below |
+| RTD (`ExcelRtdServer`, `ExcelAsyncUtil.Run`/`Observe`) | COM class factory + registry, `IRtdServer` called by Excel, `UpdateNotify` posted to Excel's main thread | **done (dc-5rwgm)**: the host drives the add-in's own server objects through `DnaCalcRtd*` exports of the .xll (below) |
 | Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | the `PackExcelAddInLinux` MSBuild task appends the files to the ELF host (below); `CreateExcelAddIn` not ported (the project supplies its `.dna`, stored as `<packed name>.dna`) |
 
 The managed assemblies are the Windows `net6.0-windows` build (dynamic registration, the shipping configuration) compiled on
@@ -66,10 +67,30 @@ dispatcher's module identity both work. The add-in project runs it after Build: 
 ## Open
 
 - Windows regression build of the edited sources (`ExcelDna.sln`, all TFMs) and the Excel-DNA test suite: not run here.
-- `ExcelAsyncUtil.Run`/`Observe` and RTD (`ExcelRtdServer`) over COM: unavailable (`IsInstalled` false); native async (`ExcelAsyncHandle`) works.
+- Native async (`ExcelAsyncHandle`) works; RTD-based async and `ExcelRtdServer` work through the RTD section below.
 - `QueueAsMacro` (dc-f3f0p): the add-in registers `SyncMacro_<guid>` (xlfRegister type 2) at xlAutoOpen and rings the host's doorbell
   (`DnaCalcPostMacro`, bound by the host through `DnaCalcBindPostMacro`) from any thread. The host runs the macro on its own thread, in a
   command frame, when the composition calls `XllHost::run_queued_macros` (as Excel runs it once idle). A host without a doorbell gets the
   actions on a pool thread (XlCall refuses there). In the command frame the callbacks that need a workbook (EVALUATE, references) still
   refuse: the composition has no command-time workbook context yet (bead dc-f3f0p note).
 - NuGet: `Package/ExcelDna.AddIn.Linux` (`dotnet pack -p:ExcelDnaLinuxBuild=<build dir>`) carries the targets (auto-imported), the host `.so` (`runtimes/linux-x64/native`), the managed assemblies and the packing task; `build.sh` packs it into `$OUT/nupkg` and builds `package-addin/` with one PackageReference to it (test `an_addin_built_from_the_nuget_package_packs_itself`). The Windows package's `CreateExcelAddIn`/`ExcelDnaPack` tasks stay Windows-targeted. Not done: publishing the package, a per-RID host for linux-arm64, and the host `.so` built by MSBuild rather than by `build.sh`'s g++ (bead dc-viod1).
+
+## RTD without COM (dc-5rwgm, done)
+
+`xlfRtd` reaches the host's one RTD client (`calc_xll_host::rtd`, shared with the COM transport on Windows). Off Windows its
+servers are the add-ins' own: for a ProgID the client asks each loaded .xll's `DnaCalcRtdCreate`, then calls the server as
+Excel calls an `IRtdServer` (`DnaCalcRtdServerStart`, `...ConnectData`, `...RefreshData` under the 2,000 ms throttle after
+`UpdateNotify`, `...Heartbeat`, `...DisconnectData`, `...ServerTerminate` with the last topic); the module doc of
+`crates/calc-xll-host/src/rtd.rs` gives the C ABI. The host binds `DnaCalcBindRtd(1)` before `xlAutoOpen`. On the Excel-DNA
+side (`linux` branch) `LinuxRtd` registers the managed table with the native host; `RtdRegistration.TryRTD` offers the
+server object under its fresh `RtdSrv_` ProgId instead of registering a class factory; `UpdateNotify` goes straight to the
+host's callback. An application drives it as the engine harness does: `AddinHost::enable_rtd`, the session's RTD connector,
+`poll_rtd` between turns, `update_rtd` for each input, the replacement calls when a formula is replaced.
+
+Tests: `cargo test -p calc-addin-host --test exceldna_linux_rtd -- --ignored` (test add-in `addin/Rtd.cs`: an Observe UDF
+counting ticks, Run, an `ExcelRtdServer` with two topics and disconnect, errors in servers; each scenario in its own process).
+
+Samples: `EXCELDNA_OUT=<build> python3 migration/exceldna-linux/samples.py` copies each Excel-DNA sample that uses RTD or
+async from a read-only clone of github.com/Excel-DNA/samples (`EXCELDNA_SAMPLES`) and builds it as a Linux add-in
+(`<build>/samples/build.tsv`); `cargo test -p calc-addin-host --test exceldna_linux_samples -- --ignored --nocapture` runs
+the cases of `samples.json` and writes `<build>/samples/run.tsv`.

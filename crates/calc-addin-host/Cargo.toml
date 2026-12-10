@@ -30,3 +30,8 @@ calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../calc-xll-fixture" }
 calc-xll-shim = { path = "../../platform/calc-xll-shim" }
+
+# The Excel-DNA RTD test (tests/exceldna_linux_rtd.rs) drives a workbook session over the add-in set, as the
+# engine harness does. A dev-dependency only: the add-in set itself never reaches CalcHost.
+[target.'cfg(unix)'.dev-dependencies]
+calc-host = { path = "../calc-host" }
