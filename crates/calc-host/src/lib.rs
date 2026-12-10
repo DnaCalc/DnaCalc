@@ -189,6 +189,7 @@ pub mod conditional;
 mod copy;
 mod entry;
 mod facts;
+mod goal_seek;
 mod query;
 mod history;
 mod project;

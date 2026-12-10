@@ -328,7 +328,7 @@ impl WorkbookAutomation {
                     "dc-17spk.12",
                 ));
             };
-            let area = session.host().used_area(sheet).unwrap_or_else(|| {
+            let area = session.host().used_extent(sheet).unwrap_or_else(|| {
                 GridArea::cell(CellKey::new(sheet, 1, 1).expect("A1 is on the grid"))
             });
             self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells)
@@ -473,7 +473,13 @@ impl WorkbookAutomation {
             let Access::Session(session, _) = access else {
                 return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) inside a worksheet invocation"));
             };
-            let at = crate::sheet_boundary(session.host(), area.first(), SheetBoundary::UsedEnd)
+            // The corner of the used range, formatted cells included (mvr1 finding 4).
+            let sheet = area.sheet();
+            let at = session
+                .host()
+                .used_extent(sheet)
+                .map(|used| used.last())
+                .or_else(|| CellKey::new(sheet, 1, 1).ok())
                 .ok_or_else(geometry::type_mismatch)?;
             self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells)
         })

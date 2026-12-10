@@ -38,6 +38,8 @@ pub struct WorkbookEvents {
     invocations: std::cell::RefCell<Vec<InvocationRecord>>,
     /// The application the project's macros run against; it holds the files they wrote.
     application: Rc<VbaAutomationHost>,
+    /// VBA opened this workbook (`Workbooks.Open`): Excel runs no `Auto_Open` then.
+    opened_by_program: std::cell::Cell<bool>,
 }
 
 pub use command::{
@@ -955,6 +957,7 @@ fn prepare_project(
         audit,
         invocations: Default::default(),
         application: application.clone(),
+        opened_by_program: std::cell::Cell::new(false),
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
@@ -1001,6 +1004,22 @@ impl WorkbookEventHandler for WorkbookEvents {
                     source.open_model(self.max_steps)
                 })?;
             self.sync_current_directory(session);
+            // The opened book becomes the active one: Excel goes on with Workbook_Activate, then
+            // Workbook_WindowActivate (mvr1 finding 6).
+            self.automation
+                .with_event_session(session, self.file_project, || {
+                    source.plain_model("Activate", self.max_steps)
+                })?;
+            self.automation.context_changed(session);
+            let window = self.automation.active_window_object().map_err(|e| e.description())?;
+            self.automation
+                .with_event_session(session, self.file_project, || {
+                    source.sheet_event_object("WindowActivate", window, self.max_steps)
+                })?;
+        }
+        // Auto_Open runs when a person opens the book, after Workbook_Open; not when VBA opens it.
+        if !self.opened_by_program.get() {
+            self.run_auto_open(session)?;
         }
         Ok(())
     }

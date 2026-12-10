@@ -339,6 +339,12 @@ struct WorksheetChange {
     entry: Option<EntryUndo>,
 }
 
+struct DeferredCalculation {
+    sheets: BTreeSet<SheetId>,
+    after_calculate: bool,
+    pending_changes: Vec<WorksheetChange>,
+}
+
 struct ActiveChange {
     ingress: CommandIngress,
     entry: Option<EntryUndo>,
@@ -369,6 +375,7 @@ pub(crate) struct WorkbookEventState {
     owner_open_delivered: bool,
     observer_open_delivered: bool,
     calculation: Option<(crate::CalcCommandId, BTreeSet<SheetId>)>,
+    deferred_calculations: Option<Vec<DeferredCalculation>>,
     /// The input areas of person-entered commits whose Change waits for the automatic calculation
     /// the entry started (ww8: SheetCalculate and AfterCalculate, then SheetChange).
     pending_changes: Vec<WorksheetChange>,
@@ -392,6 +399,7 @@ impl Default for WorkbookEventState {
             owner_open_delivered: false,
             observer_open_delivered: false,
             calculation: None,
+            deferred_calculations: None,
             pending_changes: Vec::new(),
             active_change: None,
             automation_print: false,
@@ -807,14 +815,62 @@ impl HostSession {
             calc_engine::ValueChange::Published { at, .. } => Some(at.sheet()),
             calc_engine::ValueChange::Removed { .. } => None,
         }));
-        if delta.completion().is_none() {
+        let Some(completion) = delta.completion() else {
             return;
-        }
+        };
         let state = &mut self.workbook_events;
         let (_, sheets) = state.calculation.take().expect("completed command");
         // The Changes this calculation's entries wait for follow its own Calculate and
         // AfterCalculate events, after any calculation their handlers start (ww13 E4).
         let pending = std::mem::take(&mut state.pending_changes);
+        let after_calculate = |host: &mut crate::HostState| {
+            // AfterCalculate follows a calculation that ran: one that calculated a formula or
+            // that was asked for. An undemanded pass that calculated nothing does not raise it.
+            let demanded = std::mem::take(&mut host.calculation_demanded);
+            completion.outcome == crate::CompletionOutcome::Complete
+                && (completion.coverage.calculated > 0 || demanded)
+        };
+        if let Some(deferred) = &mut state.deferred_calculations {
+            deferred.push(DeferredCalculation {
+                sheets,
+                after_calculate: after_calculate(&mut self.host),
+                pending_changes: pending,
+            });
+        } else {
+            self.deliver_calculation_events(sheets, pending, after_calculate);
+        }
+    }
+
+    /// GoalSeek completes every trial calculation before its Calculate handlers can read cells.
+    pub(crate) fn with_deferred_calculation_events<R>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = self
+            .workbook_events
+            .deferred_calculations
+            .replace(Vec::new());
+        let result = run(self);
+        let deferred = std::mem::replace(&mut self.workbook_events.deferred_calculations, outer)
+            .expect("the calculation event queue is installed");
+        if let Some(outer) = &mut self.workbook_events.deferred_calculations {
+            outer.extend(deferred);
+        } else {
+            for event in deferred {
+                self.deliver_calculation_events(event.sheets, event.pending_changes, |_| {
+                    event.after_calculate
+                });
+            }
+        }
+        result
+    }
+
+    fn deliver_calculation_events(
+        &mut self,
+        sheets: BTreeSet<SheetId>,
+        pending: Vec<WorksheetChange>,
+        after_calculate: impl FnOnce(&mut crate::HostState) -> bool,
+    ) {
         let owner = self.event_owner();
         for sheet in sheets {
             if !self.workbook_events_enabled()
@@ -841,14 +897,7 @@ impl HostSession {
                 );
             }
         }
-        // AfterCalculate follows a calculation that ran: one that calculated a formula or that was
-        // asked for. A completed pass nobody asked for that calculated nothing (a tick with
-        // nothing dirty) is not one (dc-1nbp.3.1).
-        let demanded = std::mem::take(&mut self.host.calculation_demanded);
-        if delta.completion().is_some_and(|receipt| {
-            receipt.outcome == crate::CompletionOutcome::Complete
-                && (receipt.coverage.calculated > 0 || demanded)
-        }) {
+        if after_calculate(&mut self.host) {
             let _ = self.notify_observers(WorkbookEvent::AfterCalculate, |observer, session| {
                 observer.after_calculate(session)
             });
@@ -857,6 +906,7 @@ impl HostSession {
             self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
         }
     }
+
     /// Raise a document event, calling the owning handler before the observers.
     pub(crate) fn notify_document_event(&mut self, event: DocumentEvent) -> bool {
         let mut cancel = false;
