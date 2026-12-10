@@ -1137,6 +1137,29 @@ fn dc_xki2a__tint_and_shade_preserves_the_base_color_through_reopen() {
     }
 }
 
+/// PatternTintAndShade adjusts the pattern color independently of the cell fill.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__pattern_tint_preserves_the_fill_color_through_reopen() {
+    let (host, model) = setup();
+    let fill = interior(&model, "A32");
+    put_font(&model, &fill, "Color", AutoValue::I4(0x00_FF00)).unwrap();
+    put_font(&model, &fill, "Pattern", AutoValue::I4(-4125)).unwrap(); // xlPatternGray50
+    put_font(&model, &fill, "PatternColor", AutoValue::I4(0)).unwrap();
+    put_font(&model, &fill, "PatternTintAndShade", AutoValue::R8(1.0)).unwrap();
+    assert_eq!(i4(&model, &fill, "PatternColor"), 0xFF_FFFF);
+    assert_eq!(i4(&model, &fill, "Color"), 0x00_FF00);
+    let reopened = reopen_formatting(&host);
+    let fill = interior(&reopened, "A32");
+    assert_eq!(i4(&reopened, &fill, "PatternColor"), 0xFF_FFFF);
+    put_font(&reopened, &fill, "PatternTintAndShade", AutoValue::I4(0)).unwrap();
+    assert_eq!(i4(&reopened, &fill, "PatternColor"), 0);
+    assert_eq!(i4(&reopened, &fill, "Color"), 0x00_FF00);
+    put_font(&reopened, &fill, "Pattern", AutoValue::I4(-4142)).unwrap(); // xlNone
+    put_font(&reopened, &fill, "PatternTintAndShade", AutoValue::I4(0)).unwrap();
+    assert_eq!(i4(&reopened, &fill, "Pattern"), -4142);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_number_format_get_reports_uniform_codes_and_mixed_null() {

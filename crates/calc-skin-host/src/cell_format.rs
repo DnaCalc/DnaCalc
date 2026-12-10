@@ -151,6 +151,7 @@ pub(crate) fn prepare(
             },
             pattern_color: format.pattern_color.map(fill_color),
             tint: None,
+            pattern_tint: None,
         });
     let patch = FormatPatch {
         number_format: format.number_format.clone(),

@@ -249,6 +249,8 @@ pub struct InteriorPatch {
     pub pattern_color: Option<FillColor>,
     /// Tint of the cell colour, from -1 to 1.
     pub tint: Option<FiniteNumber>,
+    /// Tint of the pattern colour, from -1 to 1.
+    pub pattern_tint: Option<FiniteNumber>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// A fill colour choice.
@@ -399,8 +401,12 @@ impl FormatPatch {
                 c.style()?;
             }
         }
-        let interior_tint = self.interior.as_ref().and_then(|interior| interior.tint);
-        if [self.font_tint, interior_tint]
+        let (interior_tint, pattern_tint) = self
+            .interior
+            .as_ref()
+            .map(|interior| (interior.tint, interior.pattern_tint))
+            .unwrap_or_default();
+        if [self.font_tint, interior_tint, pattern_tint]
             .into_iter()
             .flatten()
             .any(|tint| !(-1.0..=1.0).contains(&tint.get()))
@@ -859,6 +865,17 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
             "solid" => fill.fg_color.as_mut(),
             "none" => None,
             _ => fill.bg_color.as_mut(),
+        };
+        apply_color_tint(color, tint)?;
+    }
+    if let Some(tint) = patch.pattern_tint {
+        if fill.gradient.is_some() {
+            return Err("PatternTintAndShade on a gradient fill".into());
+        }
+        let color = match kind(&fill).as_str() {
+            "solid" => fill.bg_color.as_mut(),
+            "none" => None,
+            _ => fill.fg_color.as_mut(),
         };
         apply_color_tint(color, tint)?;
     }

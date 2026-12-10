@@ -33,6 +33,12 @@ const PATTERNS: &[(i32, &str)] = &[
 impl WorkbookAutomation {
     pub(super) fn register_range_interior(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Interior", InvokeKind::Get, Self::range_interior);
+        handlers.on(
+            "Interior",
+            "PatternTintAndShade",
+            InvokeKind::Put,
+            Self::range_interior_put,
+        );
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
         for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "TintAndShade"] {
             handlers.on(
@@ -154,6 +160,9 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "TintAndShade" => patch.tint = Some(tint_arg(call)?),
+        "PatternTintAndShade" => {
+            patch.pattern_tint = Some(FiniteNumber::new(tint_value(call)?).ok_or_else(format_error)?);
+        }
         // ww36 cmh1 cases 2–7: automatic sets the pattern colour, and none clears the fill.
         "PatternColorIndex" => match integral_format_arg(call)? {
             NO_COLOR => patch.pattern = Some("none".into()),

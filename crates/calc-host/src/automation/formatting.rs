@@ -476,11 +476,15 @@ fn format_error() -> AutoError {
 }
 
 fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
+    FiniteNumber::new(f64::from(tint_value(call)? as f32)).ok_or_else(format_error)
+}
+
+fn tint_value(call: &Call<'_>) -> Result<f64, AutoError> {
     let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
     if !(-1.0..=1.0).contains(&value) {
         return Err(format_error());
     }
-    FiniteNumber::new(f64::from(value as f32)).ok_or_else(format_error)
+    Ok(value)
 }
 
 fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, AutoError> {
