@@ -83,3 +83,67 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
         </div>
     }
 }
+
+pub(crate) fn message_box(controller: Controller) -> impl IntoView {
+    let dialog = NodeRef::<leptos::html::Dialog>::new();
+    Effect::new(move |_| {
+        let pending = controller.msgbox.with(Option::is_some);
+        if let Some(dialog) = dialog.get() {
+            if pending && !dialog.open() {
+                let _ = dialog.show_modal();
+            } else if !pending && dialog.open() {
+                dialog.close();
+            }
+        }
+    });
+    let answer = move |id, button| {
+        if !controller.msgbox.with_untracked(|current| {
+            current.as_ref().is_some_and(|prompt| prompt.id == id && prompt.buttons.contains(&button))
+        }) {
+            return;
+        }
+        controller.msgbox.set(None);
+        controller.ask_result(Request::AnswerVbaMsgBox { id, button }, move |reply| {
+            match reply {
+                Ok(Reply::VbaMsgBoxAnswered) => {}
+                Err(reason) => controller.say(reason, true),
+                _ => controller.say("The workbook did not receive the message box answer", true),
+            }
+        });
+    };
+    view! {
+        <dialog class="dc-replace" node_ref=dialog data-dnacalc="vba-msgbox" aria-label="VBA message"
+            on:cancel=move |event: leptos::ev::Event| {
+                event.prevent_default();
+                if let Some(prompt) = controller.msgbox.get_untracked() {
+                    answer(prompt.id, 2);
+                }
+            }>
+            {move || controller.msgbox.get().map(|message| {
+                let id = message.id;
+                let buttons = message.buttons.into_iter().filter_map(|button| {
+                    let label = match button {
+                        1 => "OK",
+                        2 => "Cancel",
+                        3 => "Abort",
+                        4 => "Retry",
+                        5 => "Ignore",
+                        6 => "Yes",
+                        7 => "No",
+                        _ => return None,
+                    };
+                    let default = message.default_button == Some(button);
+                    Some(view! {
+                        <button type="button" data-vba-choice=button autofocus=default on:click=move |_| answer(id, button)>
+                            {label}
+                        </button>
+                    })
+                }).collect_view();
+                view! {
+                    <p>{message.prompt}</p>
+                    <div class="dc-dialog-actions">{buttons}</div>
+                }
+            })}
+        </dialog>
+    }
+}

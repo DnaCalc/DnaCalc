@@ -220,6 +220,106 @@ fn duplicate_function_names_keep_the_qualified_commands_callable() {
     }
 }
 
+/// Excel 16.0.20625, mac1 case 76: settings survive nested calls and reset between macros.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__enable_cancel_key_is_shared_during_a_macro_and_resets_at_idle() {
+    const SOURCE: &str = r#"
+Public Function CancelKeySettings() As String
+ Dim setting As Variant
+ CancelKeySettings = CStr(Application.EnableCancelKey)
+ For Each setting In Array(0, 1, 2, 3, -1)
+    Application.EnableCancelKey = setting
+    CancelKeySettings = CancelKeySettings & ":" & CStr(Application.EnableCancelKey) & CStr(NestedSetting())
+ Next setting
+ Application.EnableCancelKey = xlErrorHandler
+End Function
+Private Function NestedSetting() As Long
+ NestedSetting = Application.EnableCancelKey
+End Function
+Public Sub FailWithCancelKeyDisabled()
+ Application.EnableCancelKey = xlDisabled
+ Err.Raise 17
+End Sub
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        for previous_macro_failed in [false, false, true] {
+            if previous_macro_failed {
+                let failed = owner.run_procedure(&mut session, "FailWithCancelKeyDisabled", &[]);
+                assert!(
+                    matches!(failed.outcome, Outcome::RuntimeError { number: 17, .. }),
+                    "{backend:?}: {failed:?}"
+                );
+            }
+            let run = owner.run_procedure(&mut session, "CancelKeySettings", &[]);
+            assert_eq!(
+                run.outcome,
+                Outcome::Success(ProcedureResult::Text("1:00:11:22:00:11".into())),
+                "{backend:?}: {run:?}"
+            );
+        }
+    }
+}
+
+/// Excel 16.0.20625, mac1 case 79: non-enum Long values toggle the existing setting.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__enable_cancel_key_coerces_and_toggles_the_current_setting() {
+    const SOURCE: &str = r#"
+Public Function TrySetting(ByVal previous As Long, ByVal setting As Variant) As String
+ Dim number As Long
+ Application.EnableCancelKey = previous
+ On Error Resume Next
+ Application.EnableCancelKey = setting
+ number = Err.Number
+ Err.Clear
+ On Error GoTo 0
+ TrySetting = CStr(number) & "/" & CStr(Application.EnableCancelKey)
+End Function
+Public Function TryNull() As String
+ TryNull = TrySetting(2, Null)
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        for (previous, setting, expected) in [
+            (1.0, ProcedureArg::Number(-1.0), "0/0"),
+            (0.0, ProcedureArg::Number(3.0), "0/1"),
+            (2.0, ProcedureArg::Number(4.0), "0/0"),
+            (2.0, ProcedureArg::Number(f64::from(i32::MIN)), "0/0"),
+            (0.0, ProcedureArg::Number(f64::from(i32::MAX)), "0/1"),
+            (0.0, ProcedureArg::Bool(true), "0/1"),
+            (2.0, ProcedureArg::Bool(false), "0/0"),
+            (2.0, ProcedureArg::Empty, "0/0"),
+            (2.0, ProcedureArg::Number(0.5), "0/0"),
+            (1.0, ProcedureArg::Number(1.5), "0/2"),
+            (1.0, ProcedureArg::Number(2.5), "0/2"),
+            (0.0, ProcedureArg::Text("2".into()), "0/2"),
+            (2.0, ProcedureArg::Text("x".into()), "13/2"),
+        ] {
+            let run = owner.run_procedure(
+                &mut session,
+                "TrySetting",
+                &[ProcedureArg::Number(previous), setting],
+            );
+            assert_eq!(
+                run.outcome,
+                Outcome::Success(ProcedureResult::Text(expected.into())),
+                "{backend:?}: {run:?}"
+            );
+        }
+        let run = owner.run_procedure(&mut session, "TryNull", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("94/2".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn small_scroll_applies_signed_row_and_column_deltas() {

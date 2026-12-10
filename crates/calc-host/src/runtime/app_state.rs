@@ -7,6 +7,24 @@
 use crate::automation::{clipboard, find};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
+#[derive(Clone, Copy)]
+pub(crate) enum CancelKey {
+    Disabled = 0,
+    Interrupt = 1,
+    ErrorHandler = 2,
+}
+
+/// Only the outermost macro or event callback of this application returns it to idle.
+pub(crate) struct CancelKeyScope<'a>(Option<&'a Cell<Option<CancelKey>>>);
+
+impl Drop for CancelKeyScope<'_> {
+    fn drop(&mut self) {
+        if let Some(setting) = self.0 {
+            setting.set(None);
+        }
+    }
+}
+
 pub(crate) struct AppState {
     /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
     pub screen_updating: Rc<Cell<bool>>,
@@ -16,6 +34,8 @@ pub(crate) struct AppState {
     pub enable_events: Rc<Cell<bool>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
+    /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
+    cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
     pub status_bar: RefCell<Option<String>>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
@@ -38,12 +58,33 @@ impl Default for AppState {
             multithreaded: Cell::new((true, 0, 1)),
             enable_events: Rc::new(Cell::new(true)),
             display_alerts: Cell::new(true),
+            cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
             last_goto: RefCell::new(None),
             f12_binding: RefCell::new(None),
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn cancel_key_scope(&self) -> CancelKeyScope<'_> {
+        if self.cancel_key.get().is_some() {
+            return CancelKeyScope(None);
+        }
+        self.cancel_key.set(Some(CancelKey::Interrupt));
+        CancelKeyScope(Some(&self.cancel_key))
+    }
+
+    pub(crate) fn cancel_key(&self) -> CancelKey {
+        self.cancel_key.get().unwrap_or(CancelKey::Interrupt)
+    }
+
+    pub(crate) fn set_cancel_key(&self, setting: CancelKey) {
+        if self.cancel_key.get().is_some() {
+            self.cancel_key.set(Some(setting));
         }
     }
 }

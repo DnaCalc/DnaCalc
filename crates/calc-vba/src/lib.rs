@@ -21,7 +21,7 @@ mod projection;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;
-pub use dialog::{DialogAnswer, DialogAnswers, DialogCall};
+pub use dialog::{DialogAnswer, DialogAnswers, DialogCall, MsgBoxHandler};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
     read_office_project, read_office_project_for_execution, read_office_project_with,

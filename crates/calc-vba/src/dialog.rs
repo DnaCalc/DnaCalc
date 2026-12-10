@@ -1,8 +1,15 @@
-//! Explicit answers for VBA and file dialogs during a headless command.
+//! Answers for VBA and file dialogs supplied by the workbook host.
 
 use calcvba_oxir::OxTy;
 use calcvba_runtime::Variant;
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+/// Presents a prompt and returns one of its VBA button results, or no answer if the page closes.
+pub type MsgBoxHandler = dyn Fn(&str, &[i32], Option<i32>) -> Option<i32> + Send + Sync;
 
 /// Exact prompt or title text and the response the operator supplies for each dialog.
 #[derive(Default)]
@@ -11,6 +18,8 @@ pub struct DialogAnswers {
     pub msgbox: BTreeMap<String, i32>,
     /// Choose the displayed default button when a `MsgBox` prompt has no explicit response.
     pub msgbox_default_button: bool,
+    /// Ask an interactive host when a `MsgBox` has no scripted response.
+    pub msgbox_handler: Option<Arc<MsgBoxHandler>>,
     /// Text response by `InputBox` prompt.
     pub inputbox: BTreeMap<String, String>,
     /// File path (or `None` for Cancel) by `Application.GetOpenFilename` title (`""` when omitted).
@@ -60,8 +69,9 @@ impl DialogAnswers {
     }
 }
 
-pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Option<Variant> {
-    answer("MsgBox", prompt, |answers, prompt| {
+pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Result<Option<Variant>, &'static str> {
+    let mut unanswered = false;
+    let answer = answer("MsgBox", prompt, |answers, prompt| {
         let style = super::runtime::coerce_argument(style.clone(), &OxTy::Long)
             .ok()?
             .as_i32()?;
@@ -75,17 +85,26 @@ pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Option<Variant> {
             5 => &[4, 2],
             _ => &[],
         };
+        let index = ((style & 0x300) >> 8) as usize;
+        let default_button = buttons.get(index).copied();
         if let Some(&choice) = answers.msgbox.get(prompt) {
             buttons.contains(&choice).then_some(DialogAnswer::Button(choice))
         } else if answers.msgbox_default_button {
-            // MS-VBAL MsgBox: bits 8 and 9 select the default in display order.
-            // A default outside the result buttons cannot dismiss the dialog.
-            let index = ((style & 0x300) >> 8) as usize;
-            buttons.get(index).copied().map(DialogAnswer::DefaultButton)
+            default_button.map(DialogAnswer::DefaultButton)
+        } else if let Some(handler) = answers.msgbox_handler.as_ref().filter(|_| !buttons.is_empty()) {
+            let choice = handler(prompt, buttons, default_button)
+                .filter(|button| buttons.contains(button));
+            unanswered = choice.is_none();
+            choice.map(DialogAnswer::Button)
         } else {
             None
         }
-    })
+    });
+    if unanswered {
+        Err("The browser did not answer the VBA message box")
+    } else {
+        Ok(answer)
+    }
 }
 
 pub(crate) fn inputbox(prompt: &Variant) -> Option<Variant> {

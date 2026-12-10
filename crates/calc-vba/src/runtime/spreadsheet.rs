@@ -627,8 +627,14 @@ impl HostServices for SpreadsheetHost {
 impl UiInteractionHal for SpreadsheetHost {
     fn msg_box_variant(&self, prompt: Variant, style: Variant) -> HalResult<Variant> {
         match crate::dialog::msgbox(&prompt, &style) {
-            Some(answer) => Ok(answer),
-            None => self.base.ui().msg_box_variant(prompt, style),
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => self.base.ui().msg_box_variant(prompt, style),
+            Err(reason) => Err(HalError::adapter_fault(
+                self.profile(),
+                CapabilityId::UiInteraction,
+                "msg_box",
+                reason,
+            )),
         }
     }
 

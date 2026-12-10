@@ -44,7 +44,7 @@ pub use command::{
     Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall};
+pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, MsgBoxHandler};
 pub use calc_vba::files;
 /// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
 pub use calc_vba::forms as userforms;
