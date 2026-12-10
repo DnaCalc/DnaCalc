@@ -126,14 +126,18 @@ pub fn matrix_shape(rows: &[Vec<String>]) -> Result<(u32, u32), String> {
     Ok((rows.len() as u32, width as u32))
 }
 
-/// Excel's documented points/characters input, with zero meaning Hide. Small character widths
-/// below one need a separate default-font measurement and are explicitly unavailable here.
+/// Excel's points or characters input using the default seven-pixel digit width.
+/// Zero hides the band. Sub-character widths require a measured digit width.
 pub fn stored_axis_size(rows: bool, value: f64) -> Result<Option<f64>, &'static str> {
+    if !rows && value > 0.0 && value < 1.0 {
+        return Err("Column widths below one character are not available here; use 0 to hide");
+    }
     stored_axis_size_with_digit_width(rows, value, 7)
 }
 
 /// Convert an axis size using the workbook's measured maximum digit width in pixels at 96 DPI.
 /// Row heights and zero (Hide) do not depend on the font.
+/// A positive column width that rounds to zero pixels also hides the column.
 pub fn stored_axis_size_with_digit_width(
     rows: bool,
     value: f64,
@@ -144,14 +148,11 @@ pub fn stored_axis_size_with_digit_width(
         return Err(if rows {
             "Use a row height from 0 to 409 points"
         } else {
-            "Use a column width from 1 to 255 characters, or 0 to hide"
+            "Use a column width from 0 to 255 characters"
         });
     }
     if value == 0.0 {
         return Ok(None);
-    }
-    if !rows && value < 1.0 {
-        return Err("Column widths below one character are not available here; use 0 to hide");
     }
     if rows {
         return Ok(Some(value));
@@ -161,5 +162,12 @@ pub fn stored_axis_size_with_digit_width(
     }
     // The file's character width includes five pixels of padding (ECMA-376 18.3.1.13).
     let digit_width = f64::from(digit_width);
-    Ok(Some(((value * digit_width + 5.0) / digit_width * 256.0).trunc() / 256.0))
+    let pixels = if value < 1.0 {
+        // For fractional narrow columns, Excel scales the digit and padding together.
+        (value * (digit_width + 5.0)).round()
+    } else {
+        value * digit_width + 5.0
+    };
+    let stored_width = (pixels / digit_width * 256.0).trunc() / 256.0;
+    Ok((pixels != 0.0).then_some(stored_width))
 }

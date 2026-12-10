@@ -4,7 +4,9 @@ use super::*;
 use crate::{
     CellEdit, CellInput, HostProgress, HostState, SessionCommand, TableChange, WorkbookCommand,
 };
-use std::collections::{HashMap, HashSet};
+use calc_doc_model::FiniteNumber;
+use calc_func::locale::{DateSystem, ymd_from_excel_serial};
+use std::collections::{BTreeMap, HashMap};
 
 const XL_SET_OWNER: &str = "dc-17spk.17";
 
@@ -16,6 +18,11 @@ pub(super) enum PreWrite {
     Replace(ReferenceLike),
     /// Nothing is left to write.
     Done,
+}
+
+pub(super) enum RangeValueMode {
+    Value,
+    Value2,
 }
 
 impl WorkbookAutomation {
@@ -177,7 +184,7 @@ impl WorkbookAutomation {
                     "dc-1nbp.6",
                 ));
             }
-            self.write_range(session, range, call.args.last())
+            self.write_range(session, range, call.args.last(), RangeValueMode::Value)
         })
     }
     fn put_value2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -185,7 +192,7 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
-            self.write_range(session, range, call.args.last())
+            self.write_range(session, range, call.args.last(), RangeValueMode::Value2)
         })
     }
     fn put_default(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -232,6 +239,7 @@ impl WorkbookAutomation {
                     session,
                     reference.ok_or_else(geometry::type_mismatch)?,
                     call.args.last(),
+                    RangeValueMode::Value,
                 )
             },
         )
@@ -440,7 +448,7 @@ impl WorkbookAutomation {
                 ));
             }
             check_clear_merges(session.host(), &range)?;
-            self.write_range(session, range, None)
+            self.write_range(session, range, None, RangeValueMode::Value)
         })
     }
     /// Clear every area of the range in one committed edit.
@@ -509,6 +517,7 @@ impl WorkbookAutomation {
         session: &HostSession,
         reference: ReferenceLike,
         value: Option<&AutoValue>,
+        mode: RangeValueMode,
     ) -> Result<SessionCommand, AutoError> {
         self.guard_locked(session, &reference)?;
         let range = &reference;
@@ -576,17 +585,22 @@ impl WorkbookAutomation {
         }
         // Convert every element before the first mutation: a refused element
         // cannot leave a partially written rectangle or emit an event.
-        let values = if let Some(a) = array {
-            a.values.iter().map(put_value).collect::<Result<Vec<_>, _>>()?
-        } else {
-            vec![put_value(value)?]
-        };
         let environment = session.host().entry_environment();
+        let date_system = match mode {
+            RangeValueMode::Value => Some(environment.date_system),
+            RangeValueMode::Value2 => None,
+        };
+        let convert = |value| put_value(value, date_system);
+        let values = if let Some(a) = array {
+            a.values.iter().map(convert).collect::<Result<Vec<_>, _>>()?
+        } else {
+            vec![convert(value)?]
+        };
         let mut edits = Vec::new();
         // Where areas overlap the later area's value stands (ww7), so a cell's edit is replaced.
         let mut placed: HashMap<CellKey, usize> = HashMap::new();
-        // Cells a text put gives Excel's scientific format (E11 `1E3` into General).
-        let mut scientific = HashSet::new();
+        // Puts can give a General cell its first date, time or scientific format.
+        let mut automatic_formats = BTreeMap::new();
         let not_reached = Put::Input(Some(CellInput::Error(WorksheetErrorCode::NA)));
         for area in areas {
             for row in 0..area.row_count() {
@@ -604,18 +618,21 @@ impl WorkbookAutomation {
                     } else {
                         &not_reached
                     };
-                    scientific.remove(&at);
-                    let input = match value {
-                        Put::Input(input) => input.clone(),
+                    let (input, format) = match value {
+                        Put::Input(input) => (input.clone(), None),
                         Put::Text(text) => {
                             let (input, exponent) =
                                 text_put(text, session.host().number_format(at), &environment)?;
-                            if exponent {
-                                scientific.insert(at);
-                            }
-                            input
+                            (input, exponent.then_some("0.00E+00"))
+                        }
+                        Put::Date { raw, serial } => {
+                            date_cell_input(*raw, *serial, session.host().number_format(at))?
                         }
                     };
+                    automatic_formats.remove(&at);
+                    if let Some(code) = format {
+                        automatic_formats.insert(at, code);
+                    }
                     let edit = match input {
                         Some(input @ CellInput::Formula(_)) => {
                             // Whether Excel calculates a formula entered through Range.Value
@@ -652,21 +669,28 @@ impl WorkbookAutomation {
                 }
             }
         }
-        if !scientific.is_empty() {
-            let mut scientific: Vec<_> = scientific.into_iter().collect();
-            scientific.sort();
-            let scientific: Vec<_> = scientific.into_iter().map(GridArea::cell).collect();
-            let patch = crate::FormatPatch {
-                number_format: Some("0.00E+00".to_owned()),
-                ..Default::default()
-            };
-            let mut formats = crate::format::prepare(session.host(), &scientific, &patch)
-                .map_err(|error| {
-                    AutoError::not_modelled(
-                        format!("Range.Value scientific number format: {error}"),
-                        "dc-1nbp.6",
-                    )
-                })?;
+        if !automatic_formats.is_empty() {
+            let mut areas_by_format = BTreeMap::<_, Vec<_>>::new();
+            for (at, code) in automatic_formats {
+                areas_by_format.entry(code).or_default().push(GridArea::cell(at));
+            }
+            let groups: Vec<_> = areas_by_format
+                .into_iter()
+                .map(|(code, areas)| {
+                    let patch = crate::FormatPatch {
+                        number_format: Some(code.to_owned()),
+                        ..Default::default()
+                    };
+                    (areas, patch)
+                })
+                .collect();
+            let mut formats = crate::format::prepare_groups(
+                session.host(),
+                groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)),
+            )
+            .map_err(|error| {
+                AutoError::not_modelled(format!("Range.Value number format: {error}"), "dc-1nbp.6")
+            })?;
             formats.append(&mut edits);
             edits = formats;
         }
@@ -973,29 +997,46 @@ fn xl_set_edits(area: GridArea, source: &CalcValue) -> Result<Vec<CellEdit>, Aut
     Ok(edits)
 }
 
-/// A value of a `Range.Value` or `Value2` put: an input every cell takes, or a text each
-/// cell reads by its own number format ([`text_put`]).
+/// A value of a `Range.Value` or `Value2` put. Text and typed dates look at the destination format.
 enum Put {
     Input(Option<CellInput>),
     Text(calc_value::ExcelText),
+    Date { raw: f64, serial: FiniteNumber },
 }
 
-fn put_value(value: &AutoValue) -> Result<Put, AutoError> {
-    let value = worksheet_function::to_calc(value)?;
+fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, AutoError> {
+    let value = match value {
+        AutoValue::Date(raw) => {
+            if let Some(date_system) = date_system {
+                // Windows cases 13 and 50: date serials convert to the workbook calendar.
+                // Numbers between zero and one represent a time in either date system.
+                let serial = if date_system == DateSystem::System1904 && *raw >= 1.0 {
+                    *raw - 1462.0
+                } else {
+                    *raw
+                };
+                if !(0.0..2_958_466.0).contains(raw) || serial < 0.0 {
+                    return Err(AutoError::excel(
+                        1004,
+                        "Application-defined or object-defined error",
+                    ));
+                }
+                return Ok(Put::Date {
+                    raw: *raw,
+                    serial: put_number(serial)?,
+                });
+            }
+            // Value2 stores the original Date operand as a Double without changing the format.
+            if !raw.is_finite() {
+                return Err(geometry::type_mismatch());
+            }
+            CalcValue::number(*raw)
+        }
+        _ => worksheet_function::to_calc(value)?,
+    };
     Ok(Put::Input(match value.core_ref() {
         CoreRef::Empty => None,
-        CoreRef::Number(v) => {
-            // Excel's Range.Value2 writes flush -0.0 and signed subnormals to +0.0
-            // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
-            let v = if v == 0.0 || v.is_subnormal() {
-                0.0
-            } else {
-                v
-            };
-            Some(CellInput::Number(
-                calc_doc_model::FiniteNumber::new(v).ok_or_else(geometry::type_mismatch)?,
-            ))
-        }
+        CoreRef::Number(v) => Some(CellInput::Number(put_number(v)?)),
         CoreRef::Text(v) => {
             if v.utf16_code_units().len() > 32_767 {
                 return Err(AutoError::not_modelled(
@@ -1009,6 +1050,48 @@ fn put_value(value: &AutoValue) -> Result<Put, AutoError> {
         CoreRef::Error(v) => Some(CellInput::Error(v)),
         _ => return Err(geometry::type_mismatch()),
     }))
+}
+
+fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
+    // Excel cell writes flush negative zero and signed subnormals to positive zero
+    // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
+    let value = if value == 0.0 || value.is_subnormal() { 0.0 } else { value };
+    FiniteNumber::new(value).ok_or_else(geometry::type_mismatch)
+}
+
+fn date_cell_input(
+    raw: f64,
+    serial: FiniteNumber,
+    format: Option<&str>,
+) -> Result<(Option<CellInput>, Option<&'static str>), AutoError> {
+    if format == Some("@") {
+        // Case 50: a whole calendar date assigned to a text cell keeps the date's VBA text.
+        if raw < 61.0 || raw.fract() != 0.0 {
+            return Err(AutoError::not_modelled(
+                "Range.Value time or early date in a text cell",
+                "dc-1nbp.6",
+            ));
+        }
+        let (year, month, day) = ymd_from_excel_serial(DateSystem::System1900, raw)
+            .ok_or_else(geometry::type_mismatch)?;
+        let text = calc_value::ExcelText::from_interop_assignment(&format!("{month}/{day}/{year}"));
+        let text = calc_doc_model::CellText::new(text).ok_or_else(geometry::type_mismatch)?;
+        return Ok((Some(CellInput::Text(text)), None));
+    }
+    let automatic_format = if format.is_some_and(|code| code.eq_ignore_ascii_case("General")) {
+        let value = serial.get();
+        let id = if value < 1.0 {
+            19
+        } else if value.fract() == 0.0 {
+            14
+        } else {
+            22
+        };
+        calc_doc_model::builtin_number_format(id)
+    } else {
+        None
+    };
+    Ok((Some(CellInput::Number(serial)), automatic_format))
 }
 
 /// What a text put through `Range.Value` or `Value2` stores in a cell of number format `format`,

@@ -705,7 +705,9 @@ fn column_width_uses_the_yu_gothic_normal_font_measurement() {
             .unwrap(),
         );
         let cell = range(&model, "A1");
-        let width = |target, cell| invoke(target, cell, "ColumnWidth", vec![]).unwrap();
+        let width = |target: &WorkbookAutomation, cell: &ObjectRef| {
+            invoke(target, cell, "ColumnWidth", vec![]).unwrap()
+        };
         assert!(matches!(width(&model, &cell), AutoValue::R8(8.38)));
         assert!(matches!(
             invoke(&model, &cell, "RowHeight", vec![]).unwrap(),
@@ -728,6 +730,31 @@ fn column_width_uses_the_yu_gothic_normal_font_measurement() {
         }
         let reopened = reopen_formatting(&host);
         assert!(matches!(width(&reopened, &range(&reopened, "A1")), AutoValue::R8(20.0)));
+        // Case 41 also measured fractional widths below a single character.
+        for (request, readback, file_width) in [(0.1, 0.08, 0.125), (0.5, 0.54, 0.875)] {
+            put_font(&model, &cell, "ColumnWidth", AutoValue::R8(request)).unwrap();
+            assert!(matches!(width(&model, &cell), AutoValue::R8(actual) if actual == readback));
+            let session = host.session.borrow();
+            let state = session.host();
+            let stored = state.model().definitions().axis_layouts().get(
+                state.sheets()[0].id(),
+                calc_host::Axis::Columns,
+                1,
+            );
+            assert_eq!(stored.size(), Some(file_width));
+        }
+        let reopened = reopen_formatting(&host);
+        assert!(matches!(width(&reopened, &range(&reopened, "A1")), AutoValue::R8(0.54)));
+        // Case 59 measured a 10-pixel column and a positive width that hides the band.
+        put_font(&model, &cell, "ColumnWidth", AutoValue::R8(0.77)).unwrap();
+        assert!(matches!(width(&model, &cell), AutoValue::R8(0.77)));
+        put_font(&model, &cell, "ColumnWidth", AutoValue::R8(0.03)).unwrap();
+        let reopened = reopen_formatting(&host);
+        let column = obj(invoke(&reopened, &range(&reopened, "A1"), "Columns", vec![]).unwrap());
+        assert!(matches!(width(&reopened, &column), AutoValue::R8(0.0)));
+        assert!(matches!(invoke(&reopened, &column, "Hidden", vec![]), Ok(AutoValue::Bool(true))));
+        put_font(&reopened, &column, "Hidden", AutoValue::Bool(false)).unwrap();
+        assert!(matches!(width(&reopened, &column), AutoValue::R8(0.77)));
     }
 }
 
@@ -23597,5 +23624,115 @@ fn dc_oxh8w_59__chart_frame_geometry_reads_back_as_singles() {
             f64::from(value as f32).to_bits(),
             "{member} put {value} read {got}"
         );
+    }
+}
+
+/// Excel 16.0.20625, mac1 Windows cases 13 and 50.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_range_puts_preserve_excel_serials_and_formats() {
+    for date1904 in [false, true] {
+        let file = calc_doc::blank_package_for_sheets_in(&["Sheet1"], date1904).unwrap();
+        let (host, model) = setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(file)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        );
+        let expected = if date1904 { 43889.0 } else { 45351.0 };
+        let cases = [
+            ("A1", "Value", 45351.0, expected, "m/d/yyyy"),
+            ("A2", "Value2", 45351.0, 45351.0, "General"),
+            ("A3", "Value", 45351.0, expected, "0.0000"),
+            ("A4", "Value", 0.25, 0.25, "h:mm:ss AM/PM"),
+            ("A5", "Formula", 45351.0, expected, "m/d/yyyy"),
+            ("A6", "_Default", 45351.0, expected, "m/d/yyyy"),
+            ("A7", "Value", 45351.25, expected + 0.25, "m/d/yyyy h:mm"),
+            ("A8", "Value", 0.0, 0.0, "h:mm:ss AM/PM"),
+            ("A9", "Value", 45351.0, expected, "yyyy-mm"),
+            (
+                "B2",
+                "Value",
+                1462.0,
+                if date1904 { 0.0 } else { 1462.0 },
+                if date1904 {
+                    "h:mm:ss AM/PM"
+                } else {
+                    "m/d/yyyy"
+                },
+            ),
+        ];
+        put_font(
+            &model,
+            &range(&model, "A3"),
+            "NumberFormat",
+            AutoValue::text("0.0000"),
+        )
+        .unwrap();
+        put_font(
+            &model,
+            &range(&model, "A9"),
+            "NumberFormat",
+            AutoValue::text("yyyy-mm"),
+        )
+        .unwrap();
+        for (address, member, value, _, _) in cases {
+            put_font(
+                &model,
+                &range(&model, address),
+                member,
+                AutoValue::Date(value),
+            )
+            .unwrap();
+        }
+        let text_cell = range(&model, "A10");
+        put_font(&model, &text_cell, "NumberFormat", AutoValue::text("@")).unwrap();
+        put_font(&model, &text_cell, "Value", AutoValue::Date(45351.0)).unwrap();
+        let check = |model: &WorkbookAutomation| {
+            for (address, _, _, expected, format) in cases {
+                let cell = range(model, address);
+                assert!(
+                    matches!(invoke(model, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == expected)
+                );
+                assert_eq!(text(model, &cell, "NumberFormat"), format, "{address}");
+            }
+            let cell = range(model, "A10");
+            assert_eq!(text(model, &cell, "Value2"), "2/29/2024");
+            assert_eq!(text(model, &cell, "NumberFormat"), "@");
+        };
+        check(&model);
+        assert!(matches!(
+            invoke(&model, &range(&model, "A1"), "Value", vec![]),
+            Ok(AutoValue::Date(_))
+        ));
+        assert!(matches!(
+            invoke(&model, &range(&model, "A4"), "Value", vec![]),
+            Ok(AutoValue::R8(0.25))
+        ));
+        let early = range(&model, "B1");
+        let put_early = put_font(&model, &early, "Value", AutoValue::Date(60.0));
+        if date1904 {
+            assert_eq!(
+                excel_error(put_early),
+                (1004, "Application-defined or object-defined error".into())
+            );
+            assert!(matches!(
+                invoke(&model, &early, "Value2", vec![]),
+                Ok(AutoValue::Empty)
+            ));
+        } else {
+            put_early.unwrap();
+            assert!(matches!(
+                invoke(&model, &early, "Value2", vec![]),
+                Ok(AutoValue::R8(60.0))
+            ));
+        }
+        assert_eq!(
+            excel_error(put_font(&model, &early, "Value", AutoValue::Date(-1.0))),
+            (1004, "Application-defined or object-defined error".into()),
+        );
+        check(&reopen_formatting(&host));
     }
 }

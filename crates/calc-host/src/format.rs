@@ -1308,7 +1308,7 @@ pub(crate) fn prepare_clear_formats(
     Ok(edits)
 }
 
-fn prepare_groups<'a>(
+pub(crate) fn prepare_groups<'a>(
     host: &HostState,
     groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
 ) -> Result<Vec<CellEdit>, String> {

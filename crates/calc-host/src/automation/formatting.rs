@@ -364,12 +364,6 @@ impl WorkbookAutomation {
             };
             if !rows && size > 0.0 {
                 check_dimension_font(session.host(), axis, call)?;
-                if size < 1.0 {
-                    return Err(AutoError::not_modelled(
-                        "ColumnWidth between zero and one character",
-                        OWNER,
-                    ));
-                }
             }
             let (first, last) = axis_span(*area, axis);
             Ok(SessionCommand::Command(WorkbookCommand::AxisFormat {
