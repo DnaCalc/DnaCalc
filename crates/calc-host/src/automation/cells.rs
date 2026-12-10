@@ -286,9 +286,10 @@ impl WorkbookAutomation {
             _ => return refuse("custom order"),
         }
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
-        // xlGuess 0, xlYes 1, xlNo 2; xlSortColumns 1, xlSortRows 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.
+        // xlGuess 0, xlYes 1, xlNo 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.
+        // Excel 16.0.20625 sorts rows for xlTopToBottom (1) and columns for xlLeftToRight (2).
         let header = number(7, 2)?;
-        let orientation = number(10, 2)?;
+        let orientation = number(10, 1)?;
         let method = number(11, 1)?;
         let (order_a, order_b, order_c) = (number(1, 1)?, number(4, 1)?, number(6, 1)?);
         if !(0..=2).contains(&header)
@@ -303,17 +304,12 @@ impl WorkbookAutomation {
         {
             return Err(bad());
         }
-        if orientation != 2 {
-            return refuse("Orientation other than xlSortRows");
+        if orientation == 2 {
+            return refuse("left-to-right orientation");
         }
         if method != 1 || number(12, 0)? != 0 || number(13, 0)? != 0 || number(14, 0)? != 0 {
             return refuse("SortMethod and DataOption");
         }
-        let header = match header {
-            1 => true,
-            2 => false,
-            _ => return refuse("Header xlGuess"),
-        };
         let case_sensitive = match call.arg(9) {
             AutoValue::Missing | AutoValue::Empty => false,
             AutoValue::Bool(value) => *value,
@@ -365,6 +361,11 @@ impl WorkbookAutomation {
             }
             // The region a one-cell Sort widened to is written too.
             self.guard_area(session, area)?;
+            let header = match header {
+                0 => guess_sort_header(session.host(), area)?,
+                1 => true,
+                _ => false,
+            };
             let mut sort_keys = Vec::new();
             for (held, descending) in &keys {
                 let key = self.resolve(&mut Access::Session(session, false), held)?;
@@ -396,4 +397,62 @@ impl WorkbookAutomation {
         })?;
         Ok(AutoValue::Bool(true))
     }
+}
+
+/// The Range.Sort xlGuess cases measured in Excel 16.0.20625 use the whole range.
+fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Result<bool, AutoError> {
+    use crate::ProjectedValue::{Calculated, Empty, Literal};
+
+    let rows = area.row_count() as usize;
+    if rows < 2 {
+        return Ok(false);
+    }
+    let refuse = |detail: &str| {
+        AutoError::not_modelled(format!("Range.Sort Header xlGuess {detail}"), OWNER)
+    };
+    if area.cell_count() > crate::COPY_LIMIT {
+        return Err(refuse("above the sort range limit"));
+    }
+    let cells = (area.first().column()..=area.last().column())
+        .flat_map(|column| {
+            (area.first().row()..=area.last().row()).map(move |row| {
+                CellKey::new(area.sheet(), row, column).expect("cell in sort range")
+            })
+        })
+        .collect();
+    let page = crate::project(host, &crate::ProjectionRequest { cells })
+        .map_err(|why| refuse(&why.to_string()))?;
+    let mut columns = page.cells().chunks_exact(rows);
+    // A formatted first row can mark a header even when its values have the same types.
+    let formatted_header = columns.clone().all(|column| {
+        let first = host.cell_style(column[0].at());
+        let body = host.cell_style(column[1].at());
+        first != body
+            && column[2..]
+                .iter()
+                .all(|cell| host.cell_style(cell.at()) == body)
+    });
+    if formatted_header {
+        return Ok(true);
+    }
+    if page
+        .cells()
+        .iter()
+        .any(|cell| !matches!(cell.value(), Empty | Literal(_) | Calculated { .. }))
+    {
+        return Err(refuse("with cells lacking current values"));
+    }
+    fn current_value(cell: &crate::ProjectedCell) -> Option<&CalcValue> {
+        match cell.value() {
+            Literal(value) | Calculated { value, .. } => Some(value),
+            _ => None,
+        }
+    }
+    // Text over a numeric column can mark a header even when sorting by a different key.
+    Ok(columns.any(|column| {
+        let mut body = column[1..].iter().filter_map(current_value);
+        current_value(&column[0]).is_some_and(|value| value.as_text().is_some())
+            && body.clone().any(|value| value.as_number().is_some())
+            && body.all(|value| value.is_empty() || value.as_number().is_some())
+    }))
 }

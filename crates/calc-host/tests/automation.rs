@@ -12356,15 +12356,98 @@ fn dc_oxh8w_4__range_sort_orders_rows_by_key_columns() {
     sort(args.clone()).unwrap();
     assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "c");
     assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(3.)));
-    // Sorting columns and xlGuess refuse typed and change nothing.
+    // Left-to-right sorting refuses before writing. xlGuess keeps this header row.
     let mut sideways = args.clone();
     sideways.push(AutoValue::Missing);
     sideways.push(AutoValue::Missing);
-    sideways.push(AutoValue::I4(1));
+    sideways.push(AutoValue::I4(2));
     assert!(matches!(sort(sideways), Err(AutoError::NotModelled { .. })));
     args[7] = AutoValue::I4(0);
-    assert!(matches!(sort(args), Err(AutoError::NotModelled { .. })));
+    sort(args).unwrap();
+    assert_eq!(cell_text(&model, "A1").as_text().unwrap(), "key");
     assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "c");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__sort_top_to_bottom_uses_rows() {
+    // Excel 16.0.20625, mac1 Windows answers case 23.
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["4", "1", "3"], &["2", "6", "5"]]);
+    let target = range(&model, "A1:C2");
+    let mut args = vec![AutoValue::Missing; 11];
+    args[0] = AutoValue::Object(range(&model, "A1"));
+    args[7] = AutoValue::I4(2); // xlNo
+    args[8] = AutoValue::I4(1); // normal order
+    args[10] = AutoValue::I4(1); // xlTopToBottom
+    assert!(matches!(
+        invoke_kind(&model, &target, "Sort", InvokeKind::Method, args).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    for (address, value) in [
+        ("A1", 2.),
+        ("B1", 6.),
+        ("C1", 5.),
+        ("A2", 4.),
+        ("B2", 1.),
+        ("C2", 3.),
+    ] {
+        assert!(matches!(cell_text(&model, address), AutoValue::R8(actual) if actual == value));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__sort_guesses_the_header_across_the_range() {
+    // Excel 16.0.20625, mac1 Windows answers case 17.
+    let (host, model, _) = blank_report();
+    let sort = |address, key_address| {
+        let mut args = vec![AutoValue::Missing; 8];
+        args[0] = AutoValue::Object(range(&model, key_address));
+        args[7] = AutoValue::I4(0); // xlGuess
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Sort",
+            InvokeKind::Method,
+            args,
+        )
+        .unwrap();
+    };
+    let plain = [
+        &["Tuesday", "4"][..],
+        &["Wednesday", "1"],
+        &["Monday", "2"],
+        &["Friday", "3"],
+    ];
+    fill(&host, (1, 1), &plain);
+    sort("A1:B4", "A1");
+    assert_eq!(cell_text(&model, "A1").as_text().as_deref(), Some("Friday"));
+
+    fill(&host, (1, 1), &plain);
+    put_font(
+        &model,
+        &font(&model, "A1:B1"),
+        "Bold",
+        AutoValue::Bool(true),
+    )
+    .unwrap();
+    sort("A1:B4", "A1");
+    assert_eq!(
+        cell_text(&model, "A1").as_text().as_deref(),
+        Some("Tuesday")
+    );
+    assert_eq!(cell_text(&model, "A2").as_text().as_deref(), Some("Friday"));
+
+    let typed = [&["Tuesday", "Label"][..], plain[1], plain[2], plain[3]];
+    fill(&host, (1, 4), &typed);
+    sort("D1:E4", "D1");
+    assert_eq!(
+        cell_text(&model, "D1").as_text().as_deref(),
+        Some("Tuesday")
+    );
+    assert_eq!(cell_text(&model, "D2").as_text().as_deref(), Some("Friday"));
+    assert_eq!(cell_text(&model, "E1").as_text().as_deref(), Some("Label"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
