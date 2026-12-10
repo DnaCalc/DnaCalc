@@ -358,6 +358,11 @@ impl WorkbookAutomation {
     }
 
     fn put_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if matches!(call.args.as_slice(), [AutoValue::Date(_)]) {
+            return self.mutate_range(target, call, |session, range| {
+                self.write_range(session, range, call.args.last(), super::mutation::RangeValueMode::Value)
+            });
+        }
         self.formula_put(target, call, false, FormulaForm::Legacy)
     }
     fn put_formula2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

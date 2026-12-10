@@ -23597,3 +23597,113 @@ fn dc_oxh8w_59__chart_frame_geometry_reads_back_as_singles() {
         );
     }
 }
+
+/// Excel 16.0.20625, mac1 Windows cases 13 and 50.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_range_puts_preserve_excel_serials_and_formats() {
+    for date1904 in [false, true] {
+        let file = calc_doc::blank_package_for_sheets_in(&["Sheet1"], date1904).unwrap();
+        let (host, model) = setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(file)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        );
+        let expected = if date1904 { 43889.0 } else { 45351.0 };
+        let cases = [
+            ("A1", "Value", 45351.0, expected, "m/d/yyyy"),
+            ("A2", "Value2", 45351.0, 45351.0, "General"),
+            ("A3", "Value", 45351.0, expected, "0.0000"),
+            ("A4", "Value", 0.25, 0.25, "h:mm:ss AM/PM"),
+            ("A5", "Formula", 45351.0, expected, "m/d/yyyy"),
+            ("A6", "_Default", 45351.0, expected, "m/d/yyyy"),
+            ("A7", "Value", 45351.25, expected + 0.25, "m/d/yyyy h:mm"),
+            ("A8", "Value", 0.0, 0.0, "h:mm:ss AM/PM"),
+            ("A9", "Value", 45351.0, expected, "yyyy-mm"),
+            (
+                "B2",
+                "Value",
+                1462.0,
+                if date1904 { 0.0 } else { 1462.0 },
+                if date1904 {
+                    "h:mm:ss AM/PM"
+                } else {
+                    "m/d/yyyy"
+                },
+            ),
+        ];
+        put_font(
+            &model,
+            &range(&model, "A3"),
+            "NumberFormat",
+            AutoValue::text("0.0000"),
+        )
+        .unwrap();
+        put_font(
+            &model,
+            &range(&model, "A9"),
+            "NumberFormat",
+            AutoValue::text("yyyy-mm"),
+        )
+        .unwrap();
+        for (address, member, value, _, _) in cases {
+            put_font(
+                &model,
+                &range(&model, address),
+                member,
+                AutoValue::Date(value),
+            )
+            .unwrap();
+        }
+        let text_cell = range(&model, "A10");
+        put_font(&model, &text_cell, "NumberFormat", AutoValue::text("@")).unwrap();
+        put_font(&model, &text_cell, "Value", AutoValue::Date(45351.0)).unwrap();
+        let check = |model: &WorkbookAutomation| {
+            for (address, _, _, expected, format) in cases {
+                let cell = range(model, address);
+                assert!(
+                    matches!(invoke(model, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == expected)
+                );
+                assert_eq!(text(model, &cell, "NumberFormat"), format, "{address}");
+            }
+            let cell = range(model, "A10");
+            assert_eq!(text(model, &cell, "Value2"), "2/29/2024");
+            assert_eq!(text(model, &cell, "NumberFormat"), "@");
+        };
+        check(&model);
+        assert!(matches!(
+            invoke(&model, &range(&model, "A1"), "Value", vec![]),
+            Ok(AutoValue::Date(_))
+        ));
+        assert!(matches!(
+            invoke(&model, &range(&model, "A4"), "Value", vec![]),
+            Ok(AutoValue::R8(0.25))
+        ));
+        let early = range(&model, "B1");
+        let put_early = put_font(&model, &early, "Value", AutoValue::Date(60.0));
+        if date1904 {
+            assert_eq!(
+                excel_error(put_early),
+                (1004, "Application-defined or object-defined error".into())
+            );
+            assert!(matches!(
+                invoke(&model, &early, "Value2", vec![]),
+                Ok(AutoValue::Empty)
+            ));
+        } else {
+            put_early.unwrap();
+            assert!(matches!(
+                invoke(&model, &early, "Value2", vec![]),
+                Ok(AutoValue::R8(60.0))
+            ));
+        }
+        assert_eq!(
+            excel_error(put_font(&model, &early, "Value", AutoValue::Date(-1.0))),
+            (1004, "Application-defined or object-defined error".into()),
+        );
+        check(&reopen_formatting(&host));
+    }
+}
