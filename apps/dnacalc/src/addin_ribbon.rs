@@ -1,6 +1,8 @@
 //! Page projection of the controls in a loaded workbook RibbonX part.
 use calc_host_vba::{RibbonDocument, RibbonElement, RibbonKind};
-use dna_calc_protocol::{AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonTab};
+use dna_calc_protocol::{
+    AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonSource, AddinRibbonTab,
+};
 
 pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab> {
     let root = &document.root;
@@ -15,7 +17,9 @@ pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab
                 .children_of(RibbonKind::Group)
                 .filter(|group| shown(group))
                 .map(|group| AddinRibbonGroup {
-                    addin: addin.to_owned(),
+                    source: AddinRibbonSource::Workbook {
+                        path: addin.to_owned(),
+                    },
                     label: label(group),
                     controls: controls(group),
                 })
@@ -122,4 +126,63 @@ fn controls(parent: &RibbonElement) -> Vec<AddinRibbonControl> {
         });
     }
     list
+}
+
+/// Put legacy menu and toolbar items in the same Add-ins tab as RibbonX contributions.
+pub(crate) fn command_bars(runtime: &calc_host::automation::HostRuntime) -> Option<AddinRibbonTab> {
+    let groups: Vec<_> = runtime
+        .command_bar_menus()
+        .into_iter()
+        .map(|menu| AddinRibbonGroup {
+            source: AddinRibbonSource::CommandBars,
+            label: menu.name,
+            controls: command_bar_controls(menu.items),
+        })
+        .collect();
+    (!groups.is_empty()).then(|| AddinRibbonTab {
+        addin: String::new(),
+        id: "TabAddIns".into(),
+        label: "Add-ins".into(),
+        groups,
+    })
+}
+
+fn command_bar_controls(
+    items: Vec<calc_host::automation::CommandBarMenuItem>,
+) -> Vec<AddinRibbonControl> {
+    let mut controls = Vec::new();
+    for item in items {
+        if item.separator_before {
+            controls.push(AddinRibbonControl {
+                id: String::new(),
+                kind: AddinRibbonKind::Separator,
+                label: String::new(),
+                enabled: true,
+                screentip: String::new(),
+                items: Vec::new(),
+                children: Vec::new(),
+                pressed: None,
+                selected: None,
+                text: None,
+            });
+        }
+        let kind = if item.children.is_some() {
+            AddinRibbonKind::Menu
+        } else {
+            AddinRibbonKind::Button
+        };
+        controls.push(AddinRibbonControl {
+            id: item.token.to_string(),
+            kind,
+            label: item.label,
+            enabled: item.enabled,
+            screentip: String::new(),
+            items: Vec::new(),
+            children: item.children.map(command_bar_controls).unwrap_or_default(),
+            pressed: None,
+            selected: None,
+            text: None,
+        });
+    }
+    controls
 }

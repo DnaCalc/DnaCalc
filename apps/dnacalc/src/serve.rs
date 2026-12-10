@@ -887,6 +887,13 @@ impl Owner {
                     return Err(why);
                 }
             }
+            AddinCommand::LegacyMenuAction(token) => {
+                self.focus_addin_workbook(id, channel)?;
+                if let Err(why) = self.runtime.press_command_bar_button(token) {
+                    self.post_addin_workbook_changes();
+                    return Err(why.description());
+                }
+            }
             AddinCommand::Unload(path) if vba_path(path) => {
                 self.focus_addin_workbook(id, channel)?;
                 self.vba.unload(path)?;
@@ -905,6 +912,9 @@ impl Owner {
             list.vba_levels.push(MacroSecurity::Unguarded);
         }
         self.vba.describe(&mut list);
+        if let Some(tab) = crate::addin_ribbon::command_bars(&self.runtime) {
+            crate::application_addins::merge_ribbon_tab(&mut list.ribbon, tab);
+        }
         self.post_addin_workbook_changes();
         Ok(list)
     }
@@ -1924,6 +1934,7 @@ End Function
             }).unwrap();
         };
         let path = path.to_str().unwrap();
+        let mut legacy_token = None;
         for (id, request, loaded) in [
             (1, wire::Request::LoadVbaAddin { path: path.into(), level: MacroSecurity::Unguarded }, None),
             (2, wire::Request::LoadVbaAddin { path: path.into(), level }, Some(true)),
@@ -1948,6 +1959,23 @@ End Function
                 assert_eq!(group.label, "Witness");
                 assert_eq!(group.controls[0].label, "Mark 0");
                 assert_eq!(group.controls[1].children[0].label, "Run");
+                let legacy = list.ribbon.iter().find(|tab| tab.label == "Add-ins").unwrap();
+                assert_eq!(legacy.groups[0].label, "Worksheet Menu Bar");
+                let menu = &legacy.groups[0].controls[0];
+                assert_eq!(menu.label, "Legacy Witness");
+                let button = &menu.children[0];
+                assert_eq!(button.label, "Record Menu");
+                let token = button.id.parse().unwrap();
+                legacy_token = Some(token);
+                let (reply, _) = ask(&mut owner, 15, wire::Request::PressCommandBar { token });
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
+                let disabled = &menu.children[1];
+                assert_eq!(disabled.label, "Disabled Command");
+                assert!(!disabled.enabled);
+                let token = disabled.id.parse().unwrap();
+                let (reply, _) = ask(&mut owner, 16, wire::Request::PressCommandBar { token });
+                assert!(matches!(reply, FromServer::Failed { message, .. }
+                    if message.contains("unavailable")));
                 let ribbon = |owner: &mut Owner, id, control: &str, action| {
                     ask(owner, id, wire::Request::AddinRibbonAction {
                         path: list.loaded[0].path.clone(), control: control.into(), action,
@@ -1984,7 +2012,8 @@ End Function
                     let output = crate::session::cell_json(session, &cells[0]);
                     assert_eq!(output["value"]["value"], 45.0);
                     for (row, value) in [(2, serde_json::json!("child:menu")),
-                        (3, serde_json::json!(true)), (4, serde_json::json!("Two"))]
+                        (3, serde_json::json!(true)), (4, serde_json::json!("Two")),
+                        (5, serde_json::json!(111.0))]
                     {
                         let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
                         let cells = crate::session::project(session, vec![at]);
@@ -1994,6 +2023,9 @@ End Function
                 }).unwrap();
             } else {
                 assert!(list.ribbon.is_empty());
+                let token = legacy_token.take().unwrap();
+                let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token });
+                assert!(matches!(reply, FromServer::Failed { .. }), "{reply:?}");
                 shortcuts(&events, &[]);
                 let (reply, _) = press(&mut owner, 7, "^+k");
                 assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");

@@ -32,6 +32,7 @@ const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod application;
 mod books;
+pub use calc_object_model::command_bars::MenuItem as CommandBarMenuItem;
 pub use books::{
     AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, opener_events_enabled, set_book_factory,
     set_book_read_only,
@@ -1832,6 +1833,9 @@ impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
     }
+    fn command_bars(&self) -> Option<Rc<calc_object_model::command_bars::CommandBars>> {
+        Some(self.runtime().command_bars.clone())
+    }
     fn get_dynamic_property(&self, target: &ObjectRef, name: &str) -> Option<Reply> {
         let ObjectKey::Worksheet { workbook, sheet } = target.key else { return None };
         if self.scope.borrow().as_ref()?.workbook != workbook {
@@ -1841,6 +1845,18 @@ impl ObjectModel for WorkbookAutomation {
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.policy.check(call)?;
+        if calc_object_model::command_bars::CommandBars::handles(target, call) {
+            if let Some(refusal) = self.host.with_invocation(&mut |_| {
+                Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    "dc-gvj4p",
+                ))
+            }) {
+                return refusal;
+            }
+            let workbook = self.workbook_identity()?;
+            return self.runtime().command_bars.invoke(self.application(), target, call, Some(workbook));
+        }
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }

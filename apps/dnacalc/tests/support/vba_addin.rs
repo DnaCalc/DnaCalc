@@ -11,6 +11,7 @@ pub fn workbook() -> Vec<u8> {
             kind: SourceModuleKind::Workbook,
             source: "Private Sub Workbook_Open()\n\
                        RecordWorkbookNames\n\
+                       PlaceLegacyMenu\n\
                        Application.OnKey \"+^H\", \"MarkShortcut\"\n\
                        Application.OnKey \"^+k\", \"MarkShortcut\"\n\
                      End Sub\n\
@@ -60,6 +61,24 @@ pub fn workbook() -> Vec<u8> {
                      End Sub\n\
                      Public Sub ChangeRibbonText(ByVal control As Office.IRibbonControl, ByVal text As String)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C4\").Value2 = text\n\
+                     End Sub\n\
+                     Public Sub PlaceLegacyMenu()\n\
+                       Dim toolbar As Office.CommandBar\n\
+                       Dim menu As Office.CommandBarPopup\n\
+                       Dim button As Office.CommandBarButton\n\
+                       Set toolbar = Application.CommandBars.Item(\"Worksheet Menu Bar\")\n\
+                       Set menu = toolbar.Controls.Add(Type:=10, Temporary:=True)\n\
+                       menu.Caption = \"Legacy Witness\"\n\
+                       Set button = menu.Controls.Add(Type:=1, Temporary:=True)\n\
+                       button.Caption = \"Record Menu\"\n\
+                       button.OnAction = \"'\" & ThisWorkbook.Name & \"'!MarkLegacyMenu\"\n\
+                       Set button = menu.Controls.Add(Type:=1, Temporary:=True)\n\
+                       button.Caption = \"Disabled Command\"\n\
+                       button.OnAction = \"'\" & ThisWorkbook.Name & \"'!MarkLegacyMenu\"\n\
+                       button.Enabled = False\n\
+                     End Sub\n\
+                     Public Sub MarkLegacyMenu()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C5\").Value2 = 111\n\
                      End Sub\n\
                      Public Sub InitializeOlderRibbon(ByVal ribbon As Object)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 103\n\

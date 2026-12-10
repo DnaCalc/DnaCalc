@@ -34,6 +34,7 @@ pub enum AddinCommand<'a> {
     Load(&'a str),
     LoadVba(&'a str, dna_calc_model::MacroSecurity),
     RibbonAction(&'a str, &'a str, &'a wire::AddinRibbonAction),
+    LegacyMenuAction(u64),
     Unload(&'a str),
 }
 
@@ -56,6 +57,7 @@ impl PageMessage {
                 Request::AddinRibbonAction { path, control, action } => {
                     Some(AddinCommand::RibbonAction(path, control, action))
                 }
+                Request::PressCommandBar { token } => Some(AddinCommand::LegacyMenuAction(*token)),
                 Request::UnloadAddin { path } => Some(AddinCommand::Unload(path)),
                 _ => None,
             };

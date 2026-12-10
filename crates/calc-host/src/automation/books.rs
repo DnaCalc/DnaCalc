@@ -21,8 +21,8 @@ pub enum AppCalculate {
 pub trait BookRunner {
     /// `Application.Run` of `request` (an unqualified `Module.Name` or `Name`) in this workbook.
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
-    /// An application-level key press reaching the workbook that registered it.
-    fn run_on_key(&self, procedure: &str) -> Reply {
+    /// Invoke an application command in the workbook that registered its macro.
+    fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
     }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
@@ -122,6 +122,7 @@ struct Books {
 /// to the process at thread exit, because dropping it while the thread tears down its other
 /// thread-locals would touch destroyed ones.
 pub struct HostRuntime {
+    pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
@@ -160,6 +161,7 @@ impl HostRuntime {
                 factory: None,
             }),
             app: Default::default(),
+            command_bars: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
             open_providers: Default::default(),
@@ -287,6 +289,8 @@ impl HostRuntime {
                 self.note_shortcuts_changed();
             }
         }
+
+        self.command_bars.detach(id);
         self.release_session(id);
         let mut books = self.books.borrow_mut();
         books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
@@ -321,16 +325,33 @@ impl HostRuntime {
         if procedure.is_empty() {
             return Ok(true);
         }
-        let runner = self.books.borrow().entries.iter().rev()
-            .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
-            .find_map(|entry| entry.runner.clone());
-        let Some(runner) = runner.filter(|_| self.session_of(workbook).is_some()) else {
-            return Err(AutoError::not_modelled(
+        let runner = self.registered_macro_runner(workbook).ok_or_else(|| {
+            AutoError::not_modelled(
                 "Application.OnKey reopening a closed workbook", "dc-bqg56",
-            ));
-        };
-        runner.run_on_key(&procedure)?;
+            )
+        })?;
+        runner.run_registered_macro(&procedure)?;
         Ok(true)
+    }
+
+    /// The visible legacy menus in the current application.
+    pub fn command_bar_menus(&self) -> Vec<calc_object_model::command_bars::Menu> {
+        self.command_bars.menus()
+    }
+
+    /// Dispatch an announced command bar button through its owning workbook's macro project.
+    pub fn press_command_bar_button(&self, token: u64) -> Result<(), AutoError> {
+        let (workbook, procedure) = self.command_bars.action(token)?;
+        let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
+        runner.run_registered_macro(&procedure)?;
+        Ok(())
+    }
+
+    fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
+        self.books.borrow().entries.iter().rev()
+            .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
+            .find_map(|entry| entry.runner.clone())
+            .filter(|_| self.session_of(workbook).is_some())
     }
 
     /// Deliver F12 to its registered macro. False lets the application open Save As.
