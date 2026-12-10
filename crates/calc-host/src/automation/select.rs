@@ -136,6 +136,23 @@ impl WorkbookAutomation {
         }
     }
 
+    /// Excel selects the whole merged rectangle and uses its anchor as the active cell.
+    fn range_selection_with_merges(session: &HostSession, areas: &[GridArea]) -> Selection {
+        let mut selection = Self::range_selection(areas);
+        if let Some(active) = selection.active {
+            let merges = session.host().merged_areas(active.sheet());
+            let anchor = merges
+                .iter()
+                .find(|merged| merged.contains(active))
+                .map_or(active, |merged| merged.first());
+            selection.active = Some(anchor);
+            for area in &mut selection.areas {
+                *area = crate::merge::expand_for_merges(*area, &merges);
+            }
+        }
+        selection
+    }
+
     /// Select a worksheet range in this workbook for the late-bound DNA Calc view verb.
     pub fn select_view_range(&self, address: &str) -> Reply {
         self.with_write(|session| {
@@ -185,7 +202,8 @@ impl WorkbookAutomation {
             if Self::session_active_sheet(session) != Some(sheet) {
                 return Err(Self::failed("Range", "Select"));
             }
-            self.select_intent(session, Self::range_selection(areas), "Range", "Select")?;
+            let selection = Self::range_selection_with_merges(session, areas);
+            self.select_intent(session, selection, "Range", "Select")?;
             self.context_changed(session);
             Ok(AutoValue::Bool(true))
         })
@@ -207,28 +225,17 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             };
-            let cell = area.first();
+            let mut selection = Self::range_selection_with_merges(session, &[*area]);
+            let cell = selection
+                .active
+                .expect("a range with one area has an active cell");
             if Self::session_active_sheet(session) != Some(cell.sheet()) {
                 return Err(Self::failed("Range", "Activate"));
             }
-            let current = session.selection().clone();
-            let inside = current.areas.iter().any(|a| {
-                a.sheet() == cell.sheet()
-                    && (a.first().row()..=a.last().row()).contains(&cell.row())
-                    && (a.first().column()..=a.last().column()).contains(&cell.column())
-            });
-            let selection = if inside {
-                Selection {
-                    active: Some(cell),
-                    areas: current.areas,
-                }
-            } else {
-                // ww20: a single cell outside replaces the selection; ww24: a multi-cell range outside is selected whole.
-                Selection {
-                    active: Some(cell),
-                    areas: vec![*area],
-                }
-            };
+            let current = session.selection();
+            if current.areas.iter().any(|area| area.contains(cell)) {
+                selection.areas.clone_from(&current.areas);
+            }
             self.select_intent(session, selection, "Range", "Activate")?;
             self.context_changed(session);
             Ok(AutoValue::Bool(true))

@@ -18,6 +18,28 @@ fn area(sheet: calc_value::SheetId, top: u32, left: u32, bottom: u32, right: u32
     .expect("an area")
 }
 
+/// Enclose every merge touched by the rectangle, including merges reached by an expansion.
+pub(crate) fn expand_for_merges(mut target: GridArea, merges: &[GridArea]) -> GridArea {
+    loop {
+        let expanded = merges.iter().fold(target, |current, merged| {
+            if current.intersection(*merged).is_none() {
+                return current;
+            }
+            area(
+                current.sheet(),
+                current.first().row().min(merged.first().row()),
+                current.first().column().min(merged.first().column()),
+                current.last().row().max(merged.last().row()),
+                current.last().column().max(merged.last().column()),
+            )
+        });
+        if expanded == target {
+            return target;
+        }
+        target = expanded;
+    }
+}
+
 fn one_sheet(host: &HostState, areas: &[GridArea]) -> Result<calc_value::SheetId, String> {
     let [first, rest @ ..] = areas else {
         return Err("Select cells to merge".into());
@@ -67,20 +89,9 @@ pub(crate) fn prepare_merge(
     let mut merges = host.merged_areas(sheet);
     if !across && let [rect] = rects.as_mut_slice() {
         // Excel expands an overlapping merge to include the existing rectangle (ww23).
-        // Each expansion can reach another merge, so continue until the rectangle is closed.
-        while let Some(index) = merges.iter().position(|existing| meets(*existing, *rect)) {
-            let existing = merges.swap_remove(index);
-            *rect = area(
-                sheet,
-                rect.first().row().min(existing.first().row()),
-                rect.first().column().min(existing.first().column()),
-                rect.last().row().max(existing.last().row()),
-                rect.last().column().max(existing.last().column()),
-            );
-        }
-    } else {
-        merges.retain(|existing| !rects.iter().any(|rect| meets(*existing, *rect)));
+        *rect = expand_for_merges(*rect, &merges);
     }
+    merges.retain(|existing| !rects.iter().any(|rect| meets(*existing, *rect)));
     let definitions = host.model().definitions();
     for rect in &rects {
         if definitions.arrays_meeting(*rect).next().is_some() {

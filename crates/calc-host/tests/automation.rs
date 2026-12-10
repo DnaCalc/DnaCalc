@@ -5201,6 +5201,47 @@ fn dc_xki2a__clear_refuses_partial_merges_and_unmerges_a_whole_merge() {
     assert!(matches!(invoke(&model, &merged, "MergeCells", vec![]).unwrap(), AutoValue::Bool(false)));
 }
 
+/// Excel 16.0.20625, mac1 Windows answers case 30.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__select_and_activate_expand_to_the_whole_merge() {
+    for (target, method, selected_address, active_address) in [
+        ("B2", "Select", "$B$2:$C$3", "$B$2"),
+        ("C3", "Select", "$B$2:$C$3", "$B$2"),
+        ("B2", "Activate", "$B$2:$C$3", "$B$2"),
+        ("A2:B3", "Select", "$A$2:$C$3", "$A$2"),
+        ("A5,B2", "Select", "$A$5,$B$2:$C$3", "$A$5"),
+    ] {
+        let (host, model, _) = blank_report();
+        fill(&host, (2, 2), &[&["17"]]);
+        let call = |object: &ObjectRef, member| {
+            invoke_kind(&model, object, member, InvokeKind::Method, vec![]).unwrap()
+        };
+        let merged = range(&model, "B2:C3");
+        call(&merged, "Merge");
+        call(&range(&model, target), method);
+        let app = model.application();
+        let selected = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+        let active = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+        assert_eq!(
+            text(&model, &selected, "Address"),
+            selected_address,
+            "{target} {method}"
+        );
+        assert_eq!(
+            text(&model, &active, "Address"),
+            active_address,
+            "{target} {method}"
+        );
+        call(&selected, "ClearContents");
+        assert!(matches!(cell_text(&model, "B2"), AutoValue::Empty));
+        assert!(matches!(
+            invoke(&model, &merged, "MergeCells", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        ));
+    }
+}
+
 /// Excel Range.AutoFill extends the series based on the source inside the destination.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
