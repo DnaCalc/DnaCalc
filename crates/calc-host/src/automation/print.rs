@@ -16,6 +16,46 @@ use crate::print_plan;
 use crate::{PageBreak, PageSetupChange, SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler, ReportItem};
 
+/// One worksheet's prepared-output request from the object model.
+pub struct WorksheetPrint {
+    /// The worksheet this call names, even when it is inactive.
+    pub sheet: SheetId,
+    /// Workbook name for headers and footers.
+    pub book_name: String,
+    /// Open a preview first.
+    pub preview: bool,
+}
+
+type PrintOutput<'a> = dyn Fn(&HostSession, WorksheetPrint) -> Result<(), String> + 'a;
+
+scoped_tls_hkt::scoped_thread_local!(static PRINT_OUTPUT: for<'a> &'a PrintOutput<'a>);
+
+/// Supply a synchronous print carrier for this application command and its nested VBA calls.
+pub fn with_worksheet_print_output<R>(output: &PrintOutput<'_>, command: impl FnOnce() -> R) -> R {
+    PRINT_OUTPUT.set(output, command)
+}
+
+fn output_mode(call: &Call<'_>) -> Result<bool, AutoError> {
+    let unsupported = || AutoError::not_modelled(format!("{} output options", call.label()), "dc-eqdas");
+    if call.member.name == "PrintPreview" {
+        return match call.arg(0) {
+            AutoValue::Missing | AutoValue::Bool(false) => Ok(true),
+            _ => Err(unsupported()),
+        };
+    }
+    // The browser carrier can print a worksheet once with its saved print area.
+    for (index, value) in call.args.iter().enumerate() {
+        match (index, value) {
+            (_, AutoValue::Missing)
+            | (2, AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0))
+            | (3 | 6, AutoValue::Bool(_))
+            | (5 | 8, AutoValue::Bool(false)) => {}
+            _ => return Err(unsupported()),
+        }
+    }
+    Ok(matches!(call.arg(3), AutoValue::Bool(true)))
+}
+
 const XL_PAGE_BREAK_MANUAL: i64 = -4135;
 const XL_PAGE_BREAK_AUTOMATIC: i64 = -4105;
 
@@ -122,6 +162,9 @@ impl WorkbookAutomation {
 
     fn worksheet_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_write(|session| {
+            let ObjectKey::Worksheet { sheet, .. } = target.key else {
+                return Err(geometry::type_mismatch());
+            };
             let metadata = self.metadata()?;
             self.validate(target, &metadata)?;
             if session.automation_print_active() {
@@ -130,12 +173,23 @@ impl WorkbookAutomation {
             let cancelled = session.notify_before_automation_print();
             self.context_changed(session);
             if cancelled {
-                Ok(AutoValue::Empty)
-            } else {
-                Err(AutoError::not_modelled(
-                    format!("{} output from Automation", call.label()), "dc-oxh8w.55",
-                ))
+                return Ok(AutoValue::Empty);
             }
+            if !PRINT_OUTPUT.is_set() {
+                return Err(AutoError::NotAvailableHere {
+                    capability: calc_object_model::descriptor::Need::Print,
+                    route: Some("DNA Calc in a browser connected to dnacalc serve"),
+                    subject: call.label(),
+                });
+            }
+            let job = WorksheetPrint {
+                sheet,
+                book_name: book_name(&self.book_full_name(&metadata)).into(),
+                preview: output_mode(call)?,
+            };
+            PRINT_OUTPUT.with(|output| output(session, job))
+                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), "dc-eqdas"))?;
+            Ok(AutoValue::Empty)
         })
     }
 

@@ -179,6 +179,7 @@ pub struct Controller {
     personal_template: StoredValue<Option<String>>,
     save_download: StoredValue<Option<(u64, u64, SaveDownload)>, LocalStorage>,
     pub(crate) msgbox: RwSignal<Option<wire::VbaMsgBox>>,
+    pub(crate) vba_print: RwSignal<Option<std::sync::Arc<wire::VbaPrint>>>,
     deferred_version: ModelField<u64>,
     replaying: ModelField<bool>,
     flush_scheduled: ModelField<bool>,
@@ -463,6 +464,7 @@ impl Controller {
             personal_template: StoredValue::new(None),
             save_download: StoredValue::new_local(None),
             msgbox: RwSignal::new(None),
+            vba_print: RwSignal::new(None),
             deferred_version: Field::new(
                 model,
                 |m| &m.runtime.deferred_version,
@@ -855,6 +857,10 @@ impl Controller {
             self.msgbox.set(Some(prompt));
             return;
         }
+        if let Event::VbaPrint(job) = event {
+            self.vba_print.set(Some(job.into()));
+            return;
+        }
         if let Event::ShortcutsChanged(keys) = event {
             self.shortcuts.set(keys);
             return;
@@ -1122,7 +1128,8 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
-            | Event::VbaMsgBox(_) => {
+            | Event::VbaMsgBox(_)
+            | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
             }
         };
@@ -1143,7 +1150,8 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
-            | Event::VbaMsgBox(_) => {
+            | Event::VbaMsgBox(_)
+            | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
             }
             Event::ProjectionFailed { .. } => {
