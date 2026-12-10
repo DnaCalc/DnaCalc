@@ -339,16 +339,15 @@ impl Module {
         };
         if events && automatic_events {
             let descriptor = calc_object_model::Descriptor::get();
-            let form_source = descriptor.id_in("MSForms", "FormEvents")
-                .map(|id| descriptor.ty(id).guid.as_str());
             for route in engine.event_routes() {
                 let Some(native) = &route.native else { continue };
-                // A designer's own FormEvents require a live form. Opening the workbook
-                // does not attach a designer as an event source.
-                if route.document_class.is_some()
-                    && native.connection_point_iid.as_deref().zip(form_source)
-                        .is_some_and(|(source, form)| source.eq_ignore_ascii_case(form))
-                {
+                // MSForms event sources need a live form or control, including labels
+                // declared WithEvents. Opening the workbook attaches neither.
+                let form_event = native.connection_point_iid.as_deref()
+                    .and_then(calc_object_model::Guid::parse)
+                    .and_then(|iid| descriptor.by_guid(&iid))
+                    .is_some_and(|id| descriptor.library(id).name.eq_ignore_ascii_case("MSForms"));
+                if form_event {
                     continue;
                 }
                 if native.parameter_types.iter().any(|ty| {

@@ -4976,6 +4976,7 @@ fn dormant_userform_event_arguments_do_not_block_guarded_entries() {
     let original = include_bytes!("../../calc-doc/tests/fixtures/dc_4j0e/FormsWorkbook.xlsm");
     let form = r#"
 Option Explicit
+Private WithEvents TrackedLabel As MSForms.Label
 Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
     ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 1
     Cancel = 1
@@ -4985,6 +4986,9 @@ Private Sub UserForm_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, 
 End Sub
 Private Sub UserForm_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
     ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 3
+End Sub
+Private Sub TrackedLabel_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 4
 End Sub
 "#;
     let bytes = vba_project::replace_sources(
