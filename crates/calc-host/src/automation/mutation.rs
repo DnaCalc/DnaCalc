@@ -442,7 +442,7 @@ impl WorkbookAutomation {
                 .any(|area| clear_has_attached_features(host, *area))
             {
                 return Err(AutoError::not_modelled(
-                    "Range.Clear with sheet protection or attached cell features",
+                    "Range.Clear with attached cell features",
                     OWNER,
                 ));
             }
@@ -560,6 +560,35 @@ impl WorkbookAutomation {
             },
         )
     }
+    /// A one-area write whose protection rule is not the locked-cells one: `guard` answers it (dc-irelq).
+    pub(super) fn mutate_range_guarded(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        owner: &'static str,
+        guard: impl Fn(&HostSession, GridArea) -> Result<(), AutoError>,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        self.mutate_pre(
+            target,
+            call,
+            owner,
+            |_, _| Ok(PreWrite::Same),
+            |session, reference| {
+                let range = reference.ok_or_else(geometry::type_mismatch)?;
+                for area in range.areas() {
+                    guard(session, *area)?;
+                }
+                if range.area_count() != 1 {
+                    return Err(AutoError::not_modelled(
+                        format!("{} multi-area write", call.label()),
+                        "dc-1nbp.6",
+                    ));
+                }
+                intent(session, range)
+            },
+        )
+    }
     /// [`Self::mutate_range_with_owner`] for a cell format: protection asks AllowFormattingCells, not whether the
     /// cells are locked (dc-g4sfl, ww24/b case 1).
     pub(super) fn mutate_format_areas(
@@ -567,6 +596,27 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
         owner: &'static str,
+        intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        self.mutate_areas_guarded(
+            target,
+            call,
+            owner,
+            |session, area| {
+                self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Format, || {
+                    super::protection::property_refusal(call)
+                })
+            },
+            intent,
+        )
+    }
+    /// A write to every area of the range whose protection rule `guard` answers.
+    pub(super) fn mutate_areas_guarded(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        owner: &'static str,
+        guard: impl Fn(&HostSession, GridArea) -> Result<(), AutoError>,
         mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.mutate_pre(
@@ -577,7 +627,7 @@ impl WorkbookAutomation {
             |session, reference| {
                 let reference = reference.ok_or_else(geometry::type_mismatch)?;
                 for area in reference.areas() {
-                    self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Format)?;
+                    guard(session, *area)?;
                 }
                 intent(session, reference)
             },
@@ -1001,8 +1051,8 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
             && (run.area.row_count() == calc_value::MAX_ROWS
                 || run.area.column_count() == calc_value::MAX_COLUMNS)
     });
-    host.sheet_edit_refused(sheet)
-        || special_sheet_or_import
+    // Protection has been met already: Clear needs every cell unlocked, as a value write does (mvf1 protection matrix).
+    special_sheet_or_import
         || authored_axis_style
         || !definitions.sparklines(sheet).is_empty()
         || definitions

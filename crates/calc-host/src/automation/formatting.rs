@@ -200,13 +200,21 @@ impl WorkbookAutomation {
         })
     }
 
+    /// `Range.Locked = ...`: on a protected sheet only under `UserInterfaceOnly`; AllowFormattingCells does not cover it
+    /// (mvf1 protection matrix, dc-irelq).
     fn put_locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.put_format(target, call, || {
-            let locked = &bool_format_arg(call, "Range.Locked")?;
-            Ok(FormatPatch {
-                locked: Some(*locked),
-                ..Default::default()
+        format_arity(call, 1)?;
+        let locked = bool_format_arg(call, "Range.Locked")?;
+        let guard = |session: &HostSession, area: GridArea| {
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || {
+                AutoError::excel(1004, "Unable to set the Locked property of the Range class")
             })
+        };
+        self.mutate_areas_guarded(target, call, OWNER, guard, |_, range| {
+            Ok(SessionCommand::Command(WorkbookCommand::FormatCells {
+                areas: range.areas().to_vec(),
+                patch: FormatPatch { locked: Some(locked), ..Default::default() },
+            }))
         })
     }
 
@@ -346,7 +354,11 @@ impl WorkbookAutomation {
             ObjectKey::RangeView { axis, .. } => axis,
             _ => RangeAxis::Cells,
         };
-        self.mutate_range_with_owner(target, call, OWNER, |_, range| {
+        let guard = |session: &HostSession, area: GridArea| {
+            let rows = hidden_axis(area, view, "set")? == Axis::Rows;
+            self.guard_dimension(session, area.sheet(), rows, "Hidden")
+        };
+        self.mutate_range_guarded(target, call, OWNER, guard, |_, range| {
             let area = range.areas()[0];
             let axis = hidden_axis(area, view, "set")?;
             let (first, last) = axis_span(area, axis);
@@ -369,7 +381,9 @@ impl WorkbookAutomation {
         if !(0.0..=limit).contains(&size) {
             return Err(format_error());
         }
-        self.mutate_areas_with_owner(target, call, OWNER, |session, range| {
+        let property = if rows { "RowHeight" } else { "ColumnWidth" };
+        let guard = |session: &HostSession, area: GridArea| self.guard_dimension(session, area.sheet(), rows, property);
+        self.mutate_range_guarded(target, call, OWNER, guard, |session, range| {
             let [area] = range.areas() else {
                 return Err(AutoError::not_modelled(
                     format!("{} with multiple areas", call.label()),

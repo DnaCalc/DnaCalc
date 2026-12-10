@@ -755,7 +755,9 @@ fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
     // The complement as BINOM.DIST forms it: the x87 difference, stored (dc-j9k.76, dc-7me49).
     let q = excel_x87_sub(1.0, p);
     if f == 0.0 {
-        return excel_exp(s * excel_log(p));
+        // A product that overflows is #NUM! (dc-j9k.821), not the exponential's 0.
+        let power = s * excel_log(p);
+        return if power.is_finite() { excel_exp(power) } else { f64::NAN };
     }
     let n = s + f;
     let (x, trials) = (s - 1.0, n - 1.0);
@@ -844,6 +846,29 @@ mod tests {
         for &(f, s, p_bits, expected) in rows {
             let got = negbinom_dist_kernel(f, s, f64::from_bits(p_bits), false).unwrap().to_bits();
             assert_eq!(got, expected, "NEGBINOM.DIST({f}, {s}, {p_bits:#018x}, FALSE): got {got:#018x}");
+        }
+    }
+
+    /// Excel 16.0.20625.20174 through Touchstone (dc-j9k.821, lane cbn1, 2026-12-11): with no
+    /// failures the mass and the cumulative are `EXP(s * LN(p))`, and a product that overflows
+    /// binary64 is #NUM!, not the exponential's 0. At p = DBL_MIN the edge is the double at which
+    /// the rounded product passes DBL_MAX (s = 0x7f5720d7d1140d04 gives 0, the next double #NUM!),
+    /// for both modes; s = 1e307 at p = 1e-10 is #NUM! too. The first row is the sweep's.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn negbinom_without_failures_is_num_when_the_power_product_overflows() {
+        let min = f64::MIN_POSITIVE;
+        for cumulative in [true, false] {
+            for (s, p, expected) in [
+                (0x7fefffffffffffff_u64, min, Err(NUM)),
+                (0x7f5720d7d1140d05, min, Err(NUM)),
+                (0x7f5720d7d1140d04, min, Ok(0.0)),
+                (1e307f64.to_bits(), 1e-10, Err(NUM)),
+                (1e308f64.to_bits(), 0.5, Ok(0.0)),
+            ] {
+                let got = negbinom_dist_kernel(min, f64::from_bits(s), p, cumulative);
+                assert_eq!(got, expected, "NEGBINOM.DIST(DBL_MIN, {s:#018x}, {p:e}, {cumulative})");
+            }
         }
     }
 

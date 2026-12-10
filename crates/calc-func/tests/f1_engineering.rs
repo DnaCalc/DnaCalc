@@ -717,6 +717,34 @@ fn complex_tangent_preserves_explicit_unit_coefficient_after_rounding() {
     }
 }
 
+/// IMTAN and IMCOT form `cosh 2y` and `sinh 2y` the same way (dc-j9k.78, Excel 16.0.20625 through
+/// Touchstone, lane cbn1): the series `d + d^3/6 + d^5/120` up to |2y| = 0.01, `(e -/+ 1/e) / 2`
+/// below 20 and `EXP(|2y|) / 2` from 20. Recorded bank rows that differed in the fifteenth digit;
+/// fresh rows: IMTAN 2,768 -> 2,999 of 3,000 and IMCOT 2,978 -> 2,989 (all ten left are #NUM!
+/// spellings of one answer) of 3,000, 2,000 of 2,000 each for 0.004 < |y| < 25 and 4 < |y| < 30.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_tangent_and_cotangent_share_the_double_angle_hyperbolic_parts() {
+    for (input, expected) in [
+        ("0.5+354.4i", "2.50115362754648E-308+i"),
+        ("0.5+5.0i", "0.0000764016988379419+0.999950938911226i"),
+        ("0.7853981633974483+5.0i", "0.0000907998593378172+0.999999995877693i"),
+        ("134210037+0.03125i", "-2.97784035893238+0.310977696883685i"),
+        ("134210185+0.03125i", "-1.26889830926183+0.0816678316712789i"),
+    ] {
+        text(call("IMTAN", vec![t(input)]), expected);
+    }
+    for (input, expected) in [
+        ("-0.000571634012864158+0.000572601449771909i", "-873.206269728263-874.684471106608i"),
+        ("-6.48781167152824-10.9049300323094i", "-2.68490003113721E-10+1.00000000061901i"),
+        ("0+0.000138461883592253i", "-7222.20426112988i"),
+        ("0+0.000164177087209023i", "-6090.98397070993i"),
+        ("0+0.001274073242579i", "-784.884657833077i"),
+    ] {
+        text(call("IMCOT", vec![t(input)]), expected);
+    }
+}
+
 /// Excel 20527 takes the signed imaginary limit before checking the circular
 /// argument. The positive and negative boundaries differ and are both strict.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

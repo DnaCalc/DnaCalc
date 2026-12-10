@@ -196,10 +196,10 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => None,
             other => Some(geometry::integer(other)?),
         };
-        self.mutate_range(target, call, |session, range| {
+        let guard = |session: &HostSession, area: GridArea| self.guard_shift(session, area, insert);
+        self.mutate_range_guarded(target, call, super::OWNER, guard, |_, range| {
             let area = range.areas()[0];
             let sheet = area.sheet();
-            self.guard_shift(session, area, insert, shift)?;
             let (first, last) = (area.first(), area.last());
             let whole_rows = first.column() == 1 && last.column() == MAX_COLUMNS;
             let whole_columns = first.row() == 1 && last.row() == MAX_ROWS;
@@ -347,7 +347,8 @@ impl WorkbookAutomation {
         if keys.is_empty() {
             return refuse("without Key1");
         }
-        self.mutate_range(target, call, |session, range| {
+        // Protection's rule for a Sort is met below, on the area it widens to.
+        self.mutate_range_guarded(target, call, super::OWNER, |_, _| Ok(()), |session, range| {
             let mut area = range.areas()[0];
             // Sorting one cell sorts its current region, as Excel does.
             if area.cell_count() == 1 {
@@ -361,7 +362,9 @@ impl WorkbookAutomation {
             }
             // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
             // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
-            self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Sort(area))?;
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || {
+                AutoError::excel(1004, "Sort method of Range class failed")
+            })?;
             let header = match header {
                 0 => guess_sort_header(session.host(), area)?,
                 1 => true,
