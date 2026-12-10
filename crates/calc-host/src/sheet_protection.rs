@@ -22,6 +22,10 @@ pub enum ProtectedEdit<'a> {
     Cells(&'a [GridArea]),
     /// `Range.Sort` of this area: AllowSorting, and every cell unlocked (Excel, ww24/b case 1).
     Sort(GridArea),
+    /// A cell format (font, fill, borders, number format, alignment, style, Locked): AllowFormattingCells, locked
+    /// cells or not (ww24/b case 1: fmtLockedCell and fmtUnlockedCell are 1004 without it and both work with it;
+    /// mac1-answers-2 step 37).
+    Format,
     /// An edit the object model has already put through Excel's rule for it, with this function (Insert and Delete
     /// with their Allow* flags): a program's is let through here.
     Checked,
@@ -33,6 +37,7 @@ pub enum ProtectedEdit<'a> {
 /// Index into [`SheetProtection::allow`]: the Allow* arguments of `Worksheet.Protect`, in order.
 #[derive(Clone, Copy, Debug)]
 pub enum Allow {
+    FormattingCells = 0,
     InsertingColumns = 3,
     InsertingRows = 4,
     DeletingColumns = 6,
@@ -105,6 +110,7 @@ impl HostState {
         match edit {
             ProtectedEdit::Cells(areas) => self.any_locked(areas),
             ProtectedEdit::Sort(area) => Ok(!held.allows(Allow::Sorting) || self.any_locked(&[area])?),
+            ProtectedEdit::Format => Ok(!held.allows(Allow::FormattingCells)),
             ProtectedEdit::Checked => Ok(false),
             ProtectedEdit::Sheet => Ok(true),
         }

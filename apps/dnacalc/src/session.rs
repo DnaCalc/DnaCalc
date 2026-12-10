@@ -212,7 +212,7 @@ fn finish_open(
                 let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
                 let held = session.borrow();
                 match calc_host_vba::prepare_file_project_with_events(
-                    &placement, &grant, held.host(), &name, cli.steps, None,
+                    &placement, &grant, held.host(), &name, cli.steps, cli.vba_backend,
                     held.workbook_events_enabled(),
                 ) {
                     Ok(prepared) => {

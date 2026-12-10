@@ -560,6 +560,29 @@ impl WorkbookAutomation {
             },
         )
     }
+    /// [`Self::mutate_range_with_owner`] for a cell format: protection asks AllowFormattingCells, not whether the
+    /// cells are locked (dc-g4sfl, ww24/b case 1).
+    pub(super) fn mutate_format_areas(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        owner: &'static str,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        self.mutate_pre(
+            target,
+            call,
+            owner,
+            |_, _| Ok(PreWrite::Same),
+            |session, reference| {
+                let reference = reference.ok_or_else(geometry::type_mismatch)?;
+                for area in reference.areas() {
+                    self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Format)?;
+                }
+                intent(session, reference)
+            },
+        )
+    }
     pub(super) fn write_range(
         &self,
         session: &HostSession,

@@ -1,0 +1,59 @@
+# mvf1 requests for the Windows lane. Put the answers in ~/codex-runs/mvf1/windows-answers/mvf1-answers.md.
+# Each: a new blank .xlsm (default Office theme), paste the module, run Probe, record what is asked.
+
+## W1 (dc-kkbny) ThemeColor -> Color, and how a tint on a theme colour rounds
+Sub Probe()
+    Dim i As Long
+    For i = 1 To 12
+        Cells(i, 1).Interior.ThemeColor = i
+        Cells(i, 2).Font.ThemeColor = i
+        Debug.Print i, Cells(i, 1).Interior.Color, Cells(i, 2).Font.Color
+    Next
+    With Range("D1").Interior
+        .Pattern = xlSolid: .ThemeColor = xlThemeColorDark1: .TintAndShade = -0.149998474074526
+        Debug.Print "white -15%", .Color, .TintAndShade
+    End With
+    With Range("D2").Interior
+        .ThemeColor = xlThemeColorAccent1: .TintAndShade = 0.399975585192419
+        Debug.Print "accent1 +40%", .Color
+    End With
+    With Range("D3").Interior
+        .ThemeColor = xlThemeColorLight1: .TintAndShade = 0.249977111117893
+        Debug.Print "black +25%", .Color
+    End With
+    Debug.Print "untouched", Range("H40").Font.ThemeColor, Range("H40").Font.Color
+End Sub
+Record: every printed line; and from the saved xl/styles.xml the <fgColor/> of A1, A2, D1 and the font <color/> of B1, B2.
+
+## W2 (mvr1 finding 6) the order of events when a person opens a workbook
+ThisWorkbook:
+    Private Sub Workbook_Open(): Log "Workbook_Open": End Sub
+    Private Sub Workbook_Activate(): Log "Workbook_Activate": End Sub
+    Private Sub Workbook_WindowActivate(ByVal Wn As Window): Log "WindowActivate " & Wn.Caption: End Sub
+    Private Sub Workbook_SheetActivate(ByVal Sh As Object): Log "SheetActivate " & Sh.Name: End Sub
+Module1:
+    Sub Auto_Open(): Log "Auto_Open": End Sub
+    Sub Log(s As String)
+        Dim r As Long: r = Sheet1.Cells(Sheet1.Rows.Count, 1).End(xlUp).Row + 1
+        Sheet1.Cells(r, 1).Value = s
+    End Sub
+Save as W2.xlsm, close, open it by double-click (a person's open). Record column A in order.
+Then from another workbook run: Workbooks.Open "...\W2.xlsm" and record column A again (Auto_Open should not run).
+
+## W3 (mvr1 finding 4) what SpecialCells(xlCellTypeLastCell) and UsedRange count
+New sheet. A1 = 1. Then one case at a time on a fresh sheet, each time printing
+Cells.SpecialCells(xlCellTypeLastCell).Address and ActiveSheet.UsedRange.Address:
+  a) Range("C10").Interior.Color = vbYellow (no value)
+  b) Rows(12).Font.Bold = True (whole row)
+  c) Columns("E").Interior.Color = vbYellow (whole column)
+  d) Rows(15).RowHeight = 30
+  e) Range("C10").Interior.Color = vbYellow, then Range("C10").ClearFormats
+  f) case a, saved, closed and reopened
+
+## W4 (mvr1 finding 3) AutoFilter on a protected sheet by a macro
+A1:B4 a small list (header row), A1:B4 Locked = False.
+  a) Protect UserInterfaceOnly:=True: Range("A1").AutoFilter (turn on); then Range("A1").AutoFilter 1, "x"; then
+     Range("A1").AutoFilter (turn off). Record Err.Number after each.
+  b) the filter already on, Protect AllowFiltering:=True (no UserInterfaceOnly): Range("A1").AutoFilter 1, "x".
+     Record Err.Number and whether rows are hidden.
+  c) as b without AllowFiltering.

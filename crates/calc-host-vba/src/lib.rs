@@ -20,6 +20,7 @@ mod ribbon;
 mod forms;
 mod trust;
 pub use addin::VbaAddin;
+pub use calc_vba::Backend;
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant};
 
 pub struct WorkbookEvents {
