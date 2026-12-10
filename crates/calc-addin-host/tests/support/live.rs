@@ -22,6 +22,9 @@ pub struct Live {
     pub providers: BTreeSet<RtdProvider>,
     pub cells: BTreeSet<CellKey>,
     pub addins: AddinHost,
+    /// The cells an add-in's macro set with xlSet (Excel-DNA's CApiApplication Range.Value), in order; each turn
+    /// enters them into the workbook after the queued macros ran (dc-vl3jc).
+    pub sets: std::rc::Rc<std::cell::RefCell<Vec<(calc_value::ReferenceLike, Option<CalcValue>)>>>,
 }
 
 impl Live {
@@ -48,6 +51,15 @@ impl Live {
             .load(library)
             .unwrap_or_else(|e| panic!("{e}: {:?}", addins.native().diagnostics()));
         let rtd = addins.enable_rtd().unwrap();
+        let sets = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let queue = sets.clone();
+        addins
+            .native()
+            .set_xl_set_handler(std::rc::Rc::new(move |destination: &calc_value::ReferenceLike, value: Option<&CalcValue>| {
+                queue.borrow_mut().push((destination.clone(), value.cloned()));
+                Ok(())
+            }))
+            .unwrap();
         let mut book = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -58,6 +70,9 @@ impl Live {
         )
         .unwrap();
         book.set_rtd_connector(rtd.clone());
+        // The add-in's C API sees the workbook's one sheet, as the active sheet.
+        let sheet = book.host().sheets()[0].id();
+        addins.bind_sheet(sheet, "Sheet1");
         book.set_user_functions(addins.callables().unwrap());
         // The providers are the handles the session's table gives the registrations: what each call (and so each RTD
         // declaration) carries.
@@ -73,6 +88,7 @@ impl Live {
             providers,
             cells: BTreeSet::new(),
             addins,
+            sets,
         }
     }
     pub fn at(&self, row: u32, column: u32) -> CellKey {
@@ -105,6 +121,33 @@ impl Live {
         self.try_turn().unwrap_or_else(|why| panic!("{why}"));
     }
     pub fn try_turn(&mut self) -> Result<(), String> {
+        // Macros an add-in thread queued (Excel-DNA's QueueAsMacro) run between calculations, as Excel runs them when idle;
+        // what they set is entered then.
+        if !self.book.has_pending_calculation() {
+            self.addins.native().run_queued_macros()?;
+            let sets: Vec<_> = self.sets.borrow_mut().drain(..).collect();
+            for (destination, value) in sets {
+                for area in destination.areas() {
+                    for row in area.first().row()..=area.last().row() {
+                        for column in area.first().column()..=area.last().column() {
+                            let at = CellKey::new(area.sheet(), row, column).map_err(|e| format!("{e:?}"))?;
+                            let text = match value.as_ref().map(|v| v.core_ref()) {
+                                None | Some(CoreRef::Empty) => String::new(),
+                                Some(CoreRef::Number(n)) => n.to_string(),
+                                Some(CoreRef::Text(t)) => format!("'{}", String::from_utf16_lossy(t.utf16_code_units())),
+                                Some(CoreRef::Logical(b)) => (if b { "TRUE" } else { "FALSE" }).into(),
+                                Some(other) => return Err(format!("xlSet of {other:?} is not entered by this harness")),
+                            };
+                            let receipt = self.book.dispatch(SkinIntent::EnterCell { at, text });
+                            if !receipt.accepted() {
+                                return Err(format!("xlSet entry refused: {:?}", receipt.error));
+                            }
+                            self.cells.insert(at);
+                        }
+                    }
+                }
+            }
+        }
         let evaluating = self.book.has_pending_calculation();
         let inputs = self.addins.poll_rtd(evaluating)?;
         let mut admitted = false;
