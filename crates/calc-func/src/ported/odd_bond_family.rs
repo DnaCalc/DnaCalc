@@ -102,49 +102,49 @@ fn days_in_month(year: i64, month: i64) -> i64 {
     }
 }
 
-fn odd_last_coupon_date(serial: i64, months: i64, align_month_end: bool) -> Option<i64> {
+/// The date `months` after `serial`: the last day of the target month when `month_end`, else the
+/// same day clamped to the target month's length. ODDLPRICE and ODDLYIELD need an in-calendar date
+/// even when maturity falls before it (Excel 20625, dc-j9k.442): past year 9999 it is `None`.
+fn odd_last_coupon_date(serial: i64, months: i64, month_end: bool) -> Option<i64> {
     let (year, month, day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)?;
-    let month_index = year
-        .checked_mul(12)?
-        .checked_add(month - 1)?
-        .checked_add(months)?;
+    let month_index = year.checked_mul(12)?.checked_add(month - 1)?.checked_add(months)?;
     let target_year = month_index.div_euclid(12);
-    // ODDLPRICE and ODDLYIELD need an in-calendar coupon even when
-    // maturity falls before that coupon (Excel 20625, dc-j9k.442).
     if target_year > 9999 {
         return None;
     }
     let target_month = month_index.rem_euclid(12) + 1;
-    // The count aligns a month-end coupon for every frequency, annual included: from 28 February
-    // it reaches a 29 February maturity (Excel 16.0.20625.20174, dc-j9k.831). The accrual walk
-    // passes `false` and keeps a clamped February day (dc-j9k.445).
-    let source_is_month_end = align_month_end && day == days_in_month(year, month);
-    let target_day = if source_is_month_end {
+    let target_day = if month_end {
         days_in_month(target_year, target_month)
     } else {
         day.min(days_in_month(target_year, target_month))
     };
-    excel_serial_from_ymd(
-        WorkbookDateSystem::System1900,
-        target_year,
-        target_month,
-        target_day,
-    )
-    .map(|v| v as i64)
+    excel_serial_from_ymd(WorkbookDateSystem::System1900, target_year, target_month, target_day)
+        .map(|v| v as i64)
 }
 
+/// The number of quasi-coupon periods from `last_interest` to maturity. Excel steps from each date
+/// to the next, like the accrual walk, but every step lands on a month end when `last_interest` is
+/// one (the flag is read once, from `last_interest`): from 28 February it reaches a 29 February
+/// maturity (dc-j9k.831), while from 30 December 1985 a 30 June date does not move the next to the
+/// 31st, so a 31 December 9999 maturity needs a date in year 10000 and is #NUM!, and from 30 May
+/// the dates after February stay on the 28th. Excel 16.0.20625 through Touchstone, lane fxc1
+/// 2026-12-11: 17,782 of 17,782 random schedules over both functions (chained alignment of every
+/// month-end date, the old rule: 17,755).
 fn odd_last_coupon_count(
-    mut coupon: i64,
+    last_interest: i64,
     maturity: i64,
     months: i64,
 ) -> Result<i64, OddBondEvalError> {
-    // Excel 20625 aligns the count to the calendar coupon. The accrual walk
-    // carries the day separately and uses maturity for the last coupon's interest.
+    let (year, month, day) = ymd(last_interest)?;
+    // The test is "on or past the true month's last day": 28 February 1900 (serial 59) and the
+    // fictitious 29th (serial 60) are both month ends (144 of 144 schedules from either).
+    let month_end = day >= days_in_month(year, month);
     let mut count = 0;
+    let mut coupon = last_interest;
     while coupon < maturity {
-        coupon = odd_last_coupon_date(coupon, months, true)
-            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
         count += 1;
+        coupon = odd_last_coupon_date(coupon, months, month_end)
+            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
     }
     Ok(count)
 }
@@ -605,6 +605,18 @@ pub fn oddfprice_kernel(
     )
 }
 
+/// One stored step of the odd-last price and yield formulas: an x87 result stored to binary64,
+/// where an overflow or a subnormal reads back as 0 and the formula goes on with it (term1 /
+/// term2 = 1 / 6.98e307 adds nothing to the price; a subnormal price is 0) (Excel 16.0.20625 through
+/// Touchstone, lane fxc1 2026-12-11). ODDLPRICE(40000, 41000, 39900, 1e307, 0, 1e300, 1) is 1e300
+/// (100 * rate overflows, so x is 0); with rate 1e306 and redemption 1.7e308 it is
+/// 1.4277777777777777e308, the redemption less term3 (DCnl * x overflows); ODDLYIELD is 0 where
+/// its last quotient overflows or DSCnl is 0. A one-ulp row 82 coupons long (Excel
+/// 9088.962590997111) needs every operation stored.
+fn st(value: f64) -> f64 {
+    if value.is_infinite() || value.is_subnormal() { 0.0 } else { value }
+}
+
 /// The odd last period's quasi-coupon sums `(DCnl, Anl, DSCnl)` that ODDLPRICE and ODDLYIELD
 /// share: days of each quasi-coupon period to maturity, accrued to settlement and from settlement
 /// to the next quasi-coupon date, each over the period's length.
@@ -695,18 +707,15 @@ pub fn oddlprice_kernel(
     if before < 1.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
+    // A settlement zero 30/360 days before maturity (30 to 31 October) leaves DSCnl zero and
+    // the price at the redemption; Excel answers it (Touchstone, lane fxc1 2026-12-11).
     let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
-    if dscnl <= 0.0 {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    // Every operation is an x87 operation stored to binary64 (Excel 16.0.20625, lane fxc1
-    // 2026-12-11: a one-ulp row with settlement a day before maturity, 82 coupons).
     let f = frequency as f64;
-    let x = excel_x87_div(excel_x87_mul(100.0, rate), f);
-    let term1 = excel_x87_add(excel_x87_mul(dcnl, x), redemption);
-    let term2 = excel_x87_add(excel_x87_div(excel_x87_mul(dscnl, yld), f), 1.0);
-    let term3 = excel_x87_mul(anl, x);
-    let price = excel_x87_sub(excel_x87_div(term1, term2), term3);
+    let x = st(excel_x87_div(st(excel_x87_mul(100.0, rate)), f));
+    let term1 = st(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
+    let term2 = st(excel_x87_add(st(excel_x87_div(st(excel_x87_mul(dscnl, yld)), f)), 1.0));
+    let term3 = st(excel_x87_mul(anl, x));
+    let price = st(excel_x87_sub(st(excel_x87_div(term1, term2)), term3));
     if price.is_finite() {
         Ok(price)
     } else {
@@ -900,14 +909,14 @@ pub fn oddlyield_kernel(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
-    if dscnl <= 0.0 {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    let x = 100.0 * rate / frequency as f64;
-    let term1 = dcnl * x + redemption;
-    let term2 = anl * x + pr;
-    let term3 = frequency as f64 / dscnl;
-    Ok((term1 - term2) / term2 * term3)
+    // A settlement zero 30/360 days before maturity leaves DSCnl zero, so f / DSCnl overflows and
+    // reads back as 0: the yield is 0 for any price and rate (Touchstone, lane fxc1 2026-12-11).
+    let f = frequency as f64;
+    let x = st(excel_x87_div(st(excel_x87_mul(100.0, rate)), f));
+    let term1 = st(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
+    let term2 = st(excel_x87_add(st(excel_x87_mul(anl, x)), pr));
+    let term3 = st(excel_x87_div(f, dscnl));
+    Ok(st(excel_x87_mul(st(excel_x87_div(st(excel_x87_sub(term1, term2)), term2)), term3)))
 }
 
 pub fn map_odd_bond_error_to_ws(error: &OddBondEvalError) -> WorksheetErrorCode {
@@ -1507,5 +1516,38 @@ mod tests {
         let yld = |rate: f64, pr: f64| oddlyield_kernel(60.0, 45351.0, 59.0, rate, pr, 1000.0, 2.0, None).map(f64::to_bits);
         assert_eq!(yld(0.0375, 120.0), Ok(0.09077183180437477_f64.to_bits()));
         assert_eq!(yld(0.0375, 60.0), Ok(0.18965872671299341_f64.to_bits()));
+    }
+
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11; fuzz seed 20261211 had 4,924 of
+    /// 31,863 ODDLYIELD rows apart). The coupon count steps from date to date and lands on month
+    /// ends only when last_interest is one (day on or past the true month's last, so serials 59 and
+    /// 60 both are); a zero DSCnl prices at the redemption and yields 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn odd_last_count_aligns_only_from_a_month_end_last_interest() {
+        let num = Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+        let yld = |s: f64, m: f64, l: f64, r: f64, pr: f64, red: f64, f: f64, b: f64| {
+            oddlyield_kernel(s, m, l, r, pr, red, f, Some(b)).map(f64::to_bits)
+        };
+        let price = |s: f64, m: f64, l: f64, r: f64, y: f64, red: f64, f: f64, b: f64| {
+            oddlprice_kernel(s, m, l, r, y, red, f, Some(b)).map(f64::to_bits)
+        };
+        // From 1985-12-30 the semiannual dates stay on the 30th: maturity 9999-12-31 needs a date in
+        // year 10000 (#NUM!), and maturity 1986-12-31 is three periods away, not two.
+        assert_eq!(yld(2827961.0, 2958465.0, 31411.0, 0.951316, 100.0, 589307.24392, 2.0, 1.0), num);
+        assert_eq!(price(2827961.0, 2958465.0, 31411.0, 0.951316, 0.06, 589307.24392, 2.0, 1.0), num);
+        assert_eq!(yld(31500.0, 31777.0, 31411.0, 0.05, 99.0, 100.0, 2.0, 1.0), Ok(0x3fb023ebb33b575b));
+        assert_eq!(price(31500.0, 31777.0, 31411.0, 0.05, 0.06, 100.0, 2.0, 1.0), Ok(0x4058ce2df4bd2d5d));
+        // From 1953-05-30 the quarterly dates after February stay on the 28th.
+        assert_eq!(yld(20081.0, 20423.0, 19509.0, 0.05, 100.5, 100.0, 4.0, 0.0), Ok(0x3fa53b78de32fb13));
+        assert_eq!(price(20081.0, 20423.0, 19509.0, 0.05, 0.06, 100.0, 4.0, 0.0), Ok(0x4058ae9220478c48));
+        // From serial 60 (the fictitious 1900-02-29) the dates are month ends.
+        assert_eq!(yld(91.0, 243.0, 60.0, 0.05, 99.0, 100.0, 2.0, 0.0), Ok(0x3fb3175f48a1a340));
+        assert_eq!(price(91.0, 243.0, 60.0, 0.05, 0.06, 100.0, 2.0, 0.0), Ok(0x4058e576b6ace7d5));
+        // Settlement 30 October, maturity 31 October, basis 4: DSCnl is 0.
+        assert_eq!(yld(44864.0, 44865.0, 44710.0, 0.05, 95.0, 100.0, 2.0, 4.0), Ok(0));
+        assert_eq!(price(44864.0, 44865.0, 44710.0, 0.05, 0.06, 100.0, 2.0, 4.0), Ok(100.0_f64.to_bits()));
+        // A fuzz row where the old count refused a 9998-12-31 maturity from 1984-12-30.
+        assert_eq!(yld(2958099.447257, 2958100.0, 31046.0, 0.951316, 100.0, 589307.24392, 2.0, 1.0), Ok(0x4071947a15579d2f));
     }
 }

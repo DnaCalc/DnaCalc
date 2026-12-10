@@ -29,6 +29,23 @@ fn beta_inverse_trials_distinguish_an_error_from_a_rounded_endpoint() {
     }
 }
 
+/// Excel 16.0.20625.20174 (dc-mtage) keeps the best iterate when the unit
+/// second-shape search stalls before exhausting its correction trials.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_unit_second_shape_keeps_best_stalled_iterate() {
+    for name in ["BETA.INV", "BETAINV"] {
+        for (probability, shape, expected) in [
+            (5e-16, 1e6, 0x3fef_ffb6_35ad_b99c),
+            (1e-16, 1e7, 0x3fef_fff8_5b36_d345),
+            (1e-18, 1e8, 0x3fef_fffe_d78c_102d),
+        ] {
+            exact(call(name, vec![n(probability), n(shape), n(1.0)]), f64::from_bits(expected));
+        }
+        error(call(name, vec![n(1e-16), n(1e6), n(1.0)]), Num);
+    }
+}
+
 /// The two F coordinates have different logarithms. Student t uses the
 /// stored reciprocal of its reflected beta coordinate. These public calls
 /// separate both transformations on the full Excel 20527 bank.
@@ -4171,6 +4188,23 @@ fn variances() {
     exact(call("VARP", vec![mixed]), 0.0);
     let measured = arr_values(vec![vec![n(1.0), b(true), n(3.0)]]);
     exact(call("VARPA", vec![measured]), 1.0);
+}
+
+/// Touchstone Excel 16.0.20625.20174 (dc-ji5zf) flushes a stored subnormal
+/// variance, and a raw-moment overflow is #NUM! even for equal inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn variance_and_standard_deviation_handle_small_and_overflowing_moments() {
+    let tiny = f64::from_bits(0x1eb6_7e9c_127b_6e74);
+    let large = f64::from_bits(0x5fe0_0000_0000_0000);
+    for name in ["STDEV.S", "STDEVP", "STDEVA", "VAR.S", "VARP", "VARA"] {
+        exact(call(name, vec![n(tiny), n(-tiny)]), 0.0);
+        error(call(name, vec![n(large), n(large)]), Num);
+    }
+    // Both centered squares are subnormal, even though their sum is normal.
+    let a = n(f64::from_bits(0x202a_d0cc_3374_4e4b));
+    let b = n(f64::from_bits(0x2030_c27f_a028_b0ef));
+    exact(call("VAR.S", vec![a, b]), 0.0);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -9814,6 +9848,37 @@ fn dc_j9k_587_lognorm_density_num_vs_div0_and_half_square_overflow() {
     let ln_x = 1e-300_f64.ln();
     error(pdf(1e-300, ln_x - 2.48e-10, 1e-10), Num);
     assert!(number(pdf(1e-300, ln_x - 2.50e-10, 1e-10)).is_finite());
+    // Touchstone Excel 16.0.20625.20174, seed 612001279420261283. The
+    // exponential of the sum's residual can overflow before publication.
+    let large_x = b(0x7fda_943a_d5b9_20b8);
+    error(pdf(large_x, -1e10, 1.0), Num);
+    exact(pdf(large_x, -1e10, 3.0), 0.0);
+    exact(pdf(large_x, 0.0, 1.0), 0.0);
+    exact(pdf(b(0x7fe9_8845_33d4_3651), -1e10, 0.5), 0.0);
+}
+
+/// Excel 16.0.20625.20174 (dc-0nrwp, dc-hlpbw) distinguishes the two
+/// adjacent computed subnormals around the lognormal argument floor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lognormal_subnormal_argument_floor_and_division() {
+    let below = f64::from_bits(0x0000_ffff_ffff_ffff);
+    let floor = f64::from_bits(0x0001_0000_0000_0000);
+    for (name, flags) in [("LOGNORM.DIST", vec![b(true)]), ("LOGNORMDIST", vec![])] {
+        let cdf = |x, sigma| {
+            let mut args = vec![n(x), n(3.5), n(sigma)];
+            args.extend(flags.iter().cloned());
+            call(name, args)
+        };
+        error(cdf(below, 1.2), Num);
+        exact(cdf(floor, 1.2), 0.0);
+        error(cdf(4.0, below), Num);
+        error(cdf(4.0, floor), Div0);
+    }
+    let pdf = |x, sigma| call("LOGNORM.DIST", vec![n(x), n(0.0), n(sigma), b(false)]);
+    exact(pdf(floor, 1e100), f64::from_bits(0x6b36_5695_b56f_c986));
+    error(pdf(1e-300, floor), Num);
+    error(pdf(1e150, floor), Div0);
 }
 
 /// Excel 16.0 b20625 (Touchstone, dc-j9k.571 and dc-j9k.572): BETA.DIST PDF and CDF (bfrac arm)
@@ -10383,6 +10448,23 @@ fn chisq_test_stores_the_squared_deviation_quotient_through_x87() {
             ]),
             f64::from_bits(0x36bf_7bd8_bb31_e295),
         );
+    }
+}
+
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11): the difference, the square and the running sum are x87
+/// operations each stored, like the quotient. Fuzz row fxd1-CHISQ.TEST seed 1211021 (900 ulp with a
+/// binary64 difference and square) and a row built so that only the sum's double rounding decides.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_test_forms_every_step_on_the_x87() {
+    let b = f64::from_bits;
+    let fuzz_observed = [0xc07a_ced1_7155_c44c, 0xc05b_cf40_9ce4_d1d0, 0xc078_b68e_8fbb_f752].map(b);
+    let fuzz_expected = [0xc089_04da_841b_d34c, 0xc067_22c8_2629_997c, 0x4080_16f6_777d_dd4a].map(b);
+    let tie_observed = [0x3f70_0003_0000_2000, 0x3ea7_9d68_0000_0000].map(b);
+    let tie_expected = [0x3f70_0002_0000_0000, 0x3d10_0000_0000_0000].map(b);
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        exact(call(function, vec![col(&fuzz_observed), col(&fuzz_expected)]), b(0x007c_3c00_873e_0f08));
+        exact(call(function, vec![col(&tie_observed), col(&tie_expected)]), b(0x3e2e_875e_2c28_9f17));
     }
 }
 

@@ -1230,11 +1230,14 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
+    // A zero flow belongs to the reinvested stream: its discount power is read there, and an
+    // unusable one is #DIV/0! (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11:
+    // MIRR({-1;5;0}, 0.1, 1e200) is #DIV/0!, MIRR({-1;5;0}, 1e200, 0.1) is #NUM!).
     let (positive_npv, positive_time_zero, growth, last_power) = discounted_npv_of(
         reinvest_base,
         cashflows
             .iter()
-            .map(|value| if *value > 0.0 { Some(*value) } else { None }),
+            .map(|value| if *value >= 0.0 { Some(*value) } else { None }),
         defer_final_overflow,
         zero_finance_divisor_at,
     )?;
@@ -3179,5 +3182,17 @@ mod tests {
             let got = ppmt(b(rate), b(per), b(nper), b(pv), 0.0, PaymentTiming::EndOfPeriod).unwrap();
             assert_eq!(got.to_bits(), excel, "rate {} per {} nper {}", b(rate), b(per), b(nper));
         }
+    }
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11): a zero flow is in the
+    /// reinvested stream (its overflowed discount is #DIV/0!) and not in the finance stream.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mirr_reads_a_zero_flows_discount_in_the_reinvested_stream() {
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 0.1, 1e200), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 0.1, -1e200), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0, 0.0], 0.1, 1e154), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 1e200, 0.1), Err(FinancialError::Num));
+        // The fnb row (MIRR({-1e-10; 1e300; 0}, 100, -7.5e255)).
+        assert_eq!(mirr(&[-1e-10, 1e300, 0.0], 100.0, -7.5075168288047e+255), Err(FinancialError::Div0));
     }
 }

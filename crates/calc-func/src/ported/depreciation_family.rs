@@ -111,7 +111,18 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
         // Above the unsigned-count sentinel, even exact integer exponents use
         // the positive power chain. Rate-half probes distinguish it from the
         // worksheet wrapper's wider repeated-multiplication integer branch.
-        crate::ported::excel_numeric::excel_pow_positive(ratio, exponent)
+        // A life of 2 takes the chain too, not a square root: DB(1, 0.2878322500000005, 2, 1,
+        // 12) is 0.464 in Excel 16.0.20625, whose chain power 0.5365000000000004 leaves a rate
+        // that rounds up where sqrt's 0.5365000000000005 rounds down (lane fxc1, 2026-12-11).
+        let product = crate::ported::excel_numeric::excel_x87_mul(
+            exponent,
+            crate::ported::excel_numeric::excel_log(ratio),
+        );
+        // When life is tiny the stored product overflows (either sign) and reads back as 0, as
+        // the odd-last bond formulas' stored steps do: the power is 1 and the rate 0 (Excel
+        // 16.0.20625: DB(360, s, DBL_MIN, 1, 1) is 0 for s <= 6.59 and s >= 36000, 302.5 at
+        // s = 6.6, where the product is finite; lane fxc1).
+        crate::ported::excel_numeric::excel_exp(if product.is_infinite() { 0.0 } else { product })
     };
     // An overflowing exp/log product reaches NaN in the internal power chain.
     // DB publishes a zero rate on that route, distinct from an ordinary power
@@ -716,5 +727,19 @@ mod tests {
             0x8006f4d99bab74fe
         );
     }
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11). Life 2 takes the exp/log chain,
+    /// not a square root (fnb row: 0.464, where sqrt's power rounds the rate down to 0.463). A
+    /// tiny life overflows the stored product, which reads back as 0: rate 0, DB 0 (9 fnb rows);
+    /// a finite product (salvage 6.6) still depreciates.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn db_rate_power_is_the_chain_and_an_overflowed_product_is_a_zero_rate() {
+        assert_eq!(db_kernel(1.0, 0.2878322500000005, 2.0, 1.0, 12.0), Ok(0.464));
+        let tiny = f64::MIN_POSITIVE;
+        assert_eq!(db_kernel(360.0, 1.0, tiny, 2.842170943040401e-14, 1.0), Ok(0.0));
+        assert_eq!(db_kernel(360.0, 6.59, tiny, 1.0, 1.0), Ok(0.0));
+        assert_eq!(db_kernel(360.0, 36000.0, tiny, 0.5, 1.0), Ok(0.0));
+        assert_eq!(db_kernel(360.0, 6.6, tiny, 1.0, 1.0), Ok(302.5));
+        assert_eq!(db_kernel(360.0, 3600.0, tiny, 1.0, 1.0), Err(WorksheetErrorCode::Num));
+    }
 }
-
