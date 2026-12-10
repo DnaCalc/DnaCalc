@@ -733,6 +733,16 @@ impl ModelObject {
         {
             return self.invoke_application_alias(alias, values, names);
         }
+        if let Some(name) = name
+            && kind == InvokeKind::Get
+            && values.is_empty()
+        {
+            check_lease(self.lease)?;
+            if let Some(result) = self.model.get_dynamic_property(&self.object, name) {
+                return result.and_then(|value| auto_to_variant(value, &self.model))
+                    .map_err(|error| map_auto_error(&*self.model, error));
+            }
+        }
         Err(fault(438, format!("unknown member {name:?}")))
     }
 

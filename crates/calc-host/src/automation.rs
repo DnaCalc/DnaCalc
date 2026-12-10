@@ -71,6 +71,11 @@ mod value;
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
 pub trait AutomationHost: ApplicationHost {
+    /// Get a control by its VBA code name on a worksheet owned by this scope.
+    fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
+        None
+    }
+
     /// The configured starting directory in the workbook's Windows persona.
     fn default_file_path(&self) -> Option<&str> {
         None
@@ -1761,6 +1766,13 @@ impl WorkbookAutomation {
 impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
+    }
+    fn get_dynamic_property(&self, target: &ObjectRef, name: &str) -> Option<Reply> {
+        let ObjectKey::Worksheet { workbook, sheet } = target.key else { return None };
+        if self.scope.borrow().as_ref()?.workbook != workbook {
+            return None;
+        }
+        self.host.worksheet_control(sheet, name)
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.policy.check(call)?;

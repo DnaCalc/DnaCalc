@@ -1,7 +1,8 @@
 //! Explicit workbook projects and runtime-owned automatic document events.
 //! Hosts attach document identities; the compiler selects private handlers.
 use crate::{Backend, Module, OwnedSession, UserFunctions};
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
+mod sheet_controls;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -111,15 +112,38 @@ pub struct ProjectReferences {
     pub(crate) com: bool,
     /// References unavailable to this compiler, named if compilation needs one.
     unavailable: Vec<String>,
-    /// Whether the project lists the MSForms library, which DNA Calc's descriptor supplies on
-    /// every platform (dc-1jia7).
+    /// Whether the project uses the MSForms library, supplied by DNA Calc's descriptor.
     pub(crate) msforms: bool,
+    worksheet_controls: BTreeMap<String, Vec<sheet_controls::Member>>,
     /// Loaded `TypesOnly` descriptors keyed by library GUID (dc-9brxh).
     pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
 }
 impl ProjectReferences {
     pub fn none() -> Self {
         Self::default()
+    }
+    /// Add the code names and saved CLSIDs of a worksheet document's ActiveX controls.
+    /// Returns the names the compiler can bind on that document.
+    pub fn add_worksheet_controls(
+        &mut self,
+        module: &str,
+        controls: impl IntoIterator<Item = (String, Option<String>)>,
+    ) -> Vec<String> {
+        let members = sheet_controls::members(controls);
+        let names = members.iter().map(|member| member.name.clone()).collect();
+        if !members.is_empty() {
+            self.msforms |= members.iter().any(|member| member.class.is_some());
+            self.worksheet_controls.insert(calcvba_symbol::model::fold_identifier(module), members);
+        }
+        names
+    }
+
+    pub(crate) fn append_worksheet_controls(&self, module: &mut calcvba_symbol::manifest::ModuleUnit) {
+        if module.attributes.host_document_type.as_deref() == Some("Excel.Worksheet")
+            && let Some(members) = self.worksheet_controls.get(&calcvba_symbol::model::fold_identifier(&module.module_name))
+        {
+            sheet_controls::append_properties(&mut module.source, members);
+        }
     }
     /// Attach a `tools/com-descriptor` `LibraryFile` JSON as a `TypesOnly` library so
     /// early-bound code compiles against its types and creation raises VBA error 429 off Windows.
@@ -164,6 +188,7 @@ impl ProjectReferences {
                 com: false,
                 unavailable,
                 msforms: project.lists_msforms(),
+                worksheet_controls: BTreeMap::new(),
                 types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
             });
         }
@@ -189,6 +214,7 @@ impl ProjectReferences {
             com: !project.com_references().is_empty(),
             unavailable: Vec::new(),
             msforms: project.lists_msforms(),
+            worksheet_controls: BTreeMap::new(),
             types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
         })
     }

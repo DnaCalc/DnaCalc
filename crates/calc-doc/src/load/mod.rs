@@ -193,6 +193,15 @@ pub struct LoadedSheet {
     review: Arc<SheetReview>,
 }
 
+/// Code name and persisted class of a control embedded in a worksheet.
+#[derive(Clone, Debug)]
+pub struct SheetActiveXControl {
+    /// Identifier used by the worksheet's VBA module.
+    pub name: String,
+    /// The CLSID of the saved control, when its metadata is readable.
+    pub class_id: Option<String>,
+}
+
 impl LoadedSheet {
     /// Empty source metadata for a newly authored worksheet.
     pub(crate) fn empty(id: SheetId, relationship: String, name: String) -> Self {
@@ -1404,6 +1413,12 @@ impl LoadedWorkbook {
     /// Presence only; disabled-macro callers do not decode or compile the project.
     pub fn has_vba_project(&self) -> bool {
         crate::vba::has_project(&self.package, &self.workbook_part)
+    }
+
+    /// Read the worksheet's saved ActiveX control identities without opening their binary data.
+    pub fn worksheet_active_x_controls(&self, id: SheetId) -> Vec<SheetActiveXControl> {
+        self.sheets.iter().find(|sheet| sheet.id() == id && sheet.preserved.is_none())
+            .map_or_else(Vec::new, |sheet| drawing::active_x_controls(&self.package, sheet.part().name()))
     }
 
     /// Explicit project activation uses the persisted document code names, never

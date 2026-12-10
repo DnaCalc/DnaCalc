@@ -5142,3 +5142,154 @@ End Sub
         assert!(state.cell(marker).is_none());
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sheet_activex_code_names_bind_on_the_owning_document_module() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package_for_sheets};
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use support::{RawEntry, build_zip, d1::part_text, parse_zip};
+
+    const SHEET_CODE: &str = r#"
+Option Explicit
+Private Sub RunButton_Click()
+    Me.Range("A1").Value2 = 99
+End Sub
+Public Sub BareName()
+    runbutton.Enabled = True
+End Sub
+Public Sub MeName()
+    Me.RunButton.Caption = "Run"
+End Sub
+Public Sub BareDefault()
+    Flag = True
+End Sub
+"#;
+    let package = source_vba_package_for_sheets(
+        &["Controls", "Other"],
+        &[
+            SourceModule {
+                name: "Sheet1",
+                kind: SourceModuleKind::Worksheet,
+                source: SHEET_CODE,
+            },
+            SourceModule {
+                name: "Api",
+                kind: SourceModuleKind::Standard,
+                source: r#"
+Option Explicit
+Public Sub BareName()
+    Sheet1.BareName
+End Sub
+Public Sub MeName()
+    Sheet1.MeName
+End Sub
+Public Sub QualifiedName()
+    Sheet1.RunButton.Caption = "Run"
+End Sub
+Public Sub EmbeddedProperty()
+    Dim cell As Range
+    Set cell = Sheet1.RunButton.TopLeftCell
+End Sub
+Public Sub LateName()
+    Dim sheet As Object
+    Dim control As Object
+    Set sheet = ThisWorkbook.Worksheets("Controls")
+    Set control = VBA.CallByName(sheet, "runbutton", VBA.vbGet)
+End Sub
+Public Sub DefaultValue()
+    Sheet1.BareDefault
+End Sub
+Public Sub QualifiedDefault()
+    Sheet1.Flag = False
+End Sub
+Public Sub WrongSheet()
+    Sheet2.RunButton.Caption = "Run"
+End Sub
+Public Function Independent() As Long
+    Independent = 17
+End Function
+"#,
+            },
+        ],
+    ).unwrap();
+    let package = vba_project::replace_sources(&package, &[("Sheet1", &format!(
+        "Attribute VB_Control = \"RunButton, 9, 1, MSForms, CommandButton\"\r\n{SHEET_CODE}",
+    ))]);
+    let sheet = part_text(&package, "xl/worksheets/sheet1.xml").replace(
+        "</worksheet>",
+        r#"<controls xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><control shapeId="1025" name="RunButton" r:id="ocx"/><control shapeId="1026" name="Flag" r:id="flag"/></controls></worksheet>"#,
+    );
+    let zip = parse_zip(&package);
+    let types = String::from_utf8_lossy(zip.entry("[Content_Types].xml").payload(&package)).replace(
+        "</Types>",
+        concat!(
+            r#"<Override PartName="/xl/activeX/activeX1.xml" ContentType="application/vnd.ms-office.activeX+xml"/>"#,
+            r#"<Override PartName="/xl/activeX/activeX2.xml" ContentType="application/vnd.ms-office.activeX+xml"/>"#,
+            "</Types>"
+        ),
+    );
+    let edited = [
+        ("[Content_Types].xml", types.as_str()),
+        ("xl/worksheets/sheet1.xml", sheet.as_str()),
+        ("xl/worksheets/_rels/sheet1.xml.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="ocx" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/control" Target="../activeX/activeX1.xml"/><Relationship Id="flag" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/control" Target="../activeX/activeX2.xml"/></Relationships>"#),
+        ("xl/activeX/activeX1.xml", r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" ax:classid="{D7053240-CE69-11CD-A777-00DD01143C57}" ax:persistence="persistPropertyBag"/>"#),
+        ("xl/activeX/activeX2.xml", r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" ax:classid="{8BD21D40-EC42-11CE-9E0D-00AA006002F3}" ax:persistence="persistPropertyBag"/>"#),
+    ];
+    let mut entries: Vec<_> = parse_zip(&package).entries.into_iter().filter_map(|entry| {
+        if edited.iter().any(|(name, _)| *name == entry.name) {
+            return None;
+        }
+        Some(RawEntry::stored(&entry.name, entry.payload(&package)))
+    }).collect();
+    entries.extend(edited.into_iter().map(|(name, xml)| RawEntry::stored(name, xml.as_bytes())));
+    let bytes = build_zip(&entries);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let session = opened(&bytes, name);
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let project = calc_host_vba::prepare_file_project_for_debugging(
+        &placement, &grant, session.host(), name, 100_000, true,
+    ).unwrap().unwrap();
+    let debugger = project.debugger().unwrap();
+    let document = debugger.modules().iter().find(|module| module.name == "Sheet1").unwrap();
+    assert!(document.text.contains("Property Get RunButton() As Variant"));
+    assert!(document.text.contains("Dim target As MSForms.CommandButton"));
+    assert!(document.text.contains("Dim target As MSForms.CheckBox"));
+    let edited = document.code(&document.text.replace("= 99", "= 101"));
+    assert!(edited.contains("= 101"));
+    assert!(!edited.contains("Property Get RunButton"));
+
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement, &grant, &mut session, name, 100_000, Some(backend),
+        ).unwrap().unwrap();
+        assert_eq!(
+            project.run_procedure(&mut session, "Api.Independent", &[]).outcome,
+            Outcome::Success(ProcedureResult::Number(17.)),
+        );
+        for (entry, control) in [
+            ("Api.BareName", "RunButton"),
+            ("Api.MeName", "RunButton"),
+            ("Api.QualifiedName", "RunButton"),
+            ("Api.EmbeddedProperty", "RunButton"),
+            ("Api.LateName", "RunButton"),
+            ("Api.DefaultValue", "Flag"),
+            ("Api.QualifiedDefault", "Flag"),
+        ] {
+            let outcome = project.run_procedure(&mut session, entry, &[]).outcome;
+            assert!(matches!(&outcome, Outcome::Refused { reason, .. }
+                if reason.contains(control) && reason.contains("dc-9zeyv")), "{backend:?}: {entry}: {outcome:?}");
+        }
+        let wrong_sheet = project.run_procedure(&mut session, "Api.WrongSheet", &[]).outcome;
+        assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
+            || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
+        let model = session.host().model();
+        let cell = calc_value::CellKey::new(model.sheets()[0].id(), 1, 1).unwrap();
+        assert!(model.cell(cell).is_none());
+    }
+}

@@ -252,7 +252,13 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
     }) {
         return none();
     }
-    let Ok(xml) = read_xml(package, sheet_part) else { return none() };
+    let (objects, controls) = sheet_object_nodes(package, sheet_part);
+    let (form, active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c));
+    (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o)), form, active_x)
+}
+
+fn sheet_object_nodes(package: &Package, sheet_part: &str) -> (Option<Node>, Option<Node>) {
+    let Ok(xml) = read_xml(package, sheet_part) else { return (None, None) };
     let mut events = Events::new(&xml);
     let (mut objects, mut controls) = (None, None);
     while let Ok(Some(event)) = events.next() {
@@ -260,7 +266,7 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
             match element.name.local.as_str() {
                 "sheetData" => {
                     if events.skip().is_err() {
-                        return none();
+                        return (None, None);
                     }
                 }
                 "oleObjects" => objects = tree(&mut events, element).ok(),
@@ -269,8 +275,53 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
             }
         }
     }
-    let (form, active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c));
-    (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o)), form, active_x)
+    (objects, controls)
+}
+
+/// SpreadsheetML's `control@name` is the code name. A separate DrawingML or VML
+/// shape name identifies the object in Excel's Shapes and OLEObjects collections.
+pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<super::SheetActiveXControl> {
+    const CONTROL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/control";
+    const ACTIVE_X: &str = "http://schemas.microsoft.com/office/2006/activeX";
+    let Some(relationships) = package.relationships_of(Some(sheet_part)) else { return Vec::new() };
+    let parts: std::collections::BTreeMap<_, _> = relationships
+        .items()
+        .iter()
+        .filter(|item| item.kind == CONTROL && item.mode == crate::TargetMode::Internal)
+        .filter_map(|item| Some((item.id.as_str(), item.resolved.as_deref()?)))
+        .collect();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let (_, controls) = sheet_object_nodes(package, sheet_part);
+    let Some(controls) = controls else { return Vec::new() };
+    controls.children.iter().filter_map(|node| {
+        let control = if node.local == "AlternateContent" {
+            node.children.iter().find_map(|branch| branch.child("control"))?
+        } else {
+            node
+        };
+        if control.local != "control" {
+            return None;
+        }
+        let name = control.attribute("name")?;
+        let part = parts.get(control.attribute("r:id")?)?;
+        let class_id = (|| {
+            let xml = package.read_xml(part).ok()?;
+            let mut reader = xml.reader();
+            while let Some(event) = reader.next_event().ok()? {
+                if let XmlEvent::Start(root) = event {
+                    if !root.name.is(ACTIVE_X, "ocx") {
+                        return None;
+                    }
+                    return root.attributes.iter().find(|attr| attr.name.is(ACTIVE_X, "classid"))
+                        .map(|attr| attr.value.clone());
+                }
+            }
+            None
+        })();
+        Some(super::SheetActiveXControl { name: name.to_owned(), class_id })
+    }).collect()
 }
 
 /// The anchored `control`s of a worksheet's `controls`: a form control from its ctrlProp part, an ActiveX control
