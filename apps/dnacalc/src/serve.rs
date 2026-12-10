@@ -1,6 +1,8 @@
 //! Loopback browser carrier for the application's native workbook Server (dc-icq4.4).
 //! The URL is a per-run capability: never include request paths in diagnostics.
+use crate::office_addins::OfficeAddins;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use calc_macro_security::{MacroPolicy, MacroSecurity};
 use calc_platform_desktop::assets::{self, Assets};
 use dna_calc_protocol::{self as wire, Event, FromServer};
 use dna_calc_worker::server::{self, Server};
@@ -32,6 +34,8 @@ const PAGE: &[u8] = &[];
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut port = 0;
     let mut directory = None;
+    let mut addins = Vec::new();
+    let mut level = MacroSecurity::Off;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -43,8 +47,17 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
                     .map_err(|_| "--port needs a number from 0 to 65535")?;
             }
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
-            _ => return Err("expected --port <n> or --assets <dir>".into()),
+            "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
+            "--macro-level" => {
+                let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
+                level = MacroSecurity::parse(value)
+                    .ok_or_else(|| format!("--macro-level {value:?}: expected off, guarded or unguarded"))?;
+            }
+            _ => return Err(format!("unknown option {arg}")),
         }
+    }
+    if !addins.is_empty() {
+        calc_addin_host::JsBackend::QuickJs.admit(level)?;
     }
     let page = match directory {
         Some(dir) => read_page(Path::new(dir))?,
@@ -57,7 +70,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             .into());
         }
     };
-    let runner = Runner::bind(page, port)?;
+    let runner = Runner::bind_with_addins(page, port, addins, level)?;
     writeln!(
         out,
         "Open {} in your browser; Ctrl+C stops the server.",
@@ -104,6 +117,15 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
+        Self::bind_with_addins(page, port, Vec::new(), MacroSecurity::Off)
+    }
+
+    fn bind_with_addins(
+        page: Assets,
+        port: u16,
+        paths: Vec<String>,
+        level: MacroSecurity,
+    ) -> Result<Self, String> {
         if page.get("index.html").is_none() {
             return Err("the page has no index.html".into());
         }
@@ -120,14 +142,25 @@ impl Runner {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         let (owner, inbox) = mpsc::channel();
+        let (ready, startup) = mpsc::sync_channel(0);
         std::thread::Builder::new()
             .name("dnacalc-runtime".into())
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                Owner::run(inbox)
+                match OfficeAddins::load(&paths, level) {
+                    Ok(addins) => {
+                        if ready.send(Ok(())).is_ok() {
+                            Owner::run(inbox, addins, level);
+                        }
+                    }
+                    Err(reason) => {
+                        let _ = ready.send(Err(reason));
+                    }
+                }
             })
             .map_err(|e| e.to_string())?;
+        startup.recv().map_err(|_| "the workbook owner did not start")??;
         Ok(Self {
             listener,
             policy: Arc::new(Policy {
@@ -393,14 +426,21 @@ struct Conn {
 struct Owner {
     runtime: Rc<calc_host::automation::HostRuntime>,
     conns: BTreeMap<u64, Conn>,
+    addins: OfficeAddins,
+    level: MacroSecurity,
 }
 
 impl Owner {
-    fn run(rx: mpsc::Receiver<ToOwner>) {
+    fn run(rx: mpsc::Receiver<ToOwner>, addins: OfficeAddins, level: MacroSecurity) {
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
-        let mut owner = Owner { runtime: calc_host::automation::HostRuntime::new(), conns: BTreeMap::new() };
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins,
+            level,
+        };
         let mut last_tick = std::time::Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(2)) {
@@ -464,6 +504,9 @@ impl Owner {
     fn open_skin(&mut self) -> Result<Entry, String> {
         let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
             .map_err(|err| format!("{err:?}"))?;
+        if self.addins.has_functions() {
+            skin.host().set_external_functions(self.addins.functions().clone());
+        }
         Ok(Entry::Skin(skin, book))
     }
 
@@ -483,6 +526,11 @@ impl Owner {
         } else if text == "hello" {
             let mut server = Server::new();
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+            let pinned = self.addins.has_functions().then_some(self.level);
+            server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
+            if self.addins.has_functions() {
+                server.set_user_functions(self.addins.functions().clone());
+            }
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, Entry::Legacy(server)));
             posts.push((wire::encode(&FromServer::Started), None));
         } else if text == "bye" {
@@ -889,6 +937,54 @@ mod tests {
         for thread in threads {
             thread.join().unwrap();
         }
+    }
+
+    /// Native-only: runs the same native workbook code and opens a new authored package.
+    #[test]
+    fn serve_retains_office_functions_when_the_skin_opens_a_workbook() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/manifest.xml");
+        let level = MacroSecurity::Guarded;
+        let addins = OfficeAddins::load(&[manifest.display().to_string()], level).unwrap();
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins,
+            level,
+        };
+        let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
+            panic!("expected a skin channel");
+        };
+        let open = calc_skin::Envelope::new(
+            1,
+            calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Open {
+                name: "office-test.xlsx".into(),
+            }),
+        );
+        let packets = skin.handle_text(
+            &serde_json::to_string(&open).unwrap(),
+            Some(calc_host::blank_package()),
+        );
+        let reply: calc_skin::Envelope = serde_json::from_str(&packets[0].0).unwrap();
+        assert!(matches!(
+            reply.message,
+            calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Stamp(_))
+        ));
+        skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+            let edit = session.dispatch(calc_host::SkinIntent::EnterCell {
+                at,
+                text: "=Probe.DOUBLE(21)".into(),
+            });
+            assert!(edit.accepted(), "{edit:?}");
+            crate::session::recalculate(session).map_err(|error| error.message).unwrap();
+            let cells = crate::session::project(session, vec![at]);
+            assert!(matches!(
+                cells[0].value(),
+                calc_host::ProjectedValue::Calculated { value, .. } if value.as_number() == Some(42.0)
+            ), "{:?}", cells[0].value());
+        });
     }
 
     /// Native-only: level-1 skin pages talk calc-skin envelopes and binary tile frames over the native carrier.
