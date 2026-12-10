@@ -59,6 +59,17 @@ impl FormulaPolicy {
         }
     }
 
+    /// The policy the applications install for a workbook at the person's macro level, in the
+    /// worker and in the skin host alike: Guarded mediates every outside-reach route; Off and
+    /// Unguarded leave them direct, as Excel's macro setting does. [`Self::from_level`] is the
+    /// stricter command-line mapping, where Off also denies.
+    pub fn for_workbook_level(level: MacroSecurity) -> Self {
+        match level {
+            MacroSecurity::Guarded => Self::guarded(),
+            MacroSecurity::Off | MacroSecurity::Unguarded => Self::unguarded(),
+        }
+    }
+
     /// Grant an outside capability under [`MacroSecurity::Guarded`].
     pub fn with_grant(mut self, capability: Capability) -> Self {
         self.grants.insert(capability.key());

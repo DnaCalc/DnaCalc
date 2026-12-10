@@ -5486,3 +5486,45 @@ fn a_spill_move_group_previews_its_effects() {
     assert_eq!(spill_cell(&operator, at(1, 1)).0, "=SEQUENCE(3,2)");
     assert_eq!(spill_cell(&operator, at(1, 5)).0, "7");
 }
+
+/// A fetch route that records what reached it.
+#[derive(Debug, Default)]
+struct RecordingFetch(std::cell::RefCell<Vec<String>>);
+
+impl calc_func::FetchRoute for RecordingFetch {
+    fn begin(&self, request: calc_func::FetchRequest) -> u64 {
+        let mut seen = self.0.borrow_mut();
+        seen.push(request.url);
+        seen.len() as u64
+    }
+}
+
+/// dc-psyfa: a workbook the page switches to Guarded decides its outside-reach formulas before any
+/// macro runs, as the worker does: WEBSERVICE is denied and audited, and Unguarded lets it through.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn choosing_guarded_mediates_the_workbooks_formula_routes() {
+    let (host, sheet) = workbook();
+    let route = std::rc::Rc::new(RecordingFetch::default());
+    host.with_session(SelectionCause::Open, |session| session.set_fetch_route(route.clone()));
+    let page = port(&host);
+    let level = || host.with_session(SelectionCause::Open, |session| session.formula_policy().level());
+    assert_eq!(level(), MacroSecurity::Unguarded);
+
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
+    assert_eq!(level(), MacroSecurity::Guarded);
+    let b1 = Key(sheet.0, sheet.1, 1, 2);
+    page.commit(batch(1, vec![enter(b1, "=WEBSERVICE(\"https://example.invalid/a\")")])).unwrap();
+    while page.next_frame().unwrap().is_some() {}
+    assert!(route.0.borrow().is_empty(), "no fetch starts under Guarded");
+    let audit = host.with_session(SelectionCause::Open, |session| session.drain_formula_audit());
+    assert!(
+        audit.iter().any(|record| record.route == "WEBSERVICE" && record.capability == "network" && !record.allowed),
+        "{audit:?}"
+    );
+
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Unguarded)).unwrap();
+    assert_eq!(level(), MacroSecurity::Unguarded);
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Off)).unwrap();
+    assert_eq!(level(), MacroSecurity::Unguarded);
+}

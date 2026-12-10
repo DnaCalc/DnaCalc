@@ -2047,13 +2047,9 @@ impl Server {
     }
 
     fn sync_formula_policy(&mut self) {
-        let formula_policy = match self.macro_policy.level() {
-            dna_calc_model::MacroSecurity::Guarded => calc_host::FormulaPolicy::guarded(),
-            dna_calc_model::MacroSecurity::Off | dna_calc_model::MacroSecurity::Unguarded => {
-                calc_host::FormulaPolicy::unguarded()
-            }
-        };
-        self.book.set_formula_policy(formula_policy);
+        self.book.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
+            self.macro_policy.level(),
+        ));
     }
 
     pub fn macro_policy(&self) -> dna_calc_model::MacroPolicy {

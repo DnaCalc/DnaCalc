@@ -55,6 +55,11 @@ impl Connection {
         if state.macros.mode != mode {
             state.macros.mode = mode;
             state.macros.reset_project();
+            // Formulas are code: the workbook's outside-reach routes follow the level before any
+            // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
+            state
+                .session_mut()
+                .set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(mode));
         }
         Ok(())
     }
