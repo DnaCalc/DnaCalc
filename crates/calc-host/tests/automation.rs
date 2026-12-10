@@ -913,6 +913,51 @@ fn dc_oxh8w_2_indent_level_uses_format_cells() {
     ));
 }
 
+/// Excel 16.0.20625, mac1 Windows case 19.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_hidden_uses_the_first_band_and_edits_rectangular_axis_views() {
+    let (host, model, _) = blank_report();
+    let axis_view = |model: &WorkbookAutomation, address: &str, axis: &str| {
+        obj(invoke(model, &range(model, address), axis, vec![]).unwrap())
+    };
+    let hidden = |model: &WorkbookAutomation, target: &ObjectRef| {
+        match invoke(model, target, "Hidden", vec![]).unwrap() {
+            AutoValue::Bool(hidden) => hidden,
+            other => panic!("expected a Boolean visibility, got {other:?}"),
+        }
+    };
+    for (axis, second, first_two, second_and_third) in
+        [("Rows", "2:2", "A1:C2", "A2:C3"), ("Columns", "B:B", "A1:B3", "B1:C3")]
+    {
+        let band = range(&model, second);
+        let first = axis_view(&model, first_two, axis);
+        let next = axis_view(&model, second_and_third, axis);
+        put_font(&model, &band, "Hidden", AutoValue::Bool(true)).unwrap();
+        assert!(hidden(&model, &band));
+        assert!(!hidden(&model, &first));
+        assert!(hidden(&model, &next));
+        put_font(&model, &first, "Hidden", AutoValue::Bool(false)).unwrap();
+        assert!(!hidden(&model, &band));
+        put_font(&model, &next, "Hidden", AutoValue::Bool(true)).unwrap();
+    }
+    let cells = range(&model, "A1:C2");
+    for (reply, verb) in [
+        (invoke(&model, &cells, "Hidden", vec![]), "get"),
+        (put_font(&model, &cells, "Hidden", AutoValue::Bool(true)), "set"),
+    ] {
+        assert_eq!(
+            excel_error(reply),
+            (1004, format!("Unable to {verb} the Hidden property of the Range class")),
+        );
+    }
+    let reopened = reopen_formatting(&host);
+    for (shown, concealed) in [("1:1", "3:3"), ("A:A", "C:C")] {
+        assert!(!hidden(&reopened, &range(&reopened, shown)));
+        assert!(hidden(&reopened, &range(&reopened, concealed)));
+    }
+}
+
 /// Microsoft documents Range.ShrinkToFit as Boolean, with Null for mixed cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -22066,7 +22111,7 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
             AutoValue::Bool(true)
         )
     };
-    // Range.Hidden is not modelled (dc-oxh8w), so the rows are read from the model.
+    // Inspect the authored row formats after applying the criteria in place.
     let hidden = || -> Vec<bool> {
         let session = host.session.borrow();
         let sheet_id = session.host().sheets()[0].id();

@@ -81,6 +81,8 @@ impl WorkbookAutomation {
         );
         handlers.on("Range", "Locked", InvokeKind::Get, Self::locked);
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
+        handlers.on("Range", "Hidden", InvokeKind::Get, Self::range_hidden);
+        handlers.on("Range", "Hidden", InvokeKind::Put, Self::put_range_hidden);
         handlers.on("Range", "WrapText", InvokeKind::Get, Self::wrap_text);
         handlers.on("Range", "WrapText", InvokeKind::Put, Self::put_wrap_text);
         handlers.on("Range", "ShrinkToFit", InvokeKind::Get, Self::shrink_to_fit);
@@ -309,6 +311,42 @@ impl WorkbookAutomation {
         })
     }
 
+    fn range_hidden(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 0)?;
+        self.with_range(target, |_, meta, range, view| {
+            let area = range.areas()[0];
+            let axis = hidden_axis(area, view, "get")?;
+            let (first, _) = axis_span(area, axis);
+            // Excel reads the visibility of the first band in a mixed range.
+            let layouts = meta.model.definitions().visible_axis_layouts();
+            Ok(AutoValue::Bool(layouts.get(area.sheet(), axis, first).hidden()))
+        })
+    }
+
+    fn put_range_hidden(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 1)?;
+        let AutoValue::Bool(hidden) = call.arg(0) else {
+            return Err(AutoError::not_modelled("Range.Hidden coercion", OWNER));
+        };
+        let view = match target.key {
+            ObjectKey::RangeView { axis, .. } => axis,
+            _ => RangeAxis::Cells,
+        };
+        self.mutate_range_with_owner(target, call, OWNER, |_, range| {
+            let area = range.areas()[0];
+            let axis = hidden_axis(area, view, "set")?;
+            let (first, last) = axis_span(area, axis);
+            Ok(SessionCommand::Command(WorkbookCommand::AxisFormat {
+                sheet: area.sheet(),
+                rows: axis == Axis::Rows,
+                first,
+                count: last - first + 1,
+                size_bits: None,
+                hidden: Some(*hidden),
+            }))
+        })
+    }
+
     fn put_dimension(&self, target: &ObjectRef, call: &Call<'_>, axis: Axis) -> Reply {
         format_arity(call, 1)?;
         let size = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
@@ -495,6 +533,24 @@ fn check_dimension_font(host: &HostState, axis: Axis, call: &Call<'_>) -> Result
         ));
     }
     Ok(())
+}
+
+fn hidden_axis(area: GridArea, view: RangeAxis, verb: &str) -> Result<Axis, AutoError> {
+    match view {
+        RangeAxis::Rows => Ok(Axis::Rows),
+        RangeAxis::Columns => Ok(Axis::Columns),
+        RangeAxis::Cells => match (
+            area.column_count() == calc_value::MAX_COLUMNS,
+            area.row_count() == calc_value::MAX_ROWS,
+        ) {
+            (true, false) => Ok(Axis::Rows),
+            (false, true) => Ok(Axis::Columns),
+            _ => Err(AutoError::excel(
+                1004,
+                format!("Unable to {verb} the Hidden property of the Range class"),
+            )),
+        },
+    }
 }
 
 fn axis_span(area: GridArea, axis: Axis) -> (u32, u32) {
