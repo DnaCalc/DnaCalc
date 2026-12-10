@@ -950,7 +950,16 @@ pub(crate) fn prepare(
             Ok(Vec::new())
         }
         WorkbookCommand::RefreshAll { revision } => {
-            crate::facts::prepare_model_refresh(host, revision)
+            if host
+                .model()
+                .definitions()
+                .data_model()
+                .is_some_and(|model| !model.other_connections.is_empty())
+            {
+                crate::query::prepare_text_refresh(host, revision)
+            } else {
+                crate::facts::prepare_model_refresh(host, revision)
+            }
         }
         WorkbookCommand::PivotCreate {
             revision,

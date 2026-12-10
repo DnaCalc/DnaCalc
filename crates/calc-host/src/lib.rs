@@ -189,6 +189,7 @@ pub mod conditional;
 mod copy;
 mod entry;
 mod facts;
+mod query;
 mod history;
 mod project;
 mod recalc;

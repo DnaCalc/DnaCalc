@@ -105,6 +105,7 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn register_mutation(handlers: &mut Handlers<Self>) {
+        handlers.on("Workbook", "RefreshAll", InvokeKind::Method, Self::refresh_all);
         handlers.on("Range", "Value", InvokeKind::Put, Self::put_value);
         handlers.on("Range", "Value2", InvokeKind::Put, Self::put_value2);
         handlers.on("Range", "_Default", InvokeKind::Put, Self::put_default);
@@ -147,6 +148,15 @@ impl WorkbookAutomation {
             InvokeKind::Method,
             Self::calculate_rebuild,
         );
+    }
+
+    fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.mutate_with_owner(target, call, "dc-op3is", |session, _| {
+            no_args(call)?;
+            Ok(SessionCommand::Command(WorkbookCommand::RefreshAll {
+                revision: session.host().revision().get(),
+            }))
+        })
     }
 
     pub(super) fn with_write(&self, mut call: impl FnMut(&mut HostSession) -> Reply) -> Reply {

@@ -9,14 +9,52 @@
 //! files (2026-11-07). A part that does not read this way leaves the model without measures.
 
 use super::{Events, LoadError, read_xml};
-use crate::opc::Package;
-use crate::xml::{XmlEvent, XmlName};
-use calc_doc_model::{DataModel, ModelMeasure, ModelRelationship};
+use crate::opc::{Package, TargetMode};
+use crate::xml::{XmlElement, XmlEvent, XmlName};
+use calc_doc_model::{DataModel, ModelMeasure, ModelRelationship, value::SheetId};
+
+#[derive(Clone, Debug)]
+pub(super) struct TextConnection {
+    id: u32,
+    source: String,
+}
+
+/// A saved text query and the worksheet name that identifies its output area.
+#[derive(Clone, Debug)]
+pub struct TextQueryTable {
+    /// Worksheet carrying the query table relationship.
+    pub sheet: SheetId,
+    /// Defined name used by the query table for its destination.
+    pub range_name: String,
+    /// Path from the saved text connection. The workbook host mediates any read.
+    pub source: String,
+}
+
+fn comma_source(settings: &XmlElement) -> Option<String> {
+    let disabled = |name| matches!(settings.attribute(name), None | Some("0" | "false"));
+    let allowed = matches!(settings.attribute("comma"), Some("1" | "true"))
+        && matches!(settings.attribute("delimited"), None | Some("1" | "true"))
+        && matches!(settings.attribute("firstRow"), None | Some("1"))
+        && matches!(settings.attribute("qualifier"), None | Some("doubleQuote"))
+        && settings.attribute("characterSet").is_none()
+        && settings.attribute("codePage").is_none()
+        && matches!(settings.attribute("delimiter"), None | Some(""))
+        && matches!(settings.attribute("decimal"), None | Some("."))
+        && matches!(settings.attribute("thousands"), None | Some(","))
+        && matches!(settings.attribute("prompt"), Some("0" | "false"))
+        && disabled("space")
+        && disabled("semicolon")
+        && disabled("consecutive");
+    settings.attribute("sourceFile").filter(|_| allowed).map(str::to_owned)
+}
 
 /// The workbook's connections and model, when its relationships name a connections part.
-pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel>, LoadError> {
+pub(super) fn read(
+    package: &Package,
+    workbook: &str,
+) -> Result<(Option<DataModel>, Vec<TextConnection>), LoadError> {
     let Some(part) = super::metadata::related(package, workbook, "/connections") else {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     };
     let xml = read_xml(package, &part)?;
     let mut events = Events::new(&xml);
@@ -25,6 +63,9 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
     let mut connection_types = Vec::new();
     let mut connection_ids = std::collections::BTreeMap::<u32, usize>::new();
     let mut current_connection_id = None;
+    let mut current_is_text = false;
+    let mut current_text_source = None;
+    let mut text_connections = Vec::new();
     let mut current_is_model_type = false;
     let mut current_ole_db_name = None;
     let mut model_connections = 0usize;
@@ -44,6 +85,13 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
                         .and_then(|id| id.parse::<u32>().ok())
                         .filter(|id| *id != 0);
                     current_is_model_type = element.attribute("type") == Some("5");
+                    current_is_text = element.attribute("type") == Some("6")
+                        && !matches!(element.attribute("deleted"), Some("1" | "true"))
+                        && !matches!(element.attribute("refreshOnLoad"), Some("1" | "true"))
+                        && !matches!(
+                            element.attribute("refreshWithRefreshAll"),
+                            Some("0" | "false")
+                        );
                     current_ole_db_name = element
                         .attribute("name")
                         .filter(|_| {
@@ -54,6 +102,20 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
                     if let Some(id) = current_connection_id {
                         *connection_ids.entry(id).or_default() += 1;
                     }
+                }
+                if current_is_text
+                    && path.len() == 2
+                    && element.name.is(super::MAIN_NAMESPACE, "textPr")
+                {
+                    current_text_source = comma_source(&element);
+                }
+                if current_text_source.is_some()
+                    && path.len() == 4
+                    && element.name.is(super::MAIN_NAMESPACE, "textField")
+                    && (!matches!(element.attribute("type"), None | Some("general"))
+                        || !matches!(element.attribute("position"), None | Some("0")))
+                {
+                    current_text_source = None;
                 }
                 // ISO/IEC 29500-1 §18.13.5. Only the connection name is needed for dispatch.
                 if path.len() == 2
@@ -114,7 +176,13 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
                     model_extension_uri = false;
                 }
                 if path.len() == 2 && name.is(super::MAIN_NAMESPACE, "connection") {
+                    if let (Some(id), Some(source)) =
+                        (current_connection_id, current_text_source.take())
+                    {
+                        text_connections.push(TextConnection { id, source });
+                    }
                     current_connection_id = None;
+                    current_is_text = false;
                     current_is_model_type = false;
                     current_ole_db_name = None;
                 }
@@ -155,7 +223,66 @@ pub(crate) fn read(package: &Package, workbook: &str) -> Result<Option<DataModel
             model.relationships = relationships;
         }
     }
-    Ok(Some(model))
+    text_connections.retain(|entry| connection_ids.get(&entry.id) == Some(&1));
+    Ok((Some(model), text_connections))
+}
+
+pub(super) fn text_query_tables(
+    package: &Package,
+    sheets: &[super::LoadedSheet],
+    connections: &[TextConnection],
+) -> Result<Vec<TextQueryTable>, String> {
+    let mut queries = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for sheet in sheets {
+        let Some(relationships) = package.relationships_of(Some(sheet.part().name())) else {
+            continue;
+        };
+        for relation in relationships
+            .items()
+            .iter()
+            .filter(|item| item.kind.ends_with("/queryTable"))
+        {
+            let part = relation
+                .resolved
+                .as_deref()
+                .filter(|_| relation.mode == TargetMode::Internal)
+                .ok_or("QueryTable has no internal relationship target")?;
+            let xml = package.read_xml(part).map_err(|why| why.to_string())?;
+            let mut reader = super::Events::new(&xml);
+            let Some(XmlEvent::Start(root)) = reader.next().map_err(|why| why.to_string())? else {
+                return Err("Missing QueryTable declaration".into());
+            };
+            if !root.name.is(super::MAIN_NAMESPACE, "queryTable")
+                || matches!(root.attribute("disableRefresh"), Some("1" | "true"))
+            {
+                return Err("Unsupported QueryTable declaration".into());
+            }
+            let id = root
+                .attribute("connectionId")
+                .and_then(|id| id.parse::<u32>().ok())
+                .ok_or("QueryTable has no numeric connection identity")?;
+            let range_name = root
+                .attribute("name")
+                .filter(|name| !name.is_empty())
+                .ok_or("QueryTable has no output name")?;
+            let source = connections
+                .iter()
+                .find(|connection| connection.id == id)
+                .ok_or("QueryTable does not use a supported local text connection")?;
+            seen.insert(id);
+            queries.push(TextQueryTable {
+                sheet: sheet.id(),
+                // MS-OI29500 §2.1.826 d: spaces are underscores for the defined-name lookup.
+                range_name: range_name.replace(' ', "_"),
+                source: source.source.clone(),
+            });
+        }
+    }
+    if queries.is_empty() || seen.len() != connections.len() {
+        return Err("An external connection has no worksheet text query".into());
+    }
+    Ok(queries)
 }
 
 fn utf16_text(bytes: &[u8]) -> String {
