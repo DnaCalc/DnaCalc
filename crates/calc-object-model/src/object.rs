@@ -214,6 +214,8 @@ pub enum ReportItem {
     Shapes,
     /// A worksheet shape identified by its drawing ID.
     Shape(u32),
+    /// A Forms control as a member of the worksheet drawing collection, by shape ID.
+    FormControl(u32),
     /// The text frame of the shape identified by its drawing ID.
     TextFrame2(u32),
     /// The text range of the shape identified by its drawing ID.

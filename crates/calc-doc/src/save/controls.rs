@@ -177,7 +177,7 @@ pub(super) fn vml_anchor(control: &FormControl) -> String {
     anchor(control).1
 }
 
-fn control_prop(control: &FormControl, first: bool) -> String {
+pub(crate) fn control_prop(control: &FormControl, first: bool) -> String {
     let mut out = format!("<formControlPr xmlns=\"{X14}\" objectType=\"{}\"", control.kind);
     for (name, value) in [
         ("val", control.value),
@@ -217,7 +217,7 @@ fn control_prop(control: &FormControl, first: bool) -> String {
     out
 }
 
-pub(super) fn vml_shape(control: &FormControl, first: bool) -> String {
+pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
     let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor><x:Locked>False</x:Locked>"));
@@ -274,8 +274,9 @@ pub(super) fn vml_shape(control: &FormControl, first: bool) -> String {
         _ => String::new(),
     };
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
+    let visibility = if control.hidden { ";visibility:hidden" } else { "" };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
         kind = vml_kind(&control.kind),
     )
@@ -412,14 +413,18 @@ pub(super) fn control_unit(
     parts::put_part(package, out, &name, control_prop(control, first).into_bytes());
     parts::ensure_content_type(package, out, &name, "application/vnd.ms-excel.controlproperties+xml")?;
     let id = parts::ensure_relationship(package, out, sheet, CTRL_REL, &name)?;
+    Ok(control_markup(control, &id))
+}
+
+pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let (cell_anchor, _) = anchor(control);
     let print = if control.prints { "" } else { " print=\"0\"" };
     let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(m))).unwrap_or_default();
-    Ok(format!(
+    format!(
         "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,
         n = quoted(&control.name),
-    ))
+    )
 }
 
-const SHAPETYPE: &str = "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>";
+pub(crate) const SHAPETYPE: &str = "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" shapetype=\"t\"/></v:shapetype>";

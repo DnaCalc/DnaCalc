@@ -19,7 +19,7 @@ pub(crate) mod conditional;
 pub(crate) mod pivot;
 pub(crate) mod shapes;
 mod sparkline;
-mod controls;
+pub(crate) mod controls;
 mod controls_edit;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,

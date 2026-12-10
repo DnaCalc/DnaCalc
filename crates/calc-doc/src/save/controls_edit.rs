@@ -318,7 +318,12 @@ pub(super) fn edit(
             }
         }
         for shape in &shapes {
-            let id = shape.element.attribute("id").and_then(|i| i.strip_prefix("_x0000_s")).and_then(|i| i.parse::<u32>().ok());
+            let id = shape.element.attributes.iter()
+                .find(|attribute| attribute.name.is("urn:schemas-microsoft-com:office:office", "spid"))
+                .map(|attribute| attribute.value.as_str())
+                .or_else(|| shape.element.attribute("id"))
+                .and_then(|id| id.strip_prefix("_x0000_s"))
+                .and_then(|id| id.parse::<u32>().ok());
             let Some(id) = id else {
                 kept += 1;
                 continue;
@@ -329,6 +334,17 @@ pub(super) fn edit(
             }
             kept += 1;
             let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) else { continue };
+            if old.hidden != new.hidden {
+                let mut style = shape.element.attribute("style").unwrap_or_default()
+                    .split(';')
+                    .filter(|property| !property.split_once(':').is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("visibility")))
+                    .map(str::trim)
+                    .filter(|property| !property.is_empty())
+                    .collect::<Vec<_>>();
+                style.push(if new.hidden { "visibility:hidden" } else { "visibility:visible" });
+                let style = style.join(";");
+                vml_edits.push(retag(vml_source, shape, &[("style", Some(&style))]));
+            }
             let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
             let tag = RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]);
             let prefix = String::from_utf8_lossy(&tag.qualified_name()[..tag.qualified_name().iter().position(|&b| b == b':').map_or(0, |c| c + 1)])

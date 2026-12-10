@@ -16712,6 +16712,86 @@ fn dc_xki2a__shape_visibility_round_trips_a_stored_drawing() {
     assert_eq!(i4(&reopened, &get_shape(&reopened, shape_name), "Visible"), -1);
 }
 
+/// Excel 16.0.20625, mac1 Windows case 65. The authored BIFF8 book has
+/// three worksheet Forms buttons, including one renamed in Excel.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__legacy_forms_button_names_and_visibility() {
+    let source = include_bytes!("../../calc-doc/tests/fixtures/dc_4j0e/legacy-form-buttons.xls");
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(source.to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let worksheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let shapes = obj(invoke(&model, &worksheet, "Shapes", vec![]).unwrap());
+    let get = |name| {
+        obj(invoke_kind(
+            &model,
+            &shapes,
+            "Item",
+            InvokeKind::Method,
+            vec![AutoValue::text(name)],
+        )
+        .unwrap())
+    };
+    for (name, id) in [
+        ("Button 1", 1025),
+        ("Button 2", 1026),
+        ("LaneRenamedButton", 1027),
+        ("Button 3", 1027),
+        (" Button  03 ", 1027),
+        ("3", 1027),
+    ] {
+        let button = get(name);
+        assert_eq!(i4(&model, &button, "ID"), id);
+        assert_eq!(i4(&model, &button, "Type"), 8);
+        assert_eq!(i4(&model, &button, "FormControlType"), 0);
+        assert_eq!(i4(&model, &button, "Visible"), -1);
+    }
+    let missing = invoke_kind(
+        &model,
+        &shapes,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text("Button3")],
+    );
+    assert_eq!(excel_error(missing).0, -2147024809);
+    let button = get("Button 3");
+    assert_eq!(
+        invoke(&model, &button, "Name", vec![])
+            .unwrap()
+            .as_text()
+            .as_deref(),
+        Some("LaneRenamedButton")
+    );
+    invoke_kind(
+        &model,
+        &button,
+        "Visible",
+        InvokeKind::Put,
+        vec![AutoValue::I4(0)],
+    )
+    .unwrap();
+    assert_eq!(i4(&model, &get("LaneRenamedButton"), "Visible"), 0);
+
+    let reopened = reopen_formatting(&host);
+    let worksheet = obj(invoke(&reopened, &reopened.application(), "ActiveSheet", vec![]).unwrap());
+    let shapes = obj(invoke(&reopened, &worksheet, "Shapes", vec![]).unwrap());
+    let button = obj(invoke_kind(
+        &reopened,
+        &shapes,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text("Button 3")],
+    )
+    .unwrap());
+    assert_eq!(i4(&reopened, &button, "Visible"), 0);
+}
+
 /// Chart.Visible reads and writes the XlSheetVisibility of a chart sheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

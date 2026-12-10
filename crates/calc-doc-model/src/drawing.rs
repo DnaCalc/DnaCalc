@@ -423,6 +423,8 @@ pub struct FormControl {
     /// `objectType`: `Button`, `CheckBox`, `Radio`, `List`, `Drop`, `Scroll`, `Spin`, `GBox`, `Label`, `EditBox`, `Dialog`.
     pub kind: String,
     pub caption: Option<String>,
+    /// Whether this control is hidden in the worksheet drawing.
+    pub hidden: bool,
     /// `checked`: `Checked`, `Mixed` or `Unchecked` (absent).
     pub checked: Option<String>,
     /// `fmlaLink`: the linked cell, as the file writes it (`$B$2`).

@@ -360,6 +360,15 @@ pub enum WorkbookCommand {
         /// Drawing object edit.
         change: crate::ShapeChange,
     },
+    /// Show or hide a Forms control through the worksheet's drawing collection.
+    FormControlVisibility {
+        /// Worksheet that owns the control.
+        sheet: SheetId,
+        /// ID of the control's drawing shape.
+        id: u32,
+        /// Whether the control is visible.
+        visible: bool,
+    },
     /// Add, change or delete a sparkline (dc-zjsg.7).
     Sparkline {
         /// Worksheet that owns the target.
@@ -1038,6 +1047,17 @@ pub(crate) fn prepare(
             revision,
             change,
         } => crate::shapes::prepare(host, sheet, revision, change),
+        WorkbookCommand::FormControlVisibility { sheet, id, visible } => {
+            let mut controls = host.model().definitions().controls(sheet).to_vec();
+            let control = controls.iter_mut().find(|control| control.id == id)
+                .ok_or_else(|| "The form control no longer exists".to_owned())?;
+            let hidden = !visible;
+            if control.hidden == hidden {
+                return Ok(Vec::new());
+            }
+            control.hidden = hidden;
+            Ok(vec![CellEdit::Controls { sheet, controls }])
+        }
         WorkbookCommand::Sparkline {
             sheet,
             revision,

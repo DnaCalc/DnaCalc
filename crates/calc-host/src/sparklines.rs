@@ -244,13 +244,9 @@ impl HostState {
         let Ok(origin) = CellKey::new(sheet, 1, 1) else {
             return Vec::new();
         };
-        let Some(loaded) = self.loaded.sheet(sheet) else {
-            return Vec::new();
-        };
-        loaded
-            .shapes()
-            .controls
+        self.model().definitions().controls(sheet)
             .iter()
+            .filter(|control| !control.hidden)
             .map(|control| {
                 let link = self
                     .form_control_link_area(sheet, control)

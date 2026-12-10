@@ -67,6 +67,7 @@ fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, 
             _ if attribute.name.local == "embed" && attribute.name.namespace.is_some() => "r",
             Some(RELATIONSHIPS) => "r",
             Some(MATH) => "m",
+            Some("urn:schemas-microsoft-com:office:office") => "o",
             _ => continue,
         };
         node.attributes.push((format!("{prefix}:{}", attribute.name.local), attribute.value.clone()));
@@ -97,10 +98,7 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
         read.shapes.extend(ole);
         read.shapes.extend(active_x);
         read.controls = controls;
-        let captions = vml_captions(package, sheet_part);
-        for control in &mut read.controls {
-            control.caption = captions.get(&control.id).cloned();
-        }
+        apply_vml_controls(package, sheet_part, &mut read.controls);
         return read;
     };
     let mut read = match read_drawing(package, &drawing) {
@@ -133,7 +131,6 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
     read.shapes.extend(active_x);
     // A form control's caption is the text of the hidden shape Excel writes for it in the drawing, else the text of its
     // shape in the legacy drawing.
-    let vml_captions = if controls.is_empty() { Default::default() } else { vml_captions(package, sheet_part) };
     read.controls = controls
         .into_iter()
         .map(|mut control| {
@@ -144,49 +141,63 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
                 .and_then(|s| s.text.as_ref())
                 .map(|p| p.join("\n"))
                 .filter(|t| !t.is_empty());
-            if control.caption.is_none() {
-                control.caption = vml_captions.get(&control.id).cloned();
-            }
             control
         })
         .collect();
+    apply_vml_controls(package, sheet_part, &mut read.controls);
     read
 }
 
-/// The caption of each form-control shape of the sheet's legacy drawing, by shape id (`_x0000_s1025` is 1025): the text
-/// of the shape's `textbox`.
-fn vml_captions(package: &Package, sheet_part: &str) -> std::collections::BTreeMap<u32, String> {
+/// Read the Forms control's visibility and fallback caption from its legacy drawing shape.
+fn apply_vml_controls(package: &Package, sheet_part: &str, controls: &mut [FormControl]) {
+    if controls.is_empty() {
+        return;
+    }
     fn text(node: &Node, out: &mut String) {
         out.push_str(&node.text);
         for child in &node.children {
             text(child, out);
         }
     }
-    fn walk(node: &Node, out: &mut std::collections::BTreeMap<u32, String>) {
+    fn walk(node: &Node, shapes: &mut std::collections::BTreeMap<u32, (Option<String>, bool)>) {
         if node.local == "shape"
-            && let Some(id) = node.attribute("id").and_then(|i| i.strip_prefix("_x0000_s")).and_then(|i| i.parse().ok())
-            && let Some(textbox) = node.child("textbox")
+            && let Some(id) = node.attribute("o:spid").or_else(|| node.attribute("id"))
+                .and_then(|id| id.strip_prefix("_x0000_s"))
+                .and_then(|id| id.parse().ok())
+            && node.child("ClientData").is_some_and(|data| data.attribute("ObjectType") != Some("Note"))
         {
-            let mut caption = String::new();
-            text(textbox, &mut caption);
-            if !caption.is_empty() {
-                out.insert(id, caption);
-            }
+            let caption = node.child("textbox").and_then(|textbox| {
+                let mut caption = String::new();
+                text(textbox, &mut caption);
+                (!caption.is_empty()).then_some(caption)
+            });
+            let hidden = node.attribute("style").unwrap_or_default().split(';').any(|property| {
+                property.split_once(':').is_some_and(|(key, value)| {
+                    key.trim().eq_ignore_ascii_case("visibility") && value.trim().eq_ignore_ascii_case("hidden")
+                })
+            });
+            shapes.insert(id, (caption, hidden));
         }
         for child in &node.children {
-            walk(child, out);
+            walk(child, shapes);
         }
     }
-    let mut out = std::collections::BTreeMap::new();
     let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
         r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
     }) else {
-        return out;
+        return;
     };
-    if let Some(root) = part_tree(package, &part) {
-        walk(&root, &mut out);
+    let Some(root) = part_tree(package, &part) else { return };
+    let mut shapes = std::collections::BTreeMap::new();
+    walk(&root, &mut shapes);
+    for control in controls {
+        if let Some((caption, hidden)) = shapes.remove(&control.id) {
+            control.hidden = hidden;
+            if control.caption.is_none() {
+                control.caption = caption;
+            }
+        }
     }
-    out
 }
 
 /// The first element of the part `part` as a tree.
@@ -306,6 +317,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             anchor: position,
             kind: pr.attribute("objectType").unwrap_or("Button").to_owned(),
             caption: None,
+            hidden: false,
             checked: pr.attribute("checked").map(str::to_owned),
             link: pr.attribute("fmlaLink").map(str::to_owned),
             range: pr.attribute("fmlaRange").map(str::to_owned),

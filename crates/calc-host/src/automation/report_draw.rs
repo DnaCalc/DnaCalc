@@ -5,7 +5,7 @@
 use super::report::{report, text_arg};
 use super::*;
 use crate::{ChartSeriesSource, Points, ShapeChange, WorkbookCommand};
-use calc_doc_model::{ChartAnchor, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
+use calc_doc_model::{ChartAnchor, FormControl, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
 use calc_fml::CalcEnvironment;
 use calc_object_model::ReportItem;
 
@@ -1267,14 +1267,43 @@ impl WorkbookAutomation {
             })
         })
     }
-    /// Excel's Shapes collection holds charts too, so Count counts them.
+    fn control_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<&FormControl, AutoError> {
+        session.host().model().definitions().controls(sheet).iter()
+            .find(|control| control.id == id)
+            .ok_or_else(|| AutoError::excel(424, "Object required"))
+    }
+
+    fn control_id(target: &ObjectRef) -> Option<u32> {
+        match &target.key {
+            ObjectKey::Report { item: ReportItem::FormControl(id), .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// The default Forms button name uses its ID within its drawing's 1024-ID block.
+    fn control_matches(control: &FormControl, name: &str) -> bool {
+        if control.name.eq_ignore_ascii_case(name) {
+            return true;
+        }
+        if control.kind != "Button" {
+            return false;
+        }
+        let mut words = name.split_whitespace();
+        let Some(first) = words.next() else { return false };
+        let number = if first.eq_ignore_ascii_case("Button") { words.next() } else { Some(first) };
+        words.next().is_none() && number.and_then(|number| number.parse::<u32>().ok()) == Some(control.id % 1024)
+    }
+
+    /// Excel's Shapes collection includes charts and Forms controls.
     pub(super) fn shapes_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.read_host(target, |s, sheet, _| {
-            Ok(AutoValue::I4(
-                (s.host().shapes(sheet).len() + s.host().model().definitions().charts(sheet).len())
-                    as i32,
-            ))
+            let definitions = s.host().model().definitions();
+            let controls = definitions.controls(sheet);
+            let shapes = s.host().shapes(sheet).iter().filter(|shape| {
+                !controls.iter().any(|control| control.id == shape.id)
+            }).count();
+            Ok(AutoValue::I4((shapes + controls.len() + definitions.charts(sheet).len()) as i32))
         })
     }
     /// `Shapes(Index or Name)`: the sheet's charts, then its other objects. Excel's errors
@@ -1286,8 +1315,13 @@ impl WorkbookAutomation {
         }
         let (workbook, _, _) = Self::report_key(target)?;
         self.read_host(target, |s, sheet, _| {
-            let charts = s.host().model().definitions().charts(sheet);
-            let shapes = s.host().shapes(sheet);
+            let definitions = s.host().model().definitions();
+            let charts = definitions.charts(sheet);
+            let controls = definitions.controls(sheet);
+            // Some files carry a hidden DrawingML caption shape with the control's ID.
+            let shapes = || s.host().shapes(sheet).iter().filter(|shape| {
+                !controls.iter().any(|control| control.id == shape.id)
+            });
             let item = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let name = name.to_string_lossy();
@@ -1296,11 +1330,10 @@ impl WorkbookAutomation {
                         .find(|c| c.name.eq_ignore_ascii_case(&name))
                         .map(|c| ReportItem::ChartShape(c.part.clone()))
                         .or_else(|| {
-                            shapes
-                                .iter()
-                                .find(|x| x.name.eq_ignore_ascii_case(&name))
-                                .map(|x| ReportItem::Shape(x.id))
+                            shapes().find(|x| x.name.eq_ignore_ascii_case(&name)).map(|x| ReportItem::Shape(x.id))
                         })
+                        .or_else(|| controls.iter().find(|control| Self::control_matches(control, &name))
+                            .map(|control| ReportItem::FormControl(control.id)))
                         .ok_or_else(|| {
                             AutoError::excel(
                                 -2147024809,
@@ -1310,12 +1343,10 @@ impl WorkbookAutomation {
                 }
                 other => {
                     let n = usize::try_from(geometry::integer(other)? - 1).ok();
-                    n.and_then(|n| match charts.get(n) {
-                        Some(c) => Some(ReportItem::ChartShape(c.part.clone())),
-                        None => shapes
-                            .get(n - charts.len())
-                            .map(|x| ReportItem::Shape(x.id)),
-                    })
+                    n.and_then(|n| charts.iter().map(|chart| ReportItem::ChartShape(chart.part.clone()))
+                        .chain(shapes().map(|shape| ReportItem::Shape(shape.id)))
+                        .chain(controls.iter().map(|control| ReportItem::FormControl(control.id)))
+                        .nth(n))
                     .ok_or_else(|| {
                         AutoError::excel(
                             -2147024809,
@@ -1613,6 +1644,9 @@ impl WorkbookAutomation {
         if Self::chart_shape_part(target).is_some() {
             return self.chart_object_name(target, call);
         }
+        if let Some(id) = Self::control_id(target) {
+            return self.read_host(target, |s, sheet, _| Ok(AutoValue::text(&Self::control_of(s, sheet, id)?.name)));
+        }
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             Ok(AutoValue::text(&Self::shape_of(s, sheet, id)?.name))
@@ -1638,6 +1672,8 @@ impl WorkbookAutomation {
         no_args(call)?;
         let hidden = if Self::chart_shape_part(target).is_some() {
             self.real_chart(target, |chart| chart.hidden)?
+        } else if let Some(id) = Self::control_id(target) {
+            self.read_host(target, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.hidden))?
         } else {
             let id = Self::shape_id_of(target)?;
             self.read_host(target, |session, sheet, _| {
@@ -1651,6 +1687,14 @@ impl WorkbookAutomation {
         let visible = drawing_visible_argument(call)?;
         if Self::chart_shape_part(target).is_some() {
             return self.set_chart_frame_visible(target, call, visible);
+        }
+        if let Some(id) = Self::control_id(target) {
+            let (_, sheet, _) = Self::report_key(target)?;
+            return self.command(call, |session| {
+                Self::control_of(session, sheet, id)?;
+                self.guard_drawing_objects(session, sheet)?;
+                Ok(WorkbookCommand::FormControlVisibility { sheet, id, visible })
+            });
         }
         let id = Self::shape_id_of(target)?;
         self.shape_command(target, call, ShapeChange::Visibility { id, visible })
@@ -1668,6 +1712,9 @@ impl WorkbookAutomation {
                         CHARTS,
                     )
                 });
+        }
+        if let Some(id) = Self::control_id(target) {
+            return self.read_host(target, |s, sheet, _| Ok(AutoValue::I4(Self::control_of(s, sheet, id)?.id as i32)));
         }
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
@@ -1702,9 +1749,13 @@ impl WorkbookAutomation {
         if let Some(part) = Self::chart_shape_part(target) {
             return Self::chart_rectangle(session, sheet, &part);
         }
-        let id = Self::shape_id_of(target)?;
-        let shape = Self::shape_of(session, sheet, id)?;
-        let (left, top, width, height) = session.host().shape_rectangle(sheet, &shape);
+        let host = session.host();
+        let (left, top, width, height) = if let Some(id) = Self::control_id(target) {
+            host.anchor_rectangle(sheet, &Self::control_of(session, sheet, id)?.anchor)
+        } else {
+            let id = Self::shape_id_of(target)?;
+            host.shape_rectangle(sheet, &Self::shape_of(session, sheet, id)?)
+        };
         Ok([left, top, width, height])
     }
 
@@ -1977,6 +2028,12 @@ impl WorkbookAutomation {
         if Self::chart_shape_part(target).is_some() {
             return Ok(AutoValue::I4(3));
         }
+        if let Some(id) = Self::control_id(target) {
+            return self.read_host(target, |s, sheet, _| {
+                Self::control_of(s, sheet, id)?;
+                Ok(AutoValue::I4(8))
+            });
+        }
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
@@ -1989,6 +2046,28 @@ impl WorkbookAutomation {
             ))
         })
     }
+    pub(super) fn shape_form_control_type(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let id = Self::control_id(target).ok_or_else(|| AutoError::not_modelled(call.label(), SHAPES))?;
+        self.read_host(target, |s, sheet, _| {
+            let control = Self::control_of(s, sheet, id)?;
+            let kind = match control.kind.as_str() {
+                "Button" => 0,
+                "CheckBox" => 1,
+                "Drop" => 2,
+                "EditBox" => 3,
+                "GBox" => 4,
+                "Label" => 5,
+                "List" => 6,
+                "Radio" => 7,
+                "Scroll" => 8,
+                "Spin" => 9,
+                _ => return Err(AutoError::not_modelled(call.label(), SHAPES)),
+            };
+            Ok(AutoValue::I4(kind))
+        })
+    }
+
     /// `Shape.AutoShapeType`: msoShapeRectangle 1, rounded rectangle 5, oval 9; -2 (mixed) for
     /// connectors, lines and charts.
     pub(super) fn shape_auto_shape_type(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

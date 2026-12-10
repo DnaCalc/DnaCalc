@@ -350,6 +350,7 @@ impl WorkbookAutomation {
         on("Shapes", "AddShape", Method, Self::shapes_add_shape);
         on("Shapes", "AddChart2", Method, Self::shapes_add_chart2);
         on("Shape", "Type", Get, Self::shape_type);
+        on("Shape", "FormControlType", Get, Self::shape_form_control_type);
         on("Shape", "AutoShapeType", Get, Self::shape_auto_shape_type);
         on("Shape", "Connector", Get, Self::shape_connector);
         on("Shape", "HorizontalFlip", Get, Self::shape_horizontal_flip);

@@ -2,12 +2,13 @@
 //! the OBJ records that say what each shape is (MS-XLS 2.4.178), the pictures in the workbook's
 //! MSODRAWINGGROUP blip store, text boxes (TXO) and the chart substreams, written as the DrawingML
 //! drawing part, its images and its chart parts. A shape this reader does not read (a decorated connector,
-//! a form control, an ActiveX object) is counted, never fatal.
+//! an unsupported control, an ActiveX object) is counted, never fatal.
 
 use super::features::Rel;
 use super::records::Record;
 use super::sheet::column_name;
-use crate::xlsb::Xml;
+use crate::xlsb::{Xml, formula};
+use calc_doc_model::{ChartAnchor, DrawingPoint, FormControl};
 use std::collections::BTreeMap;
 
 pub(crate) const MSODRAWING: u16 = 0x00EC;
@@ -279,6 +280,9 @@ fn blip_image(atom: &Atom<'_>, max_bytes: usize) -> Option<Image> {
 #[derive(Clone, Debug, Default)]
 struct Shape {
     shape_type: u16,
+    id: u32,
+    name: Option<String>,
+    hidden: bool,
     group: bool,
     /// The one-based blip store index of a picture.
     picture: Option<u32>,
@@ -397,6 +401,7 @@ fn shapes_of_depth(data: &[u8], depth: usize, out: &mut Vec<Shape>) {
                     0xF00A => {
                         shape.shape_type = child.instance;
                         if child.body.len() >= 8 {
+                            shape.id = u32::from_le_bytes(child.body[..4].try_into().expect("4 bytes"));
                             let flags = u32::from_le_bytes(child.body[4..8].try_into().expect("4 bytes"));
                             shape.group = flags & 0x1 != 0;
                             if shape.flags.replace(flags).is_some() || child.body.len() != 8 {
@@ -426,12 +431,31 @@ fn shapes_of_depth(data: &[u8], depth: usize, out: &mut Vec<Shape>) {
                             shape.text_insets_invalid = true;
                             shape.text_anchor_ambiguous = true;
                         }
+                        let mut complex_at = usize::from(child.instance) * 6;
                         for k in 0..usize::from(child.instance) {
                             let at = k * 6;
                             let Some(p) = child.body.get(at..at + 6) else { break };
                             let id = u16::from_le_bytes([p[0], p[1]]);
                             let value = u32::from_le_bytes([p[2], p[3], p[4], p[5]]);
                             let property = id & 0x3fff;
+                            if id & 0x8000 != 0 {
+                                let end = complex_at.saturating_add(value as usize);
+                                if property == 0x0380
+                                    && let Some(data) = child.body.get(complex_at..end)
+                                    && data.len() % 2 == 0
+                                {
+                                    let units = data.chunks_exact(2)
+                                        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                                        .take_while(|&unit| unit != 0)
+                                        .collect::<Vec<_>>();
+                                    shape.name = String::from_utf16(&units).ok().filter(|name| !name.is_empty());
+                                }
+                                complex_at = end;
+                            }
+                            // MS-ODRAW group shape booleans: fUsefHidden with fHidden.
+                            if id == 0x03bf {
+                                shape.hidden = value & 0x0002_0002 == 0x0002_0002;
+                            }
                             if (0x0200..=0x02ff).contains(&property) { shape.line_effects = true; }
                             if (0x01c0..=0x01ff).contains(&property)
                                 && (id != property || shape.line_properties.insert(property, value).is_some()) {
@@ -560,6 +584,8 @@ struct Object {
     kind: u16,
     shape: Option<Shape>,
     text: Option<Vec<u16>>,
+    macro_name: Option<String>,
+    prints: bool,
     text_font: Option<u16>,
     text_runs: Option<Vec<(u16, u16)>>,
     text_alignment: Option<(&'static str, &'static str)>,
@@ -607,7 +633,7 @@ impl Drawing {
     }
 
     /// Takes MSODRAWING, OBJ and TXO records; `false` for any other record.
-    pub(crate) fn read(&mut self, record: &Record<'_>) -> bool {
+    pub(crate) fn read(&mut self, record: &Record<'_>, formulas: &formula::Context<'_>) -> bool {
         match record.id {
             MSODRAWING => {
                 let bytes = record.joined();
@@ -635,6 +661,8 @@ impl Drawing {
                 let body = record.body;
                 let mut at = 0usize;
                 let mut kind = None;
+                let mut prints = false;
+                let mut macro_name = None;
                 while at + 4 <= body.len() {
                     let ft = u16::from_le_bytes([body[at], body[at + 1]]);
                     let cb = usize::from(u16::from_le_bytes([body[at + 2], body[at + 3]]));
@@ -643,6 +671,21 @@ impl Drawing {
                     }
                     if ft == 0x15 && body.len() >= at + 8 {
                         kind = Some(u16::from_le_bytes([body[at + 4], body[at + 5]]));
+                        prints = body.get(at + 8).is_some_and(|flags| flags & 0x10 != 0);
+                    }
+                    if ft == 0x04 && kind == Some(0x07)
+                        && let Some(obj_fmla) = body.get(at + 4..at + 4 + cb)
+                        && let Some(size) = obj_fmla.get(..2)
+                    {
+                        // FtMacro contains a BIFF ObjectParsedFormula, with the reserved four bytes
+                        // between its token count and the tokens (MS-XLS FtMacro and ObjFmla).
+                        let size = usize::from(u16::from_le_bytes([size[0], size[1]]));
+                        if let Some(tokens) = obj_fmla.get(6..6 + size)
+                            && matches!((tokens.first(), tokens.len()), (Some(0x23 | 0x43 | 0x63), 5) | (Some(0x39 | 0x59 | 0x79), 7))
+                        {
+                            macro_name = formula::print(tokens, &[], formulas, formula::Origin::default())
+                                .ok().and_then(Result::ok);
+                        }
                     }
                     at += 4 + cb;
                 }
@@ -668,6 +711,8 @@ impl Drawing {
                     self.objects.push(Object {
                         kind,
                         shape,
+                        prints,
+                        macro_name,
                         ..Default::default()
                     });
                     self.waiting_text = (text_box && kind != 0x19).then_some(self.objects.len() - 1);
@@ -796,6 +841,47 @@ impl Drawing {
                 x.close("a:xfrm");
             };
             match object.kind {
+                0x07 => {
+                    if shape.id <= 1024 || parts.controls.iter().any(|control| control.id == shape.id) {
+                        *unread.entry(object.kind).or_insert(0) += 1;
+                        continue;
+                    }
+                    let point = |col, dx, row, dy| {
+                        let (col, dx, row, dy) = geometry(col, dx, row, dy);
+                        DrawingPoint {
+                            column: u32::from(col),
+                            column_offset: dx,
+                            row: u32::from(row),
+                            row_offset: dy,
+                        }
+                    };
+                    parts.controls.push(FormControl {
+                        id: shape.id,
+                        name: shape.name.clone().unwrap_or_else(|| format!("Button {}", shape.id % 1024)),
+                        anchor: ChartAnchor::TwoCell {
+                            from: point(a[0], a[1], a[2], a[3]),
+                            to: point(a[4], a[5], a[6], a[7]),
+                        },
+                        kind: "Button".into(),
+                        caption: object.text.as_deref().map(String::from_utf16_lossy),
+                        hidden: shape.hidden,
+                        checked: None,
+                        link: None,
+                        range: None,
+                        value: None,
+                        min: None,
+                        max: None,
+                        increment: None,
+                        page: None,
+                        selected: None,
+                        drop_lines: None,
+                        horizontal: false,
+                        flat: false,
+                        macro_name: object.macro_name.clone(),
+                        prints: object.prints,
+                    });
+                    continue;
+                }
                 0x01 | 0x1e if shape.shape_type == 20 && object.text.is_none() && !shape.line_effects => {
                     let Some((rgb, width)) = shape.solid_stroke(line_defaults) else {
                         *unread.entry(object.kind).or_insert(0) += 1;
@@ -1036,7 +1122,7 @@ impl Drawing {
         x.close("xdr:wsDr");
         parts.unread = unread;
         if written == 0 {
-            return if parts.unread.is_empty() { None } else { Some(parts) };
+            return if parts.unread.is_empty() && parts.controls.is_empty() { None } else { Some(parts) };
         }
         parts.xml = x.out;
         parts.rels = rels;
@@ -1051,6 +1137,7 @@ pub(crate) struct DrawingParts {
     pub(crate) rels: Vec<Rel>,
     pub(crate) images: Vec<Image>,
     pub(crate) charts: Vec<Vec<u8>>,
+    pub(crate) controls: Vec<FormControl>,
     pub(crate) unread: BTreeMap<u16, u32>,
 }
 

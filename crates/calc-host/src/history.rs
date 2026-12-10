@@ -215,6 +215,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Styles(_)
             | CellEdit::Charts { .. }
             | CellEdit::Shapes { .. }
+            | CellEdit::Controls { .. }
             | CellEdit::Sparklines { .. }
             | CellEdit::PageSetup { .. }
             | CellEdit::Layout(_)
@@ -426,6 +427,17 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::Shapes {
                 sheet: *sheet,
                 shapes: definitions.shapes(*sheet).to_vec(),
+            });
+        }
+    }
+    let mut control_sheets = BTreeSet::new();
+    for edit in edits {
+        if let CellEdit::Controls { sheet, .. } = edit
+            && control_sheets.insert(*sheet)
+        {
+            inverse.push(CellEdit::Controls {
+                sheet: *sheet,
+                controls: definitions.controls(*sheet).to_vec(),
             });
         }
     }

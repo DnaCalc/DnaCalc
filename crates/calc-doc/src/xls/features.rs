@@ -8,6 +8,7 @@ use super::sheet::column_name;
 use super::strings::Pieces;
 use crate::xlsb::formula::number_text;
 use crate::xlsb::{Cursor, Xml};
+use std::collections::BTreeSet;
 
 const WINDOW2: u16 = 0x023E;
 const SCL: u16 = 0x00A0;
@@ -780,6 +781,7 @@ impl Features {
         rules: &super::rules::Rules,
         filter_range: Option<&str>,
         scenarios: Option<&super::scenario::Scenarios>,
+        has_controls: bool,
     ) {
         if self.protect || self.objects || self.scenarios {
             let mut a = Vec::new();
@@ -981,6 +983,8 @@ impl Features {
                 target: format!("../comments{}.xml", self.number),
                 external: false,
             });
+        }
+        if !self.notes.is_empty() || has_controls {
             rels.push(Rel {
                 id: "rIdVml".to_owned(),
                 kind: "vmlDrawing",
@@ -991,9 +995,9 @@ impl Features {
         }
     }
 
-    /// The comments part and the VML drawing that shows each note.
-    pub(crate) fn comment_parts(&self, styles: &super::styles::Styles) -> Vec<(String, &'static str, Vec<u8>)> {
-        if self.notes.is_empty() {
+    /// The comments part and the VML drawing shared by notes and Forms controls.
+    pub(crate) fn comment_parts(&self, styles: &super::styles::Styles, controls: &[calc_doc_model::FormControl]) -> Vec<(String, &'static str, Vec<u8>)> {
+        if self.notes.is_empty() && controls.is_empty() {
             return Vec::new();
         }
         let mut authors: Vec<&str> = Vec::new();
@@ -1034,13 +1038,22 @@ impl Features {
         }
         x.close("commentList");
         x.close("comments");
-        let mut v = String::from(
-            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">\r\n <o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>\r\n <v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>\r\n",
+        let control_ids: BTreeSet<u32> = controls.iter().map(|control| control.id).collect();
+        let note_ids: Vec<u32> = (1025..)
+            .filter(|id| id % 1024 != 0 && !control_ids.contains(id))
+            .take(self.notes.len())
+            .collect();
+        let blocks = note_ids.iter().chain(&control_ids)
+            .map(|id| id / 1024)
+            .collect::<BTreeSet<_>>()
+            .into_iter().map(|block| block.to_string()).collect::<Vec<_>>().join(",");
+        let mut v = format!(
+            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\">\r\n <o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"{blocks}\"/></o:shapelayout>\r\n <v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>\r\n",
         );
-        for (k, note) in self.notes.iter().enumerate() {
+        for (k, (note, id)) in self.notes.iter().zip(note_ids).enumerate() {
             v.push_str(&format!(
                 " <v:shape id=\"_x0000_s{}\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:80pt;margin-top:{}pt;width:108pt;height:60pt;z-index:{};visibility:{}\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alternative:auto\"><div style=\"text-align:left\"></div></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:AutoFill>False</x:AutoFill><x:Row>{}</x:Row><x:Column>{}</x:Column></x:ClientData></v:shape>\r\n",
-                1025 + k,
+                id,
                 15 * u32::from(note.row),
                 k + 1,
                 if note.visible { "visible" } else { "hidden" },
@@ -1048,18 +1061,26 @@ impl Features {
                 note.column
             ));
         }
+        if !controls.is_empty() {
+            v.push_str(crate::save::controls::SHAPETYPE);
+            for control in controls {
+                v.push_str(&crate::save::controls::vml_shape(control, false));
+            }
+        }
         v.push_str("</xml>");
-        vec![
-            (
+        let mut parts = Vec::new();
+        if !self.notes.is_empty() {
+            parts.push((
                 format!("xl/comments{}.xml", self.number),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml",
                 x.out,
-            ),
-            (
-                format!("xl/drawings/vmlDrawing{}.vml", self.number),
-                "application/vnd.openxmlformats-officedocument.vmlDrawing",
-                v.into_bytes(),
-            ),
-        ]
+            ));
+        }
+        parts.push((
+            format!("xl/drawings/vmlDrawing{}.vml", self.number),
+            "application/vnd.openxmlformats-officedocument.vmlDrawing",
+            v.into_bytes(),
+        ));
+        parts
     }
 }

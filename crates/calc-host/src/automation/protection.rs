@@ -273,6 +273,15 @@ impl WorkbookAutomation {
         })
     }
 
+    pub(super) fn guard_drawing_objects(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
+        if self.sheet_protection(session.host(), sheet)
+            .is_some_and(|protection| protection.drawing_objects && !protection.user_interface_only)
+        {
+            return Err(AutoError::not_modelled("Changing a drawing object on a protected sheet", OWNER));
+        }
+        Ok(())
+    }
+
     /// A macro's write to `reference`: refused with 1004 when a cell it covers is locked on a sheet protected for contents
     /// (unless `UserInterfaceOnly` was set).
     pub(super) fn guard_locked(

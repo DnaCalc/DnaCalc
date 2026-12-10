@@ -47,6 +47,13 @@ pub enum CellEdit {
         /// The complete shape collection in drawing order.
         shapes: Vec<calc_doc_model::Shape>,
     },
+    /// Replace the worksheet's Forms controls.
+    Controls {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// The complete collection of Forms controls.
+        controls: Vec<calc_doc_model::FormControl>,
+    },
     /// The sheet's sparkline groups (dc-zjsg.7).
     Sparklines {
         /// The worksheet to edit.
@@ -209,6 +216,10 @@ impl CellEdit {
             CellEdit::Shapes { sheet, shapes } => WorkbookOp::SetShapes {
                 sheet: *sheet,
                 shapes: shapes.clone(),
+            },
+            CellEdit::Controls { sheet, controls } => WorkbookOp::SetControls {
+                sheet: *sheet,
+                controls: controls.clone(),
             },
             CellEdit::Sparklines { sheet, groups } => WorkbookOp::SetSparklines {
                 sheet: *sheet,

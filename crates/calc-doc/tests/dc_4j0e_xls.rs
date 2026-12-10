@@ -3727,6 +3727,33 @@ fn drawing_shape_after_split_txo_does_not_become_text_or_formatting() {
     }
 }
 
+/// Excel 16.0.20625, mac1 Windows case 65. The worksheet buttons are OBJ
+/// records paired with OfficeArt shapes. Excel preserves the custom name.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn biff8_imports_worksheet_forms_buttons_with_their_saved_ids() {
+    let source = include_bytes!("fixtures/dc_4j0e/legacy-form-buttons.xls");
+    let workbook = load(source);
+    let model = workbook.model();
+    let controls = model.definitions().controls(model.sheets()[0].id());
+    assert_eq!(
+        controls
+            .iter()
+            .map(|control| (control.id, control.name.as_str(), control.kind.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (1025, "Button 1", "Button"),
+            (1026, "Button 2", "Button"),
+            (1027, "LaneRenamedButton", "Button")
+        ],
+    );
+    assert_eq!(
+        controls[0].macro_name.as_deref(),
+        Some("[0]!ProbeButtonAction")
+    );
+    assert_eq!(controls[2].caption.as_deref(), Some("Button 3"));
+}
+
 fn txo_continuation_fixture(intervening: bool) -> Vec<u8> {
     use xls_kit::art;
     let first = art::shape(202, 0, [1, 0, 1, 0, 4, 0, 6, 0], true);

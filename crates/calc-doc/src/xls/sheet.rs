@@ -674,7 +674,7 @@ pub(crate) fn read(
             0x0016 | 0x0017 | 0x0023 if context.v5.is_some() => {}
             other => {
                 // The drawing sees OBJ before the features do (both read it), and a TXO first.
-                let taken = drawing.read(record);
+                let taken = drawing.read(record, &context.links.context(Some(context.tab)));
                 let print_at = |rgce: &[u8], at: (u16, u16)| -> Option<String> {
                     let links = context.links.context(Some(context.tab));
                     let origin = Origin { row: u32::from(at.0), column: u32::from(at.1) };
@@ -877,6 +877,7 @@ pub(crate) fn read(
     let mut entries = Vec::new();
     let mut unread_objects = BTreeMap::new();
     let mut drawing_id = None;
+    let mut controls = Vec::new();
     if !drawing.is_empty() && context.v5.is_none() {
         let width_px = |column: u16| -> f64 {
             let found = column_widths
@@ -897,7 +898,8 @@ pub(crate) fn read(
         };
         if let Some(written) = drawing.write(context.number, context.images, &geometry, sheet_name, context.styles,
             context.solid_fill_defaults_safe, context.hidden_line_defaults_safe, context.line_defaults) {
-            unread_objects = written.unread.clone();
+            unread_objects = written.unread;
+            controls = written.controls;
             if !written.xml.is_empty() {
                 let drawing_part = format!("xl/drawings/drawing{}.xml", context.number);
                 let mut drels = Xml::new();
@@ -950,14 +952,26 @@ pub(crate) fn read(
         }
     }
     let scenarios = super::scenario::read(records, context.v5);
-    features.write_after_data(&mut x, &mut rels, drawing_id, &rules, context.filter_range.as_deref(), scenarios.as_ref());
+    features.write_after_data(&mut x, &mut rels, drawing_id, &rules, context.filter_range.as_deref(), scenarios.as_ref(), !controls.is_empty());
+    if !controls.is_empty() {
+        use crate::save::controls::{control_markup, control_prop};
+        x.open("controls", &[]);
+        for (index, control) in controls.iter().enumerate() {
+            let id = format!("rIdControl{}", index + 1);
+            let part = format!("ctrlProps/ctrlProp{}_{}.xml", context.number, index + 1);
+            x.out.extend_from_slice(control_markup(control, &id).as_bytes());
+            parts.push((format!("xl/{part}"), "application/vnd.ms-excel.controlproperties+xml", control_prop(control, false).into_bytes()));
+            rels.push(super::features::Rel { id, kind: "ctrlProp", target: format!("../{part}"), external: false });
+        }
+        x.close("controls");
+    }
     x.close(root);
     Ok(SheetPart {
         xml: x.out,
         unknown,
         rels,
         parts: {
-            parts.extend(features.comment_parts(context.styles));
+            parts.extend(features.comment_parts(context.styles, &controls));
             if let Some(printer) = features.printer_part() { parts.push(printer); }
             parts
         },
