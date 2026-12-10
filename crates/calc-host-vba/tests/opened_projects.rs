@@ -4576,3 +4576,124 @@ fn dc_9cbv9__workbooks_add_joins_the_runtime_calculation_domain() {
     assert_eq!(members(), before + 1, "a closed workbook leaves the domain");
     calc_host::automation::set_book_factory(None);
 }
+
+/// Excel 16.0.20625, mac1 Windows case 63. Only the Workbook component
+/// named by workbookPr is attached. Orphans keep their source and their events stay dormant.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn only_the_named_workbook_document_receives_automatic_events() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package, write_vba_project};
+    use support::d1::{part_text, replace_part};
+
+    let primary =
+        "Private Sub Workbook_Open()\n    Me.Worksheets(1).Range(\"C1\").Value2 = 31\nEnd Sub\n";
+    let replacement =
+        "Private Sub Workbook_Open()\n    Me.Worksheets(1).Range(\"C2\").Value2 = 47\nEnd Sub\n";
+    let standard = r#"
+Public Sub Probe()
+    ActiveWorkbook.Worksheets(1).Range("A1").Value2 = 17
+End Sub
+
+Public Sub ProbeOrphan()
+    Debug.Print ThisWorkbook.CodeName
+    ActiveWorkbook.Worksheets(1).Range("B1").Value2 = 23
+End Sub
+"#;
+    let modules = [
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: standard,
+        },
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: primary,
+        },
+        SourceModule {
+            name: "ThisWorkbook1",
+            kind: SourceModuleKind::Workbook,
+            source: replacement,
+        },
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "",
+        },
+    ];
+    let bytes = source_vba_package(&[]).unwrap();
+    let bytes = replace_part(
+        &bytes,
+        "xl/vbaProject.bin",
+        &write_vba_project(&modules).unwrap(),
+    );
+    let part = "xl/workbook.xml";
+    let xml = part_text(&bytes, part);
+    assert!(xml.contains(" codeName=\"ThisWorkbook\""));
+    let name = "multiple-workbook-documents.xlsm";
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for (attribute, event) in [
+        (" codeName=\"ThisWorkbook1\"", Some((2, 47.))),
+        ("", None),
+        (" codeName=\"ProbeOtherBook2\"", None),
+        (" codeName=\"ThisWorkbook\"", Some((1, 31.))),
+    ] {
+        let xml = xml.replace(" codeName=\"ThisWorkbook\"", attribute);
+        let package = replace_part(&bytes, part, xml.as_bytes());
+        for backend in backends() {
+            let mut session = opened(&package, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
+            let project = calc_host_vba::open_file_project(
+                &placement,
+                &grant,
+                &mut session,
+                name,
+                100_000,
+                Some(backend),
+            )
+            .unwrap()
+            .unwrap();
+            assert!(session.workbook_event_failures().failures.is_empty());
+            for (name, marker) in [("ThisWorkbook", "31"), ("ThisWorkbook1", "47")] {
+                let kept = calc_host_vba::file_module_source(session.host(), name)
+                    .unwrap()
+                    .unwrap();
+                assert!(kept.contains(marker));
+            }
+            let probe = project.run_procedure(&mut session, "Module1.Probe", &[]);
+            assert_eq!(
+                probe.outcome,
+                calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty)
+            );
+            assert!(probe.denials.is_empty());
+            if event.is_none() {
+                // Windows case 56. The saved name ThisWorkbook still resolves to its orphan.
+                let orphan = project.run_procedure(&mut session, "Module1.ProbeOrphan", &[]);
+                assert!(
+                    matches!(orphan.outcome, calc_host_vba::Outcome::RuntimeError { number: 429, .. }),
+                    "{orphan:?}"
+                );
+            }
+            let state = session.host().model();
+            let sheet = state.sheets()[0].id();
+            let value =
+                |row, col| match state.cell(calc_value::CellKey::new(sheet, row, col).unwrap()) {
+                    Some(calc_host::CellInput::Number(value)) => Some(value.get()),
+                    None => None,
+                    other => panic!("expected a number or an empty cell: {other:?}"),
+                };
+            assert_eq!(value(1, 1), Some(17.));
+            assert_eq!(value(1, 2), None);
+            for row in [1, 2] {
+                assert_eq!(
+                    value(row, 3),
+                    event
+                        .filter(|(event_row, _)| *event_row == row)
+                        .map(|(_, value)| value)
+                );
+            }
+        }
+    }
+}
