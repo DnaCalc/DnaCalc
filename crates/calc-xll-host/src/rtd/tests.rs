@@ -8,6 +8,8 @@ use std::rc::Rc;
 #[derive(Default)]
 struct FixtureState {
     unknown: std::cell::Cell<bool>,
+    /// RefreshData fails with this HRESULT.
+    refresh_fails: std::cell::Cell<Option<i32>>,
     start: std::cell::Cell<i32>,
     calls: RefCell<Vec<(i32, i32)>>,
 }
@@ -23,6 +25,9 @@ impl RtdServerObject for Fixture {
         Ok(Ok(CalcValue::number(f64::from(topic) * 11.0)))
     }
     fn refresh_data(&mut self) -> Result<Vec<RefreshColumn>, i32> {
+        if let Some(error) = self.state.refresh_fails.get() {
+            return Err(error);
+        }
         Ok((0..3)
             .map(|column| {
                 let topic = if self.state.unknown.get() && column == 0 {
@@ -448,6 +453,42 @@ fn obsolete_transport_updates_cannot_reach_a_reconnected_topic() {
     state.unknown.set(true);
     servers.notices("fixture").unwrap().update_notify();
     assert_eq!(servers.poll(|_, _| Ok(())).unwrap_err(), E_INVALIDARG);
+    servers.close().unwrap();
+}
+
+/// Native-only: a failing RefreshData turns every topic of that server to #N/A and disconnects
+/// nothing; the next UpdateNotify refreshes again and the values come back (Excel, rtd1 D).
+#[test]
+fn a_failing_refresh_shows_na_in_every_topic_of_the_server() {
+    let state = Rc::new(FixtureState::default());
+    state.start.set(1);
+    let mut servers = RtdServers::new(Box::new(Source(state.clone())));
+    servers.set_throttle(0);
+    for topic in 1..=3 {
+        servers.connect("fixture", topic, &[topic.to_string()]).unwrap();
+    }
+    let notices = servers.notices("fixture").unwrap();
+    let poll = |servers: &mut RtdServers| {
+        let mut values = Vec::new();
+        servers
+            .poll(|id, value| {
+                values.push((id, value.clone()));
+                Ok(())
+            })
+            .unwrap();
+        values
+    };
+    state.refresh_fails.set(Some(E_FAIL));
+    notices.update_notify();
+    let na = CalcValue::error(calc_value::WorksheetErrorCode::NA);
+    assert_eq!(poll(&mut servers), [(1, na.clone()), (2, na.clone()), (3, na)]);
+    assert_eq!(queued_events(&state), vec![(1, 1), (1, 2), (1, 3)], "no DisconnectData, no ServerTerminate");
+    state.refresh_fails.set(None);
+    notices.update_notify();
+    assert_eq!(
+        poll(&mut servers),
+        [(1, CalcValue::number(11.)), (2, CalcValue::number(22.)), (3, CalcValue::number(33.))]
+    );
     servers.close().unwrap();
 }
 

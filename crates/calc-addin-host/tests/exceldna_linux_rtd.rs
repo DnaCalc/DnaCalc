@@ -12,7 +12,7 @@
 mod live;
 use calc_value::{CalcValue, WorksheetErrorCode};
 use live::{Live, is_error, is_na};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Each scenario runs in a child process of this test binary: a .NET add-in loads once per process, as in Excel.
 fn isolated(scenario: &str) {
@@ -195,8 +195,8 @@ fn an_rtd_server_with_two_topics_updates_and_disconnects(live: &mut Live) {
 }
 
 /// Errors inside servers: a ConnectData that throws shows #VALUE! (Excel-DNA's ExcelRtdServer answers ConnectData with
-/// it); an observable that fails after its ticks shows #VALUE!. A RefreshData that fails is not measured in Excel
-/// (dc-26wtr.1.2): the client refuses with a typed dc-snz.23 error.
+/// it); an observable that fails after its ticks shows #VALUE!. A RefreshData that fails turns every cell of that server
+/// to #N/A, as in Excel (rtd1 D, dc-csqo5): another topic of the same server too, until a push gives it a value again.
 fn errors_inside_rtd_servers(live: &mut Live) {
     live.enter(20, 1, "=DnaRtd(\"throw\")");
     assert!(
@@ -216,18 +216,14 @@ fn errors_inside_rtd_servers(live: &mut Live) {
         "the cell starts #N/A: {seen:?}"
     );
     // ExcelRtdServer marks a new topic changed when ConnectData's value differs from the topic's first #N/A, so the
-    // fault comes with the topic's first RefreshData.
-    live.enter_only(20, 3, "=DnaRtd(\"refreshfault\")");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let refused = loop {
-        if let Err(why) = live.try_turn() {
-            break why;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the RefreshData failure was not reported"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert!(refused.starts_with("dc-snz.23: RTD refresh: "), "{refused}");
+    // fault comes with the topic's first RefreshData. D20 reads another topic of the same server.
+    live.enter(20, 4, "=DnaRtd(\"a\")");
+    live.enter(20, 3, "=DnaRtd(\"refreshfault\")");
+    live.until("the failing refresh", Duration::from_secs(10), (20, 3), |live| {
+        is_na(&live.value(20, 3)) && is_na(&live.value(20, 4))
+    });
+    live.enter(21, 1, "=DnaRtdPush(\"a\",3)");
+    live.until("a pushed after the failure", Duration::from_secs(10), (20, 4), |live| {
+        live.number(20, 4) == Some(3.0)
+    });
 }

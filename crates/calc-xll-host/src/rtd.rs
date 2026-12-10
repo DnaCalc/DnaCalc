@@ -318,7 +318,21 @@ impl RtdServers {
             }
             let result = server.object.refresh_data();
             server.refresh = Some(now);
-            for column in result? {
+            let columns = match result {
+                Ok(columns) => columns,
+                // Excel (rtd1 D, 2026-12-10): a RefreshData that fails turns every cell of that
+                // server to #N/A, whichever topic failed; the topics stay connected (no
+                // DisconnectData, no ServerTerminate) and the next UpdateNotify refreshes again,
+                // giving values back only to the topics it returns. Other servers are untouched.
+                Err(_) => {
+                    let na = CalcValue::error(calc_value::WorksheetErrorCode::NA);
+                    for &topic in &server.topics {
+                        publish(topic, &na)?;
+                    }
+                    continue;
+                }
+            };
+            for column in columns {
                 let (topic, value) = column?;
                 if !server.topics.contains(&topic) {
                     if server.retired.contains(&topic) {

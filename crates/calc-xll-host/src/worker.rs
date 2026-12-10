@@ -73,7 +73,8 @@ enum Request {
     Worksheet(String, Vec<CalcValue>, &'static str, Reply),
     Refuse(&'static str, &'static str),
     Volatile(bool),
-    Done(Result<CalcValue, String>, Vec<String>),
+    /// The call returned; `true` when it asked xlfRtd, which a calculation thread refuses.
+    Done(Result<CalcValue, String>, Vec<String>, bool),
 }
 struct Reader {
     sender: Sender<Request>,
@@ -193,6 +194,7 @@ pub(crate) fn submit(
         return Err("dc-snz.2: invocation submitted outside owning main lane".into());
     }
     let arguments = arguments.to_vec();
+    let arguments_for_owner = arguments.clone();
     // The owner keeps both native modules resident from enqueue through the
     // physical return, including when the evaluator drops its activation.
     let mut pending = crate::callbacks::owned_pending(&function.state, &function.registration)?;
@@ -235,6 +237,8 @@ pub(crate) fn submit(
                     rtd: None,
                     stage,
                     values_only,
+                    calculation_thread: true,
+                    rtd_refused_on_calculation_thread: false,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {
@@ -243,6 +247,7 @@ pub(crate) fn submit(
                     origin,
                     uses: Cell::new(uses),
                     cif,
+                    rtd_on_owner: Cell::new(false),
                 });
                 let adapter = XllFunction {
                     early: false,
@@ -260,20 +265,26 @@ pub(crate) fn submit(
                     if has_context { Some(&mut reader) } else { None },
                 );
                 let mut state = state.borrow_mut();
-                Ok((result, std::mem::take(&mut state.diagnostics)))
+                Ok((
+                    result,
+                    std::mem::take(&mut state.diagnostics),
+                    state.rtd_refused_on_calculation_thread,
+                ))
             }));
-            let (result, diagnostics) = match run {
+            let (result, diagnostics, rtd_refused) = match run {
                 Ok(Ok(value)) => value,
-                Ok(Err(why)) => (Err(why), Vec::new()),
-                Err(_) => (Err("dc-snz.2: native worker panicked".into()), Vec::new()),
+                Ok(Err(why)) => (Err(why), Vec::new(), false),
+                Err(_) => (Err("dc-snz.2: native worker panicked".into()), Vec::new(), false),
             };
             completion.physical_returned.store(true, Ordering::Release);
-            let _ = sender.send(Request::Done(result, diagnostics));
+            let _ = sender.send(Request::Done(result, diagnostics, rtd_refused));
         }))
         .map_err(|_| "native calculation pool stopped")?;
     pending.entered = true;
     Ok(PoolCall {
         state: function.state.clone(),
+        function: function.clone(),
+        arguments: arguments_for_owner,
         receiver,
         _pending: Some(pending),
         finished: false,
@@ -285,6 +296,10 @@ pub(crate) struct PoolCall {
     _pending: Option<crate::callbacks::Pending>,
     receiver: Receiver<Request>,
     state: crate::native::Shared,
+    /// The function and its arguments, to run again on the owner's thread when the calculation
+    /// thread's call asked xlfRtd (dc-8lrg4).
+    function: XllFunction,
+    arguments: Vec<CalcValue>,
     finished: bool,
 }
 impl std::fmt::Debug for PoolCall {
@@ -352,7 +367,19 @@ impl PoolCall {
                     c.set_volatile(value);
                 }
             }
-            Request::Done(result, diagnostics) => {
+            Request::Done(_, diagnostics, true) => {
+                // Excel (rtd1 G, 2026-12-10): xlfRtd on a calculation thread answers
+                // xlretFailed for a topic Excel does not know, and Excel calls the whole
+                // function again on the main thread, where the topic connects; from then on a
+                // call to that topic is served once. Here the call runs again on the owner's
+                // thread, whose answer is the cell's, and the function stays there.
+                self.state.borrow_mut().diagnostics.extend(diagnostics);
+                self.function.registration.rtd_on_owner.set(true);
+                self.finished = true;
+                let context = context.as_mut().map(|context| &mut **context as &mut dyn UserFunctionContext);
+                return Some(self.function.invoke_inline(&self.arguments, context));
+            }
+            Request::Done(result, diagnostics, false) => {
                 self.state.borrow_mut().diagnostics.extend(diagnostics);
                 if let Err(why) = &result
                     && let Some(context) = context

@@ -40,8 +40,8 @@
      "wait_ms": 40000
     }
    ],
-   "expect": "fails",
-   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+   "expect": "works",
+   "note": "Excel (rtd1 G): xlfRtd on a calculation thread answers xlretFailed and the function runs again on the main thread; Excel-DNA logs 'could not be registered' for the first call, as in Excel (dc-8lrg4)"
   },
   {
    "sample": "AsyncThreadSafe",
@@ -67,8 +67,8 @@
      "until_prefix": "Hello DNA (thread "
     }
    ],
-   "expect": "fails",
-   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+   "expect": "works",
+   "note": "Excel (rtd1 G): xlfRtd on a calculation thread answers xlretFailed and the function runs again on the main thread; Excel-DNA logs 'could not be registered' for the first call, as in Excel (dc-8lrg4)"
   },
   {
    "sample": "AsyncAwaitMacro",
@@ -256,8 +256,8 @@
      "changes": 2
     }
    ],
-   "expect": "fails",
-   "note": "fails: a thread-safe ($) function calling xlfRtd is the typed refusal 'dc-snz.23: RTD requires the owning STA'; what Excel does is not measured (RUN-ON-WINDOWS G)"
+   "expect": "works",
+   "note": "Excel (rtd1 G): xlfRtd on a calculation thread answers xlretFailed and the function runs again on the main thread; Excel-DNA logs 'could not be registered' for the first call, as in Excel (dc-8lrg4)"
   },
   {
    "sample": "RtdClock-Rx",
