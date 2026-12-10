@@ -792,7 +792,7 @@ fn convert_compound(
         external_links.push(part);
     }
     // The VBA project: the `_VBA_PROJECT_CUR` storage becomes the compound file of its own an
-    // .xlsm keeps in `xl/vbaProject.bin`.
+    // macro-enabled SpreadsheetML package keeps in `xl/vbaProject.bin`.
     let vba = compound
         .extract_storage("_VBA_PROJECT_CUR")
         .map_err(|e| refuse("_VBA_PROJECT_CUR", e.0))?;
@@ -1164,16 +1164,18 @@ fn convert_compound(
             ("ContentType", "application/xml".to_owned()),
         ],
     );
-    let main = if macros {
-        "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+    let format = if globals.addin {
+        crate::SpreadsheetFormat::Xlam
+    } else if macros {
+        crate::SpreadsheetFormat::Xlsm
     } else {
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+        crate::SpreadsheetFormat::Xlsx
     };
     types.empty(
         "Override",
         &[
             ("PartName", "/xl/workbook.xml".to_owned()),
-            ("ContentType", main.to_owned()),
+            ("ContentType", format.content_type().to_owned()),
         ],
     );
     for (part, content_type, _) in &parts {

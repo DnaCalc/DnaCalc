@@ -274,7 +274,7 @@ impl DocumentSnapshot {
     }
 }
 
-/// SpreadsheetML's workbook kind. The main-part content type is its template flag.
+/// SpreadsheetML's workbook kind, identified by its main-part content type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpreadsheetFormat {
     /// Macro-free XML workbook.
@@ -285,6 +285,8 @@ pub enum SpreadsheetFormat {
     Xltx,
     /// Macro-enabled XML template.
     Xltm,
+    /// Macro-enabled XML add-in.
+    Xlam,
 }
 impl SpreadsheetFormat {
     /// Whether the package uses a template workbook content type.
@@ -293,7 +295,7 @@ impl SpreadsheetFormat {
     }
     /// Whether the output format can carry macros.
     pub fn macro_enabled(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlam)
     }
     /// Return the conventional file extension without its leading dot.
     pub fn extension(self) -> &'static str {
@@ -302,6 +304,7 @@ impl SpreadsheetFormat {
             Self::Xlsm => "xlsm",
             Self::Xltx => "xltx",
             Self::Xltm => "xltm",
+            Self::Xlam => "xlam",
         }
     }
     /// Return the content type for the workbook part.
@@ -315,11 +318,12 @@ impl SpreadsheetFormat {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"
             }
             Self::Xltm => "application/vnd.ms-excel.template.macroEnabled.main+xml",
+            Self::Xlam => "application/vnd.ms-excel.addin.macroEnabled.main+xml",
         }
     }
-    /// Recognize a supported XML workbook or template content type.
+    /// Recognize a supported SpreadsheetML main-part content type.
     pub fn from_content_type(content_type: &str) -> Option<Self> {
-        [Self::Xlsx, Self::Xlsm, Self::Xltx, Self::Xltm]
+        [Self::Xlsx, Self::Xlsm, Self::Xltx, Self::Xltm, Self::Xlam]
             .into_iter()
             .find(|f| f.content_type() == content_type)
     }

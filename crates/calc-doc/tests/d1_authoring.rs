@@ -12,6 +12,35 @@ use cdoc_m1_1_support::d1::*;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn macro_enabled_addin_round_trips_as_an_addin() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+
+    let workbook = source_vba_package(&[SourceModule {
+        name: "AddinFunctions",
+        kind: SourceModuleKind::Standard,
+        source: "Public Function Twice(ByVal n As Long) As Long\nTwice = n * 2\nEnd Function\n",
+    }])
+    .unwrap();
+    let zip = cdoc_m1_1_support::parse_zip(&workbook);
+    let types = zip.entry("[Content_Types].xml");
+    let types_xml = miniz_oxide::inflate::decompress_to_vec(types.payload(&workbook)).unwrap();
+    let content_types = std::str::from_utf8(&types_xml).unwrap().replace(
+        "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+        "application/vnd.ms-excel.addin.macroEnabled.main+xml",
+    );
+    let addin = replace_part(&workbook, "[Content_Types].xml", content_types.as_bytes());
+
+    let loaded = load(&addin);
+    assert_eq!(loaded.spreadsheet_format().extension(), "xlam");
+    assert!(loaded.spreadsheet_format().macro_enabled());
+    assert_eq!(loaded.model().sheets().len(), 1);
+    let (saved, _) = save_model(&loaded, loaded.model());
+    assert_eq!(load(&saved).spreadsheet_format(), loaded.spreadsheet_format());
+    assert_eq!(part(&saved, "xl/vbaProject.bin"), part(&addin, "xl/vbaProject.bin"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn d1_authoring__formulas_are_written_in_file_form() {
     let bytes = fixture("../cdoc_m1_2/d1.saved.xlsx");
     let loaded = load(&bytes);

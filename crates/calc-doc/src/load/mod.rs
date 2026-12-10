@@ -109,15 +109,6 @@ pub(crate) const SHARED_STRINGS: &str =
 const STYLES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
-/// The content types of a workbook part: a workbook, a macro-enabled workbook, and their
-/// templates.
-const WORKBOOK_CONTENT_TYPES: [&str; 4] = [
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-    "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
-    "application/vnd.ms-excel.template.macroEnabled.main+xml",
-];
-
 /// A `sheetProtection` element as the file holds it (ECMA-376 18.3.1.85): the password hash and which commands the
 /// protection still allows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2418,7 +2409,7 @@ pub fn load_preserving_sheet_ids(
             part: workbook.clone(),
         })?
         .content_type();
-    if !content_type.is_some_and(|content_type| WORKBOOK_CONTENT_TYPES.contains(&content_type)) {
+    if content_type.and_then(crate::SpreadsheetFormat::from_content_type).is_none() {
         return Err(LoadError::NotASpreadsheet {
             part: workbook,
             content_type: content_type.map(str::to_owned),
