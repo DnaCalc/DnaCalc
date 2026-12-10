@@ -1299,6 +1299,8 @@ pub enum Request {
     ClickShape { sheet: Sheet, id: u32 },
     /// Deliver the unmodified F12 key to the application.
     PressF12,
+    /// Deliver a registered Application.OnKey shortcut.
+    PressShortcut { key: String },
 }
 
 /// Access mode for a browser session mount.
@@ -1462,6 +1464,7 @@ impl Request {
                 | Self::RunVbaProcedure { .. }
                 | Self::ClickShape { .. }
                 | Self::PressF12
+                | Self::PressShortcut { .. }
                 | Self::PreparePrint { .. }
                 | Self::DoubleClickCell { .. }
                 | Self::Intent(_)
@@ -2095,6 +2098,7 @@ pub enum Reply {
     VbaMsgBoxAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
+    ShortcutHandled(bool),
 }
 
 /// One page of the ledger: how many formula cells its scope holds, how many the filter keeps,
@@ -2326,6 +2330,8 @@ impl Cell {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
+    /// Application shortcuts that currently replace the original key action.
+    ShortcutsChanged(Vec<String>),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

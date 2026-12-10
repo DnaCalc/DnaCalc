@@ -1118,11 +1118,14 @@ impl Owner {
                 let mut posts = Packets::new();
                 match entry {
                     Entry::Legacy(server) => {
-                        if server.has_pending_calculation() {
+                        let calculating = server.has_pending_calculation();
+                        if calculating {
                             server.advance_calculation();
-                            if let Err(reason) = server_packets(server, &mut posts) {
-                                let _ = conn.out.send(Out::Fail(reason));
-                            }
+                        }
+                        if (calculating || server.has_shortcut_updates())
+                            && let Err(reason) = server_packets(server, &mut posts)
+                        {
+                            let _ = conn.out.send(Out::Fail(reason));
                         }
                     }
                     Entry::Skin(skin, _) => posts = skin.tick(elapsed),
@@ -1666,6 +1669,30 @@ End Function
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
         owner.text(1, "hello").unwrap();
+        let ask = |owner: &mut Owner, id, request| {
+            owner.text(1, &wire::encode(&wire::ToServer { id, request })).unwrap();
+            let mut messages: Vec<_> = replies.try_iter().filter_map(|message| {
+                let Out::Post(0, text, None) = message else { return None };
+                wire::decode::<FromServer>(&text).ok()
+            }).collect();
+            let at = messages.iter().position(|message| {
+                matches!(message, FromServer::Reply { id: reply, .. } | FromServer::Failed {
+                    id: Some(reply), ..
+                } if *reply == id)
+            }).unwrap();
+            let reply = messages.remove(at);
+            (reply, messages)
+        };
+        let press = |owner: &mut Owner, id, key: &str| {
+            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
+            let request = server.envelope(wire::Request::PressShortcut { key: key.into() });
+            ask(owner, id, request)
+        };
+        let shortcuts = |messages: &[FromServer], expected: &[&str]| {
+            assert!(messages.iter().any(|message| matches!(message,
+                FromServer::Event(wire::Event::ShortcutsChanged(keys)) if keys == expected
+            )), "{messages:?}");
+        };
         let check = |owner: &mut Owner, loaded| {
             let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
             entry.with_workbook(&owner.runtime, |_, session| {
@@ -1703,16 +1730,9 @@ End Function
         for (id, request, loaded) in [
             (1, wire::Request::LoadVbaAddin { path: path.into(), level: MacroSecurity::Unguarded }, None),
             (2, wire::Request::LoadVbaAddin { path: path.into(), level }, Some(true)),
-            (3, wire::Request::UnloadAddin { path: path.into() }, Some(false)),
+            (6, wire::Request::UnloadAddin { path: path.into() }, Some(false)),
         ] {
-            owner.text(1, &wire::encode(&wire::ToServer { id, request })).unwrap();
-            let reply = replies.try_iter().find_map(|message| {
-                let Out::Post(0, text, None) = message else { return None };
-                let message = wire::decode::<FromServer>(&text).ok()?;
-                matches!(message, FromServer::Reply { id: reply, .. } | FromServer::Failed {
-                    id: Some(reply), ..
-                } if reply == id).then_some(message)
-            }).unwrap();
+            let (reply, events) = ask(&mut owner, id, request);
             let Some(loaded) = loaded else {
                 assert!(matches!(reply, FromServer::Failed { message, .. }
                     if message.contains("--macro-level unguarded")));
@@ -1722,6 +1742,29 @@ End Function
                 panic!("{reply:?}");
             };
             assert_eq!(list.loaded.len(), usize::from(loaded));
+            if loaded {
+                assert!(list.loaded[0].notes.is_empty(), "{:?}", list.loaded[0].notes);
+                shortcuts(&events, &["^+h", "^+k"]);
+                let (reply, events) = press(&mut owner, 3, "^+h");
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }), "{reply:?}");
+                shortcuts(&events, &["^+j", "^+k"]);
+                let (reply, _) = press(&mut owner, 4, "^+j");
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }), "{reply:?}");
+                let (reply, _) = press(&mut owner, 5, "^+h");
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");
+                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+                entry.with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let at = calc_host::value::CellKey::new(sheet, 3, 2).unwrap();
+                    let cells = crate::session::project(session, vec![at]);
+                    let output = crate::session::cell_json(session, &cells[0]);
+                    assert_eq!(output["value"]["value"], 45.0);
+                }).unwrap();
+            } else {
+                shortcuts(&events, &[]);
+                let (reply, _) = press(&mut owner, 7, "^+k");
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");
+            }
             check(&mut owner, loaded);
         }
         std::fs::remove_file(path).unwrap();

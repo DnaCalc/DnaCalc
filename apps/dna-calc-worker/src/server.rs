@@ -94,6 +94,7 @@ pub struct Server {
     /// page attaches to it instead of owning the session alone.
     runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
     addin_scope: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
+    shortcut_generation: u64,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -505,6 +506,7 @@ impl Server {
             workbook,
             runtime,
             addin_scope: None,
+            shortcut_generation: 0,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -566,6 +568,10 @@ impl Server {
                 .is_some_and(|(_, save)| save.needs_advance(&self.book.host()))
             || self.deferred_calculation.len() < wire::MAX_PENDING_REQUESTS - 2
                 && self.book.has_pending_calculation()
+    }
+
+    pub fn has_shortcut_updates(&self) -> bool {
+        self.shortcut_generation != self.runtime.shortcut_generation()
     }
     pub fn advance_calculation(&mut self) -> calc_host::HostProgress {
         if let Some(name) = &mut self.pending_name
@@ -1554,11 +1560,15 @@ impl Server {
                     self.browser_fs.close_backing();
                     Ok(self.done(true, None, 0.0))
                 }
-                Request::PressF12 => {
+                request @ (Request::PressF12 | Request::PressShortcut { .. }) => {
+                    let (key, reply): (&str, fn(bool) -> Reply) = match &request {
+                        Request::PressShortcut { key } => (key, Reply::ShortcutHandled),
+                        _ => ("{F12}", Reply::F12Handled),
+                    };
                     let files = self.browser_fs.file_session();
-                    let result = files.with(|| self.book.press_f12(&self.runtime));
+                    let result = files.with(|| self.book.press_shortcut(&self.runtime, key));
                     self.collect();
-                    result.map(Reply::F12Handled)
+                    result.map(reply)
                 }
                 Request::VbaProcedures => self.book.vba_procedures().map(Reply::VbaProcedures),
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
@@ -4338,6 +4348,7 @@ impl Server {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaMsgBox(_)
+            | Event::ShortcutsChanged(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4665,6 +4676,10 @@ impl Server {
     /// evaluation here. Geometry-only revisions also publish, keeping value/style/layout roots
     /// related even when no displayed text changed.
     fn collect(&mut self) {
+        if self.has_shortcut_updates() {
+            self.shortcut_generation = self.runtime.shortcut_generation();
+            self.events.push(Event::ShortcutsChanged(self.runtime.shortcuts()));
+        }
         let written = self.book.take_macro_output_files();
         if !written.is_empty() {
             let count = written.len() as u64;
@@ -7640,6 +7655,7 @@ mod tile_tests {
                 | Event::MountWritesPending { .. }
                 | Event::WorkbookEventFailed { .. }
                 | Event::VbaStopped { .. }
+                | Event::ShortcutsChanged(_)
                 | Event::VbaMsgBox(_) => {
                     unreachable!("projection helper removes owner controls")
                 }
