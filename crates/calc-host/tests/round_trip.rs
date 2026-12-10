@@ -11,6 +11,9 @@
 // Case names are fixed identities of the form `<bead>__<case>`.
 #![allow(non_snake_case)]
 
+#[allow(dead_code)]
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/allocation.rs"]
+mod allocation;
 #[path = "../../calc-engine/tests/fixtures/seven_cell_async.rs"]
 mod async_provider;
 mod contract_support;
@@ -3701,6 +3704,40 @@ fn dc_09v__number_formats_and_sizes_as_the_file_states_them() {
     assert_eq!(geometry.row(3).and_then(|row| row.height), Some(30.0));
     assert!(geometry.row(13).is_some_and(|row| row.hidden));
     assert_eq!(geometry.default_row_height, Some(15.0));
+}
+
+/// Projecting an empty sheet must not copy the dimensions of another sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sheet_geometry_does_not_copy_other_sheets_dimensions() {
+    use std::fmt::Write as _;
+
+    let mut formatted = String::from("<sheetData>");
+    for row in 1..=4096 {
+        write!(&mut formatted, r#"<row r="{row}" ht="18" customHeight="1"/>"#).unwrap();
+    }
+    formatted.push_str("</sheetData>");
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<sheetData/>", &formatted)
+    });
+    let mut book = session(&bytes);
+    let formatted_sheet = book.host().sheets()[0].id();
+    let added = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
+        sheet: None,
+        change: calc_host::SheetChange::Add { name: "Other".into() },
+    }));
+    assert!(added.accepted(), "{added:?}");
+    let other = book.host().sheets()[1].id();
+    assert_eq!(
+        book.host().sheet_geometry(formatted_sheet).unwrap().rows.len(),
+        4096
+    );
+
+    let before = allocation::allocated();
+    let geometry = book.host().sheet_geometry(other).unwrap();
+    let bytes = allocation::allocated() - before;
+    assert!(geometry.rows.is_empty());
+    assert!(bytes < 4096, "empty sheet geometry allocated {bytes} bytes");
 }
 
 /// dc-09v (D4b): copy and paste, and fill, through the session: values copied, formulas relocated

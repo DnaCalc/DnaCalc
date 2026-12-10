@@ -1367,12 +1367,12 @@ impl HostState {
     /// `None` for a sheet the file did not hold.
     pub fn sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
         self.model.sheet_by_id(sheet)?;
+        let loaded = self.loaded.sheet(sheet).map(|s| s.geometry());
+        let layouts = self.model.definitions().visible_axis_layouts_for(sheet);
         Some(
-            self.loaded
-                .sheet(sheet)
-                .map(|s| s.geometry().clone())
-                .unwrap_or_default()
-                .authored(sheet, &self.model().definitions().visible_axis_layouts()),
+            loaded
+                .unwrap_or(&calc_doc::SheetGeometry::default())
+                .authored(sheet, &layouts),
         )
     }
 

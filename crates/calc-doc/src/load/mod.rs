@@ -2462,7 +2462,7 @@ pub fn load_preserving_sheet_ids(
         cell_formats,
         metadata: &metadata,
     };
-    let mut cells = Vec::new();
+    let mut sheet_inputs = Vec::with_capacity(declared.len());
     let mut sheets = Vec::with_capacity(declared.len());
     let (mut arrays, mut unloaded, mut tables) = (Vec::new(), Vec::new(), Vec::new());
     let mut auto_filters = Vec::new();
@@ -2507,7 +2507,7 @@ pub fn load_preserving_sheet_ids(
                 if let Some(records) = loaded.scenarios {
                     scenarios.push((id, records));
                 }
-                cells.extend(loaded.inputs);
+                sheet_inputs.push(loaded.inputs);
                 repairs.extend(loaded.repairs);
                 arrays.extend(loaded.arrays);
                 data_tables.extend(loaded.data_tables.iter().copied());
@@ -2820,7 +2820,7 @@ pub fn load_preserving_sheet_ids(
     let model = ModelRoot::with_definitions(
         AuthoredRevision::INITIAL,
         entries,
-        cells,
+        sheet_inputs.into_iter().flatten(),
         layout.layout,
         definitions,
     )
