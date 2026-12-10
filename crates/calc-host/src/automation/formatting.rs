@@ -83,6 +83,8 @@ impl WorkbookAutomation {
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
         handlers.on("Range", "WrapText", InvokeKind::Get, Self::wrap_text);
         handlers.on("Range", "WrapText", InvokeKind::Put, Self::put_wrap_text);
+        handlers.on("Range", "ShrinkToFit", InvokeKind::Get, Self::shrink_to_fit);
+        handlers.on("Range", "ShrinkToFit", InvokeKind::Put, Self::put_shrink_to_fit);
         handlers.on("Range", "AddIndent", InvokeKind::Get, Self::add_indent);
         handlers.on("Range", "AddIndent", InvokeKind::Put, Self::put_add_indent);
         handlers.on("Range", "IndentLevel", InvokeKind::Get, Self::indent_level);
@@ -148,6 +150,24 @@ impl WorkbookAutomation {
     fn wrap_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.read_alignment(target, call, AutoValue::Bool, |alignment| {
             Ok(alignment.is_some_and(|a| a.wrap_text))
+        })
+    }
+
+    fn shrink_to_fit(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.read_alignment(target, call, AutoValue::Bool, |alignment| {
+            Ok(alignment.is_some_and(|a| a.shrink_to_fit))
+        })
+    }
+
+    fn put_shrink_to_fit(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.put_format(target, call, || {
+            let AutoValue::Bool(shrink) = call.arg(0) else {
+                return Err(AutoError::not_modelled("Range.ShrinkToFit coercion", OWNER));
+            };
+            Ok(FormatPatch {
+                shrink: Some(*shrink),
+                ..Default::default()
+            })
         })
     }
 

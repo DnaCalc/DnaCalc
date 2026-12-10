@@ -913,6 +913,44 @@ fn dc_oxh8w_2_indent_level_uses_format_cells() {
     ));
 }
 
+/// Microsoft documents Range.ShrinkToFit as Boolean, with Null for mixed cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_shrink_to_fit_reads_mixed_values_and_round_trips() {
+    let (host, model, _) = blank_report();
+    let first = range(&model, "A1");
+    let second = range(&model, "A2");
+    let both = range(&model, "A1:A2");
+    let read = |model: &WorkbookAutomation, range: &ObjectRef| {
+        invoke(model, range, "ShrinkToFit", vec![]).unwrap()
+    };
+    assert!(matches!(read(&model, &both), AutoValue::Bool(false)));
+    put_font(&model, &first, "ShrinkToFit", AutoValue::Bool(true)).unwrap();
+    assert!(matches!(read(&model, &first), AutoValue::Bool(true)));
+    assert!(matches!(read(&model, &both), AutoValue::Null));
+    put_font(&model, &second, "ShrinkToFit", AutoValue::Bool(true)).unwrap();
+    assert!(matches!(read(&model, &both), AutoValue::Bool(true)));
+    put_font(&model, &second, "ShrinkToFit", AutoValue::Bool(false)).unwrap();
+    put_font(&model, &second, "WrapText", AutoValue::Bool(true)).unwrap();
+    put_font(&model, &range(&model, "7:7"), "ShrinkToFit", AutoValue::Bool(true)).unwrap();
+
+    let reopened = reopen_formatting(&host);
+    let second = range(&reopened, "A2");
+    assert!(matches!(
+        read(&reopened, &range(&reopened, "A1")),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(read(&reopened, &second), AutoValue::Bool(false)));
+    assert!(matches!(
+        read(&reopened, &range(&reopened, "7:7")),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(
+        invoke(&reopened, &second, "WrapText", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+}
+
 /// Excel 16.0.20625, mac1 Windows case 12.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
