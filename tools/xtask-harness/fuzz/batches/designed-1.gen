@@ -1,0 +1,258 @@
+gen 1
+# Designed batches for `cargo xtask fuzz deep --recipe` (lane fzb1, dc-gp8ef, owner 2026-12-11).
+# Where bugs hide (smart-fuzzer-plan 2.5, 9.1 and appendix A): exhaustive small grids, numbers as a
+# person types them, neighbouring doubles at every edge, complements and midpoints. Every call of a
+# batch is one deep run; a lesson learnt on one function goes to its siblings as another call.
+
+batch round/decimal-halves
+  claim  sampled: decimal-typed x ending in 5 one place past num_digits, 0..15 digits, with 2 doubles either side
+  call   ROUND(x, d)
+  call   ROUNDUP(x, d)
+  call   ROUNDDOWN(x, d)
+  call   TRUNC(x, d)
+  d    = ints 0..15
+  m    = randint 1..999999
+  x0   = (m * 10 + 5) / pow10(d + 1)
+  x    = around x0 -2..2
+  space  sample 2000000 of (d, m, x) seed 1
+
+batch round/typed-grid
+  claim  exhaustive: x -20.000..20.000 step 0.001 as typed, digits -3..6
+  call   ROUND(x, d)
+  call   ROUNDUP(x, d)
+  call   ROUNDDOWN(x, d)
+  call   TRUNC(x, d)
+  x    = dec -20.000..20.000 step 0.001
+  d    = ints -3..6
+  space  x * d
+
+batch mround/typed-multiples
+  claim  exhaustive: x -10.00..10.00 step 0.01 as typed, sixteen typed multiples of both signs
+  call   MROUND(x, m)
+  call   CEILING(x, m)
+  call   FLOOR(x, m)
+  call   CEILING.MATH(x, m)
+  call   FLOOR.MATH(x, m)
+  call   CEILING.PRECISE(x, m)
+  call   FLOOR.PRECISE(x, m)
+  call   ISO.CEILING(x, m)
+  x    = dec -10.00..10.00 step 0.01
+  m    = list 0.01 0.02 0.05 0.1 0.2 0.25 0.3 0.5 0.7 1 2 3 7 -0.1 -0.5 -2
+  space  x * m
+
+batch int/halves-and-integers
+  claim  exhaustive: every multiple of 1/2 in -1000..1000 and of 2^-20 near 0, each with 3 doubles either side
+  call   INT(x)
+  call   TRUNC(x)
+  call   ROUND(x, 0)
+  call   EVEN(x)
+  call   ODD(x)
+  call   SIGN(x)
+  x0   = dyadic -2000..2000 / 2^1
+  x    = around x0 -3..3
+  space  x0 * x
+
+batch mod/typed-grid
+  claim  exhaustive: n -20.0..20.0 step 0.1 and d -5.0..5.0 step 0.1, both as typed
+  call   MOD(n, d)
+  call   QUOTIENT(n, d)
+  n    = dec -20.0..20.0 step 0.1
+  d    = dec -5.0..5.0 step 0.1
+  space  n * d
+
+batch mod/large-quotients
+  claim  exhaustive: n = m * 10^e for e 0..22, small typed divisors of both signs, 3 doubles either side of n
+  call   MOD(n, d)
+  call   QUOTIENT(n, d)
+  n0   = pow10 0..22 x 1 1.5 2 3 7 9.99
+  n    = around n0 -3..3
+  d    = list 3 7 0.1 0.3 0.7 -3 -0.1 1.5 2.5 1000
+  space  n0 * n * d
+
+batch date/all-serials
+  claim  exhaustive: every whole serial 0..2958465 (1900-01-00 to 9999-12-31)
+  call   YEAR(s)
+  call   MONTH(s)
+  call   DAY(s)
+  call   WEEKDAY(s)
+  s    = ints 0..2958465
+  space  s
+
+batch date/serial-edges
+  claim  exhaustive: fractional serials within 4 doubles of every whole serial 0..73050 and of -1, 60, 61, 2958465, 2958466
+  call   YEAR(s)
+  call   MONTH(s)
+  call   DAY(s)
+  call   HOUR(s)
+  call   MINUTE(s)
+  call   SECOND(s)
+  s0   = cat(ints 0..73050, list -1 2958465 2958466)
+  s    = around s0 -4..4
+  space  s0 * s
+
+batch time/every-second
+  claim  exhaustive: every second of a day as a typed fraction n / 86400, n 0..86400, and 2 doubles either side
+  call   HOUR(t)
+  call   MINUTE(t)
+  call   SECOND(t)
+  n    = ints 0..86400
+  t0   = n / 86400
+  t    = around t0 -2..2
+  space  n * t
+
+batch weekday/return-types
+  claim  exhaustive: serials 0..4000 and around 2958465, every return type 1..3 and 11..17, and the invalid 0, 4, 10, 18
+  call   WEEKDAY(s, t)
+  call   WEEKNUM(s, t)
+  s    = cat(ints 0..4000, ints 2958400..2958466)
+  t    = list 0 1 2 3 4 10 11 12 13 14 15 16 17 18 21
+  space  s * t
+
+batch date/ymd-grid
+  claim  exhaustive: years at the edges, months -14..27, days -33..64
+  call   DATE(y, m, d)
+  y    = list 0 1 99 100 1899 1900 1901 1904 1999 2000 2024 2100 9998 9999 10000 -1
+  m    = ints -14..27
+  d    = ints -33..64
+  space  y * m * d
+
+batch edate/all-serials
+  claim  exhaustive: every serial 1..73050 (1900 to 2099), months -24..24
+  call   EDATE(s, m)
+  call   EOMONTH(s, m)
+  s    = ints 1..73050
+  m    = ints -24..24
+  space  s * m
+
+batch pmt/typed-loans
+  claim  exhaustive: rate 0.0025..0.2500 step 0.0025 as typed, also divided by 12; nper 1..480; pv 1000 and 250000; both types
+  call   PMT(r, n, pv, 0, t)
+  r0   = dec 0.0025..0.2500 step 0.0025
+  r    = distinct(r0, r0 / 12)
+  n    = ints 1..480
+  pv   = list 1000 250000
+  t    = list 0 1
+  space  r0 * r * n * pv * t
+
+batch fv/typed-savings
+  claim  exhaustive: rate 0.000..0.200 step 0.001 as typed, nper 1..360, payment -100, pv 0 and -1000, both types
+  call   FV(r, n, p, pv, t)
+  call   PV(r, n, p, pv, t)
+  r    = dec 0.000..0.200 step 0.001
+  n    = ints 1..360
+  p    = -100
+  pv   = list 0 -1000
+  t    = list 0 1
+  space  r * n * pv * t
+
+batch nper/typed
+  claim  exhaustive: rate 0.000..0.100 step 0.0005 as typed, payments -10..-1000, pv 1000 and 100000, both types
+  call   NPER(r, p, pv, 0, t)
+  r    = dec 0.0000..0.1000 step 0.0005
+  p    = list -10 -25 -50 -100 -250 -500 -1000
+  pv   = list 1000 100000
+  t    = list 0 1
+  space  r * p * pv * t
+
+batch text/number-formats
+  claim  exhaustive: 6 format strings, 3-decimal values -2..2 and powers of ten 10^-12..10^12 times 1, 2.5, 9.995
+  call   TEXT(v, f)
+  f    = list "0" "0.00" "#,##0" "0.0E+00" "0%" "# ?/?"
+  v    = cat(dec -2.000..2.000 step 0.001, pow10 -12..12 x 1 2.5 9.995)
+  space  f * v
+
+batch text/typed-halves
+  claim  exhaustive: values ending in 5 one place past the format's decimals, 0..4 decimals, as typed, with 1 double either side
+  call   FIXED(x, d)
+  call   DOLLAR(x, d)
+  d    = ints 0..4
+  m    = ints 0..9999
+  x0   = (m * 10 + 5) / pow10(d + 1)
+  x    = around x0 -1..1
+  space  d * m * x
+
+batch normal/typed-z
+  claim  exhaustive: z -40.00..40.00 step 0.01 as typed, both modes
+  call   NORM.S.DIST(z, cum)
+  z    = dec -40.00..40.00 step 0.01
+  cum  = list FALSE TRUE
+  space  z * cum
+
+batch normal/typed-p
+  claim  exhaustive: p 0.0001..0.9999 step 0.0001 as typed, and every 2^-k with 2 doubles either side
+  call   NORM.S.INV(p)
+  call   NORMSINV(p)
+  p0   = cat(dec 0.0001..0.9999 step 0.0001, pow2 -1022..-1)
+  p    = around p0 -2..2
+  space  p0 * p
+
+batch gamma/typed-x
+  claim  exhaustive: x -60.000..180.000 step 0.001 as typed
+  call   GAMMA(x)
+  call   GAMMALN(x)
+  call   GAMMALN.PRECISE(x)
+  x    = dec -60.000..180.000 step 0.001
+  space  x
+
+batch gamma/integer-edges
+  claim  exhaustive: within 8 doubles of every integer and half-integer -200..200
+  call   GAMMA(x)
+  call   GAMMALN(x)
+  call   FACT(x)
+  call   FACTDOUBLE(x)
+  x0   = dyadic -400..400 / 2^1
+  x    = around x0 -8..8
+  space  x0 * x
+
+batch combin/small-exhaustive
+  claim  exhaustive: n 0..300, k 0..n
+  call   COMBIN(n, k)
+  call   PERMUT(n, k)
+  call   COMBINA(n, k)
+  n    = ints 0..300
+  k    = ints 0..n
+  space  n * k
+
+batch trig/near-multiples-of-pi-over-4
+  claim  exhaustive: within 64 doubles of k * pi/4 (binary64 pi/4) for k -256..256
+  call   SIN(x)
+  call   COS(x)
+  call   TAN(x)
+  call   SINH(x)
+  call   COSH(x)
+  k    = ints -256..256
+  x0   = k * 0x3fe921fb54442d18
+  x    = around x0 -64..64
+  space  k * x
+
+batch exp/edges
+  claim  exhaustive: within 4096 doubles of the overflow and underflow edges of EXP and of 0, 1, -1, ln 2, 709 and -708
+  call   EXP(x)
+  c    = list 0x40862e42fefa39ef 0xc086232bdd7abcd2 0xc0874385446d71c3 0 1 -1 0x3fe62e42fefa39ef 709 -708 -745
+  x    = around c -4096..4096
+  space  c * x
+
+batch ln/near-one-and-powers
+  claim  exhaustive: within 2048 doubles of 1 and of every power of 10 and 2 in range
+  call   LN(x)
+  call   LOG10(x)
+  call   LOG(x)
+  c    = cat(list 1, pow10 -307..308 x 1, pow2 -1022..1023)
+  x    = around c -64..64
+  space  c * x
+
+batch power/typed-grid
+  claim  exhaustive: base -6.0..6.0 step 0.1 and exponent -6.00..6.00 step 0.05, as typed
+  call   POWER(b, e)
+  b    = dec -6.0..6.0 step 0.1
+  e    = dec -6.00..6.00 step 0.05
+  space  b * e
+
+batch sqrt/squares
+  claim  exhaustive: within 4 doubles of every n^2 for n 0..65536, and of m / 100 squared
+  call   SQRT(x)
+  call   SQRTPI(x)
+  n    = ints 0..65536
+  x0   = n * n
+  x    = around x0 -4..4
+  space  n * x

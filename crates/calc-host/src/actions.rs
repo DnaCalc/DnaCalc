@@ -1621,7 +1621,7 @@ fn whole_sheet_row_height(
     sheet: SheetId,
     points: f64,
 ) -> Result<Vec<CellEdit>, String> {
-    check_dimension_sheet(host, sheet)?;
+    check_dimension_sheet(host, sheet, true)?;
     check_row_visibility(host, sheet, 1, Axis::Rows.size(), true)?;
     let height = stored_axis_size(true, points)?
         .and_then(calc_doc_model::FiniteNumber::new)
@@ -1738,7 +1738,7 @@ fn axis_formats(
     size_bits: Option<u64>,
     hidden: Option<bool>,
 ) -> Result<Vec<crate::AxisFormatEdit>, String> {
-    check_dimension_sheet(host, sheet)?;
+    check_dimension_sheet(host, sheet, rows)?;
     let axis = if rows {
         crate::Axis::Rows
     } else {
@@ -1806,14 +1806,15 @@ fn axis_formats(
     Ok(edits)
 }
 
-fn check_dimension_sheet(host: &HostState, sheet: SheetId) -> Result<(), String> {
+fn check_dimension_sheet(host: &HostState, sheet: SheetId, rows: bool) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none() {
         return Err("The sheet is unavailable".into());
     }
     if host.loaded().sheet(sheet).is_some_and(|s| s.geometry().outline_unsupported) {
         return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
     }
-    if host.sheet_edit_refused(sheet) {
+    let edit = if rows { crate::ProtectedEdit::Rows } else { crate::ProtectedEdit::Columns };
+    if host.protection_refuses(sheet, edit).unwrap_or(true) {
         return Err("Dimensions on a protected sheet are not available here".into());
     }
     Ok(())

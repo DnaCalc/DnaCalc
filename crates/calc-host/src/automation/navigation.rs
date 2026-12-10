@@ -451,8 +451,17 @@ impl WorkbookAutomation {
         }
         let unsupported = |what| AutoError::not_modelled(what, "dc-oxh8w");
         let kind = geometry::integer(call.arg(0))?;
+        // On a protected sheet SpecialCells is 1004 though it only reads; UserInterfaceOnly lets a macro use it (Excel
+        // 16.0.20625, mvf1 protection matrix: constants, last cell and visible cells; dc-irelq).
+        let guard = |access: &Access<'_>, range: &ReferenceLike| match access {
+            Access::Session(session, _) => range.areas().iter().try_for_each(|area| {
+                self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, super::protection::protected_command)
+            }),
+            _ => Ok(()),
+        };
         if kind == XL_CELL_TYPE_ALL_VALIDATION {
             return self.with_range(target, |access, meta, range, _| {
+                guard(&access, &range)?;
                 let areas = crate::validation_areas(&meta.model, range.areas());
                 let result = ReferenceLike::from_areas(areas)
                     .map_err(|_| AutoError::excel(1004, "No cells were found."))?;
@@ -463,6 +472,7 @@ impl WorkbookAutomation {
             return Err(unsupported("Range.SpecialCells Type or Value"));
         }
         self.with_range(target, |access, _, range, _| {
+            guard(&access, &range)?;
             let [area] = range.areas() else {
                 return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) on multiple areas"));
             };

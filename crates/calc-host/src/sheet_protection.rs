@@ -3,7 +3,7 @@
 //! (held in the session, never saved) lets programs through. Every protection gate in calc-host and its object model
 //! asks [`HostState::protection_refuses`].
 use crate::HostState;
-use calc_value::{GridArea, SheetId};
+use calc_value::{GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 
 /// Who is changing the workbook. `Worksheet.Protect UserInterfaceOnly:=True` protects against a person only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,8 +26,21 @@ pub enum ProtectedEdit<'a> {
     /// cells or not (ww24/b case 1: fmtLockedCell and fmtUnlockedCell are 1004 without it and both work with it;
     /// mac1-answers-2 step 37).
     Format,
-    /// An edit the object model has already put through Excel's rule for it, with this function (Insert and Delete
-    /// with their Allow* flags): a program's is let through here.
+    /// Row heights, hiding rows and fitting them: AllowFormattingRows, locked cells or not (mvf1 protection matrix).
+    Rows,
+    /// Column widths, hiding columns and fitting them: AllowFormattingColumns, locked cells or not.
+    Columns,
+    /// `Range.Insert` (`insert`) or `Range.Delete` of `area`. Cells shifted inside rows or columns: refused, unlocked or
+    /// not. Whole rows or columns: AllowInsertingRows (Columns) for an insert; AllowDeletingRows (Columns) and every
+    /// cell of them unlocked for a delete (mvf1 protection matrix, mvf1-protection.md).
+    Shift {
+        /// The rows, columns or cells inserted or deleted.
+        area: GridArea,
+        /// Insert, else Delete.
+        insert: bool,
+    },
+    /// An edit the object model has already put through Excel's rule for it, with this function: a program's is let
+    /// through here.
     Checked,
     /// Anything else the sheet holds (validation, rules, notes, dimensions, filters, merges, charts, links, page
     /// setup): only a program under `UserInterfaceOnly`.
@@ -39,6 +52,10 @@ pub enum ProtectedEdit<'a> {
 pub enum Allow {
     /// AllowFormattingCells.
     FormattingCells = 0,
+    /// AllowFormattingColumns.
+    FormattingColumns = 1,
+    /// AllowFormattingRows.
+    FormattingRows = 2,
     /// AllowInsertingColumns.
     InsertingColumns = 3,
     /// AllowInsertingRows.
@@ -120,6 +137,20 @@ impl HostState {
             ProtectedEdit::Cells(areas) => self.any_locked(areas),
             ProtectedEdit::Sort(area) => Ok(!held.allows(Allow::Sorting) || self.any_locked(&[area])?),
             ProtectedEdit::Format => Ok(!held.allows(Allow::FormattingCells)),
+            ProtectedEdit::Rows => Ok(!held.allows(Allow::FormattingRows)),
+            ProtectedEdit::Columns => Ok(!held.allows(Allow::FormattingColumns)),
+            ProtectedEdit::Shift { area, insert } => {
+                let whole_rows = area.first().column() == 1 && area.last().column() == MAX_COLUMNS;
+                let whole_columns = area.first().row() == 1 && area.last().row() == MAX_ROWS;
+                let flag = match (whole_rows, whole_columns, insert) {
+                    (true, _, true) => Allow::InsertingRows,
+                    (true, _, false) => Allow::DeletingRows,
+                    (false, true, true) => Allow::InsertingColumns,
+                    (false, true, false) => Allow::DeletingColumns,
+                    (false, false, _) => return Ok(true),
+                };
+                Ok(!held.allows(flag) || (!insert && self.any_locked(&[area])?))
+            }
             ProtectedEdit::Checked => Ok(false),
             ProtectedEdit::Sheet => Ok(true),
         }
