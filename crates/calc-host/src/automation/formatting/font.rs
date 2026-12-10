@@ -18,6 +18,7 @@ impl WorkbookAutomation {
         for member in [
             "Bold",
             "Italic",
+            "Strikethrough",
             "Underline",
             "Size",
             "Name",
@@ -54,6 +55,9 @@ impl WorkbookAutomation {
             "Bold" | "Italic" => self.read_format(target, call, AutoValue::Bool, |host, style| {
                 let font = cell_font(host, style)?;
                 Ok(font.is_some_and(|f| if member == "Bold" { f.bold } else { f.italic }))
+            }),
+            "Strikethrough" => self.read_format(target, call, AutoValue::Bool, |host, style| {
+                Ok(cell_font(host, style)?.is_some_and(|f| f.strike))
             }),
             "Underline" => self.read_format(target, call, AutoValue::I4, |host, style| {
                 let keyword = cell_font(host, style)?.and_then(|f| f.underline.as_deref());
@@ -121,6 +125,9 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
         "Italic" => {
             patch.italic = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?)
         }
+        "Strikethrough" => {
+            patch.strike = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?)
+        }
         "Underline" => {
             let keyword = format_enum_keyword(UNDERLINES, call)?;
             if keyword == "singleAccounting" {
@@ -176,6 +183,7 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
     match call.member.name.as_str() {
         "Bold" => Ok(AutoValue::Bool(font.is_some_and(|f| f.bold))),
         "Italic" => Ok(AutoValue::Bool(font.is_some_and(|f| f.italic))),
+        "Strikethrough" => Ok(AutoValue::Bool(font.is_some_and(|f| f.strike))),
         "Underline" => {
             let keyword = font.and_then(|f| f.underline.as_deref());
             Ok(AutoValue::I4(format_enum_value(UNDERLINES, keyword, call)?))

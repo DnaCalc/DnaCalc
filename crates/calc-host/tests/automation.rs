@@ -1103,6 +1103,24 @@ fn dc_xki2a__font_theme_color_uses_the_workbook_theme_and_survives_reopen() {
     }
 }
 
+/// Excel's Font.Strikethrough is a read/write Boolean on the font.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__font_strikethrough_survives_save_and_reopen() {
+    let (host, model) = setup();
+    let selected = font(&model, "A32");
+    put_font(&model, &selected, "Bold", AutoValue::Bool(true)).unwrap();
+    put_font(&model, &selected, "Strikethrough", AutoValue::Bool(true)).unwrap();
+    let reopened = reopen_formatting(&host);
+    let selected = font(&reopened, "A32");
+    let neighbour = font(&reopened, "A33");
+    assert!(matches!(invoke(&reopened, &selected, "Strikethrough", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(invoke(&reopened, &neighbour, "Strikethrough", vec![]).unwrap(), AutoValue::Bool(false)));
+    put_font(&reopened, &selected, "Strikethrough", AutoValue::Bool(false)).unwrap();
+    assert!(matches!(invoke(&reopened, &selected, "Strikethrough", vec![]).unwrap(), AutoValue::Bool(false)));
+    assert!(matches!(invoke(&reopened, &selected, "Bold", vec![]).unwrap(), AutoValue::Bool(true)));
+}
+
 /// Excel's Font and Interior TintAndShade properties use Single, with 1 for the lightest tint
 /// and 0 for the base colour. Use a theme font and an explicit RGB fill.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
