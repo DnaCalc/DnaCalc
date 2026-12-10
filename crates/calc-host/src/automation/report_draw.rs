@@ -1641,18 +1641,41 @@ impl WorkbookAutomation {
     }
     fn shape_side(&self, target: &ObjectRef, call: &Call<'_>, side: Side) -> Reply {
         no_args(call)?;
+        self.read_host(target, |session, sheet, _| {
+            let rectangle = Self::shape_rectangle(session, sheet, target)?;
+            Ok(single(rectangle[side as usize]))
+        })
+    }
+
+    fn shape_rectangle(
+        session: &HostSession,
+        sheet: SheetId,
+        target: &ObjectRef,
+    ) -> Result<[f64; 4], AutoError> {
         if let Some(part) = Self::chart_shape_part(target) {
-            return self.read_host(target, |s, sheet, _| {
-                Ok(single(
-                    Self::chart_rectangle(s, sheet, &part)?[side as usize],
-                ))
-            });
+            return Self::chart_rectangle(session, sheet, &part);
         }
         let id = Self::shape_id_of(target)?;
-        self.read_host(target, |s, sheet, _| {
-            let shape = Self::shape_of(s, sheet, id)?;
-            let (l, t, w, h) = s.host().shape_rectangle(sheet, &shape);
-            Ok(single([l, t, w, h][side as usize]))
+        let shape = Self::shape_of(session, sheet, id)?;
+        let (left, top, width, height) = session.host().shape_rectangle(sheet, &shape);
+        Ok([left, top, width, height])
+    }
+
+    pub(super) fn shape_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_target(target, |access, _| {
+            let Access::Session(session, _) = access else {
+                return Err(AutoError::not_modelled("Shape.TopLeftCell inside a worksheet invocation", SHAPES));
+            };
+            let [left, top, _, _] = Self::shape_rectangle(session, sheet, target)?;
+            if left < 0.0 || top < 0.0 {
+                return Err(AutoError::not_modelled("Shape.TopLeftCell outside the worksheet", SHAPES));
+            }
+            let point = session.host().point_at(sheet, left, top);
+            let cell = CellKey::new(sheet, point.row + 1, point.column + 1)
+                .map_err(|_| geometry::type_mismatch())?;
+            self.acquire(access, &ReferenceLike::area(GridArea::cell(cell)), RangeAxis::Cells)
         })
     }
     fn shape_put_side(&self, target: &ObjectRef, call: &Call<'_>, side: Side) -> Reply {

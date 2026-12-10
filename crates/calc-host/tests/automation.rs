@@ -16092,6 +16092,39 @@ fn dc_oxh8w_49__chart_sheet_active_has_no_selection_and_no_active_cell() {
     );
 }
 
+/// Shape.TopLeftCell returns a live Range for the cell beneath the upper-left corner.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__shape_top_left_cell_follows_its_position() {
+    let (host, model, sheet) = blank_report();
+    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+    let (left_b, left_c, top) = {
+        let session = host.session.borrow();
+        let state = session.host();
+        let sheet = state.sheets()[0].id();
+        let (left_b, top) = state.cell_corner(sheet, 2, 2);
+        let (left_c, _) = state.cell_corner(sheet, 2, 3);
+        (left_b, left_c, top)
+    };
+    let shape = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddShape",
+        InvokeKind::Method,
+        vec![
+            AutoValue::I4(1),
+            AutoValue::R8(left_b + 1.0),
+            AutoValue::R8(top + 1.0),
+            AutoValue::R8(10.0),
+            AutoValue::R8(12.0),
+        ],
+    ).unwrap());
+    let cell_of = |shape: &ObjectRef| obj(invoke(&model, shape, "TopLeftCell", vec![]).unwrap());
+    assert_eq!(text(&model, &cell_of(&shape), "Address"), "$B$2");
+    invoke_kind(&model, &shape, "Left", InvokeKind::Put, vec![AutoValue::R8(left_c + 1.0)]).unwrap();
+    assert_eq!(text(&model, &cell_of(&shape), "Address"), "$C$2");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn chart_tab_activation_is_visible_to_automation() {

@@ -361,6 +361,7 @@ impl WorkbookAutomation {
         on("Shapes", "AddConnector", Method, Self::shapes_add_connector);
         on("Shape", "Name", Get, Self::shape_name);
         on("Shape", "Name", Put, Self::shape_put_name);
+        on("Shape", "TopLeftCell", Get, Self::shape_top_left_cell);
         on("Shape", "ID", Get, Self::shape_id);
         on("Shape", "Delete", Method, Self::shape_delete);
         on("Shape", "TextFrame2", Get, Self::shape_text_frame);
