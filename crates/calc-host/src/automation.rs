@@ -661,6 +661,12 @@ impl WorkbookAutomation {
         .ok()?;
         value
     }
+    /// The workbook's active window: the `Wn` of `Workbook_WindowActivate`.
+    pub fn active_window_object(&self) -> Result<ObjectRef, AutoError> {
+        let meta = self.metadata()?;
+        let number = self.runtime().windows.active(meta.workbook);
+        Ok(object("Window", ObjectKey::BookWindow { workbook: meta.workbook, number }))
+    }
     /// The workbook object identity for the current scope.
     pub fn workbook_object(&self) -> Result<ObjectRef, AutoError> {
         let meta = self.metadata()?;
