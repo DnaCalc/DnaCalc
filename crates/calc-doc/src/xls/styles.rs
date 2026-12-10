@@ -757,12 +757,14 @@ impl Styles {
             _ => None,
         };
         let wrap = xf.alignment & 0x08 != 0;
+        let justify_last_line = xf.alignment & 0x80 != 0;
         let shrink = xf.indent & 0x10 != 0;
         let indent = xf.indent & 0x0F;
         let reading = (xf.indent >> 6) & 3;
         let has_alignment = horizontal.is_some()
             || vertical.is_some()
             || wrap
+            || justify_last_line
             || shrink
             || indent != 0
             || xf.rotation != 0
@@ -787,6 +789,9 @@ impl Styles {
             }
             if wrap {
                 a.push(("wrapText", "1".to_owned()));
+            }
+            if justify_last_line {
+                a.push(("justifyLastLine", "1".to_owned()));
             }
             if indent != 0 {
                 a.push(("indent", indent.to_string()));

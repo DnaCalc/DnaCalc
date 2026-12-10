@@ -196,6 +196,8 @@ pub struct FormatPatch {
     pub rotation: Option<i16>,
     /// Indentation level from 0 through 250.
     pub indent: Option<u16>,
+    /// Automatically indent distributed text as Excel's `Range.AddIndent` does.
+    pub justify_last_line: Option<bool>,
     /// Font family name.
     pub font_name: Option<String>,
     /// Font size in points, encoded as text.
@@ -619,6 +621,9 @@ pub fn patched_style(
     }
     if let Some(v) = patch.indent {
         a.indent = Some(v.to_string());
+    }
+    if let Some(v) = patch.justify_last_line {
+        a.justify_last_line = v;
     }
     if a != before {
         xf.alignment = Some(a);

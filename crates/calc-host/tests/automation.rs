@@ -867,6 +867,42 @@ fn dc_oxh8w_2_indent_level_uses_format_cells() {
     ));
 }
 
+/// Excel 16.0.20625, mac1 Windows case 12.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_add_indent_survives_a_save_with_or_without_distributed_alignment() {
+    let (host, model, _) = blank_report();
+    let general = range(&model, "A1");
+    let distributed = range(&model, "A2:A3");
+    put_font(&model, &distributed, "HorizontalAlignment", AutoValue::I4(-4117)).unwrap();
+    assert!(matches!(
+        invoke(&model, &general, "AddIndent", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    put_font(&model, &general, "AddIndent", AutoValue::Bool(true)).unwrap();
+    let second = range(&model, "A2");
+    put_font(&model, &second, "AddIndent", AutoValue::Bool(true)).unwrap();
+    let third = range(&model, "A3");
+    put_font(&model, &third, "AddIndent", AutoValue::Bool(true)).unwrap();
+    put_font(&model, &third, "AddIndent", AutoValue::Bool(false)).unwrap();
+    // Changing another alignment property retains AddIndent.
+    put_font(&model, &second, "WrapText", AutoValue::Bool(true)).unwrap();
+
+    let reopened = reopen_formatting(&host);
+    for (address, want_indent, want_alignment) in [
+        ("A1", true, 1),
+        ("A2", true, -4117),
+        ("A3", false, -4117),
+    ] {
+        let cell = range(&reopened, address);
+        assert!(matches!(
+            invoke(&reopened, &cell, "AddIndent", vec![]).unwrap(),
+            AutoValue::Bool(actual) if actual == want_indent
+        ));
+        assert_eq!(i4(&reopened, &cell, "HorizontalAlignment"), want_alignment);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_orientation_preserves_signed_rotation() {

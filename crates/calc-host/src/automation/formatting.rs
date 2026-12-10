@@ -83,6 +83,8 @@ impl WorkbookAutomation {
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
         handlers.on("Range", "WrapText", InvokeKind::Get, Self::wrap_text);
         handlers.on("Range", "WrapText", InvokeKind::Put, Self::put_wrap_text);
+        handlers.on("Range", "AddIndent", InvokeKind::Get, Self::add_indent);
+        handlers.on("Range", "AddIndent", InvokeKind::Put, Self::put_add_indent);
         handlers.on("Range", "IndentLevel", InvokeKind::Get, Self::indent_level);
         handlers.on(
             "Range",
@@ -146,6 +148,24 @@ impl WorkbookAutomation {
     fn wrap_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.read_alignment(target, call, AutoValue::Bool, |alignment| {
             Ok(alignment.is_some_and(|a| a.wrap_text))
+        })
+    }
+
+    fn add_indent(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.read_alignment(target, call, AutoValue::Bool, |alignment| {
+            Ok(alignment.is_some_and(|a| a.justify_last_line))
+        })
+    }
+
+    fn put_add_indent(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.put_format(target, call, || {
+            let AutoValue::Bool(indent) = call.arg(0) else {
+                return Err(AutoError::not_modelled("Range.AddIndent coercion", OWNER));
+            };
+            Ok(FormatPatch {
+                justify_last_line: Some(*indent),
+                ..Default::default()
+            })
         })
     }
 

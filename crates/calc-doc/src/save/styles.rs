@@ -363,6 +363,11 @@ fn alignment(mut node: Node, before: &Alignment, after: &Alignment) -> Node {
     for (k, a, b) in [
         ("wrapText", before.wrap_text, after.wrap_text),
         ("shrinkToFit", before.shrink_to_fit, after.shrink_to_fit),
+        (
+            "justifyLastLine",
+            before.justify_last_line,
+            after.justify_last_line,
+        ),
     ] {
         if a != b {
             node.attr(k, Some(if b { "1" } else { "0" }.into()));

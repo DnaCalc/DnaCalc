@@ -169,6 +169,7 @@ fn alignment(element: &XmlElement) -> Alignment {
         wrap_text: flag(element, "wrapText").unwrap_or(false),
         shrink_to_fit: flag(element, "shrinkToFit").unwrap_or(false),
         indent: text(element, "indent"),
+        justify_last_line: flag(element, "justifyLastLine").unwrap_or(false),
     }
 }
 

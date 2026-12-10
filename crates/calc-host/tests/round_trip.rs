@@ -46,6 +46,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             shrink: Some(true),
             rotation: Some(-30),
             indent: Some(2),
+            justify_last_line: None,
             font_name: Some("Arial".into()),
             font_size: Some("18".into()),
             bold: Some(true),

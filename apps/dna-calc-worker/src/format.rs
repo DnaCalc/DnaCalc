@@ -12,6 +12,7 @@ pub fn host_patch(p: FormatPatch) -> calc_host::FormatPatch {
         shrink: p.shrink,
         rotation: p.rotation,
         indent: p.indent,
+        justify_last_line: None,
         font_name: p.font_name,
         font_size: p.font_size,
         bold: p.bold,

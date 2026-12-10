@@ -84,6 +84,8 @@ pub struct Alignment {
     pub wrap_text: bool,
     pub shrink_to_fit: bool,
     pub indent: Option<String>,
+    /// SpreadsheetML `justifyLastLine`, exposed by Excel VBA as `AddIndent`.
+    pub justify_last_line: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
