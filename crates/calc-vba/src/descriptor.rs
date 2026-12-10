@@ -611,7 +611,7 @@ pub(crate) fn resolve_library_from_descriptor(
         let source = descriptor
             .id_in("MSForms", "FormEvents")
             .map(|id| descriptor.ty(id).guid.clone());
-        members.extend(userform_vbe_members(iid));
+        members.extend(userform_vbe_members(descriptor, iid));
         events.extend(userform_vbe_events(source));
     }
     let activation_prog_id = (types_only && requested_ty.kind == TypeKind::Coclass)
@@ -696,7 +696,10 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
 /// Integer, CloseMode As Integer`); what they do is not modelled and refuses where it is reached.
 pub(crate) const USERFORM_VBE_BASE: i32 = 0x4100_0000;
 
-fn userform_vbe_members(iid: Option<ComInterfaceIid>) -> Vec<TypeLibMemberMetadata> {
+fn userform_vbe_members(
+    descriptor: &Descriptor,
+    iid: Option<ComInterfaceIid>,
+) -> Vec<TypeLibMemberMetadata> {
     let member = |index: i32, name: &str, optional_variant: bool| TypeLibMemberMetadata {
         name: name.into(),
         token: USERFORM_VBE_BASE + index,
@@ -726,7 +729,23 @@ fn userform_vbe_members(iid: Option<ComInterfaceIid>) -> Vec<TypeLibMemberMetada
         source_typekind: Some(SourceTypeKind::Dispatch),
         vtable_slot_bound: Some(7),
     };
-    vec![member(0, "Show", true), member(1, "Hide", false)]
+    let mut members = vec![member(0, "Show", true), member(1, "Hide", false)];
+    // Microsoft Forms documents the same Move signature for UserForm and Control.
+    if let Some(control) = descriptor.id_in("MSForms", "Control") {
+        let control = descriptor.default_interface(control);
+        if let Some(move_member) = descriptor.member(control, "Move", InvokeKind::Method) {
+            members.push(TypeLibMemberMetadata {
+                token: USERFORM_VBE_BASE + 2,
+                vtable_slot: None,
+                is_dual: false,
+                interface_iid: iid,
+                source_typekind: Some(SourceTypeKind::Dispatch),
+                vtable_slot_bound: Some(7),
+                ..member_to_metadata(descriptor, control, move_member)
+            });
+        }
+    }
+    members
 }
 
 fn userform_vbe_events(source_guid: Option<String>) -> Vec<TypeLibEventMetadata> {
