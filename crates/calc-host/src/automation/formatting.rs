@@ -565,31 +565,26 @@ fn format_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
-/// Reverse the dark/light pairs between zero-based XlThemeColor and SpreadsheetML indexes.
-fn theme_index(index: i32) -> Option<i32> {
-    match index {
-        0 => Some(1),
-        1 => Some(0),
-        2 => Some(3),
-        3 => Some(2),
-        4..=11 => Some(index),
-        _ => None,
-    }
+/// The file's theme index for XlThemeColor `value` (1..=12): `value - 1`, with no swap
+/// (dc-kkbny). The file index already counts lt1 before dk1, which calc-doc's resolver swaps
+/// against the scheme's dk1-first order; so xlThemeColorDark1 (1) is Background 1, white.
+fn theme_index(value: i32) -> Option<i32> {
+    (1..=12).contains(&value).then(|| value - 1)
 }
 
+/// Excel raises 9 "Subscript out of range" for a ThemeColor outside 1..=12 (Windows answer
+/// mac1-answers-2 step 10: 0 and 13).
 fn theme_color_arg(call: &Call<'_>) -> Result<u8, AutoError> {
-    integral_format_arg(call)?
-        .checked_sub(1)
-        .and_then(theme_index)
+    theme_index(integral_format_arg(call)?)
         .map(|index| index as u8)
-        .ok_or_else(format_error)
+        .ok_or_else(|| AutoError::excel(9, "Subscript out of range"))
 }
 
 fn read_theme_color(color: Option<&calc_doc_model::StyleColor>) -> Option<i32> {
     color
         .and_then(|color| color.theme.as_deref())
-        .and_then(|index| index.trim().parse().ok())
-        .and_then(theme_index)
+        .and_then(|index| index.trim().parse::<i32>().ok())
+        .filter(|index| (0..12).contains(index))
         .map(|index| index + 1)
 }
 

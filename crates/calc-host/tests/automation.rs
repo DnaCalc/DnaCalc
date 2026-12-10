@@ -1269,17 +1269,20 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
 }
 
-/// Excel's XlThemeColor values name the workbook theme entries. The colours here come from
-/// the Excel-authored formats.xlsx theme and use VBA's RGB byte order.
+/// Excel's XlThemeColor n is the file's `theme="n-1"`, and the file index counts lt1 before dk1
+/// (dc-kkbny): xlThemeColorDark1 (1) is Background 1 (white) and xlThemeColorLight1 (2) is
+/// Text 1 (black); 3 is lt2 and 4 dk2. Windows answer mac1-answers-2 step 10: an untouched font
+/// (`theme="1"`, black) reads ThemeColor 2. The colours come from the Excel-authored formats.xlsx
+/// theme and use VBA's RGB byte order.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_xki2a__font_theme_color_uses_the_workbook_theme_and_survives_reopen() {
     let (host, model) = setup();
     let cases = [
-        ("A32", 1, 0),
-        ("B32", 2, 0xFF_FFFF),
-        ("C32", 3, 0x41_280E),
-        ("D32", 4, 0xE8_E8E8),
+        ("A32", 1, 0xFF_FFFF),
+        ("B32", 2, 0),
+        ("C32", 3, 0xE8_E8E8),
+        ("D32", 4, 0x41_280E),
         ("E32", 5, 0x82_6015),
     ];
     for (address, theme, _) in cases {
@@ -1356,7 +1359,7 @@ fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
     put_font(&model, &fill, "Pattern", AutoValue::I4(1)).unwrap(); // xlPatternSolid
     put_font(&model, &fill, "PatternColorIndex", AutoValue::I4(-4105)).unwrap(); // xlAutomatic
     put_font(&model, &fill, "ThemeColor", AutoValue::I4(4)).unwrap(); // xlThemeColorLight2
-    assert_eq!(i4(&model, &fill, "Color"), 0xE8_E8E8);
+    assert_eq!(i4(&model, &fill, "Color"), 0x41_280E); // dk2 (dc-kkbny)
     put_font(&model, &fill, "TintAndShade", AutoValue::R4(0.6)).unwrap();
     put_font(&model, &fill, "PatternTintAndShade", AutoValue::R8(0.0)).unwrap();
     let reopened = reopen_formatting(&host);
@@ -1367,7 +1370,43 @@ fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
         AutoValue::R4(0.6)
     ));
     put_font(&reopened, &fill, "TintAndShade", AutoValue::R4(0.0)).unwrap();
-    assert_eq!(i4(&reopened, &fill, "Color"), 0xE8_E8E8);
+    assert_eq!(i4(&reopened, &fill, "Color"), 0x41_280E);
+}
+
+/// The recorder's "White, Background 1, Darker 15%" header and "Black, Text 1" text (dc-kkbny):
+/// xlThemeColorDark1 is saved as `theme="0"` (lt1, white), xlThemeColorLight1 as `theme="1"`
+/// (dk1, black), and a cell nobody formatted reads Font.ThemeColor 2 (Windows answer
+/// mac1-answers-2 step 10).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_kkbny_recorded_theme_colours_save_background_white_and_text_black() {
+    let (host, model) = setup();
+    assert_eq!(i4(&model, &font(&model, "H40"), "ThemeColor"), 2);
+    let header = interior(&model, "A33");
+    put_font(&model, &header, "Pattern", AutoValue::I4(1)).unwrap();
+    put_font(&model, &header, "ThemeColor", AutoValue::I4(1)).unwrap(); // xlThemeColorDark1
+    put_font(&model, &header, "TintAndShade", AutoValue::R8(-0.149998474074526)).unwrap();
+    put_font(&model, &font(&model, "A34"), "ThemeColor", AutoValue::I4(2)).unwrap(); // xlThemeColorLight1
+    let styles = saved_part(&mut host.session.borrow_mut(), "xl/styles.xml");
+    let header_fill = styles
+        .split("<fgColor")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('>').unwrap()])
+        .find(|attributes| attributes.contains("tint=\"-0.1499"))
+        .unwrap_or_else(|| panic!("no tinted fill: {styles}"));
+    assert!(header_fill.contains("theme=\"0\""), "{header_fill}");
+    let reopened = reopen_formatting(&host);
+    let header = interior(&reopened, "A33");
+    assert_eq!(i4(&reopened, &header, "ThemeColor"), 1);
+    put_font(&reopened, &header, "TintAndShade", AutoValue::R8(0.0)).unwrap();
+    assert_eq!(i4(&reopened, &header, "Color"), 0xFF_FFFF);
+    let text = font(&reopened, "A34");
+    assert_eq!(i4(&reopened, &text, "ThemeColor"), 2);
+    assert_eq!(i4(&reopened, &text, "Color"), 0);
+    for outside in [0, 13] {
+        let error = put_font(&reopened, &text, "ThemeColor", AutoValue::I4(outside)).unwrap_err();
+        assert!(matches!(error, AutoError::Excel { number: 9, .. }), "{outside}: {error:?}");
+    }
 }
 
 /// PatternTintAndShade adjusts the pattern color independently of the cell fill.
