@@ -65,6 +65,7 @@ mod range_end;
 mod report;
 mod report_draw;
 mod select;
+mod shortcut;
 mod sheet_copy;
 mod structure;
 mod value;

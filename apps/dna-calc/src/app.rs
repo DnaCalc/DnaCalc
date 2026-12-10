@@ -462,6 +462,41 @@ pub fn app_with_transport(
         }
     };
     let registry_for_keys = registry.clone();
+    let on_shortcut = move |ev: leptos::ev::KeyboardEvent| {
+        use wasm_bindgen::JsCast;
+        if ev.is_composing() || ev.key_code() == 229 || assist.composing.get_untracked()
+            || ev.default_prevented() || controller.editing.get_untracked().is_some()
+            || controller.shortcuts.with_untracked(Vec::is_empty)
+        {
+            return;
+        }
+        let text_input = ev.target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|element| {
+                element.closest("input, textarea, select, [contenteditable=true]")
+                    .ok().flatten().is_some()
+            });
+        if text_input {
+            return;
+        }
+        let chord = dna_calc_model::selection::KeyChord::new(
+            ev.key(), ev.shift_key(), ev.ctrl_key() || ev.meta_key(), ev.alt_key(),
+        );
+        if let Some(key) = chord.excel_shortcut(ev.code() == "NumpadEnter")
+            && key != "{F12}"
+            && controller.shortcuts.with_untracked(|keys| keys.contains(&key))
+        {
+            ev.prevent_default();
+            ev.stop_propagation();
+            controller.after_input(move || {
+                controller.send_command(wire::Request::PressShortcut { key }, None, move |reply, _| {
+                    if let Err(message) = reply {
+                        controller.say(message, true);
+                    }
+                });
+            });
+        }
+    };
     let on_app_key = move |ev: leptos::ev::KeyboardEvent| {
         if ev.is_composing() || ev.key_code() == 229 || assist.composing.get_untracked() {
             return;
@@ -478,9 +513,13 @@ pub fn app_with_transport(
         if chord.key == "F12" && !chord.ctrl && !chord.shift && !chord.alt {
             ev.prevent_default();
             controller.after_input(move || {
-                controller.ask(wire::Request::PressF12, move |reply| {
-                    if matches!(reply, wire::Reply::F12Handled(false)) {
-                        controller.prepare_save_as(move || save_as_open.set(true));
+                controller.send_command(wire::Request::PressF12, None, move |reply, _| {
+                    match reply {
+                        Ok(wire::Reply::F12Handled(false)) => {
+                            controller.prepare_save_as(move || save_as_open.set(true));
+                        }
+                        Err(message) => controller.say(message, true),
+                        _ => {}
                     }
                 });
             });
@@ -830,6 +869,7 @@ pub fn app_with_transport(
             class="dc-app"
             data-dnacalc="app"
             inert=move || controller.replacing.get().then_some("")
+            on:keydown:capture=on_shortcut
             on:keydown=on_app_key
             on:mousedown:capture=tab_gesture
             on:click:capture=tab_gesture

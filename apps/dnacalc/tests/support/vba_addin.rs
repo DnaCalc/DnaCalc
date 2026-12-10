@@ -9,7 +9,11 @@ pub fn workbook() -> Vec<u8> {
         SourceModule {
             name: "ThisWorkbook",
             kind: SourceModuleKind::Workbook,
-            source: "Private Sub Workbook_Open()\n RecordWorkbookNames\nEnd Sub\n\
+            source: "Private Sub Workbook_Open()\n\
+                       RecordWorkbookNames\n\
+                       Application.OnKey \"+^H\", \"MarkShortcut\"\n\
+                       Application.OnKey \"^+k\", \"MarkShortcut\"\n\
+                     End Sub\n\
                      Private Sub Workbook_AddinInstall()\n\
                        ActiveWorkbook.Worksheets(1).Range(\"B2\").Value2 = 43\n\
                      End Sub\n\
@@ -29,7 +33,12 @@ pub fn workbook() -> Vec<u8> {
                      End Sub\n\
                      Public Function AddinOpenState() As String\n\
                        AddinOpenState = opened & \"|\" & ActiveWorkbook.Name\n\
-                     End Function\n",
+                     End Function\n\
+                     Public Sub MarkShortcut()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"B3\").Value2 = 45\n\
+                       Application.OnKey \"^+j\", \"\"\n\
+                       Application.OnKey \"^+h\"\n\
+                     End Sub\n",
         },
     ]).unwrap();
     let source = Arc::new(MemorySource::new(bytes));
