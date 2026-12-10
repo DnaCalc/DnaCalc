@@ -621,6 +621,10 @@ impl Controller {
         self.run_vba_command(Request::ClickShape { sheet, id });
     }
 
+    pub(crate) fn run_macro(&self, procedure: String) {
+        self.run_vba_command(Request::RunVbaProcedure { procedure });
+    }
+
     fn run_vba_command(&self, request: Request) {
         let controller = *self;
         let generation = self.generation.get_untracked();

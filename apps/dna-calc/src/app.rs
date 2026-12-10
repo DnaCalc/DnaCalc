@@ -903,6 +903,7 @@ pub fn app_with_transport(
                 </button>
                 {crate::files::controls(controller, request_replace, save_as_open)}
                 {crate::addins::controls(controller)}
+                {crate::macros::controls(controller)}
                 <button
                     type="button"
                     data-dnacalc="undo"

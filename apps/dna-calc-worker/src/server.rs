@@ -1524,6 +1524,7 @@ impl Server {
                     self.collect();
                     result.map(Reply::F12Handled)
                 }
+                Request::VbaProcedures => self.book.vba_procedures().map(Reply::VbaProcedures),
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let started = crate::services::now_ms();
                     let files = self.browser_fs.file_session();

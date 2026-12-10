@@ -2168,3 +2168,57 @@ End Function\n";
     assert_eq!(writes[0].relative_path, "out.txt");
     assert_eq!(writes[0].bytes.as_deref(), Some(&b"alpha,42|saved\r\n"[..]));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_macro_list_uses_the_enabled_project_and_runs_its_public_entries() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
+
+    let bytes = source_vba_package(&[
+        SourceModule {
+            name: "Probe",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub WriteValue()
+    Range("A1").Value2 = 17
+End Sub
+Private Sub Hidden()
+End Sub
+Public Sub NeedsArgument(x As Long)
+End Sub
+Public Function WorksheetFunction() As Long
+    WorksheetFunction = 12
+End Function
+"#,
+        },
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub SheetProcedure()\nEnd Sub",
+        },
+    ]).unwrap();
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    assert!(server.execute_current(
+        Request::Open { name: "MacroList.xlsm".into() }, Some(bytes),
+    ).reply.is_ok());
+    assert!(server.execute_current(Request::VbaProcedures, None).reply.is_err());
+    server.execute_current(Request::EnableMacros, None).reply.unwrap();
+
+    let Reply::VbaProcedures(procedures) = server.execute_current(
+        Request::VbaProcedures, None,
+    ).reply.unwrap() else { panic!("expected the workbook macro list") };
+    assert_eq!(procedures, ["Probe.WriteValue"]);
+    let Reply::VbaRun(report) = server.execute_current(
+        Request::RunVbaProcedure { procedure: procedures[0].clone() }, None,
+    ).reply.unwrap() else { panic!("expected the macro invocation receipt") };
+
+    assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+    assert!(report.workbook.summary.changed);
+    let at = at(server.book(), 1);
+    assert!(matches!(
+        server.book().host().model().cell(at),
+        Some(calc_host::CellInput::Number(n)) if n.get() == 17.0
+    ));
+}
