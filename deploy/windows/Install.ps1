@@ -56,7 +56,7 @@ foreach ($entry in $manifest.products) {
     $arguments = @('/i', "`"$msi`"", 'ALLUSERS=""', 'MSIINSTALLPERUSER=1', '/passive', '/norestart', '/L*v', "`"$log`"")
     # A newer build of an installed version has the same product code, and Windows refuses it as a
     # new installation. Installing over it replaces every file, shortcut and registry value.
-    $installed = (New-Object -ComObject WindowsInstaller.Installer).ProductState($entry.product_code) -eq 5
+    $installed = (New-Object -ComObject WindowsInstaller.Installer).ProductState('{' + $entry.product_code + '}') -eq 5
     if ($installed) { $arguments += @('REINSTALL=ALL', 'REINSTALLMODE=vamus') }
     $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) { throw "MSI exit code $($process.ExitCode); log: $log" }
