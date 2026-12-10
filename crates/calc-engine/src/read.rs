@@ -93,6 +93,7 @@ mod provider_tests {
             RecalcView {
                 linked_workbooks: &state.linked_workbooks,
                 cached_observation: false,
+                displayed_values: false,
                 caller: None,
                 scope: Some(&scope),
                 range_refused: Some(&refused),
@@ -787,6 +788,8 @@ impl BoundarySnapshot {
 pub(crate) struct RecalcView<'a> {
     pub(crate) linked_workbooks: &'a std::sync::Arc<crate::linked::LinkedWorkbooks>,
     pub(crate) cached_observation: bool,
+    /// A detached observation can offer held values from `boundary_caches` at any cell.
+    pub(crate) displayed_values: bool,
     pub(crate) caller: Option<NodeId>,
     pub(crate) scope: Option<&'a crate::contract::CalcScope>,
     pub(crate) range_refused: Option<&'a BTreeSet<NodeId>>,
@@ -1396,7 +1399,8 @@ impl<'a> WorkbookReader<'a> {
             }
             return Ok(None);
         }
-        if self.view.scope.is_some_and(|scope| !scope.contains(at)) {
+        let outside_scope = self.view.scope.is_some_and(|scope| !scope.contains(at));
+        if outside_scope || self.view.displayed_values {
             if let Some(value) = self
                 .view
                 .boundary_caches
@@ -1411,12 +1415,19 @@ impl<'a> WorkbookReader<'a> {
                 }
                 return Ok(Some(&value.value));
             }
-            if let Some(boundary) = self.view.boundary {
-                boundary.set(Some(scope_denial()));
+            if outside_scope {
+                if let Some(boundary) = self.view.boundary {
+                    boundary.set(Some(scope_denial()));
+                }
+                return Ok(None);
             }
-            return Ok(None);
         }
-        let result = match self.view.standing_at(node, at) {
+        let standing = if self.view.displayed_values {
+            NodeStanding::Published(self.view.state.permitted_cache(at))
+        } else {
+            self.view.standing_at(node, at)
+        };
+        let result = match standing {
             NodeStanding::Pending => {
                 if let Some(value) = self.view.iterates.and_then(|iterates| iterates.get(&node)) {
                     if value.is_some() {
@@ -2545,6 +2556,7 @@ impl CachedReadLease {
         RecalcView {
             linked_workbooks: &self.0.linked_workbooks,
             cached_observation: true,
+            displayed_values: false,
             caller: None,
             scope: None,
             range_refused: None,

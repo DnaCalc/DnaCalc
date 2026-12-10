@@ -18959,6 +18959,120 @@ fn dc_b7k85__range_hidden_honors_unprotect_after_reopening() {
     assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
 }
 
+/// Excel 16.0.20625, mac1 Windows case 18.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__auto_filter_uses_the_last_calculated_value_in_manual_mode() {
+    let (host, model, sheet) = blank_report();
+    invoke_kind(
+        &model,
+        &model.application(),
+        "Calculation",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4135)],
+    )
+    .unwrap();
+    fill(&host, (1, 1), &[&["Amount"], &["=C2"], &["1"]]);
+    let source = at(&host, 2, 3);
+    enter(&host, source, "20");
+    let calculate = || invoke_kind(&model, &sheet, "Calculate", InvokeKind::Method, vec![]).unwrap();
+    calculate();
+    enter(&host, source, "2");
+    let formula = at(&host, 2, 1);
+    let read = || {
+        let session = host.session.borrow();
+        project(
+            session.host(),
+            &ProjectionRequest { cells: vec![formula] },
+        )
+        .unwrap()
+        .cells()[0]
+            .value()
+            .clone()
+    };
+    assert!(matches!(read(), ProjectedValue::Stale(_)));
+
+    invoke_kind(
+        &model,
+        &range(&model, "A1:A3"),
+        "AutoFilter",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::text(">10")],
+    )
+    .unwrap();
+    let hidden = || {
+        let session = host.session.borrow();
+        session
+            .host()
+            .model()
+            .definitions()
+            .auto_filter(formula.sheet())
+            .unwrap()
+            .filtered_rows
+            .clone()
+    };
+    assert_eq!(hidden(), [3].into());
+    assert!(matches!(read(), ProjectedValue::Stale(_)));
+
+    calculate();
+    assert!(matches!(read(), ProjectedValue::Calculated { value, .. } if value == CalcValue::number(2.)));
+    assert_eq!(hidden(), [3].into());
+}
+
+/// Excel 16.0.20625, mac1 Windows case 57 with a warm file cache in Manual mode.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__auto_filter_uses_displayed_file_values_without_calculating() {
+    use existing_wire_support::d1::replace_part;
+
+    let worksheet = br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Amount</t></is></c></row>
+<row r="2"><c r="A2"><f>C2</f><v>20</v></c><c r="C2"><v>2</v></c></row>
+<row r="3"><c r="A3"><v>1</v></c></row></sheetData></worksheet>"#;
+    let package = replace_part(&blank_package(), "xl/worksheets/sheet1.xml", worksheet);
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Manual),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let formula = at(&host, 2, 1);
+    let receipt = || {
+        let session = host.session.borrow();
+        project(
+            session.host(),
+            &ProjectionRequest { cells: vec![formula] },
+        )
+        .unwrap()
+    };
+    assert!(matches!(receipt().cells()[0].value(), ProjectedValue::FileCached(_)));
+
+    invoke_kind(
+        &model,
+        &range(&model, "A1:A3"),
+        "AutoFilter",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::text(">10")],
+    )
+    .unwrap();
+    let view = receipt();
+    let value = view.cells()[0].value();
+    assert!(
+        matches!(value, ProjectedValue::Stale(stale)
+            if stale.file_cache().is_some()
+                && stale.displayed_value() == Some(CalcValue::number(20.))),
+        "{value:?}"
+    );
+    let session = host.session.borrow();
+    let filter = session.host().model().definitions().auto_filter(formula.sheet()).unwrap();
+    assert_eq!(filter.filtered_rows, [3].into());
+}
+
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
 /// host's own AutoFilter command; Worksheet.AutoFilterMode, FilterMode and ShowAllData read and clear it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

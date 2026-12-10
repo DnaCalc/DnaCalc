@@ -5,10 +5,10 @@
 //! hands out each formula cell's published result, never a value the evaluation computes itself.
 //!
 //! Nothing is staged, published or filed in the graph: the evaluation reads the state and the
-//! snapshot only. A read of a formula cell that has no published calculated value (a file cache,
-//! a refusal) is refused as CalcFml refuses a missing input. Explicit name diagnostics,
-//! validation audits and filter decisions also refuse stale or qualified cached inputs
-//! through a shared current-value context. Rendering keeps its published-value policy.
+//! snapshot only. Explicit name diagnostics and validation audits refuse stale or qualified
+//! cached inputs through a shared current-value context. Rendering uses published values.
+//! Value filters can explicitly observe the held worksheet values Excel filters on, including
+//! permitted file caches. A formula with no readable value still produces a missing input.
 //! Selected names can separately admit an owned NameCalculationWork. That explicit
 //! pass can retain user-function effects across yields without publishing a cell;
 //! ordinary detached contexts and diagnostics keep their existing read-only policy.
@@ -20,7 +20,7 @@ mod name_inspection;
 pub use calculation::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use name_inspection::DependencySpelling;
 
-use crate::read::{Progress, RecalcView, SnapshotCatalog, WorkbookReader};
+use crate::read::{BoundarySnapshot, Progress, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::result::NotModeled;
 use crate::spill::SpillIndex;
 use crate::state::EngineState;
@@ -31,16 +31,19 @@ use calc_fml::{
     PlanCache, compile_loaded_with, evaluate, instantiate, parse_formula,
 };
 use calc_value::{CalcValue, CellKey, NumericMode};
-use std::cell::Cell;
+use std::{cell::Cell, collections::BTreeSet};
 use std::sync::Arc;
 
-/// Which published values a detached consumer is allowed to consume. Neither policy
+/// Which stored values a detached consumer is allowed to consume. No policy
 /// admits calculation, effects, graph edges or publication.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetachedReadPolicy {
     /// A display may inspect historical published values. The outcome makes no
     /// claim that its inputs are current.
     PublishedValues,
+    /// Read held worksheet values, including permitted file caches. Reading them
+    /// leaves their provenance and calculation obligations in place.
+    DisplayedValues,
     /// A diagnostic or authoring decision refuses stale and external-cache inputs.
     CurrentValues,
 }
@@ -57,6 +60,7 @@ pub struct DetachedEvaluationContext<'a> {
     all_values_current: bool,
     progress: Progress,
     spills: SpillIndex,
+    displayed: Option<BoundarySnapshot>,
 }
 
 impl<'a> DetachedEvaluationContext<'a> {
@@ -92,7 +96,7 @@ impl<'a> DetachedEvaluationContext<'a> {
         }
         let mut stale = match policy {
             DetachedReadPolicy::CurrentValues => state.stale(inputs).expect("revision checked"),
-            DetachedReadPolicy::PublishedValues => Vec::new(),
+            DetachedReadPolicy::PublishedValues | DetachedReadPolicy::DisplayedValues => Vec::new(),
         };
         if policy == DetachedReadPolicy::CurrentValues
             && state
@@ -132,6 +136,14 @@ impl<'a> DetachedEvaluationContext<'a> {
                     .is_some_and(|calculation| !qualified && !calculation.reads_external_links());
             }
         }
+        let displayed = (policy == DetachedReadPolicy::DisplayedValues).then(|| {
+            BoundarySnapshot::capture(
+                state,
+                inputs,
+                &crate::CalcScope::Range(Vec::new()),
+                &BTreeSet::new(),
+            )
+        });
         Ok(Self {
             state,
             inputs,
@@ -141,6 +153,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             all_values_current,
             progress,
             spills: SpillIndex::default(),
+            displayed,
         })
     }
 
@@ -171,11 +184,12 @@ impl<'a> DetachedEvaluationContext<'a> {
         RecalcView {
             linked_workbooks: &self.state.linked_workbooks,
             cached_observation: false,
+            displayed_values: self.displayed.is_some(),
             caller: None,
             scope: None,
             range_refused: None,
             boundary: None,
-            boundary_caches: None,
+            boundary_caches: self.displayed.as_ref(),
             boundary_used: None,
             inputs: self.inputs,
             state: self.state,
@@ -188,7 +202,7 @@ impl<'a> DetachedEvaluationContext<'a> {
     }
 
     /// Read a returned reference through the same freshness and occupancy policy as
-    /// the expression that produced it, without falling back to display caches.
+    /// the expression that produced it.
     pub fn read_cell(&self, at: CellKey) -> Result<CalcValue, NotModeled> {
         use calc_fml::reference::{CellRead, ReferenceReader};
         if self.inputs.sheet_by_id(at.sheet()).is_none()

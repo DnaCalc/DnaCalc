@@ -294,6 +294,7 @@ impl NameCalculationWork {
         let view = RecalcView {
             linked_workbooks: &state.linked_workbooks,
             cached_observation: false,
+            displayed_values: false,
             caller: None,
             scope: None,
             range_refused: None,

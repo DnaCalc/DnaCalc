@@ -738,6 +738,7 @@ impl<'a> EvalShared<'a> {
         RecalcView {
             linked_workbooks: self.linked_workbooks,
             cached_observation: false,
+            displayed_values: false,
             inputs,
             state,
             progress: self.progress,

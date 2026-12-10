@@ -1,4 +1,4 @@
-//! AutoFilter commands use detached CalcFml criteria evaluation over published values.
+//! AutoFilter commands use detached CalcFml criteria evaluation over worksheet values.
 use crate::value::{CellKey, CoreRef, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 use crate::{CellEdit, HostState, ProjectedValue, ProjectionRequest};
 pub use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
@@ -131,8 +131,8 @@ pub enum FilterChange {
         /// New criterion, or `None` to clear the column's criterion.
         criteria: Option<FilterCriteria>,
     },
-    /// Set one column's criterion, first enabling the filter over `area` when the sheet has none
-    /// (what `Range.AutoFilter Field, Criteria` does): one command, one undo step.
+    /// Set one column's criterion from displayed values as `Range.AutoFilter Field, Criteria`
+    /// does, first enabling the filter over `area` when the sheet has none.
     EnableColumn {
         /// Range containing the header row and the data rows, used only when no filter exists.
         area: GridArea,
@@ -296,6 +296,11 @@ pub(crate) fn prepare_for(
         return Err(refusal("on rows containing tables is not modelled"));
     }
 
+    let value_policy = if matches!(change, FilterChange::EnableColumn { .. }) {
+        DetachedReadPolicy::DisplayedValues
+    } else {
+        DetachedReadPolicy::CurrentValues
+    };
     let mut seed = None;
     let change = match change {
         FilterChange::EnableColumn {
@@ -370,7 +375,12 @@ pub(crate) fn prepare_for(
             if !f.valid() {
                 return Err(refusal("criteria exceed supported limits"));
             }
-            f.filtered_rows = apply(host, &f, staged_styles.as_ref().unwrap_or(host.styles()))?;
+            f.filtered_rows = apply(
+                host,
+                &f,
+                staged_styles.as_ref().unwrap_or(host.styles()),
+                value_policy,
+            )?;
             Some(f)
         }
     };
@@ -407,7 +417,11 @@ pub(crate) fn apply(
     host: &HostState,
     filter: &AutoFilter,
     styles: &calc_doc_model::StyleTable,
+    value_policy: DetachedReadPolicy,
 ) -> Result<BTreeSet<u32>, String> {
+    if filter.columns.is_empty() {
+        return Ok(BTreeSet::new());
+    }
     let first = filter.area.first().row() + 1;
     let mut work = filter
         .columns
@@ -437,17 +451,29 @@ pub(crate) fn apply(
                 .map(move |row| CellKey::new(filter.area.sheet(), row, *col).unwrap())
         })
         .collect();
+    let policy = if filter
+        .columns
+        .values()
+        .any(|criteria| matches!(criteria, FilterCriteria::Color { .. }))
+    {
+        DetachedReadPolicy::CurrentValues
+    } else {
+        value_policy
+    };
     let context = DetachedEvaluationContext::new_with_numeric_mode(
         &host.engine,
         host.model(),
-        DetachedReadPolicy::CurrentValues,
+        policy,
         &host.options.numeric,
     )
     .map_err(refusal)?;
     if cells.into_iter().any(|at| context.read_cell(at).is_err()) {
-        return Err(refusal(
-            "needs current calculated values; calculate the range before applying criteria",
-        ));
+        let detail = if policy == DetachedReadPolicy::DisplayedValues {
+            "needs displayed formula values; calculate the range before applying criteria"
+        } else {
+            "needs current calculated values; calculate the range before applying criteria"
+        };
+        return Err(refusal(detail));
     }
     let mut plans = Vec::new();
     let mut colors = Vec::new();
@@ -945,7 +971,7 @@ fn collect_filter_values(
     let excluded = if let Some(criteria) = f.columns.get(&column) {
         let mut single = AutoFilter::new(f.area);
         single.columns.insert(column, criteria.clone());
-        apply(host, &single, host.styles())?
+        apply(host, &single, host.styles(), DetachedReadPolicy::CurrentValues)?
     } else {
         BTreeSet::new()
     };

@@ -1151,7 +1151,12 @@ pub(crate) fn prepare(
                     .retain(|r| *r > area.first().row() && *r <= area.last().row());
                 if !filter.unsupported && old.filter.as_ref().is_none_or(|f| f.area != filter.area)
                 {
-                    filter.filtered_rows = crate::filter::apply(host, &filter, host.styles())?;
+                    filter.filtered_rows = crate::filter::apply(
+                        host,
+                        &filter,
+                        host.styles(),
+                        calc_engine::DetachedReadPolicy::CurrentValues,
+                    )?;
                 }
                 table.filter = Some(filter);
             }
