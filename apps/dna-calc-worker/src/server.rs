@@ -398,6 +398,7 @@ mod mixed_range_tests {
 
 fn vba_run_outcome(
     record: calc_host_vba::InvocationRecord,
+    workbook: Outcome,
     current_directory: Option<String>,
     mount_writes: u64,
 ) -> wire::VbaRunOutcome {
@@ -468,6 +469,7 @@ fn vba_run_outcome(
     wire::VbaRunOutcome {
         entry: record.entry,
         outcome,
+        workbook: Box::new(workbook),
         dialogs,
         denials,
         current_directory,
@@ -1523,6 +1525,7 @@ impl Server {
                     result.map(Reply::F12Handled)
                 }
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
+                    let started = crate::services::now_ms();
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
                     let record = files.with(|| match request {
@@ -1535,6 +1538,7 @@ impl Server {
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
                         record,
+                        self.outcome(true, None, crate::services::now_ms() - started),
                         current_directory,
                         mount_writes,
                     )))

@@ -618,18 +618,44 @@ impl Controller {
     }
 
     pub(crate) fn click_shape(&self, sheet: Sheet, id: u32) {
+        self.run_vba_command(Request::ClickShape { sheet, id });
+    }
+
+    fn run_vba_command(&self, request: Request) {
         let controller = *self;
-        self.ask(Request::ClickShape { sheet, id }, move |reply| {
-            let Reply::VbaRun(report) = reply else { return };
-            let message = match report.outcome {
-                wire::VbaOutcome::Success { .. } => return,
-                wire::VbaOutcome::RuntimeError { number, description } => format!("VBA error {number}. {description}"),
-                wire::VbaOutcome::Refused { reason, .. }
-                | wire::VbaOutcome::NotCallable(reason)
-                | wire::VbaOutcome::Failed(reason) => reason,
-                wire::VbaOutcome::NotAvailableHere { member, .. } => format!("{member} is unavailable here."),
-            };
-            controller.say(message, true);
+        let generation = self.generation.get_untracked();
+        self.after_input(move || {
+            if controller.generation.get_untracked() != generation {
+                return;
+            }
+            controller.pending_actions.update(|n| *n += 1);
+            controller.send_command(request, None, move |reply, _| {
+                controller.pending_actions.update(|n| *n = n.saturating_sub(1));
+                if controller.generation.get_untracked() != generation {
+                    return;
+                }
+                let report = match reply {
+                    Ok(Reply::VbaRun(report)) => report,
+                    Ok(_) => return controller.say("The workbook did not report the macro result", true),
+                    Err(reason) => return controller.say(reason, true),
+                };
+                controller.applied(&report.workbook, true);
+                let message = match report.outcome {
+                    wire::VbaOutcome::Success { .. } => {
+                        return controller.say(format!("Ran {}", report.entry), false);
+                    }
+                    wire::VbaOutcome::RuntimeError { number, description } => {
+                        format!("VBA error {number}. {description}")
+                    }
+                    wire::VbaOutcome::Refused { reason, .. }
+                    | wire::VbaOutcome::NotCallable(reason)
+                    | wire::VbaOutcome::Failed(reason) => reason,
+                    wire::VbaOutcome::NotAvailableHere { member, .. } => {
+                        format!("{member} is unavailable here.")
+                    }
+                };
+                controller.say(message, true);
+            });
         });
     }
 
@@ -3024,6 +3050,27 @@ mod template_lifecycle_tests {
                 self.inner.call(r, b, a);
             }
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_shape_click_uses_a_workbook_command_envelope() {
+        let root = Owner::new();
+        root.with(|| {
+            let transport = std::rc::Rc::new(HeldTransport::default());
+            let controller = Controller::with_transport(transport.clone());
+            let sheet = Sheet::of(controller.sheet.get_untracked().unwrap());
+            transport.hold.set(true);
+
+            controller.click_shape(sheet, 7);
+
+            let pending = transport.pending.borrow();
+            assert!(matches!(
+                pending.last().map(|(request, ..)| request),
+                Some(Request::Command(envelope))
+                    if envelope.request.as_ref() == &(Request::ClickShape { sheet, id: 7 })
+            ), "a macro click needs the command identity and the current workbook revision");
+        });
     }
 
     /// dc-dkxbo: while VBA is stopped in the desktop app's debugger, the command it stopped in

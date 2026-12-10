@@ -1391,10 +1391,12 @@ pub struct VbaDenialRecord {
 }
 
 /// Full report of one [`Request::RunVbaProcedure`] execution.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VbaRunOutcome {
     pub entry: String,
     pub outcome: VbaOutcome,
+    /// Workbook state after the invocation, including effects before a VBA error.
+    pub workbook: Box<Outcome>,
     pub dialogs: Vec<VbaDialogRecord>,
     pub denials: Vec<VbaDenialRecord>,
     pub current_directory: Option<String>,
