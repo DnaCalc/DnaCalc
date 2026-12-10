@@ -382,7 +382,9 @@ impl WorkbookAutomation {
             OWNER,
             |session, reference| {
                 let range = reference.ok_or_else(geometry::type_mismatch)?;
-                self.guard_locked(session, range)?;
+                for area in range.areas() {
+                    self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Format)?;
+                }
                 let mut stages = Vec::new();
                 for area in range.areas() {
                     stages.extend(plan(*area)?);

@@ -497,7 +497,7 @@ impl WorkbookAutomation {
         patch: impl Fn() -> Result<FormatPatch, AutoError>,
     ) -> Reply {
         format_arity(call, 1)?;
-        self.mutate_areas_with_owner(target, call, OWNER, |_, range| {
+        self.mutate_format_areas(target, call, OWNER, |_, range| {
             let patch = patch()?;
             patch.validate().map_err(|_| format_error())?;
             Ok(SessionCommand::Command(WorkbookCommand::FormatCells {

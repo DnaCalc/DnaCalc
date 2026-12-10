@@ -21172,7 +21172,10 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     let r = put(&edge("D4"), "LineStyle", vec![AutoValue::I4(1)]);
     assert!(protected_error(&r), "a border on a locked cell: {r:?}");
     assert_eq!(i4(&model, &edge("D4"), "LineStyle"), -4142);
-    assert!(put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]).is_ok());
+    // A border is a cell format: without AllowFormattingCells it is 1004 on an unlocked cell too (ww24/b case 1,
+    // fmtUnlockedCell; dc-g4sfl).
+    let r = put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]);
+    assert!(protected_error(&r), "a border on an unlocked cell: {r:?}");
     // A conditional format.
     let conditions = obj(invoke(&model, &range(&model, "D4"), "FormatConditions", vec![]).unwrap());
     let r = method(
@@ -24579,4 +24582,32 @@ fn dc_g4sfl_boolean_format_properties_take_numbers() {
     let row = range(&model, "2:2");
     invoke_kind(&model, &row, "Hidden", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
     assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
+}
+
+/// A macro's cell format on a protected sheet (mvr1 suspicion, settled by Excel 16.0 ww24/b case 1 and mac1-answers-2
+/// step 37): without AllowFormattingCells, Font.Bold is 1004 on an unlocked cell as on a locked one; with it both
+/// work; UserInterfaceOnly lets both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g4sfl_cell_formats_follow_allow_formatting_cells() {
+    let (_host, model, _) = blank_report();
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(&model, &range(&model, "A2"), "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    let protect = |uio: bool, formatting: bool| {
+        let _ = invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]);
+        let mut args = vec![AutoValue::Missing; 6];
+        args[4] = AutoValue::Bool(uio);
+        args[5] = AutoValue::Bool(formatting);
+        invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args).unwrap();
+    };
+    let bold = |address: &str| put_font(&model, &font(&model, address), "Bold", AutoValue::Bool(true));
+    let refused = |reply: Reply| matches!(reply, Err(AutoError::Excel { number: 1004, .. }));
+    protect(false, false);
+    assert!(refused(bold("A2")), "unlocked, no AllowFormattingCells");
+    assert!(refused(bold("D2")), "locked, no AllowFormattingCells");
+    protect(false, true);
+    bold("A2").unwrap();
+    bold("D2").unwrap();
+    protect(true, false);
+    bold("A3").unwrap();
 }
