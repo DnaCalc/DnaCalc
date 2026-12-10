@@ -44,7 +44,8 @@ impl SessionAccess {
     }
 }
 
-/// Set by `Application.Quit` from any COM call; the desktop's message loop ends when it is set.
+/// Set by `Application.Quit` from any COM call; the desktop's message loop takes it, asks about a
+/// changed workbook as closing the window does, and ends unless the person cancels.
 pub(crate) static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Session access for the workbook profile.
@@ -74,8 +75,10 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     fn path(&self) -> Result<String, calc_object_model::AutoError> {
         self.application.path()
     }
-    /// Application.Quit: the message loop sees the request and ends the process (dc-aei0r). Excel's
-    /// question about unsaved workbooks is not asked yet (dc-4ov5z).
+    /// Application.Quit: the message loop sees the request once this call has returned, asks Save,
+    /// Don't Save or Cancel about a changed workbook (unless DisplayAlerts is off, when the changes
+    /// are discarded), and ends the process unless the person cancels (dc-aei0r, dc-4ov5z).
+    /// Workbook_BeforeClose is not raised yet.
     fn quit(&self) -> Result<(), calc_object_model::AutoError> {
         QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(())

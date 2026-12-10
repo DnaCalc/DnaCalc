@@ -104,6 +104,12 @@ impl HostRuntime {
         self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))
     }
 
+    /// `Application.DisplayAlerts`: false when a caller asked the application not to ask the person
+    /// (closing a changed workbook then discards its changes, as Excel's `Quit` does).
+    pub fn display_alerts(&self) -> bool {
+        self.app.display_alerts.get()
+    }
+
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.
     pub fn announce_selection(&self, actor: Actor, workbook: u64) {
         self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: 1 });

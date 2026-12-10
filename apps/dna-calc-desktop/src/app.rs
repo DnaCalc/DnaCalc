@@ -8,6 +8,8 @@
 //! and a fetch route without a cross-origin restriction. No behaviour lives here that a native UI
 //! would have to redo. The window chain, the WebView2 host and its bridge are
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
+mod closing;
+
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
 use crate::fetch::ThreadedFetch;
 use crate::file_import::LocalFiles;
@@ -320,7 +322,12 @@ impl App {
     fn post_to(&self, channel: u32, text: &str, bytes: Option<&[u8]>) {
         // Legacy tile admission, fragments and completion need one ordered message stream.
         // A WebView2 string can arrive before an earlier shared-buffer event.
-        let ordered_tile = text == wire::TILE_TAG;
+        self.post_in_order(channel, text, bytes, text == wire::TILE_TAG);
+    }
+
+    /// Posts one message. `ordered` sends its bytes inside the string (`text U+0001 base64`), in order
+    /// with every other string; otherwise they go in a shared buffer, which may arrive later.
+    fn post_in_order(&self, channel: u32, text: &str, bytes: Option<&[u8]>, ordered: bool) {
         let channel_text;
         let text = if channel == 0 {
             text
@@ -332,7 +339,7 @@ impl App {
             return;
         };
         let result = match bytes {
-            Some(bytes) if !ordered_tile => web.post_shared(text, bytes),
+            Some(bytes) if !ordered => web.post_shared(text, bytes),
             _ => web.post(text, bytes),
         };
         if let Err(why) = result {
@@ -435,9 +442,13 @@ impl App {
         Ok(calc_skin_host::WireSession::new(session))
     }
 
+    /// A level-1 frame's tile fragments must reach the page before the frame that names them: the
+    /// page refuses a frame whose tiles have not all arrived ("Worksheet window is incomplete"), and
+    /// WebView2 may deliver a string before a shared buffer posted earlier. Every level-1 packet
+    /// therefore travels as one ordered string, as on the loopback carrier.
     fn post_skin_packets(&self, channel: u32, packets: Vec<(String, Option<Vec<u8>>)>) {
         for (control, bytes) in packets {
-            self.post_to(channel, &control, bytes.as_deref());
+            self.post_in_order(channel, &control, bytes.as_deref(), true);
         }
     }
 
@@ -1407,13 +1418,25 @@ Open the download page now?"
         app.start_com_addins_when_workbook_ready();
     }
     let _ = o.hidden;
+    // Closing the window asks about a changed workbook first (dc-dac89). The handler holds the app
+    // weakly: the shell outlives it.
+    {
+        let weak = Rc::downgrade(&app);
+        shell.set_close_handler(Some(Rc::new(move || {
+            weak.upgrade().is_none_or(|app| app.may_close())
+        })));
+    }
     let timer = ThreadTimer::start(TICK_ID, TICK_MS);
-    // The loop ends when the page asks (the probe) or when the person closes the window.
+    // The loop ends when the page asks (the probe), when the person closes the window, or when a
+    // COM client's Application.Quit is not cancelled (dc-4ov5z).
     run_message_loop(
         || {
-            app.quit.get()
-                || crate::automation::QUIT_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
-                || calc_platform_desktop::client_size(frame).is_none()
+            if crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
+                && app.may_quit()
+            {
+                app.quit.set(true);
+            }
+            app.quit.get() || calc_platform_desktop::client_size(frame).is_none()
         },
         |message| match message {
             ThreadMessage::Timer(TICK_ID) => app.tick(),
