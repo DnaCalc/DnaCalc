@@ -50,11 +50,19 @@ impl ProjectGrant {
     /// The person enabled macros for a file of `origin`; refused for a file whose origin blocks
     /// them, whatever the person asks.
     pub fn person_enabled(origin: FileOrigin) -> Result<Self, MacroBlock> {
+        Self::person_enabled_under(origin, calc_macro_security::VbaPolicy::Full)
+    }
+
+    /// The person enabled macros for an allowed origin under the selected execution policy.
+    pub fn person_enabled_under(
+        origin: FileOrigin,
+        policy: calc_macro_security::VbaPolicy,
+    ) -> Result<Self, MacroBlock> {
         match origin.block() {
             Some(block) => Err(block),
             None => Ok(Self {
                 reason: GrantReason::PersonEnabled,
-                policy: calc_macro_security::VbaPolicy::Full,
+                policy,
             }),
         }
     }
@@ -62,9 +70,14 @@ impl ProjectGrant {
     /// The person unblocked `origin`'s file: the one route past a Mark of the Web or network
     /// block, taken only from the page's Unblock and enable button, behind its warning.
     pub fn person_unblocked(origin: FileOrigin) -> Self {
+        Self::person_unblocked_under(origin, calc_macro_security::VbaPolicy::Full)
+    }
+
+    /// The person unblocked the workbook under the selected execution policy.
+    pub fn person_unblocked_under(origin: FileOrigin, policy: calc_macro_security::VbaPolicy) -> Self {
         Self {
             reason: GrantReason::PersonUnblocked(origin.block()),
-            policy: calc_macro_security::VbaPolicy::Full,
+            policy,
         }
     }
 

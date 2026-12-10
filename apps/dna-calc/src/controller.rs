@@ -2005,9 +2005,11 @@ impl Controller {
                     button: Some(MacroButton::Enable),
                 }),
                 wire::MacroStatus::Blocked { reason } => Some(MacroBar {
-                    text: format!(
-                        "{reason}. Warning: unblocking lets its macros run with your access to files and the network; unblock only a file you trust"
-                    ),
+                    text: if summary.macro_policy.level() == MacroSecurity::Guarded {
+                        format!("{reason}. Unblocking lets its macros run at the Guarded level.")
+                    } else {
+                        format!("{reason}. Warning: unblocking lets its macros run with your access to files and the network; unblock only a file you trust")
+                    },
                     button: Some(MacroButton::Unblock),
                 }),
                 wire::MacroStatus::None | wire::MacroStatus::Enabled if blocked.is_some() => {
