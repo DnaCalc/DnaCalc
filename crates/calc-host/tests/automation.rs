@@ -8801,7 +8801,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.ClearComments Method()",
                 ],
-                Some(unmodelled("Range.ClearComments")),
+                None,
             ),
             (
                 "xlcFormatNumber",
@@ -18430,6 +18430,101 @@ fn dc_2rjye__paste_special_comments_copies_a_real_note_and_validation_does_not()
     assert_eq!(notes_at("L40"), 1, "xlPasteComments copies the note");
     assert_eq!(cell_text_of(&model, "S!L40"), "", "and not the contents");
     assert_eq!(notes_at("A2"), 1, "the source keeps its note");
+}
+
+/// Excel's Range.ClearComments removes legacy cell comments.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__clear_comments_preserves_neighbouring_notes_and_cells() {
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(
+                include_bytes!("fixtures/d2/structural-base.xlsx").to_vec(),
+            )),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheet = host
+        .session
+        .borrow()
+        .host()
+        .sheets()
+        .iter()
+        .find(|sheet| sheet.name().text().to_string_lossy() == "S")
+        .unwrap()
+        .id();
+    let notes = || {
+        host.session
+            .borrow()
+            .host()
+            .model()
+            .definitions()
+            .review_notes(sheet)
+            .iter()
+            .map(|note| note.at)
+            .collect::<Vec<_>>()
+    };
+    let cell = range(&model, "S!A2");
+    let other = range(&model, "S!L40");
+    let call = |target, name, args| invoke_kind(&model, target, name, InvokeKind::Method, args);
+    call(&cell, "Copy", vec![]).unwrap();
+    call(&other, "PasteSpecial", vec![AutoValue::I4(-4144)]).unwrap();
+    let removed = CellKey::new(sheet, 2, 1).unwrap();
+    let kept = CellKey::new(sheet, 40, 12).unwrap();
+    assert!(notes().contains(&removed));
+    assert!(notes().contains(&kept));
+    let before = cell_text_of(&model, "S!A2");
+    let result = call(&cell, "ClearComments", vec![]);
+    assert!(matches!(result, Ok(AutoValue::Empty)), "{result:?}");
+    assert!(!notes().contains(&removed));
+    assert!(notes().contains(&kept));
+    assert_eq!(cell_text_of(&model, "S!A2"), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__clear_comments_honors_unprotect_after_reopening() {
+    let open = |bytes| {
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(bytes)),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap(),
+        )
+    };
+    let sheet = |model: &WorkbookAutomation| {
+        let sheets = obj(invoke(model, &model.application(), "Worksheets", vec![]).unwrap());
+        obj(invoke(model, &sheets, "Item", vec![AutoValue::text("S")]).unwrap())
+    };
+    let (host, model) = open(include_bytes!("fixtures/d2/structural-base.xlsx").to_vec());
+    invoke_kind(&model, &sheet(&model), "Protect", InvokeKind::Method, vec![]).unwrap();
+    let mut saved = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved)
+        .unwrap();
+
+    let (reopened, model) = open(saved);
+    let sheet = sheet(&model);
+    let target = range(&model, "S!A2");
+    let clear = || invoke_kind(&model, &target, "ClearComments", InvokeKind::Method, vec![]);
+    let sheet_id = reopened.session.borrow().host().sheets()[0].id();
+    let target_at = CellKey::new(sheet_id, 2, 1).unwrap();
+    let note_present = || {
+        reopened.session.borrow().host().model().definitions().review_notes(sheet_id)
+            .iter().any(|note| note.at == target_at)
+    };
+    assert!(note_present());
+    assert!(matches!(clear(), Err(AutoError::Excel { number: 1004, .. })));
+    assert!(note_present());
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    assert!(!reopened.session.borrow().host().sheet_contents_protected(sheet_id));
+    clear().unwrap();
+    assert!(!note_present());
 }
 
 /// dc-oxh8w.67: `Series.Border` (Color, ColorIndex, LineStyle, Weight) and `ColorIndex` of the chart-area borders: stated,

@@ -103,6 +103,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "_Default", InvokeKind::Put, Self::put_default);
         handlers.on("Range", "Item", InvokeKind::Put, Self::put_item);
         handlers.on("Range", "Clear", InvokeKind::Method, Self::clear_range);
+        handlers.on("Range", "ClearComments", InvokeKind::Method, Self::clear_comments);
         handlers.on(
             "Range",
             "ClearContents",
@@ -395,6 +396,29 @@ impl WorkbookAutomation {
             edits.extend(areas.iter().map(|&area| CellEdit::Clear { area }));
             Ok(SessionCommand::Edit { edits })
         })
+    }
+
+    fn clear_comments(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let refuse = |why| AutoError::not_modelled(format!("Range.ClearComments: {why}"), OWNER);
+        self.mutate_pre(
+            target,
+            call,
+            OWNER,
+            |session, reference| {
+                let range = reference.ok_or_else(geometry::type_mismatch)?;
+                self.guard_locked(session, range)?;
+                let edits = crate::review::prepare_clear_legacy_notes(session.host(), range)
+                    .map_err(refuse)?;
+                if !edits.is_empty()
+                    && let Some(error) = session.execute(SessionCommand::Edit { edits }).error
+                {
+                    return Err(refuse(error.to_string()));
+                }
+                Ok(PreWrite::Done)
+            },
+            |_, _| Err(geometry::type_mismatch()),
+        )
     }
 
     fn clear_contents(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

@@ -1,7 +1,7 @@
 //! Authored review operations share the workbook transaction, history and save route.
 use crate::{CellEdit, HostState};
 use calc_doc_model::{NoteStylePatch, ReviewNote, ReviewSource};
-use calc_value::{CellKey, SheetId};
+use calc_value::{CellKey, ReferenceLike, SheetId};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,10 +263,35 @@ fn check_text(text: &str) -> Result<(), String> {
         Ok(())
     }
 }
+
+/// Remove legacy comments in the selected areas through the workbook's review edit.
+pub(crate) fn prepare_clear_legacy_notes(
+    host: &HostState,
+    range: &ReferenceLike,
+) -> Result<Vec<CellEdit>, String> {
+    let sheet = range.sheet();
+    let original = host.model().definitions().review_notes(sheet);
+    let mut notes = Vec::with_capacity(original.len());
+    for note in original {
+        if !range.areas().iter().any(|area| area.contains(note.at)) {
+            notes.push(note.clone());
+        } else if note.compatibility || note.source.as_ref().is_some_and(ReviewSource::threaded) {
+            return Err("Clearing threaded comments is unavailable".into());
+        }
+    }
+    if notes.len() == original.len() {
+        editable(host, sheet)?;
+        return Ok(Vec::new());
+    }
+    validate(host, sheet, &notes)?;
+    Ok(vec![CellEdit::ReviewNotes { sheet, notes }])
+}
+
 fn editable(host: &HostState, sheet: SheetId) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none()
+        || host.sheet_contents_protected(sheet)
         || host.loaded().sheet(sheet).is_some_and(|s| {
-            s.protected() || s.is_macro_sheet() || !s.review().unsupported.is_empty()
+            s.is_macro_sheet() || !s.review().unsupported.is_empty()
         })
     {
         return Err(
