@@ -785,19 +785,36 @@ impl WorkbookAutomation {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        // Case 76 measured Excel accepting 3 and -1 and reading back 0 and 1.
-        let setting = match geometry::integer(call.arg(0))? {
-            0 | 3 => CancelKey::Disabled,
-            -1 | 1 => CancelKey::Interrupt,
-            2 => CancelKey::ErrorHandler,
-            _ => {
-                return Err(AutoError::not_modelled(
-                    "Application.EnableCancelKey value",
-                    "dc-xki2a",
-                ));
-            }
+        let mismatch = || AutoError::excel(13, "Type mismatch");
+        let number = match call.arg(0) {
+            AutoValue::Empty | AutoValue::Bool(false) => 0.0,
+            AutoValue::Bool(true) => -1.0,
+            AutoValue::Null => return Err(AutoError::excel(94, "Invalid use of Null")),
+            AutoValue::Date(value) => *value,
+            AutoValue::Currency(value) => *value as f64 / 10_000.0,
+            AutoValue::Text(value) => value
+                .to_string_lossy()
+                .trim()
+                .parse()
+                .map_err(|_| mismatch())?,
+            value => super::report_draw::number(value).map_err(|_| mismatch())?,
         };
-        self.runtime().app.set_cancel_key(setting);
+        let whole = number.round_ties_even();
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&whole) {
+            return Err(AutoError::excel(6, "Overflow"));
+        }
+        // Case 79 varied the prior setting. Non-enum Long values toggle between 0 and 1.
+        let runtime = self.runtime();
+        let setting = match whole as i32 {
+            0 => CancelKey::Disabled,
+            1 => CancelKey::Interrupt,
+            2 => CancelKey::ErrorHandler,
+            _ if matches!(runtime.app.cancel_key(), CancelKey::Disabled) => {
+                CancelKey::Interrupt
+            }
+            _ => CancelKey::Disabled,
+        };
+        runtime.app.set_cancel_key(setting);
         Ok(AutoValue::Empty)
     }
 

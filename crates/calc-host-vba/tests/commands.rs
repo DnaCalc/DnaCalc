@@ -263,6 +263,63 @@ End Sub
     }
 }
 
+/// Excel 16.0.20625, mac1 case 79: non-enum Long values toggle the existing setting.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__enable_cancel_key_coerces_and_toggles_the_current_setting() {
+    const SOURCE: &str = r#"
+Public Function TrySetting(ByVal previous As Long, ByVal setting As Variant) As String
+ Dim number As Long
+ Application.EnableCancelKey = previous
+ On Error Resume Next
+ Application.EnableCancelKey = setting
+ number = Err.Number
+ Err.Clear
+ On Error GoTo 0
+ TrySetting = CStr(number) & "/" & CStr(Application.EnableCancelKey)
+End Function
+Public Function TryNull() As String
+ TryNull = TrySetting(2, Null)
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        for (previous, setting, expected) in [
+            (1.0, ProcedureArg::Number(-1.0), "0/0"),
+            (0.0, ProcedureArg::Number(3.0), "0/1"),
+            (2.0, ProcedureArg::Number(4.0), "0/0"),
+            (2.0, ProcedureArg::Number(f64::from(i32::MIN)), "0/0"),
+            (0.0, ProcedureArg::Number(f64::from(i32::MAX)), "0/1"),
+            (0.0, ProcedureArg::Bool(true), "0/1"),
+            (2.0, ProcedureArg::Bool(false), "0/0"),
+            (2.0, ProcedureArg::Empty, "0/0"),
+            (2.0, ProcedureArg::Number(0.5), "0/0"),
+            (1.0, ProcedureArg::Number(1.5), "0/2"),
+            (1.0, ProcedureArg::Number(2.5), "0/2"),
+            (0.0, ProcedureArg::Text("2".into()), "0/2"),
+            (2.0, ProcedureArg::Text("x".into()), "13/2"),
+        ] {
+            let run = owner.run_procedure(
+                &mut session,
+                "TrySetting",
+                &[ProcedureArg::Number(previous), setting],
+            );
+            assert_eq!(
+                run.outcome,
+                Outcome::Success(ProcedureResult::Text(expected.into())),
+                "{backend:?}: {run:?}"
+            );
+        }
+        let run = owner.run_procedure(&mut session, "TryNull", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("94/2".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn small_scroll_applies_signed_row_and_column_deltas() {
