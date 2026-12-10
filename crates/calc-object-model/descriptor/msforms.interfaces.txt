@@ -10,3 +10,6 @@
 # "enums" list, which this file predates and which the constants table supplies instead:
 #   com-descriptor --facts <fm20_typelib_facts.v1.json> --out crates/calc-object-model/descriptor/msforms.json \
 #       --constants-out crates/calc-vba/src/msforms_constants.rs
+# dc-mctwe (2026-12-08): the nonextensible flags come from the registered MSForms
+# type library 2.0, file version 16.0.20625.20044. All 125 type IDs matched the fact file.
+# Preserve those flags by type ID when regenerating the descriptors from the fact file.
