@@ -34,7 +34,7 @@ use touchstone_client::{Client, Priority};
 
 const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
 [--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
-[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME>]";
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME>] [--dry]";
 
 /// Excel requests never carry more calls than this (the plan's measured bulk request).
 const MAX_REQUEST: usize = 62_500;
@@ -46,6 +46,38 @@ const TARGET_REQUEST_SECONDS: f64 = 4.0;
 const CONFIRM_RESERVE_SECONDS: f64 = 12.0;
 /// At most this many differences of one cause (cluster key) are asked again alone per visit.
 const CONFIRM_PER_CLUSTER: usize = 4;
+/// dc-4pn60: functions on which Excel's worker has hung until the deadline killed it (the old
+/// sweep: BETADIST 2,450 of 2,450 cases unread, GAMMA.DIST 91%, BETA.DIST 78%, ...). Measured on
+/// 2026-12-11 with single calls: BETADIST(0.5, a, 2) answers in 0.2 s for a up to 1e200 and did not
+/// answer in 120 s at a = 1e300; BETADIST(0.5, a, a) answers in 0.2 s up to a = 1e307. Our engine is
+/// fast on all of them, so our time cannot flag these rows. Until the region is mapped, rows of
+/// these functions with an argument of magnitude 1e250 or more are not sent, and are counted as held.
+const EXCEL_HANG_PRONE: &[&str] = &[
+    "BETADIST",
+    "BETA.DIST",
+    "BETAINV",
+    "BETA.INV",
+    "GAMMADIST",
+    "GAMMA.DIST",
+    "GAMMAINV",
+    "GAMMA.INV",
+    "IRR",
+    "MUNIT",
+];
+const EXCEL_HANG_MAGNITUDE: f64 = 1e250;
+
+fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
+    fn big(value: &Value) -> bool {
+        match value {
+            Value::Array(items) => items.iter().any(big),
+            Value::Object(map) => map.values().any(big),
+            _ => super::rng::parse_hex_bits(value)
+                .is_some_and(|bits| f64::from_bits(bits).abs() >= EXCEL_HANG_MAGNITUDE),
+        }
+    }
+    EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big)
+}
+
 /// Our engine's time above which a case is asked alone (dc-4pn60).
 const SLOW_CASE_SECONDS: f64 = 0.05;
 /// At most this many such single requests per visit.
@@ -82,6 +114,8 @@ struct Options {
     /// A designed batch (`dnacalc-gen/1`) instead of the domain generators: the visit takes the
     /// batch's rows `skip..skip + cases` for the call to `function`.
     recipe: Option<(PathBuf, String)>,
+    /// Evaluate ours only, no Excel: print the time distribution and the slowest cases.
+    dry: bool,
 }
 
 impl Options {
@@ -101,11 +135,16 @@ impl Options {
             max_request: MAX_REQUEST,
             rev: "unknown".to_owned(),
             recipe: None,
+            dry: false,
         };
         let mut recipe_file = None;
         let mut batch = None;
         let mut it = raw.iter();
         while let Some(flag) = it.next() {
+            if flag == "--dry" {
+                opts.dry = true;
+                continue;
+            }
             let value = it
                 .next()
                 .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))?;
@@ -167,6 +206,9 @@ struct Counts {
     slow_note: Option<String>,
     /// Cases generated and evaluated but not asked: shaped rows past their half of the budget.
     unasked: usize,
+    /// Rows held back because Excel is known to hang on them (`excel_hang_risk`).
+    held: usize,
+    held_examples: Vec<Value>,
     requests: usize,
     excel_seconds: f64,
     ours_seconds: f64,
@@ -386,6 +428,9 @@ pub fn run(raw: &[String]) -> ExitCode {
 }
 
 fn visit(opts: &Options) -> Result<(), String> {
+    if opts.dry {
+        return dry(opts);
+    }
     let started = Instant::now();
     fs::create_dir_all(&opts.out_dir).map_err(|e| format!("{}: {e}", opts.out_dir.display()))?;
     let mut counts = Counts::default();
@@ -431,6 +476,59 @@ fn visit(opts: &Options) -> Result<(), String> {
 }
 
 type Prepared = (DomainSpec, Client, FuzzConfig);
+
+/// `--dry`: our engine's time per case over the visit's cases, without Excel (dc-4pn60: which
+/// inputs are slow). Prints the distribution and the 20 slowest cases as JSON lines.
+fn dry(opts: &Options) -> Result<(), String> {
+    let hints = super::hints::load_default_hints()?;
+    let spec = DomainSpec::for_function_with_hints(&opts.function, &hints)?;
+    let context = super::steer::touchstone_bulk_context();
+    let mut source = match &opts.recipe {
+        None => Source::Domain(Drawer::new(&spec, opts.seed)),
+        Some((file, name)) => Source::Recipe(RecipeRows::open(file, name, &opts.function)?),
+    };
+    let mut times: Vec<(f64, Vec<Value>, String)> = Vec::new();
+    while times.len() < opts.cases {
+        let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(MAX_REQUEST))?;
+        if cases.is_empty() {
+            break;
+        }
+        let seconds = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        times.extend(
+            seconds
+                .into_iter()
+                .zip(cases)
+                .map(|(t, c)| (t, c.args, c.prediction)),
+        );
+    }
+    times.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let n = times.len().max(1);
+    let at = |q: f64| {
+        times
+            .get(((n as f64 * q) as usize).min(n - 1))
+            .map_or(0.0, |t| t.0 * 1e3)
+    };
+    let refused = times.iter().filter(|t| t.2.starts_with("fault:")).count();
+    println!(
+        "{} dry: {} cases, refused {}, ms max {:.2} p0.1% {:.2} p1% {:.2} p10% {:.3} median {:.4}, over 50 ms {}",
+        opts.function,
+        times.len(),
+        refused,
+        at(0.0),
+        at(0.001),
+        at(0.01),
+        at(0.1),
+        at(0.5),
+        times.iter().filter(|t| t.0 > SLOW_CASE_SECONDS).count()
+    );
+    for (t, args, ours) in times.iter().take(20) {
+        println!(
+            "{}",
+            json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours})
+        );
+    }
+    Ok(())
+}
 
 /// The separators of a worker that answers at bulk priority. The probe waits 15 s; a busy bulk
 /// queue can take longer, so it is asked up to four times.
@@ -528,7 +626,14 @@ fn run_cases(
         let mut sendable = Vec::with_capacity(cases.len());
         let mut slow = Vec::new();
         for (case, seconds) in cases.into_iter().zip(ours) {
-            if seconds > SLOW_CASE_SECONDS {
+            if excel_hang_risk(&opts.function, &case.args) {
+                // Not sent: counted as held (not compared), a few kept as examples.
+                counts.held += 1;
+                counts.unread += 1;
+                if counts.held_examples.len() < 3 {
+                    counts.held_examples.push(Value::Array(case.args.clone()));
+                }
+            } else if seconds > SLOW_CASE_SECONDS {
                 slow.push(case);
             } else if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
                 counts.refused += 1;
@@ -881,7 +986,7 @@ fn write_visit(
     }
     // One summary per visit with at least one difference or refusal: the causes, their counts and
     // one example each, for the person who files beads.
-    if !differences.is_empty() || !refusals.is_empty() {
+    if !differences.is_empty() || !refusals.is_empty() || counts.held > 0 {
         let dir = opts.out_dir.join("visits");
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut clusters: BTreeMap<String, (usize, usize, Value)> = BTreeMap::new();
@@ -921,6 +1026,7 @@ fn write_visit(
             "refusals": refusals.iter().map(|(fault, (n, examples))| json!({
                 "fault": fault, "count": n, "examples": examples,
             })).collect::<Vec<_>>(),
+            "held": {"count": counts.held, "examples": counts.held_examples},
         });
         let path = dir.join(format!(
             "{}-{}-{}.json",
@@ -946,6 +1052,9 @@ fn write_visit(
     }
     if counts.unasked > 0 {
         stop.push_str(&format!("; {} shaped rows unasked", counts.unasked));
+    }
+    if counts.held > 0 {
+        stop.push_str(&format!("; {} held (Excel hang region)", counts.held));
     }
     let progress = opts.out_dir.join("progress.tsv");
     let fresh = fs::metadata(&progress).map_or(true, |meta| meta.len() == 0);
@@ -1024,6 +1133,25 @@ mod tests {
             .collect();
         assert_eq!(keys, again);
         assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+    }
+
+    #[test]
+    fn excel_hang_rows_are_held_for_prone_functions_only() {
+        let huge = vec![
+            json!("0x3ff0000000000000"),
+            json!(format!("0x{:016x}", 1e300f64.to_bits())),
+        ];
+        let modest = vec![
+            json!("0x3ff0000000000000"),
+            json!(format!("0x{:016x}", 1e200f64.to_bits())),
+        ];
+        assert!(excel_hang_risk("BETADIST", &huge));
+        assert!(!excel_hang_risk("BETADIST", &modest));
+        assert!(!excel_hang_risk("SUM", &huge));
+        assert!(excel_hang_risk(
+            "IRR",
+            &[json!({"range": [[huge[1].clone()]]})]
+        ));
     }
 
     #[test]
