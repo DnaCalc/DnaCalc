@@ -208,8 +208,8 @@ No Mac work now. What keeps the door open:
 4. **Signing is separate.** macOS needs an Apple Developer ID certificate (Apple Developer Program
    membership), the hardened runtime, notarisation with `notarytool` and stapling. The Sectigo
    certificate does not apply. This is an owner step of the same kind as `sign.ps1`.
-5. **What will not exist there:** XLL add-ins (Windows DLLs) and COM. CalcVBA and the engine are
-   portable.
+5. **What will not exist there:** Windows `.xll` files and COM. Add-ins recompiled for the Mac, CalcVBA
+   and the engine are portable ([MACOS_POLICY.md](../design/MACOS_POLICY.md)).
 6. **Cheapest first presence:** the `dnacalc` runner for `aarch64-apple-darwin`, with `serve`, as a
    tarball. It needs a Mac or a macOS build machine (the Apple SDK), which the project does not
    have; GitHub CI is disabled. A Homebrew formula is to macOS what winget is to Windows.
