@@ -1,7 +1,7 @@
 # AGENTS.md: how work is done in this repository
 
 This is the DNA Calc re-implementation: one Cargo workspace for CalcFunc, CalcFml, CalcEngine,
-CalcDoc and CalcHost, and the DNA Calc application. It is Excel only. The legacy
+CalcDoc and CalcHost, and the DNA Calc application. It is Excel only, and the Excel it matches is Excel for Windows on every platform (docs/design/MACOS_POLICY.md). The legacy
 repositories beside this checkout under `C:\Work\DnaCalc` (OxFunc, OxFml, OxCalc, OxDoc,
 DnaTreeCalc, DnaOneCalc and the others) are read-only inputs: port from them, never edit them.
 

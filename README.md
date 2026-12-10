@@ -2,6 +2,12 @@
 
 The re-implementation of DNA Calc, an Excel-compatible calculation stack written in Rust: the libraries **CalcFunc** (worksheet functions), **CalcFml** (formula language and number formats), **CalcEngine** (dependency-based calculation), **CalcDoc** (`.xlsx`/`.xlsm` representation with round-trip fidelity) and **CalcHost** (the authoritative workbook model and skin contract), and **DNA Calc** (Excel, notebook, tree and canvas skins). **DNA Calc - Formula Explorer** is its standalone formula-only build. Excel only. Windows, Linux and the browser (wasm) from the first version.
 
+## Goal
+
+**Compatible with Excel for Windows, on every platform.** A workbook, with its macros and add-ins, is meant to
+work the same on Windows, Linux, the Mac and in the browser. On a Mac too, the model is Excel for Windows and
+not Excel for Mac ([why](docs/design/MACOS_POLICY.md)).
+
 ## Where to start
 
 - `docs/plan/ROLLOUT_BRIEF.md`: the plan in ten minutes, the graph, the roll-out sequence.
