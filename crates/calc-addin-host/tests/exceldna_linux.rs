@@ -43,3 +43,33 @@ fn the_add_in_set_loads_an_excel_dna_add_in_and_calls_its_functions() {
     }
     host.close_addins().unwrap();
 }
+
+/// Native-only: dlopens the Excel-DNA Linux host and starts CoreCLR in the test process. The same add-in loaded again in
+/// one process after it was closed (Excel's Add-in Manager off and on) loads its managed side afresh and answers
+/// (dc-v6uj1): before, the second open called the released side's delegates and the process aborted.
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+fn the_same_add_in_loads_again_after_it_was_closed() {
+    let dir = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    let library = dir.join("ExcelDnaTest.xll");
+    let document = Document { workbook: "Book1", active_sheet: Some("Sheet1"), sheets: &[] };
+    for round in 0..3 {
+        let mut host = AddinHost::new(&document).unwrap();
+        host.load(&library).unwrap_or_else(|e| panic!("round {round}: {e}"));
+        let table = host.callables().unwrap();
+        assert_eq!(
+            table.call("DnaAdd", &[CalcValue::number(2.), CalcValue::number(f64::from(round))]).unwrap(),
+            CalcValue::number(2. + f64::from(round)),
+            "round {round}"
+        );
+        host.close_addins().unwrap();
+    }
+    // Unloaded and loaded again within one add-in set.
+    let mut host = AddinHost::new(&document).unwrap();
+    host.load(&library).unwrap();
+    host.unload(&library).unwrap();
+    host.load(&library).unwrap();
+    let table = host.callables().unwrap();
+    assert_eq!(table.call("DnaAdd", &[CalcValue::number(40.), CalcValue::number(2.)]).unwrap(), CalcValue::number(42.));
+    host.close_addins().unwrap();
+}
