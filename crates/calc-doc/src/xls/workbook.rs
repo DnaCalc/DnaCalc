@@ -471,8 +471,14 @@ fn supbook(record: &Record<'_>) -> Result<SupBookRecord, String> {
         let count = usize::from(c.u16(what).map_err(m)?);
         names.push(no_count_string(&mut c, count, what)?);
     }
+    // MS-XLS VirtualPath marks a specific or relative volume with a leading 1 before its volume code.
+    let encoded = if path.starts_with("\u{1}\u{1}") || path.starts_with("\u{1}\u{2}") {
+        &path[1..]
+    } else {
+        &path
+    };
     Ok(SupBookRecord::External {
-        path: super::v5::decode_url(&path),
+        path: super::v5::decode_url(encoded),
         sheets: names,
         names: Vec::new(),
     })

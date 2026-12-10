@@ -932,6 +932,11 @@ impl Definitions {
             .filter_map(|(index, book)| Some((u32::try_from(index + 1).ok()?, book.as_ref()?)))
     }
 
+    /// Whether a reserved external-reference position could not be read from the workbook.
+    pub fn has_unread_external_books(&self) -> bool {
+        self.external_books.iter().any(Option::is_none)
+    }
+
     /// Each link's number and the file name of the book it targets, for a typed formula's
     /// reference that names the book by file name (dc-ylr).
     pub fn external_file_names(&self) -> Vec<(u32, String)> {

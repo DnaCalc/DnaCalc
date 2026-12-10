@@ -424,6 +424,7 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "Name", InvokeKind::Get, Self::workbook_name);
         handlers.on("Workbook", "FullName", InvokeKind::Get, Self::full_name);
         handlers.on("Workbook", "Path", InvokeKind::Get, Self::path);
+        handlers.on("Workbook", "LinkSources", InvokeKind::Method, Self::link_sources);
         handlers.on(
             "Workbook",
             "ActiveSheet",
@@ -1380,6 +1381,50 @@ impl WorkbookAutomation {
             Ok(AutoValue::text(book_path(&self.book_full_name(&meta))))
         })
     }
+    /// Excel's xlExcelLinks returns a one-based list of saved workbook sources or Empty.
+    fn link_sources(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| {
+            if call.args.len() > 1 {
+                return Err(geometry::bad_count());
+            }
+            if !matches!(
+                call.arg(0),
+                AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0)
+            ) {
+                return Err(AutoError::not_modelled(
+                    "Workbook.LinkSources link type",
+                    OWNER,
+                ));
+            }
+            let unavailable = || {
+                AutoError::not_modelled("Workbook.LinkSources external reference", OWNER)
+            };
+            let definitions = meta.model.definitions();
+            if definitions.has_unread_external_books() {
+                return Err(unavailable());
+            }
+
+            let full_name = self.book_full_name(meta);
+            let mut paths = Vec::new();
+            for (_, book) in definitions.external_books() {
+                // In BIFF, a single space marks an unused supporting link (MS-XLS SupBook).
+                if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
+                    continue;
+                }
+                let path = [book.target.as_deref(), book.absolute_target.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|saved| windows_link_path(saved, &full_name))
+                    .ok_or_else(unavailable)?;
+                paths.push(AutoValue::text(&path));
+            }
+            if paths.is_empty() {
+                Ok(AutoValue::Empty)
+            } else {
+                Ok(AutoValue::Array(Box::new(AutoArray::vector(1, paths))))
+            }
+        })
+    }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
@@ -1964,6 +2009,46 @@ fn book_path(full: &str) -> &str {
         Some(n) if n == 0 || (n == 2 && full.as_bytes()[1] == b':') => &full[..n + 1],
         Some(n) => &full[..n],
         None => "",
+    }
+}
+
+fn windows_drive(path: &str) -> Option<&str> {
+    match path.as_bytes() {
+        [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic() => Some(&path[..2]),
+        _ => None,
+    }
+}
+
+/// Interpret saved Windows workbook paths without opening the link or consulting the filesystem.
+fn windows_link_path(saved: &str, workbook: &str) -> Option<String> {
+    let path = if saved
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:///"))
+    {
+        let path = &saved[8..];
+        if path.contains('%') {
+            return None;
+        }
+        path
+    } else {
+        saved
+    };
+    if path
+        .chars()
+        .any(|ch| ch.is_control() || matches!(ch, '|' | '<' | '>' | '?'))
+    {
+        return None;
+    }
+    if windows_drive(path).is_some() || path.starts_with(r"\\") {
+        Some(path.replace('/', "\\"))
+    } else if path.starts_with('\\') {
+        Some(format!(
+            "{}{}",
+            windows_drive(workbook)?,
+            path.replace('/', "\\")
+        ))
+    } else {
+        None
     }
 }
 fn sheet_name(meta: &BookView, sheet: SheetId) -> Result<String, AutoError> {

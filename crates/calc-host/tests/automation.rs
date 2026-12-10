@@ -16,6 +16,9 @@ use std::{
     sync::Arc,
 };
 
+#[path = "../../calc-doc/tests/xls_kit/mod.rs"]
+mod xls_kit;
+
 type Reply = Result<AutoValue, AutoError>;
 trait Invocation {
     fn call(&self, f: &mut dyn FnMut(&mut dyn UserFunctionContext) -> Reply) -> Reply;
@@ -1154,6 +1157,75 @@ fn dc_oxh8w_2_number_format_put_formats_a_report_column_in_one_undo_step() {
     );
     assert_eq!(text(&model, &column, "NumberFormat"), "General");
     assert_eq!(text(&model, &range(&model, "D2"), "Text"), "30");
+}
+
+/// Excel's path-observations.json records the two saved link paths from LinkSources(1).
+/// MS-XLS VirtualPath puts a volume-relative link on the workbook's own drive.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__linksources_lists_saved_workbook_paths() {
+    let biff_links = [
+        xls_kit::supbook_external(" ", &[" "]),
+        xls_kit::supbook_external("\u{1}\u{2}Data\u{3}rates.xls", &["Rates"]),
+        xls_kit::supbook_external("\u{1}\u{1}DData\u{3}other.xls", &["Other"]),
+    ]
+    .concat();
+    let legacy = xls_kit::xls(
+        false,
+        &biff_links,
+        &[xls_kit::Sheet::worksheet("Sheet1", vec![])],
+    );
+    let captured = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx");
+    let capture_dir = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
+    for (bytes, file_location, expected) in [
+        (
+            captured.to_vec(),
+            format!(r"{capture_dir}\consumer.xlsx"),
+            vec![
+                format!(r"{capture_dir}\provider.xlsm"),
+                format!(r"{capture_dir}\probe.xlam"),
+            ],
+        ),
+        (
+            legacy,
+            r"C:\Work\Model.xls".to_owned(),
+            vec![r"C:\Data\rates.xls".to_owned(), r"D:\Data\other.xls".to_owned()],
+        ),
+        (blank_package(), r"C:\Work\Unlinked.xlsx".to_owned(), vec![]),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        session.set_file_location(file_location);
+        let (_host, model) = setup_session(session);
+        let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+        let result = invoke_kind(
+            &model,
+            &book,
+            "LinkSources",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1)],
+        )
+        .unwrap();
+        if expected.is_empty() {
+            assert!(matches!(result, AutoValue::Empty));
+        } else {
+            let AutoValue::Array(paths) = result else {
+                panic!("{result:?}")
+            };
+            assert_eq!(
+                paths.shape,
+                calc_object_model::AutoArrayShape::Vector { lower: 1 }
+            );
+            assert_eq!(
+                paths.values.iter().map(|path| path.as_text().unwrap()).collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
