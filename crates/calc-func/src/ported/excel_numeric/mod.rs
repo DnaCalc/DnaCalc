@@ -708,12 +708,15 @@ pub(crate) fn exp_portable(x: f64) -> f64 {
 
 /// Positive fractional power used by the depreciation kernels.
 ///
-/// They retain the binary64 square-root shortcut. Worksheet POWER handles its
-/// half powers in the worksheet kernel. The distribution substrate uses the
-/// raw log/exp chain, including for half exponents.
+/// A half power is the x87 square root stored to binary64, as the worksheet SQRT
+/// ([`excel_sqrt_staged`]): DB(1, 0.2878322500000005, 2, 1, 12) is 0.464 in Excel 16.0.20625,
+/// from the double-rounded root 0.5365000000000004, and DB at salvage/cost near 1e172 needs a
+/// root, not the log/exp chain (lane fxc1, 2026-12-11). Worksheet POWER handles its half
+/// powers in the worksheet kernel. The distribution substrate uses the raw log/exp chain,
+/// including for half exponents.
 pub(crate) fn excel_pow_positive(base: f64, exp: f64) -> f64 {
     if exp == 0.5 {
-        return base.sqrt();
+        return excel_sqrt_staged(base);
     }
     excel_pow_chain(base, exp)
 }
