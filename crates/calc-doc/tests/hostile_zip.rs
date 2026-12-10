@@ -28,6 +28,7 @@ fn small_limits() -> OpenPolicy {
             max_entries: 50,
             max_part_bytes: 1 << 16,
             max_expanded_bytes: 1 << 18,
+            ..PackageLimits::default()
         },
         ..OpenPolicy::default()
     }

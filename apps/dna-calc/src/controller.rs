@@ -46,6 +46,9 @@ pub enum MacroButton {
     Enable,
     /// "Unblock and enable": a Mark of the Web or network file, behind the bar's warning.
     Unblock,
+    /// "Enable content": a workbook with no held project whose formulas the level Off denied
+    /// their reach outside it (dc-psyfa).
+    EnableContent,
 }
 
 /// The macro bar's words and button.
@@ -1922,9 +1925,19 @@ impl Controller {
     /// origin) and for one whose macros ran in spite of such an origin (an information notice).
     pub fn macro_bar(&self) -> Option<MacroBar> {
         self.summary.with(|summary| {
+            // At Off, what the workbook's formulas tried to reach outside it (dc-psyfa).
+            let blocked = (!summary.blocked_content.is_empty()).then(|| {
+                format!(
+                    "Formulas in this workbook tried to reach outside it and were blocked: {}",
+                    summary.blocked_content.join(", ")
+                )
+            });
             match &summary.macros {
                 wire::MacroStatus::Disabled => Some(MacroBar {
-                    text: format!("Macros are disabled for this workbook: its VBA project is held and saved with it, but nothing in it runs until you enable macros"),
+                    text: match &blocked {
+                        Some(blocked) => format!("Macros and outside content are disabled for this workbook. {blocked}. Enabling runs its VBA project and lets its formulas read files and the network; enable only a file you trust"),
+                        None => format!("Macros are disabled for this workbook: its VBA project is held and saved with it, but nothing in it runs until you enable macros"),
+                    },
                     button: Some(MacroButton::Enable),
                 }),
                 wire::MacroStatus::Blocked { reason } => Some(MacroBar {
@@ -1933,6 +1946,15 @@ impl Controller {
                     ),
                     button: Some(MacroButton::Unblock),
                 }),
+                wire::MacroStatus::None | wire::MacroStatus::Enabled if blocked.is_some() => {
+                    Some(MacroBar {
+                        text: format!(
+                            "{}. Enabling content lets them read files and the network; enable only a file you trust",
+                            blocked.unwrap_or_default()
+                        ),
+                        button: Some(MacroButton::EnableContent),
+                    })
+                }
                 wire::MacroStatus::Enabled if !summary.macro_note.is_empty() => {
                     Some(MacroBar::note(summary.macro_note.clone()))
                 }
@@ -2018,7 +2040,7 @@ impl Controller {
     pub fn enable_macros(&self, button: MacroButton) {
         let controller = *self;
         let request = match button {
-            MacroButton::Enable => Request::EnableMacros,
+            MacroButton::Enable | MacroButton::EnableContent => Request::EnableMacros,
             MacroButton::Unblock => Request::UnblockMacros,
         };
         self.pending_actions.update(|n| *n += 1);
@@ -2032,7 +2054,14 @@ impl Controller {
                     if controller.editing.get_untracked().is_some() {
                         controller.offer_defined_names();
                     }
-                    controller.say("Macros are enabled for this workbook", false);
+                    controller.say(
+                        if button == MacroButton::EnableContent {
+                            "Content is enabled for this workbook"
+                        } else {
+                            "Macros are enabled for this workbook"
+                        },
+                        false,
+                    );
                 }
                 Err(error) => controller.say(format!("Macros were not enabled: {error}"), true),
                 _ => controller.say("Enable macros did not answer", true),

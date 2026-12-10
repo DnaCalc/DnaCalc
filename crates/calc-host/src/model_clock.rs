@@ -8,7 +8,7 @@ use calc_doc_model::CellInput;
 use calc_fml::reference::column_letters;
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
 
-const PROG_ID: &str = "dnacalc.clock";
+pub(crate) const PROG_ID: &str = "dnacalc.clock";
 const MAX_TICK: u64 = 1 << 53;
 
 #[derive(Debug)]

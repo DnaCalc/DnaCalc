@@ -1553,6 +1553,10 @@ pub struct Summary {
     /// because the level is Unguarded, or was unblocked); empty for none.
     #[serde(default)]
     pub macro_note: String,
+    /// At the level Off, what this workbook's formulas tried to reach outside it and were
+    /// denied (`ROUTE target`, at most eight; dc-psyfa): the bar offers to enable its content.
+    #[serde(default)]
+    pub blocked_content: Vec<String>,
     /// Portability report for the saved VBA project, if the workbook contains one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portability: Option<PortabilityBadge>,

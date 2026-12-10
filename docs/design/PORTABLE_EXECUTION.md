@@ -332,7 +332,7 @@ bindings from Windows path prefixes to host directories. Wine's `dosdevices` (`c
 
 ```toml
 # ~/.config/dnacalc/mounts.toml (host defaults; a workbook session may add or remove)
-# Optional Linux Declare library directories. The workbook directory is searched first.
+# Optional Linux Declare library directories, searched in this order before the workbook's directory.
 # native_library_dirs = ['/opt/dnacalc/lib']
 [[mount]]  windows = 'C:\'                          host = '~/.local/share/dnacalc/drive_c'   # private, created on first use
 [[mount]]  windows = 'C:\Users\{user}'              host = '~'

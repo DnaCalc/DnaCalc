@@ -96,6 +96,18 @@ pub enum OpenError {
         /// Maximum uncompressed entry length.
         limit: u64,
     },
+    /// An entry over [`crate::PackageLimits::expansion_ratio_floor`] declares more than
+    /// [`crate::PackageLimits::max_expansion_ratio`] uncompressed bytes per compressed byte.
+    PartExpansionRatio {
+        /// Name of the affected entry.
+        name: String,
+        /// Uncompressed length declared for the entry.
+        declared: u64,
+        /// Compressed length declared for the entry.
+        compressed: u64,
+        /// Maximum ratio of the two.
+        limit: u64,
+    },
     /// The entries together declare more uncompressed bytes than
     /// [`crate::PackageLimits::max_expanded_bytes`].
     PackageExpansionTooLarge {
@@ -202,6 +214,15 @@ impl fmt::Display for OpenError {
             } => write!(
                 f,
                 "the entry {name:?} declares {declared} bytes, over the limit of {limit}"
+            ),
+            Self::PartExpansionRatio {
+                name,
+                declared,
+                compressed,
+                limit,
+            } => write!(
+                f,
+                "the entry {name:?} declares {declared} bytes from {compressed} compressed bytes, more than {limit} times as many"
             ),
             Self::PackageExpansionTooLarge { declared, limit } => write!(
                 f,

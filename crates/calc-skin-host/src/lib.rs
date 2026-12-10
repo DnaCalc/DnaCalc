@@ -108,6 +108,9 @@ struct State {
     copy_mark_seq: u64,
     host_profile: calc_host::portability::HostProfile,
     external_functions: Option<CallableTable>,
+    /// The application's RTD client (a loaded add-in set's), carried into each workbook this
+    /// view opens, behind the model clock when there is one.
+    rtd_connector: Option<Rc<dyn calc_host::RtdConnector>>,
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
@@ -554,6 +557,10 @@ impl SkinHost {
         read_only: bool,
         host_profile: calc_host::portability::HostProfile,
     ) -> Self {
+        let mut session = session;
+        // The connection's macro mode starts at Off, and its formulas' outside reach with it
+        // (dc-psyfa): denied until the person chooses a level that allows it.
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(calc_skin::MacroSecurity::default()));
         let runtime = HostRuntime::new();
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
         Self::attach(runtime, workbook, read_only, host_profile).expect("the session was just adopted")
@@ -619,6 +626,7 @@ impl SkinHost {
                 copy_mark_seq: 0,
                 host_profile,
                 external_functions: None,
+                rtd_connector: None,
                 macros: Default::default(),
                 selection_seq: 1,
                 selection_cause: SelectionCause::Open,
@@ -723,6 +731,18 @@ impl SkinHost {
     pub fn set_external_functions(&self, functions: CallableTable) {
         self.state.borrow_mut().external_functions = Some(functions.clone());
         self.with_session(SelectionCause::Open, |session| session.set_user_functions(functions));
+    }
+
+    /// Connect this workbook's RTD reads, and those of the next workbook this view opens, to the
+    /// application's RTD client (a loaded add-in set's). The model clock, when installed, keeps
+    /// its own topic and passes the others on.
+    pub fn set_rtd_connector(&self, connector: Rc<dyn calc_host::RtdConnector>) {
+        let mut state = self.state.borrow_mut();
+        state.rtd_connector = Some(connector.clone());
+        match state.clock.clone() {
+            Some(clock) => clock.set_fallback(connector),
+            None => state.session_mut().set_rtd_connector(connector),
+        }
     }
 
     /// Lets the native application perform its existing file or automation operation on this session.
@@ -1771,12 +1791,14 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
-        let (locale, use_clock, external_functions) = {
+        let (locale, use_clock, external_functions, rtd_connector, mode) = {
             let state = self.host.borrow();
             (
                 state.session().host().entry_environment().profile,
                 state.clock.is_some(),
                 state.external_functions.clone(),
+                state.rtd_connector.clone(),
+                state.macros.mode(),
             )
         };
         let mut session = calc_host::HostSession::open_named(
@@ -1794,6 +1816,12 @@ impl Connection {
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         if let Some(functions) = external_functions {
             session.set_user_functions(functions);
+        }
+        // The opened workbook's formulas reach outside it as the connection's macro mode allows
+        // (dc-psyfa), from its first calculation.
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(mode));
+        if let Some(connector) = rtd_connector {
+            session.set_rtd_connector(connector);
         }
         session.observe_result_differences();
         session.set_observation_clock(snapshot::captured_unix_ms);

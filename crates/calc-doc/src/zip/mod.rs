@@ -276,6 +276,17 @@ fn read_central_directory(
                 limit: limits.max_part_bytes,
             });
         }
+        if u64::from(uncompressed_size) > limits.expansion_ratio_floor
+            && u64::from(uncompressed_size)
+                > u64::from(compressed_size).saturating_mul(limits.max_expansion_ratio)
+        {
+            return Err(OpenError::PartExpansionRatio {
+                name,
+                declared: u64::from(uncompressed_size),
+                compressed: u64::from(compressed_size),
+                limit: limits.max_expansion_ratio,
+            });
+        }
         declared_total += u64::from(uncompressed_size);
         if !seen.insert(name.to_ascii_lowercase()) {
             return Err(OpenError::DuplicateEntryName { name });

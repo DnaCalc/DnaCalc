@@ -140,6 +140,9 @@ pub struct Server {
     dialog_answers: calc_host_vba::DialogAnswers,
     /// Whether any explicit browser file-picker answer or Cancel has been registered.
     has_dialog_answers: bool,
+    /// The person enabled this workbook's content from the bar (dc-psyfa): at the level Off its
+    /// formulas reach outside it. Every newly installed workbook starts without.
+    content_enabled: bool,
     /// Last reported pending session-mount write count, to avoid duplicate events.
     reported_mount_writes: usize,
 }
@@ -480,6 +483,10 @@ impl Server {
         let mut book = Workbook::new_blank();
         book.set_default_file_path(Some(status.default_file_path));
         book.set_current_directory(Some(status.current_directory));
+        // The first workbook too starts at the default level's formula policy (dc-psyfa).
+        book.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
+            dna_calc_model::MacroPolicy::default().level(),
+        ));
         let runtime = calc_host::automation::HostRuntime::new();
         let workbook = runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
@@ -522,6 +529,7 @@ impl Server {
             browser_fs,
             dialog_answers: Default::default(),
             has_dialog_answers: false,
+            content_enabled: false,
             reported_mount_writes: 0,
         }
     }
@@ -1163,6 +1171,15 @@ impl Server {
                     } else {
                         crate::workbook::EnableMode::Person
                     };
+                    // The bar's Enable enables the workbook's content as well as its macros: at
+                    // Off its formulas then reach outside it, from before Workbook_Open runs.
+                    let content = self.macro_policy.level() == dna_calc_model::MacroSecurity::Off
+                        && !self.content_enabled;
+                    let denied = content && !self.book.session().formula_denials().is_empty();
+                    if content {
+                        self.content_enabled = true;
+                        self.sync_formula_policy();
+                    }
                     let files = self.browser_fs.file_session();
                     let result = files.with(|| {
                         if self.has_dialog_answers {
@@ -1173,7 +1190,26 @@ impl Server {
                             self.book.enable_macros_as(mode)
                         }
                     });
-                    result.map_err(|refused| refused.to_string())?;
+                    match result {
+                        Ok(()) => {}
+                        // A workbook without a project whose formulas were denied: Enable
+                        // enables its content alone.
+                        Err(crate::workbook::EnableRefused::NoProject) if denied => {}
+                        Err(refused) => {
+                            if content {
+                                self.content_enabled = false;
+                                self.sync_formula_policy();
+                            }
+                            return Err(refused.to_string());
+                        }
+                    }
+                    if denied {
+                        // The cells the policy denied take their outside values now.
+                        let _ = self.book.dispatch(SkinIntent::Calculate {
+                            scope: calc_host::CalcScope::Workbook,
+                            selection: calc_host::EvalSelection::ForceAll,
+                        });
+                    }
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
@@ -2046,10 +2082,21 @@ impl Server {
         self.book.drain_formula_audit()
     }
 
+    /// The formula policy for the open workbook at the level in force: Off denies its
+    /// outside-reach formulas until the person enables its content (dc-psyfa), Guarded mediates
+    /// them, Unguarded leaves them direct.
+    fn formula_policy(&self) -> calc_host::FormulaPolicy {
+        let level = self.macro_policy.level();
+        if self.content_enabled {
+            calc_host::FormulaPolicy::content_enabled(level)
+        } else {
+            calc_host::FormulaPolicy::for_workbook_level(level)
+        }
+    }
+
     fn sync_formula_policy(&mut self) {
-        self.book.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
-            self.macro_policy.level(),
-        ));
+        let policy = self.formula_policy();
+        self.book.set_formula_policy(policy);
     }
 
     pub fn macro_policy(&self) -> dna_calc_model::MacroPolicy {
@@ -2160,9 +2207,8 @@ impl Server {
         let fs_status = self.browser_fs.status();
         book.set_default_file_path(Some(fs_status.default_file_path));
         book.set_current_directory(Some(fs_status.current_directory));
-        if self.macro_policy.level() == dna_calc_model::MacroSecurity::Guarded {
-            book.set_formula_policy(calc_host::FormulaPolicy::guarded());
-        }
+        self.content_enabled = false;
+        book.set_formula_policy(self.formula_policy());
         book.set_workbook_event_observer(self.workbook_observer.clone());
         if let Some(route) = &self.fetch_route {
             book.set_fetch_route(route.clone());
@@ -2350,6 +2396,11 @@ impl Server {
             macro_enabled: self.book.output_format().macro_enabled(),
             macro_policy: self.macro_policy,
             macro_note: self.book.macro_note().unwrap_or_default().to_owned(),
+            blocked_content: if self.macro_policy.level() == dna_calc_model::MacroSecurity::Off {
+                self.book.session().formula_denials()
+            } else {
+                Vec::new()
+            },
             portability: self.book.portability().cloned(),
             macros: match self.book.macros() {
                 crate::workbook::Macros::None => wire::MacroStatus::None,
@@ -8285,12 +8336,67 @@ mod async_contract_tests {
         assert!(!audit[0].allowed);
     }
 
+    /// At the level Off, a workbook with no macro does not reach outside itself: its WEBSERVICE is
+    /// denied and named for the bar. The bar's Enable lifts the denial for that workbook and
+    /// fetches; the next workbook starts denied again (dc-psyfa).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_psyfa__off_denies_outside_reach_until_the_person_enables_content() {
+        let mut server = Server::new();
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Off,
+        ));
+        let route = Rc::new(MockFetch::default());
+        server.set_fetch_route(route.clone());
+        let s = server.book.host().sheets()[0].id();
+        let b = CellKey::new(s, 1, 2).unwrap();
+        server
+            .execute_current(
+                Request::Intent(Intent::EnterCell {
+                    at: Key::of(b),
+                    text: "=WEBSERVICE(\"https://example.test/data\")".into(),
+                }),
+                None,
+            )
+            .reply
+            .unwrap();
+        drain(&mut server);
+        assert!(route.0.borrow().is_empty(), "fetch must not start at Off");
+        assert_eq!(
+            server.summary().blocked_content,
+            vec!["WEBSERVICE https://example.test/data".to_owned()]
+        );
+        server
+            .execute_current(Request::EnableMacros, None)
+            .reply
+            .unwrap();
+        drain(&mut server);
+        assert_eq!(route.0.borrow().len(), 1, "Enable lets the formula fetch");
+        assert_eq!(route.0.borrow()[0].url, "https://example.test/data");
+        assert!(server.summary().blocked_content.is_empty());
+        server.execute_current(Request::New, None).reply.unwrap();
+        assert_eq!(
+            server.book.session().formula_policy(),
+            calc_host::FormulaPolicy::off(),
+            "a new workbook starts with its content not enabled"
+        );
+        // Under Guarded the bar offers no content to enable: Guarded mediates.
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Guarded,
+        ));
+        assert!(server.execute_current(Request::EnableMacros, None).reply.is_err());
+    }
+
     /// A formula entered in the worker fetches through the server's route, parks, and takes its
     /// reply; a replacement workbook keeps the route.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_fetch_f0tp__a_formula_fetches_through_the_server() {
         let mut server = Server::new();
+        // Fetching is outside reach: the level Unguarded allows it (dc-psyfa).
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Unguarded,
+        ));
         let route = Rc::new(MockFetch::default());
         server.set_fetch_route(route.clone());
         let s = server.book.host().sheets()[0].id();
@@ -8331,6 +8437,10 @@ mod async_contract_tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_fetch_f0tp__a_picture_reaches_the_page() {
         let mut server = Server::new();
+        // Fetching is outside reach: the level Unguarded allows it (dc-psyfa).
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Unguarded,
+        ));
         let route = Rc::new(MockFetch::default());
         server.set_fetch_route(route.clone());
         let s = server.book.host().sheets()[0].id();
@@ -8395,6 +8505,10 @@ mod async_contract_tests {
     fn dc_fetch_f0tp__filterxml_over_webservice_matches_live_excel() {
         const BODY: &str = include_str!("../tests/fixtures/httpbin-xml.txt");
         let mut server = Server::new();
+        // Fetching is outside reach: the level Unguarded allows it (dc-psyfa).
+        server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+            dna_calc_model::MacroSecurity::Unguarded,
+        ));
         let route = Rc::new(MockFetch::default());
         server.set_fetch_route(route.clone());
         let s = server.book.host().sheets()[0].id();
