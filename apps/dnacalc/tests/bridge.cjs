@@ -84,3 +84,27 @@ test('a regular browser retains its original Worker', () => {
   assert.equal(window.Worker.name, 'OriginalWorker');
   assert.equal(window.__dnacalcDesktop, undefined);
 });
+
+test('Office add-ins use their own socket channel and receive events independently', async () => {
+  const {window, sent, emit, Socket} = page('socket');
+  new window.Worker('worker.js');
+  Socket.last.readyState = Socket.OPEN;
+  emit('open');
+  const events = [];
+  const office = window.__dnacalcOfficeConnect('addin-id', event => events.push(event));
+  assert.equal(sent.at(-1), '@1\u0002hello:office:{"workbook":0,"addin":"addin-id"}');
+  const ready = office.ready;
+  emit('message', '@1\u0002{"OfficeOpened":true}');
+  await ready;
+  const input = '{"id":7,"request":{"AutomationRelease":{"context":1}}}';
+  const result = office.request(input);
+  assert.equal(sent.at(-1), '@1\u0002' + input);
+  emit('message', '@1\u0002{"Event":{"AutomationEvent":{"workbook":1}}}');
+  const reply = '{"Reply":{"id":7,"reply":"AutomationReleased"}}';
+  emit('message', '@1\u0002' + reply);
+  assert.equal(await result, reply);
+  assert.equal(events.length, 1);
+  const pending = office.request(input);
+  emit('close');
+  await assert.rejects(pending, /outcome is unknown/);
+});

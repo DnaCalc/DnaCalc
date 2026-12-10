@@ -8,8 +8,8 @@ use calc_host::automation::{
 use calc_macro_security::MacroSecurity;
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, Call, ObjectKey, ObjectModel, ObjectRef};
-use calc_office_js::Executor;
 use calc_office_js::wire::{FromServer, ToServer};
+use calc_office_js::{Executor, OfficeEventBuffer};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -17,23 +17,52 @@ pub(crate) struct OfficeConnection {
     pub(crate) parent: u32,
     workbook: calc_skin::WorkbookId,
     executor: Executor<ScopedModel>,
+    events: Rc<OfficeEventBuffer>,
+    observer: calc_host::WorkbookEventObserverId,
 }
 
 impl OfficeConnection {
     pub(crate) fn new(
         parent: u32,
         runtime: &Rc<HostRuntime>,
-        session: &HostSession,
+        session: &mut HostSession,
         level: MacroSecurity,
     ) -> Self {
         let host = Rc::new(OfficeHost(session.workbook_events_switch()));
         let context = CallerContext::new(Actor::Face, Grant::new(level, FileOrigin::Local));
         let model = Rc::new(WorkbookAutomation::with_caller(host, runtime, context));
         model.context_changed(session);
+        let event_model: Rc<dyn ObjectModel> = model.clone();
+        let workbook = model.workbook_identity().expect("the scope has a workbook");
+        let events = Rc::new(OfficeEventBuffer::new(
+            Rc::downgrade(&event_model),
+            workbook,
+        ));
+        let observer = session.add_workbook_event_observer(model.observer(events.clone()));
         Self {
             parent,
             workbook: session.host().skin_stamp().workbook,
             executor: Executor::new(ScopedModel(model)),
+            events,
+            observer,
+        }
+    }
+
+    pub(crate) fn detach(&self, session: &mut HostSession) {
+        if session.host().skin_stamp().workbook == self.workbook {
+            session.remove_workbook_event_observer(self.observer);
+        }
+    }
+
+    pub(crate) fn drain_events(&self, current: Option<calc_skin::WorkbookId>) -> Vec<String> {
+        let packets = self.events.drain();
+        if current == Some(self.workbook) {
+            packets
+                .iter()
+                .map(|event| serde_json::to_string(event).expect("Office events serialize"))
+                .collect()
+        } else {
+            Vec::new()
         }
     }
 
