@@ -376,3 +376,45 @@ fn reader_tolerance__a_negative_zero_or_subnormal_constant_opens_as_positive_zer
         }
     }
 }
+
+/// Excel 16.0.20625, mac1 Windows answers case 45.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn reader_tolerance__inline_string_without_is_keeps_a_formatted_blank() {
+    let source = include_bytes!("fixtures/dc_5sr/features.xlsx");
+    let source = replace_part(
+        source,
+        "xl/worksheets/sheet1.xml",
+        br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+             <row r="1"><c r="A1" s="1" t="inlineStr"/></row>
+             <row r="2"><c r="A2" s="1" t="inlineStr"><is><t></t></is></c></row>
+             <row r="3"><c r="A3" s="1"/></row>
+           </sheetData></worksheet>"#,
+    );
+    let inspect = |loaded: &LoadedWorkbook| {
+        assert!(loaded.repairs().is_empty());
+        let data = sheet(loaded, "Data");
+        assert!(loaded.model().cell(at(data, "A1")).is_none());
+        assert!(matches!(
+            loaded.model().cell(at(data, "A2")),
+            Some(calc_doc::model::CellInput::Text(text)) if text.text().utf16_code_units().is_empty()
+        ));
+        assert!(loaded.model().cell(at(data, "A3")).is_none());
+        let loaded_sheet = loaded.sheet(data).unwrap();
+        for row in 1..=3 {
+            assert_eq!(loaded_sheet.style(row, 1), 1);
+        }
+    };
+    let loaded = load(&source);
+    inspect(&loaded);
+    let data = sheet(&loaded, "Data");
+    let model = edited(
+        &loaded,
+        vec![WorkbookOp::SetCell {
+            at: at(data, "B4"),
+            input: number(17.0),
+        }],
+    );
+    let (saved, _) = save_model(&loaded, &model);
+    inspect(&load(&saved));
+}

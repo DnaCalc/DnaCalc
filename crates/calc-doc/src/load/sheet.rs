@@ -658,6 +658,8 @@ impl Sheet<'_> {
             return Ok(column);
         }
         let input = match (kind, value, inline) {
+            // Excel opens a bare inline string as a blank cell, retaining its earlier style.
+            (Some("inlineStr"), None, None) => None,
             (Some("inlineStr"), None, Some(units)) => {
                 Some(CellInput::Text(self.text(units).map_err(fail)?))
             }
