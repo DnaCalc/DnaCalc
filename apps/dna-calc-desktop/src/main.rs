@@ -96,9 +96,13 @@ fn run() -> Result<(), String> {
     if let Some(command) = all.first().filter(|arg| com_cli::is_command(arg)) {
         return com_cli::run(command);
     }
-    // `--open FILE` and a file path as the first argument are app mode: the page with that workbook.
+    // No arguments at all, in a build that carries its page, is a person double-clicking the
+    // program. `--open FILE` and a file path as the first argument are app mode too: the page with
+    // that workbook.
+    let started_by_hand = all.is_empty() && embedded::has_page();
     let first_is_file = all.first().is_some_and(|arg| !arg.starts_with("--"));
-    if first_is_file
+    if started_by_hand
+        || first_is_file
         || all.iter().any(|arg| {
             matches!(arg.as_str(), "--app" | "--open" | "--automation")
                 || arg.eq_ignore_ascii_case("-Embedding")
