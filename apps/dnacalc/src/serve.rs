@@ -25,7 +25,13 @@ use std::{
 };
 use tungstenite::{Message, WebSocket, protocol::Role};
 
+mod userforms;
+
 const BRIDGE: &str = include_str!("../../dna-calc/web/desktop-bridge.js");
+/// Draws a macro's UserForm in the page and sends the person's input back (dc-3ir9d).
+const USERFORM_SCRIPT: &str = include_str!("../../dna-calc/web/userform.js");
+/// The mark of a UserForm message on the socket, both ways.
+const FORM_MARK: &str = "@form\u{2}";
 const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
@@ -121,6 +127,8 @@ struct Policy {
     office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
+    /// Input to a UserForm: it bypasses the owner's inbox, which a modal form's macro holds.
+    forms: Mutex<mpsc::Sender<String>>,
 }
 
 impl Runner {
@@ -150,6 +158,7 @@ impl Runner {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         let (owner, inbox) = mpsc::channel();
+        let (forms, form_inputs) = mpsc::channel();
         let (ready, startup) = mpsc::sync_channel(0);
         std::thread::Builder::new()
             .name("dnacalc-runtime".into())
@@ -161,7 +170,7 @@ impl Runner {
                 {
                     Ok((addins, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, addins, level);
+                            Owner::run(inbox, addins, level, form_inputs);
                         }
                     }
                     Err(reason) => {
@@ -180,6 +189,7 @@ impl Runner {
                 page,
                 office,
                 owner: Mutex::new(owner),
+                forms: Mutex::new(forms),
             }),
         })
     }
@@ -363,6 +373,8 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
+        } else if name == "userform.js" {
+            USERFORM_SCRIPT.as_bytes()
         } else if name == "office-addins.json" {
             &policy.office.index
         } else if name == "office-host.js" && policy.office.has_frames() {
@@ -379,6 +391,7 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                 };
                 let bridge = format!(concat!(
                     "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
+                    "<script src=\"userform.js\"></script>\n",
                     "{office}<script type=\"module\""
                 ), office = office);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
@@ -493,6 +506,10 @@ struct OfficeOpen {
 /// What an owner-thread step sends back to a connection thread.
 enum Out {
     Post(u32, String, Option<Vec<u8>>),
+    /// A UserForm message for the page (userform.js).
+    Form(String),
+    /// Nothing to send: whether the connection still listens.
+    Probe,
     Fail(String),
 }
 
@@ -525,10 +542,19 @@ struct Owner {
     active: Option<(u64, u32)>,
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
+    /// The page that draws a macro's UserForms.
+    forms: Rc<userforms::BrowserForms>,
 }
 
 impl Owner {
-    fn run(rx: mpsc::Receiver<ToOwner>, addins: ApplicationAddins, level: MacroSecurity) {
+    fn run(
+        rx: mpsc::Receiver<ToOwner>,
+        addins: ApplicationAddins,
+        level: MacroSecurity,
+        form_inputs: mpsc::Receiver<String>,
+    ) {
+        let forms = userforms::BrowserForms::new(form_inputs);
+        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
@@ -539,6 +565,7 @@ impl Owner {
             level,
             active: None,
             bound: None,
+            forms,
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -546,6 +573,10 @@ impl Owner {
                 Ok(message) => owner.handle(message),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+            // A modeless form takes the person's input while no macro runs.
+            if let Err(reason) = calc_host_vba::userforms::pump_modeless() {
+                log_form_failure(&reason);
             }
             let elapsed = last_tick.elapsed();
             if elapsed >= Duration::from_millis(2) {
@@ -674,6 +705,9 @@ impl Owner {
                 Some(Entry::Skin(..) | Entry::Legacy(_))
             ) {
                 self.active = Some((id, channel));
+                if let Some(conn) = self.conns.get(&id) {
+                    self.forms.set_outlet(conn.out.clone());
+                }
             }
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
@@ -993,7 +1027,8 @@ fn worker(mut socket: WebSocket<TcpStream>, policy: &Policy) -> Result<(), Strin
     let (out, replies) = mpsc::channel();
     let to_owner = policy.owner.lock().map_err(|_| "owner unavailable")?.clone();
     to_owner.send(ToOwner::Join(id, out)).map_err(|_| "owner unavailable")?;
-    let result = relay(&mut socket, id, &to_owner, &replies);
+    let forms = policy.forms.lock().map_err(|_| "owner unavailable")?.clone();
+    let result = relay(&mut socket, id, &to_owner, &forms, &replies);
     let _ = to_owner.send(ToOwner::Leave(id));
     result
 }
@@ -1002,12 +1037,17 @@ fn relay(
     socket: &mut WebSocket<TcpStream>,
     id: u64,
     to_owner: &mpsc::Sender<ToOwner>,
+    forms: &mpsc::Sender<String>,
     replies: &mpsc::Receiver<Out>,
 ) -> Result<(), String> {
     loop {
         match socket.read() {
             Ok(Message::Text(text)) => {
-                to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
+                if let Some(input) = text.as_str().strip_prefix(FORM_MARK) {
+                    forms.send(input.to_owned()).map_err(|_| "owner unavailable")?;
+                } else {
+                    to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
+                }
             }
             Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => return Ok(()),
             Err(tungstenite::Error::Io(e))
@@ -1023,6 +1063,10 @@ fn relay(
         while let Ok(reply) = replies.try_recv() {
             match reply {
                 Out::Post(channel, control, bytes) => post(socket, channel, &control, bytes.as_deref())?,
+                Out::Form(text) => socket
+                    .send(Message::Text(format!("{FORM_MARK}{text}").into()))
+                    .map_err(|_| "browser socket disconnected")?,
+                Out::Probe => {}
                 Out::Fail(reason) => return Err(reason),
             }
         }
@@ -1350,6 +1394,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1468,6 +1513,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1546,6 +1592,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1592,6 +1639,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1890,4 +1938,8 @@ mod tests {
         let entry = page.asset(script_page, origin).unwrap();
         assert!(String::from_utf8(entry.body).unwrap().contains("/commands.js"));
     }
+}
+
+fn log_form_failure(reason: &str) {
+    eprintln!("dnacalc serve: UserForm: {reason}");
 }
