@@ -2,7 +2,7 @@
 use crate::format_edges::{side_patch, strips};
 use crate::{CellEdit, EdgeChange, HostState};
 use calc_doc_model::{
-    Border, BorderEdge, CellFormat, Fill, Font, NumberFormat, StyleColor, StyleTable,
+    Border, BorderEdge, CellFormat, Fill, Font, NumberFormat, StyleColor, StyleRun, StyleTable,
 };
 use calc_session_types::BorderSide;
 use calc_value::{CellKey, GridArea};
@@ -1168,6 +1168,37 @@ pub(crate) fn prepare(
     patch: &FormatPatch,
 ) -> Result<Vec<CellEdit>, String> {
     prepare_groups(host, [(areas, patch)])
+}
+
+/// Reset direct formats to the workbook default as part of a Clear transaction.
+pub(crate) fn prepare_clear_formats(
+    host: &HostState,
+    areas: &[GridArea],
+) -> Result<Vec<CellEdit>, String> {
+    let mut changed = Vec::new();
+    for &area in areas {
+        if format_regions(host, area)?.iter().any(|run| run.format != 0) {
+            changed.push(area);
+        }
+    }
+    if changed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut styles = (**host.styles()).clone();
+    for &area in &changed {
+        styles.runs.assign(StyleRun { area, format: 0 });
+    }
+    let mut edits = vec![CellEdit::Styles(Arc::new(styles))];
+    for (at, format) in host.model().definitions().cell_formats() {
+        if format != 0 && changed.iter().any(|area| area.contains(at)) {
+            edits.push(CellEdit::SetFormat {
+                at,
+                format: Some(0),
+            });
+        }
+    }
+    Ok(edits)
 }
 
 fn prepare_groups<'a>(

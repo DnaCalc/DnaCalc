@@ -2,7 +2,7 @@
 //! with every other Automation client. Invocation contexts never reach this ingress.
 use super::*;
 use crate::{
-    CellEdit, CellInput, HostProgress, SessionCommand, TableChange, WorkbookCommand,
+    CellEdit, CellInput, HostProgress, HostState, SessionCommand, TableChange, WorkbookCommand,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -102,6 +102,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "Value2", InvokeKind::Put, Self::put_value2);
         handlers.on("Range", "_Default", InvokeKind::Put, Self::put_default);
         handlers.on("Range", "Item", InvokeKind::Put, Self::put_item);
+        handlers.on("Range", "Clear", InvokeKind::Method, Self::clear_range);
         handlers.on(
             "Range",
             "ClearContents",
@@ -374,6 +375,28 @@ impl WorkbookAutomation {
             ReferenceLike::from_areas(vec![rest]).map_err(|_| geometry::type_mismatch())?,
         ))
     }
+    fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.mutate_areas(target, call, |session, range| {
+            let host = session.host();
+            let areas = range.areas();
+            if areas
+                .iter()
+                .any(|area| clear_has_attached_features(host, *area))
+            {
+                return Err(AutoError::not_modelled(
+                    "Range.Clear with sheet protection or attached cell features",
+                    OWNER,
+                ));
+            }
+            let mut edits = crate::format::prepare_clear_formats(host, areas).map_err(|why| {
+                AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER)
+            })?;
+            edits.extend(areas.iter().map(|&area| CellEdit::Clear { area }));
+            Ok(SessionCommand::Edit { edits })
+        })
+    }
+
     fn clear_contents(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate_areas(target, call, |session, range| {
             if call.args.len() > 1 {
@@ -808,6 +831,64 @@ impl WorkbookAutomation {
             }
         })
     }
+}
+
+/// Clear's ordinary cell edits cover values, formulas and direct formatting.
+fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
+    let sheet = area.sheet();
+    let definitions = host.model().definitions();
+    let intersects = |other: GridArea| area.intersection(other).is_some();
+    let (first, last) = (area.first(), area.last());
+    let validation = definitions
+        .validations(sheet)
+        .iter()
+        .flat_map(|rule| &rule.areas)
+        .any(|&(top, left, bottom, right)| {
+            first.row() <= bottom
+                && top <= last.row()
+                && first.column() <= right
+                && left <= last.column()
+        });
+    let special_sheet_or_import = host.loaded().sheet(sheet).is_some_and(|loaded| {
+        let review = loaded.review();
+        loaded.is_macro_sheet()
+            || loaded.preserved_kind().is_some()
+            || review.conditional_extensions
+            || !review.unsupported.is_empty()
+            || loaded.default_styles().any(|run| {
+                run.format != 0 && (intersects(run.area) || !host.axis_edits.is_empty())
+            })
+    });
+    let authored_axis_style = host.styles().runs.iter().any(|run| {
+        run.format != 0
+            && intersects(run.area)
+            && (run.area.row_count() == calc_value::MAX_ROWS
+                || run.area.column_count() == calc_value::MAX_COLUMNS)
+    });
+    host.sheet_contents_protected(sheet)
+        || special_sheet_or_import
+        || authored_axis_style
+        || validation
+        || !definitions.sparklines(sheet).is_empty()
+        || host.merged_areas(sheet).into_iter().any(intersects)
+        || definitions
+            .tables()
+            .iter()
+            .any(|table| intersects(table.area))
+        || definitions
+            .review_notes(sheet)
+            .iter()
+            .any(|note| area.contains(note.at))
+        || definitions
+            .review_links(sheet)
+            .iter()
+            .any(|link| intersects(link.area))
+        || definitions
+            .conditional_rules(sheet)
+            .iter()
+            .flat_map(|rule| &rule.areas)
+            .copied()
+            .any(intersects)
 }
 
 /// The measured C1 arrays are clipped or padded within the destination.

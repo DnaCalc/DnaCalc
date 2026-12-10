@@ -4860,6 +4860,35 @@ fn range_value2_put_and_clear_contents_reach_every_area_of_a_multi_area_range() 
     assert_eq!(text(&model, &range(&model, "B1"), "Text"), "keep");
 }
 
+/// Excel Range.Clear removes both formulas and formatting from the target cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__range_clear_removes_contents_and_formats() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["=1+2", "7"]]);
+    invoke_kind(
+        &model,
+        &range(&model, "A1:B1"),
+        "NumberFormat",
+        InvokeKind::Put,
+        vec![AutoValue::text("0.00")],
+    )
+    .unwrap();
+    let cleared = range(&model, "A1");
+    let adjacent = range(&model, "B1");
+    invoke_kind(&model, &cleared, "Clear", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(
+        invoke(&model, &cleared, "Value2", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    assert_eq!(text(&model, &cleared, "NumberFormat"), "General");
+    assert_eq!(text(&model, &adjacent, "NumberFormat"), "0.00");
+    assert!(matches!(
+        invoke(&model, &adjacent, "Value2", vec![]).unwrap(),
+        AutoValue::R8(7.0)
+    ));
+}
+
 /// E11 in 2026-11-14-om-probes: equal-sized areas each receive the same array.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -8593,7 +8622,7 @@ mod xlc {
                 "xlcClear",
                 vec![AutoValue::R8(1.0)],
                 &["_Application.Selection Get()", "Range.Clear Method()"],
-                Some(unmodelled("Range.Clear")),
+                None,
             ),
             (
                 "xlcClear",
