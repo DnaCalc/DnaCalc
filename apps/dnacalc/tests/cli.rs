@@ -1021,3 +1021,127 @@ End Function
         "session-grant|written"
     );
 }
+
+/// Native-only: compiles a C library and runs it against an authored workbook.
+#[cfg(target_os = "linux")]
+#[test]
+fn native_declare_runs_only_unguarded_and_guarded_audits_the_call() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native_policy.c");
+    let library = temp("dnacalc_native_policy.so");
+    let compile = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args([
+            "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+        ])
+        .arg(source)
+        .args(["-o", &library])
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let book = dialog_workbook(
+        "native-policy.xlsm",
+        r#"Private Declare PtrSafe Function Twice Lib "dnacalc_native_policy.dll" (ByVal value As Long) As Long
+Public Function TryNative() As String
+    Dim value As Long, osError As Long
+    value = Twice(21)
+    osError = Err.LastDllError
+    TryNative = CStr(Err.Number) & ":" & CStr(value) & ":" & CStr(osError)
+End Function
+"#,
+    );
+    let run = |level| {
+        dnacalc(&[
+            "run",
+            &book,
+            "--macro",
+            "Dialogs.TryNative",
+            "--macro-level",
+            level,
+            "--json",
+        ])
+    };
+    let (off, code, _) = run("off");
+    assert_eq!(code, 2, "{off}");
+    assert!(
+        off["error"]
+            .as_str()
+            .unwrap()
+            .contains("macro level is off")
+    );
+    let (guarded, code, _) = run("guarded");
+    assert_eq!(code, 1, "{guarded}");
+    assert_eq!(guarded["invocation"]["outcome"]["number"], 53);
+    let denials = guarded["invocation"]["denials"].as_array().unwrap();
+    assert_eq!(denials.len(), 1, "{guarded}");
+    assert_eq!(denials[0]["capability"], "ffi");
+    assert!(
+        denials[0]["subject"]
+            .as_str()
+            .is_some_and(|subject| subject.contains("dnacalc_native_policy.dll")),
+        "{guarded}"
+    );
+    let (unguarded, code, _) = run("unguarded");
+    assert_eq!(code, 0, "{unguarded}");
+    assert_eq!(unguarded["result"]["value"], "0:42:1234");
+
+    let (report, code, output) = dnacalc(&["portability", &book, "--host", "all", "--json"]);
+    assert_eq!(code, 0, "{output}");
+    let profiles = report["profiles"].as_array().unwrap();
+    for (host, verdict, status) in [
+        ("windows", "native", "runs"),
+        ("linux", "native", "runs"),
+        ("server", "native", "runs"),
+        ("web-hosted", "reject", "cannot_run"),
+        ("web-wasm", "reject", "cannot_run"),
+        ("wasi", "reject", "cannot_run"),
+    ] {
+        let vba = &profiles
+            .iter()
+            .find(|profile| profile["host"] == host)
+            .unwrap()["vba"];
+        assert!(
+            vba["findings"].as_array().unwrap().iter().any(|finding| {
+                finding["feature"] == "Declare" && finding["verdict"] == verdict
+            }),
+            "{host}: {vba}"
+        );
+        assert!(
+            vba["procedures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| { entry["procedure"] == "TryNative" && entry["status"] == status }),
+            "{host}: {vba}"
+        );
+    }
+
+    let configured = PathBuf::from(temp("configured-native-libraries"));
+    std::fs::create_dir_all(&configured).unwrap();
+    std::fs::rename(&library, configured.join("dnacalc_native_policy.so")).unwrap();
+    let mount = temp("native-policy-mounts.toml");
+    let workbook_directory = Path::new(&book).parent().unwrap();
+    std::fs::write(
+        &mount,
+        format!(
+            "native_library_dirs = ['configured-native-libraries']\n[[mount]]\nwindows = 'C:\\'\nhost = '{}'\n",
+            workbook_directory.display(),
+        ),
+    )
+    .unwrap();
+    let (report, code, _) = dnacalc(&[
+        "run",
+        &book,
+        "--macro",
+        "Dialogs.TryNative",
+        "--macro-level",
+        "unguarded",
+        "--mounts",
+        &mount,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"], "0:42:1234");
+}

@@ -204,12 +204,12 @@ impl Capability {
 }
 
 macro_rules! needs {
-    ($($variant:ident => $key:literal),+ $(,)?) => {
+    ($($variant:ident => $key:literal $(| $alias:literal)*),+ $(,)?) => {
         /// An Excel facility required by an object-model or C API member.
         #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
         pub enum Need {
             $(#[doc = concat!("Descriptor need `", $key, "`.")]
-              #[serde(rename = $key)]
+              #[serde(rename = $key $(, alias = $alias)*)]
               $variant),+
         }
 
@@ -232,9 +232,8 @@ needs! {
     Process => "process",
     Dde => "dde",
     Mail => "mail",
-    Dll => "native.code:dll",
+    NativeLibrary => "native.code:library" | "native.code:dll" | "native.code:dylib",
     Xll => "native.code:xll",
-    Dylib => "native.code:dylib",
     OsCom => "com.os",
     PortableClass => "com.portable",
     Network => "network",

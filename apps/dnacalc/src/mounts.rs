@@ -14,6 +14,8 @@ use std::{
 struct Config {
     default_directory: Option<String>,
     #[serde(default)]
+    native_library_dirs: Vec<PathBuf>,
+    #[serde(default)]
     mount: Vec<Mount>,
 }
 
@@ -217,7 +219,7 @@ pub(crate) fn configure(
     let unguarded = cli.level == MacroSecurity::Unguarded;
     let mut policy = HostPolicy {
         allow_process_spawn: false,
-        allow_dynamic_link: false,
+        allow_dynamic_link: cfg!(target_os = "linux"),
         allow_com_activation: false,
         allow_interaction: false,
         windows_faithful: true,
@@ -228,6 +230,22 @@ pub(crate) fn configure(
         for mut mount in config.mount {
             mount.host = host_path(&mount.host, &config_path, home.as_deref())?;
             policy = add_mount(policy, mount)?;
+        }
+        for directory in config.native_library_dirs {
+            let host = host_path(&directory, &config_path, home.as_deref())?;
+            let directory = std::fs::canonicalize(&host).map_err(|error| {
+                fail(format!(
+                    "native library directory {} is unavailable: {error}",
+                    host.display()
+                ))
+            })?;
+            if !directory.is_dir() {
+                return Err(fail(format!(
+                    "native library directory {} is unavailable",
+                    directory.display()
+                )));
+            }
+            policy.native_library_dirs.push(directory);
         }
         config.default_directory
     } else {
@@ -251,6 +269,7 @@ pub(crate) fn configure(
         .file_name()
         .ok_or_else(|| fail("the workbook has no file name"))?;
     let workbook = folder.join(name);
+    policy.native_library_dirs.insert(0, folder.clone());
     let mut files = FileSession::new(policy.clone());
     if files.windows_path(&workbook).is_none() {
         let stem = workbook

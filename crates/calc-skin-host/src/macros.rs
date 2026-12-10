@@ -224,7 +224,7 @@ impl Connection {
             }),
             Outcome::NotAvailableHere { capability, route, .. } => Some(Refusal::NotAvailableHere {
                 capability: match capability {
-                    Need::Dll | Need::Dylib | Need::Xll => Capability::NativeAddins,
+                    Need::NativeLibrary | Need::Xll => Capability::NativeAddins,
                     Need::OsCom => Capability::ComRtd,
                     Need::FileDialog => Capability::NativeFileDialogs,
                     Need::Clipboard => Capability::ExcelClipboardFormats,

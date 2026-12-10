@@ -98,10 +98,10 @@ impl HostKind {
             Need::WindowsPath | Need::FileAttributes | Need::Environment | Need::Settings => {
                 [Native, Shim, Shim, Shim, Shim, Shim, Shim]
             }
-            Need::Process | Need::Dll | Need::Xll | Need::OsCom | Need::Keys | Need::Dde | Need::Mail => {
+            Need::Process | Need::Xll | Need::OsCom | Need::Keys | Need::Dde | Need::Mail => {
                 [Native, Reject, Reject, Reject, Reject, Reject, Reject]
             }
-            Need::Dylib => [Reject, Native, Reject, Reject, Reject, Reject, Reject],
+            Need::NativeLibrary => [Native, Native, Native, Native, Reject, Reject, Reject],
             Need::PortableClass => [
                 Replace, Replace, Replace, Replace, Replace, Replace, Replace,
             ],
@@ -197,10 +197,10 @@ pub fn check_availability(
         return Ok(());
     };
     let route = match capability {
-        Need::Dll | Need::Xll | Need::OsCom | Need::Process | Need::Keys | Need::Dde | Need::Mail => {
+        Need::Xll | Need::OsCom | Need::Process | Need::Keys | Need::Dde | Need::Mail => {
             Some("DNA Calc on Windows")
         }
-        Need::Dylib => Some("DNA Calc on macOS"),
+        Need::NativeLibrary => Some("native DNA Calc"),
         Need::Dialog | Need::Forms | Need::FileDialog | Need::Print => Some("DNA Calc desktop"),
         _ => None,
     };

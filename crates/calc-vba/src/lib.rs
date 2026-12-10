@@ -626,11 +626,13 @@ mod tests {
         for backend in backends {
             // Exceeds CalcVBA's MAX_TYPED_SLOTS (1024) so owning_typed declines and
             // begin_call falls back to call_with_context.
-            let many_globals = (0..1030)
-                .map(|n| format!("Private unused{n} As Long\n"))
-                .collect::<String>()
-                + "Public Function Scalar() As Double\n Scalar=42#\nEnd Function\n";
-            let fallback = load_module_with_backend("Wide", &many_globals, 1000, backend).unwrap();
+            let locals = (0..1030)
+                .map(|n| format!(" Dim slot{n} As Long\n"))
+                .collect::<String>();
+            let wide = format!(
+                "Public Function Scalar() As Double\n{locals} Scalar=42#\nEnd Function\n"
+            );
+            let fallback = load_module_with_backend("Wide", &wide, 10_000, backend).unwrap();
             let function = fallback
                 .resolve(fallback.bind(None, "Scalar").unwrap())
                 .unwrap();

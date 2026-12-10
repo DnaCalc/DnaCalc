@@ -58,7 +58,7 @@ pub fn formula_need_provision(need: FormulaHostNeed, profile: &HostProfile) -> P
         FormulaHostNeed::Network => profile.provision(Need::Network),
         FormulaHostNeed::OpenExternal => profile.provision(Need::OpenExternal),
         FormulaHostNeed::OsCom => profile.provision(Need::OsCom),
-        FormulaHostNeed::NativeCode => profile.provision(Need::Dll),
+        FormulaHostNeed::NativeCode => profile.provision(Need::NativeLibrary),
         FormulaHostNeed::Dde => profile.provision(Need::Dde),
         // External cloud services (STOCKHISTORY/PY/COPILOT/TRANSLATE/DETECTLANGUAGE) and external
         // OLAP data connections are refused on every host, Windows included.

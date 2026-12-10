@@ -46,7 +46,7 @@ impl FormulaHostNeed {
             Self::Network => "network",
             Self::OpenExternal => "open.external",
             Self::OsCom => "com.os",
-            Self::NativeCode => "native.code:dll",
+            Self::NativeCode => "native.code:library",
             Self::Dde => "dde",
             Self::DataConnection => "data.connection",
             Self::ExternalService => "external.service",

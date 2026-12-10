@@ -46,6 +46,18 @@ pub(crate) fn host_need_for_vba_feature(feature: &str) -> Option<Need> {
     }
 }
 
+fn remap_support(
+    feature: &str,
+    support: Support,
+    provision: &dyn Fn(Need) -> Provision,
+) -> Support {
+    if matches!(feature, "Declare" | "Native reference") && support == Support::Native {
+        return provision_to_support(provision(Need::NativeLibrary));
+    }
+    host_need_for_vba_feature(feature)
+        .map_or(support, |need| provision_to_support(provision(need)))
+}
+
 /// Applies host-profile provisions to source findings whose host support depends on the embedding
 /// (for example `MsgBox` on `server` vs desktop Linux).
 pub(crate) fn remap_report_findings(
@@ -54,9 +66,7 @@ pub(crate) fn remap_report_findings(
 ) {
     use calcvba_symbol::portability::{Verdict, verdict_for_support};
     for finding in &mut report.findings {
-        if let Some(need) = host_need_for_vba_feature(&finding.feature) {
-            finding.verdict = provision_to_support(provision(need));
-        }
+        finding.verdict = remap_support(&finding.feature, finding.verdict, provision);
     }
     report.verdict = report.findings.iter().fold(Verdict::Portable, |acc, f| {
         acc.max(verdict_for_support(f.verdict))
@@ -68,7 +78,7 @@ pub(crate) use native::join_descriptor_effects;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
-    use super::{ObjectModelNeed, host_need_for_vba_feature, provision_to_support, remap_report_findings};
+    use super::{ObjectModelNeed, provision_to_support, remap_report_findings, remap_support};
     use calc_object_model::{
         descriptor::{Descriptor, Guid, InvokeKind, Member, Need, TypeInfo},
         policy::Provision,
@@ -173,9 +183,7 @@ mod native {
         effect: &mut PortabilityEffect,
         provision: &dyn Fn(Need) -> Provision,
     ) {
-        if let Some(need) = host_need_for_vba_feature(&effect.feature) {
-            effect.verdict = provision_to_support(provision(need));
-        }
+        effect.verdict = remap_support(&effect.feature, effect.verdict, provision);
     }
 
     fn resolve_import(

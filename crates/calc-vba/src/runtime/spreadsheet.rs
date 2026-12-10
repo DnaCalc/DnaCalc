@@ -366,12 +366,16 @@ impl SpreadsheetHost {
         external_model: bool,
     ) -> Self {
         let model_id = projection::register_model(model);
-        let native_dynlink = if crate::policy::thread_policy() == Some(crate::policy::PolicyMode::Full) {
+        let mounted_host = crate::files::current_host();
+        // A Linux file session supplies both the path map and the Declare service.
+        // Its Windows shims use the same mounted namespace and current directory as VBA.
+        let native_dynlink = if (cfg!(windows) || mounted_host.is_none())
+            && crate::policy::thread_policy().is_some()
+        {
             platform_services(false, true)
         } else {
             None
         };
-        let mounted_host = crate::files::current_host();
         let has_mounted_files = mounted_host.is_some();
         let base = mounted_host.unwrap_or_else(|| {
             HostBuilder::new()
@@ -640,32 +644,28 @@ impl UiInteractionHal for SpreadsheetHost {
     }
 }
 
-/// Windows supplies COM for referenced libraries and native Declare for Full projects.
+/// Supply the platform facilities. The enclosing PolicyHost authorizes each Declare call.
 fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dyn HostServices>> {
-    #[cfg(all(windows, not(target_arch = "wasm32")))]
-    {
-        let policy = HostPolicy {
-            allow_interaction: false,
-            allow_process_spawn: false,
-            allow_filesystem_mutation: false,
-            allow_dynamic_link,
-            allow_com_activation: allow_com,
-            deterministic_mode: false,
-            com_invocation_strategy: calcvba_hal::model::ComInvocationStrategy::PreferVtable,
-            ..HostPolicy::default()
-        };
-        Some(
-            HostBuilder::new()
-                .profile(HalProfileId::Windows)
-                .policy(policy)
-                .build(),
-        )
+    if !(cfg!(windows) || (cfg!(target_os = "linux") && allow_dynamic_link)) {
+        return None;
     }
-    #[cfg(not(all(windows, not(target_arch = "wasm32"))))]
-    {
-        let _ = (allow_com, allow_dynamic_link);
-        None
-    }
+    let policy = HostPolicy {
+        allow_interaction: false,
+        allow_process_spawn: false,
+        allow_filesystem_mutation: false,
+        windows_faithful: cfg!(target_os = "linux"),
+        allow_dynamic_link,
+        allow_com_activation: allow_com,
+        deterministic_mode: false,
+        com_invocation_strategy: calcvba_hal::model::ComInvocationStrategy::PreferVtable,
+        ..HostPolicy::default()
+    };
+    Some(
+        HostBuilder::new()
+            .profile(calcvba_hal::model::native_host_profile())
+            .policy(policy)
+            .build(),
+    )
 }
 
 /// `DoEvents` hands control to Excel to process pending events and returns 0. This host raises

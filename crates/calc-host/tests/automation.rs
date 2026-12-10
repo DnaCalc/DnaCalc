@@ -7207,19 +7207,19 @@ fn host_provisions_are_checked_before_authority() {
     let (host, _) = setup();
     for kind in HostKind::ALL {
         let profile = HostProfile::new(kind);
-        let absent = if kind == HostKind::Windows {
-            Need::Dylib
-        } else {
-            Need::Xll
+        let native_library = match kind {
+            HostKind::Windows | HostKind::Macos | HostKind::Linux | HostKind::Server => {
+                Provision::Native
+            }
+            HostKind::WebHosted | HostKind::WebWasm | HostKind::Wasi => Provision::Reject,
         };
-        assert_eq!(
-            check_availability(&[absent], |need| profile.provision(need))
-                .unwrap_err()
-                .capability,
-            absent,
-            "{}",
-            kind.key(),
-        );
+        assert_eq!(profile.provision(Need::NativeLibrary), native_library);
+        let availability = check_availability(&[Need::NativeLibrary], |need| profile.provision(need));
+        if native_library == Provision::Reject {
+            assert_eq!(availability.unwrap_err().capability, Need::NativeLibrary);
+        } else {
+            assert!(availability.is_ok());
+        }
 
         let audit = Rc::new(RefCell::new(Vec::new()));
         let checker = PolicyChecker::new(|| MacroSecurity::Guarded, {

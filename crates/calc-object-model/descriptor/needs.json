@@ -96,7 +96,7 @@
     "xlGetInstPtr": ["native.code:xll", "identity"],
     "xlGetName": ["native.code:xll", "path.windows"],
     "xlPrompt": ["ui.dialog", "block"],
-    "xlfCall": ["native.code:dll"],
+    "xlfCall": ["native.code:library"],
     "xlfDirectory": ["fs", "path.windows"],
     "xlfDocuments": ["path.windows"],
     "xlfExec": ["process"],
@@ -133,11 +133,11 @@
     "xlfInput": ["ui.dialog", "block"],
     "xlfLinks": ["path.windows"],
     "xlfPoke": ["dde"],
-    "xlfRegister": ["native.code:dll"],
-    "xlfRegisterId": ["native.code:dll"],
+    "xlfRegister": ["native.code:library"],
+    "xlfRegisterId": ["native.code:library"],
     "xlfRequest": ["dde"],
     "xlfTerminate": ["dde"],
-    "xlfUnregister": ["native.code:dll"],
+    "xlfUnregister": ["native.code:library"],
     "xlfWindows": ["path.windows"]
   }
 }

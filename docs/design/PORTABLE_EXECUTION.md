@@ -101,7 +101,7 @@ file names, because the facet exists everywhere but its shape does not.
 | `path.windows` | drive letters, `\`, UNC, per-drive current directory, case-insensitive names | qualifier of `fs.*` | yes |
 | `fs.attributes` | hidden, system, archive bits | qualifier | yes |
 | `env`, `settings`, `process`, `ffi`, `com.activate`, `ui.keys`, `network`, `project.write` | as CODE_EXECUTION_POLICY 2.2 | yes | |
-| `native.code` | loading machine code of one binary format: `xll` (PE x64), `dll`, `dylib` | part of `ffi` | yes |
+| `native.code` | loading machine code: `library` (native shared library), `xll` (PE x64) | part of `ffi` | yes |
 | `com.os` | an operating-system COM runtime: registry, class factories, running objects | part of `com.activate` | yes |
 | `ui.dialog` | `MsgBox`, `InputBox`, alerts | **should be** (GUARDED_EXECUTION 6: dialogs can lie) | yes |
 | `ui.forms` | UserForms and MSForms controls | no | yes |
@@ -203,8 +203,8 @@ per-member verdict follows from it.
 | `env` (Windows names) | native | shim | shim | shim | shim | shim | shim |
 | `settings` | native (registry) | shim (file) | shim (file) | shim (file) | shim (session store) | shim (IndexedDB) | shim (file) |
 | `process` (Windows command lines) | native | reject | reject | reject | reject | reject | reject |
-| `native.code:dll`, `:xll` | native | reject | reject | reject | reject | reject | reject |
-| `native.code:dylib` | reject | native | reject | reject | reject | reject | reject |
+| `native.code:library` | native | native | native | native | reject | reject | reject |
+| `native.code:xll` | native | reject | reject | reject | reject | reject | reject |
 | `com.os` | native | reject | reject | reject | reject | reject | reject |
 | portable classes (section 5) | replace or native | replace | replace | replace | replace | replace | replace |
 | `network` | native | native | native | native | native (server egress, policy) | mediated (CORS) | runtime-dependent |
@@ -332,6 +332,8 @@ bindings from Windows path prefixes to host directories. Wine's `dosdevices` (`c
 
 ```toml
 # ~/.config/dnacalc/mounts.toml (host defaults; a workbook session may add or remove)
+# Optional Linux Declare library directories. The workbook directory is searched first.
+# native_library_dirs = ['/opt/dnacalc/lib']
 [[mount]]  windows = 'C:\'                          host = '~/.local/share/dnacalc/drive_c'   # private, created on first use
 [[mount]]  windows = 'C:\Users\{user}'              host = '~'
 [[mount]]  windows = 'C:\Users\{user}\Documents'    host = '{xdg:DOCUMENTS}'

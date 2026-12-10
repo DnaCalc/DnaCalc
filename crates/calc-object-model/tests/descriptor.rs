@@ -123,7 +123,7 @@ fn dc_9x1fr_c_api_commands_declare_reach_and_needs() {
 fn dc_9x1fr_c_api_functions_distinguish_path_and_locale_items() {
     use calc_object_model::descriptor::{Capability, Need};
     let descriptor = Descriptor::get();
-    assert_eq!(descriptor.xlf_needs("xlfRegisterId"), &[Need::Dll]);
+    assert_eq!(descriptor.xlf_needs("xlfRegisterId"), &[Need::NativeLibrary]);
     assert_eq!(descriptor.xlf_reach("XLFREGISTERID"), &[Capability::Ffi]);
     assert_eq!(descriptor.xlf_reach("xlfExec"), &[Capability::Process]);
     assert_eq!(descriptor.xlf_needs("xlfFopen"), &[Need::FileTree, Need::WindowsPath]);
