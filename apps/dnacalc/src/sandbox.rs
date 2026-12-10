@@ -1,4 +1,6 @@
-//! Install the Linux filesystem rules before the command creates its workbook-owner thread.
+//! Install the Linux sandbox before the command creates its workbook-owner thread: Landlock rules for the mounted
+//! folders, TCP, signals and abstract UNIX sockets, and a seccomp filter that refuses new sockets, so native code the
+//! run loads reaches neither files outside the mounts nor the network, other processes or local services.
 
 use crate::{Cli, Failure, cells, fail, mounts::SandboxMounts};
 
@@ -39,6 +41,54 @@ const WRITE: u64 = WRITE_FILE
     | REFER
     | TRUNCATE;
 const HANDLED: u64 = READ | WRITE | MAKE_CHAR | MAKE_BLOCK;
+// Landlock network rights (ABI 4) and scopes (ABI 6). No rule grants them, so every TCP bind and connect, every
+// signal to a process outside the sandbox and every abstract UNIX socket outside it is refused.
+const NET_BIND_TCP: u64 = 1 << 0;
+const NET_CONNECT_TCP: u64 = 1 << 1;
+const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
+const SCOPE_SIGNAL: u64 = 1 << 1;
+/// The first Landlock ABI with scopes (Linux 6.12).
+const SCOPED_ABI: libc::c_long = 6;
+
+/// `struct landlock_ruleset_attr` as of ABI 6.
+#[repr(C)]
+struct RulesetAttr {
+    handled_access_fs: u64,
+    handled_access_net: u64,
+    scoped: u64,
+}
+
+// Classic BPF for the seccomp filter (linux/filter.h, linux/seccomp.h, linux/audit.h).
+const BPF_LD_W_ABS: u16 = 0x20;
+const BPF_JEQ_K: u16 = 0x15;
+const BPF_JGE_K: u16 = 0x35;
+const BPF_RET_K: u16 = 0x06;
+const SECCOMP_SET_MODE_FILTER: libc::c_uint = 1;
+const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
+const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
+const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
+/// x32 system calls carry this bit on x86-64; none exists on aarch64.
+const X32_SYSCALL_BIT: u32 = 0x4000_0000;
+#[cfg(target_arch = "x86_64")]
+const AUDIT_ARCH: Option<u32> = Some(0xC000_003E);
+#[cfg(target_arch = "aarch64")]
+const AUDIT_ARCH: Option<u32> = Some(0xC000_00B7);
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+const AUDIT_ARCH: Option<u32> = None;
+
+#[repr(C)]
+struct SockFilter {
+    code: u16,
+    jt: u8,
+    jf: u8,
+    k: u32,
+}
+
+#[repr(C)]
+struct SockFprog {
+    len: libc::c_ushort,
+    filter: *const SockFilter,
+}
 
 #[repr(C, packed)]
 struct Beneath {
@@ -62,10 +112,14 @@ fn abi_version() -> Result<libc::c_long, String> {
             io::Error::last_os_error()
         ));
     }
-    if version < 3 {
+    if version < SCOPED_ABI {
         return Err(format!(
-            "--sandbox needs Landlock ABI 3 for truncation control (kernel has {version})"
+            "--sandbox needs Landlock ABI {SCOPED_ABI} (Linux 6.12) to close the network, signals and abstract \
+             sockets as well as files (kernel has {version})"
         ));
+    }
+    if AUDIT_ARCH.is_none() {
+        return Err("--sandbox filters system calls on x86-64 and aarch64 only".into());
     }
     Ok(version)
 }
@@ -83,14 +137,18 @@ fn restrict<'a>(
             io::Error::last_os_error()
         ));
     }
-    let handled = HANDLED | if abi >= 5 { IOCTL_DEV } else { 0 };
-    // SAFETY: a pointer to the handled_access_fs field of the Linux ruleset attribute. The
-    // kernel accepts the original eight-byte struct because later fields are optional.
+    let attr = RulesetAttr {
+        handled_access_fs: HANDLED | if abi >= 5 { IOCTL_DEV } else { 0 },
+        handled_access_net: NET_BIND_TCP | NET_CONNECT_TCP,
+        scoped: SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
+    };
+    // SAFETY: a live ruleset attribute of the size passed; the kernel (ABI 6 or later, checked by abi_version) reads
+    // all three fields.
     let fd = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
-            &handled,
-            size_of::<u64>(),
+            &attr,
+            size_of::<RulesetAttr>(),
             0u32,
         )
     };
@@ -144,6 +202,38 @@ fn restrict<'a>(
     {
         return Err(format!(
             "cannot activate Landlock: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    deny_sockets()
+}
+
+/// Refuse every new socket (EACCES) and io_uring, which could open one: Landlock does not cover UDP, raw or
+/// netlink sockets or a connect to a UNIX socket path such as the session bus. A system call of another
+/// architecture ends the process. The run's own work needs no socket; inherited ones were closed above.
+fn deny_sockets() -> Result<(), String> {
+    let arch = AUDIT_ARCH.ok_or("--sandbox filters system calls on x86-64 and aarch64 only")?;
+    let statement = |code, k| SockFilter { code, jt: 0, jf: 0, k };
+    let jump = |k, jt| SockFilter { code: BPF_JEQ_K, jt, jf: 0, k };
+    let filter = [
+        statement(BPF_LD_W_ABS, 4), // seccomp_data.arch
+        jump(arch, 1),
+        statement(BPF_RET_K, SECCOMP_RET_KILL_PROCESS),
+        statement(BPF_LD_W_ABS, 0), // seccomp_data.nr
+        SockFilter { code: BPF_JGE_K, jt: 3, jf: 0, k: X32_SYSCALL_BIT },
+        jump(libc::SYS_socket as u32, 2),
+        jump(libc::SYS_io_uring_setup as u32, 1),
+        statement(BPF_RET_K, SECCOMP_RET_ALLOW),
+        statement(BPF_RET_K, SECCOMP_RET_ERRNO | libc::EACCES as u32),
+    ];
+    let program = SockFprog {
+        len: filter.len() as libc::c_ushort,
+        filter: filter.as_ptr(),
+    };
+    // SAFETY: the program and its filter array stay live through the call; no_new_privs is already set.
+    if unsafe { libc::syscall(libc::SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0u32, &program) } < 0 {
+        return Err(format!(
+            "cannot install the --sandbox system call filter: {}",
             io::Error::last_os_error()
         ));
     }

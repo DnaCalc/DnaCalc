@@ -63,7 +63,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
              \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
              \"userform_close\":[\"FormName\"] closes those UserForms after their activation.
-         --sandbox  confine the run to its mounted folders (Linux Landlock ABI 3 or later)
+         --sandbox  confine the run to its mounted folders, with no network, sockets or signals to other processes (Linux, Landlock ABI 6 or later)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
