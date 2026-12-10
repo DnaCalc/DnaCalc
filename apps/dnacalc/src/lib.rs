@@ -30,6 +30,7 @@ mod cells;
 mod diff;
 mod office_addins;
 mod office_connection;
+mod office_page;
 mod portability;
 mod session;
 #[cfg(not(windows))]

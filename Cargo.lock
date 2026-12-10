@@ -2216,6 +2216,7 @@ dependencies = [
  "dna-skin-runtime",
  "getrandom 0.4.3",
  "httparse",
+ "percent-encoding",
  "serde",
  "serde_json",
  "toml",

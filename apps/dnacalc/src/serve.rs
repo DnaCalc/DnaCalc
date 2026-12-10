@@ -2,11 +2,12 @@
 //! The URL is a per-run capability: never include request paths in diagnostics.
 use crate::office_addins::OfficeAddins;
 use crate::office_connection::OfficeConnection;
+use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_macro_security::{MacroPolicy, MacroSecurity};
 use calc_platform_desktop::assets::{self, Assets};
 use dna_calc_protocol::{self as wire, Event, FromServer};
-use dna_calc_worker::server::{self, Server};
+use dna_calc_worker::server::Server;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -112,6 +113,7 @@ struct Policy {
     origin: String,
     prefix: String,
     page: Assets,
+    office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
 }
@@ -149,9 +151,11 @@ impl Runner {
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                match OfficeAddins::load(&paths, level) {
-                    Ok(addins) => {
-                        if ready.send(Ok(())).is_ok() {
+                match OfficeAddins::load(&paths, level)
+                    .and_then(|addins| OfficePage::new(&addins.loaded).map(|office| (addins, office)))
+                {
+                    Ok((addins, office)) => {
+                        if ready.send(Ok(office)).is_ok() {
                             Owner::run(inbox, addins, level);
                         }
                     }
@@ -161,7 +165,7 @@ impl Runner {
                 }
             })
             .map_err(|e| e.to_string())?;
-        startup.recv().map_err(|_| "the workbook owner did not start")??;
+        let office = startup.recv().map_err(|_| "the workbook owner did not start")??;
         Ok(Self {
             listener,
             policy: Arc::new(Policy {
@@ -169,6 +173,7 @@ impl Runner {
                 authority,
                 prefix: format!("/{token}/"),
                 page,
+                office,
                 owner: Mutex::new(owner),
             }),
         })
@@ -211,17 +216,29 @@ fn response(
         ),
         policy.authority
     );
+    write_response(stream, status, kind, body, &csp, "same-origin")
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    body: &[u8],
+    csp: &str,
+    resource_policy: &str,
+) -> std::io::Result<()> {
     write!(
         stream,
         concat!(
             "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n",
             "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n",
-            "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\n",
+            "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: {resource_policy}\r\n",
             "Content-Security-Policy: {csp}\r\n\r\n"
         ),
         status = status,
         kind = kind,
         length = body.len(),
+        resource_policy = resource_policy,
         csp = csp
     )?;
     stream.write_all(body)
@@ -260,16 +277,21 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         if values.next().is_some() { None } else { value }
     };
     let path = request.path.unwrap_or("");
+    let local_get = complete && request.method == Some("GET")
+        && request.version == Some(1) && get("host") == Some(policy.authority.as_str());
+    if local_get && path.starts_with(office_page::PATH)
+        && let Some(asset) = policy.office.asset(path, &policy.origin)
+    {
+        return write_response(&mut stream, "200 OK", asset.kind, &asset.body, &asset.policy, "cross-origin")
+            .map_err(|error| error.to_string());
+    }
     let name = path.strip_prefix(&policy.prefix);
     let origin_count = request
         .headers
         .iter()
         .filter(|h| h.name.eq_ignore_ascii_case("origin"))
         .count();
-    let allowed = complete
-        && request.method == Some("GET")
-        && request.version == Some(1)
-        && get("host") == Some(policy.authority.as_str())
+    let allowed = local_get
         && name.is_some()
         && (origin_count == 0 || get("origin") == Some(policy.origin.as_str()))
         && !matches!(get("sec-fetch-site"), Some("cross-site"));
@@ -330,13 +352,25 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
+        } else if name == "office-addins.json" {
+            &policy.office.index
+        } else if name == "office-host.js" && policy.office.has_frames() {
+            office_page::HOST_SCRIPT.as_bytes()
+        } else if name == "office-host.css" && policy.office.has_frames() {
+            office_page::HOST_STYLE.as_bytes()
         } else if let Some(body) = policy.page.get(name) {
             if name == "index.html" {
                 let html = std::str::from_utf8(body).map_err(|_| "index.html is not UTF-8")?;
-                injected = html.replacen("<script type=\"module\"", concat!(
-                "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
-                "<script type=\"module\""
-            ), 1);
+                let office = if policy.office.has_frames() {
+                    "<link rel=\"stylesheet\" href=\"office-host.css\">\n<script src=\"office-host.js\"></script>\n"
+                } else {
+                    ""
+                };
+                let bridge = format!(concat!(
+                    "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
+                    "{office}<script type=\"module\""
+                ), office = office);
+                injected = html.replacen("<script type=\"module\"", &bridge, 1);
                 injected.as_bytes()
             } else {
                 body
@@ -391,6 +425,32 @@ fn server_packets(server: &mut Server, out: &mut Packets) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+fn legacy_answer(
+    server: &mut Server,
+    text: &str,
+    bytes: Option<Vec<u8>>,
+    addins: &OfficeAddins,
+) -> (String, Option<Vec<u8>>) {
+    use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
+    let message = PageMessage::decode(text, bytes);
+    if let Ok(page) = &message
+        && let Some(DesktopCommand::Addin(AddinCommand::List)) = page.desktop_command(false)
+    {
+        let loaded = addins.loaded.iter().map(|addin| wire::LoadedAddin {
+            path: addin.path.clone(),
+            kind: if addin.manifest.as_ref().is_some_and(|manifest| manifest.task_pane_url.is_some()) {
+                "office-js-pane".into()
+            } else {
+                "office-js".into()
+            },
+            functions: addin.functions.clone(),
+            notes: Vec::new(),
+        }).collect();
+        return (page.addins(Ok(wire::AddinList { loaded, ..Default::default() })), None);
+    }
+    message::answer(server, message)
 }
 
 enum Entry {
@@ -588,7 +648,7 @@ impl Owner {
         } else if text == "hello" {
             let mut server = Server::new();
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-            let pinned = self.addins.has_functions().then_some(self.level);
+            let pinned = (!self.addins.loaded.is_empty()).then_some(self.level);
             server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
             if self.addins.has_functions() {
                 server.set_user_functions(self.addins.functions().clone());
@@ -613,7 +673,7 @@ impl Owner {
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
                 Some(Entry::Legacy(server)) => {
-                    let (reply, bytes) = server::answer_text(server, control, bytes);
+                    let (reply, bytes) = legacy_answer(server, control, bytes, &self.addins);
                     server_packets(server, &mut posts)?;
                     posts.push((reply, bytes));
                 }
@@ -1318,5 +1378,30 @@ mod tests {
         if !PAGE.is_empty() {
             assert!(Assets::parse(PAGE).unwrap().get("index.html").is_some());
         }
+    }
+
+    /// Native-only: requests the mounted add-in from the loopback HTTP listener.
+    #[test]
+    fn serve_office_pane_resources_are_scoped() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/manifest.xml");
+        let page = Assets::parse(&assets::pack(&[(
+            "index.html".into(),
+            b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
+        )])).unwrap();
+        let runner = Runner::bind_with_addins(
+            page, 0, vec![manifest.display().to_string()], MacroSecurity::Guarded,
+        ).unwrap();
+        let policy = &runner.policy;
+        let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        let (_, json) = response.split_once("\r\n\r\n").unwrap();
+        let list: serde_json::Value = serde_json::from_str(json).unwrap();
+        let pane = list[0]["pane"].as_str().unwrap();
+        let response = http(&runner, pane, &policy.authority, "Sec-Fetch-Dest: iframe\r\n");
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("sandbox allow-scripts"));
+        assert!(response.contains("connect-src 'none'"));
+        assert!(response.contains("Fill B1"));
     }
 }
