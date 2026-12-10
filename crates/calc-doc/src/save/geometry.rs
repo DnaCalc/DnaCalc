@@ -236,13 +236,38 @@ pub(super) fn rewrite(
     let prefix = String::from_utf8_lossy(tag.prefix());
     let mut out = xml.bytes()[..span.1].to_vec();
     let mut have_cols = false;
+    let default_height = layout
+        .default_row_height(sheet)
+        .map(|height| height.get().to_string());
+    let mut pending_default = default_height.as_deref();
     loop {
         match reader.expect()? {
+            (XmlEvent::Start(child), start)
+                if child.name.is(MAIN_NAMESPACE, "sheetFormatPr") && pending_default.is_some() =>
+            {
+                let tag = RawTag::parse(&xml.bytes()[start.0..start.1]);
+                let end = reader.element_end()?;
+                out.extend(tag.rebuilt(
+                    &[
+                        ("defaultRowHeight", pending_default.take()),
+                        ("customHeight", Some("1")),
+                        ("zeroHeight", None),
+                    ],
+                    tag.is_empty(),
+                ));
+                out.extend_from_slice(&xml.bytes()[start.1..end]);
+            }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "cols") => {
+                if let Some(height) = pending_default.take() {
+                    out.extend(row_defaults_tag(&prefix, height));
+                }
                 out.extend(cols(&mut reader, xml, start, sheet, layout, styles)?);
                 have_cols = true;
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "sheetData") => {
+                if let Some(height) = pending_default.take() {
+                    out.extend(row_defaults_tag(&prefix, height));
+                }
                 if !have_cols
                     && (layout.bands(sheet, Axis::Columns).next().is_some()
                         || styles.is_some_and(|s| s.columns.iter().any(|(_, _, n)| *n != 0)))
@@ -265,4 +290,8 @@ pub(super) fn rewrite(
         }
     }
     Ok(out)
+}
+
+fn row_defaults_tag(prefix: &str, height: &str) -> Vec<u8> {
+    format!("<{prefix}sheetFormatPr defaultRowHeight=\"{height}\" customHeight=\"1\"/>").into_bytes()
 }

@@ -121,7 +121,14 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
         SourceModule {
             name: "Module1",
             kind: SourceModuleKind::Standard,
-            source: "Public Sub StandardAction()\n Range(\"A1\").Value = Application.Caller\nEnd Sub\nPublic Function ReadResult() As String\n ReadResult = Range(\"A1\").Value\nEnd Function",
+            source: r#"
+Public Sub StandardAction()
+    Range("A1").Value = Application.Caller
+End Sub
+Public Function ReadResult() As String
+    ReadResult = Range("A1").Value
+End Function
+"#,
         },
     ]).unwrap();
     let loaded = d1::load(&package);
@@ -158,7 +165,14 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
     };
     assert!(click(&mut server, 3).is_err());
     assert!(server.execute_current(Request::EnableMacros, None).reply.is_ok());
-    for (id, value) in [(6, Some("Standard")), (2, None), (3, None), (4, None), (5, None), (7, None)] {
+    for (id, value) in [
+        (6, Some("Standard")),
+        (2, None),
+        (3, Some("String:Qualified")),
+        (4, Some("String:LocalBook")),
+        (5, Some("String:QuotedBook")),
+        (7, None),
+    ] {
         let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("click outcome") };
         if let Some(expected) = value {
             assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
@@ -168,8 +182,6 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
                 Request::RunVbaProcedure { procedure: "ReadResult".into() }, None,
             ).reply.unwrap() else { panic!("read result") };
             assert_eq!(result.outcome, VbaOutcome::Success { value: Some(expected.into()) });
-        } else if (3..=5).contains(&id) {
-            assert!(matches!(report.outcome, VbaOutcome::Refused { ref owner, .. } if owner == "dc-o7nk0"), "{report:?}");
         } else {
             assert!(matches!(report.outcome, VbaOutcome::RuntimeError { number: 1004, .. }), "{report:?}");
         }
@@ -224,12 +236,21 @@ End Sub
 Public Sub BindWorksheet()
     Application.OnKey "{F12}", "Sheet1.KeyAction"
 End Sub
+Public Sub InvokeWorksheet()
+    Application.Run "Sheet1.KeyAction"
+    With ThisWorkbook.Worksheets(1)
+        .Range("D2").Value2 = .Range("D1").Value2
+    End With
+End Sub
+Public Function ReadInvokeResult() As Long
+    ReadInvokeResult = ThisWorkbook.Worksheets(1).Range("D2").Value2
+End Function
 "#,
         },
         SourceModule {
             name: "Sheet1",
             kind: SourceModuleKind::Worksheet,
-            source: "Public Sub KeyAction()\n Me.Range(\"D1\").Value = 15\nEnd Sub",
+            source: "Public Sub KeyAction()\n Me.Range(\"D1\").Value = Val(Me.Range(\"D1\").Value) + 15\nEnd Sub",
         },
     ]).unwrap();
     let mut server = Server::new();
@@ -259,8 +280,10 @@ End Sub
     assert!(matches!(run(&mut server, "Restore"), VbaOutcome::Success { .. }));
     assert!(matches!(press(&mut server), Ok(Reply::F12Handled(false))));
     assert!(matches!(run(&mut server, "BindWorksheet"), VbaOutcome::Success { .. }));
-    assert!(press(&mut server).unwrap_err().contains("dc-o7nk0"));
-    assert_eq!(run(&mut server, "Registration"), value("registered"));
+    assert!(matches!(press(&mut server), Ok(Reply::F12Handled(true))));
+    assert_eq!(run(&mut server, "Registration"), value("15"));
+    assert!(matches!(run(&mut server, "InvokeWorksheet"), VbaOutcome::Success { .. }));
+    assert_eq!(run(&mut server, "ReadInvokeResult"), value("30"));
 }
 
 /// A source-authored workbook declares two synthetic libraries used by no procedure.

@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 pub const TRUST_FLAG: &str = "--trust-macros";
 /// The command-line option that pins the level to the one it names.
 pub const MACROS_FLAG: &str = "--macros";
+/// The command-line option that sets the macro level for dnacalc serve.
+pub const SERVE_MACRO_LEVEL_FLAG: &str = "--macro-level";
 /// The environment variable that pins the level to Unguarded when it is `1`.
 pub const TRUST_ENV: &str = "DNACALC_TRUST_ALL_MACROS";
 
@@ -99,6 +101,8 @@ pub enum Pin {
     Environment,
     /// `--macros LEVEL`.
     Option,
+    /// `dnacalc serve --macro-level LEVEL`.
+    Serve,
 }
 
 impl Pin {
@@ -107,6 +111,7 @@ impl Pin {
             Self::Flag => TRUST_FLAG,
             Self::Environment => TRUST_ENV,
             Self::Option => MACROS_FLAG,
+            Self::Serve => SERVE_MACRO_LEVEL_FLAG,
         }
     }
 }
@@ -125,6 +130,14 @@ pub struct MacroPolicy {
 }
 
 impl MacroPolicy {
+    /// A serve startup level pinned for a workbook using add-ins.
+    pub fn pinned_for_serve(level: MacroSecurity) -> Self {
+        Self {
+            level,
+            pinned: Some(Pin::Serve),
+        }
+    }
+
     /// The person's stored level, nothing pinned.
     pub fn stored(level: MacroSecurity) -> Self {
         Self {

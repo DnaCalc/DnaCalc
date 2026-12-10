@@ -94,7 +94,7 @@ impl WorkbookEvents {
         result.map(|_| ()).map_err(|error| format!("{}.Auto_Open: {error:?}", entry.module))
     }
 
-    /// Every Sub and Function the project declares.
+    /// Subs and Functions in the project's procedural modules.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
         self.project.procedures()
     }
@@ -124,26 +124,19 @@ impl WorkbookEvents {
         self.invocations.borrow().clone()
     }
 
-    /// Resolve `Module.Name`, or a bare `Name` that exactly one public procedure carries.
+    /// A qualified name can also name a public procedure on an attached document.
     fn resolve(&self, request: &str) -> Result<ProcedureEntry, String> {
-        let entries = self.procedures();
-        let matches: Vec<&ProcedureEntry> = match request.split_once('.') {
-            Some((module, name)) => entries
-                .iter()
-                .filter(|p| {
-                    p.public
-                        && p.module.eq_ignore_ascii_case(module)
-                        && p.name.eq_ignore_ascii_case(name)
-                })
-                .collect(),
-            None => entries
-                .iter()
-                .filter(|p| p.public && p.name.eq_ignore_ascii_case(request))
-                .collect(),
-        };
-        match matches.as_slice() {
-            [one] => Ok((*one).clone()),
-            [] => Err(format!("no public Sub or Function {request:?} in the project")),
+        let (module, name) = request.split_once('.')
+            .map_or((None, request), |(module, name)| (Some(module), name));
+        let documents = module.into_iter().flat_map(|_| self.project.document_procedures());
+        let mut matches = self.procedures().into_iter().chain(documents).filter(|procedure| {
+            procedure.public
+                && procedure.name.eq_ignore_ascii_case(name)
+                && module.is_none_or(|module| procedure.module.eq_ignore_ascii_case(module))
+        });
+        match (matches.next(), matches.next()) {
+            (Some(one), None) => Ok(one),
+            (None, _) => Err(format!("no public Sub or Function {request:?} in the project")),
             _ => Err(format!("{request:?} names more than one public procedure; qualify it with its module")),
         }
     }
@@ -247,29 +240,11 @@ impl WorkbookEvents {
             None => assignment,
         };
         let request = request.trim();
-        if self.is_document_macro(request) {
-            return Err(Outcome::Refused {
-                member: format!("Shape.OnAction {request}"),
-                owner: "dc-o7nk0".into(),
-                reason: "CalcVBA cannot invoke a public macro of a document module (dc-o7nk0)".into(),
-            });
-        }
         let entry = self.resolve(request).map_err(|_| missing())?;
         if entry.kind != ProcedureKind::Sub || !entry.parameters.is_empty() {
             return Err(missing());
         }
         Ok(entry)
-    }
-
-    /// A procedure of a document module: a worksheet's, a chart sheet's or the workbook's (mvr1 finding 8).
-    fn is_document_macro(&self, request: &str) -> bool {
-        use calc_vba::events::ModuleKind;
-        request.split_once('.').is_some_and(|(module, _)| {
-            matches!(
-                self.module_kinds.get(&module.to_ascii_lowercase()),
-                Some(ModuleKind::Worksheet | ModuleKind::Chart | ModuleKind::Workbook)
-            )
-        })
     }
 
     fn run_procedure_inner(
@@ -547,7 +522,7 @@ impl WorkbookEvents {
         if procedure.kind != ProcedureKind::Function
             || procedure.parameters.len() != arguments.len()
             || procedure.parameters.iter().any(|parameter| parameter.param_array)
-            || self.resolve(&procedure.name).is_err()
+            || self.resolve(&procedure.name).as_ref() != Ok(&procedure)
         {
             return Err(refusal());
         }
@@ -563,9 +538,6 @@ impl WorkbookEvents {
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
         use calc_object_model::{AutoError, AutoValue};
         let request = request.trim().trim_matches('\'');
-        if self.is_document_macro(request) {
-            return Err(AutoError::not_modelled(format!("_Application.Run {request}"), "dc-o7nk0"));
-        }
         let entry = self.resolve(request).map_err(|_| cannot_run(name))?;
         let mut args = Vec::new();
         for argument in arguments {
@@ -690,11 +662,13 @@ mod tests {
         }
         let standard = run(&mut session, &owner, &[AutoValue::text("StandardAction")]);
         assert!(matches!(standard, Ok(AutoValue::R8(2.0))), "{standard:?}");
-        // A procedure of any document module, the workbook's too, gets the typed refusal (mvr1 finding 8), not
-        // the 1004 a missing macro gives.
-        for name in ["Sheet1.SheetAction", "ThisWorkbook.BookAction", "'Click.xlsm'!ThisWorkbook.BookAction"] {
+        for (name, value) in [
+            ("Sheet1.SheetAction", 1.0),
+            ("ThisWorkbook.BookAction", 3.0),
+            ("'Click.xlsm'!ThisWorkbook.BookAction", 3.0),
+        ] {
             let qualified = run(&mut session, &owner, &[AutoValue::text(name)]);
-            assert!(matches!(qualified, Err(AutoError::NotModelled { owner: "dc-o7nk0", .. })), "{name}: {qualified:?}");
+            assert!(matches!(qualified, Ok(AutoValue::R8(actual)) if actual == value), "{name}: {qualified:?}");
         }
     }
 

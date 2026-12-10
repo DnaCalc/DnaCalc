@@ -22,6 +22,10 @@ pub enum ProtectedEdit<'a> {
     Cells(&'a [GridArea]),
     /// `Range.Sort` of this area: AllowSorting, and every cell unlocked (Excel, ww24/b case 1).
     Sort(GridArea),
+    /// A cell format (font, fill, borders, number format, alignment, style, Locked): AllowFormattingCells, locked
+    /// cells or not (ww24/b case 1: fmtLockedCell and fmtUnlockedCell are 1004 without it and both work with it;
+    /// mac1-answers-2 step 37).
+    Format,
     /// An edit the object model has already put through Excel's rule for it, with this function (Insert and Delete
     /// with their Allow* flags): a program's is let through here.
     Checked,
@@ -33,23 +37,33 @@ pub enum ProtectedEdit<'a> {
 /// Index into [`SheetProtection::allow`]: the Allow* arguments of `Worksheet.Protect`, in order.
 #[derive(Clone, Copy, Debug)]
 pub enum Allow {
+    /// AllowFormattingCells.
+    FormattingCells = 0,
+    /// AllowInsertingColumns.
     InsertingColumns = 3,
+    /// AllowInsertingRows.
     InsertingRows = 4,
+    /// AllowDeletingColumns.
     DeletingColumns = 6,
+    /// AllowDeletingRows.
     DeletingRows = 7,
+    /// AllowSorting.
     Sorting = 8,
+    /// AllowFiltering.
     Filtering = 9,
 }
 
 /// A sheet's protection for contents as it is now.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetProtection {
+    /// `UserInterfaceOnly`: programs may edit; held for the session only.
     pub user_interface_only: bool,
     /// The eleven Allow* flags, in `Worksheet.Protect` argument order.
     pub allow: [bool; 11],
 }
 
 impl SheetProtection {
+    /// Whether the Allow* argument `flag` was given as True.
     pub fn allows(&self, flag: Allow) -> bool {
         self.allow[flag as usize]
     }
@@ -105,6 +119,7 @@ impl HostState {
         match edit {
             ProtectedEdit::Cells(areas) => self.any_locked(areas),
             ProtectedEdit::Sort(area) => Ok(!held.allows(Allow::Sorting) || self.any_locked(&[area])?),
+            ProtectedEdit::Format => Ok(!held.allows(Allow::FormattingCells)),
             ProtectedEdit::Checked => Ok(false),
             ProtectedEdit::Sheet => Ok(true),
         }

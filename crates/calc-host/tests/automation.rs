@@ -1565,6 +1565,9 @@ fn dc_xki2a__linksources_lists_saved_workbook_paths() {
             vec![AutoValue::I4(1)],
         )
         .unwrap();
+        // Type defaults to xlExcelLinks (mvr1 finding 11).
+        let omitted = invoke_kind(&model, &book, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+        assert_eq!(format!("{omitted:?}"), format!("{result:?}"));
         if expected.is_empty() {
             assert!(matches!(result, AutoValue::Empty));
         } else {
@@ -21369,7 +21372,10 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     let r = put(&edge("D4"), "LineStyle", vec![AutoValue::I4(1)]);
     assert!(protected_error(&r), "a border on a locked cell: {r:?}");
     assert_eq!(i4(&model, &edge("D4"), "LineStyle"), -4142);
-    assert!(put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]).is_ok());
+    // A border is a cell format: without AllowFormattingCells it is 1004 on an unlocked cell too (ww24/b case 1,
+    // fmtUnlockedCell; dc-g4sfl).
+    let r = put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]);
+    assert!(protected_error(&r), "a border on an unlocked cell: {r:?}");
     // A conditional format.
     let conditions = obj(invoke(&model, &range(&model, "D4"), "FormatConditions", vec![]).unwrap());
     let r = method(
@@ -24580,6 +24586,22 @@ fn dc_l74t0_sort_and_filter_follow_allow_sorting_and_allow_filtering() {
     assert!(refused(filter()));
     protect(false, false, true);
     assert!(refused(filter()));
+    // AllowFiltering lets a macro change no criterion either; only UserInterfaceOnly does (Excel 16.0, mvf1 W4:
+    // "You cannot use this command on a protected sheet", docs/plan/windows-evidence/mvf1, dc-irelq).
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    filter().unwrap();
+    protect(false, false, true);
+    let criterion = || {
+        invoke_kind(&model, &range(&model, "A1"), "AutoFilter", InvokeKind::Method, vec![AutoValue::I4(2), AutoValue::text("a")])
+    };
+    let reply = criterion();
+    assert!(
+        matches!(&reply, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("You cannot use this command on a protected sheet")),
+        "{reply:?}"
+    );
+    protect(true, false, false);
+    criterion().unwrap();
+    filter().unwrap();
     protect(false, true, false);
     assert!(refused(sort("D1:D3", "D1")));
     sort("A1:B3", "A1").unwrap();
@@ -24755,4 +24777,135 @@ fn dc_g4sfl_theme_color_again_drops_the_tint() {
         assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R4(t) if t == 0.0));
         assert_eq!(i4(&model, &object, "ThemeColor"), 6);
     }
+}
+
+/// Excel 16.0.20625, mac1 case 9. Cells.RowHeight changes the sheet default, resizes
+/// explicit rows, and makes previously hidden rows visible. A save preserves the new default.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__whole_sheet_row_height_changes_the_default_sparsely() {
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let put = |object: &ObjectRef, member, value| {
+        invoke_kind(&model, object, member, InvokeKind::Put, vec![value]).unwrap();
+    };
+    put(&range(&model, "3:3"), "RowHeight", AutoValue::I4(30));
+    put(&range(&model, "4:4"), "Hidden", AutoValue::Bool(true));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let cells = obj(invoke(&model, &sheet, "Cells", vec![]).unwrap());
+    put(&cells, "RowHeight", AutoValue::I4(18));
+    let assert_heights = |model: &WorkbookAutomation| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        assert!(matches!(
+            invoke(model, &sheet, "StandardHeight", vec![]).unwrap(),
+            AutoValue::R8(18.0)
+        ));
+        for address in ["1:1", "3:3", "4:4", "1048576:1048576"] {
+            assert!(matches!(
+                invoke(model, &range(model, address), "RowHeight", vec![]).unwrap(),
+                AutoValue::R8(18.0)
+            ));
+        }
+        assert!(matches!(
+            invoke(model, &range(model, "4:4"), "Hidden", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        ));
+    };
+    assert_heights(&model);
+    {
+        let session = host.session.borrow();
+        let state = session.host();
+        let sheet = state.model().sheets()[0].id();
+        assert_eq!(
+            state.sheet_geometry(sheet).unwrap().default_row_height,
+            Some(18.0)
+        );
+        assert!(
+            state
+                .model()
+                .definitions()
+                .axis_layouts()
+                .bands(sheet, Axis::Rows)
+                .count()
+                <= 2
+        );
+    }
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Undo)
+            .accepted()
+    );
+    assert!(matches!(
+        invoke(&model, &range(&model, "3:3"), "RowHeight", vec![]).unwrap(),
+        AutoValue::R8(30.0)
+    ));
+    assert!(matches!(
+        invoke(&model, &range(&model, "4:4"), "Hidden", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Redo)
+            .accepted()
+    );
+    assert_heights(&model);
+    let reopened = reopen_formatting(&host);
+    assert_heights(&reopened);
+}
+
+/// mvr1 finding 11: a number given to a Boolean format property is coerced as Excel does (non-zero is True), as
+/// Strikethrough already was: `.ShrinkToFit = 1`, `.WrapText = 1`, `.AddIndent = 1`, `.Locked = 0`, `Rows(2).Hidden = 1`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g4sfl_boolean_format_properties_take_numbers() {
+    let (_host, model, _) = blank_report();
+    let cell = range(&model, "B2");
+    for (member, value, expected) in [
+        ("ShrinkToFit", AutoValue::I4(1), true),
+        ("WrapText", AutoValue::I2(1), true),
+        ("AddIndent", AutoValue::R8(1.0), true),
+        ("Locked", AutoValue::I4(0), false),
+    ] {
+        invoke_kind(&model, &cell, member, InvokeKind::Put, vec![value]).unwrap();
+        assert!(matches!(invoke(&model, &cell, member, vec![]).unwrap(), AutoValue::Bool(b) if b == expected), "{member}");
+    }
+    let row = range(&model, "2:2");
+    invoke_kind(&model, &row, "Hidden", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
+    assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
+}
+
+/// A macro's cell format on a protected sheet (mvr1 suspicion, settled by Excel 16.0 ww24/b case 1 and mac1-answers-2
+/// step 37): without AllowFormattingCells, Font.Bold is 1004 on an unlocked cell as on a locked one; with it both
+/// work; UserInterfaceOnly lets both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g4sfl_cell_formats_follow_allow_formatting_cells() {
+    let (_host, model, _) = blank_report();
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(&model, &range(&model, "A2"), "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    let protect = |uio: bool, formatting: bool| {
+        let _ = invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]);
+        let mut args = vec![AutoValue::Missing; 6];
+        args[4] = AutoValue::Bool(uio);
+        args[5] = AutoValue::Bool(formatting);
+        invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args).unwrap();
+    };
+    let bold = |address: &str| put_font(&model, &font(&model, address), "Bold", AutoValue::Bool(true));
+    let refused = |reply: Reply| matches!(reply, Err(AutoError::Excel { number: 1004, .. }));
+    protect(false, false);
+    assert!(refused(bold("A2")), "unlocked, no AllowFormattingCells");
+    assert!(refused(bold("D2")), "locked, no AllowFormattingCells");
+    protect(false, true);
+    bold("A2").unwrap();
+    bold("D2").unwrap();
+    protect(true, false);
+    bold("A3").unwrap();
 }

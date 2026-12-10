@@ -151,7 +151,7 @@ impl WorkbookAutomation {
             _ => None,
         };
         let workbook = self.metadata()?.workbook;
-        self.mutate_areas_with_owner(target, call, OWNER, |session, range| {
+        self.mutate_format_areas(target, call, OWNER, |session, range| {
             let styles = session.host().styles();
             let index = match (&named, given) {
                 (Some(name), _) => styles

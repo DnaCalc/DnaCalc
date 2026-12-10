@@ -127,6 +127,12 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             |host, target, call| host.put_dimension(target, call, Axis::Rows),
         );
+        handlers.on(
+            "Worksheet",
+            "StandardHeight",
+            InvokeKind::Get,
+            Self::standard_height,
+        );
     }
 
     fn horizontal_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -163,9 +169,7 @@ impl WorkbookAutomation {
 
     fn put_shrink_to_fit(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let AutoValue::Bool(shrink) = call.arg(0) else {
-                return Err(AutoError::not_modelled("Range.ShrinkToFit coercion", OWNER));
-            };
+            let shrink = &bool_format_arg(call, "Range.ShrinkToFit")?;
             Ok(FormatPatch {
                 shrink: Some(*shrink),
                 ..Default::default()
@@ -181,9 +185,7 @@ impl WorkbookAutomation {
 
     fn put_add_indent(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let AutoValue::Bool(indent) = call.arg(0) else {
-                return Err(AutoError::not_modelled("Range.AddIndent coercion", OWNER));
-            };
+            let indent = &bool_format_arg(call, "Range.AddIndent")?;
             Ok(FormatPatch {
                 justify_last_line: Some(*indent),
                 ..Default::default()
@@ -200,9 +202,7 @@ impl WorkbookAutomation {
 
     fn put_locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let AutoValue::Bool(locked) = call.arg(0) else {
-                return Err(AutoError::not_modelled("Range.Locked coercion", OWNER));
-            };
+            let locked = &bool_format_arg(call, "Range.Locked")?;
             Ok(FormatPatch {
                 locked: Some(*locked),
                 ..Default::default()
@@ -266,6 +266,22 @@ impl WorkbookAutomation {
         })
     }
 
+    fn standard_height(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 0)?;
+        let ObjectKey::Worksheet { sheet, .. } = target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.with_target(target, |access, _| {
+            let Access::Session(session, _) = access else {
+                return Err(AutoError::not_modelled(
+                    "Worksheet.StandardHeight inside a worksheet invocation",
+                    OWNER,
+                ));
+            };
+            Ok(AutoValue::R8(session.host().default_row_points(sheet)))
+        })
+    }
+
     fn dimension(&self, target: &ObjectRef, call: &Call<'_>, axis: Axis) -> Reply {
         format_arity(call, 0)?;
         self.with_range(target, |access, _, range, _| {
@@ -325,9 +341,7 @@ impl WorkbookAutomation {
 
     fn put_range_hidden(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
-        let AutoValue::Bool(hidden) = call.arg(0) else {
-            return Err(AutoError::not_modelled("Range.Hidden coercion", OWNER));
-        };
+        let hidden = &bool_format_arg(call, "Range.Hidden")?;
         let view = match target.key {
             ObjectKey::RangeView { axis, .. } => axis,
             _ => RangeAxis::Cells,
@@ -440,9 +454,7 @@ impl WorkbookAutomation {
 
     fn put_wrap_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_format(target, call, || {
-            let AutoValue::Bool(wrap) = call.arg(0) else {
-                return Err(AutoError::not_modelled("Range.WrapText coercion", OWNER));
-            };
+            let wrap = &bool_format_arg(call, "Range.WrapText")?;
             Ok(FormatPatch {
                 wrap: Some(*wrap),
                 ..Default::default()
@@ -507,7 +519,7 @@ impl WorkbookAutomation {
         patch: impl Fn() -> Result<FormatPatch, AutoError>,
     ) -> Reply {
         format_arity(call, 1)?;
-        self.mutate_areas_with_owner(target, call, OWNER, |_, range| {
+        self.mutate_format_areas(target, call, OWNER, |_, range| {
             let patch = patch()?;
             patch.validate().map_err(|_| format_error())?;
             Ok(SessionCommand::Command(WorkbookCommand::FormatCells {
@@ -559,6 +571,17 @@ fn format_arity(call: &Call<'_>, expected: usize) -> Result<(), AutoError> {
         return Err(format_error());
     }
     Ok(())
+}
+
+/// A Boolean format argument as Excel takes it: True or False, or a number (non-zero is True), so `.ShrinkToFit = 1`
+/// and `Rows(2).Hidden = 1` work as Strikethrough's already did (mvr1 finding 11). Other types stay refused.
+fn bool_format_arg(call: &Call<'_>, member: &str) -> Result<bool, AutoError> {
+    match call.arg(0) {
+        AutoValue::Bool(_) | AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
+            geometry::boolean(call.arg(0))
+        }
+        _ => Err(AutoError::not_modelled(format!("{member} coercion"), OWNER)),
+    }
 }
 
 fn format_error() -> AutoError {
