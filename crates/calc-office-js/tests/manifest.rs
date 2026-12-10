@@ -27,7 +27,8 @@ fn classic_xml_resolves_excel_override_resources() {
     assert_eq!(
         manifest.commands[1].action,
         CommandAction::ExecuteFunction {
-            name: "refresh".into()
+            name: "refresh".into(),
+            url: Some(pane.into()),
         }
     );
 }
@@ -61,7 +62,8 @@ fn unified_json_binds_ribbon_actions_to_their_own_runtime() {
     assert_eq!(
         manifest.commands[1].action,
         CommandAction::ExecuteFunction {
-            name: "refresh".into()
+            name: "refresh".into(),
+            url: Some("https://addin.example/commands.js".into()),
         }
     );
 }

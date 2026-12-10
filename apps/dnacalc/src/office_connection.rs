@@ -34,15 +34,14 @@ impl OfficeConnection {
         model.context_changed(session);
         let event_model: Rc<dyn ObjectModel> = model.clone();
         let workbook = model.workbook_identity().expect("the scope has a workbook");
-        let events = Rc::new(OfficeEventBuffer::new(
-            Rc::downgrade(&event_model),
-            workbook,
-        ));
+        let events = Rc::new(
+            OfficeEventBuffer::new(Rc::downgrade(&event_model), workbook).with_subscriptions(),
+        );
         let observer = session.add_workbook_event_observer(model.observer(events.clone()));
         Self {
             parent,
             workbook: session.host().skin_stamp().workbook,
-            executor: Executor::new(ScopedModel(model)),
+            executor: Executor::new(ScopedModel(model)).with_events(events.clone()),
             events,
             observer,
         }

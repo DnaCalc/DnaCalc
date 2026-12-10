@@ -1,6 +1,57 @@
 const assert = require("assert");
-const { Excel } = require("../office.js");
+const { Excel, Office } = require("../office.js");
 const { test } = require("node:test");
+
+test("the dialog facade accepts an omitted options argument and sends parent messages", () => {
+  const calls = [];
+  globalThis.__dnaOfficeDialog = (url, options, done) => {
+    calls.push([url, options]);
+    done({status: "succeeded"});
+  };
+  globalThis.__dnaOfficeMessageParent = message => calls.push(message);
+  try {
+    Office.context.ui.displayDialogAsync("dialog.html", result => calls.push(result.status));
+    Office.context.ui.messageParent("hello");
+    assert.deepEqual(calls, [["dialog.html", {}], "succeeded", "hello"]);
+  } finally {
+    delete globalThis.__dnaOfficeDialog;
+    delete globalThis.__dnaOfficeMessageParent;
+  }
+});
+
+test("worksheet handlers subscribe in a batch and remove through their context", async () => {
+  const operations = [];
+  const transport = async (json) => {
+    const {id, request} = JSON.parse(json);
+    const batch = request.AutomationBatch;
+    if (!batch) return JSON.stringify({Reply: {id, reply: "AutomationReleased"}});
+    operations.push(...batch.ops);
+    return JSON.stringify({Reply: {id, reply: {AutomationBatch: {
+      batch_id: batch.batch_id, results: batch.ops.map((_, ordinal) => ({ordinal}))
+    }}}});
+  };
+  const received = [];
+  let subscription;
+  await Excel.run(async ctx => {
+    subscription = ctx.workbook.worksheets.getItem("Sheet1").onChanged.add(e => received.push(e.address));
+    assert.equal(operations.length, 0);
+    await ctx.sync();
+  }, transport);
+  const listen = operations.find(op => op.op === "subscribe");
+  assert.equal(listen.event, "changed");
+  const event = {AutomationEvent: {
+    workbook: 1, worksheet: [0, 0],
+    kind: {Changed: {address: {t: "text", v: "$A$1"}}},
+    subscriptions: [listen.subscription]
+  }};
+  await globalThis.__dnaOfficeReceiveEvent(event);
+  assert.deepEqual(received, ["$A$1"]);
+  subscription.remove();
+  await subscription.context.sync();
+  assert.equal(operations.at(-1).op, "unsubscribe");
+  await globalThis.__dnaOfficeReceiveEvent(event);
+  assert.deepEqual(received, ["$A$1"]);
+});
 
 test("proxies queue a single batch and hydrate range values", async () => {
   const sent = [];
