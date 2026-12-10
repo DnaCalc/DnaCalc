@@ -782,6 +782,51 @@ fn run_open_reports_private_handler_effects_and_failures() {
     }
 }
 
+#[test]
+fn run_open_drives_sheet_events_through_grid_actions() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let bytes = calc_doc::source_vba_package_for_sheets(
+        &["First", "Second"],
+        &[SourceModule {
+            name: "Sheet2",
+            kind: SourceModuleKind::Worksheet,
+            source: r#"
+Private Sub Worksheet_Activate()
+    Me.Range("D1").Value2 = 1
+End Sub
+Private Sub Worksheet_SelectionChange(ByVal Target As Excel.Range)
+    Me.Range("A1").Value2 = Target.Row
+End Sub
+Private Sub Worksheet_Change(ByVal Target As Excel.Range)
+    If Target.Column = 2 Then Me.Range("C1").Value2 = Target.Value2
+End Sub
+"#,
+        }],
+    )
+    .unwrap();
+    let path = temp("sheet-event-actions.xlsm");
+    std::fs::write(&path, bytes).unwrap();
+    let (report, code, text) = dnacalc(&[
+        "run", &path, "--open",
+        "--select", "Second!A1",
+        "--select", "Second!B2",
+        "--enter", "Second!B2", "17",
+        "Second!A1", "Second!C1", "Second!D1",
+        "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["initial_sheet"], "First");
+    assert_eq!(report["active_sheet"], "Second");
+    assert_eq!(report["event_failures"], serde_json::json!([]));
+    let cells = report["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 3);
+    for (row, value) in cells.iter().zip([2.0, 17.0, 1.0]) {
+        assert_eq!(row["provenance"], "literal");
+        assert_eq!(row["value"]["value"], value);
+    }
+}
+
 /// `--steps <n>` sets the most steps one VBA call may take (default 50,000,000): a long Monte Carlo
 /// entry finishes with a larger budget, and a small one ends the entry with the typed budget failure.
 /// (dc-re3qu)

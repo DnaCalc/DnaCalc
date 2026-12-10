@@ -1,8 +1,8 @@
 //! `recalc`, `get`, `set` and `run`.
 
 use crate::session::{self, cell_json, provenance};
-use crate::{Cli, Failure, fail};
-use calc_host::SkinIntent;
+use crate::{Cli, Failure, RunAction, fail};
+use calc_host::{HostSession, Selection, SkinIntent};
 use calc_host_vba::{DialogAnswer, DialogAnswers, DialogCall};
 use serde_json::{Value, json};
 
@@ -324,9 +324,17 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
         let calculation = session::drain(&mut book.session);
-        Ok((book, calculation))
+        let at_open = book.session.workbook_event_failures();
+        let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
+        let open_revision = book.session.host().revision().get();
+        let actions = if calculation.is_ok() {
+            run_actions(&mut book.session, &cli.run_actions)
+        } else {
+            Ok(())
+        };
+        Ok((book, calculation, last_open_failure, open_revision, actions))
     });
-    let (mut book, calculation) = opened?;
+    let (mut book, calculation, last_open_failure, open_revision, actions) = opened?;
     let at = cli
         .positional
         .iter()
@@ -340,6 +348,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     let failures: Vec<_> = events.failures.iter().map(|failure| json!({
         "event": format!("{:?}", failure.event),
         "sequence": failure.sequence,
+        "phase": if failure.sequence <= last_open_failure { "open" } else { "action" },
         "reason": failure.reason,
     })).collect();
     let host = book.session.host();
@@ -355,10 +364,13 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             .find(|sheet| Some(sheet.id()) == id)
             .map(|sheet| sheet.name().text().to_string_lossy())
     };
-    let code = u8::from(!failures.is_empty() || events.omitted > 0 || calculation.is_err());
+    let code = u8::from(
+        !failures.is_empty() || events.omitted > 0 || calculation.is_err() || actions.is_err(),
+    );
     let mut report = json!({
         "book": cli.book,
         "macros": book.macros,
+        "open_revision": open_revision,
         "revision": book.session.host().revision().get(),
         "initial_sheet": name(initial_sheet),
         "active_sheet": name(active_sheet),
@@ -371,6 +383,9 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if let Err(failure) = calculation {
         report["calculation_error"] = json!(failure.message);
     }
+    if let Err(failure) = actions {
+        report["action_error"] = json!(failure.message);
+    }
     if code == 0
         && let Some(path) = &cli.out
     {
@@ -378,6 +393,26 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
     Ok((report, code))
+}
+
+fn run_actions(session: &mut HostSession, actions: &[RunAction]) -> Result<(), Failure> {
+    for action in actions {
+        let intent = match action {
+            RunAction::Select(cell) => {
+                SkinIntent::Select(Selection::cell(session::parse_cell(session, cell)?))
+            }
+            RunAction::Enter(cell, text) => SkinIntent::EnterCell {
+                at: session::parse_cell(session, cell)?,
+                text: text.clone(),
+            },
+            RunAction::Calculate => SkinIntent::Recalculate,
+        };
+        if let Some(error) = session.dispatch(intent).error {
+            return Err(fail(error.to_string()));
+        }
+        session::drain(session)?;
+    }
+    Ok(())
 }
 
 /// `run --all`: every public Sub and Function of the project that needs no argument, each in a
