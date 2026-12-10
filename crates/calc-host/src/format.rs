@@ -219,6 +219,8 @@ pub struct FormatPatch {
     pub font_color: Option<String>,
     /// Font color as an OOXML workbook palette index, from 8 through 63.
     pub font_color_indexed: Option<u8>,
+    /// Font color as a SpreadsheetML theme color index, from 0 through 11.
+    pub font_color_theme: Option<u8>,
     /// Six-digit RGB fill color, optionally prefixed with a hash. An empty string clears the fill.
     pub fill: Option<String>,
     /// Interior pattern and colours, as Format Cells' Fill tab sets them.
@@ -417,6 +419,11 @@ impl FormatPatch {
             .is_some_and(|index| self.font_color.is_some() || !(8..=63).contains(&index))
         {
             return Err("Choose one font color from the workbook palette".into());
+        }
+        if self.font_color_theme.is_some_and(|index| {
+            index > 11 || self.font_color.is_some() || self.font_color_indexed.is_some()
+        }) {
+            return Err("Choose one font color from the workbook theme".into());
         }
         if let Some(b) = &self.borders {
             if !matches!(
@@ -758,6 +765,19 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
     } else if let Some(index) = patch.font_color_indexed {
         font.color = Some(StyleColor {
             indexed: Some(index.to_string()),
+            ..Default::default()
+        });
+    } else if let Some(index) = patch.font_color_theme {
+        if font
+            .color
+            .as_ref()
+            .and_then(|color| color.tint.as_deref())
+            .is_some_and(|tint| tint.trim().parse::<f64>() != Ok(0.0))
+        {
+            return Err("The source font has an existing tint".into());
+        }
+        font.color = Some(StyleColor {
+            theme: Some(index.to_string()),
             ..Default::default()
         });
     }

@@ -23,6 +23,7 @@ impl WorkbookAutomation {
             "Name",
             "Color",
             "ColorIndex",
+            "ThemeColor",
         ] {
             handlers.on("Font", member, InvokeKind::Get, Self::get_font_property);
             handlers.on("Font", member, InvokeKind::Put, Self::put_font_property);
@@ -84,13 +85,13 @@ impl WorkbookAutomation {
                         AutoError::not_modelled(format!("Font.Size stored as {size}"), OWNER)
                     })
             }),
-            "Color" | "ColorIndex" => {
+            "Color" | "ColorIndex" | "ThemeColor" => {
                 self.read_format(target, call, AutoValue::I4, |host, style| {
                     let color = cell_font(host, style)?.and_then(|f| f.color.as_ref());
-                    if member == "Color" {
-                        font_color(host, color)
-                    } else {
-                        font_color_index(host, color)
+                    match member {
+                        "Color" => font_color(host, color),
+                        "ColorIndex" => font_color_index(host, color),
+                        _ => font_theme_color(color),
                     }
                 })
             }
@@ -156,6 +157,11 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             index @ 1..=56 => patch.font_color_indexed = Some(index as u8 + 7),
             _ => return Err(format_error()),
         },
+        "ThemeColor" => {
+            let index = integral_format_arg(call)?;
+            let theme = index.checked_sub(1).and_then(theme_index).ok_or_else(format_error)?;
+            patch.font_color_theme = Some(theme as u8);
+        }
         _ => unreachable!("registered font property"),
     }
     Ok(patch)
@@ -197,8 +203,32 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
             host,
             font.and_then(|f| f.color.as_ref()),
         )?)),
+        "ThemeColor" => Ok(AutoValue::I4(font_theme_color(
+            font.and_then(|f| f.color.as_ref()),
+        )?)),
         _ => unreachable!("registered font property"),
     }
+}
+
+/// Reverse the dark/light pairs between zero-based XlThemeColor and SpreadsheetML indexes.
+fn theme_index(index: i32) -> Option<i32> {
+    match index {
+        0 => Some(1),
+        1 => Some(0),
+        2 => Some(3),
+        3 => Some(2),
+        4..=11 => Some(index),
+        _ => None,
+    }
+}
+
+fn font_theme_color(color: Option<&StyleColor>) -> Result<i32, AutoError> {
+    color
+        .and_then(|color| color.theme.as_deref())
+        .and_then(|index| index.trim().parse().ok())
+        .and_then(theme_index)
+        .map(|index| index + 1)
+        .ok_or_else(|| AutoError::not_modelled("Font.ThemeColor without a theme colour", OWNER))
 }
 
 fn cell_font(host: &HostState, style: u32) -> Result<Option<&Font>, AutoError> {

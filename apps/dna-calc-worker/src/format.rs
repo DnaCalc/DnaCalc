@@ -23,6 +23,7 @@ pub fn host_patch(p: FormatPatch) -> calc_host::FormatPatch {
         subscript: p.subscript,
         font_color: p.font_color,
         font_color_indexed: None,
+        font_color_theme: None,
         fill: p.fill,
         interior: None,
         style: None,

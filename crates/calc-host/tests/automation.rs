@@ -1077,6 +1077,32 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
 }
 
+/// Excel's XlThemeColor values name the workbook theme entries. The colours here come from
+/// the Excel-authored formats.xlsx theme and use VBA's RGB byte order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__font_theme_color_uses_the_workbook_theme_and_survives_reopen() {
+    let (host, model) = setup();
+    let cases = [
+        ("A32", 1, 0),
+        ("B32", 2, 0xFF_FFFF),
+        ("C32", 3, 0x41_280E),
+        ("D32", 4, 0xE8_E8E8),
+        ("E32", 5, 0x82_6015),
+    ];
+    for (address, theme, _) in cases {
+        put_font(&model, &font(&model, address), "ThemeColor", AutoValue::I4(theme)).unwrap();
+    }
+    let reopened = reopen_formatting(&host);
+    for inspected in [&model, &reopened] {
+        for (address, theme, bgr) in cases {
+            let cell = font(inspected, address);
+            assert_eq!(i4(inspected, &cell, "ThemeColor"), theme, "{address}");
+            assert_eq!(i4(inspected, &cell, "Color"), bgr, "{address}");
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_number_format_get_reports_uniform_codes_and_mixed_null() {
