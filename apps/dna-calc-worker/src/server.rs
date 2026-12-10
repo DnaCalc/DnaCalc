@@ -1508,11 +1508,14 @@ impl Server {
                     self.browser_fs.close_backing();
                     Ok(self.done(true, None, 0.0))
                 }
-                Request::RunVbaProcedure { procedure } => {
+                request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
-                    let record =
-                        files.with(|| self.book.run_vba_procedure(&procedure, answers))?;
+                    let record = files.with(|| match request {
+                        Request::ClickShape { sheet, id } => self.book.click_shape(sheet.id(), id, answers),
+                        Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers),
+                        _ => unreachable!(),
+                    })?;
                     self.collect();
                     let current_directory = files.current_directory();
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;

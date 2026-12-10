@@ -2707,7 +2707,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             .collect_view()
     };
     // The sheet's form controls (dc-zjsg.8), over the shapes: a click on a part writes the control's linked cell as
-    // Excel's control does (one undoable edit); a button's macro is not run here.
+    // Excel's control does (one undoable edit). Button clicks use the workbook's drawing action.
     let act = move |control: &wire::controls::DrawnControl, act: &str, index: Option<usize>| {
         match wire::controls::control_action(control, act, index) {
             Some(wire::controls::ControlAction::Write(key, text)) => {
@@ -2715,8 +2715,10 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                     controller.enter(cell, text, |_| {});
                 }
             }
-            Some(wire::controls::ControlAction::RunMacro(name)) => {
-                controller.say(format!("Running the button's macro {name} is not modelled here (dc-euei)"), true);
+            Some(wire::controls::ControlAction::RunMacro(_)) => {
+                if let Some(sheet) = controller.sheet.get_untracked() {
+                    controller.click_shape(wire::Sheet::of(sheet), control.id);
+                }
             }
             None => {}
         }
@@ -2976,12 +2978,16 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                     })
                     .collect_view();
                 let id = shape.id;
+                let has_macro = shape.has_macro;
                 let start = move |ev: leptos::ev::MouseEvent, mode: u8| {
                     if ev.button() != 0 {
                         return;
                     }
                     ev.stop_propagation();
                     ev.prevent_default();
+                    if has_macro && mode == 0 && !ev.ctrl_key() {
+                        return;
+                    }
                     // Shift+click on another shape adds it to the selection to group (dc-zjsg.4).
                     if mode == 0 && ev.shift_key() && selected_shape.get_untracked().is_some_and(|s| s != id) {
                         also_shapes.update(|also| {
@@ -3018,7 +3024,8 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                         })
                         .collect_view()
                 });
-                let style = format!("{style};pointer-events:auto;cursor:move{}", if is_selected { ";outline:1px solid #7f7f7f" } else if is_also { ";outline:1px dashed #7f7f7f" } else { "" });
+                let cursor = if has_macro { "pointer" } else { "move" };
+                let style = format!("{style};pointer-events:auto;cursor:{cursor}{}", if is_selected { ";outline:1px solid #7f7f7f" } else if is_also { ";outline:1px dashed #7f7f7f" } else { "" });
                 Some(view! {
                     <div
                         class="dc-shape"
@@ -3030,8 +3037,14 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                         aria-label=shape.kept.clone().map(|kept| format!("{kept} {}", shape.name))
                         use:css=style
                         on:mousedown=move |ev| start(ev, 0)
+                        on:click=move |ev: leptos::ev::MouseEvent| {
+                            if has_macro && ev.button() == 0 && !ev.ctrl_key() {
+                                ev.stop_propagation();
+                                controller.click_shape(sheet_ref, id);
+                            }
+                        }
                         on:dblclick=move |ev| {
-                            if holds_text {
+                            if holds_text && !has_macro {
                                 ev.stop_propagation();
                                 editing_shape.set(Some((id, current_text.clone())));
                             }
