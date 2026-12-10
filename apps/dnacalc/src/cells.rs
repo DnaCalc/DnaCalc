@@ -3,7 +3,7 @@
 use crate::session::{self, cell_json, provenance};
 use crate::{Cli, Failure, fail};
 use calc_host::SkinIntent;
-use calc_host_vba::{DialogAnswer, DialogAnswers};
+use calc_host_vba::{DialogAnswer, DialogAnswers, DialogCall};
 use serde_json::{Value, json};
 
 fn counts(book: &session::Book) -> (u64, u64, u64, u64) {
@@ -164,27 +164,29 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
         "allowed": record.allowed,
     });
     if !record.dialogs.is_empty() {
-        let dialogs: Vec<_> = record
-            .dialogs
-            .iter()
-            .map(|call| {
-                let answer = match &call.answer {
-                    Some(DialogAnswer::Button(value) | DialogAnswer::DefaultButton(value)) => json!(value),
-                    Some(DialogAnswer::Text(value)) => json!(value),
-                    Some(DialogAnswer::File(Some(path))) => json!(path),
-                    Some(DialogAnswer::File(None)) => json!(false),
-                    None => Value::Null,
-                };
-                let mut dialog = json!({"member": call.member, "prompt": call.prompt, "answer": answer});
-                if matches!(call.answer, Some(DialogAnswer::DefaultButton(_))) {
-                    dialog["source"] = json!("default-button");
-                }
-                dialog
-            })
-            .collect();
-        invocation["dialogs"] = json!(dialogs);
+        invocation["dialogs"] = json!(dialog_rows(&record.dialogs));
     }
     invocation
+}
+
+fn dialog_rows(calls: &[DialogCall]) -> Vec<Value> {
+    calls
+        .iter()
+        .map(|call| {
+            let answer = match &call.answer {
+                Some(DialogAnswer::Button(value) | DialogAnswer::DefaultButton(value)) => json!(value),
+                Some(DialogAnswer::Text(value)) => json!(value),
+                Some(DialogAnswer::File(Some(path))) => json!(path),
+                Some(DialogAnswer::File(None)) => json!(false),
+                None => Value::Null,
+            };
+            let mut dialog = json!({"member": call.member, "prompt": call.prompt, "answer": answer});
+            if matches!(call.answer, Some(DialogAnswer::DefaultButton(_))) {
+                dialog["source"] = json!("default-button");
+            }
+            dialog
+        })
+        .collect()
 }
 
 fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
@@ -255,13 +257,16 @@ fn normalize_file_answers(
 
 pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     let answers = read_answers(cli.dialog_answers.as_deref())?;
+    if cli.run_open {
+        return run_open(cli, &answers);
+    }
     if cli.all_macros {
         return run_all(cli, &answers);
     }
     let name = cli
         .macro_name
         .as_deref()
-        .ok_or_else(|| fail("run needs --macro <Module.Proc> or --all"))?;
+        .ok_or_else(|| fail("run needs --open, --macro <Module.Proc> or --all"))?;
     if cli.level == calc_macro_security::MacroSecurity::Off {
         return Err(fail(format!(
             "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
@@ -300,6 +305,76 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         _ => 1,
     };
     if let Some((path, bytes)) = saved {
+        report["saved"] = json!({"path": path, "bytes": bytes});
+    }
+    Ok((report, code))
+}
+
+fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
+    if cli.all_macros || cli.macro_name.is_some() || !cli.macro_args.is_empty() || cli.fixtures {
+        return Err(fail("--open takes cell addresses and cannot be combined with --all, --macro, --arg or --fixtures"));
+    }
+    if cli.level == calc_macro_security::MacroSecurity::Off {
+        return Err(fail("the macro level is off; pass --macro-level guarded or unguarded"));
+    }
+    let (opened, dialogs) = answers.capture(|| {
+        let mut book = session::open_with_answers(cli, Some(answers))?;
+        if book.project.is_none() {
+            let reason = book.macros["reason"].as_str().unwrap_or("the file has no VBA project");
+            return Err(fail(format!("the project was not admitted on open: {reason}")));
+        }
+        let calculation = session::drain(&mut book.session);
+        Ok((book, calculation))
+    });
+    let (mut book, calculation) = opened?;
+    let at = cli
+        .positional
+        .iter()
+        .map(|cell| session::parse_cell(&book.session, cell))
+        .collect::<Result<_, _>>()?;
+    let cells: Vec<_> = session::project(&book.session, at)
+        .iter()
+        .map(|cell| cell_json(&book.session, cell))
+        .collect();
+    let events = book.session.workbook_event_failures();
+    let failures: Vec<_> = events.failures.iter().map(|failure| json!({
+        "event": format!("{:?}", failure.event),
+        "sequence": failure.sequence,
+        "reason": failure.reason,
+    })).collect();
+    let host = book.session.host();
+    let initial_sheet = host.loaded().active_sheet().or_else(|| host.sheets().first().map(|s| s.id()));
+    let active_sheet = book
+        .session
+        .active_chart()
+        .or_else(|| book.session.selection().active.map(|at| at.sheet()))
+        .or(initial_sheet);
+    let name = |id| {
+        host.sheets()
+            .iter()
+            .find(|sheet| Some(sheet.id()) == id)
+            .map(|sheet| sheet.name().text().to_string_lossy())
+    };
+    let code = u8::from(!failures.is_empty() || events.omitted > 0 || calculation.is_err());
+    let mut report = json!({
+        "book": cli.book,
+        "macros": book.macros,
+        "revision": book.session.host().revision().get(),
+        "initial_sheet": name(initial_sheet),
+        "active_sheet": name(active_sheet),
+        "events_enabled": book.session.workbook_events_enabled(),
+        "event_failures": failures,
+        "event_failures_omitted": events.omitted,
+        "cells": cells,
+        "dialogs": dialog_rows(&dialogs),
+    });
+    if let Err(failure) = calculation {
+        report["calculation_error"] = json!(failure.message);
+    }
+    if code == 0
+        && let Some(path) = &cli.out
+    {
+        let bytes = session::save(&mut book.session, &cli.book, path)?;
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
     Ok((report, code))

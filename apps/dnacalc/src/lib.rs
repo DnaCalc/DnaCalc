@@ -7,6 +7,7 @@
 //!                                               the file's cached values
 //! dnacalc get    book.xlsx [Sheet!]A1 ...       a cell's formula, cached and calculated value
 //! dnacalc set    book.xlsx [Sheet!]A1 TEXT ...  enter cells as typed, recalculate, save with --out
+//! dnacalc run    book.xlsm --open [Sheet!]A1   open with macros and report event failures and selected cells
 //! dnacalc run    book.xlsm --macro Mod.Proc     run a public VBA Sub or Function of the file's project
 //! dnacalc run    book.xlsm --all                run every public entry that needs no argument, one session each
 //! dnacalc portability book.xlsm --host all     inspect VBA procedure effects and references without running code
@@ -52,6 +53,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
+  run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
@@ -92,6 +94,7 @@ pub(crate) struct Cli {
     pub(crate) json: bool,
     pub(crate) list_cells: bool,
     pub(crate) level: calc_macro_security::MacroSecurity,
+    pub(crate) run_open: bool,
     pub(crate) macro_name: Option<String>,
     pub(crate) macro_args: Vec<String>,
     pub(crate) all_macros: bool,
@@ -115,6 +118,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         json: false,
         list_cells: false,
         level: calc_macro_security::MacroSecurity::Off,
+        run_open: false,
         macro_name: None,
         macro_args: Vec::new(),
         all_macros: false,
@@ -146,6 +150,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                     .map_err(|_| fail(format!("--steps {text:?}: expected a whole number")))?;
             }
             "--out" => cli.out = Some(value("a file")?),
+            "--open" if cli.command == "run" => cli.run_open = true,
             "--macro" => cli.macro_name = Some(value("Module.Proc")?),
             "--arg" => cli.macro_args.push(value("a value")?),
             "--locale" => cli.locale = value("a culture such as en-US")?,

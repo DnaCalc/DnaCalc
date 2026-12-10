@@ -742,6 +742,46 @@ fn run_all_keeps_each_open_events_application_state() {
     }
 }
 
+#[test]
+fn run_open_reports_private_handler_effects_and_failures() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    for (name, trailing_code, expected_exit) in [
+        ("open-event.xlsm", "", 0),
+        ("open-event-error.xlsm", "Err.Raise 5\n", 1),
+    ] {
+        let source = format!(
+            "Private Sub Workbook_Open()\n\
+             With ThisWorkbook.Worksheets(1).Range(\"A1\")\n\
+               .Value2 = .Value2 + 1\n\
+             End With\n\
+             {trailing_code}End Sub\n"
+        );
+        let bytes = calc_doc::source_vba_package(&[SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: &source,
+        }])
+        .unwrap();
+        let path = temp(name);
+        std::fs::write(&path, bytes).unwrap();
+        let (report, code, text) = dnacalc(&[
+            "run", &path, "--open", "A1", "--macro-level", "guarded", "--json",
+        ]);
+        assert_eq!(code, expected_exit, "{text}");
+        assert_eq!(report["initial_sheet"], "Sheet1");
+        assert_eq!(report["active_sheet"], "Sheet1");
+        assert_eq!(report["cells"][0]["provenance"], "literal");
+        assert_eq!(report["cells"][0]["value"]["value"], 1.0);
+        let failures = report["event_failures"].as_array().unwrap();
+        assert_eq!(failures.len(), usize::from(expected_exit));
+        if let Some(failure) = failures.first() {
+            assert_eq!(failure["event"], "Open");
+            assert!(failure["reason"].as_str().is_some_and(|s| !s.is_empty()));
+        }
+    }
+}
+
 /// `--steps <n>` sets the most steps one VBA call may take (default 50,000,000): a long Monte Carlo
 /// entry finishes with a larger budget, and a small one ends the entry with the typed budget failure.
 /// (dc-re3qu)
