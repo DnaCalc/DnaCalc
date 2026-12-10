@@ -18,6 +18,7 @@ pub enum CommandAction {
     /// Runs a function the page registered with `Office.actions.associate(name, ...)`.
     ExecuteFunction {
         name: String,
+        url: Option<String>,
     },
     ShowTaskpane {
         url: String,
@@ -141,6 +142,7 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
                         }
                         CommandAction::ExecuteFunction {
                             name: id.to_owned(),
+                            url: script.or(page).map(str::to_owned),
                         }
                     }
                     Some("openPage") => {
@@ -392,6 +394,7 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
         let command = match action.attr("type") {
             Some("ExecuteFunction") => CommandAction::ExecuteFunction {
                 name: text_of(action.child("FunctionName")),
+                url: manifest.function_file_url.clone(),
             },
             Some("ShowTaskpane") => {
                 let source = action
