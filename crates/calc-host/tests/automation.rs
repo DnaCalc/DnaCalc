@@ -24272,3 +24272,66 @@ fn dc_xki2a__selected_sheets_snapshot_keeps_its_deleted_member() {
         424
     );
 }
+
+/// Excel 16.0.20625, mac1 case 16. Both VBA refresh members use the worksheet source.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__pivot_collection_refreshes_the_table_and_its_cache() {
+    let fixture = include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(fixture.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (host, model) = setup_session(session);
+    let sheets = worksheets(&model);
+    let output = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(2)]).unwrap());
+    let pivots =
+        obj(invoke_kind(&model, &output, "PivotTables", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(i4(&model, &pivots, "Count"), 1);
+    let named = obj(invoke_kind(
+        &model,
+        &output,
+        "PivotTables",
+        InvokeKind::Method,
+        vec![AutoValue::text("PVT_M5")],
+    )
+    .unwrap());
+    let indexed = obj(invoke_kind(
+        &model,
+        &pivots,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1)],
+    )
+    .unwrap());
+    assert_eq!(named.key, indexed.key);
+    assert_eq!(text(&model, &named, "Name"), "pvt_m5");
+    assert_eq!(
+        excel_error(invoke_kind(
+            &model,
+            &output,
+            "PivotTables",
+            InvokeKind::Method,
+            vec![AutoValue::text("NoSuchPivot")],
+        ))
+        .0,
+        1004
+    );
+    invoke_kind(&model, &output, "Select", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(720.)));
+    enter(&host, at(&host, 3, 4), "17");
+    assert!(matches!(
+        invoke_kind(&model, &named, "RefreshTable", InvokeKind::Method, vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(732.)));
+    let cache = obj(invoke_kind(&model, &named, "PivotCache", InvokeKind::Method, vec![]).unwrap());
+    enter(&host, at(&host, 3, 4), "23");
+    assert!(matches!(
+        invoke_kind(&model, &cache, "Refresh", InvokeKind::Method, vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+    assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(738.)));
+}

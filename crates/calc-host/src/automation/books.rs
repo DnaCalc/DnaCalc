@@ -874,6 +874,7 @@ impl WorkbookAutomation {
             | ObjectKey::BookWindow { workbook: id, .. }
             | ObjectKey::Windows(id)
             | ObjectKey::SheetGroup { workbook: id, .. }
+            | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::SheetNames { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. }

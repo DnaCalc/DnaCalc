@@ -59,6 +59,7 @@ pub(crate) mod find;
 mod formula;
 mod mutation;
 mod navigation;
+mod pivot_tables;
 mod print;
 mod range_end;
 mod report;
@@ -498,6 +499,7 @@ impl WorkbookAutomation {
         Self::register_formatting(&mut handlers);
         // Report objects register where the committed descriptor describes them (dc-piw0).
         let _ = Self::register_report(&mut handlers);
+        Self::register_pivot_tables(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
@@ -865,6 +867,7 @@ impl WorkbookAutomation {
             | ObjectKey::BookWindow { workbook: id, .. }
             | ObjectKey::Windows(id)
             | ObjectKey::SheetGroup { workbook: id, .. }
+            | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {

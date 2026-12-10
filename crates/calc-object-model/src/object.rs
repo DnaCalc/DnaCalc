@@ -27,6 +27,13 @@ pub enum ObjectKey {
     Workbooks,
     /// A workbook of the session, by the host's workbook identity.
     Workbook(u64),
+    /// A workbook pivot cache, shared by every report that uses it.
+    PivotCache {
+        /// Host identity of the containing workbook.
+        workbook: u64,
+        /// The cache ID in the workbook’s pivot state.
+        cache: u32,
+    },
     /// The Sheets/Worksheets collection of a workbook.
     Sheets(u64),
     /// The Worksheets collection of a workbook: its worksheets, not its chart or dialog sheets.
@@ -161,6 +168,10 @@ pub enum PaintLevel {
 /// Which report object of a worksheet an [`ObjectKey::Report`] denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ReportItem {
+    /// The worksheet’s pivot table collection.
+    PivotTables,
+    /// A pivot table, identified by its part.
+    PivotTable(String),
     /// The worksheet's table collection.
     ListObjects,
     /// A table, by its table part.
