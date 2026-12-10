@@ -12,6 +12,9 @@ pub(super) struct Formats {
     axis_edits: Vec<AxisEdit>,
     builtin: BTreeMap<u32, String>,
     profile: Option<FormatProfile>,
+    /// The book counts serials from 1904-01-01: a date-formatted serial is returned as an OLE
+    /// DATE 1462 days later (dc-dibvx), the inverse of `Range.Value`'s put.
+    date1904: bool,
 }
 
 impl Formats {
@@ -21,6 +24,7 @@ impl Formats {
             axis_edits: host.axis_edits.clone(),
             builtin: host.builtin_formats.clone(),
             profile: host.entry_environment().profile,
+            date1904: host.declared_date1904(),
         }
     }
     fn code<'a>(&'a self, styles: &'a StyleTable, id: u32) -> Option<&'a str> {
@@ -55,6 +59,13 @@ impl Formats {
             .ok_or_else(unknown)?;
         let class = class(code, number)?;
         if matches!(class, Class::Date) {
+            // A 1904 serial of one or more is the OLE DATE 1462 days later; below one it is a time
+            // of day, as the put treats it (Windows cases 13 and 50).
+            let number = if self.date1904 && number >= 1.0 {
+                number + 1462.0
+            } else {
+                number
+            };
             // OLE Automation DATE's finite range; E6 preserves the serial's bits.
             if !number.is_finite() || number <= -657_435. || number >= 2_958_466. {
                 return Err(overflow());

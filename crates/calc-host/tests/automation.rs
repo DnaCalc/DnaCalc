@@ -1269,17 +1269,20 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
 }
 
-/// Excel's XlThemeColor values name the workbook theme entries. The colours here come from
-/// the Excel-authored formats.xlsx theme and use VBA's RGB byte order.
+/// Excel's XlThemeColor n is the file's `theme="n-1"`, and the file index counts lt1 before dk1
+/// (dc-kkbny): xlThemeColorDark1 (1) is Background 1 (white) and xlThemeColorLight1 (2) is
+/// Text 1 (black); 3 is lt2 and 4 dk2. Windows answer mac1-answers-2 step 10: an untouched font
+/// (`theme="1"`, black) reads ThemeColor 2. The colours come from the Excel-authored formats.xlsx
+/// theme and use VBA's RGB byte order.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_xki2a__font_theme_color_uses_the_workbook_theme_and_survives_reopen() {
     let (host, model) = setup();
     let cases = [
-        ("A32", 1, 0),
-        ("B32", 2, 0xFF_FFFF),
-        ("C32", 3, 0x41_280E),
-        ("D32", 4, 0xE8_E8E8),
+        ("A32", 1, 0xFF_FFFF),
+        ("B32", 2, 0),
+        ("C32", 3, 0xE8_E8E8),
+        ("D32", 4, 0x41_280E),
         ("E32", 5, 0x82_6015),
     ];
     for (address, theme, _) in cases {
@@ -1356,7 +1359,7 @@ fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
     put_font(&model, &fill, "Pattern", AutoValue::I4(1)).unwrap(); // xlPatternSolid
     put_font(&model, &fill, "PatternColorIndex", AutoValue::I4(-4105)).unwrap(); // xlAutomatic
     put_font(&model, &fill, "ThemeColor", AutoValue::I4(4)).unwrap(); // xlThemeColorLight2
-    assert_eq!(i4(&model, &fill, "Color"), 0xE8_E8E8);
+    assert_eq!(i4(&model, &fill, "Color"), 0x41_280E); // dk2 (dc-kkbny)
     put_font(&model, &fill, "TintAndShade", AutoValue::R4(0.6)).unwrap();
     put_font(&model, &fill, "PatternTintAndShade", AutoValue::R8(0.0)).unwrap();
     let reopened = reopen_formatting(&host);
@@ -1367,7 +1370,43 @@ fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
         AutoValue::R4(0.6)
     ));
     put_font(&reopened, &fill, "TintAndShade", AutoValue::R4(0.0)).unwrap();
-    assert_eq!(i4(&reopened, &fill, "Color"), 0xE8_E8E8);
+    assert_eq!(i4(&reopened, &fill, "Color"), 0x41_280E);
+}
+
+/// The recorder's "White, Background 1, Darker 15%" header and "Black, Text 1" text (dc-kkbny):
+/// xlThemeColorDark1 is saved as `theme="0"` (lt1, white), xlThemeColorLight1 as `theme="1"`
+/// (dk1, black), and a cell nobody formatted reads Font.ThemeColor 2 (Windows answer
+/// mac1-answers-2 step 10).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_kkbny_recorded_theme_colours_save_background_white_and_text_black() {
+    let (host, model) = setup();
+    assert_eq!(i4(&model, &font(&model, "H40"), "ThemeColor"), 2);
+    let header = interior(&model, "A33");
+    put_font(&model, &header, "Pattern", AutoValue::I4(1)).unwrap();
+    put_font(&model, &header, "ThemeColor", AutoValue::I4(1)).unwrap(); // xlThemeColorDark1
+    put_font(&model, &header, "TintAndShade", AutoValue::R8(-0.149998474074526)).unwrap();
+    put_font(&model, &font(&model, "A34"), "ThemeColor", AutoValue::I4(2)).unwrap(); // xlThemeColorLight1
+    let styles = saved_part(&mut host.session.borrow_mut(), "xl/styles.xml");
+    let header_fill = styles
+        .split("<fgColor")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('>').unwrap()])
+        .find(|attributes| attributes.contains("tint=\"-0.1499"))
+        .unwrap_or_else(|| panic!("no tinted fill: {styles}"));
+    assert!(header_fill.contains("theme=\"0\""), "{header_fill}");
+    let reopened = reopen_formatting(&host);
+    let header = interior(&reopened, "A33");
+    assert_eq!(i4(&reopened, &header, "ThemeColor"), 1);
+    put_font(&reopened, &header, "TintAndShade", AutoValue::R8(0.0)).unwrap();
+    assert_eq!(i4(&reopened, &header, "Color"), 0xFF_FFFF);
+    let text = font(&reopened, "A34");
+    assert_eq!(i4(&reopened, &text, "ThemeColor"), 2);
+    assert_eq!(i4(&reopened, &text, "Color"), 0);
+    for outside in [0, 13] {
+        let error = put_font(&reopened, &text, "ThemeColor", AutoValue::I4(outside)).unwrap_err();
+        assert!(matches!(error, AutoError::Excel { number: 9, .. }), "{outside}: {error:?}");
+    }
 }
 
 /// PatternTintAndShade adjusts the pattern color independently of the cell fill.
@@ -24003,6 +24042,39 @@ fn date_range_puts_preserve_excel_serials_and_formats() {
             (1004, "Application-defined or object-defined error".into()),
         );
         check(&reopen_formatting(&host));
+    }
+}
+
+/// Range.Value passes an OLE DATE (days from 1899-12-30) both ways (dc-dibvx): a 1904 book stores
+/// the Date less 1462 (Windows cases 13 and 50) and reads it back with 1462 added, so
+/// `c.Value = c.Value` leaves the cell's serial as it was.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_dibvx_range_value_reads_an_ole_date_and_value_equals_value_keeps_the_serial() {
+    for date1904 in [false, true] {
+        let file = calc_doc::blank_package_for_sheets_in(&["Sheet1"], date1904).unwrap();
+        let (host, model) = setup_session(
+            HostSession::open(Arc::new(MemorySource::new(file)), &OpenPolicy::default(), HostOptions::default())
+                .unwrap(),
+        );
+        let stored = if date1904 { 43889.25 } else { 45351.25 };
+        let cell = range(&model, "A1");
+        put_font(&model, &cell, "Value", AutoValue::Date(45351.25)).unwrap();
+        for _ in 0..3 {
+            let read = invoke(&model, &cell, "Value", vec![]).unwrap();
+            assert!(matches!(read, AutoValue::Date(n) if n == 45351.25), "{date1904}: {read:?}");
+            put_font(&model, &cell, "Value", read).unwrap();
+            assert!(matches!(invoke(&model, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == stored));
+        }
+        // B1 = A1 through Value copies the date, not the serial less 1462.
+        let copied = invoke(&model, &cell, "Value", vec![]).unwrap();
+        put_font(&model, &range(&model, "B1"), "Value", copied).unwrap();
+        let reopened = reopen_formatting(&host);
+        for address in ["A1", "B1"] {
+            let cell = range(&reopened, address);
+            assert!(matches!(invoke(&reopened, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == stored));
+            assert!(matches!(invoke(&reopened, &cell, "Value", vec![]), Ok(AutoValue::Date(n)) if n == 45351.25));
+        }
     }
 }
 
