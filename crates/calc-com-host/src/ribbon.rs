@@ -1,5 +1,5 @@
 //! The custom workbook ribbon controls the desktop shell can display.
-use roxmltree::{Document, Node};
+use calc_doc::{RibbonDocument, RibbonElement, RibbonKind, XmlPart};
 
 pub(crate) struct Ribbon {
     pub on_load: Option<String>,
@@ -33,24 +33,15 @@ pub struct RibbonButton {
 
 impl Ribbon {
     pub(crate) fn parse(xml: &str) -> Result<Self, String> {
-        let document = Document::parse(xml).map_err(|error| error.to_string())?;
-        let root = document.root_element();
-        let Some(
-            ns @ ("http://schemas.microsoft.com/office/2006/01/customui"
-            | "http://schemas.microsoft.com/office/2009/07/customui"),
-        ) = root.tag_name().namespace()
-        else {
-            return Err("customUI has an unsupported namespace".into());
-        };
-        if !root.has_tag_name((ns, "customUI")) {
-            return Err("expected a customUI document".into());
-        }
+        let part = XmlPart::from_bytes("COM ribbon", xml.as_bytes().to_vec());
+        let document = RibbonDocument::parse(&part)?;
+        let root = &document.root;
         let mut buttons = Vec::new();
-        for ribbon in children(root, ns, "ribbon") {
-            for tabs in children(ribbon, ns, "tabs") {
-                for tab in children(tabs, ns, "tab") {
-                    for group in children(tab, ns, "group") {
-                        for node in children(group, ns, "button") {
+        for ribbon in root.children_of(RibbonKind::Ribbon) {
+            for tabs in ribbon.children_of(RibbonKind::Tabs) {
+                for tab in tabs.children_of(RibbonKind::Tab) {
+                    for group in tab.children_of(RibbonKind::Group) {
+                        for node in group.children_of(RibbonKind::Button) {
                             let Some(id) = node.attribute("id") else {
                                 continue;
                             };
@@ -79,22 +70,13 @@ impl Ribbon {
     }
 }
 
-fn children<'a, 'input>(
-    node: Node<'a, 'input>,
-    ns: &str,
-    name: &str,
-) -> impl Iterator<Item = Node<'a, 'input>> {
-    node.children()
-        .filter(move |child| child.has_tag_name((ns, name)))
-}
-
-fn attribute(node: Node<'_, '_>, name: &str) -> Option<String> {
+fn attribute(node: &RibbonElement, name: &str) -> Option<String> {
     node.attribute(name)
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
 }
 
-fn enabled(node: Node<'_, '_>, name: &str) -> bool {
+fn enabled(node: &RibbonElement, name: &str) -> bool {
     !matches!(node.attribute(name), Some("false" | "0"))
 }
 

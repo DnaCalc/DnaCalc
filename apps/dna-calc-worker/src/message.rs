@@ -33,6 +33,7 @@ pub enum AddinCommand<'a> {
     Choose,
     Load(&'a str),
     LoadVba(&'a str, dna_calc_model::MacroSecurity),
+    RibbonAction(&'a str, &'a str, &'a wire::AddinRibbonAction),
     Unload(&'a str),
 }
 
@@ -52,6 +53,9 @@ impl PageMessage {
                 Request::LoadAddinNative => Some(AddinCommand::Choose),
                 Request::LoadAddin { path } => Some(AddinCommand::Load(path)),
                 Request::LoadVbaAddin { path, level } => Some(AddinCommand::LoadVba(path, *level)),
+                Request::AddinRibbonAction { path, control, action } => {
+                    Some(AddinCommand::RibbonAction(path, control, action))
+                }
                 Request::UnloadAddin { path } => Some(AddinCommand::Unload(path)),
                 _ => None,
             };

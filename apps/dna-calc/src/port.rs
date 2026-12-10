@@ -215,12 +215,16 @@ pub fn call(
             &request,
             Request::TileAck(_) | Request::ResetTiles { .. } | Request::Unsubscribe { .. }
         );
-        // Keep room for acknowledgements and recovery while normal requests fill their budget.
+        // A modal reply releases an occupied native owner. Give it a slot even while recovery
+        // controls and ordinary requests are waiting for that owner.
+        let modal_reply = matches!(&request, Request::AnswerVbaMsgBox { .. } | Request::AnswerVbaPrint { .. });
         let limit = wire::MAX_PENDING_REQUESTS
-            - if control {
+            - if modal_reply {
                 0
+            } else if control {
+                1
             } else {
-                2 * wire::MAX_SUBSCRIPTIONS
+                2 * wire::MAX_SUBSCRIPTIONS + 1
             };
         if port.answers.len() >= limit {
             return Some((
@@ -325,7 +329,7 @@ fn start_worker() -> Result<WorkerLink, String> {
     let url = url.href();
     let options = web_sys::WorkerOptions::new();
     options.set_type(web_sys::WorkerType::Module);
-    options.set_name("dnacalc-vba-msgbox");
+    options.set_name("dnacalc-vba-dialogs");
     let worker = web_sys::Worker::new_with_options(&url, &options)
         .map_err(|e| format!("the worker did not start: {e:?}"))?;
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(receive);

@@ -3,7 +3,7 @@
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
 use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
-use dna_calc_protocol::{AddinList, LoadedAddin};
+use dna_calc_protocol::{AddinList, AddinRibbonAction, AddinRibbonTab, LoadedAddin};
 use std::{path::{Path, PathBuf}, rc::Rc};
 
 /// One xlSet: the cells and the value (none clears them).
@@ -116,6 +116,21 @@ impl VbaAddins {
         Ok(())
     }
 
+    pub(crate) fn ribbon_action(
+        &self, path: &str, control: &str, action: &AddinRibbonAction,
+    ) -> Result<(), String> {
+        use calc_host_vba::RibbonInput;
+        let entry = self.loaded.iter().find(|entry| entry.path == Path::new(path))
+            .ok_or("The ribbon's add-in is no longer loaded")?;
+        let input = match action {
+            AddinRibbonAction::Click => RibbonInput::Click,
+            AddinRibbonAction::Toggle(pressed) => RibbonInput::Toggle(*pressed),
+            AddinRibbonAction::Text(text) => RibbonInput::Text(text.clone()),
+            AddinRibbonAction::Select(index) => RibbonInput::Select(*index),
+        };
+        entry.addin.invoke_ribbon(control, input)
+    }
+
     pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
         self.loaded.iter().map(|entry| {
             let functions = entry.addin.functions();
@@ -130,6 +145,26 @@ impl VbaAddins {
                 notes: entry.notes.clone(),
             }
         })
+    }
+
+    pub(crate) fn describe(&self, list: &mut AddinList) {
+        for (entry, mut loaded) in self.loaded.iter().zip(self.list()) {
+            if let Some((ribbon, errors)) = entry.addin.ribbon_snapshot() {
+                loaded.notes.extend(errors);
+                for tab in crate::addin_ribbon::tabs(&loaded.path, &ribbon) {
+                    merge_ribbon_tab(&mut list.ribbon, tab);
+                }
+            }
+            list.loaded.push(loaded);
+        }
+    }
+}
+
+fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
+    if let Some(existing) = tabs.iter_mut().find(|tab| tab.addin == incoming.addin && tab.id == incoming.id) {
+        existing.groups.append(&mut incoming.groups);
+    } else {
+        tabs.push(incoming);
     }
 }
 

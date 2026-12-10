@@ -85,11 +85,36 @@ pub fn source_vba_package(modules: &[SourceModule<'_>]) -> Result<Vec<u8>, VbaWr
     source_vba_package_for_sheets(&[SHEET_CODE_NAME], modules)
 }
 
+/// Ribbon XML parts for an authored workbook to expose through its package relationships.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SourceRibbon<'a> {
+    /// Office 2007 customUI (namespace 2006/01).
+    pub office_2007: Option<&'a [u8]>,
+    /// Office 2010 customUI (namespace 2009/07).
+    pub office_2010: Option<&'a [u8]>,
+}
+
+/// Write a blank VBA workbook containing the caller's RibbonX parts.
+pub fn source_vba_package_with_ribbon(
+    modules: &[SourceModule<'_>],
+    ribbon: SourceRibbon<'_>,
+) -> Result<Vec<u8>, VbaWriteError> {
+    source_vba_workbook(&[SHEET_CODE_NAME], modules, ribbon)
+}
+
 /// Write a blank .xlsm with the requested worksheet tabs in order. The VBA document code
 /// names are `ThisWorkbook` and `Sheet1`, `Sheet2`, and so on, independent of the tab labels.
 pub fn source_vba_package_for_sheets(
     sheet_names: &[&str],
     modules: &[SourceModule<'_>],
+) -> Result<Vec<u8>, VbaWriteError> {
+    source_vba_workbook(sheet_names, modules, SourceRibbon::default())
+}
+
+fn source_vba_workbook(
+    sheet_names: &[&str],
+    modules: &[SourceModule<'_>],
+    ribbon: SourceRibbon<'_>,
 ) -> Result<Vec<u8>, VbaWriteError> {
     if sheet_names.is_empty() {
         return Err(VbaWriteError::NoSheets);
@@ -155,6 +180,7 @@ pub fn source_vba_package_for_sheets(
             part: &part,
             workbook_code_name: Some(WORKBOOK_CODE_NAME),
             sheet_code_name: None,
+            ribbon,
         }),
     ))
 }

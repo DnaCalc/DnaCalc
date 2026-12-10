@@ -1,6 +1,6 @@
 //! A file add-in is a workbook project in the application's ordinary VBA runtime.
 
-use crate::{Placement, ProjectGrant, WorkbookEvents, prepare_file_project_with_events};
+use crate::{Placement, ProjectGrant, WorkbookEvents, prepare_file_project_with_events, ribbon::AddinRibbon};
 use calc_host::{CallableTable, HostOptions, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -9,6 +9,7 @@ pub struct VbaAddin {
     runtime: Rc<calc_host::automation::HostRuntime>,
     events: Rc<WorkbookEvents>,
     session: Rc<RefCell<HostSession>>,
+    ribbon: Result<Option<AddinRibbon>, String>,
 }
 
 impl VbaAddin {
@@ -35,7 +36,11 @@ impl VbaAddin {
         )
         .map_err(|why| why.to_string())?
         .ok_or("The add-in has no VBA project")?;
-        Ok(Self { runtime: runtime.clone(), events, session: Rc::new(RefCell::new(session)) })
+        let workbook = events.automation.workbook_identity().map_err(|why| why.description())?;
+        let ribbon = session.host().loaded().ribbon().map(|definition| {
+            definition.map(|definition| AddinRibbon::new(definition, workbook, events.automation.clone()))
+        });
+        Ok(Self { runtime: runtime.clone(), events, session: Rc::new(RefCell::new(session)), ribbon })
     }
 
     /// The add-in's worksheet functions for publication to its consumers.
@@ -49,10 +54,17 @@ impl VbaAddin {
         self.events.clone().install(&mut self.session.borrow_mut());
         self.events.adopt_shared(self.session.clone(), false);
         let mut session = self.session.borrow_mut();
-        session.notify_workbook_open();
-        let mut notes: Vec<_> = session.workbook_event_failures().failures.iter()
-            .map(|failure| format!("Workbook_Open: {}", failure.reason))
+        let ribbon = match &self.ribbon {
+            Ok(Some(ribbon)) => ribbon.initialize(&self.events, &mut session),
+            Ok(None) => Ok(()),
+            Err(why) => Err(why.clone()),
+        };
+        let mut notes: Vec<_> = ribbon.err().into_iter()
+            .map(|why| format!("Ribbon onLoad: {why}"))
             .collect();
+        session.notify_workbook_open();
+        notes.extend(session.workbook_event_failures().failures.iter()
+            .map(|failure| format!("Workbook_Open: {}", failure.reason)));
         if user_install && session.workbook_events_enabled()
             && let Some(source) = &self.events.book
             && let Err(why) = self.events.automation.with_event_session(&mut session, true, || {
@@ -62,6 +74,19 @@ impl VbaAddin {
             notes.push(format!("Workbook_AddinInstall: {why}"));
         }
         notes
+    }
+
+    /// Evaluate this add-in's ribbon presentation for the current workbook.
+    pub fn ribbon_snapshot(&self) -> Option<(crate::RibbonDocument, Vec<String>)> {
+        self.ribbon.as_ref().ok()?.as_ref()?
+            .snapshot(&self.events, &mut self.session.borrow_mut())
+    }
+
+    /// Send an action to one of the controls in this installed add-in's ribbon.
+    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput) -> Result<(), String> {
+        self.ribbon.as_ref().ok().and_then(Option::as_ref)
+            .ok_or("The add-in has no workbook ribbon")?
+            .invoke(&self.events, &mut self.session.borrow_mut(), id, input)
     }
 
     /// Deliver the closing and uninstall handlers before releasing the workbook.

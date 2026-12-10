@@ -795,7 +795,7 @@ fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[St
         }
     }
     let procedures = event_procedures(source, &names);
-    if !procedures.is_empty() {
+    if !procedures.is_empty() || !names.is_empty() {
         members.push_str(&format!(
             "Private Sub UserForm_{}()\r\n    Dim dnaCalcForm As MSForms.UserForm\r\n    Set dnaCalcForm = Me\r\n    Select Case dnaCalcForm.{}\r\n",
             calc_vba::forms::CONTROL_EVENT,
@@ -822,6 +822,16 @@ fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[St
                 ));
             }
         }
+        // RowSource and ControlSource read and write their cells through the workbook's own Range.
+        members.push_str(&format!(
+            "    Case \"{read}\"\r\n        On Error Resume Next\r\n        dnaCalcForm.{argument}(1) = Application.Range(dnaCalcForm.{argument}(0)).Value\r\n        \
+             dnaCalcForm.{argument}(2) = (Err.Number = 0)\r\n\
+             \x20   Case \"{write}\"\r\n        On Error Resume Next\r\n        Application.Range(dnaCalcForm.{argument}(0)).Value = dnaCalcForm.{argument}(1)\r\n        \
+             dnaCalcForm.{argument}(2) = (Err.Number = 0)\r\n",
+            read = format!("userform_{}", calc_vba::forms::RANGE_READ).to_ascii_lowercase(),
+            write = format!("userform_{}", calc_vba::forms::RANGE_WRITE).to_ascii_lowercase(),
+            argument = calc_vba::forms::EVENT_ARGUMENT,
+        ));
         members.push_str("    End Select\r\nEnd Sub\r\n");
     }
     if !members.is_empty() {

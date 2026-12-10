@@ -106,6 +106,7 @@ pub mod look;
 pub use load::pivot;
 mod opc;
 mod policy;
+mod ribbon;
 mod save;
 mod session;
 mod session_look;
@@ -138,6 +139,7 @@ pub use opc::{
     RELATIONSHIPS_NAMESPACE, Relationship, Relationships, TargetMode,
 };
 pub use policy::{OpenPolicy, PackageLimits};
+pub use ribbon::{RibbonDocument, RibbonElement, RibbonKind};
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
@@ -155,8 +157,9 @@ pub use session::{
 pub use source::{MemorySource, PackageRead, PackageWrite, SinkError, SourceError};
 pub use vba::{VBA_PROJECT_CONTENT_TYPE, VbaProjectPart, VbaReadError, VbaReadPolicy};
 pub use vba_write::{
-    SourceModule, SourceModuleKind, VbaWriteError, compress_vba_stream, source_vba_package,
-    source_vba_package_for_sheets, write_vba_project,
+    SourceModule, SourceModuleKind, SourceRibbon, VbaWriteError, compress_vba_stream,
+    source_vba_package, source_vba_package_for_sheets, source_vba_package_with_ribbon,
+    write_vba_project,
 };
 pub use xls::{LegacyFormat, LegacyReport};
 pub use xml::{

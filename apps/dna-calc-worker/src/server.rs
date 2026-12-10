@@ -16,10 +16,13 @@ use crate::wire::{
 use crate::workbook::Workbook;
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
-    Axis, AxisChange, AxisEdit, CalcMode, CellEdit, ProjectedValue, Selection, SkinIntent,
+    Axis, AxisChange, AxisEdit, CalcMode, CellEdit, HostSession, HostState, ProjectedValue, Selection, SkinIntent,
     SubscriptionId,
 };
+use dna_calc_model::printing::PrintDocument;
 use std::collections::BTreeMap;
+
+type PrintOutput = dyn Fn(PrintDocument, bool) -> Result<(), String>;
 
 struct OpenOriginScope {
     slot: std::rc::Rc<std::cell::Cell<Option<crate::workbook::FileOrigin>>>,
@@ -140,6 +143,7 @@ pub struct Server {
     browser_fs: calc_host_vba::files::VirtualFileSystem,
     /// Registered file-picker answers from browser File System Access API picks (dc-8mc10).
     dialog_answers: calc_host_vba::DialogAnswers,
+    print_output: Option<std::rc::Rc<PrintOutput>>,
     /// Whether any explicit browser file-picker answer or Cancel has been registered.
     has_dialog_answers: bool,
     /// The person enabled this workbook's content from the bar (dc-psyfa): at the level Off its
@@ -539,6 +543,7 @@ impl Server {
             intent_bytes: None,
             browser_fs,
             dialog_answers: Default::default(),
+            print_output: None,
             has_dialog_answers: false,
             content_enabled: false,
             reported_mount_writes: 0,
@@ -761,6 +766,21 @@ impl Server {
 
     /// Answers `request`; `bytes` are those that travel beside it (an open's package).
     pub fn handle(&mut self, request: Request, bytes: Option<Vec<u8>>) -> Answer {
+        let Some(output) = self.print_output.clone() else {
+            return self.handle_request(request, bytes);
+        };
+        calc_host::automation::with_worksheet_print_output(
+            &|session, print| {
+                let document = Self::print_document(
+                    session, &print.book_name, Sheet::of(print.sheet), session.host().revision().get(),
+                )?;
+                output(document, print.preview)
+            },
+            || self.handle_request(request, bytes),
+        )
+    }
+
+    fn handle_request(&mut self, request: Request, bytes: Option<Vec<u8>>) -> Answer {
         if let Request::Command(envelope) = request {
             return self.command(envelope, bytes);
         }
@@ -932,6 +952,7 @@ impl Server {
                 Request::LoadAddinNative
                 | Request::LoadAddin { .. }
                 | Request::LoadVbaAddin { .. }
+                | Request::AddinRibbonAction { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).
@@ -1542,6 +1563,7 @@ impl Server {
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::AnswerVbaMsgBox { .. } => Err("No page message box is waiting".into()),
+                Request::AnswerVbaPrint { .. } => Err("No VBA print request is waiting".into()),
                 Request::TakeMountWrites => {
                     let writes = self.browser_fs.take_mount_writes();
                     self.reported_mount_writes = 0;
@@ -1882,7 +1904,7 @@ impl Server {
                     ))
                 }
                 Request::PageSetup(sheet) => Ok(Reply::PageSetup(crate::printing::settings(
-                    &self.book, sheet,
+                    &self.book.host(), sheet,
                 ))),
                 Request::DoubleClickCell { at } => {
                     let at = at.cell().ok_or("The double-click target is unavailable")?;
@@ -2170,6 +2192,16 @@ impl Server {
         self.has_dialog_answers = true;
     }
 
+    /// Supplies the page's dialog answers to a callback dispatched by the add-in host.
+    pub fn addin_dialogs(&self) -> calc_host_vba::DialogAnswers {
+        self.dialog_answers.clone()
+    }
+
+    /// Ask this server's browser to present the worksheet while the print call waits.
+    pub fn set_print_output(&mut self, output: impl Fn(PrintDocument, bool) -> Result<(), String> + 'static) {
+        self.print_output = Some(std::rc::Rc::new(output));
+    }
+
     /// The formula policy for the open workbook at the level in force: Off denies its
     /// outside-reach formulas until the person enables its content (dc-psyfa), Guarded mediates
     /// them, Unguarded leaves them direct.
@@ -2395,18 +2427,24 @@ impl Server {
         }))
     }
 
-    fn print_preview(&self, sheet: Sheet, revision: u64) -> Result<dna_calc_model::printing::PrintDocument, String> {
-        let printed: std::collections::BTreeSet<u32> = self.book.host().form_controls(sheet.id())
+    fn print_preview(&self, sheet: Sheet, revision: u64) -> Result<PrintDocument, String> {
+        Self::print_document(&self.book.session(), self.book.name(), sheet, revision)
+    }
+
+    fn print_document(session: &HostSession, book_name: &str, sheet: Sheet, revision: u64) -> Result<PrintDocument, String> {
+        let host = session.host();
+        let printed: std::collections::BTreeSet<u32> = host.form_controls(sheet.id())
             .iter().filter(|value| value.control.prints).map(|value| value.control.id).collect();
         crate::printing::preview(
-            &self.book,
+            session,
+            book_name,
             sheet,
             revision,
-            self.geometry(sheet),
-            self.charts(sheet),
-            self.drawn_shapes_where(sheet, |shape| shape.prints),
-            self.drawn_sparklines(sheet),
-            self.drawn_controls(sheet).into_iter().filter(|control| printed.contains(&control.id)).collect(),
+            Self::geometry_for(host, sheet),
+            Self::charts_for(host, sheet),
+            Self::drawn_shapes_where(host, sheet, |shape| shape.prints),
+            Self::drawn_sparklines_for(host, sheet),
+            Self::drawn_controls_for(host, sheet).into_iter().filter(|control| printed.contains(&control.id)).collect(),
         )
     }
 
@@ -4348,6 +4386,7 @@ impl Server {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaMsgBox(_)
+            | Event::VbaPrint(_)
             | Event::ShortcutsChanged(_)
             | Event::VbaStopped { .. } => true,
         });
@@ -4476,17 +4515,18 @@ impl Server {
     }
     /// The sheet's geometry as it goes on the wire (the display's column and row sizes).
     pub fn geometry(&self, sheet: Sheet) -> wire::Geometry {
-        let mut geometry = self
-            .book
-            .host()
+        Self::geometry_for(&self.book.host(), sheet)
+    }
+
+    fn geometry_for(host: &HostState, sheet: Sheet) -> wire::Geometry {
+        let mut geometry = host
             .sheet_geometry(sheet.id())
             .map(|g| wire::geometry_of(&g))
             .unwrap_or_default();
         // The default font sets the digit width columns are counted in and the default row height.
-        geometry.default_digit_px = Some(self.book.host().default_digit_px());
-        geometry.default_font = self.book.host().default_font_name().map(str::to_owned);
-        geometry.default_row_height.get_or_insert(self.book.host().default_font_row_points());
-        let host = self.book.host();
+        geometry.default_digit_px = Some(host.default_digit_px());
+        geometry.default_font = host.default_font_name().map(str::to_owned);
+        geometry.default_row_height.get_or_insert(host.default_font_row_points());
         let layouts = host.model().definitions().axis_layouts();
         geometry.outline = [calc_host::Axis::Rows, calc_host::Axis::Columns]
             .into_iter()
@@ -4504,9 +4544,7 @@ impl Server {
                     })
             })
             .collect();
-        geometry.auto_filter = self
-            .book
-            .host()
+        geometry.auto_filter = host
             .model()
             .definitions()
             .auto_filter(sheet.id())
@@ -4517,9 +4555,7 @@ impl Server {
                 filtered: f.filtered_rows.len() as u32,
                 unsupported: f.unsupported,
             });
-        geometry.tables = self
-            .book
-            .host()
+        geometry.tables = host
             .model()
             .definitions()
             .tables()
@@ -4548,21 +4584,17 @@ impl Server {
                 }),
             })
             .collect();
-        geometry.merges = self
-            .book
-            .host()
+        geometry.merges = host
             .merged_areas(sheet.id())
             .into_iter()
             .map(wire::Area::of)
             .collect();
         geometry.edit_refusal = calc_host::can_edit(
-            &self.book.host(),
+            host,
             CellKey::new(sheet.id(), 1, 1).expect("sheet origin"),
         )
         .err();
-        if let Some(panes) = self
-            .book
-            .host()
+        if let Some(panes) = host
             .model()
             .definitions()
             .frozen_panes(sheet.id())
@@ -4570,7 +4602,7 @@ impl Server {
             geometry.frozen_rows = panes.rows();
             geometry.frozen_columns = panes.columns();
         }
-        if let Some(view) = self.book.host().sheet_view(sheet.id()) {
+        if let Some(view) = host.sheet_view(sheet.id()) {
             geometry.zoom = view.zoom;
             geometry.top_left = view.top_left;
             geometry.pane_top_left = view.pane_top_left;
@@ -5375,7 +5407,10 @@ impl Server {
     /// The sheet's shapes and text boxes as the page draws them, in drawing order (dc-zjsg.2).
     /// The sheet's sparklines with their axis ends worked out and colours resolved (dc-zjsg.7).
     fn drawn_sparklines(&self, sheet: Sheet) -> Vec<dna_calc_model::sparklines::DrawnSparkline> {
-        let host = self.book.host();
+        Self::drawn_sparklines_for(&self.book.host(), sheet)
+    }
+
+    fn drawn_sparklines_for(host: &HostState, sheet: Sheet) -> Vec<dna_calc_model::sparklines::DrawnSparkline> {
         let mut out = Vec::new();
         for (group, lines) in host.sparklines(sheet.id()) {
             let colour = |name: &str| {
@@ -5439,29 +5474,23 @@ impl Server {
     }
 
     fn drawn_shapes(&self, sheet: Sheet) -> Vec<wire::DrawnShape> {
-        self.drawn_shapes_where(sheet, |_| true)
+        Self::drawn_shapes_where(&self.book.host(), sheet, |_| true)
     }
 
     /// The sheet's objects `keep` picks, drawn (the print route keeps the ones printed with the sheet).
-    fn drawn_shapes_where(&self, sheet: Sheet, keep: impl Fn(&calc_host::Shape) -> bool) -> Vec<wire::DrawnShape> {
-        let host = self.book.host();
+    fn drawn_shapes_where(host: &HostState, sheet: Sheet, keep: impl Fn(&calc_host::Shape) -> bool) -> Vec<wire::DrawnShape> {
         let theme = host.theme_colours();
         let lines = host.theme_line_widths();
         host.shapes(sheet.id())
             .iter()
             .filter(|shape| keep(shape))
-            .filter_map(|shape| crate::drawn::drawn_with(shape, self.place_as(sheet, &shape.anchor, shape.edit_as.as_deref())?, theme, lines))
+            .filter_map(|shape| crate::drawn::drawn_with(shape, Self::drawing_place(host, sheet, &shape.anchor, shape.edit_as.as_deref())?, theme, lines))
             .collect()
     }
 
-    /// Where an anchor lands on the grid, in the page's terms.
-    fn place_of(&self, sheet: Sheet, anchor: &calc_host::ChartAnchor) -> Option<ChartPlace> {
-        self.place_as(sheet, anchor, None)
-    }
-
-    /// [`Self::place_of`] for an object with an anchor's `editAs` (a two-cell anchor that moves as one cell).
-    fn place_as(&self, sheet: Sheet, anchor: &calc_host::ChartAnchor, edit_as: Option<&str>) -> Option<ChartPlace> {
-        Some(match self.book.host().drawing_place(sheet.id(), anchor, edit_as)? {
+    /// Where an anchor lands on the grid, taking its `editAs` into account.
+    fn drawing_place(host: &HostState, sheet: Sheet, anchor: &calc_host::ChartAnchor, edit_as: Option<&str>) -> Option<ChartPlace> {
+        Some(match host.drawing_place(sheet.id(), anchor, edit_as)? {
             calc_host::ChartPlace::Cells { from, to } => ChartPlace::Cells {
                 from: (Key::of(from.cell), from.dx, from.dy),
                 to: (Key::of(to.cell), to.dx, to.dy),
@@ -5481,9 +5510,13 @@ impl Server {
     /// modelled); a list or combo box's selection and a scroll bar's or spinner's value from the linked cell, else
     /// as stored.
     fn drawn_controls(&self, sheet: Sheet) -> Vec<dna_calc_model::controls::DrawnControl> {
+        Self::drawn_controls_for(&self.book.host(), sheet)
+    }
+
+    fn drawn_controls_for(host: &HostState, sheet: Sheet) -> Vec<dna_calc_model::controls::DrawnControl> {
         use calc_host::FormControlView;
         use calc_value::CalcValue;
-        let views = self.book.host().form_controls(sheet.id());
+        let views = host.form_controls(sheet.id());
         let number = |v: &Option<CalcValue>| match v.as_ref().map(|v| v.core_ref()) {
             Some(calc_value::CoreRef::Number(n)) => Some(n),
             Some(calc_value::CoreRef::Logical(b)) => Some(if b { 1.0 } else { 0.0 }),
@@ -5493,7 +5526,6 @@ impl Server {
         // group. A button is inside the smallest group box its whole rectangle lies in (ASSUMED until Excel answers).
         // Within a group the buttons count from 1 in the order they were made (their identities), and the group
         // shares the first linked cell any of them states.
-        let host = self.book.host();
         let rect = |v: &FormControlView| host.anchor_rectangle(sheet.id(), &v.control.anchor);
         let boxes: Vec<(u32, (f64, f64, f64, f64))> = views.iter().filter(|v| v.control.kind == "GBox").map(|v| (v.control.id, rect(v))).collect();
         let group_of = |v: &FormControlView| -> Option<u32> {
@@ -5517,7 +5549,7 @@ impl Server {
             .iter()
             .filter_map(|v| {
                 let c = &v.control;
-                let place = self.place_of(sheet, &c.anchor)?;
+                let place = Self::drawing_place(host, sheet, &c.anchor, None)?;
                 let (mut link, mut position) = (v.link, 0);
                 let checked = match c.kind.as_str() {
                     "CheckBox" => match v.linked.as_ref().map(|x| x.core_ref()) {
@@ -5567,7 +5599,10 @@ impl Server {
     }
 
     fn charts(&self, sheet: Sheet) -> Vec<Chart> {
-        let host = self.book.host();
+        Self::charts_for(&self.book.host(), sheet)
+    }
+
+    fn charts_for(host: &HostState, sheet: Sheet) -> Vec<Chart> {
         let geometry = host.sheet_geometry(sheet.id());
         let m = dna_calc_model::geometry::sheet_metrics(
             geometry.as_ref().map(wire::geometry_of).as_ref(),
@@ -7656,7 +7691,8 @@ mod tile_tests {
                 | Event::WorkbookEventFailed { .. }
                 | Event::VbaStopped { .. }
                 | Event::ShortcutsChanged(_)
-                | Event::VbaMsgBox(_) => {
+                | Event::VbaMsgBox(_)
+                | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")
                 }
             }

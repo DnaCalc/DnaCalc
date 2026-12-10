@@ -1042,6 +1042,12 @@ pub enum Request {
         path: String,
         level: MacroSecurity,
     },
+    /// Use a visible control in a loaded workbook add-in's ribbon.
+    AddinRibbonAction {
+        path: String,
+        control: String,
+        action: AddinRibbonAction,
+    },
     /// The native host unloads the add-in it loaded from `path`.
     UnloadAddin {
         path: String,
@@ -1285,6 +1291,8 @@ pub enum Request {
     ClearFileDialogAnswers,
     /// Return the button picked in a native worker's modal VBA message box.
     AnswerVbaMsgBox { id: u64, button: i32 },
+    /// Complete synchronous VBA PrintOut or PrintPreview on the native serve connection.
+    AnswerVbaPrint { id: u64, result: Result<(), String> },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
@@ -1402,6 +1410,14 @@ pub struct VbaMsgBox {
     pub default_button: Option<i32>,
 }
 
+/// One prepared worksheet the browser presents while its VBA caller waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VbaPrint {
+    pub id: u64,
+    pub document: crate::printing::PrintDocument,
+    pub preview: bool,
+}
+
 /// One policy denial audited during [`Request::RunVbaProcedure`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VbaDenialRecord {
@@ -1509,6 +1525,63 @@ pub struct AddinList {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vba_levels: Vec<MacroSecurity>,
     pub loaded: Vec<LoadedAddin>,
+    /// Tabs and groups contributed by the loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ribbon: Vec<AddinRibbonTab>,
+}
+
+/// A tab contributed by an Excel add-in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinRibbonTab {
+    pub addin: String,
+    pub id: String,
+    pub label: String,
+    pub groups: Vec<AddinRibbonGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinRibbonGroup {
+    pub addin: String,
+    pub label: String,
+    pub controls: Vec<AddinRibbonControl>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddinRibbonKind {
+    Button,
+    Toggle,
+    Menu,
+    Combo,
+    DropDown,
+    Text,
+    Separator,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinRibbonControl {
+    pub id: String,
+    pub kind: AddinRibbonKind,
+    pub label: String,
+    pub enabled: bool,
+    pub screentip: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<AddinRibbonControl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddinRibbonAction {
+    Click,
+    Toggle(bool),
+    Text(String),
+    Select(usize),
 }
 
 /// One loaded add-in.
@@ -2096,6 +2169,7 @@ pub enum Reply {
     VbaRun(VbaRunOutcome),
     /// The socket delivered the selected button to the waiting invocation.
     VbaMsgBoxAnswered,
+    VbaPrintAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
     ShortcutHandled(bool),
@@ -2330,6 +2404,7 @@ impl Cell {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
+    VbaPrint(Box<VbaPrint>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
     WorkbookEventFailed {

@@ -606,6 +606,7 @@ pub fn write_session(session: &SessionFile) -> Result<Vec<u8>, SessionRefusal> {
             part: &vba.project,
             workbook_code_name: vba.workbook_code_name.as_deref(),
             sheet_code_name: vba.sheet_code_name.as_deref(),
+            ribbon: Default::default(),
         }),
     ))?;
     let model = loaded.model();
