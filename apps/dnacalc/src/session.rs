@@ -5,8 +5,8 @@ use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
     CalcMode, CalcScope, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
-    OpenPolicy, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy, Selection,
-    SheetVisibility, SkinIntent,
+    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy,
+    Selection, SheetVisibility, SkinIntent,
 };
 use calc_macro_security::VbaPolicy;
 use serde_json::{Value, json};
@@ -35,26 +35,38 @@ pub(crate) fn file_name(path: &str) -> String {
 
 /// Open the workbook package without preparing or executing its VBA project.
 pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
+    let source = read_workbook(cli)?;
+    let session = HostSession::open(source, &OpenPolicy::default(), host_options(cli)?)
+        .map_err(|e| open_failure(cli, e))?;
+    Ok(initialize_session(cli, session))
+}
+
+fn read_workbook(cli: &Cli) -> Result<Arc<MemorySource>, Failure> {
     let bytes =
         std::fs::read(&cli.book).map_err(|e| fail(format!("cannot read {}: {e}", cli.book)))?;
     let name = file_name(&cli.book);
-    let source = Arc::new(MemorySource::new(bytes).named(name.as_str()));
-    let mut session = HostSession::open(
-        source,
-        &OpenPolicy::default(),
-        HostOptions {
-            // Opening and editing use the saved mode. The calculation commands use automatic
-            // mode as the corpus oracle does.
-            calc_mode: (!cli.run_open).then_some(CalcMode::Automatic),
-            // A stated policy of the runner, as the corpus oracle's DNA-only runs state it: not
-            // Excel's own regional settings, which a file does not record.
-            locale: Some(calc_host::FormatProfile::for_culture(&cli.locale).ok_or_else(|| {
-                fail(format!("--locale {:?} is not a culture this build knows", cli.locale))
-            })?),
-            ..HostOptions::default()
-        },
-    )
-    .map_err(|e| fail(format!("{}: the package was refused: {e}", cli.book)))?;
+    Ok(Arc::new(MemorySource::new(bytes).named(name.as_str())))
+}
+
+fn host_options(cli: &Cli) -> Result<HostOptions, Failure> {
+    Ok(HostOptions {
+        // Opening and editing use the saved mode. The calculation commands use automatic
+        // mode as the corpus oracle does.
+        calc_mode: (!cli.run_open).then_some(CalcMode::Automatic),
+        // A stated policy of the runner, as the corpus oracle's DNA-only runs state it: not
+        // Excel's own regional settings, which a file does not record.
+        locale: Some(calc_host::FormatProfile::for_culture(&cli.locale).ok_or_else(|| {
+            fail(format!("--locale {:?} is not a culture this build knows", cli.locale))
+        })?),
+        ..HostOptions::default()
+    })
+}
+
+fn open_failure(cli: &Cli, reason: calc_host::OpenFailure) -> Failure {
+    fail(format!("{}: the package was refused: {reason}", cli.book))
+}
+
+fn initialize_session(cli: &Cli, mut session: HostSession) -> HostSession {
     session.set_clock(Some(clock_now()));
     session.set_formula_policy(calc_host::FormulaPolicy::from_level(cli.level));
     if !cli.run_actions.is_empty() {
@@ -77,7 +89,7 @@ pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
             session.select_default();
         }
     }
-    Ok(session)
+    session
 }
 
 /// Open the session and admit the workbook's VBA under the selected macro level.
@@ -93,6 +105,27 @@ pub(crate) fn open_with_answers(
 ) -> Result<Book, Failure> {
     ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
     let session = open_session(cli)?;
+    let addins = load_addins(cli, &session)?;
+    finish_open(cli, answers, session, addins)
+}
+
+/// Read the input package once and discover its entries in an independent session.
+pub(crate) fn open_for_entries(cli: &Cli) -> Result<(PreparedWorkbook, Book), Failure> {
+    ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
+    let source = read_workbook(cli)?;
+    let options = host_options(cli)?;
+    let prepared =
+        PreparedWorkbook::read(source, &OpenPolicy::default()).map_err(|e| open_failure(cli, e))?;
+    let host = prepared
+        .fresh_host(options)
+        .map_err(|e| open_failure(cli, e))?;
+    let session = initialize_session(cli, HostSession::new(host));
+    let addins = load_addins(cli, &session)?;
+    let first = finish_open(cli, None, session, addins)?;
+    Ok((prepared, first))
+}
+
+fn load_addins(cli: &Cli, session: &HostSession) -> Result<Rc<ApplicationAddins>, Failure> {
     let names: Vec<_> = session.host().sheets().iter()
         .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))
         .collect();
@@ -102,17 +135,23 @@ pub(crate) fn open_with_answers(
         active_sheet: sheets.first().map(|(_, name)| *name),
         sheets: &sheets,
     };
-    let addins = Rc::new(ApplicationAddins::load(&cli.addins, cli.level, &document).map_err(fail)?);
-    finish_open(cli, answers, session, addins)
+    Ok(Rc::new(
+        ApplicationAddins::load(&cli.addins, cli.level, &document).map_err(fail)?,
+    ))
 }
 
 /// Reopen the workbook with fresh VBA state and the application's existing add-ins.
 pub(crate) fn reopen_with_addins(
     cli: &Cli,
+    prepared: &PreparedWorkbook,
     answers: &calc_host_vba::DialogAnswers,
     addins: Rc<ApplicationAddins>,
 ) -> Result<Book, Failure> {
-    finish_open(cli, Some(answers), open_session(cli)?, addins)
+    let host = prepared
+        .fresh_host(host_options(cli)?)
+        .map_err(|e| open_failure(cli, e))?;
+    let session = initialize_session(cli, HostSession::new(host));
+    finish_open(cli, Some(answers), session, addins)
 }
 
 fn finish_open(

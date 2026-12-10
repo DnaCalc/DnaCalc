@@ -337,27 +337,31 @@ impl Module {
         } else {
             Default::default()
         };
-        if events
-            && automatic_events
-            && let Some(route) = engine
-                .event_routes()
-                .iter()
-                .filter_map(|route| route.native.as_ref())
-                .find(|native| {
-                    native.parameter_types.iter().any(|ty| {
-                        !matches!(
-                            ty,
-                            calcvba_com::TypeLibParamType::Boolean
-                                | calcvba_com::TypeLibParamType::Object
-                                | calcvba_com::TypeLibParamType::ByRefBoolean
-                        )
-                    })
-                })
-        {
-            return Err(Error::UnsupportedSignature(format!(
-                "automatic {} needs an event argument carrier unavailable in this runtime (dc-hsa5.12)",
-                route.name
-            )));
+        if events && automatic_events {
+            let descriptor = calc_object_model::Descriptor::get();
+            let form_source = descriptor.id_in("MSForms", "FormEvents")
+                .map(|id| descriptor.ty(id).guid.as_str());
+            for route in engine.event_routes() {
+                let Some(native) = &route.native else { continue };
+                // A designer's own FormEvents require a live form. Opening the workbook
+                // does not attach a designer as an event source.
+                if route.document_class.is_some()
+                    && native.connection_point_iid.as_deref().zip(form_source)
+                        .is_some_and(|(source, form)| source.eq_ignore_ascii_case(form))
+                {
+                    continue;
+                }
+                if native.parameter_types.iter().any(|ty| {
+                    !matches!(ty, calcvba_com::TypeLibParamType::Boolean
+                        | calcvba_com::TypeLibParamType::Object
+                        | calcvba_com::TypeLibParamType::ByRefBoolean)
+                }) {
+                    return Err(Error::UnsupportedSignature(format!(
+                        "automatic {} needs an event argument carrier unavailable in this runtime (dc-hsa5.12)",
+                        native.name
+                    )));
+                }
+            }
         }
         let functions: Vec<_> = engine
             .procedures()

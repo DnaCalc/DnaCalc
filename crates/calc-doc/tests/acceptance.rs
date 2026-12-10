@@ -6663,6 +6663,80 @@ fn cdoc_m1_2__authored_vs_cache() {
     );
 }
 
+/// Loading the formatted sheet first must not copy its bands while loading later sheets.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn loading_other_sheets_does_not_copy_previously_loaded_dimensions() {
+    use std::fmt::Write as _;
+
+    const SHEETS: u32 = 16;
+    const ROWS: u32 = 4096;
+    let mut formatted = String::new();
+    for row in 1..=ROWS {
+        let outline = match row {
+            1 | 2 => r#" hidden="1" outlineLevel="1""#,
+            3 => r#" collapsed="1""#,
+            4 => r#" hidden="1""#,
+            _ => "",
+        };
+        write!(&mut formatted, r#"<row r="{row}" ht="18" customHeight="1"{outline}/>"#).unwrap();
+    }
+
+    let load = |formatted_sheet| {
+        let package = m1_3_sheet_package((1..=SHEETS).map(|sheet| {
+            let rows = if sheet == formatted_sheet { formatted.as_str() } else { "" };
+            m1_3_worksheet(&format!("<sheetData>{rows}</sheetData>"))
+        }));
+        let document = opened(memory(&package), &OpenPolicy::default());
+        let before = allocation::allocated();
+        let loaded = calc_doc::load(&document, &mut IdAllocator::new()).unwrap();
+        let bytes = allocation::allocated() - before;
+        let sheet = loaded.sheets()[(formatted_sheet - 1) as usize].id();
+        let axes = loaded.model().definitions().axis_layouts();
+        assert_eq!(axes.bands(sheet, Axis::Rows).count(), ROWS as usize);
+        assert!(!axes.get(sheet, Axis::Rows, 1).hidden());
+        assert_eq!(axes.get(sheet, Axis::Rows, 3).collapsed(), 1);
+        assert!(axes.get(sheet, Axis::Rows, 4).hidden());
+        bytes
+    };
+
+    let first = load(1);
+    let last = load(SHEETS);
+    note!("allocated with formatted sheet first: {first}; last: {last}");
+    assert!(
+        first <= last + 128 * 1024,
+        "later sheets copied previously loaded row dimensions"
+    );
+}
+
+/// Loading many sheets keeps cell staging allocations bounded by a sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn loading_cells_does_not_allocate_a_workbook_sized_input_vector() {
+    use std::fmt::Write as _;
+
+    let mut rows = String::from("<sheetData>");
+    for row in 1..=2048 {
+        write!(&mut rows, r#"<row r="{row}"><c r="A{row}"><v>{row}</v></c></row>"#).unwrap();
+    }
+    rows.push_str("</sheetData>");
+    let sheet = m1_3_worksheet(&rows);
+    let package = m1_3_sheet_package((0..16).map(|_| sheet.clone()));
+    let document = opened(memory(&package), &OpenPolicy::default());
+    allocation::reset_largest();
+    let loaded = calc_doc::load(&document, &mut IdAllocator::new()).unwrap();
+    let largest = allocation::largest();
+    for sheet in loaded.sheets() {
+        let at = CellKey::new(sheet.id(), 2048, 1).unwrap();
+        assert_eq!(
+            loaded.model().cell(at),
+            Some(&CellInput::Number(FiniteNumber::new(2048.0).unwrap())),
+        );
+    }
+    note!("largest allocation while loading 16 sheets: {largest}");
+    assert!(largest < 512 * 1024, "workbook-sized allocation of {largest} bytes");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Case cdoc_m1_2__sparse_extent.
 
@@ -7010,6 +7084,38 @@ fn m1_3_worksheet(inner: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="{SPREADSHEET_MAIN}" xmlns:r="{RELATIONSHIP_ATTRIBUTES}">{inner}</worksheet>"#
     )
+}
+
+fn m1_3_sheet_package(sheets: impl IntoIterator<Item = String>) -> Vec<u8> {
+    use std::fmt::Write as _;
+
+    let mut declarations = String::from("<sheets>");
+    let sheets: Vec<_> = sheets
+        .into_iter()
+        .enumerate()
+        .map(|(index, xml)| {
+            let sheet = index + 1;
+            let id = format!("rId{sheet}");
+            write!(
+                &mut declarations,
+                r#"<sheet name="Sheet{sheet}" sheetId="{sheet}" r:id="{id}"/>"#
+            )
+            .unwrap();
+            (id, format!("xl/worksheets/sheet{sheet}.xml"), xml)
+        })
+        .collect();
+    declarations.push_str("</sheets>");
+    let links: Vec<_> = sheets
+        .iter()
+        .map(|(id, path, _)| {
+            (id.as_str(), WORKSHEET_RELATIONSHIP, path.strip_prefix("xl/").unwrap())
+        })
+        .collect();
+    let parts: Vec<_> = sheets
+        .iter()
+        .map(|(_, path, xml)| (path.as_str(), Some(WORKSHEET_TYPE), xml.clone()))
+        .collect();
+    m1_3_package(&declarations, &links, &parts)
 }
 
 /// numbers.xlsx, built here: one sheet "Numbers" holding A1 = 1 and A2 = A1+1 with the cached

@@ -534,7 +534,6 @@ impl SheetGeometry {
                     .unwrap()
                     .with_summary_after(after),
             );
-            let groups = layouts.outline_groups(sheet, axis);
             let mut markers = std::collections::BTreeSet::new();
             match axis {
                 Axis::Rows => markers.extend(
@@ -550,10 +549,14 @@ impl SheetGeometry {
                         .flat_map(|f| f.first..=f.last),
                 ),
             }
+            if markers.is_empty() {
+                continue;
+            }
+            let groups = layouts.outline_groups(sheet, axis);
             // A foreign XLSX has one collapsed flag per summary. Select the outermost group
             // sharing that control; DNA's source-checked extension can restore every bit.
             for index in markers {
-                if let Some(level) = groups
+                if let Some(group) = groups
                     .iter()
                     .filter(|g| {
                         g.summary == index
@@ -562,8 +565,7 @@ impl SheetGeometry {
                                 Axis::Columns => self.column(i).is_some_and(|f| f.hidden),
                             })
                     })
-                    .map(|g| g.level)
-                    .min()
+                    .min_by_key(|g| g.level)
                 {
                     let f = layouts.get(sheet, axis, index);
                     layouts.set(
@@ -571,39 +573,34 @@ impl SheetGeometry {
                             sheet,
                             axis,
                             index,
-                            f.with_outline(f.outline_level(), 1 << (level - 1)).unwrap(),
+                            f.with_outline(f.outline_level(), 1 << (group.level - 1))
+                                .unwrap(),
                         )
                         .unwrap(),
                     );
+                    // Foreign files record the outline's physical hiding on its detail bands.
+                    // The authored manual flags come from the independent extension when present.
+                    if self.outline_state.is_none() {
+                        for detail in group.first..=group.last {
+                            let format = layouts.get(sheet, axis, detail);
+                            if format.hidden() {
+                                layouts.set(
+                                    AxisFormatEdit::new(
+                                        sheet,
+                                        axis,
+                                        detail,
+                                        format.with_hidden(false),
+                                    )
+                                    .expect("outline band"),
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }
         if let Some(state) = &self.outline_state {
             state.restore(sheet, layouts);
-        } else {
-            // Imported physical hiding beneath a collapsed group belongs to that outline.
-            // XLSX cannot also identify manual hiding there without DNA's extension.
-            let outlined = layouts.outlined();
-            for axis in [Axis::Rows, Axis::Columns] {
-                let groups = layouts.outline_groups(sheet, axis);
-                let indices: Vec<_> = layouts
-                    .bands(sheet, axis)
-                    .filter(|(i, _)| {
-                        groups
-                            .iter()
-                            .any(|g| g.collapsed && *i >= g.first && *i <= g.last)
-                    })
-                    .map(|(i, _)| i)
-                    .collect();
-                for index in indices {
-                    let f = layouts.get(sheet, axis, index);
-                    if outlined.get(sheet, axis, index).hidden() {
-                        layouts.set(
-                            AxisFormatEdit::new(sheet, axis, index, f.with_hidden(false)).unwrap(),
-                        );
-                    }
-                }
-            }
         }
     }
 }

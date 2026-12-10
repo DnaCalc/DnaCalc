@@ -133,6 +133,25 @@ pub struct ObservationFrontier {
     pub inputs: u64,
 }
 
+/// Identity and versions of a worksheet callback's captured read view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ObservationView {
+    pub(crate) id: u64,
+    pub(crate) frontier: ObservationFrontier,
+}
+
+impl ObservationView {
+    /// Return the identity of the captured view.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Return the model, results and input versions of the captured view.
+    pub fn frontier(&self) -> ObservationFrontier {
+        self.frontier
+    }
+}
+
 /// Workbook region selected for calculation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CalcScope {
@@ -255,8 +274,8 @@ pub enum AsyncDisposition {
 pub struct CachedObservation {
     /// Whether the read included an unversioned external cache.
     pub external_cache: bool,
-    /// Result view pinned for the read.
-    pub view: crate::CachedReadLease,
+    /// Identity and versions of the view that supplied the read.
+    pub view: ObservationView,
     /// Evaluator request that produced the observation.
     pub request: calc_fml::ReadRequest,
     /// Region covered by the read.
@@ -857,6 +876,10 @@ pub(crate) struct ContractState {
 }
 
 impl ContractState {
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     pub fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);

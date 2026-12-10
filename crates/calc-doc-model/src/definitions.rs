@@ -780,7 +780,25 @@ impl Definitions {
     /// Physical visibility includes filtering; the authored axis table retains manual hiding.
     pub fn visible_axis_layouts(&self) -> crate::AxisLayouts {
         let mut layouts = self.axis_layouts.outlined();
-        for ((sheet, row), why) in &self.hidden_rows {
+        Self::apply_filter_visibility(&mut layouts, self.hidden_rows.iter());
+        layouts
+    }
+
+    /// Physical visibility and dimensions for one sheet.
+    pub fn visible_axis_layouts_for(&self, sheet: SheetId) -> crate::AxisLayouts {
+        let mut layouts = self.axis_layouts.outlined_sheet(sheet);
+        let rows = self
+            .hidden_rows
+            .range((sheet, 1)..=(sheet, crate::Axis::Rows.size()));
+        Self::apply_filter_visibility(&mut layouts, rows);
+        layouts
+    }
+
+    fn apply_filter_visibility<'a>(
+        layouts: &mut crate::AxisLayouts,
+        rows: impl Iterator<Item = (&'a (SheetId, u32), &'a RowHidden)>,
+    ) {
+        for ((sheet, row), why) in rows {
             if *why == RowHidden::Filtered {
                 let format = layouts
                     .get(*sheet, crate::Axis::Rows, *row)
@@ -791,7 +809,6 @@ impl Definitions {
                 );
             }
         }
-        layouts
     }
     pub fn frozen_panes(&self, sheet: SheetId) -> Option<crate::FrozenPanes> {
         match self.pane_layout(sheet) {

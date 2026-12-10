@@ -4967,3 +4967,58 @@ End Sub
         assert!(state.cell(b1).is_none());
     }
 }
+
+/// Microsoft documents QueryClose and the mouse handlers as events of a live form.
+/// A saved form with those handlers does not stop a workbook's independent macros from running.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dormant_userform_event_arguments_do_not_block_guarded_entries() {
+    let original = include_bytes!("../../calc-doc/tests/fixtures/dc_4j0e/FormsWorkbook.xlsm");
+    let form = r#"
+Option Explicit
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 1
+    Cancel = 1
+End Sub
+Private Sub UserForm_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 2
+End Sub
+Private Sub UserForm_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)
+    ThisWorkbook.Worksheets(1).Range("ZZ10").Value2 = 3
+End Sub
+"#;
+    let bytes = vba_project::replace_sources(
+        original,
+        &[
+            ("Api", "Public Function Independent() As Long\n Independent = 17\nEnd Function\n"),
+            ("ExampleForm", form),
+        ],
+    );
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let name = "dormant-form-events.xlsm";
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut session = opened(&bytes, name);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant,
+            &mut session,
+            name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let receipt = project.run_procedure(&mut session, "Api.Independent", &[]);
+        assert_eq!(
+            receipt.outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(17.))
+        );
+        assert!(receipt.denials.is_empty());
+        let state = session.host().model();
+        let marker = calc_value::CellKey::new(state.sheets()[0].id(), 10, 702).unwrap();
+        assert!(state.cell(marker).is_none());
+    }
+}
