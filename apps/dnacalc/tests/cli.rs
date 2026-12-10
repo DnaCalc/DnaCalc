@@ -513,6 +513,30 @@ fn headless_dialogs_use_explicit_answers_and_record_each_call() {
 }
 
 #[test]
+fn guarded_macro_assigns_through_active_cells_default_member() {
+    let book = dialog_workbook(
+        "range-default-assignment.xlsm",
+        "Public Function AssignActiveCell() As String\r\n\
+         ActiveCell = 17\r\n\
+         AssignActiveCell = CStr(ActiveCell.Value2)\r\n\
+         Application.ActiveCell = 23\r\n\
+         AssignActiveCell = AssignActiveCell & \"/\" & CStr(Application.ActiveCell.Value2)\r\n\
+         End Function\r\n",
+    );
+    let (report, code, output) = dnacalc(&[
+        "run",
+        &book,
+        "--macro",
+        "Dialogs.AssignActiveCell",
+        "--macro-level",
+        "guarded",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(report["result"]["value"], "17/23");
+}
+
+#[test]
 fn headless_msgbox_answers_can_choose_the_default_button() {
     let book = dialog_workbook(
         "dialog-default-button.xlsm",
