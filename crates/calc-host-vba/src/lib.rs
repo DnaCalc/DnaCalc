@@ -58,16 +58,18 @@ struct VbaAutomationHost {
     /// where its platform keeps files (a download in the browser, a file on the desktop).
     files: std::cell::RefCell<Vec<(String, Vec<u8>)>>,
     view_requests: std::cell::RefCell<Option<Vec<calc_skin::ViewRequest>>>,
+    worksheet_controls: BTreeMap<SheetId, Vec<String>>,
 }
 
 impl VbaAutomationHost {
-    fn new() -> Self {
+    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>) -> Self {
         Self {
             events_enabled: Cell::new(true),
             default_file_path: files::default_directory(),
             owner: Default::default(),
             files: Default::default(),
             view_requests: Default::default(),
+            worksheet_controls,
         }
     }
 }
@@ -116,6 +118,15 @@ impl VbaAutomationHost {
 }
 
 impl AutomationHost for VbaAutomationHost {
+    fn worksheet_control(&self, sheet: SheetId, name: &str) -> Option<Result<AutoValue, AutoError>> {
+        let control = self.worksheet_controls.get(&sheet)?.iter()
+            .find(|saved| saved.eq_ignore_ascii_case(name))?;
+        Some(Err(AutoError::not_modelled(
+            format!("Worksheet ActiveX control {control}"),
+            "dc-9zeyv",
+        )))
+    }
+
     fn default_file_path(&self) -> Option<&str> {
         self.default_file_path.as_deref()
     }
@@ -433,9 +444,10 @@ fn prepare_file_project_selected(
     let Some((project, part)) = read_file_project(host, read)? else {
         return Ok(None);
     };
-    let references =
+    let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
     let mut forms_with_controls = BTreeSet::new();
+    let mut worksheet_controls = BTreeMap::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
         .loaded()
@@ -498,6 +510,16 @@ fn prepare_file_project_selected(
                     forms_with_controls.insert(module.name.clone());
                 }
                 forms::declare_controls(&module.source, &controls)
+            } else if let ModuleTarget::Worksheet(sheet) = target {
+                let controls = host.loaded().worksheet_active_x_controls(sheet);
+                let names = references.add_worksheet_controls(
+                    &module.name,
+                    controls.into_iter().map(|control| (control.name, control.class_id)),
+                );
+                if !names.is_empty() {
+                    worksheet_controls.insert(sheet, names);
+                }
+                module.source.clone()
             } else {
                 module.source.clone()
             };
@@ -530,6 +552,7 @@ fn prepare_file_project_selected(
         name,
         &modules,
         &forms_with_controls,
+        worksheet_controls,
         &references,
         max_steps,
         compile,
@@ -707,6 +730,7 @@ pub fn prepare(
         name,
         modules,
         &BTreeSet::new(),
+        BTreeMap::new(),
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Run(backend),
@@ -730,6 +754,7 @@ pub fn prepare_for_debugging(
         name,
         modules,
         &BTreeSet::new(),
+        BTreeMap::new(),
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Debug,
@@ -745,6 +770,7 @@ fn prepare_project(
     name: &str,
     modules: &[ModuleSource],
     forms_with_controls: &BTreeSet<String>,
+    worksheet_controls: BTreeMap<SheetId, Vec<String>>,
     references: &calc_vba::events::ProjectReferences,
     max_steps: u64,
     compile: Compile,
@@ -793,7 +819,7 @@ fn prepare_project(
         })
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
-    let application = Rc::new(VbaAutomationHost::new());
+    let application = Rc::new(VbaAutomationHost::new(worksheet_controls));
     let automation = Rc::new(WorkbookAutomation::with_runtime(application.clone(), &placement.runtime));
     automation.set_actor(calc_host::automation::Actor::Macro);
     automation.context_changed_from_host_in(host, name, placement.workbook);

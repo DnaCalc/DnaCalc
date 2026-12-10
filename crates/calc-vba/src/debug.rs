@@ -16,8 +16,8 @@ use std::rc::Rc;
 pub struct DebugModule {
     pub name: String,
     pub text: String,
-    /// What the compile appended to the module's own text for DNA Calc's use (the forwarding
-    /// entries of its private worksheet functions), which the VBE does not show.
+    /// What the compile appended to the authored text, including worksheet control properties
+    /// and forwarding entries for private worksheet functions.
     pub(crate) generated: String,
 }
 

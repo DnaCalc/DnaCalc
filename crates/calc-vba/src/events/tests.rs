@@ -51,6 +51,7 @@ fn guarded_compile_audit(
         com: true,
         unavailable: vec![],
         msforms: false,
+        worksheet_controls: Default::default(),
         types_only: Default::default(),
     };
     let loaded = load_file_project_with(

@@ -148,6 +148,10 @@ impl AutoError {
 pub trait ObjectModel {
     /// The Application object.
     fn application(&self) -> ObjectRef;
+    /// Get an instance-specific property whose name is absent from the type library.
+    fn get_dynamic_property(&self, _target: &ObjectRef, _name: &str) -> Option<Result<AutoValue, AutoError>> {
+        None
+    }
     /// Perform `call` on `target`. An object result represents one acquisition. The projection
     /// releases it when its wrapper dies, or immediately if the result is discarded or cannot
     /// be wrapped; a borrowed object argument is not a new acquisition.

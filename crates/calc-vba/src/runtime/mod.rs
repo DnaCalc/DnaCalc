@@ -215,6 +215,11 @@ impl Module {
                 member_metadata.insert(fold_workbook_name(&module.module_name), metadata);
             }
         }
+        // Record the authored extent before adding host members and private worksheet entries.
+        let authored_ends: Vec<usize> = modules.iter().map(|module| module.source.len()).collect();
+        for module in &mut modules {
+            references.append_worksheet_controls(module);
+        }
         let procedural: std::collections::HashSet<_> = modules
             .iter()
             .filter(|m| m.module_kind == sym::ModuleKind::Procedural)
@@ -328,8 +333,6 @@ impl Module {
             .map_err(engine_error)
         };
         let mut engine = compile(&manifest)?;
-        // Where each module's own text ends: the private worksheet entries follow it.
-        let own: Vec<usize> = manifest.modules.iter().map(|m| m.source.len()).collect();
         let entries = if private_worksheet_lookup {
             let entries = worksheet::private_entries(&mut manifest, &engine)?;
             if !entries.bridges.is_empty() {
@@ -422,7 +425,7 @@ impl Module {
             manifest
                 .modules
                 .iter()
-                .zip(&own)
+                .zip(&authored_ends)
                 .map(|(module, &own)| crate::debug::DebugModule {
                     name: module.module_name.clone(),
                     text: module.source.clone(),
