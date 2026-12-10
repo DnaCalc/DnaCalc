@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Probe dialog</title></head>
+<body>
+<output id="greeting" aria-live="polite"></output>
+<button id="answer" disabled>Send reply</button>
+<script>
+Office.onReady(() => {
+  Office.context.ui.addHandlerAsync(Office.EventType.DialogParentMessageReceived, event => {
+    document.getElementById('greeting').textContent = event.message;
+    document.getElementById('answer').disabled = false;
+  });
+  document.getElementById('answer').addEventListener('click', () => {
+    Office.context.ui.messageParent('Hello ' + document.getElementById('greeting').textContent);
+  });
+});
+</script>
+</body>
+</html>

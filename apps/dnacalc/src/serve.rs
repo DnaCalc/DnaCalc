@@ -227,19 +227,25 @@ fn write_response(
     csp: &str,
     resource_policy: &str,
 ) -> std::io::Result<()> {
+    let cors = if resource_policy == "cross-origin" {
+        "Access-Control-Allow-Origin: null\r\n"
+    } else {
+        ""
+    };
     write!(
         stream,
         concat!(
             "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n",
             "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n",
             "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: {resource_policy}\r\n",
-            "Content-Security-Policy: {csp}\r\n\r\n"
+            "Content-Security-Policy: {csp}\r\n{cors}\r\n"
         ),
         status = status,
         kind = kind,
         length = body.len(),
         resource_policy = resource_policy,
-        csp = csp
+        csp = csp,
+        cors = cors
     )?;
     stream.write_all(body)
 }
@@ -1208,6 +1214,7 @@ mod tests {
                 {"op": "root", "name": "workbook", "out": 1},
                 {"op": "get", "target": 1, "name": "worksheets", "out": 2},
                 {"op": "call", "target": 2, "name": "getItem", "out": 3, "args": [{"t":"text", "v":"Sheet1"}]},
+                {"op": "subscribe", "target": 3, "subscription": 19, "event": "changed"},
                 {"op": "call", "target": 3, "name": "getRange", "out": 4, "args": [{"t":"text", "v":"A1"}]},
                 {"op": "set", "target": 4, "name": "values", "value": {"t":"i4","v":17}},
                 {"op": "load", "target": 4, "props": ["values"]}
@@ -1217,13 +1224,14 @@ mod tests {
         let answer = receive_office(&mut socket);
         let batch = &answer["Reply"]["reply"]["AutomationBatch"];
         assert!(batch["error"].is_null(), "{answer}");
-        assert_eq!(batch["results"][5]["loaded"][0][1], serde_json::json!({"t":"r8","bits":"4031000000000000"}));
+        assert_eq!(batch["results"][6]["loaded"][0][1], serde_json::json!({"t":"r8","bits":"4031000000000000"}));
         let changed = receive_office(&mut socket);
         assert_eq!(
             changed["Event"]["AutomationEvent"]["kind"]["Changed"]["address"]["v"],
             "$A$1",
             "{changed}"
         );
+        assert_eq!(changed["Event"]["AutomationEvent"]["subscriptions"], serde_json::json!([19]));
         send(&mut socket, 1, &request.to_string());
         let replay = loop {
             let reply = receive_office(&mut socket);
@@ -1397,6 +1405,8 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
         let (_, json) = response.split_once("\r\n\r\n").unwrap();
         let list: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(list[0]["commands"][0]["function"], "refresh");
+        assert_eq!(list[0]["commands"][0]["page"], list[0]["pane"]);
         let pane = list[0]["pane"].as_str().unwrap();
         let response = http(&runner, pane, &policy.authority, "Sec-Fetch-Dest: iframe\r\n");
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");

@@ -3,7 +3,8 @@
    one message per context.sync(). Transport: globalThis.__dnaOfficeTransport(requestJson) -> Promise<replyJson>. */
 (function (root) {
   "use strict";
-  let nextMessage = 1, nextContext = 1;
+  let nextMessage = 1, nextContext = 1, nextSubscription = 1;
+  const subscriptions = new Map();
 
   class OfficeError extends Error {
     constructor(code, message, extra) {
@@ -99,6 +100,8 @@
   class Range extends ClientObject { calculate() { this._invoke("calculate"); } clear() { this._invoke("clear"); } }
   props(Range, ["values", "formulas", "numberFormat", "text", "address", "rowIndex", "columnIndex"], ["values", "formulas", "numberFormat"]);
   class Worksheet extends ClientObject {
+    get onChanged() { return new WorksheetEvents(this, "changed"); }
+    get onCalculated() { return new WorksheetEvents(this, "calculated"); }
     getRange(a) { return this._step("getRange", a === undefined ? [] : [a], Range); }
     getUsedRangeOrNullObject() { return this._step("getUsedRangeOrNullObject", [], Range); }
     calculate() { this._invoke("calculate"); }
@@ -115,6 +118,40 @@
     get worksheets() { const out = this.context._alloc(); this.context._push({ op: "get", target: this._handle, name: "worksheets", out }); const o = new WorksheetCollection(this.context, out); this.context._outs.set(out, o); return o; }
   }
   class Application extends ClientObject { calculate() { this._invoke("calculate"); } }
+
+  class WorksheetEvents {
+    constructor(sheet, event) { this.sheet = sheet; this.event = event; }
+    add(handler) {
+      if (typeof handler !== "function") throw new OfficeError("InvalidArgument", "Expected an event handler.");
+      const context = this.sheet.context;
+      const subscription = nextSubscription++;
+      context._changeEvent(
+        {op: "subscribe", target: this.sheet._handle, subscription, event: this.event},
+        () => subscriptions.set(subscription, handler),
+      );
+      return {
+        context,
+        remove() {
+          context._changeEvent(
+            {op: "unsubscribe", subscription},
+            () => subscriptions.delete(subscription),
+          );
+        },
+      };
+    }
+  }
+
+  root.__dnaOfficeReceiveEvent = async function (event) {
+    const change = event.AutomationEvent;
+    if (!change) return;
+    const worksheetId = change.worksheet.join(":");
+    const args = { worksheetId };
+    if (change.kind.Changed) args.address = fromWire(change.kind.Changed.address);
+    await Promise.all((change.subscriptions || []).map(async id => {
+      const handler = subscriptions.get(id);
+      if (handler) await handler(args);
+    }));
+  };
 
   class TrackedObjects {
     constructor(ctx) { this.ctx = ctx; }
@@ -138,6 +175,7 @@
   class RequestContext {
     constructor(transport) {
       this._id = nextContext++; this._queue = []; this._handle = 1; this._loads = new Map(); this._outs = new Map();
+      this._eventChanges = new Map();
       this._transport = transport || root.__dnaOfficeTransport; this._syncing = false; this._running = false;
       this._workbookLive = false; this._workbookQueued = false; this._workbookTracked = false;
       this.workbook = new Workbook(this, this._alloc());
@@ -166,7 +204,11 @@
       this._queue = [];
       this._loads = new Map();
       this._outs = new Map();
+      this._eventChanges = new Map();
       this._workbookQueued = false;
+    }
+    _changeEvent(op, commit) {
+      this._eventChanges.set(this._push(op), commit);
     }
     async _send(id, request) {
       const response = JSON.parse(await this._transport(JSON.stringify({ id, request })));
@@ -181,7 +223,7 @@
     async sync() { return this._sync(false); }
     async _sync(final) {
       if (this._syncing) throw new OfficeError("GeneralException", "A sync is already in progress.");
-      const ops = this._queue, loads = this._loads, outs = this._outs;
+      const ops = this._queue, loads = this._loads, outs = this._outs, eventChanges = this._eventChanges;
       this._discard();
       if (!ops.length) return final ? this._release() : undefined;
       this._syncing = true;
@@ -194,6 +236,7 @@
         if (reply?.batch_id !== id) throw new OfficeError("GeneralException", "Mismatched batch reply.");
         const wb = this.workbook._handle;
         for (const r of reply.results) {
+          eventChanges.get(r.ordinal)?.();
           const op = ops[r.ordinal];
           if (op) {
             if (op.op === "root" && op.out === wb) this._workbookLive = true;
@@ -256,10 +299,36 @@
     },
   };
   const actions = new Map();
+  const EventType = {
+    DialogMessageReceived: "dialogMessageReceived",
+    DialogEventReceived: "dialogEventReceived",
+    DialogParentMessageReceived: "dialogParentMessageReceived",
+  };
   const Office = {
     async onReady(cb) { await root.__dnaOfficeReady; const info = { host: "Excel", platform: "PC" }; return cb ? cb(info) : info; },
     actions: { associate(name, fn) { actions.set(name, fn); }, _run(name, ev) { return actions.get(name)(ev); } },
-    context: { ui: { displayDialogAsync(url, opts, cb) { if (root.__dnaOfficeDialog) return root.__dnaOfficeDialog(url, opts, cb); cb({ status: "failed", error: { code: 12007, message: "No dialog host" } }); } } },
+    EventType,
+    context: { ui: {
+      displayDialogAsync(url, options, callback) {
+        if (typeof options === "function") { callback = options; options = {}; }
+        if (root.__dnaOfficeDialog) return root.__dnaOfficeDialog(url, options || {}, callback);
+        callback?.({status: "failed", error: {code: 12007, message: "No dialog host"}});
+      },
+      messageParent(message) {
+        if (typeof message !== "string" || !root.__dnaOfficeMessageParent) {
+          throw new OfficeError("InvalidArgument", "A dialog must send a string to its parent.");
+        }
+        root.__dnaOfficeMessageParent(message);
+      },
+      addHandlerAsync(type, handler, callback) {
+        if (type !== EventType.DialogParentMessageReceived || typeof handler !== "function" ||
+            !root.__dnaOfficeDialogParentHandler) {
+          callback?.({status: "failed", error: {code: 12006, message: "No parent dialog connection"}});
+          return;
+        }
+        root.__dnaOfficeDialogParentHandler(handler, callback);
+      },
+    } },
   };
   root.Excel = Excel; root.Office = Office; root.OfficeExtension = { Error: OfficeError };
   if (typeof module !== "undefined") module.exports = { Excel, Office, OfficeExtension: root.OfficeExtension, _wire: { toWire, fromWire } };

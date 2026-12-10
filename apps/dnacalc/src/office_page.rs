@@ -1,6 +1,7 @@
 //! The local asset routes for Office frames. Each route owns one add-in directory.
 
 use crate::office_addins::{LoadedOfficeAddin, asset, read_asset};
+use calc_office_js::manifest::CommandAction;
 use calc_platform_desktop::assets;
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde::Serialize;
@@ -15,6 +16,7 @@ const FRAME_SCRIPT: &str = concat!(
     include_str!("../../dna-calc/web/office-js/frame.js"),
 );
 const FRAME_FILE: &str = "__dna_office.js";
+const COMMAND_FILE: &str = "__dna_command.html";
 const ASSET_PATH_ENCODING: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'%')
@@ -31,6 +33,7 @@ pub(crate) struct OfficePage {
 struct AssetRoute {
     prefix: String,
     root: PathBuf,
+    command_script: Option<(String, bool)>,
 }
 
 pub(crate) struct FrameAsset {
@@ -44,7 +47,46 @@ struct AddinPage<'a> {
     id: &'a str,
     name: &'a str,
     path: &'a str,
-    pane: String,
+    base: String,
+    pane: Option<String>,
+    commands: Vec<RibbonCommand<'a>>,
+}
+
+#[derive(Serialize)]
+struct RibbonCommand<'a> {
+    label: &'a str,
+    page: String,
+    function: Option<&'a str>,
+}
+
+fn resource(
+    addin: &LoadedOfficeAddin,
+    name: &str,
+    prefix: &str,
+) -> Result<(PathBuf, String), String> {
+    let relative = percent_decode_str(name)
+        .decode_utf8()
+        .map_err(|error| error.to_string())?;
+    let file = asset(&addin.root, &relative)?;
+    Ok((
+        file,
+        format!(
+            "{prefix}{}",
+            utf8_percent_encode(&relative, ASSET_PATH_ENCODING)
+        ),
+    ))
+}
+
+fn html_resource(addin: &LoadedOfficeAddin, name: &str, prefix: &str) -> Result<String, String> {
+    let (path, url) = resource(addin, name, prefix)?;
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+    {
+        Ok(url)
+    } else {
+        Err(format!("{}: expected an HTML entry page", addin.path))
+    }
 }
 
 impl OfficePage {
@@ -55,9 +97,9 @@ impl OfficePage {
             let Some(manifest) = &addin.manifest else {
                 continue;
             };
-            let Some(pane) = manifest.task_pane_url.as_deref() else {
+            if manifest.task_pane_url.is_none() && manifest.commands.is_empty() {
                 continue;
-            };
+            }
             if addins.iter().enumerate().any(|(other_index, other)| {
                 index != other_index
                     && (addin.root.starts_with(&other.root) || other.root.starts_with(&addin.root))
@@ -67,35 +109,66 @@ impl OfficePage {
                     addin.path
                 ));
             }
-            let relative = percent_decode_str(pane)
-                .decode_utf8()
-                .map_err(|error| error.to_string())?;
-            let pane_path = asset(&addin.root, &relative)?;
-            if !pane_path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
-            {
-                return Err(format!(
-                    "{}: the task pane must be an HTML file",
-                    addin.path
-                ));
-            }
             let mut secret = [0; 32];
             getrandom::fill(&mut secret).map_err(|_| "cannot create an Office asset URL")?;
             let token: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
             let prefix = format!("{PATH}{token}/");
+            let pane = manifest
+                .task_pane_url
+                .as_deref()
+                .map(|name| html_resource(addin, name, &prefix))
+                .transpose()?;
+            let mut command_script = None;
+            let mut commands = Vec::new();
+            for command in &manifest.commands {
+                let (page, function) = match &command.action {
+                    CommandAction::ShowTaskpane { url } => {
+                        (html_resource(addin, url, &prefix)?, None)
+                    }
+                    CommandAction::ExecuteFunction { name } => {
+                        let source = manifest
+                            .function_file_url
+                            .as_deref()
+                            .ok_or("command has no function file")?;
+                        let (file, url) = resource(addin, source, &prefix)?;
+                        let extension = file
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .unwrap_or_default();
+                        let page = match extension.to_ascii_lowercase().as_str() {
+                            "html" => url,
+                            "js" | "mjs" => {
+                                command_script = Some((url, extension.eq_ignore_ascii_case("mjs")));
+                                format!("{prefix}{COMMAND_FILE}")
+                            }
+                            _ => {
+                                return Err(format!(
+                                    "{}: expected an HTML or JavaScript command file",
+                                    addin.path
+                                ));
+                            }
+                        };
+                        (page, Some(name.as_str()))
+                    }
+                };
+                commands.push(RibbonCommand {
+                    label: &command.label,
+                    page,
+                    function,
+                });
+            }
             list.push(AddinPage {
                 id: &manifest.id,
                 name: &manifest.name,
                 path: &addin.path,
-                pane: format!(
-                    "{prefix}{}",
-                    utf8_percent_encode(&relative, ASSET_PATH_ENCODING)
-                ),
+                base: prefix.clone(),
+                pane,
+                commands,
             });
             routes.push(AssetRoute {
                 prefix,
                 root: addin.root.clone(),
+                command_script,
             });
         }
         Ok(Self {
@@ -115,10 +188,23 @@ impl OfficePage {
             .iter()
             .find_map(|route| path.strip_prefix(&route.prefix).map(|name| (route, name)))?;
         let name = percent_decode_str(name).decode_utf8().ok()?;
+        let bootstrap = || {
+            format!(
+                "<!doctype html>\n<script src=\"{}{FRAME_FILE}\"></script>\n",
+                route.prefix
+            )
+        };
         let (body, kind) = if name == FRAME_FILE {
             (
                 FRAME_SCRIPT.as_bytes().to_vec(),
                 assets::content_type(FRAME_FILE),
+            )
+        } else if name == COMMAND_FILE {
+            let (url, module) = route.command_script.as_ref()?;
+            let kind = if *module { " type=\"module\"" } else { "" };
+            (
+                format!("{}<script{kind} src=\"{url}\"></script>", bootstrap()).into_bytes(),
+                "text/html; charset=utf-8",
             )
         } else {
             let file = asset(&route.root, &name).ok()?;
@@ -127,11 +213,7 @@ impl OfficePage {
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
             {
-                let mut html = format!(
-                    "<!doctype html>\n<script src=\"{}{FRAME_FILE}\"></script>\n",
-                    route.prefix
-                )
-                .into_bytes();
+                let mut html = bootstrap().into_bytes();
                 html.extend(bytes);
                 (html, "text/html; charset=utf-8")
             } else {

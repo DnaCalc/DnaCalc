@@ -18,3 +18,14 @@
   border-bottom: 1px solid ButtonBorder;
 }
 .dc-office-pane iframe { width: 100%; height: 100%; border: 0; }
+.dc-office-commands { display: inline-flex; gap: 0.25rem; }
+.dc-office-dialog {
+  width: min(28rem, 90vw);
+  height: min(20rem, 80vh);
+  padding: 0.5rem;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid ButtonBorder;
+}
+.dc-office-dialog[open] { display: grid; grid-template-rows: auto 1fr; justify-items: end; }
+.dc-office-dialog iframe { width: 100%; height: 100%; border: 0; }
