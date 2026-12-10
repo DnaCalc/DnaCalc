@@ -170,6 +170,9 @@ fn normalize_amordegrc_period(value: f64) -> Result<i64, AmorDepreciationEvalErr
 }
 
 fn round_half_away_from_zero(value: f64) -> f64 {
+    if value.abs() >= 1e15 {
+        return decimal_charge(value);
+    }
     let rounded = (value.abs() + 0.5).floor().copysign(value);
     if rounded == -0.0 { 0.0 } else { rounded }
 }
@@ -192,8 +195,8 @@ fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
     }
 }
 
-/// The high-rate charge uses ROUND's 15-digit input reading before rounding to whole units.
-fn high_rate_charge(value: f64) -> f64 {
+/// The published charge uses ROUND's 15-digit input reading before rounding to whole units.
+fn decimal_charge(value: f64) -> f64 {
     if value == 0.0 {
         return 0.0;
     }
@@ -202,10 +205,9 @@ fn high_rate_charge(value: f64) -> f64 {
     whole.text().parse().expect("a decimal depreciation charge")
 }
 
-// Excel 20527 uses the annual charge for period zero when the prorated
-// charge overflows. The coefficient transitions follow the rounded-up
-// duration, with the transition at four one binary64 step below 1/4.
-fn first_period_overflow_charge(cost: f64, salvage: f64, rate: f64) -> f64 {
+/// The overflow fallback uses an annual schedule. The duration's coefficient
+/// changes one binary64 step below 1/4 and at 1/6.
+fn annual_depreciation_rate(rate: f64) -> f64 {
     let coefficient = if rate < 1.0 / 6.0 {
         2.5
     } else if rate < 0.25_f64.next_down() {
@@ -213,8 +215,15 @@ fn first_period_overflow_charge(cost: f64, salvage: f64, rate: f64) -> f64 {
     } else {
         1.5
     };
-    let charge = (cost * (rate * coefficient)).min(cost - salvage);
-    high_rate_charge(charge)
+    rate * coefficient
+}
+
+/// Round up the reciprocal of the rate with a one-bit reduction to its numerator.
+/// Compare against the neighbouring integer before rounding the quotient to binary64.
+fn annual_depreciation_duration(rate: f64) -> i64 {
+    let whole = (1.0 / rate).trunc();
+    let residual = rate.mul_add(whole, -1.0_f64.next_down());
+    whole as i64 + i64::from(residual < 0.0)
 }
 
 fn amordegrc_high_rate(
@@ -228,7 +237,7 @@ fn amordegrc_high_rate(
     if cost == salvage || period > if equal_dates { 3 } else { 2 } {
         return 0.0;
     }
-    let first = high_rate_charge(first_charge.min(cost - salvage));
+    let first = decimal_charge(first_charge.min(cost - salvage));
     if period == 0 {
         return first;
     }
@@ -237,7 +246,7 @@ fn amordegrc_high_rate(
         return 0.0;
     }
     if !equal_dates {
-        let half = high_rate_charge(balance * 0.5);
+        let half = decimal_charge(balance * 0.5);
         return if period == 2 && balance - half < salvage { 0.0 } else { half };
     }
     for _ in 1..period {
@@ -246,7 +255,7 @@ fn amordegrc_high_rate(
             return 0.0;
         }
     }
-    high_rate_charge(balance * adjusted_rate)
+    decimal_charge(balance * adjusted_rate)
 }
 
 pub fn amorlinc_kernel(
@@ -337,36 +346,39 @@ pub fn amordegrc_kernel(
     }
     let coefficient = amordegrc_coefficient(rate)?;
     let initial_fraction = first_period_fraction(purchase, first, basis)?;
-    if rate >= 1.0 / 3.0 {
-        let adjusted_rate = rate * 1.5;
-        let first_charge = cost * adjusted_rate * initial_fraction;
-        if first_charge.is_finite() {
-            return Ok(amordegrc_high_rate(
-                cost, salvage, normalized_period, adjusted_rate, first_charge, purchase == first,
-            ));
-        }
-        if normalized_period == 0 {
-            return Ok(first_period_overflow_charge(cost, salvage, rate));
-        }
-    }
-    let depreciation_rate = rate * coefficient;
-    // Excel 20527 caps the finite initial charge at the rounded depreciable amount.
-    let first_depreciation = round_half_away_from_zero(cost * depreciation_rate * initial_fraction);
-    let first_depreciation = if first_depreciation.is_finite() {
-        first_depreciation.min(round_half_away_from_zero(cost - salvage))
-    } else if normalized_period == 0 {
-        return Ok(first_period_overflow_charge(cost, salvage, rate));
+    let equal_dates = purchase == first;
+    let high_rate = rate >= 1.0 / 3.0;
+    let adjusted_rate = rate * if high_rate { 1.5 } else { coefficient };
+    let prorated_charge = cost * adjusted_rate * initial_fraction;
+    let overflow = !prorated_charge.is_finite();
+    let (schedule_rate, first_charge) = if overflow {
+        let annual_rate = annual_depreciation_rate(rate);
+        (annual_rate, cost * annual_rate)
     } else {
-        first_depreciation
+        (adjusted_rate, prorated_charge)
     };
-
+    if high_rate {
+        return Ok(amordegrc_high_rate(
+            cost, salvage, normalized_period, schedule_rate, first_charge, equal_dates || overflow,
+        ));
+    }
+    let capped_charge = first_charge.min(cost - salvage);
+    let first_depreciation = if overflow {
+        decimal_charge(capped_charge)
+    } else {
+        round_half_away_from_zero(capped_charge)
+    };
     if normalized_period == 0 {
         return Ok(first_depreciation);
     }
 
     // Excel 16.0.20625 (fc5, dc-j9k.681): a purchase on the first period's end date has no stub, so the
-    // schedule is one period shorter (the halving starts one period earlier and the last charge is 0).
-    let total_periods = (1.0 / rate).ceil() as i64 - i64::from(purchase == first);
+    // schedule is one period shorter. Excel also removes the stub when its charge overflows (dc-4pc7y).
+    let total_periods = if overflow {
+        annual_depreciation_duration(rate) - 1
+    } else {
+        (1.0 / rate).ceil() as i64 - i64::from(equal_dates)
+    };
     // Excel 16.0.20625 (fc7, dc-n29iq): the book value after the rounded first charge is then reduced by each
     // period's UNROUNDED charge; only the charge a period reports is rounded. A regular charge is
     // `book * rate * coefficient` with the rate product held exactly (AMORDEGRC(1e6, 100, 282, 1000, 1, 0.3)
@@ -378,7 +390,11 @@ pub fn amordegrc_kernel(
         }
         let remaining_periods = total_periods - current;
         let charge = if remaining_periods > 2 {
-            mul3(book_value, rate, coefficient)
+            if overflow {
+                book_value * schedule_rate
+            } else {
+                mul3(book_value, rate, coefficient)
+            }
         } else if remaining_periods == 2 {
             book_value * 0.5
         } else {
