@@ -1,0 +1,327 @@
+"""Loose ends across DNA Calc: one page, once a day.
+
+    py -3 tools/housekeeping/housekeeping.py            # from the repository root
+    py -3 tools/housekeeping/housekeeping.py --all      # every item, not the first three of each check
+
+Three parts, in the order to use them:
+1. The checks below. They only look, and change nothing but the history line
+   (../codex-runs/housekeeping.tsv). Fix the first items before starting new work; an item listed
+   three mornings running is that day's first job.
+2. One area a day looked at with fresh eyes (WALKS), for what no check can see.
+3. A few old beads picked by the date: still true? Close, fix or sharpen each.
+
+Each check names the slip it exists for. When something new slips, ask which check would have
+caught it and change that one; drop a check that stays quiet for two months. Nothing here gates a
+commit or a build.
+"""
+import collections, csv, datetime, glob, json, os, random, re, socket, ssl, subprocess, sys, time, urllib.request
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+HISTORY = os.path.abspath(os.path.join(ROOT, '..', 'codex-runs', 'housekeeping.tsv'))
+NOW = datetime.datetime.now(datetime.timezone.utc)
+HOSTS = {'dna-firehorse': True, 'dna-koderbot': False}  # True: the fuzz sweep lives there
+PAGES = {'/': 10, '/status': 10}  # dnacalc.com pages and how many days old each may be
+WALKS = [  # Monday first
+    'Functions: take three at random and follow each number on their status page back to its evidence.',
+    'Macros and forms: run two workbooks with macros from start to finish, as their author would.',
+    'Files and grid: open, edit, save and reopen two workbooks, beside Excel.',
+    'Add-ins: install one XLL, one Office.js add-in and one .xlam, and use each for five minutes.',
+    'What people see: the website, the handbook, the download, the install and the first five minutes.',
+    'Tracker: twenty beads at random instead of five.',
+    'Hosts, backups and schedules: restore one thing from a backup; see that each scheduled job really ran.',
+]
+
+
+def age(stamp):
+    """Days since an ISO date or time, as a float."""
+    t = datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00')[:32])
+    return (NOW - (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc))).total_seconds() / 86400
+
+
+def run(*args, stdin=None, timeout=240):
+    p = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+    return p.stdout if p.returncode == 0 else ''
+
+
+def day(days):
+    return 'today' if days < 1 else f'{days:.0f} day{"s" if round(days) != 1 else ""}'
+
+
+# Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
+PROBE = r'''
+import glob, json, os, subprocess, sys, time, collections
+H = os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
+def git(d, *a):
+    return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
+for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
+    d = os.path.dirname(g)
+    if time.time() - max(os.path.getmtime(f) for f in (g, g + '/index', g + '/HEAD') if os.path.exists(f)) < 86400: continue
+    dirty = sum(1 for x in git(d, 'status', '--porcelain', '-uno').splitlines())
+    ahead = git(d, 'rev-list', '--count', '@{u}..HEAD').strip() or '0'
+    stash = len(git(d, 'stash', 'list').splitlines())
+    if dirty or int(ahead) or stash: out['clones'].append([os.path.basename(d), dirty, int(ahead), stash])
+out['lanes'] = []; out['windows'] = 0
+alive = ''
+for p in glob.glob('/proc/[0-9]*/cmdline') + glob.glob('/proc/[0-9]*/cwd'):
+    try: alive += os.readlink(p) if p.endswith('cwd') else open(p, errors='replace').read()
+    except OSError: pass
+mtime = lambda p: os.path.getmtime(p) if os.path.exists(p) else 0
+for d in glob.glob(H + '/codex-runs/*/'):
+    lane = os.path.basename(d[:-1]); log = max(mtime(d + 'stream.jsonl'), mtime(d + 'loop.log'))
+    if not log or time.time() - log > 7 * 86400: continue
+    note = []
+    if mtime(d + 'inbox.md') > log + 60 and '/' + lane not in alive: note.append('was sent instructions after it stopped')
+    ask = mtime(d + 'RUN-ON-WINDOWS.txt')
+    if ask > mtime(d + 'windows-answers') and time.time() - ask > 86400: out['windows'] += 1
+    for f in glob.glob(d + 'for-*.md'):
+        if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
+    if note: out['lanes'].append([lane, (time.time() - max(log, ask)) / 86400, note])
+for q in ('queue', 'hqueue'):
+    f = H + '/codex-runs/' + q + '.txt'
+    if mtime(f) and open(f).read().strip() and q + '.sh' not in alive: out['lanes'].append([q, 1, ['has work and is not running']])
+s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
+if SWEEP:
+    S = H + '/codex-runs/sweep'; F = {}; C = {}
+    week = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 3 * 86400)); newest = ''
+    for p in glob.glob(S + '/state/*/0*/summary.json'):
+        try: j = json.load(open(p))
+        except Exception: continue
+        t = j.get('finished_utc') or ''
+        if j.get('dry_run') or not t: continue
+        newest = max(newest, t)
+        if t >= week and j.get('total_asked'):
+            f = F.setdefault(j['function'], [0, 0, {}])
+            f[0] += j['total_asked']; f[1] += j.get('total_harness_fault', 0) + j.get('total_unread', 0)
+            for k, n in (j.get('harness_faults') or {}).items(): f[2][k] = f[2].get(k, 0) + n
+        for c in j.get('clusters') or []:
+            k = C.setdefault(c.get('external_ref'), ['', []])
+            k[0] = max(k[0], t)
+            if t[:10] not in k[1]: k[1].append(t[:10])
+    out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest,
+                    'stopped': [x for x in ('STOP', 'state/PAUSE') if os.path.exists(S + '/' + x)]}
+print(json.dumps(out))
+'''
+
+
+def probe(host, sweep):
+    text = run('ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', host, 'python3 -',
+               stdin=f'SWEEP = {sweep}\n' + PROBE)
+    return json.loads(text) if text.strip() else None
+
+
+def beads():
+    with open(os.path.join(ROOT, '.beads', 'issues.jsonl'), encoding='utf-8') as f:
+        return [json.loads(x) for x in f if x.strip()]
+
+
+def check_tests(hosts, open_beads):
+    """A case the fuzzer could not put to Excel is not a test. From 24 November to 10 December 2026
+    it counted 120,126 of them in a column nobody read."""
+    for h in hosts.values():
+        s = h and h['sweep']
+        if not s:
+            continue
+        asked, missed = (sum(f[i] for f in s['functions'].values()) for i in (0, 1))
+        if asked and missed > asked / 100:
+            yield 99, f'{missed:,} of the last {asked:,} fuzzer cases gave no comparison with Excel'
+        for name, (n, bad, why) in sorted(s['functions'].items(), key=lambda x: -x[1][1]):
+            if bad > n / 10:
+                yield bad / n, f'{name}: {bad} of {n} cases gave no comparison ({", ".join(why) or "no usable answer"})'
+
+
+def check_stopped(hosts, open_beads):
+    """Something stopped for a reason that has passed. The disk fills when nobody looks."""
+    for name, h in hosts.items():
+        if not h:
+            yield 99, f'{name} did not answer'
+            continue
+        s = h['sweep']
+        if s and (s['stopped'] or age(s['newest']) > 1):
+            yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])} set)' if s['stopped'] else '')
+        if h['free_gb'] < 12:
+            yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
+
+
+def check_stale(hosts, open_beads):
+    """A published number older than what it describes. The fuzzer's table here, which
+    dnacalc.com/status shows, was 16 days old on 10 December 2026 with 19 of 532 functions in it."""
+    path = os.path.join(ROOT, 'crates', 'calc-func', 'fuzz-status.tsv')
+    with open(path, encoding='utf-8') as f:
+        rows = list(csv.DictReader(f, delimiter='\t'))
+    newest = max(r['last_sweep_date'] for r in rows if r['last_sweep_date'][:2] == '20')
+    if age(newest) > 4:
+        yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions (cargo xtask fuzz coverage)'
+    for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
+                             ('docs/fun/function-bank-data.js', 8, 'docs/fun/tools/refresh_function_bank.py')):
+        last = run('git', '-C', ROOT, 'log', '-1', '--format=%cI', '--', path).strip()
+        if last and age(last) > limit:
+            yield age(last), f'{os.path.basename(path)}: {day(age(last))} old ({how})'
+
+
+def check_fuzz_bugs(hosts, open_beads):
+    """Bugs fixed but still open (53 of 88 on 10 December 2026), and bugs found again every day that
+    nobody looked into (NUMBERVALUE: 15 days, and it was our own test that was wrong)."""
+    clusters = next((h['sweep']['clusters'] for h in hosts.values() if h and h['sweep']), {})
+    for b in open_beads:
+        c = clusters.get(b.get('external_ref'))
+        if not c:
+            continue
+        name = b['title'].replace('Fuzz discrepancy: ', '')
+        if age(c[0]) > 5:
+            yield age(c[0]), f'{b["id"]} {name}: not seen for {day(age(c[0]))}, probably fixed: re-test and close'
+        elif len(c[1]) >= 5 and b['status'] == 'open':
+            yield 10 + len(c[1]), f'{b["id"]} {name}: found again on {len(c[1])} days, nobody on it'
+
+
+def check_tracker(hosts, open_beads):
+    """Work nobody is holding: started and left, freed when its blocker closed, urgent and
+    untouched, or an epic with nothing under it."""
+    index = {b['id']: b for b in beads()}
+    done = lambda i: index.get(i, {}).get('status') in ('closed', 'tombstone')
+    children = collections.defaultdict(list)
+    for b in index.values():
+        for d in b.get('dependencies') or []:
+            if d['type'] == 'parent-child':
+                children[d['depends_on_id']].append(b['id'])
+    for b in open_beads:
+        quiet, text = age(b['updated_at']), f'{b["id"]} {b["title"][:80]}'
+        blockers = [d['depends_on_id'] for d in b.get('dependencies') or [] if d['type'] == 'blocks']
+        if b['issue_type'] == 'epic':
+            if quiet > 7 and all(done(x) for x in children[b['id']]):
+                yield quiet, f'{text}: an epic with no open work under it'
+        elif b['status'] == 'in_progress' and quiet > 4:
+            yield quiet, f'{text}: started, untouched for {day(quiet)}'
+        elif blockers and all(map(done, blockers)) and quiet > 4:
+            yield quiet, f'{text}: what it waited for is done, untouched for {day(quiet)}'
+        elif b['priority'] <= 1 and quiet > 14:
+            yield quiet, f'{text}: urgent, untouched for {day(quiet)}'
+
+
+WAITING = re.compile(r'unreachable|once .{0,30} is (back|reachable)|needs? ssh|blocked on (the )?(host|machine|network|quota)', re.I)
+
+
+def check_waiting(hosts, open_beads):
+    """Parked for an obstacle that is long gone: dc-j9k.230 waited 15 days for a host that was back
+    the next morning, and held the answer to 133 false alarms."""
+    for b in open_beads:
+        last = (b.get('comments') or [{}])[-1].get('text') or b.get('description') or ''
+        if age(b['updated_at']) > 3 and WAITING.search(b['title'] + ' ' + last):
+            yield age(b['updated_at']), f'{b["id"]} {b["title"][:80]}: parked {day(age(b["updated_at"]))}'
+
+
+def check_owner(hosts, open_beads):
+    """What the owner asked for and what waits for the owner's answer (labels owner-asked and
+    owner-question). These lived only in the coordinator's head."""
+    for b in open_beads:
+        labels = b.get('labels') or []
+        if 'owner-asked' in labels or 'owner-question' in labels:
+            kind = 'asked' if 'owner-asked' in labels else 'waiting for an answer'
+            yield age(b['created_at']), f'{b["id"]} {b["title"][:90]} ({kind} {day(age(b["created_at"]))} ago)'
+
+
+def check_lanes(hosts, open_beads):
+    """A handover nobody picked up: instructions to a lane that had stopped, questions for Windows,
+    a note for another lane."""
+    for host, h in hosts.items():
+        for lane, days, notes in (h or {}).get('lanes', []):
+            yield days, f'{host} {lane}: {"; ".join(notes)} ({day(days)} ago)'
+        if h and h['windows']:
+            yield 90, f'{host}: {h["windows"]} lanes of the last week left steps for Windows with no answer beside them'
+
+
+def check_public(hosts, open_beads):
+    """What people can get has fallen behind what we have."""
+    for path, limit in PAGES.items():
+        try:
+            request = urllib.request.Request('https://dnacalc.com' + path, method='HEAD', headers={'User-Agent': 'housekeeping'})
+            with urllib.request.urlopen(request, timeout=20) as reply:
+                stamp = reply.headers.get('Last-Modified')
+            old = stamp and (time.time() - time.mktime(time.strptime(stamp, '%a, %d %b %Y %H:%M:%S %Z')) + time.timezone) / 86400
+            if old and old > limit:
+                yield old, f'dnacalc.com{path} was last published {day(old)} ago'
+        except Exception as e:
+            yield 99, f'dnacalc.com{path}: {e}'
+    try:
+        with ssl.create_default_context().wrap_socket(socket.create_connection(('dnacalc.com', 443), 15), server_hostname='dnacalc.com') as c:
+            left = (ssl.cert_time_to_seconds(c.getpeercert()['notAfter']) - time.time()) / 86400
+        if left < 14:
+            yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
+    except OSError as e:
+        yield 99, f'dnacalc.com: {e}'
+    built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
+    old = (time.time() - max(built)) / 86400 if built else None
+    if old is None or old > 14:
+        yield old or 30, 'no Windows installer built ' + (f'for {day(old)}' if old else 'that I can find')
+
+
+def check_docs(hosts, open_beads):
+    """A page that points at a file that is gone."""
+    broken = collections.Counter()
+    for path in run('git', '-C', ROOT, 'ls-files', '*.md').split():
+        if path.startswith('migration/'):
+            continue
+        with open(os.path.join(ROOT, path), encoding='utf-8', errors='replace') as f:
+            text = re.sub(r'```.*?```', '', f.read(), flags=re.S)
+        for link in re.findall(r'\]\(([^)#:\s]+)(?:#[^)\s]*)?\)', text):
+            if not link.startswith('/') and re.search(r'\.\w+$', link) and not os.path.exists(os.path.join(ROOT, os.path.dirname(path), link)):
+                broken[path] += 1
+    if broken:
+        yield sum(broken.values()), f'{sum(broken.values())} links to files that are gone, most in {broken.most_common(1)[0][0]}'
+    off = len(re.findall(r'#\[ignore\]', run('git', '-C', ROOT, 'grep', '-n', '#\\[ignore\\]', '--', '*.rs')))
+    if off:
+        yield off, f'{off} tests switched off without saying why'
+
+
+def check_loose(hosts, open_beads):
+    """Finished work left uncommitted, unpushed or stashed in a clone nobody has used for a day."""
+    for host, h in hosts.items():
+        for name, dirty, ahead, stash in (h or {}).get('clones', []):
+            parts = [f'{n} {w}' for n, w in ((dirty, 'changed files'), (ahead, 'unpushed commits'), (stash, 'stashes')) if n]
+            yield dirty + 10 * ahead + stash, f'{host} {name}: {", ".join(parts)}'
+    junk = [x[3:] for x in run('git', '-C', ROOT, 'status', '--porcelain').splitlines() if x.startswith('??')]
+    if junk:
+        yield 1, f'here: {len(junk)} stray files ({junk[0][:40]})'
+
+
+CHECKS = [('For the owner', check_owner), ('Stopped', check_stopped), ('Tests that are not testing', check_tests),
+          ('Handovers', check_lanes), ('What people see', check_public), ('Out-of-date numbers', check_stale),
+          ('Work nobody holds', check_tracker), ('Parked', check_waiting), ('Fuzzer bugs', check_fuzz_bugs),
+          ('Docs and tests', check_docs), ('Loose work', check_loose)]
+
+
+def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    show_all = '--all' in sys.argv
+    hosts = {h: probe(h, sweep) for h, sweep in HOSTS.items()}
+    open_beads = [b for b in beads() if b['status'] not in ('closed', 'tombstone', 'deferred')]
+    counts, page = {}, []
+    for title, check in CHECKS:
+        items = sorted(check(hosts, open_beads), key=lambda x: -x[0])
+        counts[title] = len(items)
+        if items:
+            page.append(f'{title}: {len(items)}')
+            page += [f'  {text}' for _, text in (items if show_all else items[:3])]
+    old = {}
+    if os.path.exists(HISTORY):
+        with open(HISTORY, encoding='utf-8') as f:
+            rows = [r for r in csv.DictReader(f, delimiter='\t') if r['date'] < f'{datetime.date.today()}']
+        old = rows[-1] if rows else {}
+    was = f' ({old["total"]} on {old["date"]})' if old else ''
+    print(f'{datetime.datetime.now():%H:%M} housekeeping: {sum(counts.values())} things{was}')
+    print('\n'.join(page))
+    weekday = datetime.date.today().weekday()
+    print('Today, with fresh eyes:', WALKS[weekday])
+    pick = random.Random(datetime.date.today().isoformat())
+    old_beads = [b for b in open_beads if age(b['updated_at']) > 7]
+    for b in pick.sample(old_beads, min(len(old_beads), 20 if weekday == 5 else 5)):
+        print(f'  still true? {b["id"]} {b["title"][:90]}')
+    new = not os.path.exists(HISTORY)
+    with open(HISTORY, 'a', encoding='utf-8', newline='') as f:
+        w = csv.writer(f, delimiter='\t', lineterminator='\n')
+        if new:
+            w.writerow(['date', 'total', *counts])
+        w.writerow([datetime.date.today(), sum(counts.values()), *counts.values()])
+
+
+if __name__ == '__main__':
+    main()
