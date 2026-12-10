@@ -271,6 +271,8 @@ pub(crate) fn worksheet_function_call_active() -> bool {
 /// `Send + Sync`) and forwards non-DNA COM references to Windows COM when enabled.
 pub(crate) struct SpreadsheetHost {
     base: Arc<dyn HostServices>,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_clock: Option<Arc<dyn HostServices>>,
     /// Whether `base` came from a mounted [`crate::files::FileSession`].
     has_mounted_files: bool,
     /// Thread-local handle to this session's `Rc<dyn ObjectModel>` (`projection::SESSION_MODELS`).
@@ -389,6 +391,19 @@ impl SpreadsheetHost {
                 .build()
         });
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            native_clock: (external_model && !has_mounted_files).then(|| {
+                // A native workbook can supply time without mounting a filesystem for VBA.
+                HostBuilder::new()
+                    .profile(calcvba_hal::model::native_host_profile())
+                    .policy(HostPolicy {
+                        deterministic_mode: false,
+                        allow_com_activation: false,
+                        allow_process_spawn: false,
+                        ..HostPolicy::default()
+                    })
+                    .build()
+            }),
             types_only,
             late,
             detached_workbooks,
@@ -611,6 +626,10 @@ impl HostServices for SpreadsheetHost {
         self
     }
     fn time_locale(&self) -> &dyn TimeLocaleHal {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(clock) = &self.native_clock {
+            return clock.time_locale();
+        }
         self.base.time_locale()
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {

@@ -1913,7 +1913,8 @@ End Function
                 let check = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
                 let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
                 let ribbon = calc_host::value::CellKey::new(sheet, 1, 3).unwrap();
-                let cells = crate::session::project(session, vec![at, check, install, ribbon]);
+                let clock = calc_host::value::CellKey::new(sheet, 6, 4).unwrap();
+                let cells = crate::session::project(session, vec![at, check, install, ribbon, clock]);
                 let output = crate::session::cell_json(session, &cells[0]);
                 if loaded {
                     let value = output["value"]["value"].as_str().unwrap();
@@ -1926,6 +1927,9 @@ End Function
                     assert_eq!(written["value"]["value"], 42.0);
                     let loaded_ribbon = crate::session::cell_json(session, &cells[3]);
                     assert_eq!(loaded_ribbon["value"]["value"], 109.0);
+                    let wall_time = crate::session::cell_json(session, &cells[4]);
+                    let serial = wall_time["value"]["value"].as_f64().unwrap();
+                    assert!((serial - crate::session::clock_now()).abs() < 1.0, "{wall_time}");
                 } else {
                     assert_eq!(output["value"]["value"], "Name", "{output}");
                 }

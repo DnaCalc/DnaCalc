@@ -32,6 +32,7 @@ pub fn workbook() -> Vec<u8> {
                        If ThisWorkbook.IsAddin Then\n\
                          opened = ThisWorkbook.Name & \"|\" & ActiveWorkbook.Name & \"|\" & Workbooks.Count\n\
                          ActiveWorkbook.Worksheets(1).Range(\"B1\").Value2 = 42\n\
+                         ActiveWorkbook.Worksheets(1).Range(\"D6\").Value2 = CDbl(Now)\n\
                        End If\n\
                      End Sub\n\
                      Public Function AddinOpenState() As String\n\
