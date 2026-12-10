@@ -59,14 +59,14 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
-         --select <cell>, --enter <cell> <text>, --calculate   worksheet actions after --open, executed in argument order
+         --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
              \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
              \"userform_close\":[\"FormName\"] closes those UserForms after their activation.
-         --sandbox  confine the run to its mounted folders (Linux Landlock ABI 3 or later)
+         --sandbox  confine the run to its mounted folders, with no network, sockets or signals to other processes (Linux, Landlock ABI 6 or later)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
@@ -97,6 +97,7 @@ pub(crate) fn fail(message: impl Into<String>) -> Failure {
 pub(crate) enum RunAction {
     Select(String),
     Enter(String, String),
+    Key(String),
     Calculate,
 }
 
@@ -178,6 +179,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             "--enter" if cli.command == "run" => {
                 cli.run_actions.push(RunAction::Enter(value("a cell")?, value("cell text")?));
             }
+            "--key" if cli.command == "run" => cli.run_actions.push(RunAction::Key(value("an Excel key")?)),
             "--calculate" if cli.command == "run" => cli.run_actions.push(RunAction::Calculate),
             "--macro" => cli.macro_name = Some(value("Module.Proc")?),
             "--arg" => cli.macro_args.push(value("a value")?),
@@ -210,7 +212,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
     cli.book = books.next().ok_or_else(|| fail(USAGE))?;
     cli.positional = books.collect();
     if !cli.run_actions.is_empty() && !cli.run_open {
-        return Err(fail("--select, --enter and --calculate require run --open"));
+        return Err(fail("--select, --enter, --key and --calculate require run --open"));
     }
     Ok(cli)
 }

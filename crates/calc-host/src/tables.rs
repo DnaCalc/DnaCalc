@@ -575,11 +575,19 @@ fn total_writes(table: &Table, edits: &mut Vec<CellEdit>, only: Option<usize>) {
     }
 }
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
+    bounds_under(host, area, part, crate::ProtectedEdit::Sheet)
+}
+
+/// [`bounds`], with what protection is asked about the edit.
+fn bounds_under(
+    host: &HostState,
+    area: GridArea,
+    part: Option<&str>,
+    edit: crate::ProtectedEdit<'_>,
+) -> Result<(), String> {
     if host.model().sheet_by_id(area.sheet()).is_none()
-        || host
-            .loaded()
-            .sheet(area.sheet())
-            .is_some_and(|s| s.protected() || s.is_macro_sheet())
+        || host.loaded().sheet(area.sheet()).is_some_and(|s| s.is_macro_sheet())
+        || host.protection_refuses(area.sheet(), edit).unwrap_or(true)
     {
         return Err(refusal("Tables need an editable worksheet"));
     }
@@ -1267,8 +1275,10 @@ pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String>
     let mut names = BTreeSet::new();
     let mut parts = BTreeSet::new();
     for old in host.model().definitions().tables() {
+        // Removing a table: a program's Unlist is allowed on a protected sheet and its Delete refused by the object
+        // model's table rule first (ww22 ProtectedSheet, dc-l74t0).
         if !tables.iter().any(|t| t.part == old.part) {
-            bounds(host, old.area, Some(&old.part))?;
+            bounds_under(host, old.area, Some(&old.part), crate::ProtectedEdit::Checked)?;
         }
     }
     for table in tables {

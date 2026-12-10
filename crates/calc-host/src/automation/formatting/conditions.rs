@@ -461,14 +461,6 @@ impl WorkbookAutomation {
         })?;
         let (workbook, sheet, before, areas) = found.ok_or_else(refused)?;
         self.with_write(|session| {
-            if session
-                .host()
-                .loaded()
-                .sheet(sheet)
-                .is_some_and(|s| s.protected())
-            {
-                return Err(refused());
-            }
             self.guard_sheet_contents(session, sheet)?;
             let revision = session.host().revision().get();
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Conditional {
@@ -552,14 +544,6 @@ impl WorkbookAutomation {
     /// Dispatch one change to the rule at `index` as the Automation ingress.
     fn rule_change(&self, sheet: SheetId, index: u32, change: ConditionalChange) -> Reply {
         self.with_write(|session| {
-            if session
-                .host()
-                .loaded()
-                .sheet(sheet)
-                .is_some_and(|s| s.protected())
-            {
-                return Err(refused());
-            }
             self.guard_sheet_contents(session, sheet)?;
             let revision = session.host().revision().get();
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::Conditional {

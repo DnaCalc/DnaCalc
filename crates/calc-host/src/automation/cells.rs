@@ -359,8 +359,9 @@ impl WorkbookAutomation {
                     ));
                 }
             }
-            // The region a one-cell Sort widened to is written too.
-            self.guard_area(session, area)?;
+            // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
+            // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
+            self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Sort(area))?;
             let header = match header {
                 0 => guess_sort_header(session.host(), area)?,
                 1 => true,

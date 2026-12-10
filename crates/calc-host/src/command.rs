@@ -984,10 +984,8 @@ fn stage_slice<T>(
         }
         if let WorkbookOp::SetValidations { sheet, rules } = op {
             let invalid = host.model.sheet_by_id(*sheet).is_none()
-                || host
-                    .loaded
-                    .sheet(*sheet)
-                    .is_some_and(|s| s.protected() || s.is_macro_sheet())
+                || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || host.sheet_edit_refused(*sheet)
                 || rules.len() > 4096
                 || rules.iter().any(|rule| {
                     rule.areas.is_empty()
@@ -1034,10 +1032,8 @@ fn stage_slice<T>(
     for op in &batch.operations {
         if let WorkbookOp::SetPageSetup { sheet, setup } = op {
             if host.model.sheet_by_id(*sheet).is_none()
-                || host
-                    .loaded
-                    .sheet(*sheet)
-                    .is_some_and(|s| s.protected() || s.is_macro_sheet())
+                || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || host.sheet_edit_refused(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Page setup needs an editable worksheet (dc-971p)".into(),
@@ -1055,7 +1051,8 @@ fn stage_slice<T>(
             if host
                 .loaded
                 .sheet(*sheet)
-                .map_or(!new_chart_sheet, |s| s.protected() || s.is_macro_sheet())
+                .map_or(!new_chart_sheet, |s| s.is_macro_sheet())
+                || host.sheet_edit_refused(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Chart editing requires an editable worksheet (dc-zjsg)".into(),
@@ -1090,10 +1087,8 @@ fn stage_slice<T>(
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
         if let WorkbookOp::SetReviewLinks { sheet, links } = op {
-            if host
-                .loaded
-                .sheet(*sheet)
-                .is_some_and(|s| s.protected() || s.is_macro_sheet())
+            if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || host.sheet_edit_refused(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Hyperlinks require an editable worksheet (dc-971p)".into(),
@@ -1118,10 +1113,8 @@ fn stage_slice<T>(
                 .loaded
                 .sheet(*sheet)
                 .is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container))
-                || host
-                    .loaded
-                    .sheet(*sheet)
-                    .is_some_and(|s| s.protected() || s.is_macro_sheet())
+                || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || host.sheet_edit_refused(*sheet)
                 || rules.len() > 1024
                 || rules.iter().any(|r| {
                     r.areas.is_empty()

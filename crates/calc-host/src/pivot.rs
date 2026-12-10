@@ -2810,7 +2810,7 @@ pub(crate) fn prepare_create_layout(
         .loaded()
         .sheet(destination.sheet())
         .ok_or_else(|| fail("Save and reopen the new destination worksheet first"))?;
-    if target.protected() || target.is_macro_sheet() {
+    if target.is_macro_sheet() || host.sheet_edit_refused(destination.sheet()) {
         return Err(fail("The destination worksheet must be editable"));
     }
     if before.tables().any(|t| overlaps(source, t.area)) {

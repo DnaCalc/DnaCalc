@@ -4,6 +4,7 @@
 //! `ObjectKey::Workbook` id it issues). A workbook the application owns also has a [`BookRunner`]:
 //! the loan of its own session, so a macro in another workbook can run it.
 use super::*;
+use super::shortcut::{F12, canonical_key};
 
 /// The application's way into one workbook that owns its session.
 /// Which `Application.Calculate*` call a workbook answers.
@@ -278,6 +279,14 @@ impl HostRuntime {
 
     /// Remove a workbook from the application and release its session after the owner closes it.
     pub fn detach_workbook(&self, id: u64) {
+        if self.is_addin(id) {
+            let mut bindings = self.app.shortcut_bindings.borrow_mut();
+            let before = bindings.len();
+            bindings.retain(|_, (workbook, _)| *workbook != id);
+            if before != bindings.len() {
+                self.note_shortcuts_changed();
+            }
+        }
         self.release_session(id);
         let mut books = self.books.borrow_mut();
         books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
@@ -288,9 +297,25 @@ impl HostRuntime {
         }
     }
 
-    /// Deliver F12 to its registered macro. False lets the application open Save As.
-    pub fn press_f12(&self) -> Result<bool, AutoError> {
-        let Some((workbook, procedure)) = self.app.f12_binding.borrow().clone() else {
+    /// The revision of the key list a UI uses to recognise application shortcuts.
+    pub fn shortcut_generation(&self) -> u64 {
+        self.app.shortcut_generation.get()
+    }
+
+    /// The currently registered keys, including keys suppressed by OnKey.
+    pub fn shortcuts(&self) -> Vec<String> {
+        self.app.shortcut_bindings.borrow().keys().cloned().collect()
+    }
+
+    pub(crate) fn note_shortcuts_changed(&self) {
+        self.app.shortcut_generation.set(self.shortcut_generation().wrapping_add(1));
+    }
+
+    /// Deliver an Excel key to its registered macro. False leaves the original action in place.
+    pub fn press_shortcut(&self, key: &str) -> Result<bool, AutoError> {
+        let key = canonical_key(key).ok_or_else(|| AutoError::excel(1004, "Invalid Application.OnKey key"))?;
+        let binding = self.app.shortcut_bindings.borrow().get(&key).cloned();
+        let Some((workbook, procedure)) = binding else {
             return Ok(false);
         };
         if procedure.is_empty() {
@@ -306,6 +331,11 @@ impl HostRuntime {
         };
         runner.run_on_key(&procedure)?;
         Ok(true)
+    }
+
+    /// Deliver F12 to its registered macro. False lets the application open Save As.
+    pub fn press_f12(&self) -> Result<bool, AutoError> {
+        self.press_shortcut(F12)
     }
     /// The object models of the workbooks still alive in this runtime.
     pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
@@ -1028,7 +1058,7 @@ impl WorkbookAutomation {
             )
         })?;
         let runtime = self.runtime();
-        let prior_f12 = runtime.app.f12_binding.borrow().clone()
+        let prior_f12 = runtime.app.shortcut_bindings.borrow().get(F12).cloned()
             .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
         let closed = if save == Some(true) {
             let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
@@ -1058,8 +1088,12 @@ impl WorkbookAutomation {
         }
         // Excel retains this callback after a macro closes its workbook, even when
         // BeforeClose tried to restore F12. The next press requires reopening the file.
-        if prior_f12.is_some() && runtime.app.f12_binding.borrow().is_none() {
-            runtime.app.f12_binding.replace(prior_f12);
+        if let Some(binding) = prior_f12
+            && let std::collections::btree_map::Entry::Vacant(entry) =
+                runtime.app.shortcut_bindings.borrow_mut().entry(F12.into())
+        {
+            entry.insert(binding);
+            runtime.note_shortcuts_changed();
         }
         self.unregister(book.id);
         Ok(AutoValue::Empty)
@@ -1069,9 +1103,8 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let key = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-        if !key.eq_ignore_ascii_case("{F12}") {
-            return Err(AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-7xcyf"));
-        }
+        let key = canonical_key(&key)
+            .ok_or_else(|| AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-l35x4"))?;
         let procedure = if call.arg(1).is_missing() {
             None
         } else {
@@ -1079,8 +1112,9 @@ impl WorkbookAutomation {
         };
         let meta = self.metadata()?;
         self.validate(target, &meta)?;
-        self.runtime().execute_app(self.actor(), crate::runtime::feed::AppCommand::SetF12Binding {
+        self.runtime().execute_app(self.actor(), crate::runtime::feed::AppCommand::SetShortcut {
             workbook: meta.workbook,
+            key,
             procedure,
         })?;
         Ok(AutoValue::Empty)

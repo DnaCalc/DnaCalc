@@ -24,7 +24,7 @@ pub(crate) struct Book {
     pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
     pub(crate) vba_addins: VbaAddins,
     /// Application state shared by Workbook_Open and later calls on this book.
-    _macro_runtime: Rc<HostRuntime>,
+    pub(crate) macro_runtime: Rc<HostRuntime>,
     pub(crate) addins: Rc<ApplicationAddins>,
 }
 
@@ -273,7 +273,7 @@ fn finish_open(
         macros,
         project,
         vba_addins,
-        _macro_runtime: runtime,
+        macro_runtime: runtime,
         addins,
     })
 }

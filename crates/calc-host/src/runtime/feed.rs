@@ -21,10 +21,12 @@ pub enum AppCommand {
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
     SetDisplayAlerts(bool),
-    /// Register F12 against a workbook procedure. None restores Save As, empty text suppresses it.
-    SetF12Binding {
+    /// Register an Excel key against a workbook procedure.
+    SetShortcut {
         /// Identity of the workbook registering the shortcut.
         workbook: u64,
+        /// Canonical Excel key spelling.
+        key: String,
         /// The procedure name, suppression, or restoration of the original shortcut.
         procedure: Option<String>,
     },
@@ -216,8 +218,15 @@ impl HostRuntime {
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),
             AppCommand::SetDisplayAlerts(enabled) => (self.app.display_alerts.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::DisplayAlerts(enabled)),
-            AppCommand::SetF12Binding { workbook, procedure } => {
-                self.app.f12_binding.replace(procedure.map(|procedure| (workbook, procedure)));
+            AppCommand::SetShortcut { workbook, key, procedure } => {
+                let mut bindings = self.app.shortcut_bindings.borrow_mut();
+                let changed = match procedure {
+                    Some(procedure) => bindings.insert(key, (workbook, procedure)).is_none(),
+                    None => bindings.remove(&key).is_some(),
+                };
+                if changed {
+                    self.note_shortcuts_changed();
+                }
                 None
             }
             AppCommand::MarkCopy(MarkedCopy { area, clip }) => {

@@ -498,10 +498,8 @@ pub fn replace_edits(
         if only.is_some_and(|only| only != at) {
             continue;
         }
-        if host
-            .loaded()
-            .sheet(at.sheet())
-            .is_some_and(|s| s.protected() || s.is_macro_sheet())
+        if host.loaded().sheet(at.sheet()).is_some_and(|s| s.is_macro_sheet())
+            || host.sheet_edit_refused(at.sheet())
         {
             return Err(format!(
                 "{} is on a protected or macro worksheet; nothing changed",

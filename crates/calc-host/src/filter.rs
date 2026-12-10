@@ -172,9 +172,11 @@ fn literal(s: &str) -> String {
 }
 fn validate_editable_sheet(host: &HostState, sheet: SheetId) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none()
-        || host.loaded().sheet(sheet).is_some_and(|loaded| {
-            loaded.is_macro_sheet() || (loaded.protected() && host.sheet_contents_protected(sheet))
-        })
+        || host.loaded().sheet(sheet).is_some_and(|loaded| loaded.is_macro_sheet())
+        // A program's filter edit has met the object model's AutoFilter rules (AllowFiltering, UserInterfaceOnly).
+        || host
+            .protection_refuses(sheet, crate::ProtectedEdit::Checked)
+            .unwrap_or(true)
     {
         return Err(refusal("requires an editable worksheet"));
     }

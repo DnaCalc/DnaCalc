@@ -112,6 +112,7 @@ pub struct Controller {
     pub find_open: ModelField<Option<FindMode>>,
     pub context_menu: ModelField<Option<(f64, f64)>>,
     pub review_open: ModelField<bool>,
+    pub(crate) shortcuts: RwSignal<Vec<String>>,
     pub validation_decision: ModelField<Option<wire::ValidationDecision>>,
     validation_callback: StoredValue<Option<ValidationCallback>, LocalStorage>,
     validation_outcome: ModelField<Option<Outcome>>,
@@ -297,6 +298,7 @@ impl Controller {
             #[cfg(target_arch = "wasm32")]
             input_surfaces: StoredValue::new_local(input_adapter::Surfaces::default()),
             active_skin: Field::new(model, |m| &m.active_skin, |m| &mut m.active_skin),
+            shortcuts: RwSignal::new(Vec::new()),
             find_open: Field::new(model, |m| &m.find, |m| &mut m.find),
             context_menu: Field::new(
                 model,
@@ -853,6 +855,10 @@ impl Controller {
             self.msgbox.set(Some(prompt));
             return;
         }
+        if let Event::ShortcutsChanged(keys) = event {
+            self.shortcuts.set(keys);
+            return;
+        }
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
         // That VBA went on holds whatever workbook it names.
         if let Event::VbaStopped {
@@ -1115,6 +1121,7 @@ impl Controller {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
+            | Event::ShortcutsChanged(_)
             | Event::VbaMsgBox(_) => {
                 unreachable!("owner controls are handled above")
             }
@@ -1135,6 +1142,7 @@ impl Controller {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
+            | Event::ShortcutsChanged(_)
             | Event::VbaMsgBox(_) => {
                 unreachable!("owner controls are handled above")
             }

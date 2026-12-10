@@ -24345,6 +24345,115 @@ fn dc_xki2a__selected_sheets_snapshot_keeps_its_deleted_member() {
     );
 }
 
+/// Worksheet.Protect's AllowSorting and AllowFiltering default to False (dc-l74t0, mvr1 finding 3). Excel 16.0, ww24/b
+/// case 1: with the defaults a macro's Sort of unlocked cells is 1004, and so is turning AutoFilter on, even with
+/// AllowFiltering; AllowSorting lets the unlocked rows sort and still refuses a locked range; UserInterfaceOnly lets both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_l74t0_sort_and_filter_follow_allow_sorting_and_allow_filtering() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["3", "c"], &["1", "a"], &["2", "b"]]);
+    fill(&host, (1, 4), &[&["5"], &["4"], &["6"]]);
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(&model, &range(&model, "A1:B3"), "Locked", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    let protect = |uio: bool, sorting: bool, filtering: bool| {
+        let _ = invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]);
+        let mut args = vec![AutoValue::Missing; 16];
+        args[4] = AutoValue::Bool(uio);
+        args[13] = AutoValue::Bool(sorting);
+        args[14] = AutoValue::Bool(filtering);
+        invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args).unwrap();
+    };
+    let sort = |address: &str, key: &str| {
+        let mut args = vec![AutoValue::Missing; 8];
+        args[0] = AutoValue::Object(range(&model, key));
+        args[7] = AutoValue::I4(2); // xlNo
+        invoke_kind(&model, &range(&model, address), "Sort", InvokeKind::Method, args)
+    };
+    let filter = || invoke_kind(&model, &range(&model, "A1"), "AutoFilter", InvokeKind::Method, vec![]);
+    let first = || cell_text(&model, "A1");
+    let refused = |reply: Reply| matches!(reply, Err(AutoError::Excel { number: 1004, .. }));
+
+    protect(false, false, false);
+    assert!(refused(sort("A1:B3", "A1")));
+    assert!(matches!(first(), AutoValue::R8(3.0)));
+    assert!(refused(filter()));
+    protect(false, false, true);
+    assert!(refused(filter()));
+    protect(false, true, false);
+    assert!(refused(sort("D1:D3", "D1")));
+    sort("A1:B3", "A1").unwrap();
+    assert!(matches!(first(), AutoValue::R8(1.0)));
+    protect(true, false, false);
+    sort("D1:D3", "D1").unwrap();
+    assert!(matches!(cell_text(&model, "D1"), AutoValue::R8(4.0)));
+}
+
+/// After `Unprotect` of a sheet saved protected, the sheet takes every edit (dc-l74t0, mvr1 finding 10): Clear over
+/// validation, Copy onto it, a row Insert and a conditional format.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_l74t0_unprotect_of_a_sheet_saved_protected_admits_every_edit() {
+    use existing_wire_support::d1::{part_text, replace_part};
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part)
+        .replace("<sheetData/>", r#"<sheetData/><sheetProtection sheet="1" objects="1" scenarios="1"/>"#)
+        .replace(
+            "</worksheet>",
+            r#"<dataValidations count="1"><dataValidation type="whole" sqref="A1:A2" showErrorMessage="1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations></worksheet>"#,
+        );
+    assert!(xml.contains("<sheetProtection"), "{xml}");
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(1)]).unwrap());
+    let method = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+        invoke_kind(&model, target, name, InvokeKind::Method, args)
+    };
+    assert!(matches!(method(&range(&model, "A1"), "Clear", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    method(&sheet, "Unprotect", vec![]).unwrap();
+    invoke_kind(&model, &range(&model, "A1:B2"), "Value", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
+    method(&range(&model, "A1"), "Clear", vec![]).unwrap();
+    assert_eq!(host.session.borrow().host().validation_status(at(&host, 1, 1)), None);
+    method(&range(&model, "B1"), "Copy", vec![AutoValue::Object(range(&model, "D1"))]).unwrap();
+    assert!(matches!(cell_text(&model, "D1"), AutoValue::R8(3.0)));
+    method(&range(&model, "5:5"), "Insert", vec![]).unwrap();
+    let conditions = obj(invoke(&model, &range(&model, "B1:B2"), "FormatConditions", vec![]).unwrap());
+    method(&conditions, "Add", vec![AutoValue::I4(2), AutoValue::Missing, AutoValue::text("=B1>1")]).unwrap();
+}
+
+/// `Protect UserInterfaceOnly:=True` lets a macro change what protection keeps from a person (dc-l74t0, mvr1
+/// finding 10; ww24/b case 2): Clear of locked cells and ClearComments.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_l74t0_user_interface_only_admits_clear_and_clear_comments() {
+    let (_host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!("fixtures/d2/structural-base.xlsx").to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheets = obj(invoke(&model, &model.application(), "Worksheets", vec![]).unwrap());
+    let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::text("S")]).unwrap());
+    let mut args = vec![AutoValue::Missing; 5];
+    args[4] = AutoValue::Bool(true);
+    invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, args).unwrap();
+    invoke_kind(&model, &range(&model, "S!A2"), "ClearComments", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(&model, &range(&model, "S!A1:B3"), "Clear", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(
+        invoke(&model, &range(&model, "S!A1"), "Value", vec![]).unwrap(),
+        AutoValue::Empty
+    ));
+}
+
 /// Excel 16.0.20625, mac1 case 16. Both VBA refresh members use the worksheet source.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

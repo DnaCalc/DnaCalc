@@ -768,9 +768,8 @@ pub fn check_destination(
         return Err(CopyRefusal::UnknownSheet);
     }
     if host
-        .loaded
-        .sheet(to.sheet())
-        .is_some_and(|sheet| sheet.protected())
+        .protection_refuses(to.sheet(), crate::ProtectedEdit::Cells(&[to]))
+        .unwrap_or(true)
     {
         return Err(CopyRefusal::Protected);
     }
