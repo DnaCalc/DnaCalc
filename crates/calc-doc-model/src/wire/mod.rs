@@ -417,7 +417,10 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
         if matches!(operation, WorkbookOp::SetAutoFilter { .. }) {
             return Err(EncodeError::AutoFilter { operation: index });
         }
-        if matches!(operation, WorkbookOp::SetAxisFormat(_)) {
+        if matches!(
+            operation,
+            WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetDefaultRowHeight { .. }
+        ) {
             return Err(EncodeError::AxisFormat { operation: index });
         }
         if matches!(operation, WorkbookOp::SetTextSources(_)) {

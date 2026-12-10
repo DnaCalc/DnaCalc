@@ -127,6 +127,12 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             |host, target, call| host.put_dimension(target, call, Axis::Rows),
         );
+        handlers.on(
+            "Worksheet",
+            "StandardHeight",
+            InvokeKind::Get,
+            Self::standard_height,
+        );
     }
 
     fn horizontal_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -263,6 +269,22 @@ impl WorkbookAutomation {
                 rotation: Some(rotation),
                 ..Default::default()
             })
+        })
+    }
+
+    fn standard_height(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 0)?;
+        let ObjectKey::Worksheet { sheet, .. } = target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.with_target(target, |access, _| {
+            let Access::Session(session, _) = access else {
+                return Err(AutoError::not_modelled(
+                    "Worksheet.StandardHeight inside a worksheet invocation",
+                    OWNER,
+                ));
+            };
+            Ok(AutoValue::R8(session.host().default_row_points(sheet)))
         })
     }
 

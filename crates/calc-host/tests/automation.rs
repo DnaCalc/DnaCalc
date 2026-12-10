@@ -24756,3 +24756,85 @@ fn dc_g4sfl_theme_color_again_drops_the_tint() {
         assert_eq!(i4(&model, &object, "ThemeColor"), 6);
     }
 }
+
+/// Excel 16.0.20625, mac1 case 9. Cells.RowHeight changes the sheet default, resizes
+/// explicit rows, and makes previously hidden rows visible. A save preserves the new default.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__whole_sheet_row_height_changes_the_default_sparsely() {
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let put = |object: &ObjectRef, member, value| {
+        invoke_kind(&model, object, member, InvokeKind::Put, vec![value]).unwrap();
+    };
+    put(&range(&model, "3:3"), "RowHeight", AutoValue::I4(30));
+    put(&range(&model, "4:4"), "Hidden", AutoValue::Bool(true));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let cells = obj(invoke(&model, &sheet, "Cells", vec![]).unwrap());
+    put(&cells, "RowHeight", AutoValue::I4(18));
+    let assert_heights = |model: &WorkbookAutomation| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        assert!(matches!(
+            invoke(model, &sheet, "StandardHeight", vec![]).unwrap(),
+            AutoValue::R8(18.0)
+        ));
+        for address in ["1:1", "3:3", "4:4", "1048576:1048576"] {
+            assert!(matches!(
+                invoke(model, &range(model, address), "RowHeight", vec![]).unwrap(),
+                AutoValue::R8(18.0)
+            ));
+        }
+        assert!(matches!(
+            invoke(model, &range(model, "4:4"), "Hidden", vec![]).unwrap(),
+            AutoValue::Bool(false)
+        ));
+    };
+    assert_heights(&model);
+    {
+        let session = host.session.borrow();
+        let state = session.host();
+        let sheet = state.model().sheets()[0].id();
+        assert_eq!(
+            state.sheet_geometry(sheet).unwrap().default_row_height,
+            Some(18.0)
+        );
+        assert!(
+            state
+                .model()
+                .definitions()
+                .axis_layouts()
+                .bands(sheet, Axis::Rows)
+                .count()
+                <= 2
+        );
+    }
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Undo)
+            .accepted()
+    );
+    assert!(matches!(
+        invoke(&model, &range(&model, "3:3"), "RowHeight", vec![]).unwrap(),
+        AutoValue::R8(30.0)
+    ));
+    assert!(matches!(
+        invoke(&model, &range(&model, "4:4"), "Hidden", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(
+        host.session
+            .borrow_mut()
+            .dispatch(SkinIntent::Redo)
+            .accepted()
+    );
+    assert_heights(&model);
+    let reopened = reopen_formatting(&host);
+    assert_heights(&reopened);
+}
