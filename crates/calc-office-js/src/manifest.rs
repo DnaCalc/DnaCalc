@@ -1,6 +1,6 @@
 //! Office Add-in manifests: the classic XML `OfficeApp` and the unified Microsoft 365 JSON
 //! `manifest.json`, reduced to what the host needs: the task pane page, the function file,
-//! ribbon commands and the shared-runtime declaration.
+//! ribbon commands, embedded custom-function sources and the shared-runtime declaration.
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, encoding::Decoder};
@@ -32,6 +32,13 @@ pub struct Command {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomFunctions {
+    pub namespace: Option<String>,
+    pub script_url: String,
+    pub metadata_url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddinManifest {
     pub kind: Kind,
     pub id: String,
@@ -41,6 +48,7 @@ pub struct AddinManifest {
     pub task_pane_url: Option<String>,
     pub function_file_url: Option<String>,
     pub commands: Vec<Command>,
+    pub custom_functions: Vec<CustomFunctions>,
     pub shared_runtime: bool,
 }
 
@@ -78,6 +86,7 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
         task_pane_url: None,
         function_file_url: None,
         commands: Vec::new(),
+        custom_functions: Vec::new(),
         shared_runtime: false,
     };
     if manifest.id.is_empty() {
@@ -104,6 +113,19 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
             let script = runtime["code"]["script"]
                 .as_str()
                 .filter(|url| !url.is_empty());
+            if let Some(functions) = runtime.get("customFunctions") {
+                let metadata = functions["metadataUrl"]
+                    .as_str()
+                    .filter(|url| !url.is_empty())
+                    .ok_or("custom functions runtime has no metadataUrl")?;
+                manifest.custom_functions.push(CustomFunctions {
+                    namespace: functions["namespace"]["name"].as_str().map(str::to_owned),
+                    script_url: script
+                        .ok_or("custom functions runtime has no code.script")?
+                        .into(),
+                    metadata_url: metadata.into(),
+                });
+            }
             manifest.shared_runtime |=
                 page.is_some() && runtime["lifetime"].as_str() == Some("long");
             for action in runtime["actions"].as_array().into_iter().flatten() {
@@ -286,6 +308,7 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
             .map(default),
         function_file_url: None,
         commands: Vec::new(),
+        custom_functions: Vec::new(),
         shared_runtime: false,
     };
     if manifest.id.is_empty() {
@@ -322,6 +345,34 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
         }
     }
     let resolve = |id: Option<&str>| id.and_then(|id| resources.get(id).cloned());
+    if let Some(form) = host.child("AllFormFactors") {
+        for extension in form
+            .all("ExtensionPoint")
+            .into_iter()
+            .filter(|node| node.attr("type") == Some("CustomFunctions"))
+        {
+            let source = |kind| {
+                extension
+                    .child(kind)
+                    .and_then(|node| node.child("SourceLocation"))
+                    .and_then(|node| resolve(node.attr("resid")))
+                    .filter(|url| !url.is_empty())
+                    .ok_or_else(|| format!("custom functions {kind} has no URL resource"))
+            };
+            let namespace = extension
+                .child("Namespace")
+                .map(|node| {
+                    resolve(node.attr("resid"))
+                        .ok_or("custom functions Namespace has no string resource")
+                })
+                .transpose()?;
+            manifest.custom_functions.push(CustomFunctions {
+                namespace,
+                script_url: source("Script")?,
+                metadata_url: source("Metadata")?,
+            });
+        }
+    }
     let runtime = host
         .all("Runtime")
         .into_iter()
