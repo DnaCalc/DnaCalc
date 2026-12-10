@@ -60,6 +60,7 @@ impl WorkbookAutomation {
         on("Window", "ActiveSheet", Get, Self::window_active_sheet);
         on("Window", "ActiveCell", Get, Self::window_active_cell);
         on("Window", "Selection", Get, Self::window_selection);
+        on("Window", "SelectedSheets", Get, Self::window_selected_sheets);
         on("Window", "Caption", Get, Self::window_book_member);
         on("Window", "Caption", Put, Self::window_put_caption);
         on("Window", "WindowState", Get, Self::window_get_state);
@@ -274,6 +275,27 @@ impl WorkbookAutomation {
     fn window_active_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.own_active_cell(target, call)
     }
+    fn window_selected_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let window = self.live_window(target)?;
+        let selected = self.runtime().windows.selection_cell(window).borrow().sheet();
+        let sheet = match selected {
+            Some(sheet) => sheet,
+            None => match self.window_active_sheet(target, call)? {
+                AutoValue::Object(ObjectRef {
+                    key: ObjectKey::Worksheet { sheet, .. } | ObjectKey::Report { sheet, .. },
+                    ..
+                }) => sheet,
+                _ => return Err(refused()),
+            },
+        };
+        Ok(AutoValue::Object(object("Sheets", ObjectKey::SheetGroup {
+            workbook: window.workbook,
+            sheets: vec![sheet],
+            selection_snapshot: true,
+        })))
+    }
+
     fn window_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.own_selection(target, call)
     }

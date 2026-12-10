@@ -1156,7 +1156,7 @@ fn activate_names_a_window_and_each_window_keeps_its_own_active_sheet() {
     member(&model, &sheets, "Add", InvokeKind::Method, vec![]);
     let second = session.borrow().host().sheets().iter().map(|s| s.id()).find(|id| *id != first).expect("a second sheet");
     let window = obj_of(get(&model, "ActiveWindow"));
-    model.invoke(&window, &window_call(&window, "NewWindow", InvokeKind::Method, vec![])).unwrap();
+    let second_window = obj_of(member(&model, &window, "NewWindow", InvokeKind::Method, vec![]));
     let on = |n: u32| runtime.window_selection(workbook, n).active.map(|c| c.sheet());
     assert_eq!(on(1), Some(second));
     assert_eq!(on(2), Some(second), "the new window starts on window 1's sheet");
@@ -1165,6 +1165,16 @@ fn activate_names_a_window_and_each_window_keeps_its_own_active_sheet() {
     assert_eq!(on(2), Some(first));
     assert_eq!(on(1), Some(second), "window 1 keeps its sheet");
     assert_eq!(session.borrow().selection().active.map(|c| c.sheet()), Some(second));
+    let selected_tab = |window: &ObjectRef| {
+        let collection = obj_of(member(&model, window, "SelectedSheets", InvokeKind::Get, vec![]));
+        let selected = obj_of(member(&model, &collection, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]));
+        let calc_object_model::ObjectKey::Worksheet { sheet, .. } = selected.key else {
+            panic!("expected a selected worksheet");
+        };
+        sheet
+    };
+    assert_eq!(selected_tab(&window), second);
+    assert_eq!(selected_tab(&second_window), first);
 
     let at = CellKey::new(first, 3, 2).unwrap();
     runtime.execute_view(Actor::User, ViewCommand::Select { workbook, window: 2, selection: Selection::cell(at) }).unwrap();

@@ -1049,6 +1049,16 @@ impl HostSession {
         self.view.borrow().borrow().sheet()
     }
 
+    /// The visible neighbour to the right, or to the left when there is none to the right.
+    pub(crate) fn adjacent_visible_sheet(&self, sheet: SheetId) -> Option<&calc_doc_model::SheetEntry> {
+        let sheets = self.host.sheets();
+        let position = sheets.iter().position(|tab| tab.id() == sheet)?;
+        sheets[position + 1..]
+            .iter()
+            .chain(sheets[..position].iter().rev())
+            .find(|tab| tab.visibility() == calc_doc_model::SheetVisibility::Visible)
+    }
+
     /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
@@ -1695,6 +1705,17 @@ impl HostSession {
                 };
                 let after_selection = match &command {
                     crate::WorkbookCommand::Paste(plan) => plan.selection(),
+                    crate::WorkbookCommand::Sheet { sheet: Some(sheet), change: crate::SheetChange::Remove }
+                        if self.selected_sheet() == Some(*sheet) =>
+                    {
+                        self.adjacent_visible_sheet(*sheet)
+                            .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
+                            .map(|tab| {
+                                self.remembered_selection(tab.id()).unwrap_or_else(|| {
+                                    Selection::cell(CellKey::new(tab.id(), 1, 1).expect("A1 is valid"))
+                                })
+                            })
+                    }
                     _ => None,
                 };
                 let mut held = Vec::new();

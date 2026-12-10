@@ -862,8 +862,13 @@ impl WorkbookAutomation {
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
-            ObjectKey::Worksheet { workbook, sheet }
-            | ObjectKey::SheetNames { workbook, sheet }
+            ObjectKey::Worksheet { workbook, sheet } => {
+                if meta.model.sheet_by_id(sheet).is_none() {
+                    return Err(AutoError::excel(424, "Object required"));
+                }
+                Some(workbook)
+            }
+            ObjectKey::SheetNames { workbook, sheet }
             | ObjectKey::Report {
                 workbook, sheet, ..
             } => {

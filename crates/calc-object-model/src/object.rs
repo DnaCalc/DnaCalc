@@ -41,6 +41,8 @@ pub enum ObjectKey {
         workbook: u64,
         /// The chosen sheets.
         sheets: Vec<SheetId>,
+        /// The `Window.SelectedSheets` snapshot retains its slots after a tab is removed.
+        selection_snapshot: bool,
     },
     /// One worksheet in an open workbook.
     Worksheet {

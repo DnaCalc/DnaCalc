@@ -235,6 +235,15 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
+            if let ObjectKey::SheetGroup { sheets, selection_snapshot: true, .. } = &target.key
+                && !matches!(call.arg(0), AutoValue::Text(_) | AutoValue::Array(_))
+            {
+                let slot = geometry::integer(call.arg(0))?.checked_sub(1)
+                    .and_then(|position| usize::try_from(position).ok())
+                    .and_then(|position| sheets.get(position))
+                    .ok_or(AutoError::Status(0x8002_000Bu32 as i32))?;
+                return Self::project_sheet(meta, *slot);
+            }
             let sheets = self.listed(target, meta);
             if let AutoValue::Array(array) = call.arg(0) {
                 if matches!(target.key, ObjectKey::DialogSheets(_)) {
@@ -259,6 +268,7 @@ impl WorkbookAutomation {
                     ObjectKey::SheetGroup {
                         workbook: meta.workbook,
                         sheets: chosen,
+                        selection_snapshot: false,
                     },
                 )));
             }
@@ -269,7 +279,11 @@ impl WorkbookAutomation {
     fn sheets_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
-            Ok(AutoValue::I4(self.listed(target, meta).len() as i32))
+            let count = match &target.key {
+                ObjectKey::SheetGroup { sheets, selection_snapshot: true, .. } => sheets.len(),
+                _ => self.listed(target, meta).len(),
+            };
+            Ok(AutoValue::I4(count as i32))
         })
     }
     fn sheets_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

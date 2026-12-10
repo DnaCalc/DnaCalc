@@ -19,6 +19,7 @@ impl WorkbookAutomation {
     pub(super) fn register_structure(handlers: &mut Handlers<Self>) {
         handlers.on("Sheets", "Add", InvokeKind::Method, Self::sheets_add);
         handlers.on("Sheets", "Move", InvokeKind::Method, Self::sheets_move);
+        handlers.on("Sheets", "Delete", InvokeKind::Method, Self::sheets_delete);
         handlers.on(
             "Worksheet",
             "Name",
@@ -398,23 +399,8 @@ impl WorkbookAutomation {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let sheet = Self::visibility_sheet(target, &meta)?;
-            let model = session.host().model();
-            let sheets = model.sheets();
-            let pos = sheets
-                .iter()
-                .position(|s| s.id() == sheet)
-                .ok_or_else(failed)?;
             let replacement = if visibility != SheetVisibility::Visible {
-                sheets[pos + 1..]
-                    .iter()
-                    .find(|s| s.visibility() == SheetVisibility::Visible)
-                    .or_else(|| {
-                        sheets[..pos]
-                            .iter()
-                            .rev()
-                            .find(|s| s.visibility() == SheetVisibility::Visible)
-                    })
-                    .map(|s| s.id())
+                session.adjacent_visible_sheet(sheet).map(|tab| tab.id())
             } else {
                 None
             };
@@ -442,6 +428,27 @@ impl WorkbookAutomation {
     fn worksheet_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.sheet_change(target, call, SheetChange::Remove)
+    }
+
+    fn sheets_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ObjectKey::SheetGroup { sheets, selection_snapshot: true, .. } = &target.key else {
+            return Err(AutoError::not_modelled("Sheets.Delete of a general sheet collection", OWNER));
+        };
+        let [sheet] = sheets.as_slice() else {
+            return Err(AutoError::not_modelled("Sheets.Delete of a group", OWNER));
+        };
+        if self.runtime().app.display_alerts.get() {
+            return Err(AutoError::not_modelled("Sheets.Delete with a confirmation dialog", OWNER));
+        }
+        let tab = self.with_target(target, |_, meta| {
+            if meta.chart_sheets.contains(sheet) || meta.dialog_sheets.contains(sheet) {
+                return Err(AutoError::not_modelled("Sheets.Delete of a chart or dialog sheet", OWNER));
+            }
+            Self::project_sheet(meta, *sheet)
+        })?;
+        let AutoValue::Object(tab) = tab else { return Err(geometry::type_mismatch()) };
+        self.worksheet_delete(&tab, call)
     }
 
     fn worksheet_move(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

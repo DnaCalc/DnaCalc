@@ -24214,3 +24214,61 @@ fn dc_xki2a__sort_guesses_the_header_from_file_cached_formula_values() {
         ProjectedValue::Calculated { .. }
     ));
 }
+
+/// Excel 16.0.20625, mac1 Windows cases 21 and 53.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__selected_sheets_snapshot_keeps_its_deleted_member() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let sheets = worksheets(&model);
+    for _ in 0..2 {
+        invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap();
+    }
+    let item = |sheets: &ObjectRef, index| {
+        obj(invoke(&model, sheets, "Item", vec![AutoValue::I4(index)]).unwrap())
+    };
+    let before = sheet_names(&host);
+    let middle = item(&sheets, 2);
+    invoke_kind(&model, &middle, "Select", InvokeKind::Method, vec![]).unwrap();
+    let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
+    let selected = || obj(invoke(&model, &window, "SelectedSheets", vec![]).unwrap());
+    let saved = selected();
+    assert_eq!(i4(&model, &saved, "Count"), 1);
+    assert_eq!(text(&model, &item(&saved, 1), "Name"), before[1]);
+
+    let last = item(&sheets, 3);
+    invoke_kind(&model, &last, "Select", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(text(&model, &item(&selected(), 1), "Name"), before[2]);
+    assert_eq!(text(&model, &item(&saved, 1), "Name"), before[1]);
+    invoke_kind(
+        &model,
+        &middle,
+        "Name",
+        InvokeKind::Put,
+        vec![AutoValue::text("LaneSelectedTab")],
+    )
+    .unwrap();
+    assert_eq!(text(&model, &item(&saved, 1), "Name"), "LaneSelectedTab");
+    invoke_kind(&model, &middle, "Select", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(
+        &model,
+        &app,
+        "DisplayAlerts",
+        InvokeKind::Put,
+        vec![AutoValue::Bool(false)],
+    )
+    .unwrap();
+    invoke_kind(&model, &saved, "Delete", InvokeKind::Method, vec![]).unwrap();
+
+    assert_eq!(sheet_names(&host), [before[0].clone(), before[2].clone()]);
+    assert_eq!(i4(&model, &saved, "Count"), 1);
+    assert_eq!(i4(&model, &selected(), "Count"), 1);
+    assert_eq!(text(&model, &item(&selected(), 1), "Name"), before[2]);
+    let active = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    assert_eq!(text(&model, &active, "Name"), before[2]);
+    assert_eq!(
+        excel_error(invoke(&model, &item(&saved, 1), "Name", vec![])).0,
+        424
+    );
+}
