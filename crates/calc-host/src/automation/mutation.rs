@@ -885,15 +885,20 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
     let sheet = area.sheet();
     let definitions = host.model().definitions();
     let intersects = |other: GridArea| area.intersection(other).is_some();
+    // A bounded clear adds a local style override without changing the imported band.
+    let may_change_axis_defaults = area.row_count() == calc_value::MAX_ROWS
+        || area.column_count() == calc_value::MAX_COLUMNS
+        || !host.axis_edits.is_empty();
     let special_sheet_or_import = host.loaded().sheet(sheet).is_some_and(|loaded| {
         let review = loaded.review();
         loaded.is_macro_sheet()
             || loaded.preserved_kind().is_some()
             || review.conditional_extensions
             || !review.unsupported.is_empty()
-            || loaded.default_styles().any(|run| {
-                run.format != 0 && (intersects(run.area) || !host.axis_edits.is_empty())
-            })
+            || (may_change_axis_defaults
+                && loaded.default_styles().any(|run| {
+                    run.format != 0 && (intersects(run.area) || !host.axis_edits.is_empty())
+                }))
     });
     let authored_axis_style = host.styles().runs.iter().any(|run| {
         run.format != 0

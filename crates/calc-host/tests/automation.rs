@@ -5205,6 +5205,65 @@ fn dc_xki2a__range_clear_removes_contents_and_formats() {
     ));
 }
 
+/// Excel 16.0.20625, mac1 Windows case 20.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_clear_resets_a_cell_in_an_imported_formatted_row_or_column() {
+    let (authored, model, _) = blank_report();
+    for (band, format) in [("A:A", "0.00"), ("3:3", "0.0000")] {
+        put_font(&model, &range(&model, band), "NumberFormat", AutoValue::text(format)).unwrap();
+    }
+    for (address, number) in [("A1:A2", 2.0), ("B3:C3", 3.0)] {
+        put_value(&model, &range(&model, address), AutoValue::R8(number)).unwrap();
+    }
+    let mut bytes = Vec::new();
+    authored
+        .session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut bytes)
+        .unwrap();
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    for (cleared, retained, number_format) in [("A1", "A2", "0.00"), ("B3", "C3", "0.0000")] {
+        let cell = range(&model, cleared);
+        assert_eq!(text(&model, &cell, "NumberFormat"), number_format);
+        assert_eq!(text(&model, &range(&model, retained), "NumberFormat"), number_format);
+        assert!(matches!(
+            invoke_kind(&model, &cell, "Clear", InvokeKind::Method, vec![]).unwrap(),
+            AutoValue::Bool(true)
+        ));
+    }
+    let reopened = reopen_formatting(&host);
+    for address in ["A1", "B3"] {
+        let cell = range(&reopened, address);
+        assert_eq!(text(&reopened, &cell, "NumberFormat"), "General");
+        assert!(matches!(
+            invoke(&reopened, &cell, "Value2", vec![]).unwrap(),
+            AutoValue::Empty
+        ));
+    }
+    for (address, format, number) in [("A2", "0.00", 2.0), ("C3", "0.0000", 3.0)] {
+        let cell = range(&reopened, address);
+        assert_eq!(text(&reopened, &cell, "NumberFormat"), format);
+        assert!(matches!(
+            invoke(&reopened, &cell, "Value2", vec![]).unwrap(),
+            AutoValue::R8(actual) if actual == number
+        ));
+    }
+    for band in ["A:A", "3:3"] {
+        assert!(matches!(
+            invoke(&reopened, &range(&reopened, band), "NumberFormat", vec![]).unwrap(),
+            AutoValue::Null
+        ));
+    }
+}
+
 /// Excel 16.0.20625.20174, mac1 Windows answers case 5.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
