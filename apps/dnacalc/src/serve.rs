@@ -599,6 +599,9 @@ impl Owner {
         if self.addins.has_functions() {
             skin.host().set_external_functions(self.addins.functions().clone());
         }
+        if let Some(rtd) = self.addins.rtd_connector() {
+            skin.host().set_rtd_connector(rtd);
+        }
         Ok(Entry::Skin(skin, book))
     }
 
@@ -638,6 +641,9 @@ impl Owner {
             server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
             if self.addins.has_functions() {
                 server.set_user_functions(self.addins.functions().clone());
+            }
+            if let Some(rtd) = self.addins.rtd_connector() {
+                server.set_rtd_connector(rtd);
             }
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, Entry::Legacy(server)));
             posts.push((wire::encode(&FromServer::Started), None));
@@ -701,11 +707,22 @@ impl Owner {
 
     fn publish_addin_functions(&mut self) {
         let functions = self.addins.functions();
+        let rtd = self.addins.rtd_connector();
         for connection in self.conns.values_mut() {
             for (&channel, entry) in &mut connection.channels {
                 match entry {
-                    Entry::Legacy(server) => server.set_user_functions(functions.clone()),
-                    Entry::Skin(skin, _) => skin.host().set_external_functions(functions.clone()),
+                    Entry::Legacy(server) => {
+                        server.set_user_functions(functions.clone());
+                        if let Some(rtd) = &rtd {
+                            server.set_rtd_connector(rtd.clone());
+                        }
+                    }
+                    Entry::Skin(skin, _) => {
+                        skin.host().set_external_functions(functions.clone());
+                        if let Some(rtd) = &rtd {
+                            skin.host().set_rtd_connector(rtd.clone());
+                        }
+                    }
                     Entry::Office(_) => continue,
                 }
                 let mut posts = Packets::new();
@@ -772,7 +789,70 @@ impl Owner {
         }
     }
 
+    /// The native add-ins' asynchronous returns and RTD updates reach every workbook of this
+    /// process: each takes the returns it is waiting for and the topics it reads (a workbook
+    /// that does not hold a topic's lease ignores it), then calculates on its own tick.
+    fn deliver_addin_results(&mut self) {
+        let evaluating = self.conns.values().flat_map(|conn| conn.channels.values()).any(|entry| match entry {
+            Entry::Legacy(server) => server.has_pending_calculation(),
+            Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
+            Entry::Office(_) => false,
+        });
+        let polled = self.addins.poll(evaluating);
+        if polled.is_empty() {
+            return;
+        }
+        let failed = |value: Result<calc_host::value::CalcValue, String>| {
+            value.unwrap_or_else(|_| calc_host::value::CalcValue::error(calc_host::value::WorksheetErrorCode::Value))
+        };
+        for conn in self.conns.values_mut() {
+            for (&channel, entry) in &mut conn.channels {
+                let mut posts = Packets::new();
+                match entry {
+                    Entry::Legacy(server) => {
+                        for returned in &polled.returns {
+                            if let Some(token) =
+                                server.pending_async().into_iter().find(|token| token.request == returned.request)
+                            {
+                                server.complete_async(&token, failed(returned.value.clone()));
+                            }
+                        }
+                        for input in &polled.rtd {
+                            server.update_rtd(input.topic.clone(), input.lease, input.sequence, input.value.clone());
+                        }
+                        if let Err(reason) = server_packets(server, &mut posts) {
+                            let _ = conn.out.send(Out::Fail(reason));
+                        }
+                    }
+                    Entry::Skin(skin, _) => {
+                        skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
+                            for returned in &polled.returns {
+                                if let Some(token) = session
+                                    .host()
+                                    .pending_async()
+                                    .into_iter()
+                                    .find(|token| token.request == returned.request)
+                                {
+                                    session.complete_async(&token, failed(returned.value.clone()));
+                                }
+                            }
+                            for input in &polled.rtd {
+                                session.update_rtd(input.topic.clone(), input.lease, input.sequence, input.value.clone());
+                            }
+                        });
+                        posts.extend(skin.drain_packets());
+                    }
+                    Entry::Office(_) => {}
+                }
+                for (control, bytes) in posts {
+                    let _ = conn.out.send(Out::Post(channel, control, bytes));
+                }
+            }
+        }
+    }
+
     fn tick(&mut self, elapsed: Duration) {
+        self.deliver_addin_results();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
@@ -1263,6 +1343,82 @@ mod tests {
                 assert!(addin.functions.iter().any(|name| name == "DnaPortableAdd"));
             }
             check_values(&mut owner, loaded.then_some(42.0));
+        }
+    }
+
+    /// Native-only: loads the Excel-DNA Linux build (EXCELDNA_LINUX_BUILD) and starts CoreCLR. An Excel-DNA add-in's
+    /// values update live in both workbook channels (dc-53y8x): `ExcelAsyncUtil.Observe` ticks and an
+    /// `ExcelAsyncUtil.Run` result arrive through the add-in set's RTD client on the owner's ticks, with no page request.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+    fn serve_shows_excel_dna_values_live_in_both_workbook_channels() {
+        let build = std::path::PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+        let xll = build.join("ExcelDnaTest.xll").display().to_string();
+        let level = MacroSecurity::Unguarded;
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
+            level,
+        };
+        let (out, _replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello").unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
+        let cells = |owner: &mut Owner, channel: u32| -> Vec<String> {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+            entry
+                .with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let at: Vec<_> = (1..=3).map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap()).collect();
+                    crate::session::project(session, at)
+                        .iter()
+                        .map(|cell| match cell.value() {
+                            calc_host::ProjectedValue::Calculated { value, .. } => crate::session::value_json(value).to_string(),
+                            other => format!("{other:?}"),
+                        })
+                        .collect()
+                })
+                .unwrap()
+        };
+        for channel in [0, 1] {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+            entry
+                .with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    for (row, formula) in [(1, "=DnaTicks(300,4)"), (2, "=DnaRunDouble(21)"), (3, "=DnaAdd(2,3)")] {
+                        let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+                        let receipt = session.dispatch(calc_host::SkinIntent::EnterCell { at, text: formula.into() });
+                        assert!(receipt.accepted(), "{receipt:?}");
+                    }
+                })
+                .unwrap();
+        }
+        let first: Vec<_> = [0, 1].map(|channel| cells(&mut owner, channel)).into();
+        let done = |values: &[String]| {
+            values[0].contains("4.0") && values[1].contains("42.0") && values[2].contains("5.0")
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut seen: Vec<Vec<Vec<String>>> = vec![Vec::new(), Vec::new()];
+        loop {
+            owner.tick(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(20));
+            let now: Vec<_> = [0, 1].map(|channel| cells(&mut owner, channel)).into();
+            for channel in 0..2 {
+                if seen[channel].last() != Some(&now[channel]) {
+                    seen[channel].push(now[channel].clone());
+                }
+            }
+            if now.iter().all(|values| done(values)) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no live values: first {first:?}, seen {seen:?}");
+        }
+        for channel in 0..2 {
+            // Each channel showed #N/A while the observable and the Run call were pending, then their values.
+            assert!(first[channel][0].contains("NA") && first[channel][1].contains("NA"), "{first:?}");
+            eprintln!("channel {channel}: {:?}", seen[channel]);
         }
     }
 

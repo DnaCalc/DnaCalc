@@ -104,6 +104,9 @@ pub(crate) struct Registration {
     pub origin: Rc<Module>,
     pub uses: Cell<u32>,
     pub cif: Option<libffi::middle::Cif>,
+    /// A thread-safe function that asked xlfRtd on a calculation thread runs on the owner's
+    /// thread from then on (dc-8lrg4): Excel serves a connected topic there.
+    pub rtd_on_owner: Cell<bool>,
 }
 pub(crate) struct State {
     pub modules: Vec<Rc<Module>>,
@@ -134,6 +137,10 @@ pub(crate) struct State {
     /// The host has no workbook cells to give an add-in (the Formula Explorer's values-only
     /// profile): xlfCaller inside a formula is refused as needing a workbook.
     pub values_only: bool,
+    /// This state is a calculation thread's (a thread-safe call on the pool), not the owner's.
+    pub calculation_thread: bool,
+    /// On a calculation thread: the call asked xlfRtd, which Excel refuses there (dc-8lrg4).
+    pub rtd_refused_on_calculation_thread: bool,
 }
 impl State {
     pub fn refusal(&mut self, why: impl Into<String>) {
@@ -187,6 +194,8 @@ impl XllHost {
                 rtd: None,
                 stage: crate::stage::new_log(),
                 values_only: false,
+                calculation_thread: false,
+                rtd_refused_on_calculation_thread: false,
             })),
         }
     }
@@ -784,6 +793,7 @@ impl UserFunction for XllFunction {
         }
         if self.registration.info.signature.thread_safe
             && !self.registration.info.signature.asynchronous
+            && !self.registration.rtd_on_owner.get()
         {
             let pool =
                 self.state.borrow().workers.clone().ok_or_else(|| {

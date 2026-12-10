@@ -6,10 +6,27 @@ use calc_macro_security::MacroSecurity;
 use dna_calc_protocol::{AddinList, LoadedAddin};
 use std::path::Path;
 
+/// What [`ApplicationAddins::poll`] took.
+#[derive(Default)]
+pub(crate) struct Polled {
+    pub(crate) returns: Vec<calc_addin_host::AsyncReturn>,
+    pub(crate) rtd: Vec<calc_addin_host::RtdInput>,
+}
+
+impl Polled {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.returns.is_empty() && self.rtd.is_empty()
+    }
+}
+
 pub(crate) struct ApplicationAddins {
     pub(crate) office: OfficeAddins,
     #[cfg(target_os = "linux")]
     native: Option<calc_addin_host::AddinHost>,
+    /// The native add-ins' RTD client (Excel-DNA's ExcelAsyncUtil.Observe/Run, ExcelRtdServer,
+    /// xlfRtd), started with the first native add-in.
+    #[cfg(target_os = "linux")]
+    rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
     functions: CallableTable,
     level: MacroSecurity,
 }
@@ -61,6 +78,8 @@ impl ApplicationAddins {
             office,
             #[cfg(target_os = "linux")]
             native: None,
+            #[cfg(target_os = "linux")]
+            rtd: None,
             functions,
             level,
         };
@@ -118,7 +137,14 @@ impl ApplicationAddins {
             }
             let host = match &mut self.native {
                 Some(host) => host,
-                slot @ None => slot.insert(calc_addin_host::AddinHost::new(document)?),
+                slot @ None => {
+                    let mut host = calc_addin_host::AddinHost::new(document)?;
+                    // An add-in's asynchronous returns and its real-time data come back to the
+                    // owner thread, as in the desktop application: `poll` takes them.
+                    host.enable_async_continuations()?;
+                    self.rtd = Some(host.enable_rtd()?);
+                    slot.insert(host)
+                }
             };
             host.load(&real)?;
             let mut functions = self.office.functions().clone();
@@ -155,6 +181,31 @@ impl ApplicationAddins {
         #[cfg(not(target_os = "linux"))]
         let _ = path;
         Ok(())
+    }
+
+    /// The native add-ins' RTD client, once a native add-in loaded: what each workbook's RTD
+    /// reads connect through.
+    pub(crate) fn rtd_connector(&self) -> Option<std::rc::Rc<dyn calc_host::RtdConnector>> {
+        #[cfg(target_os = "linux")]
+        {
+            self.rtd.clone().map(|rtd| rtd as std::rc::Rc<dyn calc_host::RtdConnector>)
+        }
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD
+    /// updates (only those an evaluation in progress may see while `evaluating`).
+    pub(crate) fn poll(&self, evaluating: bool) -> Polled {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            return Polled {
+                returns: host.take_async_returns(),
+                rtd: host.poll_rtd(evaluating).unwrap_or_default(),
+            };
+        }
+        let _ = evaluating;
+        Polled::default()
     }
 
     pub(crate) fn list(&self) -> AddinList {

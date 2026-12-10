@@ -110,7 +110,11 @@ impl XllFunction {
                 .invocation()
                 .is_some_and(|frame| frame.single_threaded)
         });
-        if self.registration.info.signature.thread_safe && !formula_entry && !owner_only {
+        if self.registration.info.signature.thread_safe
+            && !formula_entry
+            && !owner_only
+            && !self.registration.rtd_on_owner.get()
+        {
             let pool = self.state.borrow().workers.clone();
             if let Some(pool) = pool {
                 return crate::worker::invoke(self, &pool, arguments, context);
@@ -931,6 +935,7 @@ mod tests {
             origin: module,
             uses: std::cell::Cell::new(1),
             cif: call_interface(&signature),
+            rtd_on_owner: std::cell::Cell::new(false),
         });
         let function = XllFunction {
             early: false,

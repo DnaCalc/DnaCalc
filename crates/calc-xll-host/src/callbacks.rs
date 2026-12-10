@@ -666,10 +666,19 @@ unsafe fn async_return(args: &[*mut XlOper12], result: *mut XlOper12) -> i32 {
 /// | 88 SET.NAME | 2 | served | 2 | x13 |
 /// | 16391 xlGetInst | 32 | 32 | 32 | x13 (also 32 in xlAutoOpen) |
 ///
+/// 379 RTD from a `$` function on a calculation thread answers 32 and the function runs again
+/// on the owner's thread, where it is served (rtd1 G, dc-8lrg4).
+///
 /// Still refused from `$` because Excel's answer is unmeasured or not modelled: 16401 event
-/// registration (Excel: 0), 379 RTD, 149 REGISTER, 201 UNREGISTER (see `run`).
+/// registration (Excel: 0), 149 REGISTER, 201 UNREGISTER (see `run`).
 fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
     if function == XL_GET_INST {
+        return Some(FAILED);
+    }
+    // Excel (rtd1 G, 2026-12-10): xlfRtd on a calculation thread answers xlretFailed (32) and
+    // the function is called again on the main thread (dc-8lrg4; the pool call reruns it).
+    if function == XLF_RTD && frame.state.borrow().calculation_thread {
+        frame.state.borrow_mut().rtd_refused_on_calculation_thread = true;
         return Some(FAILED);
     }
     let signature = frame.signature.as_ref()?;
@@ -758,12 +767,6 @@ fn run(
         return Err((
             NOT_THREAD_SAFE,
             "dc-snz.2: event registration from calculation workers is not modelled".into(),
-        ));
-    }
-    if frame.signature.as_ref().is_some_and(|s| s.thread_safe) && function == XLF_RTD {
-        return Err((
-            NOT_THREAD_SAFE,
-            "dc-snz.23: RTD requires the owning STA".into(),
         ));
     }
     if frame.signature.as_ref().is_some_and(|s| s.thread_safe)
@@ -1505,6 +1508,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
                 uses: Cell::new(1),
                 origin: frame.module.clone(),
                 cif,
+                rtd_on_owner: std::cell::Cell::new(false),
             }),
         );
         id
@@ -1820,6 +1824,7 @@ mod tests {
                 origin: module.clone(),
                 uses: std::cell::Cell::new(1),
                 cif: None,
+                rtd_on_owner: std::cell::Cell::new(false),
             });
             host.state
                 .borrow_mut()
@@ -1855,6 +1860,7 @@ mod tests {
             origin: visible.origin.clone(),
             uses: std::cell::Cell::new(1),
             cif: None,
+            rtd_on_owner: std::cell::Cell::new(false),
         });
         host.state
             .borrow_mut()
@@ -2108,6 +2114,7 @@ mod tests {
             origin,
             uses: std::cell::Cell::new(1),
             cif: None,
+            rtd_on_owner: std::cell::Cell::new(false),
         });
         let lease = Rc::downgrade(&registration);
         let mut pending = owned_pending(&host.state, &registration).unwrap();

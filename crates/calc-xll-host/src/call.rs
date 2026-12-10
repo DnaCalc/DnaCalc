@@ -628,6 +628,7 @@ fn register_hidden(
         uses: Cell::new(1),
         origin: frame.origin.clone(),
         cif,
+        rtd_on_owner: std::cell::Cell::new(false),
     });
     state.registrations.insert(id, registration.clone());
     registration
