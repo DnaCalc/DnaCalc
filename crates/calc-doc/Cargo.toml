@@ -18,7 +18,7 @@ calc-doc-model = { path = "../calc-doc-model" }
 # The VBA project container (compound file, MS-OVBA, source-only project writer), read and written
 # by the host-neutral CalcVBA crate through the pinned rev crates/calc-vba also uses. MIT; its two
 # dependencies are encoding_rs and codepage. Builds for wasm32-unknown-unknown.
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "a7593f5073f480184a2168a11d03e46f65530318" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "4f2c0f37f53e478df1f7be6515e88e5873b31e98" }
 # The formula language's one lexer, which moves a shared formula's text to each of its members.
 calc-fml = { path = "../calc-fml" }
 # The XML tokenizer under the package's lazy part readers. It expands no entity a document
