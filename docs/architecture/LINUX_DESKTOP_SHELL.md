@@ -29,10 +29,10 @@ Design note, 2026-11-13. Option B is implemented by dc-icq4.4. Options A and C r
 
 ## Add-ins, COM, VBA on Linux (facts)
 
-- **XLL: none.** An XLL is a Windows DLL that imports `XLCALL32`; `calc-xll-host` is `native-only`
-  and described as "Windows XLL loading" (`crates/calc-xll-host/Cargo.toml`), the desktop executables
-  export `MdCallBack12` (`apps/dna-calc-desktop/src/main.rs`). A Linux process cannot load it. A native `.so` add-in ABI would be a new
-  DNA Calc extension, not Excel, so it is out of scope (the engine does no more than Excel).
+- **XLL: recompiled ones only.** A Windows `.xll` file is refused. Since the owner's decision of 2026-11-28
+  (PORTABLE_EXECUTION.md 11.5) an add-in's source recompiled against our C header loads as an ELF library;
+  `calc-xll-host` and `calc-addin-host` do this in Linux tests, for C, Excel-DNA and xlOil add-ins. The
+  `dnacalc` program does not offer it yet ([MACOS_POLICY.md](../design/MACOS_POLICY.md) section 4).
 - **COM and RTD: none.** `calc-com-host` is `native-only` and answers `WM_GETOBJECT` on the shell's
   window chain; `calc-addin-host` modules are `cfg(windows)` (`crates/calc-addin-host/src/lib.rs`).
 - **VBA works.** `calc-vba` and `calc-host-vba` are portable or build on Linux; the runner's `run`
@@ -41,7 +41,8 @@ Design note, 2026-11-13. Option B is implemented by dc-icq4.4. Options A and C r
   `unguarded` should mean for `Shell`, `Environ` and
   file paths on Linux is open (see Open questions).
 - So on Linux every shell option has the same add-in answer: VBA modules and VBA `.xlam` add-ins
-  yes through the server, XLL and COM add-ins a typed refusal naming the platform.
+  yes through the server; XLL and COM add-ins a typed refusal naming the platform, until `dnacalc`
+  loads recompiled ones.
 
 ## Options
 
