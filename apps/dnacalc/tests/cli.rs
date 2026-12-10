@@ -1269,6 +1269,54 @@ End Function
 #[path = "support/native_addin.rs"]
 mod native_addin;
 
+/// Native-only: compiles a C add-in and verifies a recalculated file cache.
+#[cfg(target_os = "linux")]
+#[test]
+fn recalc_save_replaces_an_old_native_addin_cache() {
+    use calc_doc::model::value::{CellKey, ExcelText, WorksheetErrorCode};
+    use calc_doc::model::{CachedValue, CellInput, FormulaText, OpBatch, WorkbookOp};
+    use std::sync::Arc;
+
+    let library = native_addin::build();
+    let stale = temp("recalc-addin-stale.xlsx");
+    let saved = temp("recalc-addin-output.xlsx");
+    let source = Arc::new(calc_doc::MemorySource::new(calc_doc::blank_package()));
+    let document = calc_doc::open(source, &Default::default()).unwrap();
+    let loaded = calc_doc::load(&document, &mut Default::default()).unwrap();
+    let cells = [1, 2].map(|row| CellKey::new(loaded.sheets()[0].id(), row, 1).unwrap());
+    let operations = cells.into_iter().zip(["DnaPortableAdd(19,23)", "A1+1"]).map(|(at, text)| {
+        let text = ExcelText::from_utf16_code_units(text.encode_utf16().collect());
+        WorkbookOp::SetCell { at, input: CellInput::Formula(FormulaText::new(text).unwrap()) }
+    }).collect();
+    let model = loaded.model();
+    let edited = calc_doc::prepare_edit(model, &OpBatch { base: model.revision(), operations })
+        .unwrap()
+        .into_model();
+    let old_caches = cells.into_iter().map(|at| (at, CachedValue::Error(WorksheetErrorCode::Name))).collect();
+    let snapshot = loaded.snapshot_with_values(&edited, old_caches);
+    let mut bytes = Vec::new();
+    calc_doc::write(calc_doc::prepare_save(&snapshot, &Default::default()).unwrap(), &mut bytes).unwrap();
+    std::fs::write(&stale, bytes).unwrap();
+    let (before, code, _) = dnacalc(&["get", &stale, "A1", "A2", "--json"]);
+    assert_eq!(code, 0, "{before}");
+    for cell in before["cells"].as_array().unwrap() {
+        assert_eq!(cell["cached"]["value"], "Name", "{cell}");
+    }
+
+    let (recalc, code, _) = dnacalc(&[
+        "recalc", &stale, "--addin", library.to_str().unwrap(), "--macro-level", "unguarded",
+        "--out", &saved, "--json",
+    ]);
+    assert_eq!(code, 0, "{recalc}");
+    assert_eq!(recalc["calculated"], 2, "{recalc}");
+    let (after, code, _) = dnacalc(&["get", &saved, "A1", "A2", "--json"]);
+    assert_eq!(code, 0, "{after}");
+    // Reopen without the add-in so the fresh result cannot mask an old saved cache.
+    for (cell, value) in after["cells"].as_array().unwrap().iter().zip([42.0, 43.0]) {
+        assert_eq!(cell["cached"]["value"], value, "{cell}");
+    }
+}
+
 /// Native-only: compiles a C add-in and invokes it from an authored workbook.
 #[cfg(target_os = "linux")]
 #[test]

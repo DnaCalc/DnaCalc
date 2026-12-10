@@ -365,7 +365,7 @@ pub(super) fn relative_target(from: &str, to: &str) -> String {
 }
 
 /// The changes an authored save makes to the package for `edit`; none when the edited model's
-/// cells and skin layout are the loaded ones and no cache-state write was requested.
+/// cells, formula caches and skin layout are the loaded ones and no cache-state write was requested.
 pub(super) fn plan(
     package: &Package,
     edit: &Edited,
@@ -567,7 +567,21 @@ pub(super) fn plan(
         || !changes.iter().all(SheetChanges::is_empty)
         || moved.is_some()
         || formats.iter().any(|formats| !formats.is_empty())
-        || model.definitions().styles().runs.iter().next().is_some();
+        || model.definitions().styles().runs.iter().next().is_some()
+        || values.as_ref().is_some_and(|values| {
+            let sheets_by_id: BTreeMap<_, _> = sheets.iter().map(|sheet| (sheet.id(), sheet)).collect();
+            values.iter().any(|(at, value)| {
+                sheets_by_id
+                    .get(&at.sheet())
+                    .and_then(|sheet| {
+                        sheet
+                            .formula(at.row(), at.column())
+                            .and_then(crate::FormulaRecord::cache)
+                            .or_else(|| sheet.value_cache(at.row(), at.column()))
+                    })
+                    .is_none_or(|cache| cache.value() != value)
+            })
+        });
     let mut layout = layout_changes(package, edit)?;
     let mut out = Changes::default();
     // A defined name's formula an edit changed (rows or columns inserted or deleted, cells moved).
