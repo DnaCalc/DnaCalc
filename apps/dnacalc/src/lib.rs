@@ -61,6 +61,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
+         --vba-backend vm3|jit  explicitly select the file project's VBA execution engine
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
@@ -117,6 +118,7 @@ pub(crate) struct Cli {
     pub(crate) all_macros: bool,
     pub(crate) fixtures: bool,
     pub(crate) steps: u64,
+    pub(crate) vba_backend: Option<calc_host_vba::Backend>,
     pub(crate) locale: String,
     pub(crate) portability_host: Option<String>,
     pub(crate) dialog_answers: Option<String>,
@@ -145,6 +147,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         all_macros: false,
         fixtures: false,
         steps: session::MAX_VBA_STEPS,
+        vba_backend: None,
         locale: "en-US".into(),
         portability_host: None,
         dialog_answers: None,
@@ -182,6 +185,14 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             "--key" if cli.command == "run" => cli.run_actions.push(RunAction::Key(value("an Excel key")?)),
             "--calculate" if cli.command == "run" => cli.run_actions.push(RunAction::Calculate),
             "--macro" => cli.macro_name = Some(value("Module.Proc")?),
+            "--vba-backend" if cli.command == "run" => {
+                let backend = value("vm3 or jit")?;
+                cli.vba_backend = Some(match backend.as_str() {
+                    "vm3" => calc_host_vba::Backend::Interpreter,
+                    "jit" => calc_host_vba::Backend::Jit,
+                    _ => return Err(fail(format!("--vba-backend {backend:?}: expected vm3 or jit"))),
+                });
+            }
             "--arg" => cli.macro_args.push(value("a value")?),
             "--locale" => cli.locale = value("a culture such as en-US")?,
             "--host" if cli.command == "portability" => cli.portability_host = Some(value("a host kind or all")?),
