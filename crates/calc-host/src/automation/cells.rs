@@ -20,6 +20,12 @@ impl WorkbookAutomation {
         handlers.on("Range", "Copy", InvokeKind::Method, Self::range_copy);
         handlers.on("Range", "Cut", InvokeKind::Method, Self::range_cut);
         handlers.on("Range", "Sort", InvokeKind::Method, Self::range_sort);
+        handlers.on(
+            "Range",
+            "AutoFill",
+            InvokeKind::Method,
+            Self::range_auto_fill,
+        );
     }
 
     fn range_insert(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -34,6 +40,61 @@ impl WorkbookAutomation {
     }
     fn range_cut(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.copy_range(target, call, true)
+    }
+
+    /// AutoFill includes the source in Destination. The fill plan takes only the extension.
+    fn range_auto_fill(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        if !matches!(
+            call.arg(1),
+            AutoValue::Missing
+                | AutoValue::I2(0)
+                | AutoValue::I4(0)
+                | AutoValue::R4(0.0)
+                | AutoValue::R8(0.0)
+        ) {
+            return Err(AutoError::not_modelled("Range.AutoFill Type", super::OWNER));
+        }
+        let AutoValue::Object(destination) = call.arg(0) else {
+            return Err(geometry::type_mismatch());
+        };
+        let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }) = &destination.key
+        else {
+            return Err(geometry::type_mismatch());
+        };
+        self.mutate(target, call, |session, source| {
+            let source = source.ok_or_else(geometry::type_mismatch)?;
+            let destination = self.resolve(&mut Access::Session(session, false), held)?;
+            let layout = || {
+                AutoError::not_modelled("Range.AutoFill destination layout", super::OWNER)
+            };
+            let ([source], [destination]) = (source.areas(), destination.areas()) else {
+                return Err(layout());
+            };
+            if source.first() != destination.first() {
+                return Err(layout());
+            }
+            let a = source.last();
+            let b = destination.last();
+            let (row, column, down) = if a.row() < b.row() && a.column() == b.column() {
+                (a.row() + 1, source.first().column(), true)
+            } else if a.column() < b.column() && a.row() == b.row() {
+                (source.first().row(), a.column() + 1, false)
+            } else {
+                return Err(layout());
+            };
+            let first =
+                CellKey::new(source.sheet(), row, column).expect("first cell of the extension");
+            let extension = GridArea::new(first, b).expect("extension inside the destination");
+            self.guard_area(session, extension)?;
+            let plan = crate::prepare_fill_handle(session.host(), *source, extension, down, false)
+                .map_err(|why| {
+                    AutoError::not_modelled(format!("Range.AutoFill: {why}"), super::OWNER)
+                })?;
+            Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)))
+        })
     }
 
     /// Copy or Cut with a Destination: the copy and paste of the grid (values, formulas relocated, formats;

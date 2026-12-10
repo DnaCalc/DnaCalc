@@ -4961,6 +4961,35 @@ fn dc_xki2a__range_clear_removes_contents_and_formats() {
     ));
 }
 
+/// Excel Range.AutoFill extends the series based on the source inside the destination.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__autofill_default_extends_a_source_within_the_destination() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["1"], &["2"]]);
+    fill(&host, (6, 1), &[&["97"]]);
+    let source = range(&model, "A1:A2");
+    let destination = range(&model, "A1:A5");
+    invoke_kind(
+        &model,
+        &source,
+        "AutoFill",
+        InvokeKind::Method,
+        vec![AutoValue::Object(destination), AutoValue::I4(0)],
+    )
+    .unwrap();
+    for (row, want) in [1.0, 2.0, 3.0, 4.0, 5.0, 97.0].into_iter().enumerate() {
+        let address = format!("A{}", row + 1);
+        assert!(
+            matches!(
+                invoke(&model, &range(&model, &address), "Value2", vec![]).unwrap(),
+                AutoValue::R8(actual) if actual == want
+            ),
+            "{address}"
+        );
+    }
+}
+
 /// E11 in 2026-11-14-om-probes: equal-sized areas each receive the same array.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
