@@ -304,6 +304,8 @@ pub struct Shape {
     pub id: u32,
     /// `cNvPr name`, e.g. `Rectangle 1`.
     pub name: String,
+    /// The saved DrawingML macro assignment, if any.
+    pub macro_name: Option<String>,
     pub kind: ShapeKind,
     /// The anchor of a top-level object. A group's children carry their group's anchor.
     pub anchor: ChartAnchor,
@@ -372,6 +374,7 @@ impl Shape {
         Shape {
             id,
             name,
+            macro_name: None,
             kind,
             anchor,
             edit_as: None,

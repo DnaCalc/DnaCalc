@@ -397,6 +397,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     let fail = |detail: &str| refuse(shape, detail);
     let id = remap.get(&shape.id).copied().unwrap_or(shape.id);
     let geometry = shape.geometry.as_deref().unwrap_or("rect");
+    let mut macro_name = Vec::new();
+    attribute_value(shape.macro_name.as_deref().unwrap_or_default(), &mut macro_name);
+    let macro_name = String::from_utf8(macro_name).expect("attributes are UTF-8");
     let mut xfrm = String::from("<a:xfrm");
     if shape.rotation != 0 {
         xfrm.push_str(&format!(" rot=\"{}\"", shape.rotation));
@@ -490,7 +493,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         let descr = String::from_utf8(descr).expect("descriptions are UTF-8");
         out.extend(
             format!(
-                "<xdr:pic macro=\"\"><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{descr}{hidden}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{descr}{hidden}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
             )
             .as_bytes(),
         );
@@ -499,7 +502,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else if shape.kind == ShapeKind::Connector {
         out.extend(
             format!(
-                "<xdr:cxnSp macro=\"\"><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvCxnSpPr>"
+                "<xdr:cxnSp macro={macro_name}><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvCxnSpPr>"
             )
             .as_bytes(),
         );
@@ -516,7 +519,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
+                "<xdr:sp macro={macro_name} textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
                 if text_box { " txBox=\"1\"" } else { "" }
             )
             .as_bytes(),

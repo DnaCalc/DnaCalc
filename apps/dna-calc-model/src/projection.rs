@@ -1282,6 +1282,8 @@ pub enum Request {
     RunVbaProcedure {
         procedure: String,
     },
+    /// Click a drawing or Forms button, resolving the saved assignment in the workbook.
+    ClickShape { sheet: Sheet, id: u32 },
 }
 
 /// Access mode for a browser session mount.
@@ -1432,6 +1434,7 @@ impl Request {
                 | Self::TakeMountWrites
                 | Self::CloseBrowserStorage
                 | Self::RunVbaProcedure { .. }
+                | Self::ClickShape { .. }
                 | Self::Intent(_)
                 | Self::LoadVbaModule { .. }
                 | Self::LoadVbaProject { .. }

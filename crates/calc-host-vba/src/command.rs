@@ -5,7 +5,7 @@
 //! whether or not VBA caught the error. A procedure call is not an automatic event: events have
 //! their own delivery records (`HostSession::workbook_event_failures`).
 use super::{DialogAnswers, DialogCall, WorkbookEvents};
-use calc_host::automation::BookTarget;
+use calc_host::automation::{BookTarget, WorkbookAutomation};
 use calc_host::HostSession;
 use calc_host::portability::Need;
 pub use calc_vba::events::{
@@ -18,6 +18,8 @@ use std::rc::Rc;
 pub enum InvocationKind {
     /// The command route (`dnacalc run`, a host command): a caller named the procedure.
     Command,
+    /// The user chose a worksheet drawing with an assigned macro.
+    ShapeClick,
 }
 
 /// One request the execution policy denied during an invocation.
@@ -123,7 +125,7 @@ impl WorkbookEvents {
         request: &str,
         arguments: &[ProcedureArg],
     ) -> InvocationRecord {
-        self.run_procedure_inner(session, request, arguments, None)
+        self.run_procedure_inner(session, request, arguments, None, None)
     }
 
     /// Let an interactive carrier receive any presentation requests emitted by the procedure.
@@ -145,7 +147,92 @@ impl WorkbookEvents {
         arguments: &[ProcedureArg],
         answers: &DialogAnswers,
     ) -> InvocationRecord {
-        self.run_procedure_inner(session, request, arguments, Some(answers))
+        self.run_procedure_inner(session, request, arguments, Some(answers), None)
+    }
+
+    /// Deliver the drawing click from its saved assignment in a workbook with an enabled project.
+    pub fn click_shape(
+        self: &Rc<Self>,
+        session: &mut HostSession,
+        sheet: calc_value::SheetId,
+        id: u32,
+        answers: Option<&DialogAnswers>,
+    ) -> Result<InvocationRecord, String> {
+        let host = session.host();
+        if let Some(button) = host.model().definitions().controls(sheet).iter()
+            .find(|control| control.id == id && control.kind == "Button" && control.macro_name.is_some())
+        {
+            let member = format!("Forms button click ({})", button.name);
+            return Ok(self.record_shape_refusal(member, "dc-zu9zr"));
+        }
+        let shape = host.shapes(sheet).iter().find(|shape| shape.id == id && !shape.hidden)
+            .ok_or_else(|| "The drawing is unavailable.".to_owned())?;
+        let assignment = shape.macro_name.clone()
+            .ok_or_else(|| "The drawing has no assigned macro.".to_owned())?;
+        let caller = shape.name.clone();
+        if shape.kind != calc_host::ShapeKind::Shape {
+            return Ok(self.record_shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf"));
+        }
+        Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)))
+    }
+
+    fn record_shape_refusal(&self, member: String, owner: &str) -> InvocationRecord {
+        let record = InvocationRecord {
+            entry: member.clone(),
+            kind: InvocationKind::ShapeClick,
+            outcome: Outcome::Refused {
+                reason: format!("DNA Calc does not model {member} yet ({owner})"),
+                member,
+                owner: owner.to_owned(),
+            },
+            denials: vec![],
+            allowed: 0,
+            dialogs: vec![],
+        };
+        self.invocations.borrow_mut().push(record.clone());
+        record
+    }
+
+    fn resolve_shape_action(&self, assignment: &str) -> Result<ProcedureEntry, Outcome> {
+        let missing = || Outcome::RuntimeError {
+            number: 1004,
+            description: cannot_run(assignment).description(),
+            source: "Microsoft Excel".into(),
+        };
+        let request = match assignment.rsplit_once('!') {
+            Some((book, request)) => {
+                let book = unquote_book(book);
+                if book != "[0]" && !self.automation.matches_workbook_name(&book).unwrap_or(false) {
+                    let member = format!("Shape.OnAction in workbook {book}");
+                    return Err(Outcome::Refused {
+                        reason: format!("DNA Calc does not model {member} yet (dc-s5kcf)"),
+                        member,
+                        owner: "dc-s5kcf".into(),
+                    });
+                }
+                request
+            }
+            None => assignment,
+        };
+        let request = request.trim();
+        if self.is_document_macro(request) {
+            return Err(Outcome::Refused {
+                member: format!("Shape.OnAction {request}"),
+                owner: "dc-o7nk0".into(),
+                reason: "CalcVBA cannot invoke a public macro on the bound worksheet (dc-o7nk0)".into(),
+            });
+        }
+        let entry = self.resolve(request).map_err(|_| missing())?;
+        if entry.kind != ProcedureKind::Sub || !entry.parameters.is_empty() {
+            return Err(missing());
+        }
+        Ok(entry)
+    }
+
+    fn is_document_macro(&self, request: &str) -> bool {
+        request.split_once('.').is_some_and(|(module, _)| {
+            self.worksheet_modules.contains(&module.to_ascii_lowercase())
+        })
     }
 
     fn run_procedure_inner(
@@ -154,12 +241,17 @@ impl WorkbookEvents {
         request: &str,
         arguments: &[ProcedureArg],
         answers: Option<&DialogAnswers>,
+        shape: Option<&str>,
     ) -> InvocationRecord {
-        let record = match self.resolve(request) {
-            Err(why) => InvocationRecord {
+        let (kind, entry) = match shape {
+            Some(_) => (InvocationKind::ShapeClick, self.resolve_shape_action(request)),
+            None => (InvocationKind::Command, self.resolve(request).map_err(Outcome::NotCallable)),
+        };
+        let record = match entry {
+            Err(outcome) => InvocationRecord {
                 entry: request.to_owned(),
-                kind: InvocationKind::Command,
-                outcome: Outcome::NotCallable(why),
+                kind,
+                outcome,
                 denials: vec![],
                 allowed: 0,
                 dialogs: vec![],
@@ -171,12 +263,13 @@ impl WorkbookEvents {
                 let _ = session.drain_formula_audit();
                 let mut execute = || {
                     self.automation.with_event_session(session, self.file_project, || {
-                        self.project.run_procedure_recorded(
-                            &entry.module,
-                            &entry.name,
-                            arguments,
-                            self.max_steps,
-                        )
+                        let call = || self.project.run_procedure_recorded(
+                            &entry.module, &entry.name, arguments, self.max_steps,
+                        );
+                        match shape {
+                            Some(name) => WorkbookAutomation::with_shape_caller(name, call),
+                            None => call(),
+                        }
                     })
                 };
                 let ((result, object_denials), dialogs) = match answers {
@@ -259,7 +352,7 @@ impl WorkbookEvents {
                 };
                 InvocationRecord {
                     entry: format!("{}.{}", entry.module, entry.name),
-                    kind: InvocationKind::Command,
+                    kind,
                     outcome,
                     allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
                     denials,
@@ -325,6 +418,14 @@ fn cannot_run(name: &str) -> calc_object_model::AutoError {
     )
 }
 
+fn unquote_book(book: &str) -> String {
+    let book = book.trim();
+    book.strip_prefix('\'')
+        .and_then(|quoted| quoted.strip_suffix('\''))
+        .unwrap_or(book)
+        .replace("''", "'")
+}
+
 impl WorkbookEvents {
     /// `Application.Run "Name", args...` from a running procedure: the same invocation, nested.
     /// Excel's own errors: an unknown macro raises 1004 with its message; the macro's run-time
@@ -372,12 +473,7 @@ impl WorkbookEvents {
         }
         let request = match name.rsplit_once('!') {
             Some((book, request)) => {
-                let book = book.trim();
-                let book = book
-                    .strip_prefix('\'')
-                    .and_then(|quoted| quoted.strip_suffix('\''))
-                    .unwrap_or(book)
-                    .replace("''", "'");
+                let book = unquote_book(book);
                 match self.automation.locate_book(&book)? {
                     BookTarget::This => request,
                     BookTarget::Other(Some(runner)) => {
@@ -428,6 +524,9 @@ impl WorkbookEvents {
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
         use calc_object_model::{AutoError, AutoValue};
         let request = request.trim().trim_matches('\'');
+        if self.is_document_macro(request) {
+            return Err(AutoError::not_modelled(format!("_Application.Run {request}"), "dc-o7nk0"));
+        }
         let entry = self.resolve(request).map_err(|_| cannot_run(name))?;
         let mut args = Vec::new();
         for argument in arguments {
@@ -507,6 +606,48 @@ mod tests {
         assert!(matches!(other, Err(AutoError::Excel { number: 1004, .. })), "{other:?}");
         let same = run(&mut session, &owner, &[AutoValue::text("'TEST BOOK.xlsm'!Module1.Answer")]);
         assert!(matches!(same, Ok(AutoValue::R8(42.0))), "{same:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_s5kcf_application_run_requires_a_worksheet_module_qualifier() {
+        let host = HostOptions::default();
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_doc::blank_package()).named("Click.xlsm")),
+            &OpenPolicy::default(),
+            host,
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let owner = crate::prepare(
+            &crate::Placement::thread_default(),
+            session.host(),
+            "Click.xlsm",
+            &[
+                crate::ModuleSource {
+                    name: "Sheet1".into(),
+                    target: crate::ModuleTarget::Worksheet(sheet),
+                    source: "Public Function SheetAction() As Long\n SheetAction = 1\nEnd Function".into(),
+                },
+                crate::ModuleSource {
+                    name: "Module1".into(),
+                    target: crate::ModuleTarget::Standard,
+                    source: "Public Function StandardAction() As Long\n StandardAction = 2\nEnd Function".into(),
+                },
+            ],
+            100_000,
+            None,
+        )
+        .unwrap();
+        owner.clone().install(&mut session);
+        for name in ["SheetAction", "'Click.xlsm'!SheetAction"] {
+            let result = run(&mut session, &owner, &[AutoValue::text(name)]);
+            assert!(matches!(result, Err(AutoError::Excel { number: 1004, .. })), "{name}: {result:?}");
+        }
+        let standard = run(&mut session, &owner, &[AutoValue::text("StandardAction")]);
+        assert!(matches!(standard, Ok(AutoValue::R8(2.0))), "{standard:?}");
+        let qualified = run(&mut session, &owner, &[AutoValue::text("Sheet1.SheetAction")]);
+        assert!(matches!(qualified, Err(AutoError::NotModelled { owner: "dc-o7nk0", .. })), "{qualified:?}");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

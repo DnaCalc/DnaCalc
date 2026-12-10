@@ -156,7 +156,10 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
     };
     let mut invocation = json!({
         "entry": record.entry,
-        "invocation": "command",
+        "invocation": match record.kind {
+            calc_host_vba::InvocationKind::Command => "command",
+            calc_host_vba::InvocationKind::ShapeClick => "shape-click",
+        },
         "outcome": outcome,
         "denials": record.denials.iter().map(|d| json!({
             "capability": d.capability, "subject": d.subject, "layer": d.layer,
