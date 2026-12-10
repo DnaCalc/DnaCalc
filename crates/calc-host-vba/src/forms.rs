@@ -1,14 +1,17 @@
 //! The control names of a UserForm, read from the form's designer storage (`f` stream, MS-OFORMS
 //! 2.2.10 `FormControl`, `FormSiteData`, `OleSiteConcreteControl`). The names are what the form's
 //! code and every module that shows the form refer to (`TextBox1.Text`, `UserForm1.ListBox1`).
-//! Nothing else of the form is read: no property, position or picture; a control's class is not
-//! needed to compile code against it (dc-1jia7).
+//! Site IDs and promotion flags connect nested designer storages to the form's members.
+//! The reader supplies the binder with control names (dc-1jia7).
 //!
 //! Layout facts: CalcForms `ms_oforms_persistence_facts.v1.json` (MS-OFORMS revision 9.1): field
 //! order, the `FormPropMask`, `FormFlags`, `SitePropMask` and `FormObjectDepthTypeCount` bit
 //! layouts, `CountOfBytesWithCompressionFlag`.
 
-use std::io::{Cursor, Read};
+use std::{
+    io::{Cursor, Read},
+    path::{Path, PathBuf},
+};
 
 /// A form whose designer storage cannot be read says why; the caller declares no controls.
 #[derive(Debug, PartialEq, Eq)]
@@ -65,9 +68,16 @@ const FORM_FLAG_DONTSAVECLASSTABLE: u32 = 1 << 15;
 const TEXT_PROPS_GUID: [u8; 16] =
     [0x20, 0x09, 0xC2, 0xAF, 0x4E, 0xDA, 0xCE, 0x11, 0xB9, 0x43, 0x00, 0xAA, 0x00, 0x68, 0x87, 0xB4];
 
-/// Reads the names of the embedded controls from the form's `f` stream, in site order.
-/// `code_page` decodes names stored compressed (one byte a character).
-pub fn control_names(f: &[u8], code_page: u16) -> Result<Vec<String>, FormReadError> {
+const SITE_FLAG_STREAMED: u32 = 1 << 4;
+const SITE_FLAG_PROMOTE_CONTROLS: u32 = 1 << 18;
+
+struct ControlSite {
+    name: String,
+    promoted_children: Option<u32>,
+}
+
+/// Reads the embedded controls from the form's `f` stream in site order.
+fn control_sites(f: &[u8], code_page: u16) -> Result<Vec<ControlSite>, FormReadError> {
     let mut r = Reader { bytes: f, at: 0 };
     let (minor, major) = (r.u8()?, r.u8()?);
     if (minor, major) != (0, 4) {
@@ -123,6 +133,9 @@ pub fn control_names(f: &[u8], code_page: u16) -> Result<Vec<String>, FormReadEr
     let sites = r.u32()? as usize;
     let cb_sites = r.u32()? as usize;
     let start = r.at;
+    if sites > cb_sites / 8 || cb_sites > f.len() - start {
+        return bad("the site count or size exceeds the site data");
+    }
     // SiteDepthsAndTypes: Depth, then TypeOrCount (7 bits; bit 7 says it is a count of consecutive
     // controls sharing the type, which follows).
     let mut counted = 0usize;
@@ -140,14 +153,14 @@ pub fn control_names(f: &[u8], code_page: u16) -> Result<Vec<String>, FormReadEr
         return bad("site depths do not add up to the site count");
     }
     r.align(4, start)?;
-    let mut names = Vec::with_capacity(sites);
+    let mut controls = Vec::with_capacity(sites);
     for _ in 0..sites {
-        names.push(site_name(&mut r, code_page)?);
+        controls.push(control_site(&mut r, code_page)?);
     }
     if r.at - start != cb_sites {
         return bad("sites do not fill the byte count the site data states");
     }
-    Ok(names)
+    Ok(controls)
 }
 
 fn skip_picture(r: &mut Reader<'_>) -> Result<(), FormReadError> {
@@ -160,8 +173,8 @@ fn skip_picture(r: &mut Reader<'_>) -> Result<(), FormReadError> {
     Ok(())
 }
 
-/// One `OleSiteConcreteControl`: the name of the control (empty when the site has none).
-fn site_name(r: &mut Reader<'_>, code_page: u16) -> Result<String, FormReadError> {
+/// One `OleSiteConcreteControl`, with an ID for any storage that promotes its children.
+fn control_site(r: &mut Reader<'_>, code_page: u16) -> Result<ControlSite, FormReadError> {
     r.u16()?; // Version
     let cb = r.u16()? as usize;
     let site = r.take(cb)?;
@@ -175,9 +188,16 @@ fn site_name(r: &mut Reader<'_>, code_page: u16) -> Result<String, FormReadError
     if present(0) {
         name_data = Some(s.u32()?);
     }
+    let mut id = None;
+    let mut flags = 0;
     for bit in [1, 2, 3, 4, 5] {
         if present(bit) {
-            s.u32()?; // TagData, ID, HelpContextID, BitFlags, ObjectStreamSize
+            let value = s.u32()?; // TagData, ID, HelpContextID, BitFlags, ObjectStreamSize
+            match bit {
+                2 => id = Some(value),
+                4 => flags = value,
+                _ => {}
+            }
         }
     }
     for bit in [6, 7, 9] {
@@ -192,12 +212,19 @@ fn site_name(r: &mut Reader<'_>, code_page: u16) -> Result<String, FormReadError
         }
     }
     s.align(4, origin)?;
-    let Some(name_data) = name_data else {
-        return Ok(String::new());
+    let name = match name_data {
+        Some(data) => {
+            let length = (data & 0x7FFF_FFFF) as usize;
+            let compressed = data & 0x8000_0000 != 0;
+            decode(s.take(length)?, compressed, code_page)
+        }
+        None => String::new(),
     };
-    let (length, compressed) = ((name_data & 0x7FFF_FFFF) as usize, name_data & 0x8000_0000 != 0);
-    let bytes = s.take(length)?;
-    Ok(decode(bytes, compressed, code_page))
+    // MS-OFORMS 2.5.4.1 promotes members of Frame, MultiPage and Page to their parent.
+    let promoted_children = id.filter(|_| {
+        flags & (SITE_FLAG_PROMOTE_CONTROLS | SITE_FLAG_STREAMED) == SITE_FLAG_PROMOTE_CONTROLS
+    });
+    Ok(ControlSite { name, promoted_children })
 }
 
 fn decode(bytes: &[u8], compressed: bool, _code_page: u16) -> String {
@@ -276,32 +303,58 @@ fn is_identifier(name: &str) -> bool {
         && name.chars().count() <= 255
 }
 
-/// The `f` stream of the form `module` in the project blob, when the blob has a storage for it.
-pub fn designer_stream(project: &[u8], module: &str) -> Result<Option<Vec<u8>>, FormReadError> {
-    let mut compound = cfb::CompoundFile::open(Cursor::new(project))
-        .map_err(|e| FormReadError(format!("project storage: {e}")))?;
-    let path = format!("/{module}/f");
-    if !compound.exists(&path) {
-        return Ok(None);
-    }
-    let mut stream = compound
-        .open_stream(&path)
-        .map_err(|e| FormReadError(format!("{path}: {e}")))?;
+fn designer_sites(
+    compound: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    storage: &Path,
+    code_page: u16,
+) -> Result<Vec<ControlSite>, FormReadError> {
+    let path = storage.join("f");
     let mut bytes = Vec::new();
-    stream
-        .read_to_end(&mut bytes)
-        .map_err(|e| FormReadError(format!("{path}: {e}")))?;
-    Ok(Some(bytes))
+    compound
+        .open_stream(&path)
+        .and_then(|mut stream| stream.read_to_end(&mut bytes))
+        .map_err(|error| FormReadError(format!("{}: {error}", path.display())))?;
+    control_sites(&bytes, code_page)
 }
 
-/// The names of the controls of the form `module` in the project blob: none when the blob has no
-/// designer storage for it or the storage is not a readable form stream.
+/// The designer members of `module`, including controls promoted through linked child storages.
 pub fn controls_of(project: &[u8], module: &str, code_page: u16) -> Vec<String> {
-    designer_stream(project, module)
-        .ok()
-        .flatten()
-        .and_then(|f| control_names(&f, code_page).ok())
-        .unwrap_or_default()
+    let Ok(mut compound) = cfb::CompoundFile::open(Cursor::new(project)) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut pending = vec![PathBuf::from(format!("/{module}"))];
+    while let Some(storage) = pending.pop() {
+        let Ok(sites) = designer_sites(&mut compound, &storage, code_page) else {
+            continue;
+        };
+        let ids: Vec<_> = sites.iter().rev().filter_map(|site| site.promoted_children).collect();
+        if !ids.is_empty() {
+            let children: Vec<_> = compound
+                .read_storage(&storage)
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter(|entry| entry.is_storage())
+                .filter_map(|entry| {
+                    // Excel names its stored children i<site ID>, sometimes zero-padded.
+                    let digits = entry.name().strip_prefix(['i', 'I'])?;
+                    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                        return None;
+                    }
+                    Some((digits.parse::<u32>().ok()?, entry.path().to_path_buf()))
+                })
+                .collect();
+            for id in ids {
+                let mut matches = children.iter().filter(|(candidate, _)| *candidate == id);
+                if let Some((_, child)) = matches.next() && matches.next().is_none() {
+                    pending.push(child.clone());
+                }
+            }
+        }
+        names.extend(sites.into_iter().map(|site| site.name));
+    }
+    names
 }
 
 #[cfg(test)]
@@ -311,7 +364,45 @@ mod form_stream;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::form_stream::{Font, form_stream as author};
+    use super::form_stream::{Font, form_stream as author, form_stream_with_site_data};
+
+    fn control_names(f: &[u8], code_page: u16) -> Result<Vec<String>, FormReadError> {
+        Ok(control_sites(f, code_page)?.into_iter().map(|site| site.name).collect())
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn form_members_include_promoted_controls_from_linked_child_storages() {
+        use std::io::Write;
+
+        // The Frame promotes its children. The other container does not.
+        let root = form_stream_with_site_data(&[
+            ("Frame1", true, Some((6, 1 << 18))),
+            ("Other1", true, Some((7, 0))),
+        ], Font::None);
+        let frame = form_stream_with_site_data(&[
+            ("NestedCheck", true, None),
+            ("NestedFrame", true, Some((8, 1 << 18))),
+        ], Font::None);
+        let inner = author(&[("NestedText", true)], Font::None);
+        let private = author(&[("PrivateChild", true)], Font::None);
+        let mut compound = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        for (path, stream) in [
+            ("/TestForm/f", root),
+            ("/TestForm/i06/f", frame),
+            ("/TestForm/i06/i8/f", inner),
+            ("/TestForm/i07/f", private.clone()),
+            ("/TestForm/i09/f", private),
+        ] {
+            compound.create_storage_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+            compound.create_stream(path).unwrap().write_all(&stream).unwrap();
+        }
+        let project = compound.into_inner().into_inner();
+        assert_eq!(
+            controls_of(&project, "TestForm", 1252),
+            ["Frame1", "Other1", "NestedCheck", "NestedFrame", "NestedText"],
+        );
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

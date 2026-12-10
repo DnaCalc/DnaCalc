@@ -1,6 +1,6 @@
 //! Authors a UserForm designer `f` stream (MS-OFORMS 2.2.10 `FormControl` with `FormSiteData`)
 //! for tests: a synthetic control, never an Excel observation. Only what the reader needs is
-//! written: the form's font, and one site per name with just its `Name`.
+//! written: the form's font and each site's name, with optional IDs and flags for nested controls.
 #![allow(dead_code)]
 
 /// How the form's font is stored (`FormStreamData.GuidAndFont`).
@@ -12,6 +12,15 @@ pub enum Font {
 }
 
 pub fn form_stream(names: &[(&str, bool)], font: Font) -> Vec<u8> {
+    let sites: Vec<_> = names
+        .iter()
+        .map(|&(name, compressed)| (name, compressed, None))
+        .collect();
+    form_stream_with_site_data(&sites, font)
+}
+
+/// A site's optional ID and SITE_FLAG follow its NameData field.
+pub fn form_stream_with_site_data(sites: &[(&str, bool, Option<(u32, u32)>)], font: Font) -> Vec<u8> {
     let mut out = vec![0, 4];
     // FormControl: PropMask (fFont), DataBlock (Font marker 0xFFFF, padded to 4).
     let (mask, data): (u32, &[u8]) = match font {
@@ -38,29 +47,35 @@ pub fn form_stream(names: &[(&str, bool)], font: Font) -> Vec<u8> {
     }
     // FormSiteData: no class table entries, then the site count and byte count.
     out.extend(0u16.to_le_bytes());
-    out.extend((names.len() as u32).to_le_bytes());
-    let mut sites = Vec::new();
+    out.extend((sites.len() as u32).to_le_bytes());
+    let mut site_data = Vec::new();
     // SiteDepthsAndTypes: depth 0, a single control of site type 1 (ST_Ole) each.
-    for _ in names {
-        sites.extend([0u8, 1]);
+    for _ in sites {
+        site_data.extend([0u8, 1]);
     }
-    while sites.len() % 4 != 0 {
-        sites.push(0);
+    while site_data.len() % 4 != 0 {
+        site_data.push(0);
     }
-    for (name, compressed) in names {
+    for (name, compressed, properties) in sites {
         let bytes: Vec<u8> = if *compressed {
             name.bytes().collect()
         } else {
             name.encode_utf16().flat_map(u16::to_le_bytes).collect()
         };
         let name_data = bytes.len() as u32 | if *compressed { 0x8000_0000 } else { 0 };
-        sites.extend(0u16.to_le_bytes()); // Version
-        sites.extend(((4 + 4 + bytes.len()) as u16).to_le_bytes()); // cbSite
-        sites.extend(1u32.to_le_bytes()); // SitePropMask: fName
-        sites.extend(name_data.to_le_bytes());
-        sites.extend(bytes);
+        let extra = if properties.is_some() { 8 } else { 0 };
+        let mask: u32 = if properties.is_some() { 1 | (1 << 2) | (1 << 4) } else { 1 };
+        site_data.extend(0u16.to_le_bytes()); // Version
+        site_data.extend(((8 + extra + bytes.len()) as u16).to_le_bytes()); // cbSite
+        site_data.extend(mask.to_le_bytes());
+        site_data.extend(name_data.to_le_bytes());
+        if let Some((id, flags)) = properties {
+            site_data.extend(id.to_le_bytes());
+            site_data.extend(flags.to_le_bytes());
+        }
+        site_data.extend(bytes);
     }
-    out.extend((sites.len() as u32).to_le_bytes());
-    out.extend(sites);
+    out.extend((site_data.len() as u32).to_le_bytes());
+    out.extend(site_data);
     out
 }
