@@ -1,6 +1,6 @@
 //! Atomic cell formatting through the ordinary authored command and history route.
 use crate::format_edges::{side_patch, strips};
-use crate::{CellEdit, EdgeChange, HostState};
+use crate::{CellEdit, EdgeChange, FiniteNumber, HostState};
 use calc_doc_model::{
     Border, BorderEdge, CellFormat, Fill, Font, NumberFormat, StyleColor, StyleRun, StyleTable,
 };
@@ -221,6 +221,8 @@ pub struct FormatPatch {
     pub font_color_indexed: Option<u8>,
     /// Font color as a SpreadsheetML theme color index, from 0 through 11.
     pub font_color_theme: Option<u8>,
+    /// Tint of the font color, from -1 to 1.
+    pub font_tint: Option<FiniteNumber>,
     /// Six-digit RGB fill color, optionally prefixed with a hash. An empty string clears the fill.
     pub fill: Option<String>,
     /// Interior pattern and colours, as Format Cells' Fill tab sets them.
@@ -245,6 +247,8 @@ pub struct InteriorPatch {
     pub color: Option<FillColor>,
     /// Colour of the pattern's marks. On a solid fill Excel retains it separately from the visible colour.
     pub pattern_color: Option<FillColor>,
+    /// Tint of the cell colour, from -1 to 1.
+    pub tint: Option<FiniteNumber>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// A fill colour choice.
@@ -394,6 +398,14 @@ impl FormatPatch {
             for c in [&i.color, &i.pattern_color].into_iter().flatten() {
                 c.style()?;
             }
+        }
+        let interior_tint = self.interior.as_ref().and_then(|interior| interior.tint);
+        if [self.font_tint, interior_tint]
+            .into_iter()
+            .flatten()
+            .any(|tint| !(-1.0..=1.0).contains(&tint.get()))
+        {
+            return Err("The specified tint is out of range".into());
         }
         if let Some(e) = &self.edges {
             for c in [
@@ -781,7 +793,24 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
             ..Default::default()
         });
     }
+    if let Some(tint) = patch.font_tint {
+        apply_color_tint(font.color.as_mut(), tint)?;
+    }
     Ok(font)
+}
+
+fn apply_color_tint(color: Option<&mut StyleColor>, tint: FiniteNumber) -> Result<(), String> {
+    if tint.get() == 0.0 {
+        if let Some(color) = color {
+            color.tint = None;
+        }
+        return Ok(());
+    }
+    let color = color
+        .filter(|color| color.rgb.is_some() || color.theme.is_some())
+        .ok_or("A nonzero tint needs an RGB or theme colour")?;
+    color.tint = Some(tint.get().to_string());
+    Ok(())
 }
 
 pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill, String> {
@@ -821,6 +850,17 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
             "solid" => fill.bg_color = c.style()?,
             _ => fill.fg_color = c.style()?,
         }
+    }
+    if let Some(tint) = patch.tint {
+        if fill.gradient.is_some() {
+            return Err("TintAndShade on a gradient fill".into());
+        }
+        let color = match kind(&fill).as_str() {
+            "solid" => fill.fg_color.as_mut(),
+            "none" => None,
+            _ => fill.bg_color.as_mut(),
+        };
+        apply_color_tint(color, tint)?;
     }
     Ok(fill)
 }

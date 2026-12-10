@@ -34,7 +34,7 @@ impl WorkbookAutomation {
     pub(super) fn register_range_interior(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Interior", InvokeKind::Get, Self::range_interior);
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
-        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex"] {
+        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "TintAndShade"] {
             handlers.on(
                 "Interior",
                 member,
@@ -74,6 +74,11 @@ impl WorkbookAutomation {
             return self.style_interior_get(target, call, index);
         }
         let member = call.member.name.as_str();
+        if member == "TintAndShade" {
+            return self.read_format(target, call, AutoValue::R4, |host, style| {
+                read_interior_tint(cell_fill(host, style)?)
+            });
+        }
         self.read_format(target, call, AutoValue::I4, |host, style| {
             read_interior_member(host, cell_fill(host, style)?, member)
         })
@@ -131,11 +136,24 @@ pub(super) fn read_interior_member(
     }
 }
 
+pub(super) fn read_interior_tint(fill: Option<&Fill>) -> Result<f32, AutoError> {
+    if fill.is_some_and(|fill| fill.gradient.is_some()) {
+        return Err(AutoError::not_modelled("TintAndShade on a gradient fill", OWNER));
+    }
+    let color = fill.and_then(|fill| match fill.pattern_type.as_deref() {
+        Some("solid") => fill.fg_color.as_ref(),
+        Some("none") | None => None,
+        _ => fill.bg_color.as_ref(),
+    });
+    read_style_tint(color)
+}
+
 pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, AutoError> {
     let mut patch = InteriorPatch::default();
     match call.member.name.as_str() {
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
+        "TintAndShade" => patch.tint = Some(tint_arg(call)?),
         // ww36 cmh1 cases 2–7: automatic sets the pattern colour, and none clears the fill.
         "PatternColorIndex" => match integral_format_arg(call)? {
             NO_COLOR => patch.pattern = Some("none".into()),

@@ -559,6 +559,9 @@ impl WorkbookAutomation {
                 Some(id) => styles.fills.get(id as usize),
                 None => styles.fills.first(),
             };
+            if member == "TintAndShade" {
+                return super::interior::read_interior_tint(fill).map(AutoValue::R4);
+            }
             Ok(AutoValue::I4(super::interior::read_interior_member(
                 host, fill, member,
             )?))

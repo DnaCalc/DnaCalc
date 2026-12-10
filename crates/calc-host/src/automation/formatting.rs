@@ -1,8 +1,8 @@
 //! Worksheet formatting uses the authored Format Cells command and style table.
 use super::*;
 use crate::{
-    Axis, AxisFormat, FormatPatch, HostState, SessionCommand, WorkbookCommand, format_samples,
-    style_alignment,
+    Axis, AxisFormat, FiniteNumber, FormatPatch, HostState, SessionCommand, WorkbookCommand,
+    format_samples, style_alignment,
 };
 
 mod borders;
@@ -473,6 +473,25 @@ fn format_arity(call: &Call<'_>, expected: usize) -> Result<(), AutoError> {
 
 fn format_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
+}
+
+fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
+    let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+    if !(-1.0..=1.0).contains(&value) {
+        return Err(format_error());
+    }
+    FiniteNumber::new(f64::from(value as f32)).ok_or_else(format_error)
+}
+
+fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, AutoError> {
+    let Some(tint) = color.and_then(|color| color.tint.as_deref()) else {
+        return Ok(0.0);
+    };
+    tint.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|number| (-1.0..=1.0).contains(number))
+        .ok_or_else(|| AutoError::not_modelled("A stored TintAndShade value outside its range", OWNER))
 }
 
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {

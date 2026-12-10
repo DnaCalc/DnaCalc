@@ -1103,6 +1103,40 @@ fn dc_xki2a__font_theme_color_uses_the_workbook_theme_and_survives_reopen() {
     }
 }
 
+/// Excel's Font and Interior TintAndShade properties use Single, with 1 for the lightest tint
+/// and 0 for the base colour. Use a theme font and an explicit RGB fill.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__tint_and_shade_preserves_the_base_color_through_reopen() {
+    let (host, model) = setup();
+    let text_style = font(&model, "A32");
+    let fill_style = interior(&model, "A32");
+    put_font(&model, &text_style, "ThemeColor", AutoValue::I4(5)).unwrap();
+    put_font(&model, &fill_style, "Color", AutoValue::I4(0x00_FF00)).unwrap();
+    for object in [&text_style, &fill_style] {
+        put_font(&model, object, "TintAndShade", AutoValue::R4(1.0)).unwrap();
+        assert!(matches!(
+            invoke(&model, object, "TintAndShade", vec![]).unwrap(),
+            AutoValue::R4(1.0)
+        ));
+    }
+    let reopened = reopen_formatting(&host);
+    let text_style = font(&reopened, "A32");
+    let fill_style = interior(&reopened, "A32");
+    for (object, base) in [(&text_style, 0x82_6015), (&fill_style, 0x00_FF00)] {
+        assert!(matches!(
+            invoke(&reopened, object, "TintAndShade", vec![]).unwrap(),
+            AutoValue::R4(1.0)
+        ));
+        put_font(&reopened, object, "TintAndShade", AutoValue::R4(0.0)).unwrap();
+        assert!(matches!(
+            invoke(&reopened, object, "TintAndShade", vec![]).unwrap(),
+            AutoValue::R4(0.0)
+        ));
+        assert_eq!(i4(&reopened, object, "Color"), base);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_number_format_get_reports_uniform_codes_and_mixed_null() {

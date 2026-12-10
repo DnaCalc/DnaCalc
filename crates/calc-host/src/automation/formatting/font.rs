@@ -24,6 +24,7 @@ impl WorkbookAutomation {
             "Color",
             "ColorIndex",
             "ThemeColor",
+            "TintAndShade",
         ] {
             handlers.on("Font", member, InvokeKind::Get, Self::get_font_property);
             handlers.on("Font", member, InvokeKind::Put, Self::put_font_property);
@@ -95,6 +96,9 @@ impl WorkbookAutomation {
                     }
                 })
             }
+            "TintAndShade" => self.read_format(target, call, AutoValue::R4, |host, style| {
+                read_style_tint(cell_font(host, style)?.and_then(|f| f.color.as_ref()))
+            }),
             _ => unreachable!("registered font property"),
         }
     }
@@ -162,6 +166,7 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             let theme = index.checked_sub(1).and_then(theme_index).ok_or_else(format_error)?;
             patch.font_color_theme = Some(theme as u8);
         }
+        "TintAndShade" => patch.font_tint = Some(tint_arg(call)?),
         _ => unreachable!("registered font property"),
     }
     Ok(patch)
@@ -204,6 +209,9 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
             font.and_then(|f| f.color.as_ref()),
         )?)),
         "ThemeColor" => Ok(AutoValue::I4(font_theme_color(
+            font.and_then(|f| f.color.as_ref()),
+        )?)),
+        "TintAndShade" => Ok(AutoValue::R4(read_style_tint(
             font.and_then(|f| f.color.as_ref()),
         )?)),
         _ => unreachable!("registered font property"),
