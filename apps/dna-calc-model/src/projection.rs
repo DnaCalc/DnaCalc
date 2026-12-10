@@ -1291,6 +1291,8 @@ pub enum Request {
     ClearFileDialogAnswers,
     /// Return the button picked in a native worker's modal VBA message box.
     AnswerVbaMsgBox { id: u64, button: i32 },
+    /// Complete synchronous VBA PrintOut or PrintPreview on the native serve connection.
+    AnswerVbaPrint { id: u64, result: Result<(), String> },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
@@ -1406,6 +1408,14 @@ pub struct VbaMsgBox {
     pub prompt: String,
     pub buttons: Vec<i32>,
     pub default_button: Option<i32>,
+}
+
+/// One prepared worksheet the browser presents while its VBA caller waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VbaPrint {
+    pub id: u64,
+    pub document: crate::printing::PrintDocument,
+    pub preview: bool,
 }
 
 /// One policy denial audited during [`Request::RunVbaProcedure`].
@@ -2159,6 +2169,7 @@ pub enum Reply {
     VbaRun(VbaRunOutcome),
     /// The socket delivered the selected button to the waiting invocation.
     VbaMsgBoxAnswered,
+    VbaPrintAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
     ShortcutHandled(bool),
@@ -2393,6 +2404,7 @@ impl Cell {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
+    VbaPrint(Box<VbaPrint>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
     WorkbookEventFailed {

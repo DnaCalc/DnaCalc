@@ -420,12 +420,8 @@ impl Workbook {
             conditional: RefCell::default(),
             display_metrics: RefCell::default(),
         };
-        let palette: Vec<Option<String>> = (1..=56u8)
-            .map(|index| workbook.host().palette_color(index))
-            .collect();
-        if palette.iter().any(Option::is_some) {
-            workbook.palette = Some(palette);
-        }
+        let palette = Self::read_palette(&workbook.host());
+        workbook.palette = palette;
         if workbook.session.borrow().calc_mode() != CalcMode::Manual {
             let started = crate::services::now_ms();
             workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
@@ -1105,27 +1101,23 @@ impl Workbook {
         )
     }
 
-    /// A palette colour as `#rrggbb`: the eight basic colours (0 to 7), the workbook's palette
-    /// (8 to 63, its entries 1 to 56), the system's foreground (64) and background (65).
-    fn indexed_color(&self, index: u32) -> Option<String> {
-        cells::indexed_color(&self.host(), index)
-    }
-
-    fn look_color(&self, color: &Option<calc_host::LookColor>) -> Option<String> {
-        match color.as_ref()? {
-            calc_host::LookColor::Rgb(text) => Some(text.clone()),
-            calc_host::LookColor::Indexed(index) => self.indexed_color(*index),
-        }
+    pub(crate) fn read_palette(host: &HostState) -> Option<Vec<Option<String>>> {
+        let palette: Vec<_> = (1..=56u8).map(|index| host.palette_color(index)).collect();
+        palette.iter().any(Option::is_some).then_some(palette)
     }
 
     pub(crate) fn wire_cell(&self, projected: &ProjectedCell, shown: &cells::CellShown) -> crate::wire::Cell {
+        Self::project_wire_cell(&self.host(), projected, shown)
+    }
+
+    pub(crate) fn project_wire_cell(host: &HostState, projected: &ProjectedCell, shown: &cells::CellShown) -> crate::wire::Cell {
         let mut cell = crate::wire::cell_of(
             shown,
             cells::input_text(projected.input()),
-            cells::provenance_text(&self.host(), projected),
+            cells::provenance_text(host, projected),
             projected,
         );
-        cell.number_as_text = self.host().number_as_text_warning(projected);
+        cell.number_as_text = host.number_as_text_warning(projected);
         cell
     }
 
@@ -1134,41 +1126,54 @@ impl Workbook {
     /// fill, font, data bar and icon.
     pub fn shown(&self, cell: &calc_host::ProjectedCell) -> cells::CellShown {
         let at = cell.at();
-        let host = self.host();
-        let formats = self.conditional_formats(at.sheet());
+        Self::show_cell(
+            &self.host(),
+            cell,
+            &self.conditional_formats(at.sheet()),
+            self.palette.as_deref(),
+            self.display_metrics(at.sheet()).width(at.column()),
+        )
+    }
+
+    pub(crate) fn show_cell(
+        host: &HostState,
+        cell: &ProjectedCell,
+        formats: &calc_host::ConditionalFormats,
+        palette: Option<&[Option<String>]>,
+        width: f64,
+    ) -> cells::CellShown {
+        let at = cell.at();
         let look = if formats.rule_count() == 0 {
             None
         } else {
-            formats.look(&self.host(), at)
+            formats.look(host, at)
         };
+        let profile = host.options().locale;
+        let style = || crate::autofit::text_style(host, at, width);
         let Some(look) = look else {
-            let mut shown = cells::shown(cell, self.profile().as_ref(), self.cell_format(&host, at));
-            shown.style = crate::autofit::text_style(
-                &self.host(),
-                at,
-                self.display_metrics(at.sheet()).width(at.column()),
-            );
+            let mut shown = cells::shown(cell, profile.as_ref(), Self::format_at(host, at, palette));
+            shown.style = style();
             return shown;
         };
         let format = match look.number_format.as_deref() {
             Some(code) => Some(cells::CellFormat {
                 code,
-                date1904: self.host().declared_date1904(),
-                palette: self.palette.as_deref(),
+                date1904: host.declared_date1904(),
+                palette,
             }),
-            None => self.cell_format(&host, at),
+            None => Self::format_at(host, at, palette),
         };
-        let mut shown = cells::shown(cell, self.profile().as_ref(), format);
-        shown.style = crate::autofit::text_style(
-            &self.host(),
-            at,
-            self.display_metrics(at.sheet()).width(at.column()),
-        );
-        let font_color = self.look_color(&look.font_color);
+        let mut shown = cells::shown(cell, profile.as_ref(), format);
+        shown.style = style();
+        let look_color = |color: &Option<calc_host::LookColor>| match color.as_ref()? {
+            calc_host::LookColor::Rgb(text) => Some(text.clone()),
+            calc_host::LookColor::Indexed(index) => cells::indexed_color(host, *index),
+        };
+        let font_color = look_color(&look.font_color);
         let bar = look.bar.as_ref().map(|bar| {
             (
                 bar.fraction,
-                self.look_color(&bar.color)
+                look_color(&bar.color)
                     .unwrap_or_else(|| "#638ec6".to_owned()),
                 bar.gradient,
             )
@@ -1176,7 +1181,7 @@ impl Workbook {
         let hide_value = look.bar.as_ref().is_some_and(|bar| !bar.show_value)
             || look.icon.as_ref().is_some_and(|icon| !icon.show_value);
         shown.conditional = Some(cells::ConditionalShown {
-            fill: self.look_color(&look.fill),
+            fill: look_color(&look.fill),
             font_color,
             bold: look.bold.unwrap_or(false),
             italic: look.italic.unwrap_or(false),
@@ -1271,10 +1276,14 @@ impl Workbook {
 
     /// The number format of the cell at `at`, with the workbook's date system.
     pub fn cell_format<'a>(&'a self, host: &'a HostState, at: CellKey) -> Option<cells::CellFormat<'a>> {
+        Self::format_at(host, at, self.palette.as_deref())
+    }
+
+    fn format_at<'a>(host: &'a HostState, at: CellKey, palette: Option<&'a [Option<String>]>) -> Option<cells::CellFormat<'a>> {
         Some(cells::CellFormat {
             code: host.number_format(at)?,
             date1904: host.declared_date1904(),
-            palette: self.palette.as_deref(),
+            palette,
         })
     }
 

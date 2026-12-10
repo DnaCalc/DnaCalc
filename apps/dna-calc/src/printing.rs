@@ -488,15 +488,20 @@ fn Paper(
 fn print_pages(
     root: &web_sys::Element,
     document: &PrintDocument,
-    controller: Controller,
+    frame_id: &str,
+    current: Option<Controller>,
+    complete: impl FnOnce(Result<(), String>) + 'static,
 ) -> Result<(), String> {
     use wasm_bindgen::closure::Closure;
-    let display_epoch = controller.revision.get_untracked();
-    let calculation_epoch = controller.validation_epoch().get_untracked();
-    let generation = controller.generation.get_untracked();
-    let printed_sheet = controller.sheet.get_untracked();
+    let epoch = |controller: Controller| (
+        controller.revision.get_untracked(),
+        controller.validation_epoch().get_untracked(),
+        controller.generation.get_untracked(),
+        controller.sheet.get_untracked(),
+    );
+    let started_at = current.map(epoch);
     let dom = leptos::prelude::document();
-    if let Some(old) = dom.get_element_by_id("dc-print-frame") {
+    if let Some(old) = dom.get_element_by_id(frame_id) {
         old.remove();
     }
     let cloned = root
@@ -554,7 +559,7 @@ fn print_pages(
         .map_err(|_| "Cannot open browser printing")?
         .dyn_into::<web_sys::HtmlIFrameElement>()
         .map_err(|_| "Cannot open browser printing")?;
-    frame.set_id("dc-print-frame");
+    frame.set_id(frame_id);
     frame.set_title("Worksheet print document");
     crate::style::css(
         frame.clone().unchecked_into(),
@@ -564,50 +569,33 @@ fn print_pages(
     let paper_width = document.plan.paper_width;
     let paper_height = document.plan.paper_height;
     let loaded = Closure::once_into_js(move || {
-        let Some(child) = held.content_document() else {
-            controller.say("The browser did not open the print document", true);
-            return;
-        };
-        let Some(body) = child.body() else {
-            return;
-        };
-        body.set_text_content(None);
-        if body.append_child(&cloned).is_err() {
-            controller.say("The browser could not copy the print pages", true);
-            return;
-        }
-        // Restore dynamic positions through CSSOM, as the application does under its style-src policy.
-        if let Ok(nodes) = body.query_selector_all("[style]") {
-            for i in 0..nodes.length() {
-                if let Some(node) = nodes.get(i) {
-                    let node: web_sys::Element = node.unchecked_into();
-                    let style = node.get_attribute("style").unwrap_or_default();
-                    crate::style::css(node, style);
-                }
-            }
-        }
-        let Ok(link) = child.create_element("link") else {
-            controller.say("The browser could not create the print stylesheet", true);
-            return;
-        };
-        // Nodes created by the iframe belong to its realm. DOM methods guarantee these
-        // types; the parent's instanceof constructors would reject the child's objects.
-        let link: web_sys::HtmlLinkElement = link.unchecked_into();
-        link.set_rel("stylesheet");
-        link.set_href(&css_url);
-        let ready = js_sys::Promise::new(&mut |resolve, reject| {
-            link.set_onload(Some(&resolve));
-            link.set_onerror(Some(&reject));
-        });
-        if child
-            .head()
-            .is_none_or(|head| head.append_child(&link).is_err())
-        {
-            controller.say("The browser could not load print styles", true);
-            return;
-        }
         wasm_bindgen_futures::spawn_local(async move {
             let result: Result<(), String> = async {
+                let child = held.content_document().ok_or("The browser did not open the print document")?;
+                let body = child.body().ok_or("Print page body is unavailable")?;
+                body.set_text_content(None);
+                body.append_child(&cloned).map_err(|_| "The browser could not copy the print pages")?;
+                // Restore dynamic positions through CSSOM under the page's style-src policy.
+                if let Ok(nodes) = body.query_selector_all("[style]") {
+                    for i in 0..nodes.length() {
+                        if let Some(node) = nodes.get(i) {
+                            let node: web_sys::Element = node.unchecked_into();
+                            let style = node.get_attribute("style").unwrap_or_default();
+                            crate::style::css(node, style);
+                        }
+                    }
+                }
+                let link = child.create_element("link").map_err(|_| "The browser could not create the print stylesheet")?;
+                // DOM methods guarantee the types of nodes from the iframe's realm.
+                let link: web_sys::HtmlLinkElement = link.unchecked_into();
+                link.set_rel("stylesheet");
+                link.set_href(&css_url);
+                let ready = js_sys::Promise::new(&mut |resolve, reject| {
+                    link.set_onload(Some(&resolve));
+                    link.set_onerror(Some(&reject));
+                });
+                child.head().ok_or("Print page header is unavailable")?
+                    .append_child(&link).map_err(|_| "The browser could not load print styles")?;
                 wasm_bindgen_futures::JsFuture::from(ready)
                     .await
                     .map_err(|_| "The browser could not load print styles")?;
@@ -638,11 +626,7 @@ fn print_pages(
                             .map_err(|_| "A page drawing could not be prepared for printing")?;
                     }
                 }
-                if controller.revision.get_untracked() != display_epoch
-                    || controller.validation_epoch().get_untracked() != calculation_epoch
-                    || controller.generation.get_untracked() != generation
-                    || controller.sheet.get_untracked() != printed_sheet
-                {
+                if current.map(epoch) != started_at {
                     return Err(
                         "Workbook values changed while preparing printing; refresh preview".into(),
                     );
@@ -651,13 +635,30 @@ fn print_pages(
                     .map_err(|_| "Cannot prepare print document")?;
                 let window = held.content_window().ok_or("Print window unavailable")?;
                 window.focus().map_err(|_| "Cannot focus print document")?;
-                window.print().map_err(|_| "The browser refused printing")?;
+                let started = std::rc::Rc::new(std::cell::Cell::new(false));
+                let before = {
+                    let started = started.clone();
+                    Closure::once(move || started.set(true))
+                };
+                window.add_event_listener_with_callback("beforeprint", before.as_ref().unchecked_ref())
+                    .map_err(|_| "The browser could not monitor printing")?;
+                let finished = js_sys::Promise::new(&mut |resolve, reject| {
+                    if let Err(error) = window.add_event_listener_with_callback("afterprint", &resolve) {
+                        let _ = reject.call1(&wasm_bindgen::JsValue::UNDEFINED, &error);
+                    }
+                });
+                let result = window.print();
+                let _ = window.remove_event_listener_with_callback("beforeprint", before.as_ref().unchecked_ref());
+                result.map_err(|_| "The browser refused printing")?;
+                if !started.get() {
+                    return Err("The browser did not start printing".into());
+                }
+                wasm_bindgen_futures::JsFuture::from(finished).await
+                    .map_err(|_| "The browser did not finish printing")?;
                 Ok(())
             }
             .await;
-            if let Err(error) = result {
-                controller.say(error, true);
-            }
+            complete(result);
         });
     });
     frame.set_onload(Some(loaded.unchecked_ref()));
@@ -668,7 +669,10 @@ fn print_pages(
     Ok(())
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn print_pages(_: &web_sys::Element, _: &PrintDocument, _: Controller) -> Result<(), String> {
+fn print_pages(
+    _: &web_sys::Element, _: &PrintDocument, _: &str, _: Option<Controller>,
+    _: impl FnOnce(Result<(), String>) + 'static,
+) -> Result<(), String> {
     Err("Browser printing is available in the browser application".into())
 }
 
@@ -690,6 +694,155 @@ fn validate_print_document(document: &PrintDocument) -> Result<(), String> {
     Ok(())
 }
 
+fn print_clock() -> (String, String) {
+    let now = js_sys::Date::new_0();
+    (
+        now.to_locale_date_string("default", &js_sys::Object::new())
+            .as_string().unwrap_or_default(),
+        now.to_locale_time_string("default").as_string().unwrap_or_default(),
+    )
+}
+
+fn paper_pages(
+    document: Arc<PrintDocument>, date: &str, time: &str, fonts: u64, error: RwSignal<String>,
+) -> impl IntoView + use<> {
+    document.plan.pages.iter().cloned().enumerate().map(|(index, page)| {
+        view! {
+            <Paper
+                document=Arc::clone(&document)
+                page=page
+                index=index
+                date=date.to_owned()
+                time=time.to_owned()
+                fonts=fonts
+                error=error
+            />
+        }
+    }).collect_view()
+}
+
+fn complete_vba_print(controller: Controller, id: u64, result: Result<(), String>) {
+    if controller.vba_print.try_with_untracked(|job| job.as_ref().is_some_and(|job| job.id == id)) != Some(true) {
+        return;
+    }
+    controller.vba_print.set(None);
+    controller.ask_result(wire::Request::AnswerVbaPrint { id, result }, move |reply| {
+        match reply {
+            Ok(wire::Reply::VbaPrintAnswered) => {}
+            Err(reason) => controller.say(reason, true),
+            _ => controller.say("The workbook did not receive the print result", true),
+        }
+    });
+}
+
+pub(crate) fn vba_print_dialog(controller: Controller) -> impl IntoView {
+    let dialog = NodeRef::<leptos::html::Dialog>::new();
+    let printing = RwSignal::new(false);
+    Effect::new(move |_| {
+        let job = controller.vba_print.get();
+        if let Some(dialog) = dialog.get() {
+            if let Some(job) = job {
+                if !dialog.open() && dialog.show_modal().is_err() {
+                    complete_vba_print(controller, job.id, Err("The browser could not show the worksheet".into()));
+                }
+            } else if dialog.open() {
+                dialog.close();
+            }
+        }
+    });
+    view! {
+        <dialog class="dc-print-dialog" node_ref=dialog data-dnacalc="vba-print"
+            aria-label="Worksheet printing"
+            on:cancel=move |event: leptos::ev::Event| {
+                event.prevent_default();
+                if !printing.get_untracked() && let Some(job) = controller.vba_print.get_untracked() {
+                    complete_vba_print(controller, job.id, Ok(()));
+                }
+            }>
+            {move || controller.vba_print.get().map(|job| {
+                view! { <VbaPrintPages controller=controller job=job printing=printing /> }
+            })}
+        </dialog>
+    }
+}
+
+#[component]
+fn VbaPrintPages(controller: Controller, job: Arc<wire::VbaPrint>, printing: RwSignal<bool>) -> impl IntoView {
+    let id = job.id;
+    let preview = job.preview;
+    let document = Arc::new(job.document.clone());
+    let prepared = StoredValue::new(document.clone());
+    let frame_id = StoredValue::new(format!("dc-vba-print-frame-{id}"));
+    let pages = NodeRef::<leptos::html::Div>::new();
+    let error = RwSignal::new(String::new());
+    let print = move || {
+        if controller.vba_print.try_with_untracked(|job| job.as_ref().is_some_and(|job| job.id == id)) != Some(true) {
+            return;
+        }
+        let Some(root) = pages.get_untracked() else { return };
+        if printing.get_untracked() {
+            return;
+        }
+        let document = prepared.get_value();
+        let finish = move |result: Result<(), String>| {
+            printing.try_set(false);
+            if preview {
+                if let Err(reason) = result {
+                    error.try_set(reason);
+                }
+            } else {
+                complete_vba_print(controller, id, result);
+            }
+        };
+        let problem = error.get_untracked();
+        if !problem.is_empty() {
+            finish(Err(problem));
+        } else if document.plan.pages.is_empty() {
+            finish(Ok(()));
+        } else {
+            printing.set(true);
+            if let Err(reason) = print_pages(root.as_ref(), &document, &frame_id.get_value(), None, finish) {
+                finish(Err(reason));
+            }
+        }
+    };
+    Effect::new(move |_| {
+        if pages.get().is_none() {
+            return;
+        }
+        if let Err(reason) = validate_print_document(&prepared.get_value()) {
+            complete_vba_print(controller, id, Err(reason));
+        } else if !preview {
+            request_animation_frame(print);
+        }
+    });
+    on_cleanup(move || {
+        printing.try_set(false);
+        if let Some(frame) = leptos::prelude::document().get_element_by_id(&format!("dc-vba-print-frame-{id}")) {
+            frame.remove();
+        }
+        complete_vba_print(controller, id, Err("The print view closed before it could finish".into()));
+    });
+    let (date, time) = print_clock();
+    let has_pages = !document.plan.pages.is_empty();
+    let title = format!("{} · {}", document.book_name, document.sheet_name);
+    view! {
+        <div class="dc-print-controls">
+            <strong>{title}</strong>
+            {preview.then(|| view! {
+                <button type="button" disabled=move || !has_pages || printing.get() || !error.get().is_empty()
+                    on:click=move |_| print()>"Print / Save PDF…"</button>
+                <button type="button" data-dnacalc="vba-print-close" disabled=move || printing.get()
+                    on:click=move |_| complete_vba_print(controller, id, Ok(()))>"Close"</button>
+            })}
+        </div>
+        <p role="status">{move || error.get()}</p>
+        <div class="dc-print-pages" node_ref=pages>
+            {paper_pages(document, &date, &time, controller.font_revision.get_untracked(), error)}
+        </div>
+    }
+}
+
 #[component]
 fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
     let data = RwSignal::new(None::<Arc<PrintDocument>>);
@@ -697,14 +850,7 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
     let pages = NodeRef::<leptos::html::Div>::new();
     let loaded_epoch = RwSignal::new(None::<(u64, u64)>);
     let printing = RwSignal::new(false);
-    let date = js_sys::Date::new_0()
-        .to_locale_date_string("default", &js_sys::Object::new())
-        .as_string()
-        .unwrap_or_default();
-    let time = js_sys::Date::new_0()
-        .to_locale_time_string("default")
-        .as_string()
-        .unwrap_or_default();
+    let (date, time) = print_clock();
     let epoch = StoredValue::new(0u64);
     let refresh = RwSignal::new(0u64);
     Effect::new(move |_| {
@@ -819,7 +965,11 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                         return;
                     }
                     let Some(root) = pages.get_untracked() else { return };
-                    match print_pages(root.as_ref(), &updated, controller) {
+                    match print_pages(root.as_ref(), &updated, "dc-print-frame", Some(controller), move |result| {
+                        if let Err(reason) = result {
+                            controller.say(reason, true);
+                        }
+                    }) {
                         Ok(()) => controller.say(
                             "Browser print dialog requested. Choose a printer or Save as PDF",
                             false,
@@ -830,8 +980,6 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
             });
         }
     };
-    let dates = date.clone();
-    let times = time.clone();
     view! {
         <div
             class="dc-print-workspace"
@@ -909,28 +1057,7 @@ fn Preview(controller: Controller, breaks: bool) -> impl IntoView {
                                     )
                                     .into_any();
                             }
-                            let date = dates.clone();
-                            let time = times.clone();
-                            d.plan
-                                .pages
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, p)| {
-                                    view! {
-                                        <Paper
-                                            document=Arc::clone(&d)
-                                            page=p
-                                            index=i
-                                            date=date.clone()
-                                            time=time.clone()
-                                            fonts=controller.font_revision.get()
-                                            error=error
-                                        />
-                                    }
-                                })
-                                .collect_view()
-                                .into_any()
+                            paper_pages(d, &date, &time, controller.font_revision.get(), error).into_any()
                         })
                 }}
             </div>

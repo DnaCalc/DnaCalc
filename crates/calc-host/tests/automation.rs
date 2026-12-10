@@ -8044,7 +8044,7 @@ fn dc_oxh8w_55_automation_print_delivers_cancel_and_ignores_footer_changes() {
     }
     event.cancel.set(false);
     assert!(matches!(invoke_kind(&model, &sheet, "PrintOut", InvokeKind::Method, vec![]),
-        Err(AutoError::NotModelled { what, .. }) if what.contains("output from Automation")));
+        Err(AutoError::NotAvailableHere { capability: calc_object_model::descriptor::Need::Print, .. })));
     assert_eq!(event.calls.get(), 3);
 }
 

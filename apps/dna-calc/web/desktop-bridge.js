@@ -131,8 +131,11 @@
       host.addEventListener("error", this._disconnected);
     }
     // Legacy pages wait for Started; level-1 skin pages start a SkinHost channel directly.
-    var workbookHello = socketCarrier && options && options.name === "dnacalc-vba-msgbox"
-      ? "hello:vba-msgbox" : "hello";
+    var workbookHello = "hello";
+    if (socketCarrier && options) {
+      if (options.name === "dnacalc-vba-dialogs") workbookHello = "hello:vba-dialogs";
+      else if (options.name === "dnacalc-vba-msgbox") workbookHello = "hello:vba-msgbox";
+    }
     host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : workbookHello));
   }
   // `onmessage` and `onerror` are accessors on the prototype, as on a browser Worker, so a subclass
