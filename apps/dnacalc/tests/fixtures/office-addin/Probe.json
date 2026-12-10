@@ -1,0 +1,8 @@
+{
+  "functions": [{
+    "id": "DOUBLE",
+    "name": "DOUBLE",
+    "parameters": [{"name": "n", "type": "number"}],
+    "result": {"type": "number"}
+  }]
+}

@@ -2199,10 +2199,12 @@ name = "dnacalc"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "calc-addin-host",
  "calc-doc",
  "calc-host",
  "calc-host-vba",
  "calc-macro-security",
+ "calc-office-js",
  "calc-platform-desktop",
  "calc-skin",
  "calc-skin-host",

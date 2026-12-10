@@ -17,6 +17,14 @@
       "requirements": { "scopes": ["workbook"] },
       "runtimes": [
         {
+          "id": "Functions", "type": "general", "lifetime": "short",
+          "code": { "page": "functions.html", "script": "functions.mjs" },
+          "customFunctions": {
+            "namespace": { "id": "SURVEY", "name": "Survey" },
+            "metadataUrl": "functions.json"
+          }
+        },
+        {
           "id": "Commands", "type": "general",
           "code": { "page": "https://addin.example/commands", "script": "https://addin.example/commands.js" },
           "actions": [{ "id": "refresh", "type": "executeFunction", "displayName": "Update workbook" }]

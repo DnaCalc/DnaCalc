@@ -1,4 +1,4 @@
-use calc_office_js::manifest::{CommandAction, Kind, load, load_xml};
+use calc_office_js::manifest::{CommandAction, CustomFunctions, Kind, load, load_xml};
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -7,6 +7,14 @@ fn classic_xml_resolves_excel_override_resources() {
     assert_eq!(manifest.kind, Kind::Xml);
     assert!(manifest.runs_in_excel());
     assert!(manifest.shared_runtime);
+    assert_eq!(
+        manifest.custom_functions,
+        [CustomFunctions {
+            namespace: Some("Survey".into()),
+            script_url: "functions.js".into(),
+            metadata_url: "functions.json".into(),
+        }]
+    );
     let pane = "https://addin.example/pane?view=a&mode=b";
     assert_eq!(manifest.task_pane_url.as_deref(), Some(pane));
     assert_eq!(manifest.function_file_url.as_deref(), Some(pane));
@@ -31,6 +39,14 @@ fn unified_json_binds_ribbon_actions_to_their_own_runtime() {
     assert_eq!(manifest.kind, Kind::UnifiedJson);
     assert!(manifest.runs_in_excel());
     assert!(!manifest.shared_runtime);
+    assert_eq!(
+        manifest.custom_functions,
+        [CustomFunctions {
+            namespace: Some("Survey".into()),
+            script_url: "functions.mjs".into(),
+            metadata_url: "functions.json".into(),
+        }]
+    );
     let pane = "https://addin.example/pane";
     assert_eq!(manifest.task_pane_url.as_deref(), Some(pane));
     assert_eq!(

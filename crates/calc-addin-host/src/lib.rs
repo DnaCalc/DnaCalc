@@ -25,6 +25,8 @@ mod settle;
 #[cfg(not(target_arch = "wasm32"))]
 pub use js::{JsBackend, load_js_addin, load_js_addin_on};
 #[cfg(not(target_arch = "wasm32"))]
+pub use calc_js_host::JsAddin;
+#[cfg(not(target_arch = "wasm32"))]
 mod host;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{AddinHost, Document, VbaAddinLoad};

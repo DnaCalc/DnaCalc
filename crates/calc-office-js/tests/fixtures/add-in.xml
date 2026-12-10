@@ -12,6 +12,14 @@
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
     <Hosts>
       <Host xsi:type="Workbook">
+        <AllFormFactors>
+          <ExtensionPoint xsi:type="CustomFunctions">
+            <Script><SourceLocation resid="Functions.Script"/></Script>
+            <Page><SourceLocation resid="Functions.Page"/></Page>
+            <Metadata><SourceLocation resid="Functions.Metadata"/></Metadata>
+            <Namespace resid="Functions.Namespace"/>
+          </ExtensionPoint>
+        </AllFormFactors>
         <Runtimes><Runtime resid="Pane" lifetime="long"/></Runtimes>
         <DesktopFormFactor>
           <FunctionFile resid="Pane"/>
@@ -34,10 +42,16 @@
     </Hosts>
     <Resources>
       <bt:Urls>
+        <bt:Url id="Functions.Script" DefaultValue="functions.js"/>
+        <bt:Url id="Functions.Page" DefaultValue="functions.html"/>
+        <bt:Url id="Functions.Metadata" DefaultValue="functions.json"/>
         <bt:Url id="Pane" DefaultValue="https://addin.example/pane?view=a&amp;mode=b"/>
         <bt:Url id="Word" DefaultValue="https://addin.example/word"/>
       </bt:Urls>
-      <bt:ShortStrings><bt:String id="Open.Label" DefaultValue="Review &#x26; Edit"/></bt:ShortStrings>
+      <bt:ShortStrings>
+        <bt:String id="Open.Label" DefaultValue="Review &#x26; Edit"/>
+        <bt:String id="Functions.Namespace" DefaultValue="Survey"/>
+      </bt:ShortStrings>
     </Resources>
   </VersionOverrides>
 </OfficeApp>

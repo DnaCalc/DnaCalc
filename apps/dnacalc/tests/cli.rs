@@ -242,7 +242,7 @@ End Sub
 fn help_names_every_command_and_option() {
     let (_, code, text) = dnacalc(&["--help"]);
     assert_eq!(code, 0);
-    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "guarded", "--json", "--out"] {
+    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
         assert!(text.contains(word), "{word} in the help");
     }
 }
@@ -339,6 +339,73 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     .unwrap();
     std::fs::write(&path, bytes).unwrap();
     path
+}
+
+#[test]
+fn office_custom_functions_run_recalculate_and_diff() {
+    let book = dialog_workbook(
+        "office-functions.xlsm",
+        r#"Public Sub FillCell()
+    Range("A1").Formula = "=Probe.DOUBLE(21)"
+End Sub"#,
+    );
+    let addin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin");
+    let script = addin.join("Probe.js");
+    let manifest = addin.join("manifest.xml");
+    let script = script.to_str().unwrap();
+    let manifest = manifest.to_str().unwrap();
+    let saved = temp("office-functions-saved.xlsm");
+    let (_, code, text) = dnacalc(&[
+        "run", &book, "--macro", "Dialogs.FillCell", "--addin", script,
+        "--macro-level", "guarded", "--out", &saved,
+    ]);
+    assert_eq!(code, 0, "{text}");
+
+    let (report, code, _) = dnacalc(&[
+        "diff", &saved, "--addin", manifest, "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["matched"], 1);
+    assert_eq!(report["cells"][0]["calculated"]["value"], 42.0);
+    let (report, code, _) = dnacalc(&[
+        "recalc", &saved, "--addin", manifest, "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["calculated"], 1);
+
+    for args in [
+        vec!["recalc", &saved, "--addin", "missing.js"],
+        vec!["serve", "--addin", "missing.js"],
+    ] {
+        let (_, code, text) = dnacalc(&args);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.contains("JavaScript add-in execution is off"), "{text}");
+    }
+}
+
+#[test]
+fn office_custom_functions_apply_the_quickjs_limits_during_load() {
+    let book = dialog_workbook("office-limits.xlsm", "Public Sub RunProbe()\nEnd Sub");
+    let script = temp("Limited.js");
+    std::fs::write(
+        temp("Limited.json"),
+        include_bytes!("fixtures/office-addin/Probe.json"),
+    ).unwrap();
+    for (level, source, expected) in [
+        ("guarded", "while (true) {}", "time limit"),
+        (
+            "unguarded",
+            "new ArrayBuffer(64 * 1024 * 1024); CustomFunctions.associate('DOUBLE', n => n * 2);",
+            "custom function registration",
+        ),
+    ] {
+        std::fs::write(&script, source).unwrap();
+        let (_, code, text) = dnacalc(&[
+            "recalc", &book, "--addin", &script, "--macro-level", level,
+        ]);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.to_ascii_lowercase().contains(expected), "{text}");
+    }
 }
 
 #[cfg(not(windows))]
