@@ -1475,9 +1475,11 @@ impl WorkbookAutomation {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
+            // Type defaults to xlExcelLinks (Microsoft's own example calls LinkSources with no argument; mvr1
+            // finding 11).
             if !matches!(
                 call.arg(0),
-                AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0)
+                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0)
             ) {
                 return Err(AutoError::not_modelled(
                     "Workbook.LinkSources link type",

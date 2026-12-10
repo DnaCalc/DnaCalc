@@ -1,0 +1,14 @@
+{
+  "excel_build": "16.0.20625",
+  "platform": "Windows",
+  "bitness": "64",
+  "lane": "vbe2 for mvf1",
+  "date": "2026-12-10",
+  "files": {
+    "RUN-ON-WINDOWS.txt": "the probes asked (W1-W4)",
+    "mvf1-answers.md": "W1 theme colours and tints, W2 open event order, W3 used range, W4 AutoFilter under protection",
+    "mvf1-protection.md": "rules read from the matrix",
+    "protection-matrix.tsv": "156 macro edits by 37 kinds of protection",
+    "tints.txt": "Interior.Color of every theme colour at 18 tints"
+  }
+}
