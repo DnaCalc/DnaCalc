@@ -39,12 +39,16 @@ def age(stamp):
 
 
 def run(*args, stdin=None, timeout=240):
-    p = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding='utf-8', timeout=timeout)
+    p = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
     return p.stdout if p.returncode == 0 else ''
 
 
+def age_of(path):
+    return (time.time() - os.path.getmtime(path)) / 86400
+
+
 def day(days):
-    return 'today' if days < 1 else f'{days:.0f} day{"s" if round(days) != 1 else ""}'
+    return f'{max(days * 24, 0):.0f} h' if days < 1 else f'{days:.0f} day{"s" if round(days) != 1 else ""}'
 
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
@@ -60,7 +64,7 @@ for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
     ahead = git(d, 'rev-list', '--count', '@{u}..HEAD').strip() or '0'
     stash = len(git(d, 'stash', 'list').splitlines())
     if dirty or int(ahead) or stash: out['clones'].append([os.path.basename(d), dirty, int(ahead), stash])
-out['lanes'] = []; out['windows'] = 0
+out['lanes'] = []; out['windows'] = 0; out['owner'] = []
 alive = ''
 for p in glob.glob('/proc/[0-9]*/cmdline') + glob.glob('/proc/[0-9]*/cwd'):
     try: alive += os.readlink(p) if p.endswith('cwd') else open(p, errors='replace').read()
@@ -75,6 +79,7 @@ for d in glob.glob(H + '/codex-runs/*/'):
     if ask > mtime(d + 'windows-answers') and time.time() - ask > 86400: out['windows'] += 1
     for f in glob.glob(d + 'for-*.md'):
         if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
+    if time.time() - mtime(d + 'report.md') < 2 * 86400 and any(x.strip('#: \n').lower() == 'for the owner' for x in open(d + 'report.md', errors='replace') if x[0] == '#'): out['owner'].append(lane)
     if note: out['lanes'].append([lane, (time.time() - max(log, ask)) / 86400, note])
 for q in ('queue', 'hqueue'):
     f = H + '/codex-runs/' + q + '.txt'
@@ -140,6 +145,16 @@ def check_stopped(hosts, open_beads):
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])} set)' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
+    for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
+        lane = os.path.dirname(pid_file)
+        with open(pid_file) as f:
+            pid = re.sub(r'\D', '', f.read())
+        if age_of(pid_file) > 14 or any(os.path.exists(os.path.join(lane, x)) for x in ('STOP', 'PAUSED')):
+            continue
+        with open(os.path.join(lane, 'loop.log'), errors='replace') as f:
+            ended = f.read().rstrip().endswith('loop done')
+        if not ended and f' {pid} ' not in (run('tasklist', '/NH', '/FI', f'PID eq {pid}') or ''):
+            yield 60, f'the Windows lane {os.path.basename(lane)} died without finishing'
 
 
 def check_stale(hosts, open_beads):
@@ -211,7 +226,16 @@ def check_waiting(hosts, open_beads):
 
 def check_owner(hosts, open_beads):
     """What the owner asked for and what waits for the owner's answer (labels owner-asked and
-    owner-question). These lived only in the coordinator's head."""
+    owner-question). These lived only in the coordinator's head. And what a lane wants the owner
+    to know: on 10 December 2026 one sat in a report for two hours."""
+    for path in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'report.md')):
+        if age_of(path) < 2:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                if re.search(r'^#+ *For the owner', f.read(), re.M | re.I):
+                    yield 60, f'the report of lane {os.path.basename(os.path.dirname(path))} has a message for the owner: pass it on'
+    for host, h in hosts.items():
+        for lane in (h or {}).get('owner', []):
+            yield 60, f'{host}: the report of lane {lane} has a message for the owner: pass it on'
     for b in open_beads:
         labels = b.get('labels') or []
         if 'owner-asked' in labels or 'owner-question' in labels:
