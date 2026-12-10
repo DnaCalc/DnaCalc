@@ -617,6 +617,8 @@ impl WorkbookAutomation {
         strict_file_provenance: bool,
         call: impl FnOnce() -> T,
     ) -> T {
+        let runtime = self.runtime();
+        let _cancel_key_scope = runtime.app.cancel_key_scope();
         self.context_changed(session);
         let loan = EventLoan(RefCell::new(session), strict_file_provenance);
         if EVENT_SESSION.is_set() {

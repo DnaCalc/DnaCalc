@@ -11,7 +11,7 @@ use dna_calc_protocol::{self as wire, Event, FromServer};
 use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
 use dna_calc_worker::server::Server;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::Path,
@@ -25,7 +25,14 @@ use std::{
 };
 use tungstenite::{Message, WebSocket, protocol::Role};
 
+mod userforms;
+
 const BRIDGE: &str = include_str!("../../dna-calc/web/desktop-bridge.js");
+/// Draws a macro's UserForm in the page and sends the person's input back (dc-3ir9d).
+const USERFORM_SCRIPT: &str = include_str!("../../dna-calc/web/userform.js");
+/// The mark of a UserForm message on the socket, both ways.
+const FORM_MARK: &str = "@form\u{2}";
+const MSGBOX_HELLO: &str = "hello:vba-msgbox";
 const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
@@ -121,6 +128,8 @@ struct Policy {
     office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
+    /// Input to a UserForm: it bypasses the owner's inbox, which a modal form's macro holds.
+    forms: Mutex<mpsc::Sender<String>>,
 }
 
 impl Runner {
@@ -150,6 +159,7 @@ impl Runner {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         let (owner, inbox) = mpsc::channel();
+        let (forms, form_inputs) = mpsc::channel();
         let (ready, startup) = mpsc::sync_channel(0);
         std::thread::Builder::new()
             .name("dnacalc-runtime".into())
@@ -169,7 +179,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, level);
+                            Owner::run(inbox, runtime, addins, vba, level, form_inputs);
                         }
                     }
                     Err(reason) => {
@@ -188,6 +198,7 @@ impl Runner {
                 page,
                 office,
                 owner: Mutex::new(owner),
+                forms: Mutex::new(forms),
             }),
         })
     }
@@ -371,6 +382,8 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
+        } else if name == "userform.js" {
+            USERFORM_SCRIPT.as_bytes()
         } else if name == "office-addins.json" {
             &policy.office.index
         } else if name == "office-host.js" && policy.office.has_frames() {
@@ -387,6 +400,7 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                 };
                 let bridge = format!(concat!(
                     "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
+                    "<script src=\"userform.js\"></script>\n",
                     "{office}<script type=\"module\""
                 ), office = office);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
@@ -501,7 +515,51 @@ struct OfficeOpen {
 /// What an owner-thread step sends back to a connection thread.
 enum Out {
     Post(u32, String, Option<Vec<u8>>),
+    /// A UserForm message for the page (userform.js).
+    Form(String),
+    /// Nothing to send: whether the connection still listens.
+    Probe,
+    MsgBox(MessageBoxExchange),
     Fail(String),
+}
+
+// The workbook owns the running VBA invocation and the connection owns its pending answer.
+struct MessageBoxExchange {
+    channel: u32,
+    prompt: wire::VbaMsgBox,
+    answer: mpsc::Sender<i32>,
+}
+
+fn msgbox_handler(channel: u32, out: mpsc::Sender<Out>) -> Arc<calc_host_vba::MsgBoxHandler> {
+    let next = AtomicU64::new(1);
+    Arc::new(move |prompt, buttons, default_button| {
+        let id = next
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .ok()?;
+        let (answer, replies) = mpsc::channel();
+        out.send(Out::MsgBox(MessageBoxExchange {
+            channel,
+            prompt: wire::VbaMsgBox {
+                id,
+                prompt: prompt.into(),
+                buttons: buttons.to_vec(),
+                default_button,
+            },
+            answer,
+        }))
+        .ok()?;
+        replies.recv().ok()
+    })
+}
+
+fn channel_message(text: &str) -> Result<(u32, &str), String> {
+    match text.strip_prefix('@') {
+        Some(text) => {
+            let (channel, text) = text.split_once('\u{2}').ok_or("invalid channel")?;
+            Ok((channel.parse::<u32>().map_err(|_| "invalid channel")?, text))
+        }
+        None => Ok((0, text)),
+    }
 }
 
 /// What a connection thread sends to the owner thread.
@@ -534,6 +592,8 @@ struct Owner {
     active: Option<(u64, u32)>,
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
+    /// The page that draws a macro's UserForms.
+    forms: Rc<userforms::BrowserForms>,
 }
 
 impl Owner {
@@ -543,7 +603,10 @@ impl Owner {
         addins: ApplicationAddins,
         vba: VbaAddins,
         level: MacroSecurity,
+        form_inputs: mpsc::Receiver<String>,
     ) {
+        let forms = userforms::BrowserForms::new(form_inputs);
+        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
@@ -555,6 +618,7 @@ impl Owner {
             level,
             active: None,
             bound: None,
+            forms,
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -562,6 +626,10 @@ impl Owner {
                 Ok(message) => owner.handle(message),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+            // A modeless form takes the person's input while no macro runs.
+            if let Err(reason) = calc_host_vba::userforms::pump_modeless() {
+                log_form_failure(&reason);
             }
             let elapsed = last_tick.elapsed();
             if elapsed >= Duration::from_millis(2) {
@@ -632,13 +700,7 @@ impl Owner {
     }
 
     fn text(&mut self, id: u64, text: &str) -> Result<(), String> {
-        let (channel, text) = match text.strip_prefix('@') {
-            Some(text) => {
-                let (channel, text) = text.split_once('\u{2}').ok_or("invalid channel")?;
-                (channel.parse::<u32>().map_err(|_| "invalid channel")?, text)
-            }
-            None => (0, text),
-        };
+        let (channel, text) = channel_message(text)?;
         if matches!(self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)), Some(Entry::Office(_))) {
             return self.office_text(id, channel, text);
         }
@@ -659,8 +721,11 @@ impl Owner {
         if text == calc_skin_host::SKIN_HANDSHAKE {
             let skin = self.open_skin()?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
-        } else if text == "hello" {
+        } else if matches!(text, "hello" | MSGBOX_HELLO) {
             let mut server = Server::new_in_runtime(self.runtime.clone());
+            if text == MSGBOX_HELLO && let Some(conn) = self.conns.get(&id) {
+                server.set_msgbox_handler(msgbox_handler(channel, conn.out.clone()));
+            }
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
             let pinned = (self.addins.native_enabled() || !self.addins.office.loaded.is_empty())
                 .then_some(self.level);
@@ -697,6 +762,9 @@ impl Owner {
                 Some(Entry::Skin(..) | Entry::Legacy(_))
             ) {
                 self.active = Some((id, channel));
+                if let Some(conn) = self.conns.get(&id) {
+                    self.forms.set_outlet(conn.out.clone());
+                }
             }
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
@@ -1078,7 +1146,8 @@ fn worker(mut socket: WebSocket<TcpStream>, policy: &Policy) -> Result<(), Strin
     let (out, replies) = mpsc::channel();
     let to_owner = policy.owner.lock().map_err(|_| "owner unavailable")?.clone();
     to_owner.send(ToOwner::Join(id, out)).map_err(|_| "owner unavailable")?;
-    let result = relay(&mut socket, id, &to_owner, &replies);
+    let forms = policy.forms.lock().map_err(|_| "owner unavailable")?.clone();
+    let result = relay(&mut socket, id, &to_owner, &forms, &replies);
     let _ = to_owner.send(ToOwner::Leave(id));
     result
 }
@@ -1087,12 +1156,33 @@ fn relay(
     socket: &mut WebSocket<TcpStream>,
     id: u64,
     to_owner: &mpsc::Sender<ToOwner>,
+    forms: &mpsc::Sender<String>,
     replies: &mpsc::Receiver<Out>,
 ) -> Result<(), String> {
+    let mut modal_channels = BTreeSet::new();
+    let mut pending: Option<MessageBoxExchange> = None;
     loop {
         match socket.read() {
             Ok(Message::Text(text)) => {
-                to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
+                if let Some(input) = text.as_str().strip_prefix(FORM_MARK) {
+                    forms.send(input.to_owned()).map_err(|_| "owner unavailable")?;
+                } else {
+                    let (channel, control) = channel_message(text.as_str())?;
+                    if matches!(control, MSGBOX_HELLO | "bye" | "hello" | calc_skin_host::SKIN_HANDSHAKE) {
+                        if control == MSGBOX_HELLO {
+                            modal_channels.insert(channel);
+                        } else {
+                            modal_channels.remove(&channel);
+                        }
+                        if pending.as_ref().is_some_and(|exchange| exchange.channel == channel) {
+                            // Dropping the answer sender releases the waiting VBA invocation.
+                            pending = None;
+                        }
+                    }
+                    if !answer_msgbox(socket, channel, control, &mut pending)? {
+                        to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
+                    }
+                }
             }
             Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => return Ok(()),
             Err(tungstenite::Error::Io(e))
@@ -1108,10 +1198,54 @@ fn relay(
         while let Ok(reply) = replies.try_recv() {
             match reply {
                 Out::Post(channel, control, bytes) => post(socket, channel, &control, bytes.as_deref())?,
+                Out::Form(text) => socket
+                    .send(Message::Text(format!("{FORM_MARK}{text}").into()))
+                    .map_err(|_| "browser socket disconnected")?,
+                Out::Probe => {}
+                Out::MsgBox(exchange) if modal_channels.contains(&exchange.channel) => {
+                    let event = FromServer::Event(Event::VbaMsgBox(exchange.prompt.clone()));
+                    post(socket, exchange.channel, &wire::encode(&event), None)?;
+                    pending = Some(exchange);
+                }
+                Out::MsgBox(_) => {}
                 Out::Fail(reason) => return Err(reason),
             }
         }
     }
+}
+
+fn answer_msgbox(
+    socket: &mut WebSocket<TcpStream>,
+    channel: u32,
+    control: &str,
+    pending: &mut Option<MessageBoxExchange>,
+) -> Result<bool, String> {
+    if !control.contains("\"AnswerVbaMsgBox\"") {
+        return Ok(false);
+    }
+    let Ok(wire::ToServer {
+        id,
+        request: wire::Request::AnswerVbaMsgBox { id: prompt_id, button },
+    }) = wire::decode(control) else {
+        return Ok(false);
+    };
+    let valid = pending.as_ref().is_some_and(|exchange| {
+        exchange.channel == channel
+            && exchange.prompt.id == prompt_id
+            && exchange.prompt.buttons.contains(&button)
+    });
+    let delivered = valid
+        && pending.take().is_some_and(|exchange| exchange.answer.send(button).is_ok());
+    let reply = if delivered {
+        FromServer::Reply { id, reply: wire::Reply::VbaMsgBoxAnswered }
+    } else {
+        FromServer::Failed {
+            id: Some(id),
+            message: "That VBA message box is not waiting for this button".into(),
+        }
+    };
+    post(socket, channel, &wire::encode(&reply), None)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -1285,6 +1419,95 @@ mod tests {
         }
     }
 
+    /// Native-only: uses a real loopback socket and an authored macro workbook.
+    #[test]
+    fn serve_msgbox_uses_the_button_and_resumes_the_same_call() {
+        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Probe",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: r#"
+Public Function Ask() As Long
+    With Range("A1")
+        .Value2 = .Value2 + 1
+        Ask = 100 * .Value2 + MsgBox("Record this answer?", vbYesNo)
+    End With
+End Function
+"#,
+        }]).unwrap();
+        let runner = runner();
+        let thread = start(&runner);
+        let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
+            .into_client_request().unwrap();
+        request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
+        let (mut socket, _) = tungstenite::connect(request).unwrap();
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
+            stream.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+        }
+
+        socket.send(Message::Text(MSGBOX_HELLO.into())).unwrap();
+        let Message::Text(started) = socket.read().unwrap() else { panic!("no worker start") };
+        assert_eq!(wire::decode::<FromServer>(&started).unwrap(), FromServer::Started);
+        let send = |socket: &mut WebSocket<_>, id, request, bytes: Option<&[u8]>| {
+            let text = wire::encode(&wire::ToServer { id, request });
+            let text = bytes.map_or(text.clone(), |bytes| format!("{text}\u{1}{}", STANDARD.encode(bytes)));
+            socket.send(Message::Text(text.into())).unwrap();
+        };
+        let command = |summary: &wire::Summary, id, request| wire::Request::Command(wire::CommandEnvelope {
+            session: summary.session.clone(),
+            id,
+            workbook: summary.workbook,
+            base_revision: summary.revision,
+            source: "page".into(),
+            undo_group: None,
+            resolved_selection: None,
+            request: Box::new(request),
+        });
+
+        send(&mut socket, 1, wire::Request::Summary, None);
+        let FromServer::Reply { reply: wire::Reply::Summary(initial), .. } =
+            receive(&mut socket, 0, 1) else { panic!("no summary") };
+        send(&mut socket, 2, command(&initial, 1, wire::Request::SetMacroSecurity {
+            level: MacroSecurity::Guarded,
+        }), None);
+        let FromServer::Reply { reply: wire::Reply::Done { outcome, .. }, .. } =
+            receive(&mut socket, 0, 2) else { panic!("no macro policy reply") };
+        send(&mut socket, 3, command(&outcome.summary, 2, wire::Request::Open {
+            name: "MsgBox.xlsm".into(),
+        }), Some(&workbook));
+        let FromServer::Reply { reply: wire::Reply::Done { outcome, .. }, .. } =
+            receive(&mut socket, 0, 3) else { panic!("no opened workbook") };
+        assert!(outcome.accepted);
+
+        send(&mut socket, 4, command(&outcome.summary, 3, wire::Request::RunVbaProcedure {
+            procedure: "Probe.Ask".into(),
+        }), None);
+        let prompt = loop {
+            let Message::Text(text) = socket.read().unwrap() else { continue };
+            match wire::decode::<FromServer>(&text) {
+                Ok(FromServer::Event(Event::VbaMsgBox(prompt))) => break prompt,
+                Ok(FromServer::Reply { id: 4, reply }) => {
+                    panic!("the invocation completed before the browser got its MsgBox: {reply:?}");
+                }
+                _ => {}
+            }
+        };
+        assert_eq!(prompt.prompt, "Record this answer?");
+        assert_eq!(prompt.buttons, [6, 7]);
+        assert_eq!(prompt.default_button, Some(6));
+        send(&mut socket, 5, wire::Request::AnswerVbaMsgBox { id: prompt.id, button: 2 }, None);
+        assert!(matches!(receive(&mut socket, 0, 5), FromServer::Failed { .. }));
+        send(&mut socket, 6, wire::Request::AnswerVbaMsgBox { id: prompt.id, button: 6 }, None);
+        assert!(matches!(receive(&mut socket, 0, 6),
+            FromServer::Reply { reply: wire::Reply::VbaMsgBoxAnswered, .. }));
+        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
+            receive(&mut socket, 0, 4) else { panic!("the VBA call did not resume") };
+        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("106".into()) });
+        assert_eq!(report.dialogs[0].answer.as_deref(), Some("6"));
+
+        socket.close(None).unwrap();
+        thread.join().unwrap();
+    }
+
     /// Native-only: the real socket carries channel framing, workbook bytes and native replies.
     #[test]
     fn websocket_channels_open_workbook_bytes_and_answer_with_the_native_server() {
@@ -1434,6 +1657,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1517,6 +1741,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1636,6 +1861,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1715,6 +1941,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1762,6 +1989,7 @@ mod tests {
             level,
             active: None,
             bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -2060,4 +2288,8 @@ mod tests {
         let entry = page.asset(script_page, origin).unwrap();
         assert!(String::from_utf8(entry.body).unwrap().contains("/commands.js"));
     }
+}
+
+fn log_form_failure(reason: &str) {
+    eprintln!("dnacalc serve: UserForm: {reason}");
 }

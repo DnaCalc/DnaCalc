@@ -353,8 +353,10 @@ impl WorkbookEvents {
                     }
                     Err(ProcedureError::Backend(why)) => Outcome::Failed(why),
                 };
+                let keep_refusal = matches!(outcome, Outcome::Refused { .. })
+                    && answers.is_some_and(|answers| answers.msgbox_handler.is_some());
                 let outcome = match dialogs.iter().find(|dialog| dialog.answer.is_none()) {
-                    Some(dialog) => {
+                    Some(dialog) if !keep_refusal => {
                         let (capability, route) = match dialog.member {
                             "GetOpenFilename" | "GetSaveAsFilename" => {
                                 (Need::FileDialog, Some("DNA Calc desktop"))
@@ -367,7 +369,7 @@ impl WorkbookEvents {
                             route,
                         }
                     }
-                    None => outcome,
+                    _ => outcome,
                 };
                 InvocationRecord {
                     entry: format!("{}.{}", entry.module, entry.name),

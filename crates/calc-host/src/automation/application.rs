@@ -2,6 +2,7 @@
 use super::*;
 use crate::SessionCommand;
 use crate::facts::EXCEL_OPERATING_SYSTEM;
+use crate::runtime::app_state::CancelKey;
 
 /// The Excel build the captures record (16.0.20527).
 const EXCEL_BUILD: i32 = 20527;
@@ -52,6 +53,18 @@ impl WorkbookAutomation {
             "DisplayAlerts",
             InvokeKind::Put,
             Self::put_display_alerts,
+        );
+        handlers.on(
+            "Application",
+            "EnableCancelKey",
+            InvokeKind::Get,
+            Self::get_enable_cancel_key,
+        );
+        handlers.on(
+            "Application",
+            "EnableCancelKey",
+            InvokeKind::Put,
+            Self::put_enable_cancel_key,
         );
         handlers.on(
             "Application",
@@ -760,6 +773,48 @@ impl WorkbookAutomation {
         }
         let enabled = geometry::boolean(call.arg(0))?;
         self.runtime().execute_app(self.actor(), AppCommand::SetDisplayAlerts(enabled))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_enable_cancel_key(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.runtime().app.cancel_key() as i32))
+    }
+
+    fn put_enable_cancel_key(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let mismatch = || AutoError::excel(13, "Type mismatch");
+        let number = match call.arg(0) {
+            AutoValue::Empty | AutoValue::Bool(false) => 0.0,
+            AutoValue::Bool(true) => -1.0,
+            AutoValue::Null => return Err(AutoError::excel(94, "Invalid use of Null")),
+            AutoValue::Date(value) => *value,
+            AutoValue::Currency(value) => *value as f64 / 10_000.0,
+            AutoValue::Text(value) => value
+                .to_string_lossy()
+                .trim()
+                .parse()
+                .map_err(|_| mismatch())?,
+            value => super::report_draw::number(value).map_err(|_| mismatch())?,
+        };
+        let whole = number.round_ties_even();
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&whole) {
+            return Err(AutoError::excel(6, "Overflow"));
+        }
+        // Case 79 varied the prior setting. Non-enum Long values toggle between 0 and 1.
+        let runtime = self.runtime();
+        let setting = match whole as i32 {
+            0 => CancelKey::Disabled,
+            1 => CancelKey::Interrupt,
+            2 => CancelKey::ErrorHandler,
+            _ if matches!(runtime.app.cancel_key(), CancelKey::Disabled) => {
+                CancelKey::Interrupt
+            }
+            _ => CancelKey::Disabled,
+        };
+        runtime.app.set_cancel_key(setting);
         Ok(AutoValue::Empty)
     }
 

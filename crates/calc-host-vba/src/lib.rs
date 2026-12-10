@@ -44,8 +44,10 @@ pub use command::{
     Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall};
+pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, MsgBoxHandler};
 pub use calc_vba::files;
+/// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
+pub use calc_vba::forms as userforms;
 mod command;
 mod book;
 pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook};
@@ -271,7 +273,13 @@ pub fn take_debugger_edit(
         .ok_or_else(|| FileProjectError::Project(format!("the project has no module {name:?}")))?;
     let code = if module.kind == calc_vba::OfficeModuleKind::Designer {
         let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
-        forms::undeclare_controls(code, &controls)
+        match forms::design_of(&part.bytes, &module.name, project.code_page()) {
+            Ok(design) => {
+                let others = untyped_controls(&design, &controls);
+                forms::undeclare_form(code, &design, &others)
+            }
+            Err(_) => forms::undeclare_controls(code, &controls),
+        }
     } else {
         code.to_owned()
     };
@@ -448,7 +456,7 @@ fn prepare_file_project_selected(
     };
     let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
-    let mut forms_with_controls = BTreeSet::new();
+    let mut form_designs = BTreeMap::new();
     let mut worksheet_controls = BTreeMap::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
@@ -508,10 +516,15 @@ fn prepare_file_project_selected(
             // A form's controls are members of its class: declared ahead of its code.
             let source = if target == ModuleTarget::Form {
                 let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
-                if !controls.is_empty() {
-                    forms_with_controls.insert(module.name.clone());
+                match forms::design_of(&part.bytes, &module.name, project.code_page()) {
+                    // The form's members are declared with the project (prepare_project).
+                    Ok(design) => {
+                        let others = untyped_controls(&design, &controls);
+                        form_designs.insert(module.name.clone(), (design, others));
+                        module.source.clone()
+                    }
+                    Err(_) => forms::declare_controls(&module.source, &controls),
                 }
-                forms::declare_controls(&module.source, &controls)
             } else if let ModuleTarget::Worksheet(sheet) = target {
                 let controls = host.loaded().worksheet_active_x_controls(sheet);
                 let names = references.add_worksheet_controls(
@@ -553,7 +566,7 @@ fn prepare_file_project_selected(
         host,
         name,
         &modules,
-        &forms_with_controls,
+        &form_designs,
         worksheet_controls,
         &references,
         max_steps,
@@ -731,9 +744,51 @@ pub fn prepare(
         host,
         name,
         modules,
-        &BTreeSet::new(),
+        &BTreeMap::new(),
         BTreeMap::new(),
         &calc_vba::events::ProjectReferences::none(),
+        max_steps,
+        Compile::Run(backend),
+        None,
+        true,
+    )
+}
+
+/// Saved forms by module name: the design and the designer members it does not type.
+type FormDesigns = BTreeMap<String, (calc_vba::forms::FormDesign, Vec<String>)>;
+
+/// The designer members `design` leaves out (a control outside the cached MSForms classes).
+fn untyped_controls(design: &calc_vba::forms::FormDesign, names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| !design.controls.iter().any(|control| control.name.eq_ignore_ascii_case(name)))
+        .cloned()
+        .collect()
+}
+
+/// [`prepare`] with the saved design of each form module named in `designs` (its controls are
+/// members of the form class, as a workbook's designer storage makes them).
+pub fn prepare_with_forms(
+    placement: &Placement,
+    host: &HostState,
+    name: &str,
+    modules: &[ModuleSource],
+    designs: &BTreeMap<String, calc_vba::forms::FormDesign>,
+    max_steps: u64,
+    backend: Option<calc_vba::Backend>,
+) -> Result<Rc<WorkbookEvents>, String> {
+    let designs = designs
+        .iter()
+        .map(|(name, design)| (name.clone(), (design.clone(), Vec::new())))
+        .collect();
+    prepare_project(
+        placement,
+        host,
+        name,
+        modules,
+        &designs,
+        BTreeMap::new(),
+        &calc_vba::events::ProjectReferences::of_source_libraries(&[("MSForms".into(), None)]),
         max_steps,
         Compile::Run(backend),
         None,
@@ -755,7 +810,7 @@ pub fn prepare_for_debugging(
         host,
         name,
         modules,
-        &BTreeSet::new(),
+        &BTreeMap::new(),
         BTreeMap::new(),
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
@@ -771,7 +826,7 @@ fn prepare_project(
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
-    forms_with_controls: &BTreeSet<String>,
+    form_designs: &FormDesigns,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
     references: &calc_vba::events::ProjectReferences,
     max_steps: u64,
@@ -813,9 +868,13 @@ fn prepare_project(
                     kind
                 }
             };
+            let source = match form_designs.get(&module.name).filter(|_| kind == ModuleKind::Form) {
+                Some((design, others)) => forms::declare_form(&module.source, design, others),
+                None => module.source.clone(),
+            };
             Ok(ProjectModule {
                 name: module.name.clone(),
-                source: module.source.clone(),
+                source,
                 kind,
             })
         })
@@ -919,7 +978,7 @@ fn prepare_project(
         owner.book = Some(source);
     }
     for module in modules.iter().filter(|m| m.kind == ModuleKind::Form) {
-        owner.project.attach_form(&module.name, forms_with_controls.contains(&module.name))?;
+        owner.project.attach_form(&module.name, form_designs.get(&module.name).map(|(design, _)| design.clone()))?;
     }
     let owner = Rc::new(owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);
