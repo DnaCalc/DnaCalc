@@ -169,9 +169,7 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             _ => return Err(format_error()),
         },
         "ThemeColor" => {
-            let index = integral_format_arg(call)?;
-            let theme = index.checked_sub(1).and_then(theme_index).ok_or_else(format_error)?;
-            patch.font_color_theme = Some(theme as u8);
+            patch.font_color_theme = Some(theme_color_arg(call)?);
         }
         "TintAndShade" => patch.font_tint = Some(tint_arg(call)?),
         _ => unreachable!("registered font property"),
@@ -226,24 +224,8 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
     }
 }
 
-/// Reverse the dark/light pairs between zero-based XlThemeColor and SpreadsheetML indexes.
-fn theme_index(index: i32) -> Option<i32> {
-    match index {
-        0 => Some(1),
-        1 => Some(0),
-        2 => Some(3),
-        3 => Some(2),
-        4..=11 => Some(index),
-        _ => None,
-    }
-}
-
 fn font_theme_color(color: Option<&StyleColor>) -> Result<i32, AutoError> {
-    color
-        .and_then(|color| color.theme.as_deref())
-        .and_then(|index| index.trim().parse().ok())
-        .and_then(theme_index)
-        .map(|index| index + 1)
+    read_theme_color(color)
         .ok_or_else(|| AutoError::not_modelled("Font.ThemeColor without a theme colour", OWNER))
 }
 

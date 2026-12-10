@@ -40,7 +40,7 @@ impl WorkbookAutomation {
             Self::range_interior_put,
         );
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
-        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "TintAndShade"] {
+        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "ThemeColor", "TintAndShade"] {
             handlers.on(
                 "Interior",
                 member,
@@ -133,6 +133,9 @@ pub(super) fn read_interior_member(
             }),
         "Color" if kind == "none" => Ok(WHITE),
         "Color" => color_bgr(host, cell, WHITE),
+        "ThemeColor" => read_theme_color(cell).ok_or_else(|| {
+            AutoError::not_modelled("Interior.ThemeColor without a theme colour", OWNER)
+        }),
         "ColorIndex" if kind == "none" => Ok(NO_COLOR),
         "ColorIndex" => color_index(host, cell),
         "PatternColor" => color_bgr(host, pattern, 0),
@@ -159,6 +162,7 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
     match call.member.name.as_str() {
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
+        "ThemeColor" => patch.color = Some(FillColor::Theme(theme_color_arg(call)?)),
         "TintAndShade" => patch.tint = Some(tint_arg(call)?),
         "PatternTintAndShade" => {
             patch.pattern_tint = Some(FiniteNumber::new(tint_value(call)?).ok_or_else(format_error)?);

@@ -259,6 +259,8 @@ pub enum FillColor {
     Rgb(String),
     /// OOXML workbook palette index, 8 through 63.
     Indexed(u8),
+    /// SpreadsheetML theme color index, 0 through 11.
+    Theme(u8),
     /// Automatic colour.
     Automatic,
 }
@@ -272,6 +274,13 @@ impl FillColor {
             }),
             Self::Indexed(_) => {
                 return Err("Choose one fill color from the workbook palette".into());
+            }
+            Self::Theme(i) if *i <= 11 => Some(StyleColor {
+                theme: Some(i.to_string()),
+                ..Default::default()
+            }),
+            Self::Theme(_) => {
+                return Err("Choose one fill color from the workbook theme".into());
             }
             Self::Automatic => None,
         })
@@ -838,6 +847,22 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
         fill.pattern_type = Some(pattern.clone());
     }
     if let Some(c) = &patch.color {
+        if matches!(c, FillColor::Theme(_)) {
+            if fill.gradient.is_some() {
+                return Err("ThemeColor on a gradient fill".into());
+            }
+            let existing = match kind(&fill).as_str() {
+                "none" => None,
+                "solid" => fill.fg_color.as_ref(),
+                _ => fill.bg_color.as_ref(),
+            };
+            if existing
+                .and_then(|color| color.tint.as_deref())
+                .is_some_and(|tint| tint.trim().parse::<f64>() != Ok(0.0))
+            {
+                return Err("The source fill has an existing tint".into());
+            }
+        }
         let c = c.style()?;
         match kind(&fill).as_str() {
             "none" => {

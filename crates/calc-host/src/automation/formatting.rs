@@ -475,6 +475,34 @@ fn format_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
+/// Reverse the dark/light pairs between zero-based XlThemeColor and SpreadsheetML indexes.
+fn theme_index(index: i32) -> Option<i32> {
+    match index {
+        0 => Some(1),
+        1 => Some(0),
+        2 => Some(3),
+        3 => Some(2),
+        4..=11 => Some(index),
+        _ => None,
+    }
+}
+
+fn theme_color_arg(call: &Call<'_>) -> Result<u8, AutoError> {
+    integral_format_arg(call)?
+        .checked_sub(1)
+        .and_then(theme_index)
+        .map(|index| index as u8)
+        .ok_or_else(format_error)
+}
+
+fn read_theme_color(color: Option<&calc_doc_model::StyleColor>) -> Option<i32> {
+    color
+        .and_then(|color| color.theme.as_deref())
+        .and_then(|index| index.trim().parse().ok())
+        .and_then(theme_index)
+        .map(|index| index + 1)
+}
+
 fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
     FiniteNumber::new(f64::from(tint_value(call)? as f32)).ok_or_else(format_error)
 }

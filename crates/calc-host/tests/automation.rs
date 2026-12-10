@@ -1155,6 +1155,29 @@ fn dc_xki2a__tint_and_shade_preserves_the_base_color_through_reopen() {
     }
 }
 
+/// Interior.ThemeColor takes XlThemeColor values and resolves the saved workbook theme.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
+    let (host, model) = setup();
+    let fill = interior(&model, "A32");
+    put_font(&model, &fill, "Pattern", AutoValue::I4(1)).unwrap(); // xlPatternSolid
+    put_font(&model, &fill, "PatternColorIndex", AutoValue::I4(-4105)).unwrap(); // xlAutomatic
+    put_font(&model, &fill, "ThemeColor", AutoValue::I4(4)).unwrap(); // xlThemeColorLight2
+    assert_eq!(i4(&model, &fill, "Color"), 0xE8_E8E8);
+    put_font(&model, &fill, "TintAndShade", AutoValue::R4(0.6)).unwrap();
+    put_font(&model, &fill, "PatternTintAndShade", AutoValue::R8(0.0)).unwrap();
+    let reopened = reopen_formatting(&host);
+    let fill = interior(&reopened, "A32");
+    assert_eq!(i4(&reopened, &fill, "ThemeColor"), 4);
+    assert!(matches!(
+        invoke(&reopened, &fill, "TintAndShade", vec![]).unwrap(),
+        AutoValue::R4(0.6)
+    ));
+    put_font(&reopened, &fill, "TintAndShade", AutoValue::R4(0.0)).unwrap();
+    assert_eq!(i4(&reopened, &fill, "Color"), 0xE8_E8E8);
+}
+
 /// PatternTintAndShade adjusts the pattern color independently of the cell fill.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
