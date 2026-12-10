@@ -2034,20 +2034,27 @@ impl Controller {
                     summary.blocked_content.join(", ")
                 )
             });
+            let with_startup_note = |notice: String| {
+                if summary.macro_note.is_empty() {
+                    notice
+                } else {
+                    format!("{}. {notice}", summary.macro_note.trim_end_matches('.'))
+                }
+            };
             match &summary.macros {
                 wire::MacroStatus::Disabled => Some(MacroBar {
-                    text: match &blocked {
+                    text: with_startup_note(match &blocked {
                         Some(blocked) => format!("Macros and outside content are disabled for this workbook. {blocked}. Enabling runs its VBA project and lets its formulas read files and the network; enable only a file you trust"),
-                        None => format!("Macros are disabled for this workbook: its VBA project is held and saved with it, but nothing in it runs until you enable macros"),
-                    },
+                        None => "Macros are disabled for this workbook: its VBA project is held and saved with it, but nothing in it runs until you enable macros".into(),
+                    }),
                     button: Some(MacroButton::Enable),
                 }),
                 wire::MacroStatus::Blocked { reason } => Some(MacroBar {
-                    text: if summary.macro_policy.level() == MacroSecurity::Guarded {
+                    text: with_startup_note(if summary.macro_policy.level() == MacroSecurity::Guarded {
                         format!("{reason}. Unblocking lets its macros run at the Guarded level.")
                     } else {
                         format!("{reason}. Warning: unblocking lets its macros run with your access to files and the network; unblock only a file you trust")
-                    },
+                    }),
                     button: Some(MacroButton::Unblock),
                 }),
                 wire::MacroStatus::None | wire::MacroStatus::Enabled if blocked.is_some() => {
@@ -3082,6 +3089,29 @@ mod template_lifecycle_tests {
                 Some(Request::Command(envelope))
                     if envelope.request.as_ref() == &(Request::ClickShape { sheet, id: 7 })
             ), "a macro click needs the command identity and the current workbook revision");
+        });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_macro_bar_reports_why_macro_startup_failed() {
+        let root = Owner::new();
+        root.with(|| {
+            let controller = Controller::with_transport(std::rc::Rc::new(HeldTransport::default()));
+            let diagnostic = "Macros did not run: the Project could not compile";
+            for (macros, button) in [
+                (wire::MacroStatus::Disabled, MacroButton::Enable),
+                (wire::MacroStatus::Blocked { reason: "File origin could not be verified".into() }, MacroButton::Unblock),
+            ] {
+                controller.summary.update(|summary| {
+                    summary.macros = macros;
+                    summary.macro_policy = MacroPolicy::stored(MacroSecurity::Guarded);
+                    summary.macro_note = diagnostic.into();
+                });
+                let bar = controller.macro_bar().unwrap();
+                assert_eq!(bar.button, Some(button));
+                assert!(bar.text.contains(diagnostic), "{}", bar.text);
+            }
         });
     }
 
