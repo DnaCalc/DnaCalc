@@ -1,6 +1,6 @@
 //! Opening a workbook into the one session, the macro level, addresses and the JSON of values.
 
-use crate::{Cli, Failure, fail, application_addins::ApplicationAddins};
+use crate::{Cli, Failure, fail, application_addins::{ApplicationAddins, VbaAddins, vba_path}};
 use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
@@ -10,6 +10,7 @@ use calc_host::{
 };
 use calc_macro_security::VbaPolicy;
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,11 +19,12 @@ pub(crate) const MAX_VBA_STEPS: u64 = 50_000_000;
 
 /// An opened workbook, and what the macro level did with its VBA project.
 pub(crate) struct Book {
-    pub(crate) session: HostSession,
+    pub(crate) session: Rc<RefCell<HostSession>>,
     pub(crate) macros: Value,
     pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    pub(crate) vba_addins: VbaAddins,
     /// Application state shared by Workbook_Open and later calls on this book.
-    _macro_runtime: Option<Rc<HostRuntime>>,
+    _macro_runtime: Rc<HostRuntime>,
     pub(crate) addins: Rc<ApplicationAddins>,
 }
 
@@ -160,9 +162,6 @@ fn finish_open(
     mut session: HostSession,
     addins: Rc<ApplicationAddins>,
 ) -> Result<Book, Failure> {
-    if addins.has_functions() {
-        session.set_user_functions(addins.functions().clone());
-    }
     #[cfg(not(windows))]
     let (files, name) = crate::mounts::configure(cli, answers)?;
     #[cfg(windows)]
@@ -201,58 +200,80 @@ fn finish_open(
         .vba_project(&Default::default())
         .map(|p| p.is_some())
         .unwrap_or(false);
-    let (macros, project, macro_runtime) = match (cli.level.vba_policy(), has_project) {
-        (_, false) => (json!({"level": cli.level.key(), "project": false}), None, None),
-        (None, true) => (
-            json!({"level": cli.level.key(), "project": true, "ran": false,
-                   "reason": "the macro level is off: the file's VBA project does not run"}),
-            None,
-            None,
-        ),
-        (Some(policy), true) => {
-            let by = format!("dnacalc --macro-level {}", cli.level.key());
-            let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
-            // One run, one workbook: the project joins a runtime of its own, not the thread's default.
-            let runtime = HostRuntime::new();
-            let placement = calc_host_vba::Placement::new_book_in(&runtime);
-            let mut prepare = || {
-                let prepared = calc_host_vba::prepare_file_project_with_events(
-                    &placement, &grant, session.host(), &name, cli.steps, None,
-                    session.workbook_events_enabled(),
-                );
-                if let Ok(Some(project)) = &prepared {
-                    let mut functions = project.functions();
-                    functions.add_from(addins.functions()).map_err(fail)?;
-                    project.clone().install_with_registry(&mut session, functions);
-                    session.notify_workbook_open();
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session));
+    let mut initialize = || {
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut macros = json!({"level": cli.level.key(), "project": has_project});
+        let mut project = None;
+        if has_project {
+            if let Some(policy) = cli.level.vba_policy() {
+                let by = format!("dnacalc --macro-level {}", cli.level.key());
+                let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
+                let held = session.borrow();
+                match calc_host_vba::prepare_file_project_with_events(
+                    &placement, &grant, held.host(), &name, cli.steps, None,
+                    held.workbook_events_enabled(),
+                ) {
+                    Ok(prepared) => {
+                        project = prepared;
+                        macros["ran"] = json!(true);
+                        macros["policy"] = json!(match policy {
+                            VbaPolicy::Guarded => "guarded",
+                            VbaPolicy::Full => "full",
+                        });
+                    }
+                    Err(error) => {
+                        macros["ran"] = json!(false);
+                        macros["reason"] = json!(error.to_string());
+                    }
                 }
-                Ok::<_, Failure>(prepared)
-            };
-            #[cfg(not(windows))]
-            let opened = files.with(&mut prepare);
-            #[cfg(windows)]
-            let opened = prepare();
-            match opened? {
-                Ok(project) => (
-                    json!({"level": cli.level.key(), "project": true, "ran": true,
-                           "policy": match policy { VbaPolicy::Guarded => "guarded", VbaPolicy::Full => "full" }}),
-                    project,
-                    Some(runtime),
-                ),
-                Err(error) => (
-                    json!({"level": cli.level.key(), "project": true, "ran": false,
-                           "reason": error.to_string()}),
-                    None,
-                    Some(runtime),
-                ),
+            } else {
+                macros["ran"] = json!(false);
+                macros["reason"] = json!("the macro level is off: the file's VBA project does not run");
             }
         }
+        let mut functions = if let Some(project) = &project {
+            let mut functions = project.functions();
+            functions.add_from(addins.functions()).map_err(fail)?;
+            functions
+        } else {
+            addins.functions().clone()
+        };
+        let mut vba_addins = VbaAddins::default();
+        if cli.addins.iter().any(|path| vba_path(path)) {
+            let active = match &project {
+                Some(project) => project.clone(),
+                None => calc_host_vba::prepare_plain_workbook(
+                    &placement, session.borrow().host(), &name, cli.steps, None,
+                ).map_err(fail)?,
+            };
+            active.adopt_shared(session.clone(), true);
+            for path in cli.addins.iter().filter(|path| vba_path(path)) {
+                vba_addins.load(path, cli.level, &runtime, &functions, false, cli.steps).map_err(fail)?;
+            }
+            functions = vba_addins.functions(&functions).map_err(fail)?;
+        }
+        let mut held = session.borrow_mut();
+        if let Some(project) = &project {
+            project.clone().install_with_registry(&mut held, functions);
+            held.notify_workbook_open();
+        } else if functions.names().next().is_some() {
+            held.set_user_functions(functions);
+        }
+        Ok::<_, Failure>((macros, project, vba_addins))
     };
+    #[cfg(not(windows))]
+    let initialized = files.with(&mut initialize);
+    #[cfg(windows)]
+    let initialized = initialize();
+    let (macros, project, vba_addins) = initialized?;
     Ok(Book {
         session,
         macros,
         project,
-        _macro_runtime: macro_runtime,
+        vba_addins,
+        _macro_runtime: runtime,
         addins,
     })
 }

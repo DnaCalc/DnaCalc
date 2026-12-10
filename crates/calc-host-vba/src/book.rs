@@ -163,13 +163,49 @@ impl WorkbookEvents {
         self.adopt_with_saver(session, activate, None);
     }
     fn adopt_with_saver(self: &Rc<Self>, session: HostSession, activate: bool, saver: Option<FileSaver>) {
-        let session = Rc::new(RefCell::new(session));
+        self.adopt_shared_with_saver(Rc::new(RefCell::new(session)), activate, saver);
+    }
+
+    /// Register the session the application already shares with its workbook face.
+    pub fn adopt_shared(self: &Rc<Self>, session: Rc<RefCell<HostSession>>, activate: bool) {
+        self.adopt_shared_with_saver(session, activate, None);
+    }
+
+    fn adopt_shared_with_saver(
+        self: &Rc<Self>,
+        session: Rc<RefCell<HostSession>>,
+        activate: bool,
+        saver: Option<FileSaver>,
+    ) {
         let runner = Rc::new(OwnedBook { events: self.clone(), session: session.clone(), saver });
         self.automation.register_owned(runner, activate);
         if let Ok(id) = self.automation.workbook_identity() {
             self.automation.runtime().bind_session(id, session);
         }
     }
+}
+
+/// Prepare the object model of a workbook with no running VBA project so other
+/// workbooks' macros can still reach it.
+pub fn prepare_plain_workbook(
+    placement: &crate::Placement,
+    host: &calc_host::HostState,
+    name: &str,
+    max_steps: u64,
+    backend: Option<calc_vba::Backend>,
+) -> Result<Rc<WorkbookEvents>, String> {
+    crate::prepare(
+        placement,
+        host,
+        name,
+        &[ModuleSource {
+            name: "Module1".into(),
+            source: "Option Explicit\n".into(),
+            target: crate::ModuleTarget::Standard,
+        }],
+        max_steps,
+        backend,
+    )
 }
 
 /// How `Workbooks.Add` and `Workbooks.Open` build workbooks.
@@ -229,15 +265,10 @@ impl Factory {
                 project.clone().install(&mut session.borrow_mut());
                 project
             }
-            None => crate::prepare(
+            None => prepare_plain_workbook(
                 &placement,
                 session.borrow().host(),
                 name,
-                &[ModuleSource {
-                    name: "Module1".into(),
-                    source: "Option Explicit\n".into(),
-                    target: crate::ModuleTarget::Standard,
-                }],
                 self.options.max_steps,
                 self.options.backend,
             )

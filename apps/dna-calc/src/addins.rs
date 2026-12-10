@@ -1,11 +1,7 @@
-//! The add-in panel (dc-0f1k.23): load an .xll or .xlam add-in (the native file dialog, or a typed
-//! path), see what is loaded with the worksheet functions each registered, and unload one.
-//!
-//! The page only asks. Loading is native code, so the desktop app answers these requests itself
-//! over `calc-addin-host`'s add-in set, as OneCalc's desktop does, and publishes the add-ins'
-//! functions to the workbook; the browser worker loads nothing and the panel says so.
+//! Choose an add-in and see its registered functions. The desktop app and
+//! `dnacalc serve` handle loading and unloading on the workbook owner thread.
 use crate::{
-    controller::Controller,
+    controller::{Controller, MacroSecurity},
     wire::{AddinList, Reply, Request},
 };
 use leptos::prelude::*;
@@ -14,6 +10,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
     let list = RwSignal::new(AddinList::default());
     let status = RwSignal::new(String::new());
     let path = RwSignal::new(String::new());
+    let vba_level = RwSignal::new(MacroSecurity::Guarded);
     let busy = RwSignal::new(false);
     // What the host loads now, asked once as the page starts.
     controller.ask_result(Request::Addins, move |reply| {
@@ -50,14 +47,17 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
             status.set("Type the local add-in path first.".to_owned());
             return;
         }
-        send(
-            Request::LoadAddin {
-                path: typed.clone(),
-            },
-            format!("Loaded {typed}."),
-        );
+        let with_vba_level = is_vba_path(&typed) && list.with_untracked(|list| !list.vba_levels.is_empty());
+        let request = if with_vba_level {
+            Request::LoadVbaAddin { path: typed.clone(), level: vba_level.get_untracked() }
+        } else {
+            Request::LoadAddin { path: typed.clone() }
+        };
+        send(request, format!("Loaded {typed}."));
     };
     let native = move || list.with(|l| l.native);
+    let with_server = move || list.with(|l| !l.vba_levels.is_empty());
+    let can_load_path = move || native() || with_server();
     let file_picker = crate::app::native_file_picker();
     view! {
         <details class="dc-file-menu dc-addin-menu" data-dnacalc="addin-menu">
@@ -69,8 +69,8 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
             </summary>
             <div class="dc-file-body">
                 <h2>"Add-ins"</h2>
-                <p data-dnacalc="addin-browser-note" hidden=move || native() || list.with(|l| !l.loaded.is_empty())>
-                    "Add-ins (.xll, .xlam) load in the DNA Calc desktop app; this browser page cannot load them."
+                <p data-dnacalc="addin-browser-note" hidden=move || can_load_path() || list.with(|l| !l.loaded.is_empty())>
+                    "To load add-ins, use the DNA Calc desktop app or open the page through dnacalc serve."
                 </p>
                 <p hidden=!file_picker>
                     <button
@@ -88,14 +88,30 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                         data-dnacalc="addin-path"
                         aria-label="Add-in path"
                         placeholder="Local add-in path"
-                        disabled=move || !native()
+                        disabled=move || !can_load_path()
                         prop:value=move || path.get()
                         on:input=move |ev| path.set(event_target_value(&ev))
                     />
+                    <label hidden=move || !with_server() || !path.with(|path| is_vba_path(path.trim().trim_matches('"')))>
+                        "Macro level "
+                        <select
+                            data-dnacalc="addin-vba-level"
+                            prop:value=move || vba_level.get().key()
+                            on:change=move |ev| {
+                                if let Some(level) = MacroSecurity::parse(&event_target_value(&ev)) {
+                                    vba_level.set(level);
+                                }
+                            }
+                        >
+                            {move || list.get().vba_levels.into_iter().map(|level| view! {
+                                <option value=level.key()>{level.label()}</option>
+                            }).collect_view()}
+                        </select>
+                    </label>
                     <button
                         type="button"
                         data-dnacalc="addin-load-path"
-                        disabled=move || !native() || busy.get()
+                        disabled=move || !can_load_path() || busy.get()
                         on:click=load_path
                     >
                         "Load path"
@@ -167,6 +183,11 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
             </div>
         </details>
     }
+}
+
+fn is_vba_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".xla") || lower.ends_with(".xlam")
 }
 
 fn open_office_pane(path: &str, status: RwSignal<String>) {

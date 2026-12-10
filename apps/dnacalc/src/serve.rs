@@ -1,6 +1,6 @@
 //! Loopback browser carrier for the application's native workbook Server (dc-icq4.4).
 //! The URL is a per-run capability: never include request paths in diagnostics.
-use crate::application_addins::ApplicationAddins;
+use crate::application_addins::{ApplicationAddins, VbaAddins, vba_path};
 use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -157,12 +157,20 @@ impl Runner {
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                match ApplicationAddins::load(&paths, level, &NO_DOCUMENT)
-                    .and_then(|addins| OfficePage::new(&addins.office.loaded).map(|office| (addins, office)))
-                {
-                    Ok((addins, office)) => {
+                let startup = (|| {
+                    let runtime = calc_host::automation::HostRuntime::new();
+                    let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
+                    let mut vba = VbaAddins::default();
+                    for path in paths.iter().filter(|path| vba_path(path)) {
+                        vba.load(path, level, &runtime, addins.functions(), false, crate::session::MAX_VBA_STEPS)?;
+                    }
+                    let office = OfficePage::new(&addins.office.loaded)?;
+                    Ok::<_, String>((runtime, addins, vba, office))
+                })();
+                match startup {
+                    Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, addins, level);
+                            Owner::run(inbox, runtime, addins, vba, level);
                         }
                     }
                     Err(reason) => {
@@ -560,6 +568,7 @@ struct Owner {
     runtime: Rc<calc_host::automation::HostRuntime>,
     conns: BTreeMap<u64, Conn>,
     addins: ApplicationAddins,
+    vba: VbaAddins,
     level: MacroSecurity,
     /// The workbook channel the person last acted in: Excel's active workbook, where an add-in's
     /// macros write (dc-gn3uh).
@@ -569,14 +578,21 @@ struct Owner {
 }
 
 impl Owner {
-    fn run(rx: mpsc::Receiver<ToOwner>, addins: ApplicationAddins, level: MacroSecurity) {
+    fn run(
+        rx: mpsc::Receiver<ToOwner>,
+        runtime: Rc<calc_host::automation::HostRuntime>,
+        addins: ApplicationAddins,
+        vba: VbaAddins,
+        level: MacroSecurity,
+    ) {
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
         let mut owner = Owner {
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime,
             conns: BTreeMap::new(),
             addins,
+            vba,
             level,
             active: None,
             bound: None,
@@ -636,16 +652,19 @@ impl Owner {
     }
 
     fn release(&self, entry: Entry) {
-        if let Entry::Skin(_, book) = entry {
-            self.runtime.release_session(book);
+        match entry {
+            Entry::Skin(_, book) => self.runtime.detach_workbook(book),
+            Entry::Legacy(server) => self.runtime.detach_workbook(server.workbook_id()),
+            Entry::Office(_) => {}
         }
     }
 
     fn open_skin(&mut self) -> Result<Entry, String> {
         let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
             .map_err(|err| format!("{err:?}"))?;
-        if self.addins.has_functions() {
-            skin.host().set_external_functions(self.addins.functions().clone());
+        let functions = self.vba.functions(self.addins.functions())?;
+        if functions.names().next().is_some() {
+            skin.host().set_external_functions(functions);
         }
         if let Some(rtd) = self.addins.rtd_connector() {
             skin.host().set_rtd_connector(rtd);
@@ -676,7 +695,7 @@ impl Owner {
             let skin = self.open_skin()?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
         } else if matches!(text, "hello" | MSGBOX_HELLO) {
-            let mut server = Server::new();
+            let mut server = Server::new_in_runtime(self.runtime.clone());
             if text == MSGBOX_HELLO && let Some(conn) = self.conns.get(&id) {
                 server.set_msgbox_handler(msgbox_handler(channel, conn.out.clone()));
             }
@@ -684,8 +703,12 @@ impl Owner {
             let pinned = (self.addins.native_enabled() || !self.addins.office.loaded.is_empty())
                 .then_some(self.level);
             server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
-            if self.addins.has_functions() {
-                server.set_user_functions(self.addins.functions().clone());
+            let functions = self.vba.functions(self.addins.functions())?;
+            if functions.names().next().is_some() {
+                server.set_user_functions(functions);
+            }
+            if !self.vba.is_empty() {
+                server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
             }
             if let Some(rtd) = self.addins.rtd_connector() {
                 server.set_rtd_connector(rtd);
@@ -720,11 +743,18 @@ impl Owner {
                     if let Ok(page) = &message
                         && let Some(DesktopCommand::Addin(command)) = page.desktop_command(false)
                     {
-                        let reply = page.addins(self.addin_command(command));
+                        let reply = page.addins(self.addin_command(id, channel, command));
                         self.send(id, channel, vec![(reply, None)]);
                         return Ok(());
                     }
+                    if !self.vba.is_empty() {
+                        server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
+                    }
+                    let workbook = server.workbook_id();
                     let (reply, bytes) = message::answer(server, message);
+                    if !self.vba.is_empty() && server.workbook_id() != workbook {
+                        server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
+                    }
                     server_packets(server, &mut posts)?;
                     posts.push((reply, bytes));
                 }
@@ -738,26 +768,80 @@ impl Owner {
         Ok(())
     }
 
-    fn addin_command(&mut self, command: AddinCommand<'_>) -> Result<wire::AddinList, String> {
+    fn addin_command(
+        &mut self,
+        id: u64,
+        channel: u32,
+        command: AddinCommand<'_>,
+    ) -> Result<wire::AddinList, String> {
         match command {
             AddinCommand::List => {}
             AddinCommand::Choose => return Err("Enter the add-in's path on the server".into()),
+            AddinCommand::LoadVba(path, level) => {
+                if !vba_path(path) {
+                    return Err("Choose an Excel VBA add-in (.xla or .xlam)".into());
+                }
+                self.load_vba_addin(id, channel, path, level)?;
+            }
+            AddinCommand::Load(path) if vba_path(path) => {
+                self.load_vba_addin(id, channel, path, self.level)?;
+            }
             AddinCommand::Load(path) => {
                 self.addins.load_native(Path::new(path), &NO_DOCUMENT)?;
-                self.publish_addin_functions();
+                if let Err(why) = self.publish_addin_functions() {
+                    self.addins.unload_native(Path::new(path))?;
+                    return Err(why);
+                }
+            }
+            AddinCommand::Unload(path) if vba_path(path) => {
+                self.focus_addin_workbook(id, channel)?;
+                self.vba.unload(path)?;
+                self.publish_addin_functions()?;
             }
             AddinCommand::Unload(path) => {
                 let result = self.addins.unload_native(Path::new(path));
                 // A close routine can report an error after its registrations were removed.
-                self.publish_addin_functions();
+                self.publish_addin_functions()?;
                 result?;
             }
         }
-        Ok(self.addins.list())
+        let mut list = self.addins.list();
+        list.vba_levels.push(MacroSecurity::Guarded);
+        if self.level == MacroSecurity::Unguarded {
+            list.vba_levels.push(MacroSecurity::Unguarded);
+        }
+        list.loaded.extend(self.vba.list());
+        Ok(list)
     }
 
-    fn publish_addin_functions(&mut self) {
-        let functions = self.addins.functions();
+    fn focus_addin_workbook(&mut self, id: u64, channel: u32) -> Result<(), String> {
+        let Some(Entry::Legacy(server)) = self.conns.get_mut(&id)
+            .and_then(|conn| conn.channels.get_mut(&channel))
+        else {
+            return Err("Open a workbook before using the add-in panel".into());
+        };
+        server.focus_for_addins(crate::session::MAX_VBA_STEPS)
+    }
+
+    fn load_vba_addin(
+        &mut self,
+        id: u64,
+        channel: u32,
+        path: &str,
+        level: MacroSecurity,
+    ) -> Result<(), String> {
+        if level == MacroSecurity::Unguarded && self.level != MacroSecurity::Unguarded {
+            return Err("Start dnacalc serve with --macro-level unguarded to allow an Unguarded add-in".into());
+        }
+        self.focus_addin_workbook(id, channel)?;
+        self.vba.load(
+            path, level, &self.runtime, self.addins.functions(), true, crate::session::MAX_VBA_STEPS,
+        )?;
+        self.publish_addin_functions()
+    }
+
+    fn publish_addin_functions(&mut self) -> Result<(), String> {
+        let functions = self.vba.functions(self.addins.functions())?;
         let rtd = self.addins.rtd_connector();
         for connection in self.conns.values_mut() {
             for (&channel, entry) in &mut connection.channels {
@@ -786,6 +870,7 @@ impl Owner {
                 }
             }
         }
+        Ok(())
     }
 
     fn open_office(&mut self, id: u64, channel: u32, payload: &str) -> Result<(), String> {
@@ -1516,6 +1601,87 @@ End Function
         }
     }
 
+    /// Native-only: loads and unloads an authored VBA add-in through the page carrier.
+    #[test]
+    fn serve_installs_and_unloads_a_guarded_workbook_addin() {
+        let directory = std::env::temp_dir().join(format!("dnacalc-serve-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("PageFunctions.xlam");
+        std::fs::write(&path, crate::vba_addin_fixture::workbook()).unwrap();
+        let level = MacroSecurity::Guarded;
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+        };
+        let (out, replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello").unwrap();
+        let check = |owner: &mut Owner, loaded| {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+            entry.with_workbook(&owner.runtime, |_, session| {
+                let sheet = session.host().sheets()[0].id();
+                let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+                if loaded {
+                    let receipt = session.dispatch(calc_host::SkinIntent::EnterCell {
+                        at,
+                        text: "=AddinOpenState()".into(),
+                    });
+                    assert!(receipt.accepted());
+                }
+                crate::session::recalculate(session).unwrap_or_else(|failure| panic!("{}", failure.message));
+                let check = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+                let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
+                let cells = crate::session::project(session, vec![at, check, install]);
+                let output = crate::session::cell_json(session, &cells[0]);
+                if loaded {
+                    let value = output["value"]["value"].as_str().unwrap();
+                    let parts: Vec<_> = value.split('|').collect();
+                    assert_eq!(parts.len(), 4, "{value}");
+                    assert_eq!(parts[0], "PageFunctions.xlam");
+                    assert_eq!(parts[2], "1");
+                    assert_eq!(parts[1], parts[3]);
+                    let written = crate::session::cell_json(session, &cells[1]);
+                    assert_eq!(written["value"]["value"], 42.0);
+                } else {
+                    assert_eq!(output["value"]["value"], "Name", "{output}");
+                }
+                let event = crate::session::cell_json(session, &cells[2]);
+                assert_eq!(event["value"]["value"], if loaded { 43.0 } else { 44.0 });
+            }).unwrap();
+        };
+        let path = path.to_str().unwrap();
+        for (id, request, loaded) in [
+            (1, wire::Request::LoadVbaAddin { path: path.into(), level: MacroSecurity::Unguarded }, None),
+            (2, wire::Request::LoadVbaAddin { path: path.into(), level }, Some(true)),
+            (3, wire::Request::UnloadAddin { path: path.into() }, Some(false)),
+        ] {
+            owner.text(1, &wire::encode(&wire::ToServer { id, request })).unwrap();
+            let reply = replies.try_iter().find_map(|message| {
+                let Out::Post(0, text, None) = message else { return None };
+                let message = wire::decode::<FromServer>(&text).ok()?;
+                matches!(message, FromServer::Reply { id: reply, .. } | FromServer::Failed {
+                    id: Some(reply), ..
+                } if reply == id).then_some(message)
+            }).unwrap();
+            let Some(loaded) = loaded else {
+                assert!(matches!(reply, FromServer::Failed { message, .. }
+                    if message.contains("--macro-level unguarded")));
+                continue;
+            };
+            let FromServer::Reply { reply: wire::Reply::Addins(list), .. } = reply else {
+                panic!("{reply:?}");
+            };
+            assert_eq!(list.loaded.len(), usize::from(loaded));
+            check(&mut owner, loaded);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
     /// Native-only: runs a recompiled C add-in through serve's add-ins wire commands.
     #[cfg(target_os = "linux")]
     #[test]
@@ -1527,6 +1693,7 @@ End Function
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
         let office_path = manifest.to_str().unwrap();
         let mut owner = Owner {
+            vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[office_path.into()], level, &NO_DOCUMENT).unwrap(),
@@ -1645,6 +1812,7 @@ End Function
         let xll = build.join("ExcelDnaTest.xll").display().to_string();
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
+            vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
@@ -1723,6 +1891,7 @@ End Function
         let xll = build.join("samples/AsyncAwaitMacro/bin/packed/AsyncAwaitMacro.xll").display().to_string();
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
+            vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
@@ -1769,6 +1938,7 @@ End Function
         let level = MacroSecurity::Guarded;
         let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
+            vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins,

@@ -774,6 +774,7 @@ impl App {
                 }
             }
             AddinCommand::Load(path) => self.load_addin(std::path::Path::new(path)),
+            AddinCommand::LoadVba(..) => Err("Use the desktop add-in picker to load the file".into()),
             AddinCommand::Unload(path) => self.unload_addin(std::path::Path::new(path)),
         }
     }
@@ -793,6 +794,7 @@ impl App {
         wire::AddinList {
             native: true,
             cancelled,
+            vba_levels: Vec::new(),
             loaded: xlls
                 .chain(xlams)
                 .map(|(path, kind, functions)| wire::LoadedAddin {
