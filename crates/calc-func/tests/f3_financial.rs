@@ -2289,6 +2289,24 @@ fn vdb_empty_final_interval_at_or_below_salvage() {
     exact(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0018_0000_0000_0000)), 0.0);
 }
 
+/// Excel 16.0.20625 still evaluates the first year of a no-switch interval
+/// with equal endpoints. A fractional endpoint can round the two parts differently.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_no_switch_evaluates_equal_endpoints_dc_qig4i() {
+    for (cost, salvage, factor, expected) in [
+        (0x412a_5756_9a1f_03aa, 0x4125_ee87_4c57_4a94, 0x0010_0000_0000_0000, 0x8000_0000_0010_0000),
+        (0x4103_a3b1_37cb_b7e3, 0x40ff_6c4e_bfac_596c, 0x4011_e817_d8b6_76bb, 0xbd80_0000_0000_0000),
+    ] {
+        let mut args = [f64::from_bits(cost), f64::from_bits(salvage), 0.2, 0.2, 0.2, f64::from_bits(factor)]
+            .map(n).to_vec();
+        args.push(b(true));
+        exact(call("VDB", args), f64::from_bits(expected));
+    }
+    error(call("VDB", vec![n(1.7e308), n(1e308), n(1.0), n(0.0), n(0.0), n(9.0), b(true)]), Num);
+}
+
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn amortisation_needs_the_date_system() {

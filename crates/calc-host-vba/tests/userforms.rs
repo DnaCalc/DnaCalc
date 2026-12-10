@@ -653,3 +653,103 @@ fn dc_3ir9d_query_close_can_keep_the_form_up() {
     assert_eq!(cell(&session, 1).as_deref(), Some("Activate QueryClose0 QueryClose0 Terminate "));
     assert_eq!(cell(&session, 2).as_deref(), Some("after"));
 }
+
+/// Focus moves as Excel 20625 moves it (frm1 windows-answers f5-events "f5 person"): Show enters the
+/// first control in tab order before Activate; leaving a control the person changed asks
+/// BeforeUpdate, whose `Cancel = True` keeps the focus there and drops the click that would have
+/// moved it, then AfterUpdate and Exit; a check control updates after its Click; a double click
+/// passes a ReturnBoolean too.
+const FOCUS_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Activate()
+    Note "Activate"
+End Sub
+Private Sub NameBox_Enter()
+    Note "Enter"
+End Sub
+Private Sub NameBox_BeforeUpdate(ByVal Cancel As MSForms.ReturnBoolean)
+    Note "BeforeUpdate"
+    If NameBox.Text = "bad" Then Cancel = True
+End Sub
+Private Sub NameBox_AfterUpdate()
+    Note "AfterUpdate"
+End Sub
+Private Sub NameBox_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    Note "Exit"
+End Sub
+Private Sub RushCheck_Enter()
+    Note "RushEnter"
+End Sub
+Private Sub RushCheck_Click()
+    Note "RushClick"
+End Sub
+Private Sub RushCheck_AfterUpdate()
+    Note "RushAfter"
+End Sub
+Private Sub ColourList_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
+    Note "Dbl" & ColourList.Value
+    Me.Hide
+End Sub
+Private Sub UserForm_Initialize()
+    ColourList.AddItem "Red"
+    ColourList.AddItem "Green"
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
+    let mut design = order_form();
+    for (tab, control) in design.controls.iter_mut().enumerate() {
+        control.tab_index = tab as i16;
+    }
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: FOCUS_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    OrderForm.Show\n    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = OrderForm.RushCheck.Value\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend(
+        [
+            r#"{"event":"change","control":"NameBox","value":"bad","focus":"NameBox"}"#,
+            r#"{"event":"focus","focus":"RushCheck"}"#,
+            r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
+            r#"{"event":"change","control":"NameBox","value":"Ann","focus":"NameBox"}"#,
+            r#"{"event":"focus","focus":"RushCheck"}"#,
+            r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
+            r#"{"event":"select","control":"ColourList","index":1,"focus":"ColourList"}"#,
+            r#"{"event":"dblclick","control":"ColourList","focus":"ColourList"}"#,
+        ]
+        .map(String::from),
+    );
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Focus.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some(
+            "Enter Activate BeforeUpdate BeforeUpdate BeforeUpdate AfterUpdate Exit RushEnter \
+             RushClick RushAfter DblGreen "
+        )
+    );
+    assert_eq!(cell(&session, 2).as_deref(), Some("TRUE"));
+    // The window was told the focus stayed in the box whose BeforeUpdate cancelled.
+    assert!(script.posts.borrow().iter().any(|post| post.contains("\"focus\":\"NameBox\"")), "{:?}", script.posts.borrow());
+}

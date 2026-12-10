@@ -20,9 +20,12 @@ use crate::descriptor::{USERFORM_VBE_BASE, interface_iid_bytes};
 
 mod controls;
 mod design;
+mod focus;
+mod returns;
 mod view;
 
 pub(crate) use controls::Control;
+pub(crate) use returns::lookup_return;
 pub use design::{
     ControlDesign, ControlKind, FontDesign, FormDesign, css_color, himetric_to_points,
 };
@@ -111,6 +114,13 @@ pub(crate) struct Form {
     controls: RefCell<Vec<Rc<Control>>>,
     dirty: Cell<bool>,
     focus: RefCell<Option<String>>,
+    /// Each container's active control (`None`: the form's own level), as the focus left it.
+    active: RefCell<std::collections::BTreeMap<Option<usize>, String>>,
+    /// Controls (folded names) whose change waits for the focus to leave them before
+    /// BeforeUpdate and AfterUpdate.
+    pending_update: RefCell<std::collections::BTreeSet<String>>,
+    /// Counts the runtime's focus decisions, so a window puts the focus back only after one.
+    focus_serial: Cell<u32>,
     pending_event: RefCell<Option<String>>,
     event_arguments: RefCell<Vec<Variant>>,
     attach_failure: RefCell<Option<String>>,
@@ -163,6 +173,9 @@ pub(crate) fn attach(
         design,
         dirty: Cell::new(false),
         focus: RefCell::new(None),
+        active: RefCell::new(Default::default()),
+        pending_update: RefCell::new(Default::default()),
+        focus_serial: Cell::new(0),
         pending_event: RefCell::new(None),
         event_arguments: RefCell::new(Vec::new()),
         attach_failure: RefCell::new(None),
@@ -349,10 +362,18 @@ impl Form {
     /// Apply one input from the form's window and run its handlers.
     fn input(&self, input: &str, context: &mut TypedContext) -> Result<(), TypedFault> {
         let input = view::Input::parse(input).map_err(|reason| refused(&reason))?;
-        if let Some(focus) = &input.focus {
-            *self.focus.borrow_mut() = Some(focus.clone());
+        // The person moved the focus (a click or Tab): Exit and Enter first. A handler that
+        // keeps the focus where it was drops the input that would have moved it.
+        if let Some(focus) = input.focus.as_deref().filter(|focus| self.control(focus).is_some()) {
+            match self.move_focus(focus, context) {
+                Ok(true) => {}
+                Ok(false) => return Ok(()),
+                Err(error) if error.number == 2110 => {}
+                Err(error) => return Err(error),
+            }
         }
         match input.event.as_str() {
+            "focus" => return Ok(()),
             "close" => {
                 self.unload(0, context)?;
                 return Ok(());
@@ -369,7 +390,12 @@ impl Form {
             return Ok(());
         }
         let kind = control.kind();
+        let changes = control.changes.get();
         match input.event.as_str() {
+            "dblclick" => {
+                self.cancelled(&control.name(), "DblClick", context)?;
+                return Ok(());
+            }
             "click" => match kind {
                 ControlKind::CheckBox | ControlKind::ToggleButton => {
                     let next = !control.check.get().unwrap_or(false);
@@ -397,6 +423,11 @@ impl Form {
                 }
             }
             other => return Err(refused(&format!("UserForm input {other:?}"))),
+        }
+        // A check control or a list the person changed updates at once (Excel 20625: Change,
+        // Click, BeforeUpdate, AfterUpdate); text, spin and scroll values when the focus leaves.
+        if control.changes.get() != changes && !focus::updates_on_leaving(kind) {
+            self.updated(&control, context)?;
         }
         self.update_bound(&control, context)
     }
@@ -471,6 +502,10 @@ impl Form {
             _ => None,
         };
         if let Some(control) = target {
+            // Enter and Escape take the focus to their button before it clicks (Excel 20625).
+            if !self.move_focus(&control.name(), context)? {
+                return Ok(());
+            }
             let click = view::Input {
                 event: "click".into(),
                 control: Some(control.name()),
@@ -619,6 +654,7 @@ impl Form {
         if cancel != 0 {
             return Ok(false);
         }
+        self.exit_all(context)?;
         self.close();
         if self.initialized.replace(false) {
             self.fire(1, context)?;
@@ -705,6 +741,7 @@ impl Form {
         context: &mut TypedContext,
     ) -> Result<(), TypedFault> {
         self.load(context)?;
+        self.enter_first(context)?;
         let view = presenter
             .map(|presenter| {
                 presenter

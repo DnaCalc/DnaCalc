@@ -177,6 +177,18 @@
         wrap.appendChild(box);
     }
     form.nodes.set(control.name, { wrap: wrap, input: input, box: box, kind: control.kind, list: null, sent: [] });
+    // The person moving the focus (a click, Tab) runs Exit and Enter in the runtime, which may
+    // keep the focus where it was; a double click runs DblClick.
+    wrap.addEventListener("focusin", function (event) {
+      if (form.placing) { return; }
+      var owner = event.target.closest("[data-control]");
+      if (owner !== wrap) { return; }
+      send(form, { event: "focus" });
+    });
+    wrap.addEventListener("dblclick", function (event) {
+      if (event.target.closest("[data-control]") !== wrap) { return; }
+      send(form, { event: "dblclick", control: control.name });
+    });
     return wrap;
   }
 
@@ -289,16 +301,26 @@
     css(form.client, fontOf(state.font));
     state.controls.forEach(function (control) { apply(form, control); });
     order(form, state.controls);
-    if (state.focus && state.focus !== form.focus) {
-      form.focus = state.focus;
-      var node = form.nodes.get(state.focus);
+    // The runtime's focus wins when it decided the focus again (`focusSerial`): code's SetFocus,
+    // or a handler that kept the focus where it was (Cancel). A state sent before the person's
+    // last move carries the older serial and leaves the focus alone.
+    if (state.focusSerial !== form.focusSerial) {
+      form.focusSerial = state.focusSerial;
+      var active = document.activeElement;
+      var holder = active && active.closest && active.closest("[data-control]");
+      var shown = holder && form.root.contains(holder) ? holder.getAttribute("data-control") : null;
+      var node = state.focus && form.nodes.get(state.focus);
       var target = node && (node.input || node.wrap);
-      if (target && target.focus) { target.focus(); }
+      if (target && target.focus && state.focus !== shown) {
+        form.placing = true;
+        target.focus();
+        form.placing = false;
+      }
     }
   }
 
   function open(model) {
-    var form = { id: model.form, nodes: new Map(), selected: new Map(), focus: null };
+    var form = { id: model.form, nodes: new Map(), selected: new Map(), focusSerial: null, placing: false };
     var cover = element("div", "dnacalc-uf-cover");
     css(cover, { position: "fixed", inset: "0", zIndex: "10000", background: "transparent" });
     if (!model.modal) { css(cover, { pointerEvents: "none" }); }
