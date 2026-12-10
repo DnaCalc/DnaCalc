@@ -13,6 +13,7 @@ use crate::witness::witness_call;
 pub mod boundary;
 pub mod cluster;
 pub mod coverage;
+mod deep;
 pub mod domain;
 pub mod fractal;
 pub mod hints;
@@ -40,7 +41,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use steer::{CoverageTracker, FuzzCase, generate_steered_round, touchstone_bulk_context};
 
-pub const USAGE: &str = "cargo xtask fuzz (readers ... | batch (expand|eval|run|diff) <recipe> ... | sweep ... | coverage ... | canary (select|check) --func <F> ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
+pub const USAGE: &str = "cargo xtask fuzz (readers ... | deep --func <F> ... | batch (expand|eval|run|diff) <recipe> ... | sweep ... | coverage ... | canary (select|check) --func <F> ... | --func <F> | --all-catalogue | --patient-zero <json> | --resweep <recipe.json> | --verify-storage <dir> | --audit-bank <witness.json> | --validate-textures <json>) [--seed <N>] [--budget <N>] [--min-budget <N>] [--out <dir>] [--hints-dir <dir>] [--round-size <N>] [--dry-rounds <K>] [--batch <N>] [--in-flight <N>] [--frontiers <N>] [--fractal-depth <D>] [--window <W>] [--pz-siblings <F1,F2>] [--max-siblings <N>] [--texture-out <json>] [--max-textures <N>] [--lane <name>] [--endpoint <path>] [--bank-rows-out <json>] [--pin-out <json>] [--dry-run]";
 
 #[derive(Clone, Debug)]
 pub struct FuzzConfig {
@@ -953,6 +954,9 @@ pub fn run(raw: &[String]) -> ExitCode {
         }
         if mode == "batch" {
             return batch::run(args);
+        }
+        if mode == "deep" {
+            return deep::run(args);
         }
         if mode == "sweep" {
             return sweep::run(args);

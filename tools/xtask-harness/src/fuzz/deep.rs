@@ -1,0 +1,903 @@
+//! `cargo xtask fuzz deep`: one deep visit of one function against Excel (dc-gp8ef, owner
+//! 2026-12-11: every function compared with Excel on about a million inputs, then more).
+//!
+//! A visit is `(function, seed)`. It draws cases from the generators the steered fuzzer already
+//! has (`domain.rs`, `spec_gen.rs` and the hints), evaluates ours in this process through the
+//! witness route the fuzzer judges with, and asks Excel through Touchstone at bulk priority in
+//! requests that start at 64, 256 and 1,024 calls and grow to at most 62,500 while the time
+//! measured for the previous request predicts the next stays short. The visit stops at its
+//! Excel-second budget (60 s by default, ramp and re-asks included) or on the first deadline kill
+//! (a kill is never retried: six close the function to every lane for an hour).
+//!
+//! Every difference is asked again alone (one call per request) before it counts. Only confirmed
+//! differences are kept, as bank rows (`dnacalc-witness-set/1`). The visit appends one line to
+//! `progress.tsv`: function, time, seed, asked, compared, differed, confirmed, refused by us,
+//! seconds of Excel, then the reason it stopped and the versions. A case that was not compared
+//! is never counted as compared; a refusal by our engine (`fault:*`) is counted as ours.
+
+use super::cluster::{DiscrepancyRow, RowOutcome, cluster_key_for, encode_witness_set_json_from};
+use super::domain::DomainSpec;
+use super::oracle::{JudgedRow, active_touchstone_invocation, ask_single_priority, connect_client};
+use super::rng::{Rng, canonical_case_key};
+use super::steer::FuzzCase;
+use super::{FuzzConfig, utc_timestamp_now};
+use calc_func::trace::RouteTrace;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fs::{self, OpenOptions};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Instant;
+use touchstone_client::{Client, Priority};
+
+const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
+[--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME>]";
+
+/// Excel requests never carry more calls than this (the plan's measured bulk request).
+const MAX_REQUEST: usize = 62_500;
+/// The first requests of every visit (smart-fuzzer-plan section 4.2's cost ramp).
+const RAMP: [usize; 3] = [64, 256, 1_024];
+/// A request is grown only while the previous one predicts it finishes within this many seconds.
+const TARGET_REQUEST_SECONDS: f64 = 4.0;
+/// Excel seconds held back from the case requests for the single re-asks.
+const CONFIRM_RESERVE_SECONDS: f64 = 12.0;
+/// At most this many differences of one cause (cluster key) are asked again alone per visit.
+const CONFIRM_PER_CLUSTER: usize = 4;
+/// Our engine's time above which a case is asked alone (dc-4pn60).
+const SLOW_CASE_SECONDS: f64 = 0.05;
+/// At most this many such single requests per visit.
+const SLOW_CASES_PER_VISIT: usize = 64;
+/// Consecutive duplicate draws after which the generator counts as exhausted for this visit.
+const MAX_DUPLICATE_DRAWS: usize = 2_000;
+
+/// Functions whose answer is not a function of their arguments, or that read the sheet they sit
+/// on: a grid answer cannot be compared with ours (dc-4pn60 (3); smart-fuzzer-plan 4.3).
+fn deep_skip_reason(function: &str) -> Option<&'static str> {
+    match function {
+        "RAND" | "RANDBETWEEN" | "RANDARRAY" | "NOW" | "TODAY" => Some("volatile"),
+        "OFFSET" | "ISFORMULA" | "FORMULATEXT" | "PHONETIC" | "EUROCONVERT" | "ROW" | "COLUMN"
+        | "ROWS" | "COLUMNS" | "SHEET" | "SHEETS" | "INDIRECT" | "AREAS" | "ISREF" => {
+            Some("needs-sheet")
+        }
+        _ => None,
+    }
+}
+
+struct Options {
+    function: String,
+    seed: u64,
+    cases: usize,
+    skip: usize,
+    excel_seconds: f64,
+    wall_seconds: f64,
+    out_dir: PathBuf,
+    endpoint: Option<PathBuf>,
+    threads: usize,
+    max_confirm: usize,
+    max_request: usize,
+    rev: String,
+    /// A designed batch (`dnacalc-gen/1`) instead of the domain generators: the visit takes the
+    /// batch's rows `skip..skip + cases` for the call to `function`.
+    recipe: Option<(PathBuf, String)>,
+}
+
+impl Options {
+    fn parse(raw: &[String]) -> Result<Self, String> {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_owned());
+        let mut opts = Self {
+            function: String::new(),
+            seed: 1,
+            cases: 100_000,
+            skip: 0,
+            excel_seconds: 60.0,
+            wall_seconds: 900.0,
+            out_dir: PathBuf::from(home).join("codex-runs/deep"),
+            endpoint: None,
+            threads: 6,
+            max_confirm: 256,
+            max_request: MAX_REQUEST,
+            rev: "unknown".to_owned(),
+            recipe: None,
+        };
+        let mut recipe_file = None;
+        let mut batch = None;
+        let mut it = raw.iter();
+        while let Some(flag) = it.next() {
+            let value = it
+                .next()
+                .ok_or_else(|| format!("{flag} needs a value\n{USAGE}"))?;
+            let bad = |_: std::num::ParseIntError| format!("invalid {flag} {value}");
+            let bad_f = |_: std::num::ParseFloatError| format!("invalid {flag} {value}");
+            match flag.as_str() {
+                "--func" => opts.function = value.to_ascii_uppercase(),
+                "--seed" => opts.seed = value.parse().map_err(bad)?,
+                "--cases" => opts.cases = value.parse().map_err(bad)?,
+                "--skip" => opts.skip = value.parse().map_err(bad)?,
+                "--excel-seconds" => opts.excel_seconds = value.parse().map_err(bad_f)?,
+                "--wall-seconds" => opts.wall_seconds = value.parse().map_err(bad_f)?,
+                "--out-dir" => opts.out_dir = value.into(),
+                "--endpoint" => opts.endpoint = Some(value.into()),
+                "--threads" => opts.threads = value.parse::<usize>().map_err(bad)?.max(1),
+                "--max-confirm" => opts.max_confirm = value.parse().map_err(bad)?,
+                "--max-request" => {
+                    opts.max_request = value.parse::<usize>().map_err(bad)?.clamp(1, MAX_REQUEST)
+                }
+                "--rev" => opts.rev = value.clone(),
+                "--recipe" => recipe_file = Some(PathBuf::from(value)),
+                "--batch" => batch = Some(value.clone()),
+                _ => return Err(format!("unknown option {flag}\n{USAGE}")),
+            }
+        }
+        if opts.function.is_empty() {
+            return Err(format!("--func is required\n{USAGE}"));
+        }
+        opts.recipe = match (recipe_file, batch) {
+            (Some(file), Some(batch)) => Some((file, batch)),
+            (None, None) => None,
+            _ => return Err(format!("--recipe and --batch go together\n{USAGE}")),
+        };
+        Ok(opts)
+    }
+
+    /// The progress line's seed column: the number, or the designed batch's name.
+    fn seed_label(&self) -> String {
+        match &self.recipe {
+            Some((_, batch)) => batch.clone(),
+            None => self.seed.to_string(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Counts {
+    generated: usize,
+    asked: usize,
+    compared: usize,
+    differed: usize,
+    confirmed: usize,
+    unstable: usize,
+    refused: usize,
+    unread: usize,
+    /// Cases our engine was slow on, asked alone, and those left unasked after the cap or a kill.
+    slow_asked: usize,
+    slow_unasked: usize,
+    slow_note: Option<String>,
+    requests: usize,
+    excel_seconds: f64,
+    ours_seconds: f64,
+}
+
+/// Draws distinct cases from the function's regions in proportion to their base weights.
+struct Drawer<'a> {
+    spec: &'a DomainSpec,
+    rng: Rng,
+    total_weight: f64,
+    seen: HashSet<u64, BuildHasherDefault<DefaultHasher>>,
+    next_id: usize,
+    exhausted: bool,
+}
+
+impl<'a> Drawer<'a> {
+    fn new(spec: &'a DomainSpec, seed: u64) -> Self {
+        Self {
+            spec,
+            rng: Rng::from_seed_and_tag(seed, &format!("deep|{}", spec.function)),
+            total_weight: spec
+                .regions
+                .iter()
+                .map(|r| r.base_weight.max(0.0))
+                .sum::<f64>(),
+            seen: HashSet::default(),
+            next_id: 0,
+            exhausted: false,
+        }
+    }
+
+    fn draw(&mut self, want: usize) -> Vec<FuzzCase> {
+        let mut out = Vec::with_capacity(want);
+        let mut duplicates = 0usize;
+        while out.len() < want && !self.exhausted {
+            let mut pick = self.rng.next_f64() * self.total_weight;
+            let mut region = &self.spec.regions[self.spec.regions.len() - 1];
+            for r in &self.spec.regions {
+                if pick < r.base_weight.max(0.0) {
+                    region = r;
+                    break;
+                }
+                pick -= r.base_weight.max(0.0);
+            }
+            let args = self.spec.generate(region.kind, &mut self.rng);
+            let key = canonical_case_key(&self.spec.function, &args);
+            let hash = BuildHasherDefault::<DefaultHasher>::default().hash_one(&key);
+            if !self.seen.insert(hash) {
+                duplicates += 1;
+                if duplicates >= MAX_DUPLICATE_DRAWS {
+                    self.exhausted = true;
+                }
+                continue;
+            }
+            duplicates = 0;
+            self.next_id += 1;
+            out.push(FuzzCase {
+                id: format!("deep-{}-{:07}", self.spec.function, self.next_id),
+                region: region.name.to_owned(),
+                round: 0,
+                args,
+                prediction: String::new(),
+                trace: RouteTrace::default(),
+                outcome_class: String::new(),
+            });
+        }
+        out
+    }
+}
+
+/// The rows of one call of a designed batch, in index order.
+struct RecipeRows {
+    batch: calc_verdict::generator::Batch,
+    call: usize,
+    next: u64,
+}
+
+impl RecipeRows {
+    fn open(file: &std::path::Path, name: &str, function: &str) -> Result<Self, String> {
+        let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let batch = calc_verdict::generator::parse(&text)?
+            .into_iter()
+            .find(|b| b.name == name)
+            .ok_or_else(|| format!("{} has no batch {name}", file.display()))?;
+        let call = batch
+            .calls
+            .iter()
+            .position(|c| c.function.eq_ignore_ascii_case(function))
+            .ok_or_else(|| format!("batch {name} has no call to {function}"))?;
+        Ok(Self {
+            batch,
+            call,
+            next: 0,
+        })
+    }
+
+    fn draw(&mut self, function: &str, want: usize) -> Result<Vec<FuzzCase>, String> {
+        let end = self.batch.len().min(self.next.saturating_add(want as u64));
+        let mut out = Vec::with_capacity((end - self.next) as usize);
+        let region = self.batch.name.clone();
+        self.batch.visit(self.next..end, self.call, |i, args| {
+            out.push(FuzzCase {
+                id: format!("deep-{function}-{region}-{i}"),
+                region: region.clone(),
+                round: 0,
+                args: args.iter().map(recipe_arg_to_json).collect(),
+                prediction: String::new(),
+                trace: RouteTrace::default(),
+                outcome_class: String::new(),
+            });
+            Ok(())
+        })?;
+        self.next = end;
+        Ok(out)
+    }
+}
+
+/// A recipe argument in the fuzzer's JSON argument form (`json_arg_to_touchstone`).
+fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
+    use calc_verdict::generator::Argument;
+    match arg {
+        Argument::Number(bits) => Value::String(format!("0x{bits:016x}")),
+        Argument::Logical(b) => Value::Bool(*b),
+        Argument::Text(text) => Value::String(text.to_string_lossy()),
+        Argument::Error(code) => {
+            let variant = match code.as_str() {
+                "#NULL!" => "Null",
+                "#DIV/0!" => "Div0",
+                "#VALUE!" => "Value",
+                "#REF!" => "Ref",
+                "#NAME?" => "Name",
+                "#NUM!" => "Num",
+                "#N/A" => "NA",
+                other => other,
+            };
+            json!({ "error": variant })
+        }
+        Argument::Blank => Value::Null,
+    }
+}
+
+enum Source<'a> {
+    Domain(Drawer<'a>),
+    Recipe(RecipeRows),
+}
+
+impl Source<'_> {
+    fn draw(&mut self, function: &str, want: usize) -> Result<Vec<FuzzCase>, String> {
+        match self {
+            Source::Domain(drawer) => Ok(drawer.draw(want)),
+            Source::Recipe(rows) => rows.draw(function, want),
+        }
+    }
+}
+
+/// Our answers for a chunk, on `threads` threads, through the witness route the fuzzer judges.
+/// Returns the seconds our engine took for each case.
+fn evaluate_ours(
+    function: &str,
+    cases: &mut [FuzzCase],
+    context: &calc_verdict::WitnessInvocation,
+    threads: usize,
+) -> Vec<f64> {
+    let per = cases.len().div_ceil(threads.max(1)).max(1);
+    let mut seconds = vec![0.0; cases.len()];
+    std::thread::scope(|scope| {
+        for (slice, times) in cases.chunks_mut(per).zip(seconds.chunks_mut(per)) {
+            scope.spawn(move || {
+                for (case, time) in slice.iter_mut().zip(times) {
+                    let started = Instant::now();
+                    case.prediction = crate::witness::calculate_with_context(
+                        function,
+                        &case.args,
+                        None,
+                        Some(context),
+                        true,
+                    );
+                    *time = started.elapsed().as_secs_f64();
+                }
+            });
+        }
+    });
+    seconds
+}
+
+fn excel_builds(envs: &BTreeMap<String, Value>) -> String {
+    let builds: BTreeSet<&str> = envs
+        .values()
+        .filter_map(|env| env.get("file_version").and_then(Value::as_str))
+        .collect();
+    if builds.is_empty() {
+        "unknown".to_owned()
+    } else {
+        builds.into_iter().collect::<Vec<_>>().join("+")
+    }
+}
+
+fn one_line(text: &str) -> String {
+    text.replace(['\t', '\n', '\r'], " ")
+}
+
+pub fn run(raw: &[String]) -> ExitCode {
+    let opts = match Options::parse(raw) {
+        Ok(opts) => opts,
+        Err(error) => {
+            eprintln!("xtask fuzz deep: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    match visit(&opts) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("xtask fuzz deep {}: {error}", opts.function);
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn visit(opts: &Options) -> Result<(), String> {
+    let started = Instant::now();
+    fs::create_dir_all(&opts.out_dir).map_err(|e| format!("{}: {e}", opts.out_dir.display()))?;
+    let mut counts = Counts::default();
+    let mut envs: BTreeMap<String, Value> = BTreeMap::new();
+    let mut differences: Vec<(FuzzCase, JudgedRow)> = Vec::new();
+    let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    let (stop, confirmed_rows) = match prepare(opts) {
+        Err(reason) => (reason, Vec::new()),
+        Ok((spec, client, cfg)) => {
+            let stop = run_cases(
+                opts,
+                &spec,
+                &client,
+                &cfg,
+                &mut counts,
+                &mut envs,
+                &mut differences,
+                &mut refusals,
+            );
+            if differences.is_empty() {
+                (stop, Vec::new())
+            } else {
+                match confirm(opts, &client, &cfg, &differences, &mut counts, &mut envs) {
+                    Ok(rows) => (stop, rows),
+                    Err(error) => (
+                        format!("{stop}; confirm-error:{}", one_line(&error)),
+                        Vec::new(),
+                    ),
+                }
+            }
+        }
+    };
+    write_visit(
+        opts,
+        &counts,
+        &envs,
+        &confirmed_rows,
+        &differences,
+        &refusals,
+        &stop,
+        started,
+    )
+}
+
+type Prepared = (DomainSpec, Client, FuzzConfig);
+
+fn prepare(opts: &Options) -> Result<Prepared, String> {
+    if let Some(reason) = deep_skip_reason(&opts.function) {
+        return Err(format!("skipped:{reason}"));
+    }
+    let hints = super::hints::load_default_hints().map_err(|e| format!("error:hints {e}"))?;
+    let spec = DomainSpec::for_function_with_hints(&opts.function, &hints)
+        .map_err(|e| format!("error:spec {e}"))?;
+    if let Some(reason) = spec.merged.sweep_static_skip_reason() {
+        return Err(format!("skipped:{reason}"));
+    }
+    if spec.regions.is_empty() {
+        return Err("skipped:no-generator".to_owned());
+    }
+    let client =
+        connect_client(opts.endpoint.as_deref()).map_err(|e| format!("error:connect {e}"))?;
+    let mut cfg = FuzzConfig::default_for(&opts.function);
+    cfg.live_invocation = active_touchstone_invocation(&client, Priority::Bulk)
+        .map_err(|e| format!("error:probe {e}"))?;
+    Ok((spec, client, cfg))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_cases(
+    opts: &Options,
+    spec: &DomainSpec,
+    client: &Client,
+    cfg: &FuzzConfig,
+    counts: &mut Counts,
+    envs: &mut BTreeMap<String, Value>,
+    differences: &mut Vec<(FuzzCase, JudgedRow)>,
+    refusals: &mut BTreeMap<String, (usize, Vec<Value>)>,
+) -> String {
+    let context = super::oracle::invocation_for(cfg);
+    let mut source = match &opts.recipe {
+        None => Source::Domain(Drawer::new(spec, opts.seed)),
+        Some((file, name)) => match RecipeRows::open(file, name, &opts.function) {
+            Ok(mut rows) => {
+                rows.next = (opts.skip as u64).min(rows.batch.len());
+                Source::Recipe(rows)
+            }
+            Err(error) => return format!("error:recipe {}", one_line(&error)),
+        },
+    };
+    // Resume a seed where an earlier visit stopped: the same draws, discarded unevaluated.
+    if let Source::Domain(drawer) = &mut source {
+        let mut skipped = 0usize;
+        while skipped < opts.skip {
+            let drawn = drawer.draw((opts.skip - skipped).min(MAX_REQUEST)).len();
+            if drawn == 0 {
+                return "generator-exhausted".to_owned();
+            }
+            skipped += drawn;
+        }
+    }
+    let wall = Instant::now();
+    let mut slow_closed = false;
+    let budget = (opts.excel_seconds - CONFIRM_RESERVE_SECONDS).max(opts.excel_seconds * 0.5);
+    let mut size = RAMP[0].min(opts.max_request);
+    let mut step = 0usize;
+    loop {
+        if counts.generated >= opts.cases {
+            return "cases-reached".to_owned();
+        }
+        if wall.elapsed().as_secs_f64() >= opts.wall_seconds {
+            return "wall-seconds".to_owned();
+        }
+        let want = size.min(opts.cases - counts.generated);
+        let ours_started = Instant::now();
+        let mut cases = match source.draw(&opts.function, want) {
+            Ok(cases) => cases,
+            Err(error) => return format!("error:recipe {}", one_line(&error)),
+        };
+        if cases.is_empty() {
+            return "generator-exhausted".to_owned();
+        }
+        counts.generated += cases.len();
+        let ours = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        counts.ours_seconds += ours_started.elapsed().as_secs_f64();
+        let mut sendable = Vec::with_capacity(cases.len());
+        let mut slow = Vec::new();
+        for (case, seconds) in cases.into_iter().zip(ours) {
+            if seconds > SLOW_CASE_SECONDS {
+                slow.push(case);
+            } else if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
+                counts.refused += 1;
+                let entry = refusals.entry(fault.to_owned()).or_default();
+                entry.0 += 1;
+                if entry.1.len() < 3 {
+                    entry.1.push(Value::Array(case.args.clone()));
+                }
+            } else {
+                sendable.push(case);
+            }
+        }
+        // dc-4pn60: a case our engine is slow on is likely slow in Excel too, and a deadline kill
+        // costs its whole request. Ask such cases alone, a few per visit, so one slow case costs
+        // one case; after one kill the visit asks no more of them.
+        for case in slow {
+            if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
+                counts.refused += 1;
+                let entry = refusals.entry(fault.to_owned()).or_default();
+                entry.0 += 1;
+                if entry.1.len() < 3 {
+                    entry.1.push(Value::Array(case.args.clone()));
+                }
+                continue;
+            }
+            if slow_closed || counts.slow_asked >= SLOW_CASES_PER_VISIT {
+                counts.slow_unasked += 1;
+                counts.unread += 1;
+                continue;
+            }
+            counts.slow_asked += 1;
+            let asked_started = Instant::now();
+            let reply = ask_single_priority(
+                client,
+                &opts.function,
+                std::slice::from_ref(&case),
+                1,
+                1,
+                Priority::Bulk,
+                Some(cfg),
+            );
+            counts.excel_seconds += asked_started.elapsed().as_secs_f64();
+            counts.requests += 1;
+            counts.asked += 1;
+            match reply {
+                Ok(reply) => {
+                    envs.extend(reply.envs);
+                    if let Some(judged) = reply.rows.into_iter().next() {
+                        tally(case, judged, counts, differences);
+                    }
+                }
+                Err(error) => {
+                    counts.unread += 1;
+                    slow_closed = true;
+                    counts.slow_note.get_or_insert_with(|| one_line(&error));
+                }
+            }
+        }
+        if !sendable.is_empty() {
+            let asked_started = Instant::now();
+            let reply = ask_single_priority(
+                client,
+                &opts.function,
+                &sendable,
+                sendable.len(),
+                1,
+                Priority::Bulk,
+                Some(cfg),
+            );
+            let seconds = asked_started.elapsed().as_secs_f64();
+            counts.excel_seconds += seconds;
+            counts.requests += 1;
+            let asked_now = sendable.len();
+            counts.asked += asked_now;
+            let reply = match reply {
+                Ok(reply) => reply,
+                Err(error) => {
+                    counts.unread += sendable.len();
+                    let kind = if error.contains("deadline") {
+                        "deadline"
+                    } else {
+                        "excel-error"
+                    };
+                    return format!("{kind}:{} at {} calls", one_line(&error), sendable.len());
+                }
+            };
+            envs.extend(reply.envs);
+            for (case, judged) in sendable.into_iter().zip(reply.rows) {
+                tally(case, judged, counts, differences);
+            }
+            // The ramp first (64, 256, 1,024), then grow by four while the measured time per
+            // call predicts the next request stays short; shrink when it does not; never ask
+            // more than the visit's Excel seconds have left room for.
+            let per_call = seconds / asked_now.max(1) as f64;
+            step += 1;
+            let mut next = if step < RAMP.len() {
+                RAMP[step]
+            } else {
+                size.saturating_mul(4)
+            };
+            next = next.min(opts.max_request);
+            while next > RAMP[0] && per_call * next as f64 > TARGET_REQUEST_SECONDS {
+                next /= 2;
+            }
+            let left = budget - counts.excel_seconds;
+            if left <= 0.0 {
+                return "excel-seconds".to_owned();
+            }
+            size = next.min(((left / per_call.max(1e-9)) as usize).max(1));
+        }
+    }
+}
+
+fn tally(
+    case: FuzzCase,
+    judged: JudgedRow,
+    counts: &mut Counts,
+    differences: &mut Vec<(FuzzCase, JudgedRow)>,
+) {
+    match &judged.outcome {
+        RowOutcome::Matched => counts.compared += 1,
+        RowOutcome::Discrepancy { .. } => {
+            counts.compared += 1;
+            counts.differed += 1;
+            differences.push((case, judged));
+        }
+        RowOutcome::HarnessFault { .. } => counts.refused += 1,
+        RowOutcome::Unread { .. } | RowOutcome::Crashed { .. } => counts.unread += 1,
+    }
+}
+
+/// Ask each difference again alone (one call per request), at most `CONFIRM_PER_CLUSTER` per cause
+/// and `max_confirm` per visit. A difference is confirmed when the single answer equals the bulk
+/// answer and still differs from ours; a single answer unlike the bulk one is counted unstable.
+fn confirm(
+    opts: &Options,
+    client: &Client,
+    cfg: &FuzzConfig,
+    differences: &[(FuzzCase, JudgedRow)],
+    counts: &mut Counts,
+    envs: &mut BTreeMap<String, Value>,
+) -> Result<Vec<DiscrepancyRow>, String> {
+    let mut per_cluster: BTreeMap<String, usize> = BTreeMap::new();
+    let mut chosen: Vec<(FuzzCase, String, String)> = Vec::new();
+    for (case, judged) in differences {
+        let RowOutcome::Discrepancy {
+            expected,
+            severity,
+            ulp,
+        } = &judged.outcome
+        else {
+            continue;
+        };
+        let key = cluster_key_for(&opts.function, case, expected, *severity, *ulp);
+        let seen = per_cluster.entry(key.clone()).or_default();
+        if *seen >= CONFIRM_PER_CLUSTER || chosen.len() >= opts.max_confirm {
+            continue;
+        }
+        *seen += 1;
+        chosen.push((case.clone(), expected.clone(), key));
+    }
+    let cases: Vec<FuzzCase> = chosen.iter().map(|(case, _, _)| case.clone()).collect();
+    let started = Instant::now();
+    let reply = ask_single_priority(
+        client,
+        &opts.function,
+        &cases,
+        1,
+        4,
+        Priority::Bulk,
+        Some(cfg),
+    );
+    counts.excel_seconds += started.elapsed().as_secs_f64();
+    counts.requests += cases.len();
+    let reply = reply?;
+    envs.extend(reply.envs);
+    let mut rows = Vec::new();
+    for ((case, bulk_expected, key), judged) in chosen.into_iter().zip(reply.rows) {
+        match judged.outcome {
+            RowOutcome::Discrepancy {
+                expected,
+                severity,
+                ulp,
+            } if expected == bulk_expected => {
+                counts.confirmed += 1;
+                rows.push(DiscrepancyRow {
+                    case,
+                    expected,
+                    severity,
+                    ulp,
+                    env_id: judged.env_id,
+                    cluster_key: key,
+                });
+            }
+            RowOutcome::Matched | RowOutcome::Discrepancy { .. } => counts.unstable += 1,
+            _ => {}
+        }
+    }
+    Ok(rows)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_visit(
+    opts: &Options,
+    counts: &Counts,
+    envs: &BTreeMap<String, Value>,
+    confirmed: &[DiscrepancyRow],
+    differences: &[(FuzzCase, JudgedRow)],
+    refusals: &BTreeMap<String, (usize, Vec<Value>)>,
+    stop: &str,
+    started: Instant,
+) -> Result<(), String> {
+    let now = utc_timestamp_now();
+    let builds = excel_builds(envs);
+    if !confirmed.is_empty() {
+        let dir = opts.out_dir.join("bank-rows");
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join(format!(
+            "{}-{}-{}.json",
+            opts.function,
+            opts.seed_label().replace('/', "_"),
+            opts.skip
+        ));
+        let cfg = FuzzConfig::default_for(&opts.function);
+        let rows: Vec<&DiscrepancyRow> = confirmed.iter().collect();
+        let text = encode_witness_set_json_from(
+            &opts.function,
+            "fzb1",
+            &format!("deep seed {} rev {}", opts.seed_label(), opts.rev),
+            "Touchstone deep-visit differences, each asked again alone",
+            &now,
+            envs,
+            &super::oracle::invocation_for(&cfg),
+            &rows,
+            1,
+        )?;
+        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    // One summary per visit with at least one difference or refusal: the causes, their counts and
+    // one example each, for the person who files beads.
+    if !differences.is_empty() || !refusals.is_empty() {
+        let dir = opts.out_dir.join("visits");
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut clusters: BTreeMap<String, (usize, usize, Value)> = BTreeMap::new();
+        for (case, judged) in differences {
+            if let RowOutcome::Discrepancy {
+                expected,
+                severity,
+                ulp,
+            } = &judged.outcome
+            {
+                let key = cluster_key_for(&opts.function, case, expected, *severity, *ulp);
+                let entry = clusters.entry(key).or_insert_with(|| {
+                    (
+                        0,
+                        0,
+                        json!({"args": case.args, "ours": case.prediction, "excel": expected}),
+                    )
+                });
+                entry.0 += 1;
+            }
+        }
+        for row in confirmed {
+            if let Some(entry) = clusters.get_mut(&row.cluster_key) {
+                entry.1 += 1;
+            }
+        }
+        let summary = json!({
+            "function": opts.function,
+            "seed": opts.seed_label(),
+            "rev": opts.rev,
+            "excel": builds,
+            "time": now,
+            "stop": stop,
+            "clusters": clusters.iter().map(|(key, (n, confirmed, example))| json!({
+                "key": key, "differed": n, "confirmed": confirmed, "example": example,
+            })).collect::<Vec<_>>(),
+            "refusals": refusals.iter().map(|(fault, (n, examples))| json!({
+                "fault": fault, "count": n, "examples": examples,
+            })).collect::<Vec<_>>(),
+        });
+        let path = dir.join(format!(
+            "{}-{}-{}.json",
+            opts.function,
+            opts.seed_label().replace('/', "_"),
+            opts.skip
+        ));
+        let text = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
+        fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let mut stop = stop.to_owned();
+    if counts.slow_asked + counts.slow_unasked > 0 {
+        stop.push_str(&format!(
+            "; slow alone {} asked {} not{}",
+            counts.slow_asked,
+            counts.slow_unasked,
+            counts
+                .slow_note
+                .as_deref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
+        ));
+    }
+    let progress = opts.out_dir.join("progress.tsv");
+    let fresh = fs::metadata(&progress).map_or(true, |meta| meta.len() == 0);
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&progress)
+        .map_err(|e| format!("{}: {e}", progress.display()))?;
+    let mut line = String::new();
+    if fresh {
+        line.push_str(concat!(
+            "function\ttime\tseed\tasked\tcompared\tdiffered\tconfirmed\trefused_by_us\t",
+            "excel_seconds\tunstable\tunread\tgenerated\trequests\tours_seconds\twall_seconds\t",
+            "stop\trev\texcel\tskip\n"
+        ));
+    }
+    line.push_str(&format!(
+        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1}\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}\t{}\t{}\t{}\t{}\n",
+        opts.function,
+        now,
+        opts.seed_label(),
+        counts.asked,
+        counts.compared,
+        counts.differed,
+        counts.confirmed,
+        counts.refused,
+        counts.excel_seconds,
+        counts.unstable,
+        counts.unread,
+        counts.generated,
+        counts.requests,
+        counts.ours_seconds,
+        started.elapsed().as_secs_f64(),
+        one_line(&stop),
+        opts.rev,
+        builds,
+        opts.skip,
+    ));
+    file.write_all(line.as_bytes())
+        .map_err(|e| format!("{}: {e}", progress.display()))?;
+    print!("{line}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_parse_defaults_and_flags() {
+        let raw: Vec<String> = ["--func", "binom.dist", "--seed", "7", "--cases", "1000"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let opts = Options::parse(&raw).expect("parse");
+        assert_eq!(opts.function, "BINOM.DIST");
+        assert_eq!(opts.seed, 7);
+        assert_eq!(opts.cases, 1000);
+        assert_eq!(opts.max_request, MAX_REQUEST);
+        assert!(Options::parse(&[]).is_err());
+    }
+
+    #[test]
+    fn drawer_is_deterministic_and_distinct() {
+        let spec = DomainSpec::for_function("BINOM.DIST").expect("spec");
+        let a = Drawer::new(&spec, 11).draw(500);
+        let b = Drawer::new(&spec, 11).draw(500);
+        assert_eq!(a.len(), 500);
+        let keys: Vec<String> = a
+            .iter()
+            .map(|c| canonical_case_key("BINOM.DIST", &c.args))
+            .collect();
+        let again: Vec<String> = b
+            .iter()
+            .map(|c| canonical_case_key("BINOM.DIST", &c.args))
+            .collect();
+        assert_eq!(keys, again);
+        assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+    }
+
+    #[test]
+    fn volatile_and_sheet_functions_are_skipped() {
+        assert_eq!(deep_skip_reason("RAND"), Some("volatile"));
+        assert_eq!(deep_skip_reason("OFFSET"), Some("needs-sheet"));
+        assert_eq!(deep_skip_reason("BINOM.DIST"), None);
+    }
+}
