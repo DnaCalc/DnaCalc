@@ -131,7 +131,9 @@
       host.addEventListener("error", this._disconnected);
     }
     // Legacy pages wait for Started; level-1 skin pages start a SkinHost channel directly.
-    host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : "hello"));
+    var workbookHello = socketCarrier && options && options.name === "dnacalc-vba-msgbox"
+      ? "hello:vba-msgbox" : "hello";
+    host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : workbookHello));
   }
   // `onmessage` and `onerror` are accessors on the prototype, as on a browser Worker, so a subclass
   // may override them and reach this slot through `super`.

@@ -44,7 +44,7 @@ pub use command::{
     Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall};
+pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, MsgBoxHandler};
 pub use calc_vba::files;
 mod command;
 mod book;

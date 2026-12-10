@@ -325,6 +325,7 @@ fn start_worker() -> Result<WorkerLink, String> {
     let url = url.href();
     let options = web_sys::WorkerOptions::new();
     options.set_type(web_sys::WorkerType::Module);
+    options.set_name("dnacalc-vba-msgbox");
     let worker = web_sys::Worker::new_with_options(&url, &options)
         .map_err(|e| format!("the worker did not start: {e:?}"))?;
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(receive);

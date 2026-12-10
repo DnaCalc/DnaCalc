@@ -1668,6 +1668,7 @@ pub fn app_with_transport(
             {crate::printing::controls(controller)}
             {crate::names::controls(controller)}
             {crate::format::diagnostic(controller)}
+            {crate::macros::message_box(controller)}
             <dialog
                 class="dc-replace"
                 node_ref=replace_dialog
