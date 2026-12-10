@@ -714,20 +714,24 @@ fn run_all_reports_one_outcome_per_entry() {
 }
 
 #[test]
-fn run_all_keeps_each_open_events_application_state() {
+fn run_all_isolates_cells_project_globals_and_open_event_state() {
     use calc_doc::{SourceModule, SourceModuleKind};
     let bytes = calc_doc::source_vba_package(&[
         SourceModule {
             name: "ThisWorkbook",
             kind: SourceModuleKind::Workbook,
-            source: "Private Sub Workbook_Open()\n Application.StatusBar = \"opened\"\nEnd Sub\n",
+            source: "Private Sub Workbook_Open()\n Application.StatusBar = \"opened\"\n\
+                     ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = 7\nEnd Sub\n",
         },
         SourceModule {
             name: "Module1",
             kind: SourceModuleKind::Standard,
-            source: "Public Function ChangeStatus() As String\n ChangeStatus = Application.StatusBar\n\
-                     Application.StatusBar = \"changed by the entry\"\nEnd Function\n\
-                     Public Function ReadStatus() As String\n ReadStatus = Application.StatusBar\nEnd Function\n",
+            source: "Private counter As Long\n\
+                     Public Function ChangeStatus() As String\n ChangeStatus = ReadStatus()\n\
+                     Application.StatusBar = \"changed by the entry\"\n\
+                     ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = 99\n counter = 42\nEnd Function\n\
+                     Public Function ReadStatus() As String\n\
+                     ReadStatus = Application.StatusBar & \":\" & CStr(ThisWorkbook.Worksheets(1).Range(\"A1\").Value2) & \":\" & CStr(counter)\nEnd Function\n",
         },
     ])
     .unwrap();
@@ -738,7 +742,7 @@ fn run_all_keeps_each_open_events_application_state() {
     let rows = report["invocations"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
-        assert_eq!(row["outcome"]["result"]["value"], "opened", "{row}");
+        assert_eq!(row["outcome"]["result"]["value"], "opened:7:0", "{row}");
     }
 }
 

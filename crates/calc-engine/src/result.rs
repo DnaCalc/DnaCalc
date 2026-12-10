@@ -212,9 +212,13 @@ impl FormulaResult {
     }
     /// Borrow the result's certificate and provenance stamp, when present.
     pub fn stamp(&self) -> Option<&crate::contract::ResultStamp> {
+        self.shared_stamp().map(Arc::as_ref)
+    }
+
+    pub(crate) fn shared_stamp(&self) -> Option<&Arc<crate::contract::ResultStamp>> {
         match self {
             Self::Calculated { calculation, .. } | Self::NotModeled { calculation, .. } => {
-                calculation.stamp()
+                calculation.stamp.as_ref()
             }
             Self::FileCached(_) => None,
         }

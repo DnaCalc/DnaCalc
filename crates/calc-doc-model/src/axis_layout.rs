@@ -267,22 +267,46 @@ impl AxisLayouts {
         let mut visible = self.clone();
         let sheets: std::collections::BTreeSet<_> = self.sheets().collect();
         for sheet in sheets {
-            for axis in [Axis::Rows, Axis::Columns] {
-                for group in self
-                    .outline_groups(sheet, axis)
-                    .into_iter()
-                    .filter(|g| g.collapsed)
-                {
-                    for index in group.first..=group.last {
-                        let format = visible.get(sheet, axis, index).with_hidden(true);
-                        visible.set(
-                            AxisFormatEdit::new(sheet, axis, index, format).expect("outline band"),
-                        );
-                    }
+            self.hide_collapsed_groups(sheet, &mut visible);
+        }
+        visible
+    }
+
+    /// Project the physical bands and outline hiding of one sheet.
+    pub(crate) fn outlined_sheet(&self, sheet: SheetId) -> Self {
+        let bands = |axis| {
+            self.bands(sheet, axis)
+                .map(|(index, format)| ((sheet, index), format))
+                .collect()
+        };
+        let mut visible = Self {
+            rows: bands(Axis::Rows),
+            columns: bands(Axis::Columns),
+            summary_before: self
+                .summary_before
+                .range((sheet, false)..=(sheet, true))
+                .copied()
+                .collect(),
+        };
+        self.hide_collapsed_groups(sheet, &mut visible);
+        visible
+    }
+
+    fn hide_collapsed_groups(&self, sheet: SheetId, visible: &mut Self) {
+        for axis in [Axis::Rows, Axis::Columns] {
+            for group in self
+                .outline_groups(sheet, axis)
+                .into_iter()
+                .filter(|group| group.collapsed)
+            {
+                for index in group.first..=group.last {
+                    let format = visible.get(sheet, axis, index).with_hidden(true);
+                    visible.set(
+                        AxisFormatEdit::new(sheet, axis, index, format).expect("outline band"),
+                    );
                 }
             }
         }
-        visible
     }
 }
 

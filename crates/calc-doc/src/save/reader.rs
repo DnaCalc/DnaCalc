@@ -89,33 +89,61 @@ pub(super) fn element_source_at(xml: &XmlPart, offset: usize) -> Result<Vec<u8>,
         .ok_or_else(|| Reader::new(xml).invalid("Missing chart plot while retaining namespace declarations"))
 }
 
+#[cfg(test)]
+thread_local! {
+    static SOURCE_OPENINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn source_opening(bytes: &[u8], parent: Option<&[u8]>) -> Vec<u8> {
+    use super::text::RawTag;
+
+    #[cfg(test)]
+    SOURCE_OPENINGS.with(|count| count.set(count.get() + 1));
+    let tag = RawTag::parse(bytes);
+    parent.map_or_else(
+        || tag.rebuilt(&[], tag.is_empty()),
+        |parent| tag.with_inherited_namespaces(&RawTag::parse(parent)),
+    )
+}
+
 fn scoped_sources(
     xml: &XmlPart,
     mut matches: impl FnMut(&XmlElement, (usize, usize)) -> bool,
     first: bool,
 ) -> Result<Vec<Vec<u8>>, SaveRefusal> {
-    use super::text::RawTag;
+    struct Ancestor {
+        span: (usize, usize),
+        opening: Option<Vec<u8>>,
+    }
+
     let mut reader = Reader::new(xml);
-    let mut parents: Vec<Vec<u8>> = Vec::new();
+    let mut parents: Vec<Ancestor> = Vec::new();
     let mut out = Vec::new();
     while let Some((event, span)) = reader.next()? {
         match event {
             XmlEvent::Start(e) => {
-                let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
-                let opening = parents.last().map_or_else(
-                    || tag.rebuilt(&[], tag.is_empty()),
-                    |p| tag.with_inherited_namespaces(&RawTag::parse(p)),
-                );
                 if matches(&e, span) {
+                    // Retain namespace context only for ancestors of a fragment we save.
+                    let mut inherited = None;
+                    for parent in &mut parents {
+                        let raw = &xml.bytes()[parent.span.0..parent.span.1];
+                        let opening = parent
+                            .opening
+                            .get_or_insert_with(|| source_opening(raw, inherited));
+                        inherited = Some(opening.as_slice());
+                    }
                     let end = reader.element_end()?;
-                    let mut bytes = opening;
+                    let mut bytes = source_opening(&xml.bytes()[span.0..span.1], inherited);
                     bytes.extend_from_slice(&xml.bytes()[span.1..end]);
                     out.push(bytes);
                     if first {
                         break;
                     }
                 } else {
-                    parents.push(opening);
+                    parents.push(Ancestor {
+                        span,
+                        opening: None,
+                    });
                 }
             }
             XmlEvent::End(_) => {
@@ -125,6 +153,44 @@ fn scoped_sources(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::xml::XmlLimits;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn retaining_validation_sources_only_rebuilds_matching_tags_and_their_ancestors() {
+        let rows = "<row><c><v>1</v></c></row>".repeat(512);
+        let xml = format!(
+            r#"<worksheet xmlns="{MAIN_NAMESPACE}" xmlns:meta="urn:original"><sheetData>{rows}</sheetData><dataValidations xmlns:meta="urn:local"><dataValidation sqref="A1" meta:keep="yes"/><dataValidation sqref="B1"/></dataValidations></worksheet>"#
+        );
+        let xml = XmlPart::new("sheet.xml".into(), xml.into_bytes(), XmlLimits::default());
+        SOURCE_OPENINGS.with(|count| count.set(0));
+        let sources = element_sources(&xml, |element| {
+            element.name.is(MAIN_NAMESPACE, "dataValidation")
+        })
+        .unwrap();
+        assert_eq!(sources.len(), 2);
+        let first = XmlPart::new(
+            "first.xml".into(),
+            sources[0].clone(),
+            XmlLimits::default(),
+        );
+        let XmlEvent::Start(element) = first.reader().next_event().unwrap().unwrap() else {
+            panic!("expected a retained validation");
+        };
+        assert!(element.name.is(MAIN_NAMESPACE, "dataValidation"));
+        assert!(
+            element
+                .attributes
+                .iter()
+                .any(|a| a.name.is("urn:local", "keep"))
+        );
+        assert_eq!(SOURCE_OPENINGS.with(std::cell::Cell::get), 4);
+    }
 }
 
 pub(crate) fn without_revision_ids(xml: &XmlPart) -> Result<Vec<u8>, SaveRefusal> {

@@ -273,6 +273,53 @@ pub(crate) fn next_command_scope() -> u64 {
     .expect("host command namespace exhausted")
 }
 
+/// One parsed workbook package from which a caller can open independent hosts.
+pub struct PreparedWorkbook {
+    loaded: LoadedWorkbook,
+    sheet_slots: usize,
+    calc_chain: Vec<CellKey>,
+}
+
+fn load_workbook(
+    source: Arc<dyn PackageRead>,
+    policy: &OpenPolicy,
+) -> Result<(LoadedWorkbook, IdAllocator<SheetId>), OpenFailure> {
+    let document = calc_doc::open(source, policy).map_err(OpenFailure::Package)?;
+    let mut sheet_ids = IdAllocator::new();
+    let loaded = calc_doc::load(&document, &mut sheet_ids).map_err(OpenFailure::Workbook)?;
+    Ok((loaded, sheet_ids))
+}
+
+impl PreparedWorkbook {
+    /// Validate and load the package once. The source must retain its original bytes.
+    pub fn read(source: Arc<dyn PackageRead>, policy: &OpenPolicy) -> Result<Self, OpenFailure> {
+        let (loaded, sheet_ids) = load_workbook(source, policy)?;
+        let calc_chain = loaded.calc_chain();
+        Ok(Self {
+            loaded,
+            sheet_slots: sheet_ids.slot_count(),
+            calc_chain,
+        })
+    }
+
+    /// Start a new host with its own identity, graph and calculation state.
+    pub fn fresh_host(&self, options: HostOptions) -> Result<HostState, OpenFailure> {
+        // The loader issued the initial sheet IDs consecutively from a fresh allocator.
+        let mut sheet_ids: IdAllocator<SheetId> = IdAllocator::new();
+        for _ in 0..self.sheet_slots {
+            sheet_ids
+                .issue()
+                .expect("a sheet slot issued when loading the package");
+        }
+        HostState::open_loaded(
+            self.loaded.clone(),
+            sheet_ids,
+            self.calc_chain.clone(),
+            options,
+        )
+    }
+}
+
 impl HostState {
     /// Inspect only existing bindings; candidates still need context and an executed read
     /// certificate before any future value memo could reuse them.
@@ -576,11 +623,17 @@ impl HostState {
         policy: &OpenPolicy,
         options: HostOptions,
     ) -> Result<HostState, OpenFailure> {
-        let document = calc_doc::open(source, policy).map_err(OpenFailure::Package)?;
-        // The allocator issues the session IDs of this document's sheets; no sheet edit is
-        // admitted yet, so no later ID is issued from it.
-        let mut sheet_ids: IdAllocator<SheetId> = IdAllocator::new();
-        let loaded = calc_doc::load(&document, &mut sheet_ids).map_err(OpenFailure::Workbook)?;
+        let (loaded, sheet_ids) = load_workbook(source, policy)?;
+        let calc_chain = loaded.calc_chain();
+        Self::open_loaded(loaded, sheet_ids, calc_chain, options)
+    }
+
+    fn open_loaded(
+        loaded: LoadedWorkbook,
+        sheet_ids: IdAllocator<SheetId>,
+        calc_chain: Vec<CellKey>,
+        options: HostOptions,
+    ) -> Result<HostState, OpenFailure> {
         let model = crate::facts::initial_model(loaded.model());
         let model = crate::facts::with_model_pivots(&model, &options.numeric);
         let caches = loaded.sheets().iter().flat_map(|sheet| {
@@ -612,7 +665,7 @@ impl HostState {
         let mut engine =
             EngineState::with_file_caches(&model, caches).map_err(OpenFailure::Caches)?;
         // Excel names the first circular cell of the saved calculation chain (dc-y2o.1).
-        engine.set_calc_chain(loaded.calc_chain());
+        engine.set_calc_chain(calc_chain);
         let mut host = Self::from_parts(loaded, model, sheet_ids, engine, options);
         host.picture_cache = std::rc::Rc::new(pictures);
         if !host.picture_cache.is_empty() {
@@ -1367,12 +1420,12 @@ impl HostState {
     /// `None` for a sheet the file did not hold.
     pub fn sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
         self.model.sheet_by_id(sheet)?;
+        let loaded = self.loaded.sheet(sheet).map(|s| s.geometry());
+        let layouts = self.model.definitions().visible_axis_layouts_for(sheet);
         Some(
-            self.loaded
-                .sheet(sheet)
-                .map(|s| s.geometry().clone())
-                .unwrap_or_default()
-                .authored(sheet, &self.model().definitions().visible_axis_layouts()),
+            loaded
+                .unwrap_or(&calc_doc::SheetGeometry::default())
+                .authored(sheet, &layouts),
         )
     }
 
