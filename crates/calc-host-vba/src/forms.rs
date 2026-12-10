@@ -572,7 +572,7 @@ pub fn declare_controls(source: &str, controls: &[String]) -> String {
         let trimmed = line.trim_start();
         let leading = trimmed.is_empty()
             || trimmed.starts_with('\'')
-            || trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("option ");
+            || trimmed.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("option "));
         if !leading {
             break;
         }
@@ -812,11 +812,14 @@ fn event_procedures(source: &str, controls: &[&str]) -> Vec<EventProcedure> {
     for line in joined.lines() {
         let mut words = line.trim_start();
         for prefix in ["Private ", "Public ", "Friend "] {
-            if words.len() >= prefix.len() && words[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            if words
+                .get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+            {
                 words = words[prefix.len()..].trim_start();
             }
         }
-        if !(words.len() > 4 && words[..4].eq_ignore_ascii_case("sub ")) {
+        if !words.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("sub ")) {
             continue;
         }
         let rest = words[4..].trim_start();
@@ -1177,6 +1180,32 @@ mod form_stream;
 mod tests {
     use super::*;
     use super::form_stream::{Font, form_stream as author, form_stream_with_site_data};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_xki2a__form_event_scan_preserves_multibyte_vba_source() {
+        let source = concat!(
+            "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\r\n",
+            "    Rem éééé\r\n",
+            "    'abé\r\n",
+            "End Sub\r\n",
+        );
+        let design = calc_vba::forms::FormDesign::default();
+        let declared = declare_form(source, &design, &[]);
+        let compiled_source = source.replace(" As Integer", " As LONG");
+        assert!(declared.starts_with(&compiled_source));
+        assert!(declared.contains("Case \"userform_queryclose\""));
+        assert_eq!(undeclare_form(&declared, &design, &[]), source);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_xki2a__form_declarations_accept_multibyte_non_option_source() {
+        let source = "Rem éééé\r\n";
+        let declared = declare_controls(source, &["CommandButton1".into()]);
+        assert!(declared.starts_with("Public CommandButton1 As Object"));
+        assert!(declared.ends_with(source));
+    }
 
     fn control_names(f: &[u8], code_page: u16) -> Result<Vec<String>, FormReadError> {
         Ok(control_sites(f, code_page)?.into_iter().map(|site| site.name).collect())

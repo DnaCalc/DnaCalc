@@ -958,6 +958,22 @@ fn amordegrc_first_period_overflow_uses_the_annual_charge() {
     }
 }
 
+/// Excel 16.0.20527 and 16.0.20625 publish the rounded annual schedule after
+/// a prorated charge overflows. Finite capped charges also use decimal rounding.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_extreme_cost_charges_dc_4pc7y() {
+    let rows = [
+        // The first annual charge leaves a balance even though the prorated charge overflowed.
+        ([1e307, 1.0, 2958465.0, 5e306, 1.0, 0.01, 0.0], 0x7f56_3713_3eaf_795b),
+        ([f64::from_bits(0x7fe9_8fa3_de73_05a9), 132421.0, 2211206.0, 0.0, 1.0, 0.5_f64.next_down().next_down().next_down().next_down(), 3.0], 0x7fc3_2bba_e6d6_4440),
+        ([f64::from_bits(0x7fb2_b1c4_4718_0166), 1.0, 11704.0, f64::from_bits(0x7faf_947b_6c6e_66c6), 0.0, f64::from_bits(0x3fc9_2899_a3cb_4d12), 3.0], 0x7f87_3c34_8706_700e),
+    ];
+    for (args, expected) in rows {
+        exact(dated("AMORDEGRC", args.into_iter().map(n).collect()), f64::from_bits(expected));
+    }
+}
+
 /// Excel 20527's finite high-rate charge and its equal-date and unequal-date schedules.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
