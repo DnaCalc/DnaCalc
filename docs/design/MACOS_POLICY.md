@@ -85,7 +85,7 @@ Facts about ARM:
 
 ## 5. Plan
 
-Each milestone ends on something observed. None is scheduled.
+Each milestone ends on something observed. Milestone 1 is the work now; the rest waits for a Mac.
 
 | | Milestone | Done when | Needs a Mac |
 |---|---|---|---|
@@ -131,4 +131,5 @@ libraries only to a program that needs it, which also points to a helper.
 2. **Unguarded may call native code on Linux and the Mac.** Designed, built and tested on Linux now
    (dc-qoj5k).
 3. **Download, not the App Store.** The sandbox as an option is open (section 6).
-4. **A Mac:** a chance to test on a friend's over the weekend of 2026-12-12 (dc-0w66j).
+4. **Mac work waits until we have a Mac.** The Linux work goes on and grows (dc-qoj5k, then Office.js), so that
+   only the Mac-specific steps remain. ARM waits too.
