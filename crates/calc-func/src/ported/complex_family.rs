@@ -330,17 +330,18 @@ impl ParsedComplex {
             ));
         }
         let (sin, cos) = complex_circular_parts(self.re);
+        let (cosh_double, sinh_double) = double_angle_hyperbolic(2.0 * self.im);
         // Store the hyperbolic sum before the circular subtraction, as in cotangent.
-        let denom = excel_x87_sub(crt_cosh(2.0 * self.im) + 1.0, 2.0 * sin * sin);
+        let denom = excel_x87_sub(cosh_double + 1.0, 2.0 * sin * sin);
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
         // Off-axis Excel 20527 controls retain the scalar SIN/COS reduction in
         // the double-angle numerator (eng19; jnt_parity_complex D389).
-        let re = (2.0 * sin * cos) / denom;
+        let re = excel_x87_div(2.0 * sin * cos, denom);
         Ok(Self::new(
             if re.is_subnormal() { 0.0 } else { re },
-            crt_sinh(2.0 * self.im) / denom,
+            excel_x87_div(sinh_double, denom),
             None,
         ))
     }
@@ -456,23 +457,7 @@ impl ParsedComplex {
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        // Excel 20527 uses separate small-argument bounds for the two
-        // hyperbolic factors. Beyond them the exponential retains y's sign.
-        let doubled = 2.0 * self.im;
-        let square = doubled * doubled;
-        let sinh_series = doubled + (doubled * square) * (1.0 / 6.0 + square / 120.0);
-        let (cosh_double, sinh_double) = if doubled.abs() <= 0.0001 {
-            (1.0 + square / 2.0, sinh_series)
-        } else {
-            let exponential = crate::ported::exp_fn::exp_kernel(doubled);
-            let reciprocal = 1.0 / exponential;
-            let sinh_double = if doubled.abs() <= 0.01 {
-                sinh_series
-            } else {
-                (exponential - reciprocal) / 2.0
-            };
-            ((exponential + reciprocal) / 2.0, sinh_double)
-        };
+        let (cosh_double, sinh_double) = double_angle_hyperbolic(2.0 * self.im);
         // Store the sum first, then subtract the circular term in x87 precision.
         // At im = 19 the subtraction can land on a binary64 midpoint.
         let denom = excel_x87_sub(cosh_double + 1.0, 2.0 * cos * cos);
@@ -659,6 +644,36 @@ impl ParsedComplex {
             None,
         ))
     }
+}
+
+/// `(cosh d, sinh d)` at IMTAN's and IMCOT's doubled imaginary part `d = 2y` (Excel 16.0.20625,
+/// lane cbn1, dc-j9k.78): `1 + d^2/2` and the series `d + d^3/6 + d^5/120` up to |d| = 0.0001, the
+/// series with the exponential's cosh up to 0.01, `(e -/+ 1/e) / 2` from `e = EXP(d)` below 20,
+/// and `EXP(|d|) / 2` from 20, the bound IMSINH and IMCOSH have ([`ParsedComplex::hyperbolic_parts`]).
+/// IMTAN took the runtime's cosh and sinh before: 55 recorded rows differed in the fifteenth digit.
+/// IMCOT summed its series as `d + d^3 (1/6 + d^2/120)`: 13 of 14 recorded rows differed there.
+fn double_angle_hyperbolic(doubled: f64) -> (f64, f64) {
+    let magnitude = doubled.abs();
+    if magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
+        let half = crate::ported::exp_fn::exp_kernel(magnitude) / 2.0;
+        if half.is_finite() {
+            return (half, if doubled < 0.0 { -half } else { half });
+        }
+    }
+    let series = doubled
+        + (doubled * doubled * doubled) / 6.0
+        + (doubled * doubled * doubled * doubled * doubled) / 120.0;
+    if magnitude <= HYPERBOLIC_COSH_SERIES_MAX {
+        return (1.0 + (doubled * doubled) / 2.0, series);
+    }
+    let exponential = crate::ported::exp_fn::exp_kernel(doubled);
+    let reciprocal = 1.0 / exponential;
+    let sinh = if magnitude <= 0.01 {
+        series
+    } else {
+        (exponential - reciprocal) / 2.0
+    };
+    ((exponential + reciprocal) / 2.0, sinh)
 }
 
 pub(crate) fn normalize_zero(n: f64) -> f64 {

@@ -190,7 +190,8 @@ fn percentile(
 ) -> Step<CalcValue> {
     let mut values = list(site, a, 0, sv)?;
     let p = num(site, a, 1)?;
-    out(
+    // A subnormal interpolated value is published (Excel 16.0.20625, lane fxd1 2026-12-11).
+    out_with_subnormal(
         site,
         if exclusive {
             k::percentile_common::percentile_exc_kernel(&mut values, p)
@@ -218,7 +219,7 @@ fn quartile(
     if !admitted.contains(&q) {
         return fail(WorksheetErrorCode::Num);
     }
-    out(
+    out_with_subnormal(
         site,
         if exclusive {
             k::percentile_common::percentile_exc_kernel(&mut values, q / 4.0)

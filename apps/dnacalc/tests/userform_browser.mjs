@@ -2,7 +2,8 @@
 // CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
 // The workbook's Workbook_Open shows UserForm1 (apps/dnacalc/tests/fixtures/userforms/controls.xlsm: Label1, TextBox1, CheckBox1,
 // OptionButton1-3, ListBox1, ComboBox1, CommandButton1 (Default), CommandButton2 (Cancel), Frame1); OK writes the
-// controls' values to A1:A6 and unloads the form, and the macro then writes B1.
+// controls' values to A1:A6 and unloads the form, and the macro then writes B1. TextBox1's BeforeUpdate keeps the focus
+// while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -87,8 +88,17 @@ try {
   if (form.list.join() !== "Red,Green,Blue") throw new Error(`Initialize did not fill ListBox1: ${form.list}`);
   await shot("01-controls-shown.png");
 
-  // The person types a name: TextBox1_Change sets the label.
+  // The person types and rubs out a letter, then clicks the check box: BeforeUpdate cancels, so the
+  // focus stays in the box and the click does not tick.
   await click(control("TextBox1", "input"));
+  await page.type("x");
+  await page.key("Backspace");
+  await click(control("CheckBox1", "input"));
+  await until("BeforeUpdate keeps the focus", () => js(`document.querySelector('[data-control="Label1"]').textContent === "Name needed"
+    && document.activeElement === document.querySelector('[data-control="TextBox1"] input')
+    && !document.querySelector('[data-control="CheckBox1"] input').checked`));
+  await shot("02-before-update-cancelled.png");
+  // The person types a name: TextBox1_Change sets the label.
   await page.type("Ada");
   await until("Label1 follows the typing", () => js(`document.querySelector('[data-control="Label1"]').textContent === "Hello Ada"`));
   await click(control("CheckBox1", "input"));
@@ -102,21 +112,26 @@ try {
     const box = option.getBoundingClientRect();
     return JSON.stringify({ x: box.left + 10, y: box.top + box.height / 2 });
   })()`));
-  await page.click(row.x, row.y);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.send("Input.dispatchMouseEvent", { type, x: row.x, y: row.y, button: "left", clickCount: 1 });
+  }
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.send("Input.dispatchMouseEvent", { type, x: row.x, y: row.y, button: "left", clickCount: 2 });
+  }
   await until("Green picked", () => js(`document.querySelector('[data-control="ListBox1"] select').selectedIndex === 1`));
   await click(control("ComboBox1", "input"));
   await page.type("Large");
-  await shot("02-controls-filled.png");
+  await shot("03-controls-filled.png");
 
   // OK: the handler writes the values and unloads the form; the macro goes on.
   await click(control("CommandButton1", "button"));
   await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
   await until("B1 after Show returns", async () => (await cell("B1")) === "after");
   const values = [];
-  for (const address of ["A1", "A2", "A3", "A4", "A5", "A6", "B1"]) values.push(`${address}=${await cell(address)}`);
+  for (const address of ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3"]) values.push(`${address}=${await cell(address)}`);
   console.log("cells:", values.join(" "));
-  const expected = "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after";
-  await shot("03-after-ok.png");
+  const expected = "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after B2=left Ada B3=double Green";
+  await shot("04-after-ok.png");
   if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
   const faults = await js(`JSON.stringify(window.__dnacalcFaults || [])`);
   if (faults !== "[]") throw new Error(`page faults ${faults}`);

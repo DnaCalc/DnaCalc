@@ -2289,6 +2289,24 @@ fn vdb_empty_final_interval_at_or_below_salvage() {
     exact(vdb(2.0, 10.0, 1.5, f64::from_bits(0x0018_0000_0000_0000)), 0.0);
 }
 
+/// Excel 16.0.20625 still evaluates the first year of a no-switch interval
+/// with equal endpoints. A fractional endpoint can round the two parts differently.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_no_switch_evaluates_equal_endpoints_dc_qig4i() {
+    for (cost, salvage, factor, expected) in [
+        (0x412a_5756_9a1f_03aa, 0x4125_ee87_4c57_4a94, 0x0010_0000_0000_0000, 0x8000_0000_0010_0000),
+        (0x4103_a3b1_37cb_b7e3, 0x40ff_6c4e_bfac_596c, 0x4011_e817_d8b6_76bb, 0xbd80_0000_0000_0000),
+    ] {
+        let mut args = [f64::from_bits(cost), f64::from_bits(salvage), 0.2, 0.2, 0.2, f64::from_bits(factor)]
+            .map(n).to_vec();
+        args.push(b(true));
+        exact(call("VDB", args), f64::from_bits(expected));
+    }
+    error(call("VDB", vec![n(1.7e308), n(1e308), n(1.0), n(0.0), n(0.0), n(9.0), b(true)]), Num);
+}
+
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn amortisation_needs_the_date_system() {
@@ -5363,31 +5381,51 @@ fn mirr_sign_conditions_follow_the_discounting() {
     error(mirr(&[-0.5, -100.0], 0.1, -1e241), Num);
 }
 
-/// dc-5299v (rw13 finding 12): when the closed form overflows while PMT stays finite (e.g.
-/// rate = 0.032, pv = f64::MAX, EndOfPeriod), CUMPRINC and CUMIPMT refuse typed NotModelled for
-/// fallback spans > 10_000 and for end_period >= 2^53 instead of walking or fabricating #NUM!.
+/// Excel 16.0.20625 returns #NUM! when the principal span overflows, including
+/// when the payment is finite and the span or end period is large (dc-o944c).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn cumprinc_and_cumipmt_refuse_not_modelled_fallback_spans() {
+fn cumulative_excel_rejects_an_overflowing_span() {
     for name in ["CUMPRINC", "CUMIPMT"] {
-        // Fallback span > 10_000 periods (end_period < 2^53)
-        let long_span = call(
-            name,
-            vec![n(0.032), n(20_000.0), n(f64::MAX), n(1.0), n(20_000.0), n(0.0)],
-        );
-        assert!(
-            matches!(long_span, Err(calc_func::FunctionFault::NotImplemented { .. })),
-            "{name} span > 10_000 fallback must return typed NotImplemented: {long_span:?}"
-        );
-        // Fallback end_period >= 2^53 (with span == 5_000 <= 10_000)
-        let huge_end = call(
-            name,
-            vec![n(0.032), n(1e16), n(f64::MAX), n(1e16 - 5_000.0), n(1e16), n(0.0)],
-        );
-        assert!(
-            matches!(huge_end, Err(calc_func::FunctionFault::NotImplemented { .. })),
-            "{name} end_period >= 2^53 fallback must return typed NotImplemented: {huge_end:?}"
-        );
+        for (rate, pv, start, end) in [
+            (0.032, f64::MAX, 1.0, 20_000.0),
+            (0.032, f64::MAX, 1e16 - 5_000.0, 1e16),
+            (2.0, f64::MAX.next_down(), 11_999.0, 12_000.0),
+        ] {
+            error(call(name, [rate, end, pv, start, end, 0.0].map(n).to_vec()), Num);
+        }
+    }
+}
+
+/// Excel 16.0.20625 flushes a subnormal beginning payment before adding it
+/// to the later principal. The later principal itself can remain normal (dc-2bc6w).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumulative_excel_flushes_a_subnormal_beginning_payment() {
+    let rows = [
+        (0x01a5_6e1f_c2f8_f359, 0x8031_fa18_293c_ab9a),
+        (0x39b4_484b_feeb_c2a0, 0x8031_fa18_293c_ab98),
+    ];
+    for (rate, expected) in rows {
+        let args = [f64::from_bits(rate), 1e15, 1e-300, 1.0, 1e8, 1.0].map(n).to_vec();
+        exact(call("CUMPRINC", args.clone()), f64::from_bits(expected));
+        exact(call("CUMIPMT", args), -f64::from_bits(expected));
+    }
+}
+
+/// Excel flushes a stored subnormal principal before subtracting it from the
+/// payments. The subtraction itself preserves a subnormal result of either sign.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cumulative_excel_preserves_subnormal_interest_from_subtraction() {
+    let rows = [
+        (0x41df_ffff_ffc0_0000, 0x4024_6666_6666_6666, 0.0, 0),
+        (0x4076_8000_0000_0003, 0x4076_8000_0000_0000, 1.0, 0x8000_0000_0200_0000),
+        (0x4076_8000_0000_0006, 0x4076_8000_0000_0000, 1.0, 0x0000_0000_0200_0000),
+    ];
+    for (periods, end, timing, expected) in rows {
+        let args = [1e-300, f64::from_bits(periods), 1e-300, 1.0, f64::from_bits(end), timing];
+        exact(call("CUMIPMT", args.map(n).to_vec()), f64::from_bits(expected));
     }
 }
 

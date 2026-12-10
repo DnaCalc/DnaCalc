@@ -11,7 +11,10 @@
 //! "cancel","accelerator","multiLine","wordWrap","password","align","effect","border",
 //! "multiSelect","dropList","columns","tip"}`. State is the same object.
 //!
-//! Input: `{"event":"click"|"change"|"select"|"selected"|"key"|"close","control":name,
+//! The model's `focusSerial` counts the runtime's focus decisions: a window moves its focus to
+//! `focus` when the serial changed (code's SetFocus, a handler that cancelled Exit).
+//!
+//! Input: `{"event":"click"|"dblclick"|"change"|"select"|"selected"|"focus"|"key"|"close","control":name,
 //! "value":text,"index":n,"on":bool,"key":"Enter"|"Escape"|letter,"alt":bool,"focus":name}`.
 
 use super::{Form, controls::Control, design::css_color, design::FontDesign};
@@ -101,6 +104,7 @@ fn body(form: &Form) -> Value {
         "font": font(&design.font),
         "controls": form.controls().iter().map(|c| control(c)).collect::<Vec<_>>(),
         "focus": form.focus.borrow().clone(),
+        "focusSerial": form.focus_serial.get(),
     })
 }
 

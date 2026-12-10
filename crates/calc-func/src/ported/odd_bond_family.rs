@@ -11,7 +11,9 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::excel_numeric::{excel_pow_chain, excel_x87_div};
+use crate::ported::excel_numeric::{
+    excel_pow_chain, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
+};
 use crate::value::CalcValue;
 use crate::value::WorksheetErrorCode;
 
@@ -34,8 +36,10 @@ enum DayCountBasis {
     European30_360,
 }
 
+/// The day-count basis. A negative basis is #NUM! before it truncates, in all four odd-bond
+/// functions (Excel 16.0.20625, dc-4airv; ODDLPRICE, lane fxc1 2026-12-11).
 fn parse_basis(value: f64) -> Result<DayCountBasis, OddBondEvalError> {
-    if !value.is_finite() {
+    if !value.is_finite() || value < 0.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     match value.trunc() as i64 {
@@ -601,6 +605,57 @@ pub fn oddfprice_kernel(
     )
 }
 
+/// The odd last period's quasi-coupon sums `(DCnl, Anl, DSCnl)` that ODDLPRICE and ODDLYIELD
+/// share: days of each quasi-coupon period to maturity, accrued to settlement and from settlement
+/// to the next quasi-coupon date, each over the period's length.
+///
+/// The accrued count is not clamped at zero: from 28 February 1900, a February month end that
+/// 30/360 moves to the 30th, to settlement on the fictitious 29th (serial 60) it is -1, and Excel
+/// prices and solves with it (Excel 16.0.20625, Touchstone, lane fxc1 2026-12-11: 54 fuzz rows of
+/// ODDLPRICE and 12 of ODDLYIELD, all at last_interest 59, settlement 60, basis 0).
+fn odd_last_sums(
+    settlement: i64,
+    maturity: i64,
+    last_interest: i64,
+    frequency: i64,
+    basis: DayCountBasis,
+) -> Result<(f64, f64, f64), OddBondEvalError> {
+    let months_per_coupon = 12 / frequency;
+    let nc = odd_last_coupon_count(last_interest, maturity, months_per_coupon)?;
+    let mut early_coupon = last_interest;
+    let mut dcnl = 0.0;
+    let mut anl = 0.0;
+    let mut dscnl = 0.0;
+    for index in 1..=nc {
+        let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon, false)
+            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
+        let nl = day_count_non_negative_with_us_hack(early_coupon, late_coupon, basis)?;
+        if nl <= 0.0 {
+            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+        }
+        let dci = if index < nc {
+            nl
+        } else {
+            day_count_non_negative_with_us_hack(early_coupon, maturity, basis)?
+        };
+        let a = if late_coupon < settlement {
+            dci
+        } else if early_coupon < settlement {
+            day_count(early_coupon, settlement, basis)?
+        } else {
+            0.0
+        };
+        let start_date = settlement.max(early_coupon);
+        let end_date = maturity.min(late_coupon);
+        let dsc = day_count_non_negative(start_date, end_date, basis)?;
+        early_coupon = late_coupon;
+        dcnl += dci / nl;
+        anl += a / nl;
+        dscnl += dsc / nl;
+    }
+    Ok((dcnl, anl, dscnl))
+}
+
 pub fn oddlprice_kernel(
     settlement: f64,
     maturity: f64,
@@ -640,47 +695,18 @@ pub fn oddlprice_kernel(
     if before < 1.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let months_per_coupon = 12 / frequency;
-    let nc = odd_last_coupon_count(last_interest, maturity, months_per_coupon)?;
-    let mut early_coupon = last_interest;
-    let mut dcnl = 0.0;
-    let mut anl = 0.0;
-    let mut dscnl = 0.0;
-    for index in 1..=nc {
-        let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon, false)
-            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
-        let nl = day_count_non_negative_with_us_hack(early_coupon, late_coupon, basis)?;
-        if nl <= 0.0 {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        let dci = if index < nc {
-            nl
-        } else {
-            day_count_non_negative_with_us_hack(early_coupon, maturity, basis)?
-        };
-        let a = if late_coupon < settlement {
-            dci
-        } else if early_coupon < settlement {
-            day_count_non_negative(early_coupon, settlement, basis)?
-        } else {
-            0.0
-        };
-        let start_date = settlement.max(early_coupon);
-        let end_date = maturity.min(late_coupon);
-        let dsc = day_count_non_negative(start_date, end_date, basis)?;
-        early_coupon = late_coupon;
-        dcnl += dci / nl;
-        anl += a / nl;
-        dscnl += dsc / nl;
-    }
+    let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
     if dscnl <= 0.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let x = 100.0 * rate / frequency as f64;
-    let term1 = dcnl * x + redemption;
-    let term2 = dscnl * yld / frequency as f64 + 1.0;
-    let term3 = anl * x;
-    let price = term1 / term2 - term3;
+    // Every operation is an x87 operation stored to binary64 (Excel 16.0.20625, lane fxc1
+    // 2026-12-11: a one-ulp row with settlement a day before maturity, 82 coupons).
+    let f = frequency as f64;
+    let x = excel_x87_div(excel_x87_mul(100.0, rate), f);
+    let term1 = excel_x87_add(excel_x87_mul(dcnl, x), redemption);
+    let term2 = excel_x87_add(excel_x87_div(excel_x87_mul(dscnl, yld), f), 1.0);
+    let term3 = excel_x87_mul(anl, x);
+    let price = excel_x87_sub(excel_x87_div(term1, term2), term3);
     if price.is_finite() {
         Ok(price)
     } else {
@@ -862,12 +888,7 @@ pub fn oddlyield_kernel(
     let maturity = parse_date_serial(maturity)?;
     let last_interest = parse_date_serial(last_interest)?;
     let frequency = parse_frequency(frequency)?;
-    let basis = basis.unwrap_or(0.0);
-    // Excel rejects negative basis values before truncating fractional ones (dc-4airv).
-    if basis < 0.0 {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    let basis = parse_basis(basis)?;
+    let basis = parse_basis(basis.unwrap_or(0.0))?;
     if !(last_interest < settlement && settlement < maturity) {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -878,39 +899,7 @@ pub fn oddlyield_kernel(
     if before < 1.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let months_per_coupon = 12 / frequency;
-    let nc = odd_last_coupon_count(last_interest, maturity, months_per_coupon)?;
-    let mut early_coupon = last_interest;
-    let mut dcnl = 0.0;
-    let mut anl = 0.0;
-    let mut dscnl = 0.0;
-    for index in 1..=nc {
-        let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon, false)
-            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
-        let nl = day_count_non_negative_with_us_hack(early_coupon, late_coupon, basis)?;
-        if nl <= 0.0 {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        let dci = if index < nc {
-            nl
-        } else {
-            day_count_non_negative_with_us_hack(early_coupon, maturity, basis)?
-        };
-        let a = if late_coupon < settlement {
-            dci
-        } else if early_coupon < settlement {
-            day_count_non_negative(early_coupon, settlement, basis)?
-        } else {
-            0.0
-        };
-        let start_date = settlement.max(early_coupon);
-        let end_date = maturity.min(late_coupon);
-        let dsc = day_count_non_negative(start_date, end_date, basis)?;
-        early_coupon = late_coupon;
-        dcnl += dci / nl;
-        anl += a / nl;
-        dscnl += dsc / nl;
-    }
+    let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
     if dscnl <= 0.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -1469,5 +1458,54 @@ mod tests {
             .to_bits(),
             0xbfc3958fdcff839d
         );
+    }
+
+    /// Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): a negative basis is #NUM! before it
+    /// truncates, in all four odd-bond functions. ODDLPRICE truncated -9.3e-10 and -0.5 to basis 0
+    /// and priced the bond (34 recorded fuzz rows).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn odd_bond_functions_refuse_a_negative_basis_before_truncating_it() {
+        let num = Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+        for basis in [-9.313225746154785e-10, -0.5, -1e-300] {
+            assert_eq!(oddlprice_kernel(40000.0, 41000.0, 39900.0, 0.05, 0.06, 100.0, 2.0, Some(basis)), num);
+            assert_eq!(oddlyield_kernel(40000.0, 41000.0, 39900.0, 0.05, 98.0, 100.0, 2.0, Some(basis)), num);
+            assert_eq!(oddfprice_kernel(40000.0, 41000.0, 39900.0, 40100.0, 0.05, 0.06, 100.0, 2.0, Some(basis)), num);
+            assert_eq!(oddfyield_kernel(40000.0, 41000.0, 39900.0, 40100.0, 0.05, 98.0, 100.0, 2.0, Some(basis)), num);
+        }
+        // A recorded row: Excel #NUM!, where the truncated basis priced it at -1507308.49.
+        assert_eq!(
+            oddlprice_kernel(35916.25, 40339.00000000003, 8644.999999999998, 201.99999998509884, 138.00000000000006,
+                149.00000000000003, 2.000000000000001, Some(-9.313225746154785e-10)),
+            num
+        );
+        // Fractional bases below 5 still truncate (Excel 97.45778652668417 at 0.999 and 4.9 alike).
+        assert_eq!(oddlprice_kernel(40000.0, 41000.0, 39900.0, 0.05, 0.06, 100.0, 2.0, Some(4.9)).map(f64::to_bits),
+            Ok(97.45778652668417_f64.to_bits()));
+    }
+
+    /// Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): from last_interest 28 February 1900 to
+    /// settlement on the fictitious 29th (serial 60), basis 0, the accrued 30/360 count is -1 and is
+    /// used unclamped. Read back from Excel's prices: (NL, DCI, A, DSC) = (178, 178, -1, 179) for
+    /// maturity 241 semiannual, (360, 333, -1, 334) for maturity 400 annual.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn odd_last_accrual_from_28_february_1900_to_serial_60_is_minus_one_day() {
+        let price = |maturity: f64, frequency: f64| {
+            oddlprice_kernel(60.0, maturity, 59.0, 0.0375, 0.06, 100.0, frequency, Some(0.0)).map(f64::to_bits)
+        };
+        assert_eq!(price(241.0, 2.0), Ok(98.90211902716494_f64.to_bits()));
+        assert_eq!(price(241.0, 4.0), Ok(98.90205487619144_f64.to_bits()));
+        assert_eq!(price(400.0, 1.0), Ok(98.02312585517313_f64.to_bits()));
+        // A recorded fuzz row (Excel 0x406f5d5835a7...: 250.91695479374607).
+        assert_eq!(
+            oddlprice_kernel(60.0, 1507378.0, 59.0, 0.4629932120950446, 0.18611430400843676, 1000.0, 2.0, None)
+                .map(f64::to_bits),
+            Ok(250.91695479374607_f64.to_bits())
+        );
+        // ODDLYIELD shares the sums (recorded rows, Excel 0.09077183180437477 and 0.18965872671299341).
+        let yld = |rate: f64, pr: f64| oddlyield_kernel(60.0, 45351.0, 59.0, rate, pr, 1000.0, 2.0, None).map(f64::to_bits);
+        assert_eq!(yld(0.0375, 120.0), Ok(0.09077183180437477_f64.to_bits()));
+        assert_eq!(yld(0.0375, 60.0), Ok(0.18965872671299341_f64.to_bits()));
     }
 }
