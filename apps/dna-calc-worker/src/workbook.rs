@@ -561,6 +561,10 @@ impl Workbook {
     pub fn set_current_directory(&mut self, directory: Option<String>) {
         self.session.borrow_mut().set_current_directory(directory);
     }
+    pub(crate) fn vba_procedures(&self) -> Result<Vec<String>, String> {
+        self.enabled_project().map(|project| project.public_macro_names())
+    }
+
     /// Run a public VBA Sub or Function in the enabled workbook project through the command route.
     pub fn run_vba_procedure(
         &mut self,
@@ -601,14 +605,17 @@ impl Workbook {
             &mut HostSession,
         ) -> Result<calc_host_vba::InvocationRecord, String>,
     ) -> Result<calc_host_vba::InvocationRecord, String> {
-        let Some(events) = self.macro_events.as_ref() else {
-            return Err("No VBA project is active for this workbook; enable macros first".into());
-        };
+        let events = self.enabled_project()?;
         sample_browser_clock(&mut self.session.borrow_mut());
         let before = self.session.borrow().host().revision();
         let record = call(events, &mut self.session.borrow_mut())?;
         self.finish_vba_edits(before);
         Ok(record)
+    }
+
+    fn enabled_project(&self) -> Result<&Rc<calc_host_vba::WorkbookEvents>, String> {
+        self.macro_events.as_ref().ok_or_else(||
+            "No VBA project is active for this workbook; enable macros first".into())
     }
 
     fn finish_vba_edits(&mut self, before: calc_host::AuthoredRevision) {

@@ -23,7 +23,7 @@ pub struct WorkbookEvents {
     project: LoadedProject,
     automation: Rc<WorkbookAutomation>,
     sheets: BTreeMap<SheetId, EventSource>,
-    worksheet_modules: BTreeSet<String>,
+    module_kinds: BTreeMap<String, ModuleKind>,
     book: Option<EventSource>,
     max_steps: u64,
     file_project: bool,
@@ -870,9 +870,8 @@ fn prepare_project(
         project,
         automation: automation.clone(),
         sheets: BTreeMap::new(),
-        worksheet_modules: documents.iter()
-            .filter(|(_, _, kind)| *kind == ModuleKind::Worksheet)
-            .map(|(name, _, _)| name.to_ascii_lowercase())
+        module_kinds: modules.iter()
+            .map(|module| (module.name.to_ascii_lowercase(), module.kind))
             .collect(),
         book: None,
         max_steps,

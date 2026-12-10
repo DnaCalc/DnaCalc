@@ -81,6 +81,20 @@ impl WorkbookEvents {
         self.project.procedures()
     }
 
+    /// Qualified names of public, parameterless Subs in the project's standard modules.
+    pub fn public_macro_names(&self) -> Vec<String> {
+        let mut names: Vec<_> = self.procedures().into_iter()
+            .filter(|entry| {
+                entry.public && entry.kind == ProcedureKind::Sub && entry.parameters.is_empty()
+                    && self.module_kinds.get(&entry.module.to_ascii_lowercase())
+                        == Some(&calc_vba::events::ModuleKind::Standard)
+            })
+            .map(|entry| format!("{}.{}", entry.module, entry.name))
+            .collect();
+        names.sort_by_cached_key(|name| name.to_ascii_lowercase());
+        names
+    }
+
     /// The files macro members wrote since the last call (Chart.Export), oldest first, as the
     /// path the macro named and the bytes. The shell stores them; this crate has no file system.
     pub fn take_output_files(&self) -> Vec<(String, Vec<u8>)> {
@@ -231,7 +245,8 @@ impl WorkbookEvents {
 
     fn is_document_macro(&self, request: &str) -> bool {
         request.split_once('.').is_some_and(|(module, _)| {
-            self.worksheet_modules.contains(&module.to_ascii_lowercase())
+            self.module_kinds.get(&module.to_ascii_lowercase())
+                == Some(&calc_vba::events::ModuleKind::Worksheet)
         })
     }
 
