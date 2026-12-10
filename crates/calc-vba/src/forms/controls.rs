@@ -256,7 +256,8 @@ impl Control {
             let text = if index < 0 { String::new() } else { self.list_text_at(index as usize) };
             self.state.borrow_mut().value = text;
         }
-        self.changed(context, true)
+        // Excel 20625: ListIndex = -1 raises Change only (frm1 windows-answers).
+        self.changed(context, index >= 0)
     }
 
     fn list_text_at(&self, row: usize) -> String {
@@ -265,22 +266,36 @@ impl Control {
         self.cell(row, column).unwrap_or_default()
     }
 
-    /// Set the text of a TextBox or ComboBox as typing or code does.
-    pub(crate) fn set_text(&self, text: &str, context: &mut TypedContext) -> Result<(), TypedFault> {
+    /// Set the text of a TextBox or ComboBox as typing (`by_code` false) or code does.
+    ///
+    /// Excel 20625 (frm1 windows-answers): code that sets a ComboBox to a list item, in any case,
+    /// takes the item's text and raises Change then Click; text not in the list, and typing,
+    /// raise Change only.
+    pub(crate) fn set_text(&self, text: &str, by_code: bool, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let mut text = text.to_owned();
+        let mut found = None;
+        if self.kind() == ControlKind::ComboBox {
+            let column = self.state.borrow().text_column;
+            let column = if column <= 0 { 0 } else { column as usize - 1 };
+            found = self.list.borrow().rows.iter().position(|row| {
+                row.get(column).is_some_and(|cell| {
+                    if by_code { cell.eq_ignore_ascii_case(&text) } else { *cell == text }
+                })
+            });
+            if let Some(row) = found
+                && by_code
+            {
+                text = self.list_text_at(row);
+            }
+        }
         if self.state.borrow().value == text {
             return Ok(());
         }
-        self.state.borrow_mut().value = text.to_owned();
+        self.state.borrow_mut().value = text;
         if self.kind() == ControlKind::ComboBox {
-            let found = self
-                .list
-                .borrow()
-                .rows
-                .iter()
-                .position(|row| row.first().is_some_and(|cell| cell == text));
             self.list.borrow_mut().index = found.map_or(-1, |found| found as i32);
         }
-        self.changed(context, false)
+        self.changed(context, by_code && found.is_some())
     }
 
     /// Set a check control's value; an OptionButton turned on turns off the others in its group.
@@ -317,7 +332,13 @@ impl Control {
                 }
             }
         }
-        self.changed(context, true)
+        // Excel 20625: Click follows Change only when the control is on, or a CheckBox or
+        // ToggleButton turned off; Null, and an OptionButton turned off, raise Change only.
+        let click = match self.kind() {
+            ControlKind::OptionButton => value == Some(true),
+            _ => value.is_some(),
+        };
+        self.changed(context, click)
     }
 
     pub(crate) fn set_selected(&self, row: usize, on: bool, context: &mut TypedContext) -> Result<(), TypedFault> {
@@ -785,7 +806,7 @@ impl Control {
             ("value", Let, [value]) => match control_kind {
                 ControlKind::TextBox => {
                     let text = if is_null(value) { String::new() } else { text_of(value)? };
-                    self.set_text(&text, context)?;
+                    self.set_text(&text, true, context)?;
                     Ok(Variant::empty())
                 }
                 k if k.is_check() => {
@@ -795,7 +816,7 @@ impl Control {
                 }
                 ControlKind::ComboBox => {
                     let text = if is_null(value) { String::new() } else { text_of(value)? };
-                    self.set_text(&text, context)?;
+                    self.set_text(&text, true, context)?;
                     Ok(Variant::empty())
                 }
                 ControlKind::ListBox => {
@@ -832,7 +853,13 @@ impl Control {
                     }
                     Ok(Variant::empty())
                 }
-                ControlKind::CommandButton => Ok(Variant::empty()),
+                // Excel 20625: CommandButton.Value = True raises its Click.
+                ControlKind::CommandButton => {
+                    if bool_of(value)? {
+                        self.fire("Click", context)?;
+                    }
+                    Ok(Variant::empty())
+                }
                 _ => Err(fault(438)),
             },
             ("text", Get, []) => match control_kind {
@@ -842,7 +869,7 @@ impl Control {
             },
             ("text", Let, [value]) => match control_kind {
                 ControlKind::TextBox | ControlKind::ComboBox => {
-                    self.set_text(&text_of(value)?, context)?;
+                    self.set_text(&text_of(value)?, true, context)?;
                     Ok(Variant::empty())
                 }
                 ControlKind::ListBox => self.invoke(Some("Value"), Let, args, context),
@@ -872,11 +899,15 @@ impl Control {
                 Ok(Variant::empty())
             }
             ("clear", Method, []) if control_kind.has_list() => {
-                let had = self.list.borrow().index >= 0;
+                let had = self.list.borrow().index >= 0
+                    || (control_kind == ControlKind::ComboBox && !self.state.borrow().value.is_empty());
                 *self.list.borrow_mut() = ListState {
                     index: -1,
                     ..Default::default()
                 };
+                if control_kind == ControlKind::ComboBox {
+                    self.state.borrow_mut().value.clear();
+                }
                 mark();
                 if had {
                     self.changed(context, false)?;

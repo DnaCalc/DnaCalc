@@ -138,14 +138,32 @@ fn cell(session: &HostSession, row: u32) -> Option<String> {
 
 /// Opens the authored workbook, shows the form from `Workbook_Open` and replays `inputs`.
 fn run(inputs: &[&str], backend: calc_vba::Backend) -> (HostSession, Rc<Script>) {
-    let modules = [
+    run_from(inputs, backend, From::WorkbookOpen)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    WorkbookOpen,
+    /// The person runs `Module1.ShowOrder` (a button, Alt+F8): the usual way a form is shown.
+    Macro,
+}
+
+fn run_from(inputs: &[&str], backend: calc_vba::Backend, from: From) -> (HostSession, Rc<Script>) {
+    let mut modules = vec![
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: FORM_CODE.into() },
         ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub ShowOrder()\n    OrderForm.Show\n    ThisWorkbook.Worksheets(1).Range(\"A5\").Value2 = \"after\"\nEnd Sub\n".into(),
+        },
+    ];
+    if from == From::WorkbookOpen {
+        modules.push(ModuleSource {
             name: "ThisWorkbook".into(),
             target: ModuleTarget::Workbook,
             source: "Private Sub Workbook_Open()\n    OrderForm.Show\n    Me.Worksheets(1).Range(\"A5\").Value2 = \"after\"\nEnd Sub\n".into(),
-        },
-        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: FORM_CODE.into() },
-    ];
+        });
+    }
     let script = Rc::new(Script::default());
     script.inputs.borrow_mut().extend(inputs.iter().map(|input| input.to_string()));
     calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
@@ -158,7 +176,17 @@ fn run(inputs: &[&str], backend: calc_vba::Backend) -> (HostSession, Rc<Script>)
     )
     .unwrap();
     project.clone().install(&mut session);
-    session.notify_workbook_open();
+    match from {
+        From::WorkbookOpen => session.notify_workbook_open(),
+        From::Macro => {
+            let record = project.run_procedure(&mut session, "Module1.ShowOrder", &[]);
+            assert!(
+                matches!(record.outcome, calc_host_vba::Outcome::Success(_)),
+                "{:?}",
+                record.outcome
+            );
+        }
+    }
     calc_vba::forms::set_form_presenter(None);
     (session, script)
 }
@@ -210,4 +238,214 @@ fn dc_3ir9d_enter_and_escape_press_the_default_and_cancel_buttons() {
     assert!(failures.failures.is_empty(), "{failures:?}");
     assert_eq!(cell(&session, 5).as_deref(), Some("after"));
     assert_eq!(cell(&session, 4).as_deref(), Some("Your name"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_a_macro_shows_a_form_with_initialize_and_goes_on_when_it_hides() {
+    let (session, script) = run_from(
+        &[
+            r#"{"event":"change","control":"NameBox","value":"Cy"}"#,
+            r#"{"event":"select","control":"ColourList","index":2}"#,
+            r#"{"event":"click","control":"OkButton"}"#,
+        ],
+        calc_vba::Backend::Interpreter,
+        From::Macro,
+    );
+    assert_eq!(
+        (1..=5).map(|row| cell(&session, row)).collect::<Vec<_>>(),
+        [Some("Cy"), Some("FALSE"), Some("Blue"), Some("Hello Cy"), Some("after")].map(|text| text.map(String::from)),
+    );
+    assert!(!script.open.get());
+}
+
+/// Excel 16.0 build 20625's events for values set from code in UserForm_Initialize
+/// (frm1 windows-answers, frm1-answers.md section 2 and the f5/f6 extras).
+const EVENTS_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Trail As String
+Private Sub Note(ByVal what As String)
+    Trail = Trail & what & " "
+End Sub
+Private Sub Mark(ByVal step As String)
+    Trail = Trail & "| " & step & ": "
+End Sub
+Private Sub UserForm_Initialize()
+    Mark "a": CheckBox1.Value = True: CheckBox1.Value = True
+    Mark "b": OptionButton2.Value = True
+    Mark "b2": OptionButton1.Value = True
+    Mark "c": TextBox1.Text = "x": TextBox1.Text = "x": TextBox1.Value = "y"
+    Mark "d": ListBox1.AddItem "a": ListBox1.AddItem "b": ListBox1.ListIndex = 1
+    Mark "e": ComboBox1.AddItem "p": ComboBox1.Value = "p"
+    Mark "e2": ComboBox1.Value = "zz"
+    Mark "e3": ComboBox1.Value = "P"
+    Mark "f": ListBox1.Value = "a"
+    Mark "f2": ListBox1.ListIndex = -1
+    Mark "g": ListBox1.ListIndex = 0: ListBox1.Clear
+    Mark "g2": ComboBox1.Clear
+    Mark "h": CheckBox1.Value = Null
+    Mark "h2": CheckBox1.Value = False
+    Mark "i": OptionButton1.Value = False
+    Mark "j": CommandButton1.Value = True
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = Trail
+    ThisWorkbook.Worksheets(1).Range("A2").Value2 = "[" & ComboBox1.Text & "] " & ComboBox1.ListIndex
+End Sub
+Private Sub CheckBox1_Change(): Note "CheckBox1_Change": End Sub
+Private Sub CheckBox1_Click(): Note "CheckBox1_Click": End Sub
+Private Sub OptionButton1_Change(): Note "OptionButton1_Change": End Sub
+Private Sub OptionButton1_Click(): Note "OptionButton1_Click": End Sub
+Private Sub OptionButton2_Change(): Note "OptionButton2_Change": End Sub
+Private Sub OptionButton2_Click(): Note "OptionButton2_Click": End Sub
+Private Sub TextBox1_Change(): Note "TextBox1_Change": End Sub
+Private Sub ListBox1_Change(): Note "ListBox1_Change": End Sub
+Private Sub ListBox1_Click(): Note "ListBox1_Click": End Sub
+Private Sub ComboBox1_Change(): Note "ComboBox1_Change": End Sub
+Private Sub ComboBox1_Click(): Note "ComboBox1_Click": End Sub
+Private Sub CommandButton1_Click(): Note "CommandButton1_Click": End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_values_set_from_code_raise_change_and_click_as_excel_does() {
+    let design = FormDesign {
+        caption: "Events".into(),
+        inside_width: 228.0,
+        inside_height: 150.75,
+        controls: vec![
+            control("CheckBox1", ControlKind::CheckBox, 0.0, "CheckBox1"),
+            control("OptionButton1", ControlKind::OptionButton, 18.0, "OptionButton1"),
+            control("OptionButton2", ControlKind::OptionButton, 36.0, "OptionButton2"),
+            control("TextBox1", ControlKind::TextBox, 54.0, ""),
+            control("ListBox1", ControlKind::ListBox, 72.0, ""),
+            control("ComboBox1", ControlKind::ComboBox, 90.0, ""),
+            control("CommandButton1", ControlKind::CommandButton, 108.0, "OK"),
+        ],
+        ..Default::default()
+    };
+    let modules = [
+        ModuleSource { name: "UserForm1".into(), target: ModuleTarget::Form, source: EVENTS_CODE.into() },
+        ModuleSource {
+            name: "ThisWorkbook".into(),
+            target: ModuleTarget::Workbook,
+            source: "Private Sub Workbook_Open()\n    UserForm1.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("UserForm1".to_owned(), design)]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Events.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    session.notify_workbook_open();
+    calc_vba::forms::set_form_presenter(None);
+    let failures = session.take_workbook_event_failures();
+    assert!(failures.failures.is_empty(), "{failures:?}");
+    let expected = [
+        "| a: CheckBox1_Change CheckBox1_Click",
+        "| b: OptionButton2_Change OptionButton2_Click",
+        "| b2: OptionButton2_Change OptionButton1_Change OptionButton1_Click",
+        "| c: TextBox1_Change TextBox1_Change",
+        "| d: ListBox1_Change ListBox1_Click",
+        "| e: ComboBox1_Change ComboBox1_Click",
+        "| e2: ComboBox1_Change",
+        "| e3: ComboBox1_Change ComboBox1_Click",
+        "| f: ListBox1_Change ListBox1_Click",
+        "| f2: ListBox1_Change",
+        "| g: ListBox1_Change ListBox1_Click ListBox1_Change",
+        "| g2: ComboBox1_Change",
+        "| h: CheckBox1_Change",
+        "| h2: CheckBox1_Change CheckBox1_Click",
+        "| i: OptionButton1_Change",
+        "| j: CommandButton1_Click ",
+    ]
+    .join(" ");
+    assert_eq!(cell(&session, 1).as_deref(), Some(expected.as_str()));
+    assert_eq!(cell(&session, 2).as_deref(), Some("[] -1"));
+}
+
+/// The life of a form in Excel 20625 (frm1 windows-answers, "the life of a form"): the close box
+/// unloads the form (Terminate), and the next Show runs Initialize again on a form whose controls
+/// are as designed. Hide keeps the form loaded: the next Show runs Activate only. Setting Height
+/// raises Resize at once. (QueryClose comes before Terminate in Excel; CalcVBA cannot yet run a
+/// procedure with Integer parameters from a form, frm1 for-calcvba.md item 5.)
+const LIFE_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Initialize()
+    Note "Initialize(" & NameBox.Text & ")"
+    NameBox.Text = "set"
+End Sub
+Private Sub UserForm_Activate()
+    Note "Activate"
+End Sub
+Private Sub UserForm_Terminate()
+    Note "Terminate"
+End Sub
+Private Sub UserForm_Resize()
+    Note "Resize" & Me.InsideHeight
+End Sub
+Private Sub OkButton_Click()
+    Me.Height = 200
+    Me.Hide
+End Sub
+Private Sub CancelButton_Click()
+    If True Then Unload Me: Note "after-unload(" & NameBox.Text & ")"
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: LIFE_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Twice()\n    OrderForm.Show\n    OrderForm.Show\n    OrderForm.Show\n    OrderForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend(
+        [
+            // First Show: the close box.
+            r#"{"event":"click","control":"RushCheck"}"#,
+            r#"{"event":"close"}"#,
+            // Second Show: a new form; OK hides it.
+            r#"{"event":"click","control":"OkButton"}"#,
+            // Third Show: the same form, still loaded; close it.
+            r#"{"event":"close"}"#,
+            // Fourth Show: Cancel runs Unload Me; the lines after it still run.
+            r#"{"event":"click","control":"CancelButton"}"#,
+        ]
+        .map(String::from),
+    );
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Life.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Twice", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some(
+            "Initialize() Activate Terminate \
+             Initialize() Activate Resize171 \
+             Activate Terminate \
+             Initialize() Activate Terminate after-unload() "
+        )
+    );
 }
