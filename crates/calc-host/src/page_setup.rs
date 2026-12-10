@@ -67,7 +67,20 @@ pub(crate) fn prepare(
     if host.revision().get() != revision {
         return Err("The workbook changed; reopen Page Setup (dc-971p)".into());
     }
-    crate::can_edit(host, CellKey::new(sheet, 1, 1).map_err(|e| e.to_string())?)?;
+    // Excel permits a PrintArea assignment on a protected worksheet. The edit sets the
+    // worksheet-scoped print name. Keep the existing guard for other Page Setup changes.
+    let print_area_only = change.print_area.is_some()
+        && change.attributes.is_empty()
+        && change.headers.is_empty()
+        && change.row_breaks.is_none()
+        && change.column_breaks.is_none()
+        && change.print_titles.is_none();
+    let worksheet = host.loaded().sheet(sheet).is_some_and(|loaded| {
+        !loaded.is_macro_sheet() && loaded.preserved_kind().is_none()
+    }) && !crate::chart::is_chart_sheet(host, sheet);
+    if !print_area_only || !worksheet {
+        crate::can_edit(host, CellKey::new(sheet, 1, 1).map_err(|e| e.to_string())?)?;
+    }
     let original = host.model().definitions().page_setup(sheet);
     let mut setup = original.clone();
     for (section, name, value) in change.attributes {

@@ -7468,6 +7468,50 @@ fn dc_oxh8w_8__print_members_register_where_the_descriptor_describes_them() {
     assert!(implemented.contains(&"VPageBreaks.Add (Method)".to_owned()));
 }
 
+/// Excel 16.0.20625, mac1 Windows answers case 6.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__print_area_can_change_on_an_imported_protected_sheet() {
+    let records = xls_kit::record(0x0012, &1u16.to_le_bytes()); // PROTECT
+    let bytes = xls_kit::xls(false, &[], &[xls_kit::Sheet::worksheet("Sheet1", records)]);
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let check = |model: &WorkbookAutomation, previous, next| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let setup = obj(invoke(model, &sheet, "PageSetup", vec![]).unwrap());
+        assert_eq!(text(model, &setup, "PrintArea"), previous);
+        assert!(matches!(
+            invoke(model, &sheet, "ProtectContents", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        ));
+        invoke_kind(
+            model,
+            &setup,
+            "PrintArea",
+            InvokeKind::Put,
+            vec![AutoValue::text(next)],
+        )
+        .unwrap();
+        assert_eq!(text(model, &setup, "PrintArea"), next);
+        assert!(matches!(
+            invoke(model, &sheet, "ProtectContents", vec![]).unwrap(),
+            AutoValue::Bool(true)
+        ));
+        assert_eq!(
+            excel_error(put_value(model, &range(model, "A1"), AutoValue::R8(17.))).0,
+            1004
+        );
+    };
+    check(&model, "", "$A$1:$E$5");
+    check(&reopen_formatting(&host), "$A$1:$E$5", "$A$1:$F$6");
+}
+
 /// dc-oxh8w.8: a macro sets up a sheet for printing through the members and reads it back, and the
 /// same state is what the file saves.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
