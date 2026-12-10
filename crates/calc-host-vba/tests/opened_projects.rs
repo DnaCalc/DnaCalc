@@ -150,6 +150,7 @@ End Sub
 fn dc_zz1mw_worksheet_change_undo_only_reverts_the_current_grid_entry() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use calc_host::{CellEdit, CellInput, SessionCommand};
+    use calc_host_vba::{Outcome, ProcedureResult};
     use calc_value::CellKey;
 
     let bytes = source_vba_package(&[
@@ -172,12 +173,24 @@ Private Sub Worksheet_Change(ByVal Target As Range)
 End Sub
 "#,
         },
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Function EnterValue() As Long
+    Dim sheet As Worksheet
+    Set sheet = ThisWorkbook.Worksheets(1)
+    sheet.Range("B2").Value2 = "macro entry"
+    EnterValue = sheet.Range("H3").Value2
+End Function
+"#,
+        },
     ]).unwrap();
-    for (automation, entered, expected, status) in [
-        (false, "next", "prior", 0.0),
-        (true, "from outside", "from outside", 1004.0),
+    for (route, entered, expected, status) in [
+        ("grid", "next", "prior", 0.0),
+        ("COM", "from outside", "from outside", 1004.0),
+        ("VBA", "macro entry", "macro entry", 1004.0),
     ] {
-        let route = if automation { "COM" } else { "grid" };
         let name = "UndoEntry.xlsm";
         let mut session = opened(&bytes, name);
         enter(&mut session, 2, 2, "prior");
@@ -185,20 +198,23 @@ End Sub
         let key = |row, col| CellKey::new(sheet, row, col).unwrap();
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
-        let _project = calc_host_vba::open_file_project(
+        let project = calc_host_vba::open_file_project(
             &placement, &grant(), &mut session, name,
             100_000, Some(calc_vba::Backend::Interpreter),
         ).unwrap().unwrap();
         assert!(session.dispatch(SkinIntent::EnterCell { at: key(5, 4), text: "first".into() }).accepted());
-        if automation {
+        if route == "COM" {
             let text = calc_value::ExcelText::from_utf16_code_units(entered.encode_utf16().collect());
             let edits = vec![CellEdit::Set {
                 at: key(2, 2),
                 input: CellInput::Text(calc_doc::model::CellText::new(text).unwrap()),
             }];
             assert!(session.execute(SessionCommand::Edit { edits }).accepted());
-        } else {
+        } else if route == "grid" {
             assert!(session.dispatch(SkinIntent::EnterCell { at: key(2, 2), text: entered.into() }).accepted());
+        } else {
+            let invoked = project.run_procedure(&mut session, "Module1.EnterValue", &[]);
+            assert_eq!(invoked.outcome, Outcome::Success(ProcedureResult::Number(status)));
         }
         drain(&mut session);
         let failures = session.take_workbook_event_failures();

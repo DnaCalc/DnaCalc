@@ -880,6 +880,7 @@ impl ModelRoot {
         let mut merges = Vec::new();
         let mut panes = Vec::new();
         let mut axis_formats = Vec::new();
+        let mut default_row_heights = Vec::new();
         // The defined names' formulas the batch sets, as the names will read.
         let mut names: Option<crate::NameTable> = None;
         let mut iteration: Option<crate::definitions::IterationSettings> = None;
@@ -1089,6 +1090,13 @@ impl ModelRoot {
                     self.position_of(operation, edit.sheet())?;
                     axis_formats.push(*edit);
                 }
+                WorkbookOp::SetDefaultRowHeight { sheet, height } => {
+                    self.position_of(operation, *sheet)?;
+                    if height.is_some_and(|height| height.get() <= 0.0) {
+                        return Err(ApplyError::AxisEdit { operation });
+                    }
+                    default_row_heights.push((*sheet, *height));
+                }
                 WorkbookOp::SetFrozenPanes {
                     sheet,
                     panes: value,
@@ -1170,6 +1178,7 @@ impl ModelRoot {
             || !formats.is_empty()
             || !panes.is_empty()
             || !axis_formats.is_empty()
+            || !default_row_heights.is_empty()
             || names.is_some()
             || iteration.is_some_and(|settings| settings != definitions.iteration())
         {
@@ -1229,6 +1238,9 @@ impl ModelRoot {
                 next = next.with_conditional_rules(sheet, rules);
             }
             next = next.with_axis_formats(axis_formats);
+            for (sheet, height) in default_row_heights {
+                next = next.with_default_row_height(sheet, height);
+            }
             for (sheet, panes) in panes {
                 next = next.with_pane_layout(sheet, panes);
             }

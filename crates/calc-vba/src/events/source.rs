@@ -626,6 +626,31 @@ impl ParameterKind {
 }
 
 impl ProcedureEntry {
+    fn from_host(procedure: &api::Procedure) -> Option<Self> {
+        let kind = match procedure.kind {
+            api::ProcedureKind::Sub => ProcedureKind::Sub,
+            api::ProcedureKind::Function => ProcedureKind::Function,
+            _ => return None,
+        };
+        Some(Self {
+            module: procedure.module.clone(),
+            name: procedure.name.clone(),
+            kind,
+            public: procedure.visibility == api::Visibility::Public,
+            parameters: procedure
+                .parameters
+                .iter()
+                .map(|parameter| ProcedureParameter {
+                    name: parameter.name.clone(),
+                    optional: parameter.optional,
+                    by_ref: parameter.by_ref,
+                    param_array: parameter.param_array,
+                    kind: ParameterKind::of(&parameter.ty),
+                })
+                .collect(),
+        })
+    }
+
     /// The documented argument fixture for this entry's required parameters: Number 1, Boolean
     /// True, Text "1" and Variant Number 1; optional parameters stay omitted. `None` when a
     /// required parameter is a ParamArray, object, array or record (no scalar fits it).
@@ -660,37 +685,20 @@ pub struct ProcedureEntry {
 }
 
 impl super::LoadedProject {
-    /// Every Sub and Function the project declares (properties are not entry points).
+    /// Subs and Functions in the project's procedural modules.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
         api::Session::procedures(&*self.session)
             .iter()
-            .filter_map(|p| {
-                let kind = match p.kind {
-                    api::ProcedureKind::Sub => ProcedureKind::Sub,
-                    api::ProcedureKind::Function => ProcedureKind::Function,
-                    _ => return None,
-                };
-                Some(ProcedureEntry {
-                    module: p.module.clone(),
-                    name: p.name.clone(),
-                    kind,
-                    public: p.visibility == api::Visibility::Public,
-                    parameters: p
-                        .parameters
-                        .iter()
-                        .map(|q| ProcedureParameter {
-                            name: q.name.clone(),
-                            optional: q.optional,
-                            by_ref: q.by_ref,
-                            param_array: q.param_array,
-                            kind: ParameterKind::of(&q.ty),
-                        })
-                        .collect(),
-                })
-            })
+            .filter_map(ProcedureEntry::from_host)
             .collect()
     }
 
+    /// Public Subs and Functions callable through an attached document's code name.
+    pub fn document_procedures(&self) -> impl Iterator<Item = ProcedureEntry> + '_ {
+        api::Session::document_procedures(&*self.session)
+            .iter()
+            .filter_map(ProcedureEntry::from_host)
+    }
     /// Run the public Sub or Function `module.name` once, in a command context: the host's
     /// workbook model is live (`Range`, `Application`, `ThisWorkbook`), as it is for a document
     /// event. Not an event: no handler is raised by the call itself.
@@ -754,6 +762,7 @@ impl super::LoadedProject {
         use calcvba_runtime::Variant;
         let procedure = api::Session::procedures(&*self.session)
             .iter()
+            .chain(api::Session::document_procedures(&*self.session))
             .find(|p| {
                 p.visibility == api::Visibility::Public
                     && matches!(p.kind, api::ProcedureKind::Sub | api::ProcedureKind::Function)

@@ -2356,6 +2356,7 @@ impl HostSession {
                     | CellEdit::SetName { .. }
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
+                    | CellEdit::DefaultRowHeight { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }
                     | CellEdit::Charts { .. }

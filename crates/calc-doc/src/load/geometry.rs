@@ -483,7 +483,10 @@ impl SheetGeometry {
             }
         }
         Self {
-            default_row_height: self.default_row_height,
+            default_row_height: layouts
+                .default_row_height(sheet)
+                .map(calc_doc_model::FiniteNumber::get)
+                .or(self.default_row_height),
             default_column_width: self.default_column_width,
             base_column_width: self.base_column_width,
             columns,

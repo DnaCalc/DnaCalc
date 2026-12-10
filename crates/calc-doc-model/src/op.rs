@@ -144,6 +144,11 @@ pub enum WorkbookOp {
     SetIteration(crate::definitions::IterationSettings),
     /// Changes the physical dimensions of one worksheet row or column.
     SetAxisFormat(crate::AxisFormatEdit),
+    /// Set a sheet's default row height. Undo can restore the imported default.
+    SetDefaultRowHeight {
+        sheet: SheetId,
+        height: Option<crate::FiniteNumber>,
+    },
     /// Freeze the leading rows and columns of a worksheet window; `None` unfreezes it.
     SetFrozenPanes {
         sheet: SheetId,

@@ -27,9 +27,17 @@ pub struct FuzzCase {
 pub use crate::witness::witness_call::touchstone_bulk_context;
 
 pub(super) fn touchstone_separators(env: &Value) -> Option<(&str, &str)> {
+    // Excel's own report (Application.International) first: on en-ZA Windows names U+00A0 as the
+    // group separator, and Excel writes and reads U+0020.
+    let named = |international: &str, name: &str| {
+        env.pointer(&format!("/international/{international}"))
+            .and_then(Value::as_str)
+            .filter(|separator| !separator.is_empty())
+            .or_else(|| env.get(name)?.as_str())
+    };
     Some((
-        env.get("decimal_separator")?.as_str()?,
-        env.get("thousands_separator")?.as_str()?,
+        named("xlDecimalSeparator", "decimal_separator")?,
+        named("xlThousandsSeparator", "thousands_separator")?,
     ))
 }
 

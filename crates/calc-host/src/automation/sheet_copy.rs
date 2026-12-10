@@ -391,6 +391,7 @@ impl WorkbookAutomation {
             .map_err(|_| geometry::type_mismatch())
         };
         let layouts = defs.axis_layouts();
+        let default_row_height = layouts.default_row_height(source);
         let axes = [calc_doc_model::Axis::Rows, calc_doc_model::Axis::Columns];
         let axis_formats: Vec<(calc_doc_model::Axis, u32, calc_doc_model::AxisFormat)> = axes
             .into_iter()
@@ -511,6 +512,12 @@ impl WorkbookAutomation {
             sheet: added,
             setup,
         });
+        if let Some(height) = default_row_height {
+            edits.push(CellEdit::DefaultRowHeight {
+                sheet: added,
+                height: Some(height),
+            });
+        }
         if let Some(mut filter) = filter {
             filter.area = remap(filter.area, added)?;
             edits.push(CellEdit::AutoFilter {
