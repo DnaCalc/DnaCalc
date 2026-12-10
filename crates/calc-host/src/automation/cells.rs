@@ -401,7 +401,8 @@ impl WorkbookAutomation {
 
 /// The Range.Sort xlGuess cases measured in Excel 16.0.20625 use the whole range.
 fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Result<bool, AutoError> {
-    use crate::ProjectedValue::{Calculated, Empty, Literal};
+    use crate::ProjectedValue::{Calculated, Empty, FileCached, Literal, NotModeled, Stale};
+    use std::borrow::Cow;
 
     let rows = area.row_count() as usize;
     if rows < 2 {
@@ -422,7 +423,7 @@ fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Result<bool, Au
         .collect();
     let page = crate::project(host, &crate::ProjectionRequest { cells })
         .map_err(|why| refuse(&why.to_string()))?;
-    let mut columns = page.cells().chunks_exact(rows);
+    let columns = page.cells().chunks_exact(rows);
     // A formatted first row can mark a header even when its values have the same types.
     let formatted_header = columns.clone().all(|column| {
         let first = host.cell_style(column[0].at());
@@ -435,24 +436,29 @@ fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Result<bool, Au
     if formatted_header {
         return Ok(true);
     }
-    if page
-        .cells()
-        .iter()
-        .any(|cell| !matches!(cell.value(), Empty | Literal(_) | Calculated { .. }))
-    {
-        return Err(refuse("with cells lacking current values"));
-    }
-    fn current_value(cell: &crate::ProjectedCell) -> Option<&CalcValue> {
+    fn displayed(cell: &crate::ProjectedCell) -> Option<Cow<'_, CalcValue>> {
         match cell.value() {
-            Literal(value) | Calculated { value, .. } => Some(value),
-            _ => None,
+            Empty => Some(Cow::Owned(CalcValue::empty())),
+            Literal(value) | Calculated { value, .. } => Some(Cow::Borrowed(value)),
+            FileCached(cache) => Some(Cow::Owned(cache.value().to_value())),
+            Stale(stale) => stale.displayed_value().map(Cow::Owned),
+            NotModeled { .. } => None,
         }
     }
-    // Text over a numeric column can mark a header even when sorting by a different key.
-    Ok(columns.any(|column| {
-        let mut body = column[1..].iter().filter_map(current_value);
-        current_value(&column[0]).is_some_and(|value| value.as_text().is_some())
-            && body.clone().any(|value| value.as_number().is_some())
-            && body.all(|value| value.is_empty() || value.as_number().is_some())
-    }))
+    let missing = || refuse("with cells lacking displayed values");
+    let mut header = false;
+    for column in columns {
+        let text_above = displayed(&column[0]).ok_or_else(missing)?.as_text().is_some();
+        let mut has_number = false;
+        let mut numeric_body = true;
+        for cell in &column[1..] {
+            let value = displayed(cell).ok_or_else(missing)?;
+            let number = value.as_number().is_some();
+            has_number |= number;
+            numeric_body &= number || value.is_empty();
+        }
+        // Text over a numeric column can mark a header even when sorting by a different key.
+        header |= text_above && has_number && numeric_body;
+    }
+    Ok(header)
 }

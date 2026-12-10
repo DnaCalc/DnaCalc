@@ -24114,3 +24114,103 @@ fn dc_xki2a__stored_drawing_only_protection_guards_forms_buttons() {
     hide().unwrap();
     assert_eq!(i4(&model, &button, "Visible"), 0);
 }
+
+/// Excel 16.0.20625, mac1 Windows case 64.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__sort_guesses_the_header_from_held_formula_values() {
+    let (host, model, sheet) = blank_report();
+    let app = model.application();
+    invoke_kind(
+        &model,
+        &app,
+        "Calculation",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4135)],
+    )
+    .unwrap();
+    let body = [&["1", "1"][..], &["2", "2"], &["3", "3"]];
+    for (row, formula, input) in [(1, "=$C$1", "Header"), (7, "=$C$7", "0")] {
+        fill(&host, (row, 1), &[&[formula, "0", input]]);
+        fill(&host, (row + 1, 1), &body);
+    }
+    invoke_kind(&model, &sheet, "Calculate", InvokeKind::Method, vec![]).unwrap();
+    enter(&host, at(&host, 1, 3), "0");
+    enter(&host, at(&host, 7, 3), "Header");
+    assert_eq!(cell_text(&model, "A1").as_text().as_deref(), Some("Header"));
+    assert!(matches!(cell_text(&model, "A7"), AutoValue::R8(0.)));
+
+    for (address, key_address) in [("A1:B4", "B1"), ("A7:B10", "B7")] {
+        let mut args = vec![AutoValue::Missing; 8];
+        args[0] = AutoValue::Object(range(&model, key_address));
+        args[1] = AutoValue::I4(2); // xlDescending
+        args[7] = AutoValue::I4(0); // xlGuess
+        invoke_kind(
+            &model,
+            &range(&model, address),
+            "Sort",
+            InvokeKind::Method,
+            args,
+        )
+        .unwrap();
+    }
+    for (address, expected) in [("B1", 0.), ("B4", 1.), ("B7", 3.), ("B10", 0.)] {
+        assert!(matches!(cell_text(&model, address), AutoValue::R8(actual) if actual == expected));
+    }
+    assert_eq!(formulas(&model, "A1"), ["=$C$1"]);
+    assert_eq!(formulas(&model, "A10"), ["=$C$7"]);
+    assert_eq!(i4(&model, &app, "CalculationState"), 2);
+}
+
+/// The saved displayed type also controls xlGuess when Excel opens in Manual mode (case 64).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__sort_guesses_the_header_from_file_cached_formula_values() {
+    use existing_wire_support::d1::replace_part;
+
+    let worksheet = br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetData><row r="1"><c r="A1" t="str"><f>$C$1</f><v>Header</v></c><c r="B1"><v>0</v></c><c r="C1"><v>0</v></c></row>
+<row r="2"><c r="A2"><v>1</v></c><c r="B2"><v>1</v></c></row>
+<row r="3"><c r="A3"><v>2</v></c><c r="B3"><v>2</v></c></row>
+<row r="4"><c r="A4"><v>3</v></c><c r="B4"><v>3</v></c></row></sheetData></worksheet>"#;
+    let package = replace_part(&blank_package(), "xl/worksheets/sheet1.xml", worksheet);
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Manual),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let cell = at(&host, 1, 1);
+    let receipt = || {
+        let session = host.session.borrow();
+        project(session.host(), &ProjectionRequest { cells: vec![cell] }).unwrap()
+    };
+    assert!(matches!(
+        receipt().cells()[0].value(),
+        ProjectedValue::FileCached(_)
+    ));
+    let mut args = vec![AutoValue::Missing; 8];
+    args[0] = AutoValue::Object(range(&model, "B1"));
+    args[1] = AutoValue::I4(2); // xlDescending
+    args[7] = AutoValue::I4(0); // xlGuess
+    invoke_kind(
+        &model,
+        &range(&model, "A1:B4"),
+        "Sort",
+        InvokeKind::Method,
+        args,
+    )
+    .unwrap();
+    assert!(matches!(cell_text(&model, "B1"), AutoValue::R8(0.)));
+    assert!(matches!(cell_text(&model, "B2"), AutoValue::R8(3.)));
+    assert_eq!(formulas(&model, "A1"), ["=$C$1"]);
+    assert!(!matches!(
+        receipt().cells()[0].value(),
+        ProjectedValue::Calculated { .. }
+    ));
+}
