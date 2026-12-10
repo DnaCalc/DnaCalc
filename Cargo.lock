@@ -2200,10 +2200,14 @@ name = "dnacalc"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "calc-addin-host",
  "calc-doc",
+ "calc-func",
  "calc-host",
  "calc-host-vba",
  "calc-macro-security",
+ "calc-object-model",
+ "calc-office-js",
  "calc-platform-desktop",
  "calc-skin",
  "calc-skin-host",
@@ -2213,6 +2217,7 @@ dependencies = [
  "dna-skin-runtime",
  "getrandom 0.4.3",
  "httparse",
+ "percent-encoding",
  "serde",
  "serde_json",
  "toml",

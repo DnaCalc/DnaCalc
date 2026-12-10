@@ -1,7 +1,7 @@
 //! The `dnacalc` command: DNA Calc's workbook runner and local browser app, on Linux and Windows.
 //!
 //! ```text
-//! dnacalc serve [--port N] [--assets DIR]      the page in your browser, with the native worker
+//! dnacalc serve [--port N] [--assets DIR]       the page in your browser, with the native worker
 //! dnacalc recalc book.xlsx [--out file]         recalculate; report the counts; save with --out
 //! dnacalc diff   book.xlsx                      recalculate and compare every formula cell with
 //!                                               the file's cached values
@@ -15,7 +15,8 @@
 //! Options on workbook commands: `--json` (one JSON document on stdout), `--macro-level
 //! off|guarded|unguarded` (default `off`). Guarded uses the configured file mounts on Linux
 //! and macOS. The level controls the policy for other outside capabilities. `diff` takes `--cells`
-//! to list the per-cell rows in text mode (JSON always has them).
+//! to list the per-cell rows in text mode (JSON always has them). Supply repeatable `--addin FILE`
+//! to `run`, `recalc`, `diff` or `serve`.
 //!
 //! Everything goes through the one session (`calc_host::HostSession`) the applications use, and
 //! the value comparison is `calc_verdict::compare`, the one the corpus oracle judges with.
@@ -27,6 +28,9 @@ compile_error!("dnacalc is native-only");
 
 mod cells;
 mod diff;
+mod office_addins;
+mod office_connection;
+mod office_page;
 mod portability;
 mod session;
 #[cfg(not(windows))]
@@ -48,8 +52,13 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
+             \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
+         --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
+                         Office manifests use local resources relative to the manifest. For a script,
+                         use Namespace.js or Namespace.mjs beside Namespace.json.
+                         Office add-ins require --macro-level guarded or unguarded.
          --locale <culture>  the regional settings TEXT, VALUE and ASC read (default en-US, DNA Calc's own; Excel's are not read)
          --mounts <file>  Windows path mounts on macOS and Linux (default $XDG_CONFIG_HOME/dnacalc/mounts.toml).
                           Each [[mount]] has windows, host and optional mode (read or read-write).
@@ -87,6 +96,7 @@ pub(crate) struct Cli {
     pub(crate) portability_host: Option<String>,
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
+    pub(crate) addins: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Cli, Failure> {
@@ -109,6 +119,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         portability_host: None,
         dialog_answers: None,
         mounts: None,
+        addins: Vec::new(),
     };
     let mut books = Vec::new();
     while let Some(arg) = rest.next() {
@@ -136,6 +147,9 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             "--host" if cli.command == "portability" => cli.portability_host = Some(value("a host kind or all")?),
             "--answers" if cli.command == "run" => cli.dialog_answers = Some(value("a JSON file")?),
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
+            "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff") => {
+                cli.addins.push(value("a file")?);
+            }
             "--macro-level" => {
                 let text = value("off, guarded or unguarded")?;
                 cli.level = calc_macro_security::MacroSecurity::parse(&text).ok_or_else(|| {

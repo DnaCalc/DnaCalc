@@ -242,7 +242,7 @@ End Sub
 fn help_names_every_command_and_option() {
     let (_, code, text) = dnacalc(&["--help"]);
     assert_eq!(code, 0);
-    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "guarded", "--json", "--out"] {
+    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
         assert!(text.contains(word), "{word} in the help");
     }
 }
@@ -339,6 +339,73 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     .unwrap();
     std::fs::write(&path, bytes).unwrap();
     path
+}
+
+#[test]
+fn office_custom_functions_run_recalculate_and_diff() {
+    let book = dialog_workbook(
+        "office-functions.xlsm",
+        r#"Public Sub FillCell()
+    Range("A1").Formula = "=Probe.DOUBLE(21)"
+End Sub"#,
+    );
+    let addin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin");
+    let script = addin.join("Probe.js");
+    let manifest = addin.join("manifest.xml");
+    let script = script.to_str().unwrap();
+    let manifest = manifest.to_str().unwrap();
+    let saved = temp("office-functions-saved.xlsm");
+    let (_, code, text) = dnacalc(&[
+        "run", &book, "--macro", "Dialogs.FillCell", "--addin", script,
+        "--macro-level", "guarded", "--out", &saved,
+    ]);
+    assert_eq!(code, 0, "{text}");
+
+    let (report, code, _) = dnacalc(&[
+        "diff", &saved, "--addin", manifest, "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["matched"], 1);
+    assert_eq!(report["cells"][0]["calculated"]["value"], 42.0);
+    let (report, code, _) = dnacalc(&[
+        "recalc", &saved, "--addin", manifest, "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["calculated"], 1);
+
+    for args in [
+        vec!["recalc", &saved, "--addin", "missing.js"],
+        vec!["serve", "--addin", "missing.js"],
+    ] {
+        let (_, code, text) = dnacalc(&args);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.contains("JavaScript add-in execution is off"), "{text}");
+    }
+}
+
+#[test]
+fn office_custom_functions_apply_the_quickjs_limits_during_load() {
+    let book = dialog_workbook("office-limits.xlsm", "Public Sub RunProbe()\nEnd Sub");
+    let script = temp("Limited.js");
+    std::fs::write(
+        temp("Limited.json"),
+        include_bytes!("fixtures/office-addin/Probe.json"),
+    ).unwrap();
+    for (level, source, expected) in [
+        ("guarded", "while (true) {}", "time limit"),
+        (
+            "unguarded",
+            "new ArrayBuffer(64 * 1024 * 1024); CustomFunctions.associate('DOUBLE', n => n * 2);",
+            "custom function registration",
+        ),
+    ] {
+        std::fs::write(&script, source).unwrap();
+        let (_, code, text) = dnacalc(&[
+            "recalc", &book, "--addin", &script, "--macro-level", level,
+        ]);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.to_ascii_lowercase().contains(expected), "{text}");
+    }
 }
 
 #[cfg(not(windows))]
@@ -443,6 +510,49 @@ fn headless_dialogs_use_explicit_answers_and_record_each_call() {
     assert_eq!(code, 0, "{text}");
     assert_eq!(all["success"], 1);
     assert_eq!(all["invocations"][0]["dialogs"], report["invocation"]["dialogs"]);
+}
+
+#[test]
+fn headless_msgbox_answers_can_choose_the_default_button() {
+    let book = dialog_workbook(
+        "dialog-default-button.xlsm",
+        "Public Function Reply() As String\r\n\
+         Reply = CStr(MsgBox(\"Only OK\")) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Continue?\", vbYesNo Or vbDefaultButton2 Or vbQuestion)) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Save?\", vbYesNoCancel Or vbDefaultButton3)) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Override?\", vbYesNo Or vbDefaultButton2))\r\n\
+         End Function\r\n\
+         Public Sub NeedsInput()\r\n\
+         Dim response As String\r\n\
+         response = InputBox(\"Unanswered?\")\r\n\
+         End Sub\r\n",
+    );
+    let answers = temp("dialog-default-button.json");
+    std::fs::write(&answers, r#"{"msgbox_default_button":true,"msgbox":{"Override?":6}}"#).unwrap();
+    let (report, code, text) = dnacalc(&[
+        "run", &book, "--macro", "Dialogs.Reply", "--macro-level", "guarded", "--answers", &answers, "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["result"]["value"], "1/7/2/6");
+    let dialogs = report["invocation"]["dialogs"].as_array().unwrap();
+    assert_eq!(dialogs.len(), 4);
+    for (call, button) in dialogs[..3].iter().zip([1, 7, 2]) {
+        assert_eq!(call["answer"], button);
+        assert_eq!(call["source"], "default-button");
+    }
+    assert_eq!(dialogs[3], serde_json::json!({"member": "MsgBox", "prompt": "Override?", "answer": 6}));
+
+    let (all, code, text) = dnacalc(&[
+        "run", &book, "--all", "--macro-level", "guarded", "--answers", &answers, "--json",
+    ]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(all["success"], 1);
+    let entries = all["invocations"].as_array().unwrap();
+    let reply = entries.iter().find(|row| row["entry"] == "Dialogs.Reply").unwrap();
+    let input = entries.iter().find(|row| row["entry"] == "Dialogs.NeedsInput").unwrap();
+    assert_eq!(reply["dialogs"], report["invocation"]["dialogs"]);
+    assert_eq!(input["outcome"]["kind"], "not-available-here");
+    assert_eq!(input["dialogs"][0]["member"], "InputBox");
 }
 
 #[test]

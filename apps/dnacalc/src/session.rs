@@ -1,6 +1,6 @@
 //! Opening a workbook into the one session, the macro level, addresses and the JSON of values.
 
-use crate::{Cli, Failure, fail};
+use crate::{Cli, Failure, fail, office_addins::OfficeAddins};
 use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
@@ -22,6 +22,7 @@ pub(crate) struct Book {
     pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
     /// Application state shared by Workbook_Open and later calls on this book.
     _macro_runtime: Option<Rc<HostRuntime>>,
+    _office_addins: OfficeAddins,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
@@ -69,7 +70,11 @@ pub(crate) fn open_with_answers(
     cli: &Cli,
     answers: Option<&calc_host_vba::DialogAnswers>,
 ) -> Result<Book, Failure> {
+    let office_addins = OfficeAddins::load(&cli.addins, cli.level).map_err(fail)?;
     let mut session = open_session(cli)?;
+    if office_addins.has_functions() {
+        session.set_user_functions(office_addins.functions().clone());
+    }
     #[cfg(not(windows))]
     let (files, name) = crate::mounts::configure(cli, answers)?;
     #[cfg(windows)]
@@ -123,13 +128,23 @@ pub(crate) fn open_with_answers(
             let runtime = HostRuntime::new();
             let placement = calc_host_vba::Placement::new_book_in(&runtime);
             let mut prepare = || {
-                calc_host_vba::open_file_project(&placement, &grant, &mut session, &name, cli.steps, None)
+                let prepared = calc_host_vba::prepare_file_project_with_events(
+                    &placement, &grant, session.host(), &name, cli.steps, None,
+                    session.workbook_events_enabled(),
+                );
+                if let Ok(Some(project)) = &prepared {
+                    let mut functions = project.functions();
+                    functions.add_from(office_addins.functions()).map_err(fail)?;
+                    project.clone().install_with_registry(&mut session, functions);
+                    session.notify_workbook_open();
+                }
+                Ok::<_, Failure>(prepared)
             };
             #[cfg(not(windows))]
             let opened = files.with(&mut prepare);
             #[cfg(windows)]
             let opened = prepare();
-            match opened {
+            match opened? {
                 Ok(project) => (
                     json!({"level": cli.level.key(), "project": true, "ran": true,
                            "policy": match policy { VbaPolicy::Guarded => "guarded", VbaPolicy::Full => "full" }}),
@@ -150,6 +165,7 @@ pub(crate) fn open_with_answers(
         macros,
         project,
         _macro_runtime: macro_runtime,
+        _office_addins: office_addins,
     })
 }
 

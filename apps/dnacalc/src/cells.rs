@@ -169,13 +169,17 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
             .iter()
             .map(|call| {
                 let answer = match &call.answer {
-                    Some(DialogAnswer::Button(value)) => json!(value),
+                    Some(DialogAnswer::Button(value) | DialogAnswer::DefaultButton(value)) => json!(value),
                     Some(DialogAnswer::Text(value)) => json!(value),
                     Some(DialogAnswer::File(Some(path))) => json!(path),
                     Some(DialogAnswer::File(None)) => json!(false),
                     None => Value::Null,
                 };
-                json!({"member": call.member, "prompt": call.prompt, "answer": answer})
+                let mut dialog = json!({"member": call.member, "prompt": call.prompt, "answer": answer});
+                if matches!(call.answer, Some(DialogAnswer::DefaultButton(_))) {
+                    dialog["source"] = json!("default-button");
+                }
+                dialog
             })
             .collect();
         invocation["dialogs"] = json!(dialogs);
@@ -196,6 +200,12 @@ fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
         .map(serde_json::from_value)
         .transpose()
         .map_err(|error| fail(format!("invalid msgbox answers in {path}: {error}")))?
+        .unwrap_or_default();
+    let msgbox_default_button = fields
+        .remove("msgbox_default_button")
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| fail(format!("invalid msgbox_default_button in {path}: {error}")))?
         .unwrap_or_default();
     let inputbox = fields
         .remove("inputbox")
@@ -224,6 +234,7 @@ fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
     }
     Ok(DialogAnswers {
         msgbox,
+        msgbox_default_button,
         inputbox,
         file_open,
         file_save,

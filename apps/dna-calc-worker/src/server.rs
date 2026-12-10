@@ -445,7 +445,7 @@ fn vba_run_outcome(
             member: d.member.to_owned(),
             prompt: d.prompt,
             answer: d.answer.map(|a| match a {
-                DialogAnswer::Button(b) => b.to_string(),
+                DialogAnswer::Button(b) | DialogAnswer::DefaultButton(b) => b.to_string(),
                 DialogAnswer::Text(t) => t,
                 DialogAnswer::File(Some(p)) => p,
                 DialogAnswer::File(None) => "False".into(),

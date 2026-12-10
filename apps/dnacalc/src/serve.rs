@@ -1,9 +1,13 @@
 //! Loopback browser carrier for the application's native workbook Server (dc-icq4.4).
 //! The URL is a per-run capability: never include request paths in diagnostics.
+use crate::office_addins::OfficeAddins;
+use crate::office_connection::OfficeConnection;
+use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use calc_macro_security::{MacroPolicy, MacroSecurity};
 use calc_platform_desktop::assets::{self, Assets};
 use dna_calc_protocol::{self as wire, Event, FromServer};
-use dna_calc_worker::server::{self, Server};
+use dna_calc_worker::server::Server;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -32,6 +36,8 @@ const PAGE: &[u8] = &[];
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut port = 0;
     let mut directory = None;
+    let mut addins = Vec::new();
+    let mut level = MacroSecurity::Off;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -43,8 +49,17 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
                     .map_err(|_| "--port needs a number from 0 to 65535")?;
             }
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
-            _ => return Err("expected --port <n> or --assets <dir>".into()),
+            "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
+            "--macro-level" => {
+                let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
+                level = MacroSecurity::parse(value)
+                    .ok_or_else(|| format!("--macro-level {value:?}: expected off, guarded or unguarded"))?;
+            }
+            _ => return Err(format!("unknown option {arg}")),
         }
+    }
+    if !addins.is_empty() {
+        calc_addin_host::JsBackend::QuickJs.admit(level)?;
     }
     let page = match directory {
         Some(dir) => read_page(Path::new(dir))?,
@@ -57,7 +72,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             .into());
         }
     };
-    let runner = Runner::bind(page, port)?;
+    let runner = Runner::bind_with_addins(page, port, addins, level)?;
     writeln!(
         out,
         "Open {} in your browser; Ctrl+C stops the server.",
@@ -98,12 +113,22 @@ struct Policy {
     origin: String,
     prefix: String,
     page: Assets,
+    office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
 }
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
+        Self::bind_with_addins(page, port, Vec::new(), MacroSecurity::Off)
+    }
+
+    fn bind_with_addins(
+        page: Assets,
+        port: u16,
+        paths: Vec<String>,
+        level: MacroSecurity,
+    ) -> Result<Self, String> {
         if page.get("index.html").is_none() {
             return Err("the page has no index.html".into());
         }
@@ -120,14 +145,27 @@ impl Runner {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         let (owner, inbox) = mpsc::channel();
+        let (ready, startup) = mpsc::sync_channel(0);
         std::thread::Builder::new()
             .name("dnacalc-runtime".into())
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                Owner::run(inbox)
+                match OfficeAddins::load(&paths, level)
+                    .and_then(|addins| OfficePage::new(&addins.loaded).map(|office| (addins, office)))
+                {
+                    Ok((addins, office)) => {
+                        if ready.send(Ok(office)).is_ok() {
+                            Owner::run(inbox, addins, level);
+                        }
+                    }
+                    Err(reason) => {
+                        let _ = ready.send(Err(reason));
+                    }
+                }
             })
             .map_err(|e| e.to_string())?;
+        let office = startup.recv().map_err(|_| "the workbook owner did not start")??;
         Ok(Self {
             listener,
             policy: Arc::new(Policy {
@@ -135,6 +173,7 @@ impl Runner {
                 authority,
                 prefix: format!("/{token}/"),
                 page,
+                office,
                 owner: Mutex::new(owner),
             }),
         })
@@ -177,17 +216,29 @@ fn response(
         ),
         policy.authority
     );
+    write_response(stream, status, kind, body, &csp, "same-origin")
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    body: &[u8],
+    csp: &str,
+    resource_policy: &str,
+) -> std::io::Result<()> {
     write!(
         stream,
         concat!(
             "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {length}\r\n",
             "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n",
-            "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\n",
+            "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: {resource_policy}\r\n",
             "Content-Security-Policy: {csp}\r\n\r\n"
         ),
         status = status,
         kind = kind,
         length = body.len(),
+        resource_policy = resource_policy,
         csp = csp
     )?;
     stream.write_all(body)
@@ -226,16 +277,21 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         if values.next().is_some() { None } else { value }
     };
     let path = request.path.unwrap_or("");
+    let local_get = complete && request.method == Some("GET")
+        && request.version == Some(1) && get("host") == Some(policy.authority.as_str());
+    if local_get && path.starts_with(office_page::PATH)
+        && let Some(asset) = policy.office.asset(path, &policy.origin)
+    {
+        return write_response(&mut stream, "200 OK", asset.kind, &asset.body, &asset.policy, "cross-origin")
+            .map_err(|error| error.to_string());
+    }
     let name = path.strip_prefix(&policy.prefix);
     let origin_count = request
         .headers
         .iter()
         .filter(|h| h.name.eq_ignore_ascii_case("origin"))
         .count();
-    let allowed = complete
-        && request.method == Some("GET")
-        && request.version == Some(1)
-        && get("host") == Some(policy.authority.as_str())
+    let allowed = local_get
         && name.is_some()
         && (origin_count == 0 || get("origin") == Some(policy.origin.as_str()))
         && !matches!(get("sec-fetch-site"), Some("cross-site"));
@@ -296,13 +352,25 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
+        } else if name == "office-addins.json" {
+            &policy.office.index
+        } else if name == "office-host.js" && policy.office.has_frames() {
+            office_page::HOST_SCRIPT.as_bytes()
+        } else if name == "office-host.css" && policy.office.has_frames() {
+            office_page::HOST_STYLE.as_bytes()
         } else if let Some(body) = policy.page.get(name) {
             if name == "index.html" {
                 let html = std::str::from_utf8(body).map_err(|_| "index.html is not UTF-8")?;
-                injected = html.replacen("<script type=\"module\"", concat!(
-                "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
-                "<script type=\"module\""
-            ), 1);
+                let office = if policy.office.has_frames() {
+                    "<link rel=\"stylesheet\" href=\"office-host.css\">\n<script src=\"office-host.js\"></script>\n"
+                } else {
+                    ""
+                };
+                let bridge = format!(concat!(
+                    "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
+                    "{office}<script type=\"module\""
+                ), office = office);
+                injected = html.replacen("<script type=\"module\"", &bridge, 1);
                 injected.as_bytes()
             } else {
                 body
@@ -359,10 +427,82 @@ fn server_packets(server: &mut Server, out: &mut Packets) -> Result<(), String> 
     Ok(())
 }
 
+fn legacy_answer(
+    server: &mut Server,
+    text: &str,
+    bytes: Option<Vec<u8>>,
+    addins: &OfficeAddins,
+) -> (String, Option<Vec<u8>>) {
+    use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
+    let message = PageMessage::decode(text, bytes);
+    if let Ok(page) = &message
+        && let Some(DesktopCommand::Addin(AddinCommand::List)) = page.desktop_command(false)
+    {
+        let loaded = addins.loaded.iter().map(|addin| wire::LoadedAddin {
+            path: addin.path.clone(),
+            kind: if addin.manifest.as_ref().is_some_and(|manifest| manifest.task_pane_url.is_some()) {
+                "office-js-pane".into()
+            } else {
+                "office-js".into()
+            },
+            functions: addin.functions.clone(),
+            notes: Vec::new(),
+        }).collect();
+        return (page.addins(Ok(wire::AddinList { loaded, ..Default::default() })), None);
+    }
+    message::answer(server, message)
+}
+
 enum Entry {
     Legacy(Server),
     /// A skin channel and the runtime workbook it is attached to.
     Skin(calc_skin_host::WireSession, u64),
+    Office(OfficeConnection),
+}
+
+impl Entry {
+    fn workbook_incarnation(&self, runtime: &calc_host::automation::HostRuntime) -> Option<calc_skin::WorkbookId> {
+        match self {
+            Self::Legacy(server) => Some(server.book().host().skin_stamp().workbook),
+            Self::Skin(_, book) => Some(runtime.session_of(*book)?.borrow().host().skin_stamp().workbook),
+            Self::Office(_) => None,
+        }
+    }
+
+    fn with_workbook<R>(
+        &mut self,
+        runtime: &Rc<calc_host::automation::HostRuntime>,
+        call: impl FnOnce(&Rc<calc_host::automation::HostRuntime>, &mut calc_host::HostSession) -> R,
+    ) -> Option<R> {
+        match self {
+            Self::Legacy(server) => {
+                let runtime = server.runtime().clone();
+                Some(server.book_mut().with_automation_session(|session| call(&runtime, session)))
+            }
+            Self::Skin(skin, _) => Some(skin.host().with_session(
+                calc_skin::SelectionCause::Macro { procedure: "Office.js".into() },
+                |session| call(runtime, session),
+            )),
+            Self::Office(_) => None,
+        }
+    }
+
+    fn workbook_posts(&mut self, posts: &mut Packets) -> Result<(), String> {
+        match self {
+            Self::Legacy(server) => server_packets(server, posts),
+            Self::Skin(skin, _) => {
+                posts.extend(skin.drain_packets());
+                Ok(())
+            }
+            Self::Office(_) => Ok(()),
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct OfficeOpen {
+    workbook: u32,
+    addin: String,
 }
 
 /// What an owner-thread step sends back to a connection thread.
@@ -393,14 +533,21 @@ struct Conn {
 struct Owner {
     runtime: Rc<calc_host::automation::HostRuntime>,
     conns: BTreeMap<u64, Conn>,
+    addins: OfficeAddins,
+    level: MacroSecurity,
 }
 
 impl Owner {
-    fn run(rx: mpsc::Receiver<ToOwner>) {
+    fn run(rx: mpsc::Receiver<ToOwner>, addins: OfficeAddins, level: MacroSecurity) {
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
-        let mut owner = Owner { runtime: calc_host::automation::HostRuntime::new(), conns: BTreeMap::new() };
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins,
+            level,
+        };
         let mut last_tick = std::time::Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(2)) {
@@ -464,6 +611,9 @@ impl Owner {
     fn open_skin(&mut self) -> Result<Entry, String> {
         let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
             .map_err(|err| format!("{err:?}"))?;
+        if self.addins.has_functions() {
+            skin.host().set_external_functions(self.addins.functions().clone());
+        }
         Ok(Entry::Skin(skin, book))
     }
 
@@ -475,6 +625,21 @@ impl Owner {
             }
             None => (0, text),
         };
+        if matches!(self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)), Some(Entry::Office(_))) {
+            return self.office_text(id, channel, text);
+        }
+        if let Some(payload) = text.strip_prefix("hello:office:") {
+            let result = self.open_office(id, channel, payload);
+            let reply = match result {
+                Ok(()) => serde_json::json!({"OfficeOpened": true}).to_string(),
+                Err(message) => serde_json::to_string(&calc_office_js::wire::FromServer::Failed {
+                    id: None,
+                    message,
+                }).expect("Office replies serialize"),
+            };
+            self.send(id, channel, vec![(reply, None)]);
+            return Ok(());
+        }
         let mut posts = Packets::new();
         let mut replaced = None;
         if text == calc_skin_host::SKIN_HANDSHAKE {
@@ -483,6 +648,11 @@ impl Owner {
         } else if text == "hello" {
             let mut server = Server::new();
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+            let pinned = (!self.addins.loaded.is_empty()).then_some(self.level);
+            server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
+            if self.addins.has_functions() {
+                server.set_user_functions(self.addins.functions().clone());
+            }
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, Entry::Legacy(server)));
             posts.push((wire::encode(&FromServer::Started), None));
         } else if text == "bye" {
@@ -503,17 +673,61 @@ impl Owner {
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
                 Some(Entry::Legacy(server)) => {
-                    let (reply, bytes) = server::answer_text(server, control, bytes);
+                    let (reply, bytes) = legacy_answer(server, control, bytes, &self.addins);
                     server_packets(server, &mut posts)?;
                     posts.push((reply, bytes));
                 }
-                None => {}
+                Some(Entry::Office(_)) | None => {}
             }
         }
         if let Some(entry) = replaced {
             self.release(entry);
         }
         self.send(id, channel, posts);
+        Ok(())
+    }
+
+    fn open_office(&mut self, id: u64, channel: u32, payload: &str) -> Result<(), String> {
+        let open: OfficeOpen = serde_json::from_str(payload).map_err(|error| error.to_string())?;
+        if self.level == MacroSecurity::Off || !self.addins.holds_manifest(&open.addin) {
+            return Err("The Office add-in is not loaded".into());
+        }
+        let conn = self.conns.get_mut(&id).ok_or("The page connection closed")?;
+        if conn.channels.contains_key(&channel) {
+            return Err("The channel is in use".into());
+        }
+        let office = conn.channels.get_mut(&open.workbook)
+            .and_then(|entry| entry.with_workbook(&self.runtime, |runtime, session| {
+                OfficeConnection::new(open.workbook, runtime, session, self.level)
+            }))
+            .ok_or("The page has no workbook on that channel")?;
+        conn.channels.insert(channel, Entry::Office(office));
+        Ok(())
+    }
+
+    fn office_text(&mut self, id: u64, channel: u32, text: &str) -> Result<(), String> {
+        let conn = self.conns.get_mut(&id).ok_or("The page connection closed")?;
+        let Some(Entry::Office(office)) = conn.channels.remove(&channel) else {
+            return Err("The Office connection closed".into());
+        };
+        if text == "bye" {
+            if let Some(parent) = conn.channels.get_mut(&office.parent) {
+                parent.with_workbook(&self.runtime, |_, session| office.detach(session));
+            }
+            return Ok(());
+        }
+        let parent = office.parent;
+        let mut posts = Packets::new();
+        let reply = if let Some(entry) = conn.channels.get_mut(&parent) {
+            let reply = entry.with_workbook(&self.runtime, |_, session| office.answer(text, Some(session)));
+            entry.workbook_posts(&mut posts)?;
+            reply.unwrap_or_else(|| office.answer(text, None))
+        } else {
+            office.answer(text, None)
+        };
+        conn.channels.insert(channel, Entry::Office(office));
+        self.send(id, channel, vec![(reply, None)]);
+        self.send(id, parent, posts);
         Ok(())
     }
 
@@ -539,9 +753,19 @@ impl Owner {
                         }
                     }
                     Entry::Skin(skin, _) => posts = skin.tick(elapsed),
+                    Entry::Office(_) => {}
                 }
                 for (control, bytes) in posts {
                     let _ = conn.out.send(Out::Post(channel, control, bytes));
+                }
+            }
+            for (&channel, entry) in &conn.channels {
+                if let Entry::Office(office) = entry {
+                    let current = conn.channels.get(&office.parent)
+                        .and_then(|entry| entry.workbook_incarnation(&self.runtime));
+                    for event in office.drain_events(current) {
+                        let _ = conn.out.send(Out::Post(channel, event, None));
+                    }
                 }
             }
         }
@@ -891,6 +1115,134 @@ mod tests {
         }
     }
 
+    /// Native-only: runs the same native workbook code and opens a new authored package.
+    #[test]
+    fn serve_retains_office_functions_when_the_skin_opens_a_workbook() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/manifest.xml");
+        let level = MacroSecurity::Guarded;
+        let addins = OfficeAddins::load(&[manifest.display().to_string()], level).unwrap();
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins,
+            level,
+        };
+        let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
+            panic!("expected a skin channel");
+        };
+        let open = calc_skin::Envelope::new(
+            1,
+            calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Open {
+                name: "office-test.xlsx".into(),
+            }),
+        );
+        let packets = skin.handle_text(
+            &serde_json::to_string(&open).unwrap(),
+            Some(calc_host::blank_package()),
+        );
+        let reply: calc_skin::Envelope = serde_json::from_str(&packets[0].0).unwrap();
+        assert!(matches!(
+            reply.message,
+            calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Stamp(_))
+        ));
+        skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+            let edit = session.dispatch(calc_host::SkinIntent::EnterCell {
+                at,
+                text: "=Probe.DOUBLE(21)".into(),
+            });
+            assert!(edit.accepted(), "{edit:?}");
+            crate::session::recalculate(session).map_err(|error| error.message).unwrap();
+            let cells = crate::session::project(session, vec![at]);
+            assert!(matches!(
+                cells[0].value(),
+                calc_host::ProjectedValue::Calculated { value, .. } if value.as_number() == Some(42.0)
+            ), "{:?}", cells[0].value());
+        });
+    }
+
+    /// Native-only: real loopback socket with an authored Office add-in.
+    #[test]
+    fn serve_office_channel_runs_batches_on_its_workbook() {
+        for hello in ["hello", calc_skin_host::SKIN_HANDSHAKE] {
+            office_channel_case(hello);
+        }
+    }
+
+    fn office_channel_case(hello: &str) {
+        let addin = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/manifest.xml");
+        let runner = Runner::bind_with_addins(
+            Assets::parse(&assets::pack(&[("index.html".into(), b"<title>test</title>".to_vec())])).unwrap(),
+            0,
+            vec![addin.display().to_string()],
+            MacroSecurity::Guarded,
+        ).unwrap();
+        let thread = start(&runner);
+        let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
+            .into_client_request().unwrap();
+        request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
+        let (mut socket, _) = tungstenite::connect(request).unwrap();
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        }
+        let send = |socket: &mut WebSocket<_>, channel, message: &str| {
+            socket.send(Message::Text(format!("@{channel}\u{2}{message}").into())).unwrap();
+        };
+        let receive_office = |socket: &mut WebSocket<_>| loop {
+            let Message::Text(packet) = socket.read().expect("expected an Office channel reply") else {
+                continue;
+            };
+            if let Some(packet) = packet.strip_prefix("@1\u{2}") {
+                break serde_json::from_str::<serde_json::Value>(packet).unwrap();
+            }
+        };
+        send(&mut socket, 0, hello);
+        send(&mut socket, 1, r#"hello:office:{"workbook":0,"addin":"90000000-0000-0000-0000-000000000003"}"#);
+        let opened = receive_office(&mut socket);
+        assert_eq!(opened, serde_json::json!({"OfficeOpened": true}));
+        let request = serde_json::json!({"id": 1, "request": {"AutomationBatch": {
+            "batch_id": 1, "context": 1, "final_release": true, "ops": [
+                {"op": "root", "name": "workbook", "out": 1},
+                {"op": "get", "target": 1, "name": "worksheets", "out": 2},
+                {"op": "call", "target": 2, "name": "getItem", "out": 3, "args": [{"t":"text", "v":"Sheet1"}]},
+                {"op": "call", "target": 3, "name": "getRange", "out": 4, "args": [{"t":"text", "v":"A1"}]},
+                {"op": "set", "target": 4, "name": "values", "value": {"t":"i4","v":17}},
+                {"op": "load", "target": 4, "props": ["values"]}
+            ]
+        }}});
+        send(&mut socket, 1, &request.to_string());
+        let answer = receive_office(&mut socket);
+        let batch = &answer["Reply"]["reply"]["AutomationBatch"];
+        assert!(batch["error"].is_null(), "{answer}");
+        assert_eq!(batch["results"][5]["loaded"][0][1], serde_json::json!({"t":"r8","bits":"4031000000000000"}));
+        let changed = receive_office(&mut socket);
+        assert_eq!(
+            changed["Event"]["AutomationEvent"]["kind"]["Changed"]["address"]["v"],
+            "$A$1",
+            "{changed}"
+        );
+        send(&mut socket, 1, &request.to_string());
+        let replay = loop {
+            let reply = receive_office(&mut socket);
+            if reply.get("Event").is_none() {
+                break reply;
+            }
+        };
+        assert_eq!(replay["Reply"]["reply"]["AutomationBatch"]["error"]["code"], "GeneralException");
+
+        send(&mut socket, 0, "bye");
+        send(&mut socket, 0, hello);
+        send(&mut socket, 1, &request.to_string());
+        let closed = receive_office(&mut socket);
+        assert_eq!(closed["Failed"]["message"], "The Office add-in's workbook closed");
+
+        socket.close(None).unwrap();
+        thread.join().unwrap();
+    }
+
     /// Native-only: level-1 skin pages talk calc-skin envelopes and binary tile frames over the native carrier.
     #[test]
     fn websocket_level_one_skin_packets_decode_with_schema_stamp_and_tiles() {
@@ -1026,5 +1378,30 @@ mod tests {
         if !PAGE.is_empty() {
             assert!(Assets::parse(PAGE).unwrap().get("index.html").is_some());
         }
+    }
+
+    /// Native-only: requests the mounted add-in from the loopback HTTP listener.
+    #[test]
+    fn serve_office_pane_resources_are_scoped() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/manifest.xml");
+        let page = Assets::parse(&assets::pack(&[(
+            "index.html".into(),
+            b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
+        )])).unwrap();
+        let runner = Runner::bind_with_addins(
+            page, 0, vec![manifest.display().to_string()], MacroSecurity::Guarded,
+        ).unwrap();
+        let policy = &runner.policy;
+        let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        let (_, json) = response.split_once("\r\n\r\n").unwrap();
+        let list: serde_json::Value = serde_json::from_str(json).unwrap();
+        let pane = list[0]["pane"].as_str().unwrap();
+        let response = http(&runner, pane, &policy.authority, "Sec-Fetch-Dest: iframe\r\n");
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("sandbox allow-scripts"));
+        assert!(response.contains("connect-src 'none'"));
+        assert!(response.contains("Fill B1"));
     }
 }

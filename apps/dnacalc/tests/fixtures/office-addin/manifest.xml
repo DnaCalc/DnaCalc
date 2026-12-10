@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+    xsi:type="TaskPaneApp">
+  <Id>90000000-0000-0000-0000-000000000003</Id>
+  <Version>1.0.0.0</Version>
+  <DisplayName DefaultValue="Office.js Probe"/>
+  <Hosts><Host Name="Workbook"/></Hosts>
+  <DefaultSettings><SourceLocation DefaultValue="pane.html"/></DefaultSettings>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts><Host xsi:type="Workbook">
+      <DesktopFormFactor>
+        <FunctionFile resid="Probe.Pane"/>
+        <ExtensionPoint xsi:type="PrimaryCommandSurface">
+          <OfficeTab id="TabHome"><Group id="Probe.Commands">
+            <Control xsi:type="Button" id="Probe.Refresh">
+              <Label resid="Probe.RefreshLabel"/>
+              <Action xsi:type="ExecuteFunction"><FunctionName>refresh</FunctionName></Action>
+            </Control>
+          </Group></OfficeTab>
+        </ExtensionPoint>
+      </DesktopFormFactor>
+      <AllFormFactors>
+      <ExtensionPoint xsi:type="CustomFunctions">
+        <Script><SourceLocation resid="Probe.Script"/></Script>
+        <Page><SourceLocation resid="Probe.Page"/></Page>
+        <Metadata><SourceLocation resid="Probe.Metadata"/></Metadata>
+        <Namespace resid="Probe.Namespace"/>
+      </ExtensionPoint>
+    </AllFormFactors></Host></Hosts>
+    <Resources>
+      <bt:Urls>
+        <bt:Url id="Probe.Script" DefaultValue="Probe.js"/>
+        <bt:Url id="Probe.Page" DefaultValue="functions.html"/>
+        <bt:Url id="Probe.Metadata" DefaultValue="Probe.json"/>
+        <bt:Url id="Probe.Pane" DefaultValue="pane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Probe.Namespace" DefaultValue="Probe"/>
+        <bt:String id="Probe.RefreshLabel" DefaultValue="Fill from ribbon"/>
+      </bt:ShortStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

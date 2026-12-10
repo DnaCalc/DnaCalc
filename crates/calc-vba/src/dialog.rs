@@ -9,6 +9,8 @@ use std::{cell::RefCell, collections::BTreeMap};
 pub struct DialogAnswers {
     /// VBA button result by `MsgBox` prompt.
     pub msgbox: BTreeMap<String, i32>,
+    /// Choose the displayed default button when a `MsgBox` prompt has no explicit response.
+    pub msgbox_default_button: bool,
     /// Text response by `InputBox` prompt.
     pub inputbox: BTreeMap<String, String>,
     /// File path (or `None` for Cancel) by `Application.GetOpenFilename` title (`""` when omitted).
@@ -22,6 +24,8 @@ pub struct DialogAnswers {
 pub enum DialogAnswer {
     /// A VBA `MsgBox` button result.
     Button(i32),
+    /// A VBA `MsgBox` result chosen by its default-button setting.
+    DefaultButton(i32),
     /// Text typed into a VBA `InputBox`.
     Text(String),
     /// A picked path in Windows persona form, or `None` when the dialog was cancelled.
@@ -54,7 +58,6 @@ impl DialogAnswers {
 
 pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Option<Variant> {
     answer("MsgBox", prompt, |answers, prompt| {
-        let choice = *answers.msgbox.get(prompt)?;
         let style = super::runtime::coerce_argument(style.clone(), &OxTy::Long)
             .ok()?
             .as_i32()?;
@@ -68,9 +71,16 @@ pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Option<Variant> {
             5 => &[4, 2],
             _ => &[],
         };
-        buttons
-            .contains(&choice)
-            .then_some(DialogAnswer::Button(choice))
+        if let Some(&choice) = answers.msgbox.get(prompt) {
+            buttons.contains(&choice).then_some(DialogAnswer::Button(choice))
+        } else if answers.msgbox_default_button {
+            // MS-VBAL MsgBox: bits 8 and 9 select the default in display order.
+            // A default outside the result buttons cannot dismiss the dialog.
+            let index = ((style & 0x300) >> 8) as usize;
+            buttons.get(index).copied().map(DialogAnswer::DefaultButton)
+        } else {
+            None
+        }
     })
 }
 
@@ -98,7 +108,9 @@ fn answer(
             .and_then(|value| value.as_bstr().map(|text| text.to_string()));
         let answer = prompt.as_deref().and_then(|text| lookup(answers, text));
         let result = match &answer {
-            Some(DialogAnswer::Button(value)) => Some(Variant::from_i32(*value)),
+            Some(DialogAnswer::Button(value) | DialogAnswer::DefaultButton(value)) => {
+                Some(Variant::from_i32(*value))
+            }
             Some(DialogAnswer::Text(value)) => Some(Variant::from_string(value.as_str())),
             Some(DialogAnswer::File(_)) | None => None,
         };
