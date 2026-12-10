@@ -424,9 +424,6 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let unsupported = |detail| AutoError::not_modelled(detail, REMAINDER);
-        if call.args.iter().all(AutoValue::is_missing) {
-            return Err(unsupported("Window.SmallScroll with all arguments omitted"));
-        }
         let steps = |index| match call.arg(index) {
             AutoValue::Missing => Ok(0),
             value => geometry::integer(value),
@@ -448,15 +445,10 @@ impl WorkbookAutomation {
             }
             let (old_row, old_column) = view.top_left.unwrap_or((1, 1));
             let shifted = |origin: u32, delta: i64, last: u32| {
-                let position = i64::from(origin) + delta;
-                if (1..=i64::from(last)).contains(&position) {
-                    Ok(position as u32)
-                } else {
-                    Err(unsupported("Window.SmallScroll beyond the grid"))
-                }
+                (i64::from(origin) + delta).clamp(1, i64::from(last)) as u32
             };
-            let row = shifted(old_row, down, calc_value::MAX_ROWS)?;
-            let column = shifted(old_column, right, calc_value::MAX_COLUMNS)?;
+            let row = shifted(old_row, down, calc_value::MAX_ROWS);
+            let column = shifted(old_column, right, calc_value::MAX_COLUMNS);
             if (row, column) != (old_row, old_column) {
                 use calc_doc_model::Axis;
                 let layouts = session.host().model().definitions().visible_axis_layouts();
@@ -473,7 +465,7 @@ impl WorkbookAutomation {
                 }
                 self.set_window_scroll(session, window, sheet, (row, column))?;
             }
-            Ok(AutoValue::Empty)
+            Ok(AutoValue::Bool(true))
         })
     }
 

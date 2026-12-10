@@ -205,6 +205,39 @@ End Function
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn small_scroll_clamps_to_the_grid_and_returns_true() {
+    // Excel 16.0.20625.20174, mac1 Windows answers case 4.
+    const SOURCE: &str = r#"
+Public Function ScrollBounds() As String
+    Dim view As Window, worked As Variant
+    Set view = ActiveWindow
+    view.ScrollRow = 10
+    view.ScrollColumn = 10
+    worked = view.SmallScroll()
+    ScrollBounds = TypeName(worked) & "/" & CStr(worked) & "/" & CStr(view.ScrollRow) & "/" & CStr(view.ScrollColumn)
+    view.ScrollRow = 1
+    view.ScrollColumn = 1
+    view.SmallScroll Up:=3, ToLeft:=2
+    ScrollBounds = ScrollBounds & "|" & CStr(view.ScrollRow) & "/" & CStr(view.ScrollColumn)
+    view.ScrollRow = 1048570
+    view.SmallScroll Down:=100
+    ScrollBounds = ScrollBounds & "|" & CStr(view.ScrollRow)
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.ScrollBounds", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("Boolean/True/10/10|1/1|1048576".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn intersect_returns_a_range_or_nothing() {
     const SOURCE: &str = r#"
 Public Function Intersection() As String
