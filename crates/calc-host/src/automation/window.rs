@@ -467,23 +467,43 @@ impl WorkbookAutomation {
             let shifted = |origin: u32, delta: i64, first: u32, last: u32| {
                 (i64::from(origin) + delta).clamp(i64::from(first), i64::from(last)) as u32
             };
-            let row = shifted(old_row, down, first_row, calc_value::MAX_ROWS);
-            let column = shifted(old_column, right, first_column, calc_value::MAX_COLUMNS);
+            let mut row = shifted(old_row, down, first_row, calc_value::MAX_ROWS);
+            let mut column = shifted(old_column, right, first_column, calc_value::MAX_COLUMNS);
             if (row, column) != (old_row, old_column) {
                 use calc_doc_model::Axis;
                 let layouts = session.host().model().definitions().visible_axis_layouts();
-                let crosses_hidden = |axis, start: u32, end: u32| {
-                    start != end
-                        && layouts.bands(sheet, axis).any(|(index, format)| {
-                            (start.min(end)..=start.max(end)).contains(&index) && format.hidden()
-                        })
+                let skip_hidden = |axis, origin: u32, mut target: u32, first, last| {
+                    if origin == target {
+                        return target;
+                    }
+                    let step = (i64::from(target) - i64::from(origin)).signum();
+                    let hidden: Vec<_> = layouts
+                        .bands(sheet, axis)
+                        .filter_map(|(index, format)| format.hidden().then_some(index))
+                        .collect();
+                    let mut bands = hidden.into_iter();
+                    // Hidden bands reached in this direction do not consume a scroll step.
+                    while let Some(index) = if step > 0 { bands.next() } else { bands.next_back() } {
+                        if (i64::from(index) - i64::from(origin)) * step <= 0 {
+                            continue;
+                        }
+                        if (i64::from(index) - i64::from(target)) * step > 0 {
+                            break;
+                        }
+                        target = shifted(target, step, first, last);
+                    }
+                    while target != origin && layouts.get(sheet, axis, target).hidden() {
+                        target = target.saturating_add_signed(-step as i32);
+                    }
+                    target
                 };
-                if crosses_hidden(Axis::Rows, old_row, row)
-                    || crosses_hidden(Axis::Columns, old_column, column)
-                {
-                    return Err(unsupported("Window.SmallScroll across hidden rows or columns"));
+                row = skip_hidden(Axis::Rows, old_row, row, first_row, calc_value::MAX_ROWS);
+                column = skip_hidden(
+                    Axis::Columns, old_column, column, first_column, calc_value::MAX_COLUMNS,
+                );
+                if (row, column) != (old_row, old_column) {
+                    self.set_window_scroll(session, window, sheet, view.frozen.is_some(), (row, column))?;
                 }
-                self.set_window_scroll(session, window, sheet, view.frozen.is_some(), (row, column))?;
             }
             Ok(AutoValue::Bool(true))
         })

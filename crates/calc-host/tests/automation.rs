@@ -17988,6 +17988,34 @@ fn dc_xki2a__special_cells_last_cell_uses_the_worksheet_extent() {
     assert_eq!(last(&whole_sheet), "$C$5");
 }
 
+/// Excel 16.0.20625, mac1 Windows case 4. SmallScroll skips hidden row 2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn small_scroll_counts_visible_rows() {
+    let (host, model, _) = blank_report();
+    let window = obj(invoke(&model, &model.application(), "ActiveWindow", vec![]).unwrap());
+    let sheet = host.session.borrow().host().sheets()[0].id();
+    let receipt = host.session.borrow_mut().dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
+        sheet,
+        rows: true,
+        first: 2,
+        count: 1,
+        size_bits: None,
+        hidden: Some(true),
+    }));
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    for (delta, expected) in [(1, 3), (-1, 1), (2, 4)] {
+        assert!(matches!(
+            invoke_kind(&model, &window, "SmallScroll", InvokeKind::Method, vec![AutoValue::I4(delta)]).unwrap(),
+            AutoValue::Bool(true)
+        ));
+        assert_eq!(i4(&model, &window, "ScrollRow"), expected);
+    }
+    let reopened = reopen_formatting(&host);
+    let window = obj(invoke(&reopened, &reopened.application(), "ActiveWindow", vec![]).unwrap());
+    assert_eq!(i4(&reopened, &window, "ScrollRow"), 4);
+}
+
 /// Excel mac1 Windows case 4: with A3 as the first unfrozen cell, SmallScroll Down:=1 scrolls to row 4.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
