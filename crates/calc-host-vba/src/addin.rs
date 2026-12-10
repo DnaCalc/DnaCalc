@@ -1,0 +1,90 @@
+//! A file add-in is a workbook project in the application's ordinary VBA runtime.
+
+use crate::{Placement, ProjectGrant, WorkbookEvents, prepare_file_project_with_events};
+use calc_host::{CallableTable, HostOptions, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+/// A workbook project prepared for installation as an Excel add-in.
+pub struct VbaAddin {
+    runtime: Rc<calc_host::automation::HostRuntime>,
+    events: Rc<WorkbookEvents>,
+    session: Rc<RefCell<HostSession>>,
+}
+
+impl VbaAddin {
+    /// Validate the add-in's package and compile its project. The caller checks the
+    /// registration table before installing it and running its events.
+    pub fn prepare(
+        runtime: &Rc<calc_host::automation::HostRuntime>,
+        name: &str,
+        full_name: &str,
+        bytes: Vec<u8>,
+        grant: &ProjectGrant,
+        max_steps: u64,
+    ) -> Result<Self, String> {
+        let source = Arc::new(MemorySource::new(bytes).named(name));
+        let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+            .map_err(|why| why.to_string())?;
+        if session.host().loaded().spreadsheet_format() != SpreadsheetFormat::Xlam {
+            return Err("The file is not an Excel add-in workbook".into());
+        }
+        session.set_file_location(full_name.into());
+        let placement = Placement::new_book_in(runtime);
+        let events = prepare_file_project_with_events(
+            &placement, grant, session.host(), full_name, max_steps, None, true,
+        )
+        .map_err(|why| why.to_string())?
+        .ok_or("The add-in has no VBA project")?;
+        Ok(Self { runtime: runtime.clone(), events, session: Rc::new(RefCell::new(session)) })
+    }
+
+    /// The add-in's worksheet functions for publication to its consumers.
+    pub fn functions(&self) -> CallableTable {
+        self.events.functions()
+    }
+
+    /// Register the hidden workbook and deliver its file open and optional
+    /// installation events. A refusing handler leaves a diagnostic for the owner.
+    pub fn install(&self, user_install: bool) -> Vec<String> {
+        self.events.clone().install(&mut self.session.borrow_mut());
+        self.events.adopt_shared(self.session.clone(), false);
+        let mut session = self.session.borrow_mut();
+        session.notify_workbook_open();
+        let mut notes: Vec<_> = session.workbook_event_failures().failures.iter()
+            .map(|failure| format!("Workbook_Open: {}", failure.reason))
+            .collect();
+        if user_install && session.workbook_events_enabled()
+            && let Some(source) = &self.events.book
+            && let Err(why) = self.events.automation.with_event_session(&mut session, true, || {
+                source.addin_install_model(self.events.max_steps)
+            })
+        {
+            notes.push(format!("Workbook_AddinInstall: {why}"));
+        }
+        notes
+    }
+
+    /// Deliver the closing and uninstall handlers before releasing the workbook.
+    pub fn uninstall(&self) -> Result<(), String> {
+        let mut session = self.session.borrow_mut();
+        if session.notify_before_close() {
+            return Err("The add-in cancelled closing".into());
+        }
+        if session.workbook_events_enabled()
+            && let Some(source) = &self.events.book
+        {
+            self.events.automation.with_event_session(&mut session, true, || {
+                source.addin_uninstall_model(self.events.max_steps)
+            }).map_err(|why| format!("Workbook_AddinUninstall: {why}"))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for VbaAddin {
+    fn drop(&mut self) {
+        if let Ok(workbook) = self.events.automation.workbook_identity() {
+            self.runtime.detach_workbook(workbook);
+        }
+    }
+}

@@ -248,6 +248,11 @@ impl EventSource {
         self.raise("AddinInstall", &mut [], None, max_steps, next_lease())
     }
 
+    /// `Workbook_AddinUninstall` against the attached host object model.
+    pub fn addin_uninstall_model(&self, max_steps: u64) -> Result<(), String> {
+        self.raise("AddinUninstall", &mut [], None, max_steps, next_lease())
+    }
+
     pub fn change(
         &self,
         target: ReferenceLike,

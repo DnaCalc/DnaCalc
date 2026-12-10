@@ -93,6 +93,7 @@ pub struct Server {
     /// The runtime whose window table holds the open workbook's session (HOST_LAYERS 8.2): the legacy
     /// page attaches to it instead of owning the session alone.
     runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
+    addin_scope: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -480,6 +481,11 @@ fn vba_run_outcome(
 impl Server {
     /// A server over a new, empty workbook.
     pub fn new() -> Server {
+        Self::new_in_runtime(calc_host::automation::HostRuntime::new())
+    }
+
+    /// A workbook face in the application runtime that owns the server's add-ins.
+    pub fn new_in_runtime(runtime: std::rc::Rc<calc_host::automation::HostRuntime>) -> Server {
         calc_chart_render::install();
         let browser_fs = crate::browser_fs::memory_browser_fs();
         let status = browser_fs.status();
@@ -490,7 +496,6 @@ impl Server {
         book.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
             dna_calc_model::MacroPolicy::default().level(),
         ));
-        let runtime = calc_host::automation::HostRuntime::new();
         let workbook = runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
         Server {
@@ -499,6 +504,7 @@ impl Server {
             calculation_budget: calc_host::WorkBudget::UNLIMITED,
             workbook,
             runtime,
+            addin_scope: None,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -705,6 +711,33 @@ impl Server {
         self.workbook
     }
 
+    /// Make the current workbook available to add-in events, including when its
+    /// own VBA is held or it has no VBA project.
+    pub fn focus_for_addins(&mut self, max_steps: u64) -> Result<(), String> {
+        let project = self.book.macro_events().cloned();
+        let replace = match (&self.addin_scope, &project) {
+            (None, _) => true,
+            (Some(current), Some(project)) => !std::rc::Rc::ptr_eq(current, project),
+            (Some(_), None) => false,
+        };
+        if replace {
+            let scope = match project {
+                Some(project) => project,
+                None => {
+                    let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+                    calc_host_vba::prepare_plain_workbook(
+                        &placement, &self.book.host(), self.book.name(), max_steps, None,
+                    )?
+                }
+            };
+            scope.adopt_shared(self.book.shared_session(), true);
+            self.addin_scope = Some(scope);
+        } else {
+            self.runtime.activate_workbook(self.workbook);
+        }
+        Ok(())
+    }
+
     /// The open workbook, available to native composition and tests.
     pub fn book(&self) -> &Workbook {
         &self.book
@@ -892,6 +925,7 @@ impl Server {
                 Request::Addins => Ok(Reply::Addins(wire::AddinList::default())),
                 Request::LoadAddinNative
                 | Request::LoadAddin { .. }
+                | Request::LoadVbaAddin { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).
@@ -2273,7 +2307,8 @@ impl Server {
         self.release_calculation_events(true);
         book.set_calculation_budget(self.calculation_budget);
         self.validation_pending = None;
-        self.runtime.release_session(self.workbook);
+        self.runtime.detach_workbook(self.workbook);
+        self.addin_scope = None;
         self.workbook = self.runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook));
         self.book = book;
