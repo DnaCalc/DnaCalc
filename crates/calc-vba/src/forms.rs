@@ -38,6 +38,10 @@ pub const EVENT_ARGUMENT: &str = "DnaCalcEventArgument";
 /// The form member a form's generated `DnaCalcUnloadMe` calls for `Unload Me`: CalcVBA's
 /// `Unload` statement cannot reach a host form yet (frm1 for-calcvba.md item 7).
 pub const UNLOAD_MEMBER: &str = "DnaCalcUnload";
+/// The events the generated handler answers by reading and writing `Application.Range(address)`
+/// for RowSource and ControlSource (arguments: address, value, done).
+pub const RANGE_READ: &str = "DnaCalcRead";
+pub const RANGE_WRITE: &str = "DnaCalcWrite";
 
 /// A UserForm the application is being asked to present.
 pub struct FormWindow {
@@ -117,6 +121,7 @@ pub(crate) struct Form {
     geometry: Cell<[Option<f32>; 4]>,
     view: RefCell<Option<Rc<dyn FormView>>>,
     initialized: Cell<bool>,
+    loading: Cell<bool>,
     displaying: Cell<bool>,
     headless: Cell<bool>,
 }
@@ -167,6 +172,7 @@ pub(crate) fn attach(
         geometry: Cell::new([None; 4]),
         view: RefCell::new(None),
         initialized: Cell::new(false),
+        loading: Cell::new(false),
         displaying: Cell::new(false),
         headless: Cell::new(false),
     });
@@ -392,7 +398,7 @@ impl Form {
             }
             other => return Err(refused(&format!("UserForm input {other:?}"))),
         }
-        Ok(())
+        self.update_bound(&control, context)
     }
 
     /// Enter, Escape and accelerator keys, as the form handles them (default and cancel buttons).
@@ -505,6 +511,96 @@ impl Form {
         result.map(|()| arguments)
     }
 
+    /// Load the form if it is not loaded: its bound controls read their cells, then Initialize
+    /// runs. Excel loads the default instance on the first use of any of its members.
+    fn load(&self, context: &mut TypedContext) -> Result<(), TypedFault> {
+        if self.initialized.get() || self.loading.get() {
+            return Ok(());
+        }
+        self.loading.set(true);
+        let result = self.refresh_bound(context).and_then(|()| self.fire(0, context));
+        self.loading.set(false);
+        result?;
+        self.initialized.set(true);
+        Ok(())
+    }
+
+    /// The value of `address` (`Sheet1!A1:B3`, a name) as the workbook's `Application.Range`
+    /// reads it, through the form's generated handler; `None` when the reference is not valid.
+    pub(crate) fn read_range(&self, address: &str, context: &mut TypedContext) -> Result<Option<Variant>, TypedFault> {
+        self.range_call(RANGE_READ, address, Variant::empty(), context)
+    }
+
+    /// Write `value` to the cells of `address`; `None` when the reference is not valid.
+    pub(crate) fn write_range(&self, address: &str, value: Variant, context: &mut TypedContext) -> Result<Option<()>, TypedFault> {
+        Ok(self.range_call(RANGE_WRITE, address, value, context)?.map(|_| ()))
+    }
+
+    fn range_call(&self, event: &str, address: &str, value: Variant, context: &mut TypedContext) -> Result<Option<Variant>, TypedFault> {
+        let previous = self
+            .pending_event
+            .replace(Some(format!("UserForm_{event}").to_ascii_lowercase()));
+        let arguments = self
+            .event_arguments
+            .replace(vec![Variant::from_string(address), value, Variant::empty()]);
+        let result = self.deliver(CONTROL_EVENT_INDEX, context);
+        let answer = self.event_arguments.replace(arguments);
+        *self.pending_event.borrow_mut() = previous;
+        // The workbook's own error for a reference it cannot read is Excel's 380 to the caller;
+        // the handler's failure is taken here so that it does not end the run.
+        let mut failed = result?.is_err();
+        failed |= api::take_unhandled_event_failure(context).is_some();
+        if let Some(owner) = self.owner.upgrade() {
+            failed |= owner.take_event_error().is_some();
+        }
+        if failed {
+            return Ok(None);
+        }
+        match answer.get(2).and_then(|done| done.as_bool()) {
+            Some(true) => Ok(answer.get(1).cloned()),
+            Some(false) => Ok(None),
+            None => Err(refused("A control bound to cells needs the form's generated handler")),
+        }
+    }
+
+    /// Bring the controls bound to cells up to date: RowSource lists and ControlSource values
+    /// follow their cells while the form is up (Excel 20625, f6-values 130-131 and 173-174).
+    pub(crate) fn refresh_bound(&self, context: &mut TypedContext) -> Result<(), TypedFault> {
+        for control in self.controls() {
+            self.refresh_control(&control, context)?;
+        }
+        Ok(())
+    }
+
+    /// One control's RowSource list and ControlSource value, read from their cells now.
+    pub(crate) fn refresh_control(&self, control: &Control, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let (rows, source) = {
+            let state = control.state.borrow();
+            (state.row_source.clone(), state.control_source.clone())
+        };
+        if !rows.is_empty() && control.kind().has_list()
+            && let Some(value) = self.read_range(&rows, context)?
+        {
+            control.fill_rows(&value);
+        }
+        if !source.is_empty()
+            && let Some(value) = self.read_range(&source, context)?
+        {
+            control.follow_cell(&value);
+        }
+        Ok(())
+    }
+
+    /// The person changed `control`: a ControlSource takes its new value.
+    fn update_bound(&self, control: &Control, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let source = control.state.borrow().control_source.clone();
+        if source.is_empty() {
+            return Ok(());
+        }
+        self.write_range(&source, control.bound_value(), context)?;
+        Ok(())
+    }
+
     /// Unload the form as the close box (`mode` 0) or `Unload` (1) does (Excel 20625, frm1
     /// windows-answers): QueryClose, which may cancel, then Terminate. The controls go back to
     /// their design; the next Show runs Initialize again.
@@ -543,19 +639,19 @@ impl Form {
     }
 
     fn fire(&self, event: i32, context: &mut TypedContext) -> Result<(), TypedFault> {
+        self.deliver(event, context)?
+            .map_err(|error| refused(&format!("UserForm event in {}: {error}", self.name)))
+    }
+
+    /// Run a form event; the outer error is the host's, the inner one the handler's.
+    fn deliver(&self, event: i32, context: &mut TypedContext) -> Result<Result<(), String>, TypedFault> {
         let owner = self
             .owner
             .upgrade()
             .ok_or_else(|| refused("The UserForm project has closed"))?;
-        owner
-            .deliver_document_event(
-                &self.name,
-                self.events,
-                USERFORM_VBE_BASE + 0x100 + event,
-                &mut [],
-                context,
-            )
-            .map_err(|error| refused(&format!("UserForm event in {}: {error}", self.name)))
+        Ok(owner
+            .deliver_document_event(&self.name, self.events, USERFORM_VBE_BASE + 0x100 + event, &mut [], context)
+            .map_err(|error| error.to_string()))
     }
 
     fn show(&self, args: &[Variant], context: &mut TypedContext) -> Result<Variant, TypedFault> {
@@ -608,10 +704,7 @@ impl Form {
         modal: bool,
         context: &mut TypedContext,
     ) -> Result<(), TypedFault> {
-        if !self.initialized.get() {
-            self.fire(0, context)?;
-            self.initialized.set(true);
-        }
+        self.load(context)?;
         let view = presenter
             .map(|presenter| {
                 presenter
@@ -638,6 +731,7 @@ impl Form {
             // Hide, the close box or the window going away.
             Some(view) => {
                 while self.visible() {
+                    self.refresh_bound(context)?;
                     self.flush()?;
                     let input = view
                         .next_input()
@@ -670,6 +764,12 @@ impl Form {
     ) -> Result<Variant, TypedFault> {
         use DynamicMemberKind::{Get, Let, Method};
         let folded = name.to_ascii_lowercase();
+        // Any member of an unloaded form loads it first (frm1 windows-answers, the life of a
+        // form); DNA Calc's own members are the generated handler's, used while it is loaded.
+        let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER].iter().any(|own| own.eq_ignore_ascii_case(name));
+        if !own && !folded.eq_ignore_ascii_case("show") {
+            self.load(context)?;
+        }
         if let Some(index) = ["left", "top", "width", "height"]
             .iter()
             .position(|name| *name == folded)
@@ -925,6 +1025,17 @@ pub(crate) fn pump(context: &mut TypedContext) -> Result<(), TypedFault> {
         }
     }
     Ok(())
+}
+
+/// The outermost run failed: as Excel's End, the forms it showed modeless and has not yet
+/// activated go away without QueryClose or Terminate (frm1 windows-answers), and their Activate
+/// does not run later in another run.
+pub(crate) fn end_failed_run() {
+    let pending = PENDING.with(|pending| std::mem::take(&mut *pending.borrow_mut()));
+    for form in pending.into_iter().filter_map(|form| form.upgrade()) {
+        form.close();
+        form.initialized.set(false);
+    }
 }
 
 pub(crate) fn pump_from_host() -> Result<(), TypedFault> {

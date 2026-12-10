@@ -209,6 +209,85 @@ impl Control {
         Ok(())
     }
 
+    fn bound_rows(&self) -> bool {
+        !self.state.borrow().row_source.is_empty()
+    }
+
+    /// The list from a RowSource range's value: its rows, each cell as text.
+    pub(crate) fn fill_rows(&self, value: &Variant) {
+        let text = |cell: &Variant| if is_null(cell) { String::new() } else { text_of(cell).unwrap_or_default() };
+        let rows: Vec<Vec<String>> = match value.as_safearray() {
+            Some(array) => {
+                let bounds = array.bounds().unwrap_or_default();
+                let cells = array.variant_elements().unwrap_or_default();
+                match bounds.as_slice() {
+                    [rows, columns] => {
+                        let (rows, columns) = (rows.count as usize, columns.count as usize);
+                        (0..rows)
+                            .map(|r| (0..columns).map(|c| cells.get(r + c * rows).map_or(String::new(), text)).collect())
+                            .collect()
+                    }
+                    _ => cells.iter().map(|cell| vec![text(cell)]).collect(),
+                }
+            }
+            None => vec![vec![text(value)]],
+        };
+        let mut list = self.list.borrow_mut();
+        if list.rows == rows {
+            return;
+        }
+        if list.index >= rows.len() as i32 {
+            list.index = -1;
+        }
+        list.selected.resize(rows.len(), false);
+        list.rows = rows;
+        drop(list);
+        if let Some(form) = self.form.upgrade() {
+            form.mark_dirty();
+        }
+    }
+
+    /// The value a ControlSource cell takes from the control.
+    pub(crate) fn bound_value(&self) -> Variant {
+        match self.kind() {
+            ControlKind::TextBox | ControlKind::ComboBox => Variant::from_string(self.state.borrow().value.as_str()),
+            kind if kind.is_check() => self.check.get().map_or_else(Variant::null, Variant::from_bool),
+            kind if kind.has_list() => self.list_value(),
+            ControlKind::ScrollBar | ControlKind::SpinButton => Variant::from_i32(self.number.get()),
+            _ => Variant::empty(),
+        }
+    }
+
+    /// The control's value from its ControlSource cell, without events: the cell, not code, set it.
+    pub(crate) fn follow_cell(&self, value: &Variant) {
+        let text = if is_null(value) { String::new() } else { text_of(value).unwrap_or_default() };
+        let changed = match self.kind() {
+            ControlKind::TextBox | ControlKind::ComboBox => {
+                let mut state = self.state.borrow_mut();
+                let changed = state.value != text;
+                state.value = text;
+                changed
+            }
+            kind if kind.is_check() => {
+                let check = if text.is_empty() { Some(false) } else { bool_of(value).ok() };
+                self.check.replace(check) != check
+            }
+            ControlKind::ListBox => {
+                let column = usize::from(self.state.borrow().bound_column.max(1)) - 1;
+                let found = self.list.borrow().rows.iter().position(|row| row.get(column).is_some_and(|cell| *cell == text));
+                let index = found.map_or(-1, |found| found as i32);
+                self.list.borrow_mut().index != index && {
+                    self.list.borrow_mut().index = index;
+                    true
+                }
+            }
+            _ => false,
+        };
+        if changed && let Some(form) = self.form.upgrade() {
+            form.mark_dirty();
+        }
+    }
+
     /// The text a list row shows in `column` (0-based).
     fn cell(&self, row: usize, column: usize) -> Option<String> {
         self.list.borrow().rows.get(row)?.get(column).cloned()
@@ -537,6 +616,18 @@ impl Control {
                 form.mark_dirty();
             }
         };
+        // A bound control reads its cells again when code reads it: Excel's list and value follow
+        // a cell the macro just wrote (f6-values 130-131, 173-174).
+        if (matches!(kind, Get) && matches!(folded.as_str(), "list" | "listcount" | "column" | "value" | "text" | "listindex")
+            || matches!(kind, Method) && matches!(folded.as_str(), "list" | "column"))
+            && {
+                let state = self.state.borrow();
+                !state.row_source.is_empty() || !state.control_source.is_empty()
+            }
+            && let Some(form) = self.form.upgrade()
+        {
+            form.refresh_control(self, context)?;
+        }
         match (folded.as_str(), kind, args) {
             ("name", Get, []) => Ok(Variant::from_string(self.name().as_str())),
             ("caption", Get, []) => design_get!(caption, |v: String| Variant::from_string(v.as_str())),
@@ -571,20 +662,25 @@ impl Control {
             }
             ("rowsource" | "controlsource", Let, [value]) => {
                 let text = text_of(value)?;
-                if !text.is_empty() {
-                    // Binding to worksheet cells needs the workbook carrier (dc-3ir9d).
-                    return Err(refused(&format!(
-                        "{}.{} bound to a worksheet range is unavailable",
-                        control_kind.class(),
-                        name.unwrap_or_default()
-                    )));
-                }
-                let mut state = self.state.borrow_mut();
+                let read = match (text.is_empty(), self.form.upgrade()) {
+                    (true, _) => None,
+                    (false, Some(form)) => Some(form.read_range(&text, context)?.ok_or_else(|| fault(380))?),
+                    (false, None) => return Err(fault(380)),
+                };
                 if folded == "rowsource" {
-                    state.row_source = text;
+                    self.state.borrow_mut().row_source = text;
+                    match read {
+                        Some(value) => self.fill_rows(&value),
+                        // An emptied RowSource empties the list (f6-values 141-142).
+                        None => *self.list.borrow_mut() = ListState { index: -1, ..Default::default() },
+                    }
                 } else {
-                    state.control_source = text;
+                    self.state.borrow_mut().control_source = text;
+                    if let Some(value) = read {
+                        self.follow_cell(&value);
+                    }
                 }
+                mark();
                 Ok(Variant::empty())
             }
             ("left" | "top" | "width" | "height", Get, []) => {
@@ -876,6 +972,13 @@ impl Control {
                 _ => Err(fault(438)),
             },
             // Lists.
+            // A list from a RowSource cannot be changed by code (f6-values 124-128).
+            ("additem", Method, _) | ("list", Let, _) if control_kind.has_list() && self.bound_rows() => {
+                Err(TypedFault { description: "Permission denied".into(), ..fault(70) })
+            }
+            ("removeitem" | "clear", Method, _) if control_kind.has_list() && self.bound_rows() => {
+                Err(TypedFault { description: "Unspecified error".into(), ..fault(-2_147_467_259) })
+            }
             ("additem", Method, values) if control_kind.has_list() && values.len() <= 2 => {
                 self.add_item(values, context)
             }
@@ -923,6 +1026,8 @@ impl Control {
                 Ok(Variant::empty())
             }
             ("list", Get | Let, _) if control_kind.has_list() => self.list_member(kind, args),
+            // `List(i, j)` in an expression is a call with arguments on the late-bound route.
+            ("list", Method, [_, ..]) if control_kind.has_list() => self.list_member(Get, args),
             ("column", Get, [column]) | ("column", Get, [column, _]) if control_kind.has_list() => {
                 let row = match args.get(1) {
                     Some(row) if !missing(row) => long_of(row)?,
