@@ -1245,7 +1245,8 @@ mod tests {
         send(&mut socket, 0, hello);
         send(&mut socket, 1, &request.to_string());
         let closed = receive_office(&mut socket);
-        assert_eq!(closed["Failed"]["message"], "The Office add-in's workbook closed");
+        let error = &closed["Reply"]["reply"]["AutomationBatch"]["error"];
+        assert_eq!(error["code"], "InvalidObjectPath");
 
         socket.close(None).unwrap();
         thread.join().unwrap();
@@ -1413,5 +1414,21 @@ mod tests {
         assert!(response.contains("sandbox allow-scripts"));
         assert!(response.contains("connect-src 'none'"));
         assert!(response.contains("Fill B1"));
+    }
+
+    /// Native-only: resolves the local entry resources of a unified Office add-in.
+    #[test]
+    fn serve_office_commands_keep_their_own_runtimes() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/office-addin/commands.json");
+        let addins = OfficeAddins::load(&[manifest.display().to_string()], MacroSecurity::Guarded).unwrap();
+        let page = OfficePage::new(&addins.loaded).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&page.index).unwrap();
+        let commands = config[0]["commands"].as_array().unwrap();
+        let origin = "http://127.0.0.1:1234";
+        assert!(commands[0]["page"].as_str().unwrap().ends_with("/pane.html"));
+        let script_page = commands[1]["page"].as_str().unwrap();
+        let entry = page.asset(script_page, origin).unwrap();
+        assert!(String::from_utf8(entry.body).unwrap().contains("/commands.js"));
     }
 }

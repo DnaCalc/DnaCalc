@@ -1,0 +1,18 @@
+{
+  "id": "90000000-0000-0000-0000-000000000004",
+  "version": "1.0.0",
+  "name": {"short": "Office.js command probe"},
+  "extensions": [{
+    "requirements": {"scopes": ["workbook"]},
+    "runtimes": [
+      {"id": "PaneCommands", "type": "general", "code": {"page": "pane.html"},
+       "actions": [{"id": "refresh", "type": "executeFunction"}]},
+      {"id": "ScriptCommands", "type": "general", "code": {"script": "commands.js"},
+       "actions": [{"id": "secondary", "type": "executeFunction"}]}
+    ],
+    "ribbons": [{"tabs": [{"groups": [{"controls": [
+      {"id": "Probe.Refresh", "label": "Refresh", "actionId": "refresh"},
+      {"id": "Probe.Secondary", "label": "Secondary", "actionId": "secondary"}
+    ]}]}]}]
+  }]
+}
