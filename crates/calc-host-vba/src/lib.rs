@@ -15,8 +15,10 @@ use std::{
     rc::Rc,
 };
 
+mod addin;
 mod forms;
 mod trust;
+pub use addin::VbaAddin;
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant};
 
 pub struct WorkbookEvents {
@@ -48,7 +50,7 @@ pub use calc_vba::files;
 pub use calc_vba::forms as userforms;
 mod command;
 mod book;
-pub use book::{ApplicationOptions, install_application, install_application_in};
+pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook};
 
 struct VbaAutomationHost {
     events_enabled: Cell<bool>,
@@ -879,8 +881,21 @@ fn prepare_project(
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     let application = Rc::new(VbaAutomationHost::new(worksheet_controls));
-    let automation = Rc::new(WorkbookAutomation::with_runtime(application.clone(), &placement.runtime));
-    automation.set_actor(calc_host::automation::Actor::Macro);
+    use calc_host::automation::{Actor, CallerContext, FileOrigin as ModelOrigin, Grant};
+    let automation = if let Some(grant) = &grant
+        && host.loaded().spreadsheet_format() == calc_host::SpreadsheetFormat::Xlam
+    {
+        let level = match grant.policy() {
+            calc_macro_security::VbaPolicy::Guarded => calc_macro_security::MacroSecurity::Guarded,
+            calc_macro_security::VbaPolicy::Full => calc_macro_security::MacroSecurity::Unguarded,
+        };
+        let context = CallerContext::new(Actor::Macro, Grant::new(level, ModelOrigin::Local));
+        WorkbookAutomation::with_caller(application.clone(), &placement.runtime, context)
+    } else {
+        WorkbookAutomation::with_runtime(application.clone(), &placement.runtime)
+    };
+    let automation = Rc::new(automation);
+    automation.set_actor(Actor::Macro);
     automation.context_changed_from_host_in(host, name, placement.workbook);
     automation.register();
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a stricter

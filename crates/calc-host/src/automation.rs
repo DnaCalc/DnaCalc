@@ -59,6 +59,7 @@ pub(crate) mod find;
 mod formula;
 mod mutation;
 mod navigation;
+mod pivot_tables;
 mod print;
 mod range_end;
 mod report;
@@ -286,6 +287,8 @@ pub(super) struct BookState {
     style_handles: Vec<(u32, String)>,
     /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
     full_name: String,
+    /// An add-in workbook remains available by name without appearing in the visible workbook list.
+    is_addin: bool,
     /// The active cell the workbook's session last reported.
     active: Option<CellKey>,
     /// The model, formats and sheet kinds the workbook's session last reported.
@@ -498,6 +501,7 @@ impl WorkbookAutomation {
         Self::register_formatting(&mut handlers);
         // Report objects register where the committed descriptor describes them (dc-piw0).
         let _ = Self::register_report(&mut handlers);
+        Self::register_pivot_tables(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
@@ -739,6 +743,7 @@ impl WorkbookAutomation {
         });
         self.runtime().with_book(workbook, |book| {
             book.full_name = full_name.to_owned();
+            book.is_addin = host.loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             book.active = active;
             book.view = Some(view);
         });
@@ -795,6 +800,7 @@ impl WorkbookAutomation {
             chart_parts: Rc::new(chart_parts(session.host())),
         });
         self.runtime().with_book(workbook, |book| {
+            book.is_addin = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             if !session_name.is_empty() {
                 book.full_name = session_name.to_owned();
             }
@@ -865,6 +871,7 @@ impl WorkbookAutomation {
             | ObjectKey::BookWindow { workbook: id, .. }
             | ObjectKey::Windows(id)
             | ObjectKey::SheetGroup { workbook: id, .. }
+            | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {
