@@ -695,7 +695,7 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
 /// them (CalcForms FM20 facts, `FormEvents` "does not include Initialize, Activate, Deactivate,
 /// QueryClose, Resize, or Terminate in this FM20 capture"). Their names and signatures are those of
 /// the public documentation (`UserForm.Show`, `UserForm.Hide`, the `QueryClose` event: `Cancel As
-/// Integer, CloseMode As Integer`); what they do is not modelled and refuses where it is reached.
+/// Integer, CloseMode As Integer`).
 pub(crate) const USERFORM_VBE_BASE: i32 = 0x4100_0000;
 
 fn userform_vbe_members(
@@ -741,11 +741,19 @@ fn userform_vbe_members(
             (3, "Height", InvokeKind::Put),
             (4, "Width", InvokeKind::Get),
             (4, "Width", InvokeKind::Put),
+            (5, "Visible", InvokeKind::Get),
+            (6, "Name", InvokeKind::Get),
+            (7, "Tag", InvokeKind::Get),
+            (7, "Tag", InvokeKind::Put),
+            (8, "Left", InvokeKind::Get),
+            (8, "Left", InvokeKind::Put),
+            (9, "Top", InvokeKind::Get),
+            (9, "Top", InvokeKind::Put),
         ] {
             let Some(control_member) = descriptor.member(control, name, kind) else {
                 continue;
             };
-            members.push(TypeLibMemberMetadata {
+            let mut metadata = TypeLibMemberMetadata {
                 token: USERFORM_VBE_BASE + index,
                 vtable_slot: None,
                 is_dual: false,
@@ -753,7 +761,24 @@ fn userform_vbe_members(
                 source_typekind: Some(SourceTypeKind::Dispatch),
                 vtable_slot_bound: Some(7),
                 ..member_to_metadata(descriptor, control, control_member)
-            });
+            };
+            if name == "Move" {
+                metadata.requires_argument = true;
+                metadata.parameter_names.truncate(4);
+                metadata.parameter_optional = vec![false, true, true, true];
+                metadata.parameter_optional_defaults = vec![
+                    OptionalParamDefault::Required,
+                    OptionalParamDefault::OptionalVariant,
+                    OptionalParamDefault::OptionalVariant,
+                    OptionalParamDefault::OptionalVariant,
+                ];
+                metadata.parameter_types = vec![TypeLibParamType::Single,
+                    TypeLibParamType::Variant, TypeLibParamType::Variant, TypeLibParamType::Variant];
+                metadata.parameter_wire_types = metadata.parameter_types.iter().copied()
+                    .map(TypeLibWireType::Automation).collect();
+                metadata.parameter_iids.truncate(4);
+            }
+            members.push(metadata);
         }
     }
     members

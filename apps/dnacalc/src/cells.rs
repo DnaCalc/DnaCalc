@@ -181,6 +181,7 @@ fn dialog_rows(calls: &[DialogCall]) -> Vec<Value> {
                 Some(DialogAnswer::Text(value)) => json!(value),
                 Some(DialogAnswer::File(Some(path))) => json!(path),
                 Some(DialogAnswer::File(None)) => json!(false),
+                Some(DialogAnswer::CloseForm) => json!("close"),
                 None => Value::Null,
             };
             let mut dialog = json!({"member": call.member, "prompt": call.prompt, "answer": answer});
@@ -234,6 +235,12 @@ pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure>
             .map_err(|error| fail(format!("invalid file_save answers in {path}: {error}")))?
             .unwrap_or_default(),
     );
+    let userform_close = fields
+        .remove("userform_close")
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| fail(format!("invalid userform_close answers in {path}: {error}")))?
+        .unwrap_or_default();
     if let Some(name) = fields.keys().next() {
         return Err(fail(format!("unknown answers field {name:?} in {path}")));
     }
@@ -243,6 +250,7 @@ pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure>
         inputbox,
         file_open,
         file_save,
+        userform_close,
     })
 }
 

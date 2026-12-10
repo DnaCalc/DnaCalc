@@ -138,6 +138,8 @@ impl Module {
         events: crate::events::DocumentEvents,
         debug: bool,
     ) -> Result<Self, Error> {
+        let mut references = references.clone();
+        references.msforms |= modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form);
         let detached_workbooks = modules
             .iter()
             .filter(|module| module.kind == crate::events::ModuleKind::DetachedWorkbook)
@@ -177,7 +179,7 @@ impl Module {
             .collect();
         let mut loaded = Self::load_modules(
             modules,
-            references,
+            &references,
             true,
             true,
             private_worksheet_lookup,

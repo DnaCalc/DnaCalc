@@ -18,6 +18,9 @@ pub struct OwnedSession {
     debug_modules: Vec<crate::debug::DebugModule>,
 }
 impl OwnedSession {
+    pub(crate) fn form_session(&self) -> std::rc::Weak<calcvba_host::OwnedSession> {
+        std::rc::Rc::downgrade(&self.inner)
+    }
     pub(crate) fn record_observation_tag(&self, tag: std::num::NonZeroU32) {
         if let Some(model) = self.spreadsheet.as_ref().and_then(|host| host.model().ok()) {
             model.record_observation_tag(tag);

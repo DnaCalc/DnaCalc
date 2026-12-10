@@ -33,6 +33,8 @@ mod background;
 #[cfg(windows)]
 pub mod dialogs;
 #[cfg(windows)]
+pub mod form_window;
+#[cfg(windows)]
 mod shell;
 #[cfg(windows)]
 mod startup_paint;

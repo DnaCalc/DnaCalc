@@ -62,6 +62,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
              \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
+             \"userform_close\":[\"FormName\"] closes those UserForms after their activation.
          --sandbox  confine the run to its mounted folders (Linux Landlock ABI 3 or later)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)

@@ -492,6 +492,11 @@ impl EventSource {
                             })?;
                         }
                     }
+                    if !nested {
+                        crate::forms::pump_from_host().map_err(|fault| {
+                            crate::runtime::Error::Backend(fault.description)
+                        })?;
+                    }
                     Ok(())
                 })
             })
@@ -713,6 +718,15 @@ impl super::LoadedProject {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
         let result = self.run_inner(module, name, arguments, max_steps, depth > 0);
+        let result = if depth == 0 && result.is_ok() {
+            crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
+                api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
+                    crate::forms::pump_from_host().map_err(|error| crate::runtime::Error::Backend(error.description))
+                })
+            }).map_err(|error| ProcedureError::Refused(error.to_string())).and(result)
+        } else {
+            result
+        };
         RUN_DEPTH.with(|d| d.set(depth));
         let denials = OBJECT_DENIALS.with(|d| {
             if depth == 0 {

@@ -753,7 +753,7 @@ fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
                     "Api",
                     ModuleKind::Standard,
                     "Option Explicit\nPublic Function Open1() As Long\n UserForm1.Show\n UserForm1.Fill\n Unload UserForm1\n Open1 = 7\nEnd Function\n\
-                     Public Function Open2() As Long\n Dim f As UserForm1\n Set f = New UserForm1\n f.Move , 8\n f.Width = f.Height\n f.Show vbModeless\n Open2 = 8\nEnd Function\n",
+                     Public Function Open2() As Long\n Dim f As UserForm1\n Set f = New UserForm1\n f.Move 5, 8\n f.Width = f.Height\n f.Show vbModeless\n Open2 = 8\nEnd Function\n",
                 ),
             ],
             &references,

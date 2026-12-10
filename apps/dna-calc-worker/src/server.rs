@@ -452,6 +452,7 @@ fn vba_run_outcome(
                 DialogAnswer::Text(t) => t,
                 DialogAnswer::File(Some(p)) => p,
                 DialogAnswer::File(None) => "False".into(),
+                DialogAnswer::CloseForm => "close".into(),
             }),
         })
         .collect();
