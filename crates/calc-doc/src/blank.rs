@@ -96,6 +96,7 @@ pub(crate) struct Project<'a> {
     pub part: &'a [u8],
     pub workbook_code_name: Option<&'a str>,
     pub sheet_code_name: Option<&'a str>,
+    pub ribbon: crate::vba_write::SourceRibbon<'a>,
 }
 
 fn escaped(text: &str) -> String {
@@ -228,9 +229,28 @@ pub(crate) fn blank_package_with_sheets(
     content_types.push_str("</Types>");
     relationships.push_str("</Relationships>");
 
+    let mut package_relationships = std::borrow::Cow::Borrowed(PACKAGE_RELATIONSHIPS);
+    let mut ribbon_parts = Vec::new();
+    if let Some(project) = &project {
+        let definitions = [
+            (project.ribbon.office_2007, crate::ribbon::REL_2006, "customUI/customUI.xml"),
+            (project.ribbon.office_2010, crate::ribbon::REL_2007, "customUI/customUI14.xml"),
+        ];
+        for (index, (bytes, relationship, path)) in definitions.into_iter().enumerate() {
+            if let Some(bytes) = bytes {
+                let xml = package_relationships.to_mut();
+                let end = xml.len() - "</Relationships>".len();
+                let id = index + 10;
+                xml.insert_str(end, &format!(
+                    r#"<Relationship Id="rId{id}" Type="{relationship}" Target="{path}"/>"#
+                ));
+                ribbon_parts.push((path, bytes));
+            }
+        }
+    }
     let mut parts = vec![
         ("[Content_Types].xml", content_types.as_bytes()),
-        ("_rels/.rels", PACKAGE_RELATIONSHIPS.as_bytes()),
+        ("_rels/.rels", package_relationships.as_bytes()),
         ("xl/workbook.xml", workbook.as_bytes()),
         ("xl/_rels/workbook.xml.rels", relationships.as_bytes()),
     ];
@@ -241,6 +261,7 @@ pub(crate) fn blank_package_with_sheets(
     );
     parts.push(("xl/styles.xml", STYLES.as_bytes()));
     parts.push(("xl/sharedStrings.xml", SHARED_STRINGS.as_bytes()));
+    parts.extend(ribbon_parts);
     if let Some(project) = project {
         parts.push(("xl/vbaProject.bin", project.part));
     }

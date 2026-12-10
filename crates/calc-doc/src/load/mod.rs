@@ -916,6 +916,11 @@ impl LoadedWorkbook {
     pub fn has_part(&self, name: &str) -> bool {
         self.package.part(name).is_some()
     }
+
+    /// The workbook's RibbonX definition, if the package has an internal ribbon relationship.
+    pub fn ribbon(&self) -> Result<Option<crate::RibbonDocument>, String> {
+        crate::RibbonDocument::from_package(&self.package)
+    }
     /// Find an unused part name respecting the supplied reservations.
     pub fn available_part_name(&self, stem: &str, extension: &str, reserved: &[String]) -> String {
         crate::save::available_part_name(

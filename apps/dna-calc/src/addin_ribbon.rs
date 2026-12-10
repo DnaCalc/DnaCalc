@@ -1,0 +1,151 @@
+//! Workbook ribbon controls projected by the add-in host.
+use crate::wire::{AddinList, AddinRibbonAction, AddinRibbonControl, AddinRibbonKind, Request};
+use leptos::prelude::*;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+pub(crate) fn controls(
+    list: RwSignal<AddinList>,
+    error: RwSignal<String>,
+    run: impl Fn(Request) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let selected = RwSignal::new(None::<(String, String)>);
+    view! {
+        <div class="dc-addin-ribbon" data-dnacalc="addin-ribbon"
+            hidden=move || list.with(|list| list.ribbon.is_empty())>
+            {move || {
+                let tabs = list.with(|list| list.ribbon.clone());
+                let current = selected.get()
+                    .filter(|(addin, id)| tabs.iter().any(|tab| &tab.addin == addin && &tab.id == id))
+                    .or_else(|| tabs.first().map(|tab| (tab.addin.clone(), tab.id.clone())));
+                let tab_buttons = tabs.iter().map(|tab| {
+                    let key = (tab.addin.clone(), tab.id.clone());
+                    let active = current.as_ref() == Some(&key);
+                    view! {
+                        <button type="button" aria-pressed=active
+                            data-dnacalc="addin-ribbon-tab"
+                            on:click=move |_| selected.set(Some(key.clone()))>
+                            {tab.label.clone()}
+                        </button>
+                    }
+                }).collect_view();
+                let groups = tabs.into_iter().find(|tab| {
+                    current.as_ref().is_some_and(|(path, id)| tab.addin == *path && tab.id == *id)
+                }).map(|tab| {
+                    tab.groups.into_iter().map(|group| {
+                        let buttons = group.controls.into_iter().map(|control| {
+                            control_view(&group.addin, control, run)
+                        }).collect_view();
+                        view! {
+                            <fieldset data-dnacalc="addin-ribbon-group">
+                                <legend>{group.label}</legend>
+                                {buttons}
+                            </fieldset>
+                        }
+                    }).collect_view()
+                });
+                view! {
+                    <nav aria-label="Add-in ribbon">{tab_buttons}</nav>
+                    <div class="dc-addin-ribbon-groups">{groups}</div>
+                    <div role="status" class="dc-addin-ribbon-error">{move || error.get()}</div>
+                }
+            }}
+        </div>
+    }
+}
+
+fn control_view(
+    addin: &str,
+    control: AddinRibbonControl,
+    run: impl Fn(Request) + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let AddinRibbonControl {
+        id,
+        kind,
+        label,
+        enabled,
+        screentip,
+        children,
+        items,
+        pressed,
+        selected,
+        text,
+    } = control;
+    let addin_path = addin.to_owned();
+    let control_id = id.clone();
+    let run_action = run;
+    let act = move |action| {
+        run_action(Request::AddinRibbonAction {
+            path: addin_path.clone(),
+            control: control_id.clone(),
+            action,
+        })
+    };
+    match kind {
+        AddinRibbonKind::Button => view! {
+            <button type="button" disabled=!enabled title=screentip
+                data-dnacalc="addin-ribbon-button" data-control=id
+                on:click=move |_| act(AddinRibbonAction::Click)>
+                {label}
+            </button>
+        }.into_any(),
+        AddinRibbonKind::Toggle => view! {
+            <label title=screentip>
+                <input type="checkbox" disabled=!enabled checked=pressed.unwrap_or(false)
+                    data-dnacalc="addin-ribbon-toggle" data-control=id
+                    on:change=move |event| act(AddinRibbonAction::Toggle(event_target_checked(&event))) />
+                {label}
+            </label>
+        }.into_any(),
+        AddinRibbonKind::Menu => {
+            let commands = children.into_iter().map(|child| control_view(addin, child, run)).collect_view();
+            view! {
+                <details title=screentip data-dnacalc="addin-ribbon-menu" data-control=id>
+                    <summary aria-disabled=!enabled on:click=move |event| {
+                        if !enabled {
+                            event.prevent_default();
+                        }
+                    }>{label}</summary>
+                    <div>{commands}</div>
+                </details>
+            }.into_any()
+        }
+        AddinRibbonKind::Combo | AddinRibbonKind::Text => {
+            let mut identity = DefaultHasher::new();
+            (addin, &id).hash(&mut identity);
+            let list_id = format!("addin-choice-{:x}", identity.finish());
+            let suggestions = items.into_iter().map(|item| view! {
+                <option value=item/>
+            }).collect_view();
+            let with_choices = kind == AddinRibbonKind::Combo;
+            view! {
+                <label title=screentip>
+                    {label}
+                    <input type="text" disabled=!enabled value=text.unwrap_or_default()
+                        list=with_choices.then(|| list_id.clone())
+                        data-dnacalc="addin-ribbon-text" data-control=id
+                        on:change=move |event| act(AddinRibbonAction::Text(event_target_value(&event))) />
+                    {with_choices.then(|| view! { <datalist id=list_id>{suggestions}</datalist> })}
+                </label>
+            }.into_any()
+        }
+        AddinRibbonKind::DropDown => {
+            let options = items.into_iter().enumerate().map(|(index, item)| view! {
+                <option value=index.to_string() selected=selected == Some(index)>{item}</option>
+            }).collect_view();
+            view! {
+                <label title=screentip>
+                    {label}
+                    <select disabled=!enabled data-dnacalc="addin-ribbon-select" data-control=id
+                        on:change=move |event| {
+                            if let Ok(index) = event_target_value(&event).parse() {
+                                act(AddinRibbonAction::Select(index));
+                            }
+                        }>
+                        {options}
+                    </select>
+                </label>
+            }.into_any()
+        }
+        AddinRibbonKind::Separator => view! { <hr/> }.into_any(),
+    }
+}

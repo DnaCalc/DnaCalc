@@ -864,6 +864,7 @@ pub fn app_with_transport(
         }
     };
 
+    let (addin_menu, addin_ribbon) = crate::addins::controls(controller);
     view! {
         <div
             class="dc-app"
@@ -942,7 +943,7 @@ pub fn app_with_transport(
                     "Save"
                 </button>
                 {crate::files::controls(controller, request_replace, save_as_open)}
-                {crate::addins::controls(controller)}
+                {addin_menu}
                 {crate::macros::controls(controller)}
                 <button
                     type="button"
@@ -1163,6 +1164,7 @@ pub fn app_with_transport(
                     {skin_buttons}
                 </nav>
             </header>
+            {addin_ribbon}
             // Excel's "Macros are disabled" bar (dc-0f1k.22): an opened workbook's VBA project is
             // held, not run, until the person enables macros; a blocked file says why.
             <div

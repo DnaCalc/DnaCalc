@@ -16,9 +16,12 @@ use std::{
 };
 
 mod addin;
+mod ribbon;
 mod forms;
 mod trust;
 pub use addin::VbaAddin;
+pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
+pub use ribbon::RibbonInput;
 pub use calc_vba::Backend;
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant};
 

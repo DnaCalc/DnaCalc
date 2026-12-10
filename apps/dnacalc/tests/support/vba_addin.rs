@@ -1,11 +1,11 @@
 use calc_doc::{
-    MemorySource, OpenPolicy, SaveFormat, SavePolicy, SourceModule, SourceModuleKind,
+    MemorySource, OpenPolicy, SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SourceRibbon,
     SpreadsheetFormat,
 };
 use std::sync::Arc;
 
 pub fn workbook() -> Vec<u8> {
-    let bytes = calc_doc::source_vba_package(&[
+    let bytes = calc_doc::source_vba_package_with_ribbon(&[
         SourceModule {
             name: "ThisWorkbook",
             kind: SourceModuleKind::Workbook,
@@ -25,6 +25,8 @@ pub fn workbook() -> Vec<u8> {
             name: "AddinFunctions",
             kind: SourceModuleKind::Standard,
             source: "Private opened As String\n\
+                     Private savedRibbon As Office.IRibbonUI\n\
+                     Private ribbonClicks As Long\n\
                      Public Sub RecordWorkbookNames()\n\
                        If ThisWorkbook.IsAddin Then\n\
                          opened = ThisWorkbook.Name & \"|\" & ActiveWorkbook.Name & \"|\" & Workbooks.Count\n\
@@ -38,9 +40,47 @@ pub fn workbook() -> Vec<u8> {
                        ActiveWorkbook.Worksheets(1).Range(\"B3\").Value2 = 45\n\
                        Application.OnKey \"^+j\", \"\"\n\
                        Application.OnKey \"^+h\"\n\
+                     End Sub\n\
+                     Public Sub InitializeRibbon(ByVal ribbon As Office.IRibbonUI)\n\
+                       Set savedRibbon = ribbon\n\
+                       If Not savedRibbon Is Nothing Then\n\
+                         ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 109\n\
+                       End If\n\
+                     End Sub\n\
+                     Public Sub MarkRibbon(ByVal control As Office.IRibbonControl)\n\
+                       ribbonClicks = ribbonClicks + 1\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C2\").Value2 = control.Id & \":\" & control.Tag\n\
+                       savedRibbon.InvalidateControl control.Id\n\
+                     End Sub\n\
+                     Public Sub LabelRibbon(ByVal control As Office.IRibbonControl, ByRef label As Variant)\n\
+                       label = \"Mark \" & CStr(ribbonClicks)\n\
+                     End Sub\n\
+                     Public Sub ToggleRibbon(ByVal control As Office.IRibbonControl, ByVal pressed As Boolean)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C3\").Value2 = pressed\n\
+                     End Sub\n\
+                     Public Sub ChangeRibbonText(ByVal control As Office.IRibbonControl, ByVal text As String)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C4\").Value2 = text\n\
+                     End Sub\n\
+                     Public Sub InitializeOlderRibbon(ByVal ribbon As Object)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 103\n\
                      End Sub\n",
         },
-    ]).unwrap();
+    ], SourceRibbon {
+        office_2007: Some(br#"<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="InitializeOlderRibbon"/>"#),
+        office_2010: Some(br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="InitializeRibbon">
+          <ribbon><tabs><tab idMso="TabFormulas">
+            <group id="Witness" label="Witness">
+              <button id="mark" tag="witness" getLabel="LabelRibbon" onAction="MarkRibbon"/>
+              <menu id="more" label="More"><button id="child" tag="menu" label="Run" onAction="MarkRibbon"/></menu>
+              <toggleButton id="toggle" label="Toggle" onAction="ToggleRibbon"/>
+              <comboBox id="choice" label="Choice" onChange="ChangeRibbonText"><item id="itemTwo" label="Two"/></comboBox>
+            </group>
+            <group id="Hidden" label="Hidden" visible="false">
+              <button id="hidden" label="Hidden" onAction="MarkRibbon"/>
+            </group>
+          </tab></tabs></ribbon>
+        </customUI>"#),
+    }).unwrap();
     let source = Arc::new(MemorySource::new(bytes));
     let doc = calc_doc::open(source, &OpenPolicy::default()).unwrap();
     let plan = calc_doc::prepare_save(&doc.snapshot(), &SavePolicy {

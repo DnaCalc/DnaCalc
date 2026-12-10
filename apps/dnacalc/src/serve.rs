@@ -843,8 +843,25 @@ impl Owner {
         channel: u32,
         command: AddinCommand<'_>,
     ) -> Result<wire::AddinList, String> {
+        let answers = match self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)) {
+            Some(Entry::Legacy(server)) => server.addin_dialogs(),
+            _ => Default::default(),
+        };
+        answers.capture(|| self.update_addins(id, channel, command)).0
+    }
+
+    fn update_addins(
+        &mut self,
+        id: u64,
+        channel: u32,
+        command: AddinCommand<'_>,
+    ) -> Result<wire::AddinList, String> {
         match command {
-            AddinCommand::List => {}
+            AddinCommand::List => {
+                if !self.vba.is_empty() {
+                    self.focus_addin_workbook(id, channel)?;
+                }
+            }
             AddinCommand::Choose => return Err("Enter the add-in's path on the server".into()),
             AddinCommand::LoadVba(path, level) => {
                 if !vba_path(path) {
@@ -860,6 +877,13 @@ impl Owner {
                     .map_err(|why| self.addins.native_load_note().unwrap_or(why))?;
                 if let Err(why) = self.publish_addin_functions() {
                     self.addins.unload_native(Path::new(path))?;
+                    return Err(why);
+                }
+            }
+            AddinCommand::RibbonAction(path, control, action) => {
+                self.focus_addin_workbook(id, channel)?;
+                if let Err(why) = self.vba.ribbon_action(path, control, action) {
+                    self.post_addin_workbook_changes();
                     return Err(why);
                 }
             }
@@ -880,7 +904,8 @@ impl Owner {
         if self.level == MacroSecurity::Unguarded {
             list.vba_levels.push(MacroSecurity::Unguarded);
         }
-        list.loaded.extend(self.vba.list());
+        self.vba.describe(&mut list);
+        self.post_addin_workbook_changes();
         Ok(list)
     }
 
@@ -914,7 +939,7 @@ impl Owner {
         let functions = self.vba.functions(self.addins.functions())?;
         let rtd = self.addins.rtd_connector();
         for connection in self.conns.values_mut() {
-            for (&channel, entry) in &mut connection.channels {
+            for entry in connection.channels.values_mut() {
                 match entry {
                     Entry::Legacy(server) => {
                         server.set_user_functions(functions.clone());
@@ -930,6 +955,15 @@ impl Owner {
                     }
                     Entry::Office(_) => continue,
                 }
+            }
+        }
+        self.post_addin_workbook_changes();
+        Ok(())
+    }
+
+    fn post_addin_workbook_changes(&mut self) {
+        for connection in self.conns.values_mut() {
+            for (&channel, entry) in &mut connection.channels {
                 let mut posts = Packets::new();
                 if let Err(reason) = entry.workbook_posts(&mut posts) {
                     let _ = connection.out.send(Out::Fail(reason));
@@ -940,7 +974,6 @@ impl Owner {
                 }
             }
         }
-        Ok(())
     }
 
     fn open_office(&mut self, id: u64, channel: u32, payload: &str) -> Result<(), String> {
@@ -1869,7 +1902,8 @@ End Function
                 crate::session::recalculate(session).unwrap_or_else(|failure| panic!("{}", failure.message));
                 let check = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
                 let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
-                let cells = crate::session::project(session, vec![at, check, install]);
+                let ribbon = calc_host::value::CellKey::new(sheet, 1, 3).unwrap();
+                let cells = crate::session::project(session, vec![at, check, install, ribbon]);
                 let output = crate::session::cell_json(session, &cells[0]);
                 if loaded {
                     let value = output["value"]["value"].as_str().unwrap();
@@ -1880,6 +1914,8 @@ End Function
                     assert_eq!(parts[1], parts[3]);
                     let written = crate::session::cell_json(session, &cells[1]);
                     assert_eq!(written["value"]["value"], 42.0);
+                    let loaded_ribbon = crate::session::cell_json(session, &cells[3]);
+                    assert_eq!(loaded_ribbon["value"]["value"], 109.0);
                 } else {
                     assert_eq!(output["value"]["value"], "Name", "{output}");
                 }
@@ -1905,6 +1941,33 @@ End Function
             assert_eq!(list.loaded.len(), usize::from(loaded));
             if loaded {
                 assert!(list.loaded[0].notes.is_empty(), "{:?}", list.loaded[0].notes);
+                let root = &list.ribbon[0];
+                assert_eq!(root.label, "Formulas");
+                assert_eq!(root.groups.len(), 1);
+                let group = &root.groups[0];
+                assert_eq!(group.label, "Witness");
+                assert_eq!(group.controls[0].label, "Mark 0");
+                assert_eq!(group.controls[1].children[0].label, "Run");
+                let ribbon = |owner: &mut Owner, id, control: &str, action| {
+                    ask(owner, id, wire::Request::AddinRibbonAction {
+                        path: list.loaded[0].path.clone(), control: control.into(), action,
+                    }).0
+                };
+                use wire::AddinRibbonAction::{Click, Text, Toggle};
+                let hidden = ribbon(&mut owner, 10, "hidden", Click);
+                assert!(matches!(hidden, FromServer::Failed { message, .. }
+                    if message.contains("unavailable")));
+                let clicked = ribbon(&mut owner, 11, "mark", Click);
+                let FromServer::Reply { reply: wire::Reply::Addins(updated), .. } = clicked else {
+                    panic!("{clicked:?}");
+                };
+                assert_eq!(updated.ribbon[0].groups[0].controls[0].label, "Mark 1");
+                for (id, control, action) in [
+                    (12, "child", Click), (13, "toggle", Toggle(true)), (14, "choice", Text("Two".into())),
+                ] {
+                    let reply = ribbon(&mut owner, id, control, action);
+                    assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
+                }
                 shortcuts(&events, &["^+h", "^+k"]);
                 let (reply, events) = press(&mut owner, 3, "^+h");
                 assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }), "{reply:?}");
@@ -1920,8 +1983,17 @@ End Function
                     let cells = crate::session::project(session, vec![at]);
                     let output = crate::session::cell_json(session, &cells[0]);
                     assert_eq!(output["value"]["value"], 45.0);
+                    for (row, value) in [(2, serde_json::json!("child:menu")),
+                        (3, serde_json::json!(true)), (4, serde_json::json!("Two"))]
+                    {
+                        let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
+                        let cells = crate::session::project(session, vec![at]);
+                        let output = crate::session::cell_json(session, &cells[0]);
+                        assert_eq!(output["value"]["value"], value);
+                    }
                 }).unwrap();
             } else {
+                assert!(list.ribbon.is_empty());
                 shortcuts(&events, &[]);
                 let (reply, _) = press(&mut owner, 7, "^+k");
                 assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");

@@ -141,6 +141,37 @@ impl WorkbookEvents {
         }
     }
 
+    pub(crate) fn run_ribbon_callback(
+        &self,
+        session: &mut HostSession,
+        callback: &str,
+        model: &Rc<dyn calc_object_model::ObjectModel>,
+        target: calc_object_model::ObjectRef,
+        arguments: &[ProcedureArg],
+    ) -> Result<(), String> {
+        let entry = self.resolve(callback)?;
+        self.automation.with_event_session(session, self.file_project, || {
+            self.project.run_object_callback(
+                &entry.module, &entry.name, model, target, arguments, self.max_steps,
+            )
+        }).map(|_| ()).map_err(|why| format!("{why:?}"))
+    }
+
+    pub(crate) fn run_ribbon_getter(
+        &self,
+        session: &mut HostSession,
+        callback: &str,
+        model: &Rc<dyn calc_object_model::ObjectModel>,
+        target: calc_object_model::ObjectRef,
+    ) -> Result<ProcedureResult, String> {
+        let entry = self.resolve(callback)?;
+        self.automation.with_event_session(session, self.file_project, || {
+            self.project.run_object_getter(
+                &entry.module, &entry.name, model, target, &[], self.max_steps,
+            )
+        }).map_err(|why| format!("{why:?}"))
+    }
+
     /// Run one procedure in a command context against `session`: its workbook is live, the
     /// project's policy applies and the outcome is recorded. Isolated per invocation: the audit
     /// log is drained before and after, so the record holds this call's requests only.
