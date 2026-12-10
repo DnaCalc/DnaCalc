@@ -730,18 +730,27 @@ fn userform_vbe_members(
         vtable_slot_bound: Some(7),
     };
     let mut members = vec![member(0, "Show", true), member(1, "Hide", false)];
-    // Microsoft Forms documents the same Move signature for UserForm and Control.
+    // Microsoft Forms documents the same Move and size members for UserForm and Control.
     if let Some(control) = descriptor.id_in("MSForms", "Control") {
         let control = descriptor.default_interface(control);
-        if let Some(move_member) = descriptor.member(control, "Move", InvokeKind::Method) {
+        for (index, name, kind) in [
+            (2, "Move", InvokeKind::Method),
+            (3, "Height", InvokeKind::Get),
+            (3, "Height", InvokeKind::Put),
+            (4, "Width", InvokeKind::Get),
+            (4, "Width", InvokeKind::Put),
+        ] {
+            let Some(control_member) = descriptor.member(control, name, kind) else {
+                continue;
+            };
             members.push(TypeLibMemberMetadata {
-                token: USERFORM_VBE_BASE + 2,
+                token: USERFORM_VBE_BASE + index,
                 vtable_slot: None,
                 is_dual: false,
                 interface_iid: iid,
                 source_typekind: Some(SourceTypeKind::Dispatch),
                 vtable_slot_bound: Some(7),
-                ..member_to_metadata(descriptor, control, move_member)
+                ..member_to_metadata(descriptor, control, control_member)
             });
         }
     }
