@@ -511,7 +511,9 @@ fn run_cases(
         if wall.elapsed().as_secs_f64() >= opts.wall_seconds {
             return "wall-seconds".to_owned();
         }
-        let want = size.min(opts.cases - counts.generated);
+        let want = size
+            .saturating_mul(scalar_lane.in_flight())
+            .min(opts.cases - counts.generated);
         let ours_started = Instant::now();
         let mut cases = match source.draw(&opts.function, want) {
             Ok(cases) => cases,
@@ -606,20 +608,21 @@ fn run_cases(
                     rows.len()
                 };
                 let batch: Vec<FuzzCase> = rows.drain(..take).collect();
+                let per_request = lane.size.max(1).min(batch.len().max(1));
                 let asked_started = Instant::now();
                 let reply = ask_single_priority(
                     client,
                     &opts.function,
                     &batch,
-                    batch.len(),
-                    1,
+                    per_request,
+                    lane.in_flight(),
                     Priority::Bulk,
                     Some(cfg),
                 );
                 let seconds = asked_started.elapsed().as_secs_f64();
                 counts.excel_seconds += seconds;
                 lane.seconds += seconds;
-                counts.requests += 1;
+                counts.requests += batch.len().div_ceil(per_request);
                 counts.asked += batch.len();
                 let reply = match reply {
                     Ok(reply) => reply,
@@ -683,6 +686,16 @@ impl Lane {
             step: 0,
             per_call: 0.0,
             seconds: 0.0,
+        }
+    }
+
+    /// Two requests in flight once the ramp has reached large scalar requests (the plan measured
+    /// four), one otherwise: a shaped request or a short one gains nothing from a second.
+    fn in_flight(&self) -> usize {
+        if !self.shaped && self.step > RAMP.len() && self.size >= 16_384 {
+            2
+        } else {
+            1
         }
     }
 
