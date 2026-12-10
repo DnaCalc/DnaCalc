@@ -528,15 +528,7 @@ impl HostState {
     /// Install the execution policy for formula outside-reach routes (`RTD`, `WEBSERVICE`,
     /// `IMAGE`, `IMPORTCSV`, `IMPORTTEXT`, and live external workbook links).
     pub fn set_formula_policy(&mut self, policy: crate::FormulaPolicy) {
-        let changed = {
-            let mut state = self.formula_policy.borrow_mut();
-            if state.policy == policy {
-                false
-            } else {
-                state.policy = policy;
-                true
-            }
-        };
+        let changed = self.formula_policy.borrow_mut().set_policy(policy);
         if changed {
             self.published = None;
             self.last_failure = None;
@@ -546,6 +538,13 @@ impl HostState {
     /// Snapshot of outside-reach decisions recorded on formula routes since the last drain.
     pub fn formula_audit(&self) -> Vec<crate::FormulaAuditRecord> {
         self.formula_policy.borrow().audit.clone()
+    }
+
+    /// The outside-reach targets the current formula policy denied (`ROUTE target`, distinct, at
+    /// most eight), for the bar that offers to enable the workbook's content; empty when none
+    /// was denied or since the policy last changed.
+    pub fn formula_denials(&self) -> Vec<String> {
+        self.formula_policy.borrow().denied.clone()
     }
 
     /// Drain and return outside-reach decisions recorded on formula routes (`dc-hk7im`).

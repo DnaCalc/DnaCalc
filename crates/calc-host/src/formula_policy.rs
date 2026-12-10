@@ -60,13 +60,20 @@ impl FormulaPolicy {
     }
 
     /// The policy the applications install for a workbook at the person's macro level, in the
-    /// worker and in the skin host alike: Guarded mediates every outside-reach route; Off and
-    /// Unguarded leave them direct, as Excel's macro setting does. [`Self::from_level`] is the
-    /// stricter command-line mapping, where Off also denies.
+    /// worker, the skin host and the command line alike: Off denies every outside-reach route
+    /// until the person enables the workbook's content ([`Self::content_enabled`]), Guarded
+    /// mediates each one, Unguarded leaves them direct.
     pub fn for_workbook_level(level: MacroSecurity) -> Self {
+        Self::from_level(level)
+    }
+
+    /// The policy for a workbook whose content the person enabled from the bar (dc-psyfa): at Off
+    /// its formulas reach outside it as at Unguarded, as Excel's "Enable Content" lifts its block
+    /// on external content for that file. Guarded keeps mediating and Unguarded is unchanged.
+    pub fn content_enabled(level: MacroSecurity) -> Self {
         match level {
-            MacroSecurity::Guarded => Self::guarded(),
-            MacroSecurity::Off | MacroSecurity::Unguarded => Self::unguarded(),
+            MacroSecurity::Off => Self::unguarded(),
+            level => Self::from_level(level),
         }
     }
 
@@ -107,10 +114,19 @@ pub struct FormulaAuditRecord {
     pub allowed: bool,
 }
 
+/// The audit keeps the newest decisions only: a host that never drains it (a long-running page)
+/// does not grow without bound.
+const AUDIT_LIMIT: usize = 4096;
+
+/// How many distinct denied targets [`FormulaPolicyState::denied`] names for the bar.
+const DENIED_LIMIT: usize = 8;
+
 #[derive(Debug, Default)]
 pub(crate) struct FormulaPolicyState {
     pub(crate) policy: FormulaPolicy,
     pub(crate) audit: Vec<FormulaAuditRecord>,
+    /// Distinct `ROUTE target` texts denied under the current policy, in first-seen order.
+    pub(crate) denied: Vec<String>,
 }
 
 impl FormulaPolicyState {
@@ -118,7 +134,54 @@ impl FormulaPolicyState {
         Self {
             policy,
             audit: Vec::new(),
+            denied: Vec::new(),
         }
+    }
+
+    /// Installs `policy`; returns whether it changed. A change forgets the denials taken under
+    /// the previous one.
+    pub(crate) fn set_policy(&mut self, policy: FormulaPolicy) -> bool {
+        if self.policy == policy {
+            return false;
+        }
+        self.policy = policy;
+        self.denied.clear();
+        true
+    }
+
+    /// An outside-reach call an add-in makes itself (its `xlfRtd`), not one the workbook's
+    /// formula names: the person loaded the add-in, so the workbook's Off does not deny it
+    /// (Guarded still mediates it). Audited either way.
+    pub(crate) fn decide_and_audit_addin(
+        &mut self,
+        capability: Capability,
+        route: &'static str,
+        subject: String,
+    ) -> bool {
+        if self.policy.level() == MacroSecurity::Off {
+            self.record(capability, route, subject, true);
+            return true;
+        }
+        self.decide_and_audit(capability, route, subject)
+    }
+
+    fn record(&mut self, capability: Capability, route: &'static str, subject: String, allowed: bool) {
+        if !allowed && self.denied.len() < DENIED_LIMIT {
+            let text = format!("{route} {subject}");
+            if !self.denied.contains(&text) {
+                self.denied.push(text);
+            }
+        }
+        if self.audit.len() >= AUDIT_LIMIT {
+            self.audit.drain(..AUDIT_LIMIT / 2);
+        }
+        self.audit.push(FormulaAuditRecord {
+            capability: capability.key(),
+            route,
+            subject,
+            level: self.policy.level(),
+            allowed,
+        });
     }
 
     pub(crate) fn decide_and_audit(
@@ -128,13 +191,7 @@ impl FormulaPolicyState {
         subject: String,
     ) -> bool {
         let allowed = self.policy.decide(capability);
-        self.audit.push(FormulaAuditRecord {
-            capability: capability.key(),
-            route,
-            subject,
-            level: self.policy.level(),
-            allowed,
-        });
+        self.record(capability, route, subject, allowed);
         allowed
     }
 }
@@ -258,5 +315,59 @@ pub(crate) fn external_link_capability(target: &str) -> Capability {
         Capability::Network
     } else {
         Capability::FsRead
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Off denies every outside-reach capability, as the command line always did, and names each
+    /// distinct target once for the bar; enabling the content allows them; a person-loaded
+    /// add-in's own RTD call is not the workbook's reach and Off does not deny it (dc-psyfa).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn off_denies_until_content_is_enabled_and_names_what_it_denied() {
+        assert_eq!(FormulaPolicy::for_workbook_level(MacroSecurity::Off), FormulaPolicy::off());
+        assert_eq!(FormulaPolicy::for_workbook_level(MacroSecurity::Guarded), FormulaPolicy::guarded());
+        assert_eq!(FormulaPolicy::content_enabled(MacroSecurity::Off), FormulaPolicy::unguarded());
+        assert_eq!(FormulaPolicy::content_enabled(MacroSecurity::Guarded), FormulaPolicy::guarded());
+
+        let mut state = FormulaPolicyState::new(FormulaPolicy::for_workbook_level(MacroSecurity::Off));
+        for _ in 0..2 {
+            assert!(!state.decide_and_audit(Capability::Network, "WEBSERVICE", "https://a.test/".into()));
+            assert!(!state.decide_and_audit(Capability::FsRead, "IMPORTTEXT", "/etc/hosts".into()));
+        }
+        assert_eq!(state.denied, ["WEBSERVICE https://a.test/", "IMPORTTEXT /etc/hosts"]);
+        assert!(state.decide_and_audit_addin(Capability::ComActivate, "RTD", "ExcelDna.Rtd".into()));
+        assert_eq!(state.denied.len(), 2);
+        assert_eq!(state.audit.len(), 5);
+        assert!(state.audit[4].allowed);
+
+        for n in 0..20 {
+            state.decide_and_audit(Capability::Network, "IMAGE", format!("https://a.test/{n}"));
+        }
+        assert_eq!(state.denied.len(), DENIED_LIMIT);
+
+        assert!(state.set_policy(FormulaPolicy::content_enabled(MacroSecurity::Off)));
+        assert!(state.denied.is_empty());
+        assert!(state.decide_and_audit(Capability::Network, "WEBSERVICE", "https://a.test/".into()));
+        assert!(state.denied.is_empty());
+
+        // Guarded still mediates an add-in's own RTD call.
+        state.set_policy(FormulaPolicy::guarded());
+        assert!(!state.decide_and_audit_addin(Capability::ComActivate, "RTD", "ExcelDna.Rtd".into()));
+    }
+
+    /// The audit keeps the newest decisions: a page that never drains it stays bounded.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_audit_stays_bounded() {
+        let mut state = FormulaPolicyState::new(FormulaPolicy::unguarded());
+        for n in 0..(AUDIT_LIMIT * 2 + 7) {
+            state.decide_and_audit(Capability::Network, "WEBSERVICE", n.to_string());
+        }
+        assert!(state.audit.len() <= AUDIT_LIMIT);
+        assert_eq!(state.audit.last().map(|r| r.subject.as_str()), Some((AUDIT_LIMIT * 2 + 6).to_string().as_str()));
     }
 }

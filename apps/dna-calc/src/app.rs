@@ -1155,6 +1155,17 @@ pub fn app_with_transport(
                 >
                     "Unblock and enable"
                 </button>
+                <button
+                    type="button"
+                    data-dnacalc="enable-content"
+                    hidden=move || {
+                        controller.macro_bar().and_then(|bar| bar.button)
+                            != Some(crate::controller::MacroButton::EnableContent)
+                    }
+                    on:click=move |_| controller.enable_macros(crate::controller::MacroButton::EnableContent)
+                >
+                    "Enable content"
+                </button>
             </div>
             <div
                 class="dc-macro-bar"

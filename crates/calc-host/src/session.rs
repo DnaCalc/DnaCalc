@@ -679,6 +679,12 @@ impl HostSession {
         self.host.drain_formula_audit()
     }
 
+    /// The outside-reach targets the current formula policy denied (`ROUTE target`, distinct,
+    /// at most eight), for the bar that offers to enable the workbook's content (dc-psyfa).
+    pub fn formula_denials(&self) -> Vec<String> {
+        self.host.formula_denials()
+    }
+
     /// Publish the file identity of a successful Save As without adding an undo step.
     pub fn set_file_identity(&mut self, name: &str, macro_enabled: bool) {
         if self.host.model.definitions().workbook_name() == Some(name)

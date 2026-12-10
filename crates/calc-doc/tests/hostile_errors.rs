@@ -51,6 +51,7 @@ fn open_name(error: &OpenError) -> &'static str {
         OpenError::DuplicateEntryName { .. } => "DuplicateEntryName",
         OpenError::PartTooLarge { .. } => "PartTooLarge",
         OpenError::PackageExpansionTooLarge { .. } => "PackageExpansionTooLarge",
+        OpenError::PartExpansionRatio { .. } => "PartExpansionRatio",
         OpenError::OverlappingEntries { .. } => "OverlappingEntries",
         OpenError::MissingContentTypes => "MissingContentTypes",
         OpenError::Part { .. } => "Part",
@@ -82,7 +83,7 @@ const OPEN_COVERED: &[&str] = &[
     "Source", "PackageTooLarge", "NotAZipArchive", "Zip64Archive", "SpannedArchive", "EncryptedEntry",
     "UnsupportedCompression", "MalformedArchive", "TooManyEntries", "UnsafeEntryName", "EntryNameEncoding",
     "DuplicateEntryName", "PartTooLarge", "PackageExpansionTooLarge", "OverlappingEntries", "MissingContentTypes",
-    "Part", "Xml", "InvalidContentTypes", "InvalidRelationships", "BinaryWorkbook",
+    "Part", "Xml", "InvalidContentTypes", "InvalidRelationships", "BinaryWorkbook", "PartExpansionRatio",
 ];
 
 /// Variants only a legacy `.xls` or `.xlsb` file draws out; each is produced by the named test.
@@ -205,6 +206,9 @@ fn every_open_error_a_hostile_package_can_draw_is_produced_and_named() {
     };
     record(&mut seen, open(with(RawEntry::deflated("xl/b.bin", &[3, 0], 5000, 0)), &expansion), "PackageExpansionTooLarge");
 
+    // At the default limits, a part over 64 MiB declared from 2 compressed bytes (dc-psyfa).
+    record(&mut seen, open(with(RawEntry::deflated("xl/b.bin", &[3, 0], (64 << 20) + 1, 0)), &policy), "PartExpansionRatio");
+
     // the first entry claims 40 stored bytes, which run over the second entry's local header
     let mut overlap = Vec::new();
     {
@@ -268,7 +272,7 @@ fn every_open_error_a_hostile_package_can_draw_is_produced_and_named() {
     let expected: BTreeSet<&str> = OPEN_COVERED.iter().copied().collect();
     assert_eq!(seen.iter().copied().collect::<BTreeSet<_>>(), expected, "the cases produce the listed variants");
     let named: BTreeSet<&str> = expected.iter().copied().chain(OPEN_ELSEWHERE.iter().map(|(name, _)| *name)).collect();
-    assert_eq!(named.len(), 24, "every OpenError variant is either produced here or named with its test");
+    assert_eq!(named.len(), 25, "every OpenError variant is either produced here or named with its test");
 }
 
 const PART_COVERED: &[&str] = &[
@@ -665,3 +669,24 @@ fn dc_pun36_chart_caches_of_far_points_stay_within_the_workbook_budget() {
     assert!(total <= 256 * MIB, "allocated {total} bytes");
 }
 
+
+/// The expansion-ratio cap starts above its floor: a part declaring 64 MiB opens whatever its
+/// ratio, and a larger one opens at 200 times its compressed bytes but not beyond (dc-psyfa).
+/// Only the central directory is judged; the unreferenced part is never inflated.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_expansion_ratio_cap_starts_above_its_floor() {
+    let policy = OpenPolicy::default();
+    let at_floor = open(with(RawEntry::deflated("xl/b.bin", &[3, 0], 64 << 20, 0)), &policy);
+    assert!(at_floor.is_ok(), "{:?}", at_floor.err());
+    let declared: u32 = 100 << 20;
+    let payload = vec![0u8; (declared / 200) as usize];
+    let at_ratio = open(with(RawEntry::deflated("xl/b.bin", &payload, declared, 0)), &policy);
+    assert!(at_ratio.is_ok(), "{:?}", at_ratio.err());
+    let over = open(with(RawEntry::deflated("xl/b.bin", &payload[1..], declared, 0)), &policy);
+    assert!(
+        matches!(&over, Err(OpenError::PartExpansionRatio { declared: d, limit: 200, .. }) if *d == u64::from(declared)),
+        "{:?}",
+        over.err()
+    );
+}

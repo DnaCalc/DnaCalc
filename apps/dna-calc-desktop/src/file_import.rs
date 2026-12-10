@@ -1,15 +1,64 @@
 //! The desktop's file-read route for IMPORTCSV and IMPORTTEXT: the bytes of the file a workbook
 //! names, read at once from the local file system. `calc_func::import` holds every rule (which
-//! paths are good, the encodings, the fields); this only reads.
+//! paths are good, the encodings, the fields); this only reads, and only a local file: a network
+//! (UNC) or device path is refused, as is a file over [`IMPORT_LIMIT`] (dc-psyfa).
 use calc_func::ImportRoute;
+use std::io::Read;
+
+/// The largest file an import reads, as for an add-in file (32 MiB).
+pub const IMPORT_LIMIT: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub struct LocalFiles;
 
 impl ImportRoute for LocalFiles {
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
+        if !local_path(path) {
+            return None;
+        }
+        // The kind is read before opening: opening a pipe or a device can block or act.
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() || meta.len() > IMPORT_LIMIT {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .ok()?
+            .take(IMPORT_LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() as u64 <= IMPORT_LIMIT).then_some(bytes)
     }
+}
+
+/// Whether `path` names a file on this machine's own disks: not a network share (`\\server`,
+/// `//server`), not a Win32 device or raw namespace path (`\\.\`, `\\?\`, `\??\`), and not a
+/// reserved device name (`CON`, `NUL`, `COM1`, ...), whatever its extension.
+fn local_path(path: &str) -> bool {
+    let p = path.trim_start();
+    let slash = |c: char| c == '\\' || c == '/';
+    let mut chars = p.chars();
+    if let (Some(a), Some(b)) = (chars.next(), chars.next())
+        && slash(a)
+        && slash(b)
+    {
+        return false;
+    }
+    if p.starts_with("\\??\\") || p.starts_with("/??/") {
+        return false;
+    }
+    let last = p.rsplit(|c: char| slash(c) || c == ':').next().unwrap_or(p);
+    let stem = last
+        .split('.')
+        .next()
+        .unwrap_or(last)
+        .trim_end_matches([' ', '.'])
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    !reserved
 }
 
 #[cfg(test)]
@@ -44,5 +93,59 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Native-only: writes files to the temporary folder. A file over 32 MiB is not read; one of
+    /// exactly 32 MiB is.
+    #[test]
+    fn a_file_over_32_mib_is_not_read() {
+        let folder = std::env::temp_dir().join(format!("dnacalc-import-big-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let big = folder.join("big.txt");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(IMPORT_LIMIT + 1).unwrap();
+        assert_eq!(LocalFiles.read(big.to_str().unwrap()), None);
+        file.set_len(IMPORT_LIMIT).unwrap();
+        assert_eq!(
+            LocalFiles.read(big.to_str().unwrap()).map(|bytes| bytes.len() as u64),
+            Some(IMPORT_LIMIT)
+        );
+        drop(file);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Network shares, device namespaces and reserved device names are refused before any file
+    /// system call; ordinary local paths pass.
+    #[test]
+    fn network_and_device_paths_are_refused() {
+        for path in [
+            r"\\server\share\data.csv",
+            "//server/share/data.csv",
+            r"\/server\share",
+            r"\\?\C:\data.csv",
+            r"\\.\PhysicalDrive0",
+            r"\\.\pipe\name",
+            r"\??\C:\data.csv",
+            "  \\\\server\\share\\a.txt",
+            r"C:\folder\CON",
+            r"C:\folder\nul.txt",
+            "COM1",
+            r"C:\x\lpt9.csv",
+            "conin$",
+            r"C:\x\aux .txt",
+        ] {
+            assert!(!local_path(path), "{path}");
+            assert_eq!(LocalFiles.read(path), None, "{path}");
+        }
+        for path in [
+            r"C:\data\a.csv",
+            "/home/me/a.csv",
+            r"C:\x\console.txt",
+            r"C:\x\com10.txt",
+            r"C:\x\connect.csv",
+            "relative/a.csv",
+        ] {
+            assert!(local_path(path), "{path}");
+        }
     }
 }

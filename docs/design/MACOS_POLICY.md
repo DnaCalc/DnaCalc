@@ -103,8 +103,9 @@ Technical choices made here, unless the owner objects:
 - **CalcVBA's command line** turns `#If Mac` on when its Mac profile is chosen. Rule 6 makes that a
   project setting there too.
 - **A native library keeps its Windows name in the workbook.** `Declare ... Lib "foo.dll"` looks for
-  `foo.so` or `libfoo.so` on Linux and `.dylib` on the Mac, beside the workbook and then in folders the
-  person configures. One workbook then works everywhere. Windows files are never loaded (dc-5if8o).
+  `foo.so` or `libfoo.so` on Linux and `.dylib` on the Mac, first in the folders the person configures
+  and then beside the workbook, so a library someone puts next to the workbook cannot replace a
+  configured one. One workbook then works everywhere. Windows files are never loaded (dc-5if8o).
 
 ## 6. The sandbox as an option
 
