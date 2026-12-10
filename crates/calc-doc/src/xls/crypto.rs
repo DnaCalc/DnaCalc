@@ -251,7 +251,7 @@ fn xor_array(password: &[u8]) -> [u8; 16] {
     array
 }
 
-fn password_verifier(password: &[u8]) -> u16 {
+pub(crate) fn password_verifier(password: &[u8]) -> u16 {
     let mut verifier = 0u16;
     let array: Vec<u8> = std::iter::once(password.len() as u8).chain(password.iter().copied()).collect();
     for byte in array.iter().rev() {

@@ -7,8 +7,6 @@ use crate::HostState;
 use crate::value::{MAX_COLUMNS, MAX_ROWS};
 
 const OWNER: &str = "dc-9b7zd";
-/// Stands for a numeric Unprotect argument: a text no password check accepts (a NUL is not typed into a password box).
-const NUMBER_NEVER_MATCHES: &str = "\u{0}number";
 /// Allow* arguments, and UserInterfaceOnly on a protected sheet (open).
 const ALLOW_OWNER: &str = "dc-ml3k0";
 
@@ -81,9 +79,7 @@ impl SheetProtect {
         self.password.is_some() || self.file_hash.is_some()
     }
 
-    /// Whether `given` is the password: compared as text for a macro's Protect, hashed as Excel does for a file's
-    /// SHA-512 `sheetProtection` (salt, then the spun hash). The legacy 16-bit hash and other algorithms are
-    /// refused typed: no Excel answer has been captured for them.
+    /// Compare the supplied text against a macro's Protect password or the verifier saved in the file.
     fn password_matches(&self, given: &str) -> Result<bool, AutoError> {
         if let Some(password) = &self.password {
             return Ok(password == given);
@@ -91,6 +87,12 @@ impl SheetProtect {
         let Some(file) = &self.file_hash else {
             return Ok(given.is_empty());
         };
+        if file.algorithm.is_empty()
+            && file.hash.is_empty()
+            && let Some(matches) = file.matches_legacy_password(given)
+        {
+            return Ok(matches);
+        }
         if file.algorithm != "SHA-512" || file.hash.is_empty() {
             return Err(AutoError::not_modelled(
                 "Worksheet.Unprotect of a sheet with a legacy or unknown password hash",
@@ -560,12 +562,10 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let given = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => None,
+            AutoValue::Missing | AutoValue::Empty => Some(String::new()),
             AutoValue::Text(t) => Some(t.to_string_lossy()),
             // ww24 g/case4-5: a number is never the password, even when its text is (1004).
-            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
-                Some(NUMBER_NEVER_MATCHES.to_owned())
-            }
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => None,
             _ => return Err(geometry::type_mismatch()),
         };
         self.with_write(|session| {
@@ -581,8 +581,11 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            if held.has_password() && !held.password_matches(&given.clone().unwrap_or_default())? {
-                return Err(wrong_password());
+            if held.has_password() {
+                match &given {
+                    Some(given) if held.password_matches(given)? => {}
+                    _ => return Err(wrong_password()),
+                }
             }
             self.with_book_state(|state| state.sheet_protect.insert(sheet, None));
             session.host.sheet_protection_saves.insert(sheet, None);

@@ -32,6 +32,7 @@ mod workbook;
 
 use crate::OpenError;
 use crate::xlsb::Xml;
+pub(crate) use crypto::password_verifier;
 use std::collections::BTreeMap;
 use workbook::SheetKind;
 

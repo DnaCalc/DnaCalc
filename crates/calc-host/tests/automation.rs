@@ -19783,6 +19783,20 @@ fn dc_ml3k0__allow_flags_read_back_through_protection() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
+    check_unprotect_from_file(
+        r#"algorithmName="SHA-512" hashValue="HlkqK902Kw0Yyj0cUNuJMJoH1ti513mUsZNFUXfNOfu0S6HHtjsGr9IF43bSiwYn+2RUYBiETeJGY7bShrpAiQ==" saltValue="LofWZ3ZdLXNq/7wV9Ll0WA==" spinCount="100000""#,
+        "abc",
+    );
+}
+
+/// MS-XLS 2.2.9 and MS-OFFCRYPTO 2.3.7.1 give CF7A for the authored text password "123".
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__unprotect_checks_the_legacy_verifier_a_file_holds() {
+    check_unprotect_from_file(r#"password="CF7A""#, "123");
+}
+
+fn check_unprotect_from_file(hash_attributes: &str, password: &str) {
     let blank = blank_package();
     let archive = existing_wire_support::parse_zip(&blank);
     let entries = archive
@@ -19791,10 +19805,14 @@ fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
         .map(|entry| {
             let payload = entry.payload(&blank);
             if entry.name == "xl/worksheets/sheet1.xml" {
-                let bytes = if entry.method == 0 { payload.to_vec() } else { miniz_oxide::inflate::decompress_to_vec(payload).unwrap() };
+                let bytes = if entry.method == 0 {
+                    payload.to_vec()
+                } else {
+                    miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
+                };
                 let xml = String::from_utf8(bytes).unwrap().replace(
                     "<sheetData/>",
-                    "<sheetData/><sheetProtection algorithmName=\"SHA-512\" hashValue=\"HlkqK902Kw0Yyj0cUNuJMJoH1ti513mUsZNFUXfNOfu0S6HHtjsGr9IF43bSiwYn+2RUYBiETeJGY7bShrpAiQ==\" saltValue=\"LofWZ3ZdLXNq/7wV9Ll0WA==\" spinCount=\"100000\" sheet=\"1\" formatCells=\"0\"/>",
+                    &format!(r#"<sheetData/><sheetProtection {hash_attributes} sheet="1" formatCells="0"/>"#),
                 );
                 existing_wire_support::RawEntry::stored(&entry.name, xml.as_bytes())
             } else if entry.method == 0 {
@@ -19823,12 +19841,14 @@ fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
     let unprotect =
         |args: Vec<AutoValue>| invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, args);
     assert!(contents());
-    let r = unprotect(vec![AutoValue::text("wrong")]);
-    assert!(
-        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")),
-        "{r:?}"
-    );
-    assert!(contents(), "a wrong password unprotected the sheet");
+    for wrong in [AutoValue::text("wrong"), AutoValue::I4(123)] {
+        let r = unprotect(vec![wrong]);
+        assert!(
+            matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description.starts_with("The password you supplied is not correct")),
+            "{r:?}"
+        );
+        assert!(contents(), "a wrong password unprotected the sheet");
+    }
     let r = unprotect(vec![]);
     assert!(
         matches!(
@@ -19841,7 +19861,7 @@ fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
         "{r:?}"
     );
     assert!(contents());
-    unprotect(vec![AutoValue::text("abc")]).unwrap();
+    unprotect(vec![AutoValue::text(password)]).unwrap();
     assert!(
         !contents(),
         "the right password did not unprotect the sheet"

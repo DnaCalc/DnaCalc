@@ -141,6 +141,23 @@ pub struct FileProtection {
     pub allow: [bool; 11],
 }
 
+impl FileProtection {
+    /// Compare a supplied password to the saved legacy verifier (MS-XLS 2.2.9).
+    /// Returns `None` for a missing or malformed verifier or a password outside the supported ASCII input.
+    pub fn matches_legacy_password(&self, password: &str) -> Option<bool> {
+        let verifier = self.legacy_password.as_bytes();
+        if verifier.len() != 4
+            || !verifier.iter().all(u8::is_ascii_hexdigit)
+            || !password.is_ascii()
+            || u8::try_from(password.len()).is_err()
+        {
+            return None;
+        }
+        let expected = u16::from_str_radix(&self.legacy_password, 16).ok()?;
+        Some(crate::xls::password_verifier(password.as_bytes()) == expected)
+    }
+}
+
 /// One sheet's records beside the model: its part, and the style and formula records of its
 /// occupied cells.
 #[derive(Clone, Debug)]
