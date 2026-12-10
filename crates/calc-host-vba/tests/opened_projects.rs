@@ -154,6 +154,59 @@ fn a_view_locked_project_runs_and_its_source_stays_locked() {
     }
 }
 
+/// Excel compiles the called procedure before executing its body. A missing member
+/// in another procedure does not prevent an independent public macro from running.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn guarded_file_admits_an_unrelated_procedure_beside_a_missing_member() {
+    let source = r#"
+Option Explicit
+Public Sub Independent()
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = 17
+End Sub
+
+Public Sub MissingMember()
+    Dim ws As Excel.Worksheet
+    Set ws = ThisWorkbook.Worksheets(1)
+    ws.Range("B1").Value2 = 99
+    ws.LaneMissingMember
+End Sub
+"#;
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source,
+    }])
+    .unwrap();
+    let name = "deferred-missing-member.xlsm";
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement, &grant, &mut session, name, 100_000, Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let failed = project.run_procedure(&mut session, "Module1.MissingMember", &[]);
+        assert!(
+            matches!(&failed.outcome, calc_host_vba::Outcome::Failed(why)
+                if why.contains("Method or data member not found") && why.contains("LaneMissingMember")),
+            "{backend:?}: {:?}", failed.outcome
+        );
+        let ran = project.run_procedure(&mut session, "Module1.Independent", &[]);
+        assert_eq!(ran.outcome, calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty));
+        assert!(ran.denials.is_empty());
+        let state = session.host().model();
+        let sheet = state.sheets()[0].id();
+        let ran_cell = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+        let failed_cell = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+        assert!(matches!(state.cell(ran_cell), Some(calc_host::CellInput::Number(n)) if n.get() == 17.0));
+        assert!(state.cell(failed_cell).is_none());
+    }
+}
+
 /// A module edit the debug host hands over (dc-lgrtp) is the project the host reads at once and
 /// what an XML or a binary save writes into the project part, with the module's attributes where
 /// Excel wrote them; Undo of a workbook edit leaves it, and the reopened workbook runs it.

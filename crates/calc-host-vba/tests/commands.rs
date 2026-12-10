@@ -1029,7 +1029,7 @@ fn dc_711ye__dialogs_and_toolbars_compile_and_refuse_when_run() {
 /// type libraries' nonextensible flag: CommandBar and _Worksheet carry it, the others do not.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_n8m0t__an_undeclared_member_compiles_only_on_an_extensible_interface() {
+fn dc_n8m0t__only_extensible_interfaces_allow_undeclared_members_in_called_procedures() {
     let compiles = [
         ("Dim c As Office.CommandBarControl", "c.Controls.Add Type:=1"),
         ("Dim c As Office.CommandBarPopup", "c.Controls.Add"),
@@ -1047,22 +1047,44 @@ fn dc_n8m0t__an_undeclared_member_compiles_only_on_an_extensible_interface() {
     let mut failures = Vec::new();
     for backend in backends() {
         let module = |dim: &str, call: &str| {
-            format!("Option Explicit\nPublic Sub Ok()\n Range(\"A1\").Value2 = 1\nEnd Sub\nPublic Sub Probe()\n {dim}\n If False Then {call}\nEnd Sub\n")
+            format!(
+                "Option Explicit\nPublic Sub Independent()\n Range(\"A1\").Value2 = 1\nEnd Sub\n\
+                 Public Sub Probe()\n {dim}\n Range(\"B1\").Value2 = 2\n If False Then {call}\nEnd Sub\n"
+            )
         };
         for (dim, call) in compiles {
             match try_project_sources(&module(dim, call), "", policy, backend) {
                 Ok((mut session, owner)) => {
-                    let run = owner.run_procedure(&mut session, "Module1.Ok", &[]);
-                    if run.outcome != Outcome::Success(ProcedureResult::Empty) {
-                        failures.push(format!("{backend:?} {dim} / {call}: Ok did not run: {run:?}"));
+                    let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+                    if run.outcome != Outcome::Success(ProcedureResult::Empty)
+                        || !matches!(cell(&session, 1, 2), Some(calc_host::CellInput::Number(n)) if n.get() == 2.0)
+                    {
+                        failures.push(format!("{backend:?} {dim} / {call}: Probe did not run: {run:?}"));
                     }
                 }
                 Err(e) => failures.push(format!("{backend:?} {dim} / {call}: refused: {e}")),
             }
         }
         for (dim, call) in refuses {
-            if try_project_sources(&module(dim, call), "", policy, backend).is_ok() {
-                failures.push(format!("{backend:?} {dim} / {call}: compiled"));
+            let (mut session, owner) = match try_project_sources(&module(dim, call), "", policy, backend) {
+                Ok(project) => project,
+                Err(e) => {
+                    failures.push(format!("{backend:?} {dim} / {call}: project refused: {e}"));
+                    continue;
+                }
+            };
+            let before = cell(&session, 1, 2);
+            let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+            let member = call.split_once('.').unwrap().1;
+            if !matches!(&run.outcome, Outcome::Failed(why)
+                if why.contains("Method or data member not found") && why.contains(member))
+                || cell(&session, 1, 2) != before
+            {
+                failures.push(format!("{backend:?} {dim} / {call}: expected a compile error before execution: {run:?}"));
+            }
+            let independent = owner.run_procedure(&mut session, "Module1.Independent", &[]);
+            if independent.outcome != Outcome::Success(ProcedureResult::Empty) {
+                failures.push(format!("{backend:?} {dim} / {call}: Independent did not run: {independent:?}"));
             }
         }
     }
