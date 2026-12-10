@@ -383,7 +383,9 @@ impl WorkbookAutomation {
             |session, reference| {
                 let range = reference.ok_or_else(geometry::type_mismatch)?;
                 for area in range.areas() {
-                    self.guard_edit(session, area.sheet(), crate::ProtectedEdit::Format)?;
+                    self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Format, || {
+                        super::super::protection::property_refusal(call)
+                    })?;
                 }
                 let mut stages = Vec::new();
                 for area in range.areas() {

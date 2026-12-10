@@ -151,7 +151,14 @@ impl WorkbookAutomation {
             _ => None,
         };
         let workbook = self.metadata()?.workbook;
-        self.mutate_format_areas(target, call, OWNER, |session, range| {
+        // Refused by protection, Range.Style is error 450 where other formats are 1004 (Excel 16.0.20625, mvf1
+        // protection matrix; dc-irelq).
+        let guard = |session: &HostSession, area: GridArea| {
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Format, || {
+                AutoError::excel(450, "Wrong number of arguments or invalid property assignment")
+            })
+        };
+        self.mutate_areas_guarded(target, call, OWNER, guard, |session, range| {
             let styles = session.host().styles();
             let index = match (&named, given) {
                 (Some(name), _) => styles

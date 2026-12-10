@@ -213,11 +213,7 @@ impl WorkbookAutomation {
                 .sheet_protection(sheet)
                 .is_some_and(|held| !held.user_interface_only)
             {
-                return Err(AutoError::excel(
-                    1004,
-                    "You cannot use this command on a protected sheet. To use this command, you must first unprotect \
-                     the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.",
-                ));
+                return Err(super::protection::protected_command());
             }
             let change = match field {
                 None if existing.is_some() => FilterChange::Remove,

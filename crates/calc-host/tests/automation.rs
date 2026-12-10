@@ -18,6 +18,8 @@ use std::{
 
 #[path = "../../calc-doc/tests/xls_kit/mod.rs"]
 mod xls_kit;
+#[path = "automation_support/protection_matrix.rs"]
+mod protection_matrix;
 
 type Reply = Result<AutoValue, AutoError>;
 trait Invocation {
@@ -20292,11 +20294,11 @@ fn dc_oxh8w_68__protect_unprotect_and_locked_cell_enforcement() {
         "Value",
         vec![AutoValue::R8(3.0)]
     )));
-    assert!(protected_error(put(
-        &range(&model, "A1"),
-        "Locked",
-        vec![AutoValue::Bool(false)]
-    )));
+    // Excel's text for Locked (mvf1 protection matrix, dc-irelq).
+    assert!(matches!(
+        put(&range(&model, "A1"), "Locked", vec![AutoValue::Bool(false)]),
+        Err(AutoError::Excel { number: 1004, description }) if description == "Unable to set the Locked property of the Range class"
+    ));
     assert!(
         matches!(invoke(&model, &range(&model, "A1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 1.0)
     );
@@ -21369,13 +21371,19 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
         let borders = obj(invoke(&model, &range(&model, address), "Borders", vec![]).unwrap());
         obj(invoke(&model, &borders, "Item", vec![AutoValue::I4(9)]).unwrap())
     };
+    // A refused format says which property (Excel: "Unable to set the LineStyle property of the Borders class" for
+    // Range.Borders; mvf1 protection matrix, dc-irelq).
+    let refused_format = |r: &Reply| {
+        matches!(r, Err(AutoError::Excel { number: 1004, description })
+            if description == "Unable to set the LineStyle property of the Border class")
+    };
     let r = put(&edge("D4"), "LineStyle", vec![AutoValue::I4(1)]);
-    assert!(protected_error(&r), "a border on a locked cell: {r:?}");
+    assert!(refused_format(&r), "a border on a locked cell: {r:?}");
     assert_eq!(i4(&model, &edge("D4"), "LineStyle"), -4142);
     // A border is a cell format: without AllowFormattingCells it is 1004 on an unlocked cell too (ww24/b case 1,
     // fmtUnlockedCell; dc-g4sfl).
     let r = put(&edge("E5"), "LineStyle", vec![AutoValue::I4(1)]);
-    assert!(protected_error(&r), "a border on an unlocked cell: {r:?}");
+    assert!(refused_format(&r), "a border on an unlocked cell: {r:?}");
     // A conditional format.
     let conditions = obj(invoke(&model, &range(&model, "D4"), "FormatConditions", vec![]).unwrap());
     let r = method(
@@ -21386,7 +21394,11 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
     assert!(protected_error(&r), "a rule over a locked cell: {r:?}");
     // A one-cell Sort of an unlocked cell widens to its current region, which holds locked cells: H1:H3.
     let r = method(&range(&model, "H2"), "Sort", vec![a("H1")]);
-    assert!(protected_error(&r), "a Sort of a locked region: {r:?}");
+    // Excel's text for a refused sort (mvf1 protection matrix, dc-irelq).
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description == "Sort method of Range class failed"),
+        "a Sort of a locked region: {r:?}"
+    );
     assert!(
         matches!(invoke(&model, &range(&model, "H1"), "Value", vec![]).unwrap(), AutoValue::R8(n) if n == 3.0),
         "H1 was sorted"
@@ -23724,11 +23736,9 @@ fn dc_5oumk__table_filter_and_insert_on_a_protected_sheet() {
             );
         } else {
             assert!(
-                excel(
-                    &r,
-                    1004,
-                    "Unable to get the Insert property of the Range class"
-                ),
+                // A macro's Range.Insert hears "Insert method of Range class failed" (mvf1 protection matrix); ww22's
+                // COM client, calling it late-bound, heard "Unable to get the Insert property of the Range class".
+                excel(&r, 1004, "Insert method of Range class failed"),
                 "{tag} Range.Insert: {r:?}"
             );
             assert!(
@@ -23739,11 +23749,7 @@ fn dc_5oumk__table_filter_and_insert_on_a_protected_sheet() {
         let r = method(&range(&model, "D11"), "Delete", vec![AutoValue::I4(-4162)]);
         if mode != 2 {
             assert!(
-                excel(
-                    &r,
-                    1004,
-                    "Unable to get the Delete property of the Range class"
-                ),
+                excel(&r, 1004, "Delete method of Range class failed"),
                 "{tag} Range.Delete: {r:?}"
             );
         }
