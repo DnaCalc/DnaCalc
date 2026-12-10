@@ -475,6 +475,17 @@ pub fn app_with_transport(
             ev.ctrl_key() || ev.meta_key(),
             ev.alt_key(),
         );
+        if chord.key == "F12" && !chord.ctrl && !chord.shift && !chord.alt {
+            ev.prevent_default();
+            controller.after_input(move || {
+                controller.ask(wire::Request::PressF12, move |reply| {
+                    if matches!(reply, wire::Reply::F12Handled(false)) {
+                        controller.prepare_save_as(move || save_as_open.set(true));
+                    }
+                });
+            });
+            return;
+        }
         if chord.ctrl && !chord.shift && !chord.alt && chord.key.eq_ignore_ascii_case("s") {
             ev.prevent_default();
             save(true);
@@ -1143,6 +1154,17 @@ pub fn app_with_transport(
                     on:click=move |_| controller.enable_macros(crate::controller::MacroButton::Unblock)
                 >
                     "Unblock and enable"
+                </button>
+                <button
+                    type="button"
+                    data-dnacalc="enable-content"
+                    hidden=move || {
+                        controller.macro_bar().and_then(|bar| bar.button)
+                            != Some(crate::controller::MacroButton::EnableContent)
+                    }
+                    on:click=move |_| controller.enable_macros(crate::controller::MacroButton::EnableContent)
+                >
+                    "Enable content"
                 </button>
             </div>
             <div

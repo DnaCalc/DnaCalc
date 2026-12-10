@@ -411,11 +411,27 @@ impl calc_fml::RtdConnector for RecordingConnector {
         } else {
             format!("{}@{}", topic.progid, topic.server)
         };
-        let allowed = self.policy.borrow_mut().decide_and_audit(
-            calc_object_model::descriptor::Capability::ComActivate,
-            "RTD",
-            subject.clone(),
-        );
+        // The built-in RTD declares its topic; an add-in's own xlfRtd does not, and the
+        // workbook's Off does not deny what a person-loaded add-in does (dc-psyfa). Guarded
+        // mediates both.
+        let mut policy = self.policy.borrow_mut();
+        // The model clock is the host's own, in process: no reach outside the workbook.
+        let in_process = topic.server.is_empty()
+            && topic.progid.eq_ignore_ascii_case(crate::model_clock::PROG_ID);
+        let allowed = if declared && !in_process {
+            policy.decide_and_audit(
+                calc_object_model::descriptor::Capability::ComActivate,
+                "RTD",
+                subject.clone(),
+            )
+        } else {
+            policy.decide_and_audit_addin(
+                calc_object_model::descriptor::Capability::ComActivate,
+                "RTD",
+                subject.clone(),
+            )
+        };
+        drop(policy);
         if !allowed {
             return Err(format!("policy denied com.activate for RTD ({subject})"));
         }

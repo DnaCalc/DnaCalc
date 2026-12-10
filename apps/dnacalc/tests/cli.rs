@@ -1117,7 +1117,7 @@ fn native_declare_runs_only_unguarded_and_guarded_audits_the_call() {
         .args([
             "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
         ])
-        .arg(source)
+        .arg(&source)
         .args(["-o", &library])
         .output()
         .unwrap();
@@ -1229,6 +1229,36 @@ End Function
     ]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"]["value"], "0:42:1234");
+
+    // A library of the same name put beside the workbook does not replace the configured one:
+    // the configured folders come first (dc-psyfa).
+    let planted = Path::new(&book).with_file_name("dnacalc_native_policy.so");
+    let compile = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-DFACTOR=3"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&planted)
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+    let (report, code, _) = dnacalc(&[
+        "run",
+        &book,
+        "--macro",
+        "Dialogs.TryNative",
+        "--macro-level",
+        "unguarded",
+        "--mounts",
+        &mount,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"], "0:42:1234");
+    // With no configured folder, the workbook's folder is still searched.
+    let (report, code, _) = run("unguarded");
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"], "0:63:1234");
+    std::fs::remove_file(&planted).unwrap();
 }
 
 #[cfg(target_os = "linux")]

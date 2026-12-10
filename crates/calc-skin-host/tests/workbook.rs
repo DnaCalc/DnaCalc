@@ -5509,7 +5509,8 @@ fn choosing_guarded_mediates_the_workbooks_formula_routes() {
     host.with_session(SelectionCause::Open, |session| session.set_fetch_route(route.clone()));
     let page = port(&host);
     let level = || host.with_session(SelectionCause::Open, |session| session.formula_policy().level());
-    assert_eq!(level(), MacroSecurity::Unguarded);
+    // The connection starts at Off, which denies outside reach as Guarded does (dc-psyfa D1).
+    assert_eq!(level(), MacroSecurity::Off);
 
     page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
     assert_eq!(level(), MacroSecurity::Guarded);
@@ -5526,5 +5527,5 @@ fn choosing_guarded_mediates_the_workbooks_formula_routes() {
     page.run(Operation::SetMacroSecurity(MacroSecurity::Unguarded)).unwrap();
     assert_eq!(level(), MacroSecurity::Unguarded);
     page.run(Operation::SetMacroSecurity(MacroSecurity::Off)).unwrap();
-    assert_eq!(level(), MacroSecurity::Unguarded);
+    assert_eq!(level(), MacroSecurity::Off);
 }

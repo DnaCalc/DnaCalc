@@ -14,6 +14,11 @@ pub(super) struct MacroSession {
 }
 
 impl MacroSession {
+    /// The connection's macro mode, which its workbook's formula policy follows.
+    pub(super) fn mode(&self) -> MacroSecurity {
+        self.mode
+    }
+
     pub(super) fn reset_project(&mut self) {
         self.project = None;
         self.epoch += 1;

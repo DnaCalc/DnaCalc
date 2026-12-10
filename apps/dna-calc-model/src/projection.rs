@@ -1284,6 +1284,8 @@ pub enum Request {
     },
     /// Click a drawing or Forms button, resolving the saved assignment in the workbook.
     ClickShape { sheet: Sheet, id: u32 },
+    /// Deliver the unmodified F12 key to the application.
+    PressF12,
 }
 
 /// Access mode for a browser session mount.
@@ -1435,6 +1437,7 @@ impl Request {
                 | Self::CloseBrowserStorage
                 | Self::RunVbaProcedure { .. }
                 | Self::ClickShape { .. }
+                | Self::PressF12
                 | Self::Intent(_)
                 | Self::LoadVbaModule { .. }
                 | Self::LoadVbaProject { .. }
@@ -1556,6 +1559,10 @@ pub struct Summary {
     /// because the level is Unguarded, or was unblocked); empty for none.
     #[serde(default)]
     pub macro_note: String,
+    /// At the level Off, what this workbook's formulas tried to reach outside it and were
+    /// denied (`ROUTE target`, at most eight; dc-psyfa): the bar offers to enable its content.
+    #[serde(default)]
+    pub blocked_content: Vec<String>,
     /// Portability report for the saved VBA project, if the workbook contains one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portability: Option<PortabilityBadge>,
@@ -2044,6 +2051,8 @@ pub enum Reply {
     MountWrites(Vec<SessionMountWrite>),
     /// Outcome of [`Request::RunVbaProcedure`].
     VbaRun(VbaRunOutcome),
+    /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
+    F12Handled(bool),
 }
 
 /// One page of the ledger: how many formula cells its scope holds, how many the filter keeps,

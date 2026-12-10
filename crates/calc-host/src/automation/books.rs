@@ -20,6 +20,10 @@ pub enum AppCalculate {
 pub trait BookRunner {
     /// `Application.Run` of `request` (an unqualified `Module.Name` or `Name`) in this workbook.
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
+    /// An application-level key press reaching the workbook that registered it.
+    fn run_on_key(&self, procedure: &str) -> Reply {
+        self.run(procedure, procedure, &[])
+    }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
     fn knows(&self, request: &str) -> bool;
     /// Save the public function's argument descriptions in this workbook.
@@ -250,6 +254,26 @@ impl HostRuntime {
             .iter()
             .filter(|e| e.automation.strong_count() > 0)
             .count()
+    }
+
+    /// Deliver F12 to its registered macro. False lets the application open Save As.
+    pub fn press_f12(&self) -> Result<bool, AutoError> {
+        let Some((workbook, procedure)) = self.app.f12_binding.borrow().clone() else {
+            return Ok(false);
+        };
+        if procedure.is_empty() {
+            return Ok(true);
+        }
+        let runner = self.books.borrow().entries.iter().rev()
+            .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
+            .find_map(|entry| entry.runner.clone());
+        let Some(runner) = runner.filter(|_| self.session_of(workbook).is_some()) else {
+            return Err(AutoError::not_modelled(
+                "Application.OnKey reopening a closed workbook", "dc-bqg56",
+            ));
+        };
+        runner.run_on_key(&procedure)?;
+        Ok(true)
     }
     /// The object models of the workbooks still alive in this runtime.
     pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
@@ -502,6 +526,7 @@ impl WorkbookAutomation {
             .collect())
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
+        handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
         handlers.on(
             "Application",
             "ActiveWorkbook",
@@ -958,6 +983,9 @@ impl WorkbookAutomation {
                 "dc-oxh8w.75",
             )
         })?;
+        let runtime = self.runtime();
+        let prior_f12 = runtime.app.f12_binding.borrow().clone()
+            .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
         let closed = if save == Some(true) {
             let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
             let file_backed = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
@@ -984,9 +1012,36 @@ impl WorkbookAutomation {
         if !closed {
             return Ok(AutoValue::Empty);
         }
+        // Excel retains this callback after a macro closes its workbook, even when
+        // BeforeClose tried to restore F12. The next press requires reopening the file.
+        if prior_f12.is_some() && runtime.app.f12_binding.borrow().is_none() {
+            runtime.app.f12_binding.replace(prior_f12);
+        }
         self.unregister(book.id);
         Ok(AutoValue::Empty)
     }
+    fn on_key(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if !(1..=2).contains(&call.args.len()) {
+            return Err(geometry::bad_count());
+        }
+        let key = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        if !key.eq_ignore_ascii_case("{F12}") {
+            return Err(AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-7xcyf"));
+        }
+        let procedure = if call.arg(1).is_missing() {
+            None
+        } else {
+            Some(call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?)
+        };
+        let meta = self.metadata()?;
+        self.validate(target, &meta)?;
+        self.runtime().execute_app(self.actor(), crate::runtime::feed::AppCommand::SetF12Binding {
+            workbook: meta.workbook,
+            procedure,
+        })?;
+        Ok(AutoValue::Empty)
+    }
+
     pub(super) fn unregister(&self, id: u64) {
         self.runtime().release_session(id);
         self.runtime().windows.forget(id);

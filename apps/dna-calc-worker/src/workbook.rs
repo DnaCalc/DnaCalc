@@ -585,6 +585,15 @@ impl Workbook {
         self.run_vba(|events, session| events.click_shape(session, sheet, id, answers))
     }
 
+    /// Send an F12 press to the application's registered procedure.
+    pub fn press_f12(&mut self, runtime: &calc_host::automation::HostRuntime) -> Result<bool, String> {
+        sample_browser_clock(&mut self.session.borrow_mut());
+        let before = self.session.borrow().host().revision();
+        let result = runtime.press_f12().map_err(|why| why.description());
+        self.finish_vba_edits(before);
+        result
+    }
+
     fn run_vba(
         &mut self,
         call: impl FnOnce(
@@ -598,6 +607,11 @@ impl Workbook {
         sample_browser_clock(&mut self.session.borrow_mut());
         let before = self.session.borrow().host().revision();
         let record = call(events, &mut self.session.borrow_mut())?;
+        self.finish_vba_edits(before);
+        Ok(record)
+    }
+
+    fn finish_vba_edits(&mut self, before: calc_host::AuthoredRevision) {
         if self.session.borrow().host().revision() != before {
             self.changed = true;
             self.conditional.borrow_mut().clear();
@@ -606,7 +620,6 @@ impl Workbook {
                 self.session.borrow_mut().dispatch(SkinIntent::Recalculate);
             }
         }
-        Ok(record)
     }
     /// The session handle a runtime window holds (HOST_LAYERS 8.2).
     /// Name the runtime and workbook identity the server holds this workbook under (see [`Self::placement`]).

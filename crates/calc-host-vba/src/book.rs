@@ -41,6 +41,9 @@ impl BookRunner for OwnedBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.run_here(name, request, arguments))
     }
+    fn run_on_key(&self, procedure: &str) -> Reply {
+        self.lent(|| Err(calc_host::automation::busy()), || self.events.application_run(procedure, &[]))
+    }
     fn knows(&self, request: &str) -> bool {
         self.events.has_procedure(request)
     }
@@ -121,6 +124,16 @@ impl LentBook {
 impl BookRunner for LentBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.events()?.run_here(name, request, arguments)
+    }
+    fn run_on_key(&self, procedure: &str) -> Reply {
+        let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
+        let model = &events.automation;
+        let workbook = model.workbook_identity()?;
+        let session = model.runtime().session_of(workbook).ok_or(AutoError::Disconnected)?;
+        let mut session = session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
+        model.with_event_session(&mut session, events.file_project, || {
+            events.application_run(procedure, &[])
+        })
     }
     fn knows(&self, request: &str) -> bool {
         self.0.upgrade().is_some_and(|events| events.has_procedure(request))

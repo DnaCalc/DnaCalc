@@ -68,6 +68,8 @@ impl WireSession {
         )
         .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
         session.set_calculation_budget(WorkBudget::evaluations(64));
+        // A new connection's macro mode is Off, and its workbook's outside reach with it (dc-psyfa).
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(calc_skin::MacroSecurity::default()));
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
         let host = SkinHost::attach(runtime, workbook, false, HostProfile::new(HostKind::local()))
             .ok_or_else(|| Refusal::Excel { reason: "the runtime did not hold the new workbook".into() })?;

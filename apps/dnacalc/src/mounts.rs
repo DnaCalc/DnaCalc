@@ -349,7 +349,9 @@ fn configure_mounts(
         .file_name()
         .ok_or_else(|| fail("the workbook has no file name"))?;
     let workbook = folder.join(name);
-    policy.native_library_dirs.insert(0, folder.clone());
+    // The configured library folders come first and the workbook's own folder last (dc-psyfa):
+    // a library someone puts beside the workbook does not replace a configured one of that name.
+    policy.native_library_dirs.push(folder.clone());
     let mut files = FileSession::new(policy.clone());
     if files.windows_path(&workbook).is_none() {
         let stem = workbook

@@ -82,6 +82,93 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7xcyf_workbook_open_registers_f12() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use dna_calc_model::MacroSecurity;
+    use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
+
+    let package = source_vba_package(&[
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: r#"
+Private Sub Workbook_Open()
+    Application.OnKey "{F12}", "KeyAction"
+    ThisWorkbook.Worksheets(1).Range("D1").Value = "registered"
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub KeyAction()
+    With ThisWorkbook.Worksheets(1).Range("C1")
+        .Value = Val(.Value) + 1
+    End With
+End Sub
+Public Function Registration() As String
+    Registration = ThisWorkbook.Worksheets(1).Range("D1").Value
+End Function
+Public Function Presses() As Long
+    Presses = ThisWorkbook.Worksheets(1).Range("C1").Value
+End Function
+Public Sub AddBook()
+    Workbooks.Add
+End Sub
+Public Function RegistrarIsActive() As Boolean
+    RegistrarIsActive = Application.ActiveWorkbook.Name = ThisWorkbook.Name
+End Function
+Public Sub Suppress()
+    Application.OnKey "{F12}", ""
+End Sub
+Public Sub Restore()
+    Application.OnKey "{F12}"
+End Sub
+Public Sub BindWorksheet()
+    Application.OnKey "{F12}", "Sheet1.KeyAction"
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub KeyAction()\n Me.Range(\"D1\").Value = 15\nEnd Sub",
+        },
+    ]).unwrap();
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    assert!(matches!(server.execute_current(Request::PressF12, None).reply, Ok(Reply::F12Handled(false))));
+    server.execute_current(Request::SetMacroSecurity { level: MacroSecurity::Guarded }, None).reply.unwrap();
+    server.execute_current(Request::Open { name: "Keys.xlsm".into() }, Some(package)).reply.unwrap();
+    let run = |server: &mut Server, procedure: &str| {
+        let Reply::VbaRun(report) = server.execute_current(
+            Request::RunVbaProcedure { procedure: procedure.into() }, None,
+        ).reply.unwrap() else { panic!("{procedure} result") };
+        report.outcome
+    };
+    let press = |server: &mut Server| server.execute_current(Request::PressF12, None).reply;
+    let value = |text: &str| VbaOutcome::Success { value: Some(text.into()) };
+    assert_eq!(run(&mut server, "Registration"), value("registered"));
+    assert_eq!(run(&mut server, "RegistrarIsActive"), value("True"));
+    assert!(matches!(press(&mut server), Ok(Reply::F12Handled(true))));
+    assert_eq!(run(&mut server, "Presses"), value("1"));
+    assert!(matches!(run(&mut server, "AddBook"), VbaOutcome::Success { .. }));
+    assert_eq!(run(&mut server, "RegistrarIsActive"), value("False"));
+    assert!(matches!(press(&mut server), Ok(Reply::F12Handled(true))));
+    assert_eq!(run(&mut server, "Presses"), value("2"));
+    assert!(matches!(run(&mut server, "Suppress"), VbaOutcome::Success { .. }));
+    assert!(matches!(press(&mut server), Ok(Reply::F12Handled(true))));
+    assert_eq!(run(&mut server, "Presses"), value("2"));
+    assert!(matches!(run(&mut server, "Restore"), VbaOutcome::Success { .. }));
+    assert!(matches!(press(&mut server), Ok(Reply::F12Handled(false))));
+    assert!(matches!(run(&mut server, "BindWorksheet"), VbaOutcome::Success { .. }));
+    assert!(press(&mut server).unwrap_err().contains("dc-o7nk0"));
+    assert_eq!(run(&mut server, "Registration"), value("registered"));
+}
+
 /// A source-authored workbook declares two synthetic libraries used by no procedure.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

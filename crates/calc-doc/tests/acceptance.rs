@@ -4899,7 +4899,17 @@ fn cdoc_m1_1__malformed_zip() {
             .sum::<u64>();
     expect(
         "six entries declaring 900 MB each",
-        refused(memory(&package_with(many)), &default),
+        // The expansion-ratio cap would refuse each one first; this case is the total's.
+        refused(
+            memory(&package_with(many)),
+            &OpenPolicy {
+                package: PackageLimits {
+                    max_expansion_ratio: u64::MAX,
+                    ..PackageLimits::default()
+                },
+                ..OpenPolicy::default()
+            },
+        ),
         OpenError::PackageExpansionTooLarge {
             declared,
             limit: 4 << 30,

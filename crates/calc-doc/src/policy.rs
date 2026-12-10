@@ -21,6 +21,14 @@ pub struct PackageLimits {
     pub max_part_bytes: u64,
     /// The most uncompressed bytes all entries together may declare.
     pub max_expanded_bytes: u64,
+    /// An entry declaring more uncompressed bytes than this must not expand more than
+    /// [`Self::max_expansion_ratio`] times its compressed size; at or below it, any ratio is
+    /// allowed. A few megabytes of deflate can otherwise declare a gigabyte part, which a wasm32
+    /// page cannot hold (dc-psyfa).
+    pub expansion_ratio_floor: u64,
+    /// The most uncompressed bytes per compressed byte an entry over
+    /// [`Self::expansion_ratio_floor`] may declare.
+    pub max_expansion_ratio: u64,
 }
 
 impl Default for PackageLimits {
@@ -30,6 +38,10 @@ impl Default for PackageLimits {
             max_entries: 20_000,
             max_part_bytes: 1 << 30,
             max_expanded_bytes: 4 << 30,
+            // No part of the 5,867 packages of our own test sets on Linux is over 64 MiB, and
+            // none expands more than 74 times (2026-12-10).
+            expansion_ratio_floor: 64 << 20,
+            max_expansion_ratio: 200,
         }
     }
 }
