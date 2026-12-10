@@ -596,7 +596,8 @@ pub fn declare_controls(source: &str, controls: &[String]) -> String {
 /// class, so the handlers are called by name (for-calcvba.md). `others` are designer members the
 /// design does not type: late bound, unset.
 pub fn declare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
-    let (unloads, source) = unload_statements(source, UNLOAD_STATEMENT, UNLOAD_CALL);
+    let source = event_parameter_types(source, design, &WIDENED);
+    let (unloads, source) = unload_statements(&source, UNLOAD_STATEMENT, UNLOAD_CALL);
     let (declarations, mut members) = form_members(&source, design, others);
     if unloads > 0 {
         if members.is_empty() {
@@ -609,6 +610,78 @@ pub fn declare_form(source: &str, design: &calc_vba::forms::FormDesign, others: 
     }
     let mut out = declare_lines(&source, &declarations);
     out.push_str(&members);
+    out
+}
+
+/// The parameter types of event procedures CalcVBA's owning route cannot carry yet, and the types
+/// they are compiled as (for-calcvba.md item 5): `UserForm_QueryClose(Cancel As Integer, ...)`,
+/// `X_MouseDown(ByVal Button As Integer, ..., ByVal X As Single, ...)`. The wider type holds every
+/// value Excel passes; it is spelt in capitals so [`undeclare_form`] gives the VBE its own text.
+const WIDENED: [(&str, &str); 2] = [("Integer", "LONG"), ("Single", "DOUBLE")];
+
+/// `source` with each `from` type word in the parameter lists of the event procedures DNA Calc's
+/// generated handler calls (`UserForm_QueryClose` and `<Control>_<Event>`) written as its `to`.
+/// The form events CalcVBA delivers itself (`UserForm_MouseDown`) keep their declared types. `from` matches in any case
+/// unless it is all capitals (the way back), and only after `As`.
+fn event_parameter_types(source: &str, design: &calc_vba::forms::FormDesign, types: &[(&str, &str); 2]) -> String {
+    let is_event = |name: &str| {
+        name.rsplit_once('_').is_some_and(|(owner, event)| {
+            is_identifier(event)
+                && (owner.eq_ignore_ascii_case("UserForm") && event.eq_ignore_ascii_case("QueryClose")
+                    || design.controls.iter().any(|control| control.name.eq_ignore_ascii_case(owner)))
+        })
+    };
+    let matches = |word: &str, from: &str| {
+        if from.bytes().all(|b| b.is_ascii_uppercase()) { word == from } else { word.eq_ignore_ascii_case(from) }
+    };
+    let mut out = String::with_capacity(source.len());
+    // Inside an event procedure's parameter list, which may go on over ` _` continued lines.
+    let mut inside = false;
+    for line in source.split_inclusive('\n') {
+        let mut from = 0;
+        if !inside {
+            let mut words = line.trim_start();
+            for prefix in ["Private ", "Public ", "Friend ", "Static "] {
+                if words.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)) {
+                    words = words[prefix.len()..].trim_start();
+                }
+            }
+            let header = words.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("sub "))
+                && words[4..].find('(').is_some_and(|open| is_event(words[4..4 + open].trim()));
+            if header {
+                inside = true;
+                from = line.find('(').unwrap_or(0);
+            }
+        }
+        if !inside {
+            out.push_str(line);
+            continue;
+        }
+        let end = line[from..].find(')').map(|at| from + at);
+        let span = &line[from..end.unwrap_or(line.len())];
+        out.push_str(&line[..from]);
+        let mut previous_as = false;
+        let mut at = 0;
+        let bytes = span.as_bytes();
+        while at < bytes.len() {
+            if is_word_byte(bytes[at]) {
+                let start = at;
+                while at < bytes.len() && is_word_byte(bytes[at]) {
+                    at += 1;
+                }
+                let word = &span[start..at];
+                let replaced = previous_as.then(|| types.iter().find(|(from, _)| matches(word, from))).flatten();
+                out.push_str(replaced.map_or(word, |(_, to)| to));
+                previous_as = word.eq_ignore_ascii_case("as");
+            } else {
+                let other = span[at..].chars().next().unwrap_or(' ');
+                out.push(other);
+                at += other.len_utf8();
+            }
+        }
+        out.push_str(&line[from + span.len()..]);
+        inside = end.is_none() && line.trim_end().ends_with(" _");
+    }
     out
 }
 
@@ -679,6 +752,7 @@ fn match_words(line: &str, mut at: usize, words: &[&str]) -> Option<usize> {
 pub fn undeclare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
     let authored = source.rfind(GENERATED).map_or(source, |at| &source[..at]);
     let (_, authored) = unload_statements(authored, UNLOAD_CALL, UNLOAD_STATEMENT);
+    let authored = event_parameter_types(&authored, design, &WIDENED.map(|(from, to)| (to, from)));
     let (declarations, _) = form_members(&authored, design, others);
     let mut out = authored.to_owned();
     if !declarations.is_empty()
@@ -1265,7 +1339,7 @@ mod tests {
         // QueryClose's ByRef arguments go through typed locals and come back to the form.
         assert!(
             declared.contains(
-                "    Case \"userform_queryclose\"\r\n        Dim dnaCalc1a0 As Integer\r\n        \
+                "    Case \"userform_queryclose\"\r\n        Dim dnaCalc1a0 As Long\r\n        \
                  dnaCalc1a0 = dnaCalcForm.DnaCalcEventArgument(0)\r\n"
             ) && declared.contains(
                 "        UserForm_QueryClose dnaCalc1a0, dnaCalc1a1\r\n        dnaCalcForm.DnaCalcEventArgument(0) = dnaCalc1a0\r\n"
@@ -1346,5 +1420,29 @@ mod tests {
             undeclare_controls("Sub A()\nEnd Sub", &[]),
             "Sub A()\nEnd Sub"
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn event_procedures_take_wider_parameter_types_and_the_vbe_gets_its_own_back() {
+        let mut design = calc_vba::forms::FormDesign::default();
+        design.controls.push(calc_vba::forms::ControlDesign::new("List1", calc_vba::forms::ControlKind::ListBox));
+        let source = "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\r\n\
+                      Dim n As Integer\r\nEnd Sub\r\n\
+                      Private Sub List1_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, _\r\n\
+                      ByVal X As Single, ByVal Y As Single)\r\nEnd Sub\r\n\
+                      Private Sub Helper(n As Integer, Optional label As String = \"\u{e9}\")\r\nEnd Sub\r\n";
+        let declared = declare_form(source, &design, &[]);
+        let authored = &declared[..declared.find(GENERATED).unwrap()];
+        assert_eq!(
+            authored,
+            "Private Sub UserForm_QueryClose(Cancel As LONG, CloseMode As LONG)\r\n\
+             Dim n As Integer\r\nEnd Sub\r\n\
+             Private Sub List1_MouseDown(ByVal Button As LONG, ByVal Shift As LONG, _\r\n\
+             ByVal X As DOUBLE, ByVal Y As DOUBLE)\r\nEnd Sub\r\n\
+             Private Sub Helper(n As Integer, Optional label As String = \"\u{e9}\")\r\nEnd Sub\r\n"
+        );
+        assert!(declared.contains("Dim dnaCalc0a0 As Long\r\n"), "{declared}");
+        assert_eq!(undeclare_form(&declared, &design, &[]), source);
     }
 }
