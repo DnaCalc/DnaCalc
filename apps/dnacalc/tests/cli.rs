@@ -1493,3 +1493,67 @@ End Function
         "{reply}"
     );
 }
+
+/// Native-only: loads the Excel-DNA and xlOil_Python Linux builds into the command line's one add-in route
+/// (dc-53y8x): EXCELDNA_LINUX_BUILD (migration/exceldna-linux/build.sh), XLOIL_LINUX_BUILD and XLOIL_PYTHON_PACKAGE
+/// (migration/xloil-linux). Run alone: `cargo test -p dnacalc --test cli recompiled -- --ignored`.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA and xlOil_Python Linux builds: EXCELDNA_LINUX_BUILD, XLOIL_LINUX_BUILD, XLOIL_PYTHON_PACKAGE"]
+fn cli_calculates_recompiled_excel_dna_and_xloil_python_addins() {
+    let exceldna = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("ExcelDnaTest.xll");
+    let xloil = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("xloil_py_test.xll");
+    let package = std::env::var("XLOIL_PYTHON_PACKAGE").expect("XLOIL_PYTHON_PACKAGE");
+    // SAFETY: set before this process loads either add-in or starts a thread of its own for them.
+    unsafe {
+        std::env::set_var("PYTHONPATH", &package);
+        std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/calc-doc/tests/fixtures/reader_tolerance/array-inner-formula-control.xlsx");
+    let book = temp("recompiled-addins.xlsx");
+    let (report, code, _) = dnacalc(&[
+        "set",
+        source.to_str().unwrap(),
+        "Z1",
+        "=DnaAdd(2,3)",
+        "Z2",
+        "=DnaGreet(\"Linux\")",
+        "Z3",
+        "=PyAdd(2,3)",
+        "Z4",
+        "=PyGreet(\"DNA\")",
+        "--out",
+        &book,
+        "--json",
+    ]);
+    assert!(code <= 1, "{report}");
+    for level in ["off", "guarded"] {
+        let (report, code, _) = dnacalc(&["diff", &book, "--addin", exceldna.to_str().unwrap(), "--macro-level", level, "--json"]);
+        assert_eq!(code, 2, "{level}: {report}");
+    }
+    let (report, _, _) = dnacalc(&[
+        "diff",
+        &book,
+        "--addin",
+        exceldna.to_str().unwrap(),
+        "--addin",
+        xloil.to_str().unwrap(),
+        "--macro-level",
+        "unguarded",
+        "--json",
+    ]);
+    let calculated = |cell: &str| {
+        report["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["cell"].as_str().is_some_and(|name| name.ends_with(cell)))
+            .unwrap_or_else(|| panic!("{cell} in {report}"))["calculated"]["value"]
+            .clone()
+    };
+    assert_eq!(calculated("!Z1"), 5.0);
+    assert_eq!(calculated("!Z2"), "Hello, Linux");
+    assert_eq!(calculated("!Z3"), 5.0);
+    assert_eq!(calculated("!Z4"), "Hello from Python, DNA");
+}
