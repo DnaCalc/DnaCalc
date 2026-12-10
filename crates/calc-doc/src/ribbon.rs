@@ -138,6 +138,15 @@ impl RibbonElement {
             .map(|(_, value)| value.as_str())
     }
 
+    /// Set a presentation property on a copy of the parsed element.
+    pub fn set_attribute(&mut self, name: &str, value: String) {
+        if let Some((_, current)) = self.attributes.iter_mut().find(|(key, _)| key == name) {
+            *current = value;
+        } else {
+            self.attributes.push((name.to_owned(), value));
+        }
+    }
+
     /// The control's custom, qualified or built-in identifier.
     pub fn id(&self) -> Option<&str> {
         ["id", "idQ", "idMso"]

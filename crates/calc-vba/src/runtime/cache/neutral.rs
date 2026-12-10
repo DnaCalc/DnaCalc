@@ -99,6 +99,23 @@ impl api::Session for OwnedSession {
             .call_bound_reentrant(handle(bound)?, args)
             .map_err(error)
     }
+    fn type_bound_values(
+        &self,
+        bound: &api::BoundProcedure,
+        arguments: &[api::ValueType],
+        result: api::ValueType,
+    ) -> Result<api::BoundProcedure, api::Error> {
+        self.inner.bind_values(handle(bound)?, arguments, result).map_err(error)?;
+        Ok(bound.clone())
+    }
+    fn call_values_with_writebacks(
+        &self,
+        bound: &api::BoundProcedure,
+        args: &mut [api::Value],
+        context: &mut api::TypedContext,
+    ) -> Result<api::Value, api::Error> {
+        self.inner.call_values_with_writebacks(handle(bound)?, args, context).map_err(error)
+    }
     fn bind_slots(
         &self,
         module: &str,

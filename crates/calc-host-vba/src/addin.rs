@@ -76,6 +76,19 @@ impl VbaAddin {
         notes
     }
 
+    /// Evaluate this add-in's ribbon presentation for the current workbook.
+    pub fn ribbon_snapshot(&self) -> Option<(crate::RibbonDocument, Vec<String>)> {
+        self.ribbon.as_ref().ok()?.as_ref()?
+            .snapshot(&self.events, &mut self.session.borrow_mut())
+    }
+
+    /// Send an action to one of the controls in this installed add-in's ribbon.
+    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput) -> Result<(), String> {
+        self.ribbon.as_ref().ok().and_then(Option::as_ref)
+            .ok_or("The add-in has no workbook ribbon")?
+            .invoke(&self.events, &mut self.session.borrow_mut(), id, input)
+    }
+
     /// Deliver the closing and uninstall handlers before releasing the workbook.
     pub fn uninstall(&self) -> Result<(), String> {
         let mut session = self.session.borrow_mut();

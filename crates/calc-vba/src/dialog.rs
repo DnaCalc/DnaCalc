@@ -12,7 +12,7 @@ use std::{
 pub type MsgBoxHandler = dyn Fn(&str, &[i32], Option<i32>) -> Option<i32> + Send + Sync;
 
 /// Exact prompt or title text and the response the operator supplies for each dialog.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DialogAnswers {
     /// VBA button result by `MsgBox` prompt.
     pub msgbox: BTreeMap<String, i32>,

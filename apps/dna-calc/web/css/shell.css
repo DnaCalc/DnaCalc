@@ -220,3 +220,16 @@ html,body{height:100%}
 .dc-invalid-links{display:flex;flex-wrap:wrap;gap:6px}.dc-review-note button{margin-top:8px}.dc-review-note h4 small{font-weight:400}
 .dc-file-menu{position:relative;font-weight:400}.dc-file-menu>summary{cursor:pointer;border:1px solid var(--dna-chrome-ink-2);border-radius:4px;padding:3px 8px}.dc-file-body{position:absolute;top:100%;left:0;z-index:80;box-sizing:border-box;width:min(340px,calc(100vw - 24px));max-height:70vh;overflow:auto;padding:14px;background:var(--dna-paper);color:var(--dna-ink);border:1px solid var(--dna-line);box-shadow:0 8px 24px #0003}.dc-file-body h2{font-size:15px;margin-top:0}.dc-file-body p{font-size:12px;line-height:1.5}.dc-file-body label,.dc-save-as label{display:flex;flex-direction:column;gap:5px;margin:10px 0}.dc-file-body button,.dc-file-body select{display:block;width:100%;margin:6px 0;background:var(--dna-paper);color:var(--dna-ink)}.dc-save-as input,.dc-save-as select{font:inherit;padding:8px;min-width:0;background:var(--dna-paper);color:var(--dna-ink);border:1px solid var(--dna-line)}.dc-save-as p{line-height:1.5}
 @media(max-width:700px){.dc-file-body{position:fixed;left:12px;right:12px;top:90px;width:auto;max-height:65vh}}
+
+.dc-addin-ribbon{flex-shrink:0;padding:4px 8px;border-bottom:1px solid var(--dna-line);background:var(--dna-paper-2)}
+.dc-addin-ribbon nav,.dc-addin-ribbon-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
+.dc-addin-ribbon nav button[aria-pressed=true]{border-bottom:2px solid currentColor;font-weight:600}
+.dc-addin-ribbon-groups fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:3px 6px 6px;border:1px solid var(--dna-line)}
+.dc-addin-ribbon fieldset label{display:inline-flex;align-items:center;gap:4px}
+.dc-addin-ribbon details{position:relative}
+.dc-addin-ribbon summary{cursor:pointer}
+.dc-addin-ribbon summary[aria-disabled=true]{cursor:default;opacity:.65}
+.dc-addin-ribbon details>div{position:absolute;z-index:75;min-width:9em;padding:6px;background:var(--dna-paper);border:1px solid var(--dna-line)}
+.dc-addin-ribbon details>div button{display:block;width:100%;text-align:left}
+.dc-addin-ribbon details details>div{left:100%;top:0}
+.dc-addin-ribbon-error:empty{display:none}

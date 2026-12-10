@@ -6,7 +6,7 @@ use crate::{
 };
 use leptos::prelude::*;
 
-pub(crate) fn controls(controller: Controller) -> impl IntoView {
+pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView) {
     let list = RwSignal::new(AddinList::default());
     let status = RwSignal::new(String::new());
     let path = RwSignal::new(String::new());
@@ -60,7 +60,23 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
     let can_load_path = move || native() || with_server();
     let vba_path = move || path.with(|path| is_vba_path(path.trim().trim_matches('"')));
     let file_picker = crate::app::native_file_picker();
-    view! {
+    let ribbon_error = RwSignal::new(String::new());
+    let run_ribbon = move |request| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        ribbon_error.set(String::new());
+        controller.ask_result(request, move |reply| {
+            busy.set(false);
+            match reply {
+                Ok(Reply::Addins(next)) => list.set(next),
+                Ok(other) => ribbon_error.set(format!("Unexpected answer: {other:?}")),
+                Err(message) => ribbon_error.set(message),
+            }
+        });
+    };
+    let menu = view! {
         <details class="dc-file-menu dc-addin-menu" data-dnacalc="addin-menu">
             <summary data-dnacalc="addin-toggle">
                 "Add-ins "
@@ -186,7 +202,9 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                 </ul>
             </div>
         </details>
-    }
+    };
+    let ribbon = crate::addin_ribbon::controls(list, ribbon_error, run_ribbon);
+    (menu, ribbon)
 }
 
 fn is_vba_path(path: &str) -> bool {

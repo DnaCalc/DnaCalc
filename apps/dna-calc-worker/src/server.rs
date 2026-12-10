@@ -932,6 +932,7 @@ impl Server {
                 Request::LoadAddinNative
                 | Request::LoadAddin { .. }
                 | Request::LoadVbaAddin { .. }
+                | Request::AddinRibbonAction { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).
@@ -2168,6 +2169,11 @@ impl Server {
     pub fn set_msgbox_handler(&mut self, handler: std::sync::Arc<calc_host_vba::MsgBoxHandler>) {
         self.dialog_answers.msgbox_handler = Some(handler);
         self.has_dialog_answers = true;
+    }
+
+    /// Supplies the page's dialog answers to a callback dispatched by the add-in host.
+    pub fn addin_dialogs(&self) -> calc_host_vba::DialogAnswers {
+        self.dialog_answers.clone()
     }
 
     /// The formula policy for the open workbook at the level in force: Off denies its

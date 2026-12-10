@@ -713,7 +713,7 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
     ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
-        self.run_with_arguments(module, name, None, arguments, max_steps)
+        self.run_with_arguments(module, name, None, arguments, max_steps, false)
     }
 
     /// Run a host callback with a live Automation object as its first argument.
@@ -730,7 +730,23 @@ impl super::LoadedProject {
     ) -> Result<ProcedureResult, ProcedureError> {
         let object = projection::wrap_object(model.clone(), target, None, None);
         let argument = calcvba_runtime::Variant::from_object_ref(object.object_ref());
-        self.run_with_arguments(module, name, Some(argument), arguments, max_steps).0
+        self.run_with_arguments(module, name, Some(argument), arguments, max_steps, false).0
+    }
+
+    /// Call a public host getter. A Sub returns its final ByRef argument and a
+    /// Function returns its result.
+    pub fn run_object_getter(
+        &self,
+        module: &str,
+        name: &str,
+        model: &Rc<dyn ObjectModel>,
+        target: ObjectRef,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+    ) -> Result<ProcedureResult, ProcedureError> {
+        let object = projection::wrap_object(model.clone(), target, None, None);
+        let argument = calcvba_runtime::Variant::from_object_ref(object.object_ref());
+        self.run_with_arguments(module, name, Some(argument), arguments, max_steps, true).0
     }
 
     fn run_with_arguments(
@@ -740,6 +756,7 @@ impl super::LoadedProject {
         leading: Option<calcvba_runtime::Variant>,
         arguments: &[ProcedureArg],
         max_steps: u64,
+        getter: bool,
     ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
         // A nested run (`Application.Run` from a procedure) leaves its denials in the log for the
         // outermost run to return.
@@ -750,7 +767,7 @@ impl super::LoadedProject {
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
-        let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0);
+        let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0, getter);
         let result = if depth == 0 && result.is_ok() {
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
                 api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
@@ -779,6 +796,7 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
         nested: bool,
+        getter: bool,
     ) -> Result<ProcedureResult, ProcedureError> {
         use calcvba_runtime::Variant;
         let procedure = api::Session::procedures(&*self.session)
@@ -792,7 +810,16 @@ impl super::LoadedProject {
             .ok_or_else(|| ProcedureError::Unknown(format!("{module}.{name}")))?;
         let bound = api::Session::bind(&*self.session, module, name, procedure.kind)
             .map_err(map_error)?;
-        let parameters = &procedure.parameters;
+        let parameters = procedure.parameters.as_slice();
+        let (output, parameters) = if getter && procedure.kind == api::ProcedureKind::Sub {
+            let (output, inputs) = parameters.split_last().ok_or(ProcedureError::Arguments)?;
+            if !output.by_ref || output.param_array {
+                return Err(ProcedureError::Arguments);
+            }
+            (Some(output), inputs)
+        } else {
+            (None, parameters)
+        };
         let scalar_start = usize::from(leading.is_some());
         if arguments.len() + scalar_start > parameters.len() {
             return Err(ProcedureError::Arguments);
@@ -843,28 +870,45 @@ impl super::LoadedProject {
         // `Application.Run` from a running procedure runs on that run: inside its spreadsheet
         // context and refusal scope, with the budget it has left. With no run active on this
         // thread it is the ordinary top-level call.
-        let reentrant = api::Session::call_bound_reentrant(&*self.session, &bound, &args);
-        let outcome = match reentrant {
-            Err(api::Error::Reentry) => {
-                // No procedure of this session is running further up this thread: a top-level call.
-                // Nested inside another session's run (a macro of another workbook), the spreadsheet
-                // context of that run is already in place.
-                let call = || {
-                    EVENT_SCOPE.set((None, lease, &refused), || {
-                        api::Session::call_bound(&*self.session, &bound, &args, max_steps).map_err(
-                            |e| {
-                                *failure.borrow_mut() = Some(e);
-                                crate::runtime::Error::Backend(String::new())
-                            },
-                        )
-                    })
-                };
-                if nested { call() } else { crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call) }
+        let outcome = if let Some(output) = output {
+            let call = || {
+                EVENT_SCOPE.set((None, lease, &refused), || {
+                    call_getter(&*self.session, &bound, parameters, &output.ty, &args, max_steps)
+                        .map_err(|error| {
+                            *failure.borrow_mut() = Some(error);
+                            crate::runtime::Error::Backend(String::new())
+                        })
+                })
+            };
+            crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
+        } else {
+            let reentrant = api::Session::call_bound_reentrant(&*self.session, &bound, &args);
+            match reentrant {
+                Err(api::Error::Reentry) => {
+                    // No procedure of this session is running further up this thread: a top-level call.
+                    // Nested inside another session's run (a macro of another workbook), the spreadsheet
+                    // context of that run is already in place.
+                    let call = || {
+                        EVENT_SCOPE.set((None, lease, &refused), || {
+                            api::Session::call_bound(&*self.session, &bound, &args, max_steps).map_err(
+                                |e| {
+                                    *failure.borrow_mut() = Some(e);
+                                    crate::runtime::Error::Backend(String::new())
+                                },
+                            )
+                        })
+                    };
+                    if nested {
+                    call()
+                } else {
+                    crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
+                }
+                }
+                other => other.map_err(|e| {
+                    *failure.borrow_mut() = Some(e);
+                    crate::runtime::Error::Backend(String::new())
+                }),
             }
-            other => other.map_err(|e| {
-                *failure.borrow_mut() = Some(e);
-                crate::runtime::Error::Backend(String::new())
-            }),
         };
         if let Some(refusal) = refused.into_inner() {
             return Err(match refusal {
@@ -910,6 +954,57 @@ impl super::LoadedProject {
                 _ => ProcedureResult::Other(format!("{other:?}")),
             },
         })
+    }
+}
+
+
+/// Invoke a Sub getter with host storage for its ByRef result.
+fn call_getter(
+    session: &impl api::Session,
+    bound: &api::BoundProcedure,
+    parameters: &[api::Parameter],
+    result: &api::Type,
+    inputs: &[calcvba_runtime::Variant],
+    max_steps: u64,
+) -> Result<calcvba_runtime::Variant, api::Error> {
+    use api::{Type, Value, ValueType};
+    use calcvba_runtime::Variant;
+    let mismatch = || api::Error::ArgumentMismatch;
+    let mut args = parameters.iter().zip(inputs).map(|(parameter, value)| {
+        Ok(match parameter.ty {
+            Type::Variant => Value::Variant(value.clone()),
+            Type::Object { .. } => {
+                let object = value.as_object_ref().ok_or_else(mismatch)?;
+                let object = api::HostObject::from_object_ref(&object).ok_or_else(mismatch)?;
+                Value::Object(Some(object))
+            }
+            Type::String => Value::String(value.as_bstr().ok_or_else(mismatch)?),
+            Type::Boolean => Value::Boolean(value.as_bool().ok_or_else(mismatch)?),
+            Type::Long => Value::Long(value.as_i32().ok_or_else(mismatch)?),
+            Type::Double => Value::Double(value.as_f64().ok_or_else(mismatch)?),
+            _ => return Err(mismatch()),
+        })
+    }).collect::<Result<Vec<_>, _>>()?;
+    args.push(match result {
+        Type::Variant => Value::Variant(Variant::empty()),
+        Type::String => Value::String("".into()),
+        Type::Boolean => Value::Boolean(false),
+        Type::Long => Value::Long(0),
+        Type::Double => Value::Double(0.0),
+        _ => return Err(mismatch()),
+    });
+    let carriers: Vec<_> = args.iter().map(Value::ty).collect();
+    let bound = session.type_bound_values(bound, &carriers, ValueType::Void)?;
+    session.call_values_with_writebacks(&bound, &mut args, &mut api::TypedContext {
+        remaining_blocks: max_steps,
+    })?;
+    match args.pop() {
+        Some(Value::Variant(value)) => Ok(value),
+        Some(Value::String(value)) => Ok(Variant::from_string(value)),
+        Some(Value::Boolean(value)) => Ok(Variant::from_bool(value)),
+        Some(Value::Long(value)) => Ok(Variant::from_i32(value)),
+        Some(Value::Double(value)) => Ok(Variant::from_f64(value)),
+        _ => Err(mismatch()),
     }
 }
 
