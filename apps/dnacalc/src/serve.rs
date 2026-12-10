@@ -1704,7 +1704,8 @@ End Function
                 crate::session::recalculate(session).unwrap_or_else(|failure| panic!("{}", failure.message));
                 let check = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
                 let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
-                let cells = crate::session::project(session, vec![at, check, install]);
+                let ribbon = calc_host::value::CellKey::new(sheet, 1, 3).unwrap();
+                let cells = crate::session::project(session, vec![at, check, install, ribbon]);
                 let output = crate::session::cell_json(session, &cells[0]);
                 if loaded {
                     let value = output["value"]["value"].as_str().unwrap();
@@ -1715,6 +1716,8 @@ End Function
                     assert_eq!(parts[1], parts[3]);
                     let written = crate::session::cell_json(session, &cells[1]);
                     assert_eq!(written["value"]["value"], 42.0);
+                    let loaded_ribbon = crate::session::cell_json(session, &cells[3]);
+                    assert_eq!(loaded_ribbon["value"]["value"], 109.0);
                 } else {
                     assert_eq!(output["value"]["value"], "Name", "{output}");
                 }

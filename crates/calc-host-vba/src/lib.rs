@@ -16,6 +16,7 @@ use std::{
 };
 
 mod addin;
+mod ribbon;
 mod forms;
 mod trust;
 pub use addin::VbaAddin;

@@ -713,6 +713,34 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
     ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
+        self.run_with_arguments(module, name, None, arguments, max_steps)
+    }
+
+    /// Run a host callback with a live Automation object as its first argument.
+    /// The host supplies the model and identity. The VBA caller receives a service-backed
+    /// object exposing the descriptor interface.
+    pub fn run_object_callback(
+        &self,
+        module: &str,
+        name: &str,
+        model: &Rc<dyn ObjectModel>,
+        target: ObjectRef,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+    ) -> Result<ProcedureResult, ProcedureError> {
+        let object = projection::wrap_object(model.clone(), target, None, None);
+        let argument = calcvba_runtime::Variant::from_object_ref(object.object_ref());
+        self.run_with_arguments(module, name, Some(argument), arguments, max_steps).0
+    }
+
+    fn run_with_arguments(
+        &self,
+        module: &str,
+        name: &str,
+        leading: Option<calcvba_runtime::Variant>,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+    ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
         // A nested run (`Application.Run` from a procedure) leaves its denials in the log for the
         // outermost run to return.
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
@@ -722,7 +750,7 @@ impl super::LoadedProject {
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
-        let result = self.run_inner(module, name, arguments, max_steps, depth > 0);
+        let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0);
         let result = if depth == 0 && result.is_ok() {
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
                 api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
@@ -747,6 +775,7 @@ impl super::LoadedProject {
         &self,
         module: &str,
         name: &str,
+        leading: Option<calcvba_runtime::Variant>,
         arguments: &[ProcedureArg],
         max_steps: u64,
         nested: bool,
@@ -764,7 +793,8 @@ impl super::LoadedProject {
         let bound = api::Session::bind(&*self.session, module, name, procedure.kind)
             .map_err(map_error)?;
         let parameters = &procedure.parameters;
-        if arguments.len() > parameters.len() {
+        let scalar_start = usize::from(leading.is_some());
+        if arguments.len() + scalar_start > parameters.len() {
             return Err(ProcedureError::Arguments);
         }
         // An optional slot can be omitted in the middle of the argument list.
@@ -774,15 +804,16 @@ impl super::LoadedProject {
             }
             Ok(p.default.clone().unwrap_or_else(|| Variant::from_error_code(-2147352572)))
         };
-        let mut args: Vec<Variant> = arguments
+        let mut args: Vec<Variant> = leading.into_iter().collect();
+        let scalars = arguments
             .iter()
-            .enumerate()
-            .map(|(position, a)| Ok(match a {
+            .zip(&parameters[scalar_start..])
+            .map(|(a, parameter)| Ok(match a {
                 ProcedureArg::Empty => Variant::empty(),
-                ProcedureArg::Missing => return default(&parameters[position]),
+                ProcedureArg::Missing => return default(parameter),
                 ProcedureArg::Bool(b) => Variant::from_bool(*b),
                 // A number takes the declared numeric type, as VBA's own call coerces it.
-                ProcedureArg::Number(n) => match parameters[position].ty {
+                ProcedureArg::Number(n) => match parameter.ty {
                     api::Type::Long if n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) => {
                         Variant::from_i32(*n as i32)
                     }
@@ -801,7 +832,8 @@ impl super::LoadedProject {
                 },
                 ProcedureArg::Text(t) => Variant::from_string(t.as_str()),
             }))
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        args.extend(scalars);
         for parameter in parameters.iter().skip(args.len()) {
             args.push(default(parameter)?);
         }

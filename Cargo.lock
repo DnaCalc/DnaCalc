@@ -475,12 +475,12 @@ dependencies = [
 name = "calc-com-host"
 version = "0.1.0"
 dependencies = [
+ "calc-doc",
  "calc-func",
  "calc-host",
  "calc-object-model",
  "calc-value",
  "calc-xll-host",
- "roxmltree",
  "serde",
  "serde_json",
  "windows",
