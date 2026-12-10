@@ -17869,6 +17869,27 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
     assert_eq!(text(&model, &reverted, "Name"), "Normal");
 }
 
+/// xlCellTypeLastCell returns the worksheet's last used cell even when called on A1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__special_cells_last_cell_uses_the_worksheet_extent() {
+    let (_host, model, sheet) = blank_report();
+    let app = model.application();
+    let active_cell = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+    let last = |target: &ObjectRef| {
+        let cell = obj(invoke_kind(
+            &model, target, "SpecialCells", InvokeKind::Method, vec![AutoValue::I4(11)],
+        ).unwrap());
+        text(&model, &cell, "Address")
+    };
+    assert_eq!(last(&active_cell), "$A$1");
+    let values = range(&model, "C5");
+    invoke_kind(&model, &values, "Value2", InvokeKind::Put, vec![AutoValue::I4(17)]).unwrap();
+    assert_eq!(last(&active_cell), "$C$5");
+    let whole_sheet = obj(invoke(&model, &sheet, "Cells", vec![]).unwrap());
+    assert_eq!(last(&whole_sheet), "$C$5");
+}
+
 /// Excel mac1 Windows case 4: with A3 as the first unfrozen cell, SmallScroll Down:=1 scrolls to row 4.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

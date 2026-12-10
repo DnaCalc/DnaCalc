@@ -1,6 +1,9 @@
 //! Workbook collections and Range geometry, resolved against the current session on every call.
 use super::*;
 use calc_object_model::ReportItem;
+use calc_session_types::SheetBoundary;
+
+const XL_CELL_TYPE_LAST_CELL: i64 = 11;
 
 impl WorkbookAutomation {
     pub(super) fn register_navigation(handlers: &mut Handlers<Self>) {
@@ -36,6 +39,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "Offset", InvokeKind::Get, Self::range_offset);
         handlers.on("Range", "Resize", InvokeKind::Get, Self::range_resize);
         handlers.on("Range", "Areas", InvokeKind::Get, Self::range_areas);
+        handlers.on("Range", "SpecialCells", InvokeKind::Method, Self::range_special_cells);
         handlers.on(
             "Range",
             "EntireRow",
@@ -428,6 +432,32 @@ impl WorkbookAutomation {
             )
         })
     }
+
+    /// `xlCellTypeLastCell` is the same worksheet boundary as Ctrl+End.
+    fn range_special_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 || call.arg(0).is_missing() {
+            return Err(geometry::bad_count());
+        }
+        let unsupported = |what| AutoError::not_modelled(what, "dc-oxh8w");
+        if geometry::integer(call.arg(0))? != XL_CELL_TYPE_LAST_CELL || !call.arg(1).is_missing() {
+            return Err(unsupported("Range.SpecialCells Type or Value"));
+        }
+        self.with_range(target, |access, _, range, _| {
+            let [area] = range.areas() else {
+                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) on multiple areas"));
+            };
+            if area.cell_count() != 1 && *area != GridArea::full_sheet(area.sheet()) {
+                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) on a partial range"));
+            }
+            let Access::Session(session, _) = access else {
+                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) inside a worksheet invocation"));
+            };
+            let at = crate::sheet_boundary(session.host(), area.first(), SheetBoundary::UsedEnd)
+                .ok_or_else(geometry::type_mismatch)?;
+            self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells)
+        })
+    }
+
     fn areas_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             if call.args.len() != 1 {
