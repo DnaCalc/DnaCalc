@@ -10807,6 +10807,47 @@ mod async_contract {
             "only two topics: {seen:?}"
         );
     }
+    /// A volatile cell and a newly connected topic (dc-5rwgm): the connection's own ConnectData
+    /// value is admitted in the step that read it and is no new volatile epoch, so the volatile
+    /// cell computed in that step stays certified. A later refresh is one: the volatile cell
+    /// recalculates with it, as an unrelated NOW cell did with each RTD refresh in Excel (ww9).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn contract_p03_a_volatile_cell_stays_certified_when_a_topic_connects_and_follows_refreshes() {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        book.set_rtd_connector(Rc::new(NamingConnector(Rc::default())));
+        enter(&mut book, at(s, "A1"), "=RAND()");
+        drain(&mut book);
+        enter(&mut book, at(s, "B1"), "=RTD(\"Probe.Progid\",,\"t\")+1");
+        book.dispatch(SkinIntent::Recalculate);
+        drain(&mut book);
+        let first = calculated(book.host(), at(s, "A1"));
+        assert!(
+            first.as_ref().and_then(|v| v.as_number()).is_some(),
+            "the volatile cell is calculated, not failed: {first:?}"
+        );
+        assert_eq!(
+            calculated(book.host(), at(s, "B1")),
+            Some(CalcValue::number(2.0))
+        );
+        let topic = calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()]);
+        assert_eq!(
+            book.update_rtd(topic, RtdLease(9), 2, CalcValue::number(5.0)),
+            calc_host::RtdDisposition::Accepted
+        );
+        book.dispatch(SkinIntent::Recalculate);
+        drain(&mut book);
+        assert_eq!(
+            calculated(book.host(), at(s, "B1")),
+            Some(CalcValue::number(6.0))
+        );
+        let after = calculated(book.host(), at(s, "A1"));
+        assert!(
+            after.as_ref().and_then(|v| v.as_number()).is_some() && after != first,
+            "the volatile cell recalculated with the refresh: {first:?} then {after:?}"
+        );
+    }
     /// Without an owner connector no RTD server can be started: Excel's answer for a ProgID
     /// with no server, #N/A, whatever the server and topics (Excel 16.0.20527: 1,546 Touchstone
     /// calls over random ProgIDs, servers and topics); an error argument is that error.
