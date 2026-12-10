@@ -18578,6 +18578,70 @@ fn dc_oxh8w_71__advanced_filter_copies_matching_records() {
     assert!(matches!(inplace, Ok(AutoValue::Bool(true))), "{inplace:?}");
 }
 
+/// Filter edits use the current protection state after unprotecting an imported worksheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn auto_filter_can_change_after_unprotecting_an_imported_sheet() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["Qty"], &["5"], &["15"]]);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
+    let mut saved = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved)
+        .unwrap();
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(saved)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let data = range(&model, "A1:A3");
+    let filter = || {
+        invoke_kind(
+            &model,
+            &data,
+            "AutoFilter",
+            InvokeKind::Method,
+            vec![AutoValue::I4(1), AutoValue::text(">10")],
+        )
+    };
+    assert!(matches!(
+        invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert_eq!(excel_error(filter()).0, 1004);
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(
+        invoke(&model, &sheet, "ProtectContents", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+    assert!(matches!(filter().unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(
+        invoke(&model, &sheet, "FilterMode", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    {
+        let session = host.session.borrow();
+        let state = session.host();
+        let filtered = state
+            .model()
+            .definitions()
+            .auto_filter(state.sheets()[0].id())
+            .unwrap();
+        assert_eq!(filtered.filtered_rows.iter().copied().collect::<Vec<_>>(), vec![2]);
+    }
+    invoke_kind(&model, &data, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(
+        invoke(&model, &sheet, "AutoFilterMode", vec![]).unwrap(),
+        AutoValue::Bool(false)
+    ));
+}
+
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
 /// host's own AutoFilter command; Worksheet.AutoFilterMode, FilterMode and ShowAllData read and clear it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

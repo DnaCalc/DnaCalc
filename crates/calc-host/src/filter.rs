@@ -170,15 +170,19 @@ fn label(at: CellKey) -> String {
 fn literal(s: &str) -> String {
     s.replace('~', "~~").replace('*', "~*").replace('?', "~?")
 }
-fn validate_area(host: &HostState, area: GridArea, table: Option<&str>) -> Result<(), String> {
-    if host.model().sheet_by_id(area.sheet()).is_none()
-        || host
-            .loaded()
-            .sheet(area.sheet())
-            .is_some_and(|s| s.protected() || s.is_macro_sheet())
+fn validate_editable_sheet(host: &HostState, sheet: SheetId) -> Result<(), String> {
+    if host.model().sheet_by_id(sheet).is_none()
+        || host.loaded().sheet(sheet).is_some_and(|loaded| {
+            loaded.is_macro_sheet() || (loaded.protected() && host.sheet_contents_protected(sheet))
+        })
     {
         return Err(refusal("requires an editable worksheet"));
     }
+    Ok(())
+}
+
+fn validate_area(host: &HostState, area: GridArea, table: Option<&str>) -> Result<(), String> {
+    validate_editable_sheet(host, area.sheet())?;
     if area.row_count() < 2 || area.row_count() > 32769 || area.column_count() > 256 {
         return Err(refusal(
             "supports a header and 1–32768 data rows in at most 256 columns",
@@ -377,14 +381,8 @@ pub(crate) fn prepare_for(
     {
         return Err("AutoFilter visibility with this imported outline is not modelled (dc-971p); nothing changed".into());
     }
-    // Removal is explicit; protected sheets still refuse before changing any authored state.
-    if host
-        .loaded()
-        .sheet(sheet)
-        .is_some_and(|s| s.protected() || s.is_macro_sheet())
-    {
-        return Err(refusal("requires an editable worksheet"));
-    }
+    // Removal also reaches this check without validating an area.
+    validate_editable_sheet(host, sheet)?;
     let mut edits = if next.as_ref() == old {
         Vec::new()
     } else {
