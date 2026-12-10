@@ -1,7 +1,10 @@
 //! Keep the source series records when moving them into or out of the chart filter extension.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{C, ChartPlot, Patch, RawTag, Reader, SaveRefusal, Splice, XmlPart};
+use super::{
+    C, ChartPlot, ChartSeries, Patch, RawTag, Reader, SaveRefusal, Splice, XmlEvent, XmlPart,
+    series_source,
+};
 use crate::load::{
     chart::{FILTER_CHART_NAMESPACE, FILTER_EXTENSION, filtered_series_element},
     manifest::{Node, tree},
@@ -81,10 +84,40 @@ fn isolated_child(xml: &XmlPart, parent: &Node, child: &Node) -> bool {
             .all(u8::is_ascii_whitespace)
 }
 
+fn rewrite_source(
+    xml: &XmlPart,
+    plot: &Node,
+    node: &Node,
+    old: &ChartSeries,
+    new: &ChartSeries,
+    kind: &str,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let original = &xml.bytes()[node.start_tag.0..node.start_tag.1];
+    let mut scoped = tag(xml, node).with_inherited_namespaces(&tag(xml, plot));
+    scoped.extend_from_slice(&xml.bytes()[node.start_tag.1..node.end_tag.1]);
+    let element = xml.with_bytes(scoped);
+    let mut reader = Reader::new(&element);
+    let (XmlEvent::Start(root), span) = reader.expect()? else {
+        return Err(reader.invalid("The retained chart series has no root element"));
+    };
+    if !root.name.is(C, "ser") {
+        return Err(reader.invalid("The retained chart source is not a series"));
+    }
+    let mut edits = vec![(span, original.to_vec())];
+    series_source(&element, &mut reader, span, old, new, kind, kind, None, &mut edits)?;
+    edits.sort_by_key(|edit| edit.0);
+    let mut splice = Splice::new(element.bytes());
+    for (span, bytes) in edits {
+        splice.replace(span, &bytes);
+    }
+    Ok(splice.finish())
+}
+
 pub(super) fn rewrite(
     xml: &XmlPart,
     reader: &mut Reader<'_>,
     root: (usize, usize),
+    before: &ChartPlot,
     plot: &ChartPlot,
     patches: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
@@ -92,26 +125,31 @@ pub(super) fn rewrite(
     let wrapper = filtered_series_element(&plot.kind)
         .ok_or_else(|| refusal(xml, "Saving filters for this chart family is not modelled"))?;
     let scope = xml.with_bytes(element_source_at(xml, root.0)?);
-    let plot_xml = tree(&scope).map_err(|error| Reader::new(xml).invalid(error.to_string()))?;
+    let plot_xml = tree(&scope).map_err(|error| reader.invalid(error.to_string()))?;
     let invalid = || {
         refusal(
             xml,
             "The chart filter records do not match the retained plot series",
         )
     };
-    let flags: BTreeMap<_, _> = plot
+    let series: BTreeMap<_, _> = before
         .series
         .iter()
-        .map(|series| (series.index, series.filtered))
+        .zip(&plot.series)
+        .map(|(old, new)| (old.index, (old, new)))
         .collect();
     let mut found = BTreeSet::new();
     let mut orders = BTreeSet::new();
-    let mut retained = |node: &Node| {
+    let mut retained = |node: &Node, was_filtered| {
         let (index, order) = series_key(node).ok_or_else(invalid)?;
         if node.start_tag.1 == node.end_tag.0 || !found.insert(index) || !orders.insert(order) {
             return Err(invalid());
         }
-        Ok((order, *flags.get(&index).ok_or_else(invalid)?))
+        let &(old, new) = series.get(&index).ok_or_else(invalid)?;
+        if old.filtered != was_filtered {
+            return Err(invalid());
+        }
+        Ok((order, old, new))
     };
     let mut edits = vec![(plot_xml.start_tag, xml.bytes()[root.0..root.1].to_vec())];
     let mut existing = Vec::new();
@@ -121,7 +159,7 @@ pub(super) fn rewrite(
         .iter()
         .filter(|child| child.element.name.is(C, "ser"))
     {
-        let (order, filtered) = retained(node)?;
+        let (order, old, new) = retained(node, false)?;
         if existing
             .last()
             .is_some_and(|&(previous, _, _)| previous >= order)
@@ -129,7 +167,7 @@ pub(super) fn rewrite(
             return Err(invalid());
         }
         existing.push((order, node.start_tag.0, node.end_tag.1));
-        if filtered {
+        if new.filtered {
             open_extension(&mut hidden, wrapper);
             hidden.extend(moved_series(
                 &scope,
@@ -139,6 +177,9 @@ pub(super) fn rewrite(
             ));
             close_extension(&mut hidden, wrapper);
             edits.push((node.whole(), Vec::new()));
+        } else if old.categories != new.categories || old.values != new.values {
+            let bytes = rewrite_source(&scope, &plot_xml, node, old, new, &plot.kind)?;
+            edits.push((node.whole(), bytes));
         }
     }
     let mut lists = plot_xml
@@ -171,8 +212,8 @@ pub(super) fn rewrite(
                 if series.next().is_some() {
                     return Err(invalid());
                 }
-                let (order, filtered) = retained(series_node)?;
-                if !filtered {
+                let (order, _, new) = retained(series_node, true)?;
+                if !new.filtered {
                     if !isolated_child(&scope, entry, series_node)
                         || !entry.element.attributes.is_empty()
                     {
@@ -197,7 +238,7 @@ pub(super) fn rewrite(
             }
         }
     }
-    if found.len() != flags.len() {
+    if found.len() != series.len() {
         return Err(invalid());
     }
 

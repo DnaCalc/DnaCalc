@@ -10955,6 +10955,43 @@ fn dc_oxh8w_3_filtering_keeps_full_series_positions() {
     let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
     assert_eq!(series.iter().map(|entry| (entry.index, entry.filtered)).collect::<Vec<_>>(),
         [(0, true), (1, false), (2, false)]);
+
+    let hidden_source = series[0].clone();
+    let (host, model) = setup_session(reopened);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+    let visible = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
+    invoke_kind(&model, &visible, "XValues", InvokeKind::Put, vec![AutoValue::text("=Sheet1!$B$1:$B$3")]).unwrap();
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
+    assert_eq!(series[0], hidden_source);
+    assert_eq!(series[2].categories.as_ref().unwrap().formula.as_deref(), Some("Sheet1!$B$1:$B$3"));
+
+    let (host, model) = setup_session(reopened);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+    let visible = obj(invoke_kind(&model, &chart, "SeriesCollection", InvokeKind::Method, vec![AutoValue::I4(2)]).unwrap());
+    invoke_kind(&model, &visible, "Values", InvokeKind::Put, vec![AutoValue::text("=Sheet1!$C$1:$C$3")]).unwrap();
+    let hidden = obj(invoke_kind(&model, &chart, "FullSeriesCollection", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    invoke_kind(&model, &hidden, "IsFiltered", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = HostSession::open(
+        Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap();
+    let sheet = reopened.host().sheets()[0].id();
+    let series = &reopened.host().model().definitions().charts(sheet)[0].plots[0].series;
+    let mut restored = hidden_source;
+    restored.filtered = false;
+    assert_eq!(series[0], restored);
+    assert_eq!(series[2].values.as_ref().unwrap().formula.as_deref(), Some("Sheet1!$C$1:$C$3"));
 }
 
 /// Excel 16.0.20625, wh1: hidden source bands change both series collections and their points.

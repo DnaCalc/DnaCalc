@@ -1020,15 +1020,20 @@ fn plot_series(
     after: &ChartPlot,
     patches: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
+    let changed = plot_type_changed(before, after);
     if has_filtered_series(before) || has_filtered_series(after) {
-        let only_filter_changed = before.series.len() == after.series.len()
+        let filters_or_visible_sources_changed = before.series.len() == after.series.len()
             && before.series.iter().zip(&after.series).all(|(old, new)| {
                 let mut retained = new.clone();
                 retained.filtered = old.filtered;
+                if !old.filtered && !new.filtered {
+                    retained.categories = old.categories.clone();
+                    retained.values = old.values.clone();
+                }
                 &retained == old
             });
-        if only_filter_changed && !plot_type_changed(before, after) {
-            return filter::rewrite(xml, reader, root, after, patches);
+        if filters_or_visible_sources_changed && !changed {
+            return filter::rewrite(xml, reader, root, before, after, patches);
         }
         return Err(SaveRefusal::ChartNotModelled {
             part: xml.name().to_owned(),
@@ -1036,7 +1041,6 @@ fn plot_series(
             owner: "dc-oxh8w.3",
         });
     }
-    let changed = plot_type_changed(before, after);
     let converted = before.kind != after.kind;
     if converted {
         patches.push((root, renamed_tag(xml, root, &after.kind)));
