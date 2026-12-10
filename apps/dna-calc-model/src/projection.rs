@@ -987,6 +987,10 @@ pub enum Request {
         sheet: Sheet,
         revision: u64,
     },
+    /// Begin printing from the preview's Print button.
+    PreparePrint { sheet: Sheet, revision: u64 },
+    /// Deliver the grid double-click before the default edit action.
+    DoubleClickCell { at: Key },
     InspectTemplate,
     OpenTemplate {
         name: String,
@@ -1438,6 +1442,8 @@ impl Request {
                 | Self::RunVbaProcedure { .. }
                 | Self::ClickShape { .. }
                 | Self::PressF12
+                | Self::PreparePrint { .. }
+                | Self::DoubleClickCell { .. }
                 | Self::Intent(_)
                 | Self::LoadVbaModule { .. }
                 | Self::LoadVbaProject { .. }
@@ -1953,6 +1959,12 @@ pub enum Reply {
     ShapePicture(Option<String>),
     PageSetup(Result<crate::printing::PageSetupState, String>),
     PrintPreview(Result<crate::printing::PrintDocument, String>),
+    /// The new workbook state and print snapshot. Cancellation yields no document.
+    PreparedPrint {
+        document: Result<Option<crate::printing::PrintDocument>, String>,
+        outcome: Outcome,
+    },
+    DoubleClickCell { cancelled: bool, outcome: Outcome },
     TemplateFormat(FileFormat),
     FilterValues {
         revision: u64,

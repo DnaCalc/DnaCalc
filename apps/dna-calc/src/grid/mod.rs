@@ -1711,7 +1711,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
         }
         if let Some(HitTarget::Cell { row, col }) = point(&ev) {
             move_to(row, col);
-            controller.begin_edit(EditOrigin::Cell, None);
+            controller.double_click_cell(row, col);
         }
     };
 

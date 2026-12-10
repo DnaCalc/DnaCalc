@@ -7760,6 +7760,52 @@ fn dc_oxh8w_8__print_members_register_where_the_descriptor_describes_them() {
     assert!(implemented.contains(&"VPageBreaks.Add (Method)".to_owned()));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oxh8w_55_automation_print_delivers_cancel_and_ignores_footer_changes() {
+    struct BeforePrint {
+        model: Rc<WorkbookAutomation>,
+        setup: ObjectRef,
+        calls: Cell<u32>,
+        cancel: Cell<bool>,
+    }
+    impl WorkbookEventObserver for BeforePrint {
+        fn document_event(
+            &self,
+            session: &mut HostSession,
+            _: &DocumentEvent,
+            cancel: &mut bool,
+        ) -> Result<(), String> {
+            self.calls.set(self.calls.get() + 1);
+            self.model.with_event_session(session, false, || {
+                invoke_kind(&self.model, &self.setup, "RightFooter", InvokeKind::Put,
+                    vec![AutoValue::text("from handler")]).unwrap();
+                assert_eq!(text(&self.model, &self.setup, "RightFooter"), "original");
+            });
+            *cancel = self.cancel.get();
+            Ok(())
+        }
+    }
+    let (host, model) = setup();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+    invoke_kind(&model, &setup, "RightFooter", InvokeKind::Put,
+        vec![AutoValue::text("original")]).unwrap();
+    let event = Rc::new(BeforePrint {
+        model: model.clone(), setup: setup.clone(), calls: Cell::new(0), cancel: Cell::new(true),
+    });
+    let _observation = host.session.borrow_mut().add_workbook_event_observer(event.clone());
+    for (index, member) in ["PrintPreview", "PrintOut"].into_iter().enumerate() {
+        assert!(matches!(invoke_kind(&model, &sheet, member, InvokeKind::Method, vec![]).unwrap(), AutoValue::Empty));
+        assert_eq!(event.calls.get(), index as u32 + 1);
+        assert_eq!(text(&model, &setup, "RightFooter"), "original");
+    }
+    event.cancel.set(false);
+    assert!(matches!(invoke_kind(&model, &sheet, "PrintOut", InvokeKind::Method, vec![]),
+        Err(AutoError::NotModelled { what, .. }) if what.contains("output from Automation")));
+    assert_eq!(event.calls.get(), 3);
+}
+
 /// Excel 16.0.20625, mac1 Windows answers case 6.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

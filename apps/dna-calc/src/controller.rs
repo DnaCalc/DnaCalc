@@ -633,6 +633,54 @@ impl Controller {
         });
     }
 
+    pub(crate) fn double_click_cell(&self, row: u32, column: u32) {
+        let Some(at) = self.sheet.get_untracked().and_then(|sheet| CellKey::new(sheet, row, column).ok()) else {
+            return;
+        };
+        let controller = *self;
+        let generation = self.generation.get_untracked();
+        self.send_command(Request::DoubleClickCell { at: Key::of(at) }, None, move |reply, _| {
+            if controller.generation.get_untracked() != generation {
+                return;
+            }
+            match reply {
+                Ok(Reply::DoubleClickCell { cancelled, outcome }) => {
+                    controller.applied(&outcome, true);
+                    if !cancelled && controller.active_key_untracked() == Some(at) {
+                        controller.begin_edit(EditOrigin::Cell, None);
+                    }
+                }
+                Err(reason) => controller.say(reason, true),
+                _ => controller.say("The workbook did not answer the double-click", true),
+            }
+        });
+    }
+
+    pub(crate) fn prepare_print(
+        &self,
+        sheet: Sheet,
+        revision: u64,
+        answer: impl FnOnce(Result<Option<dna_calc_model::printing::PrintDocument>, String>) + 'static,
+    ) {
+        let controller = *self;
+        let generation = self.generation.get_untracked();
+        self.send_command(Request::PreparePrint { sheet, revision }, None, move |reply, _| {
+            if controller.generation.get_untracked() != generation {
+                answer(Err("The workbook was replaced before printing".into()));
+                return;
+            }
+            let result = match reply {
+                Ok(Reply::PreparedPrint { document, outcome }) => {
+                    controller.applied(&outcome, true);
+                    document
+                }
+                Err(reason) => Err(reason),
+                _ => Err("The workbook did not answer Print".into()),
+            };
+            answer(result);
+        });
+    }
+
     /// A local query owns its unavailable state without overwriting the last workbook action.
     pub fn ask_result(
         &self,
