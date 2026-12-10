@@ -8,7 +8,7 @@ use calc_host::automation::{
 use calc_macro_security::MacroSecurity;
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, Call, ObjectKey, ObjectModel, ObjectRef};
-use calc_office_js::wire::{FromServer, ToServer};
+use calc_office_js::wire::{BatchError, BatchReply, FromServer, Reply, Request, ToServer};
 use calc_office_js::{Executor, OfficeEventBuffer};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -84,9 +84,23 @@ impl OfficeConnection {
                         reply,
                     }
                 }
-                None => FromServer::Failed {
-                    id: Some(message.id),
-                    message: "The Office add-in's workbook closed".into(),
+                None => FromServer::Reply {
+                    id: message.id,
+                    reply: match message.request {
+                        Request::AutomationBatch(batch) => Reply::AutomationBatch(BatchReply {
+                            batch_id: batch.batch_id,
+                            results: Vec::new(),
+                            error: Some(BatchError {
+                                code: "InvalidObjectPath".into(),
+                                message: "The Office add-in's workbook closed".into(),
+                                owner: None,
+                                ordinal: 0,
+                                committed: false,
+                                committed_revision: None,
+                            }),
+                        }),
+                        Request::AutomationRelease(_) => Reply::AutomationReleased,
+                    },
                 },
             },
         };

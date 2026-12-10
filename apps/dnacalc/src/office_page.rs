@@ -5,6 +5,7 @@ use calc_office_js::manifest::CommandAction;
 use calc_platform_desktop::assets;
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub(crate) const PATH: &str = "/office-addon/";
@@ -16,7 +17,6 @@ const FRAME_SCRIPT: &str = concat!(
     include_str!("../../dna-calc/web/office-js/frame.js"),
 );
 const FRAME_FILE: &str = "__dna_office.js";
-const COMMAND_FILE: &str = "__dna_command.html";
 const ASSET_PATH_ENCODING: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'%')
@@ -33,7 +33,7 @@ pub(crate) struct OfficePage {
 struct AssetRoute {
     prefix: String,
     root: PathBuf,
-    command_script: Option<(String, bool)>,
+    command_scripts: BTreeMap<String, (String, bool)>,
 }
 
 pub(crate) struct FrameAsset {
@@ -118,18 +118,15 @@ impl OfficePage {
                 .as_deref()
                 .map(|name| html_resource(addin, name, &prefix))
                 .transpose()?;
-            let mut command_script = None;
+            let mut command_scripts = BTreeMap::new();
             let mut commands = Vec::new();
-            for command in &manifest.commands {
+            for (index, command) in manifest.commands.iter().enumerate() {
                 let (page, function) = match &command.action {
                     CommandAction::ShowTaskpane { url } => {
                         (html_resource(addin, url, &prefix)?, None)
                     }
-                    CommandAction::ExecuteFunction { name } => {
-                        let source = manifest
-                            .function_file_url
-                            .as_deref()
-                            .ok_or("command has no function file")?;
+                    CommandAction::ExecuteFunction { name, url } => {
+                        let source = url.as_deref().ok_or("command has no function file")?;
                         let (file, url) = resource(addin, source, &prefix)?;
                         let extension = file
                             .extension()
@@ -138,8 +135,12 @@ impl OfficePage {
                         let page = match extension.to_ascii_lowercase().as_str() {
                             "html" => url,
                             "js" | "mjs" => {
-                                command_script = Some((url, extension.eq_ignore_ascii_case("mjs")));
-                                format!("{prefix}{COMMAND_FILE}")
+                                let entry = format!("__dna_command_{index}.html");
+                                command_scripts.insert(
+                                    entry.clone(),
+                                    (url, extension.eq_ignore_ascii_case("mjs")),
+                                );
+                                format!("{prefix}{entry}")
                             }
                             _ => {
                                 return Err(format!(
@@ -168,7 +169,7 @@ impl OfficePage {
             routes.push(AssetRoute {
                 prefix,
                 root: addin.root.clone(),
-                command_script,
+                command_scripts,
             });
         }
         Ok(Self {
@@ -199,8 +200,7 @@ impl OfficePage {
                 FRAME_SCRIPT.as_bytes().to_vec(),
                 assets::content_type(FRAME_FILE),
             )
-        } else if name == COMMAND_FILE {
-            let (url, module) = route.command_script.as_ref()?;
+        } else if let Some((url, module)) = route.command_scripts.get(name.as_ref()) {
             let kind = if *module { " type=\"module\"" } else { "" };
             (
                 format!("{}<script{kind} src=\"{url}\"></script>", bootstrap()).into_bytes(),
