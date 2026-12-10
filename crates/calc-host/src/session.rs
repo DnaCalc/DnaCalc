@@ -2045,6 +2045,126 @@ impl HostSession {
         Ok(())
     }
 
+    /// GoalSeek writes trial values through the normal workbook transaction. Only the final
+    /// input belongs to the undo step, and Calculate handlers see the completed search.
+    pub(crate) fn goal_seek(
+        &mut self,
+        target: CellKey,
+        changing: CellKey,
+        goal: f64,
+    ) -> Result<bool, calc_object_model::AutoError> {
+        use calc_object_model::AutoError;
+
+        let invalid = || AutoError::excel(1004, "Reference isn't valid.");
+        let host = &self.host;
+        let model = host.model.clone();
+        if !matches!(model.cell(target), Some(CellInput::Formula(_)))
+            || model.definitions().unloaded(changing).is_some()
+            || host.spill_owner(changing).is_some()
+        {
+            return Err(invalid());
+        }
+        let start = match model.cell(changing) {
+            Some(CellInput::Number(number)) => number.get(),
+            None => 0.0,
+            _ => return Err(invalid()),
+        };
+        let settings = model.definitions().iteration();
+        let selection = self.selection();
+        let refused =
+            |why: String| AutoError::not_modelled(format!("Range.GoalSeek: {why}"), "dc-xki2a");
+        self.with_deferred_calculation_events(|session| {
+            let mut first = true;
+            let result = crate::goal_seek::search(
+                start,
+                goal,
+                settings.max_change(),
+                settings.max_iterations().max(100),
+                |trial| {
+                    if !first {
+                        let number = calc_doc_model::FiniteNumber::new(trial).ok_or_else(|| {
+                            refused("trial exceeds the finite number range".into())
+                        })?;
+                        let input = CellInput::Number(number);
+                        if session.host.model.cell(changing) != Some(&input) {
+                            let base = session.host.revision();
+                            dispatch_slice(
+                                &mut session.host,
+                                base,
+                                &[CellEdit::Set {
+                                    at: changing,
+                                    input,
+                                }],
+                            )
+                            .map_err(|why| refused(why.to_string()))?;
+                        }
+                    }
+                    first = false;
+                    calculate_full(&mut session.host);
+                    loop {
+                        let (progress, _) = session.advance(WorkBudget::UNLIMITED, &mut Unobserved);
+                        match progress {
+                            HostProgress::Failed(why) => return Err(refused(why.to_string())),
+                            HostProgress::Waiting { .. } | HostProgress::Cancelled => {
+                                return Err(refused("the trial calculation did not finish".into()));
+                            }
+                            _ if !session.has_pending_calculation() => break,
+                            _ => {}
+                        }
+                    }
+                    let projection = project(
+                        &session.host,
+                        &ProjectionRequest {
+                            cells: vec![target],
+                        },
+                    )
+                    .map_err(|why| refused(why.to_string()))?;
+                    match projection.cells()[0].value() {
+                        ProjectedValue::Calculated { value, calculation }
+                            if !calculation.reads_external_links()
+                                && !calculation.held_by_circular_rule() =>
+                        {
+                            Ok(value.as_number())
+                        }
+                        _ => Err(refused("the target has no current calculated value".into())),
+                    }
+                },
+            );
+            let revision = session.host.revision();
+            if revision != model.revision() {
+                let input = session
+                    .host
+                    .model
+                    .cell(changing)
+                    .cloned()
+                    .expect("a trial writes a number");
+                let forward = vec![CellEdit::Set {
+                    at: changing,
+                    input,
+                }];
+                session.history.record(Step {
+                    skin: None,
+                    inverse: inverse(&model, &session.host.axis_edits, &forward),
+                    forward,
+                    coordinates: None,
+                    imported: None,
+                    before: selection.clone(),
+                    after: selection,
+                });
+                session.deliver_changes(DeltaCause::Committed { revision }, false);
+            }
+            match result {
+                Ok(Some(success)) => Ok(success),
+                Ok(None) => Err(refused("the starting target is not numeric".into())),
+                Err(cause) if revision != model.revision() => Err(AutoError::AfterCommit {
+                    revision: revision.get(),
+                    cause: Box::new(cause),
+                }),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
     /// Interpret one raw cell entry using the session's locale, number format and validation.
     /// The result can be combined with other edits in one transaction.
     pub fn prepare_cell_entry(

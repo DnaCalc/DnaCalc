@@ -731,7 +731,12 @@ fn userform_vbe_members(
         source_typekind: Some(SourceTypeKind::Dispatch),
         vtable_slot_bound: Some(7),
     };
-    let mut members = vec![member(0, "Show", true), member(1, "Hide", false)];
+    let mut members = vec![
+        member(0, "Show", true),
+        member(1, "Hide", false),
+        // DNA Calc's own: `Unload Me` in a form's code (forms::UNLOAD_MEMBER).
+        member(12, crate::forms::UNLOAD_MEMBER, false),
+    ];
     // Microsoft Forms documents the same Move and size members for UserForm and Control.
     if let Some(control) = descriptor.id_in("MSForms", "Control") {
         let control = descriptor.default_interface(control);
@@ -793,6 +798,39 @@ fn userform_vbe_members(
             ..name
         });
     }
+    // DNA Calc's own: the arguments of that event, by position (forms::EVENT_ARGUMENT).
+    if let Some(tag) = members
+        .iter()
+        .find(|m| m.name == "Tag" && m.invoke_kind == TypeLibMemberInvokeKind::PropertyGet)
+        .cloned()
+    {
+        use TypeLibParamType as P;
+        let argument = |invoke_kind, parameters: Vec<(&str, P)>, return_type: Option<P>| TypeLibMemberMetadata {
+            name: crate::forms::EVENT_ARGUMENT.into(),
+            token: USERFORM_VBE_BASE + 11,
+            requires_argument: true,
+            invoke_kind,
+            parameter_names: parameters.iter().map(|(name, _)| (*name).into()).collect(),
+            parameter_optional: vec![false; parameters.len()],
+            parameter_optional_defaults: vec![OptionalParamDefault::Required; parameters.len()],
+            parameter_wire_types: parameters.iter().map(|(_, ty)| TypeLibWireType::Automation(*ty)).collect(),
+            parameter_iids: vec![None; parameters.len()],
+            parameter_types: parameters.into_iter().map(|(_, ty)| ty).collect(),
+            return_wire_type: return_type.map(TypeLibWireType::Automation),
+            return_type,
+            ..tag.clone()
+        };
+        members.push(argument(
+            TypeLibMemberInvokeKind::PropertyGet,
+            vec![("Index", P::Long)],
+            Some(P::Variant),
+        ));
+        members.push(argument(
+            TypeLibMemberInvokeKind::PropertyPut,
+            vec![("Index", P::Long), ("RHS", P::Variant)],
+            None,
+        ));
+    }
     members
 }
 
@@ -815,7 +853,8 @@ fn userform_vbe_events(source_guid: Option<String>) -> Vec<TypeLibEventMetadata>
         event(2, "Activate", vec![]),
         event(3, "Deactivate", vec![]),
         event(4, "Resize", vec![]),
-        event(5, "QueryClose", vec![P::ByRefInteger, P::ByRefInteger]),
+        // QueryClose (Cancel As Integer, CloseMode As Integer) runs through the generated handler
+        // below: CalcVBA's event carriers have no ByRef Integer yet (frm1 for-calcvba.md item 3).
         // DNA Calc's own: a control event, run through a generated handler (crate::forms::CONTROL_EVENT).
         event(crate::forms::CONTROL_EVENT_INDEX, crate::forms::CONTROL_EVENT, vec![]),
     ]
