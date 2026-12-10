@@ -4147,6 +4147,41 @@ End Sub
     }
 }
 
+/// Excel 16.0.20625, CalcVBA dc-jz14k.19. A bare function target is still a call
+/// that needs its required arguments before VBA can examine its default member.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_bare_vba_assignment_target_still_needs_its_argument() {
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: "Private Function NeedsArg(ByVal n As Long) As Variant\n\
+                     NeedsArg = n\n\
+                 End Function\n\
+                 Public Sub Probe()\n\
+                     NeedsArg = 17\n\
+                 End Sub\n",
+    }])
+    .unwrap();
+    let name = "required-assignment-argument.xlsm";
+    let session = opened(&bytes, name);
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    let error = calc_host_vba::prepare_file_project(
+        &placement,
+        &grant,
+        session.host(),
+        name,
+        100_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .err()
+    .expect("the bare NeedsArg call requires its parameter")
+    .to_string();
+    assert!(error.contains("BIND-E-ARGUMENT-NOT-OPTIONAL"), "{error}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn legacy_chart_sheet_binds_its_vba_document_code_name() {
