@@ -1494,8 +1494,11 @@ pub enum MacroStatus {
 /// The add-ins the host has loaded, as the page's add-in panel lists them (dc-0f1k.23).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddinList {
-    /// Whether this host loads add-ins at all (the desktop app); a browser page cannot.
+    /// Whether this host currently accepts native add-in loads.
     pub native: bool,
+    /// Startup guidance when the server cannot load native add-ins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_load_note: Option<String>,
     /// The person closed the file dialog without choosing: nothing changed.
     #[serde(default)]
     pub cancelled: bool,

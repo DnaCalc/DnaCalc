@@ -793,6 +793,7 @@ impl App {
             .map(|(path, functions)| (path, "xlam", functions));
         wire::AddinList {
             native: true,
+            native_load_note: None,
             cancelled,
             vba_levels: Vec::new(),
             loaded: xlls

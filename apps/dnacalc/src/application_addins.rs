@@ -2,7 +2,7 @@
 
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
-use calc_macro_security::MacroSecurity;
+use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use dna_calc_protocol::{AddinList, LoadedAddin};
 use std::{path::{Path, PathBuf}, rc::Rc};
 
@@ -195,6 +195,19 @@ impl ApplicationAddins {
         cfg!(target_os = "linux") && self.level == MacroSecurity::Unguarded
     }
 
+    pub(crate) fn native_load_note(&self) -> Option<String> {
+        if !cfg!(target_os = "linux") {
+            return Some("This server loads native add-ins on Linux.".into());
+        }
+        (!self.native_enabled()).then(|| {
+            format!(
+                "This server started with macro level {}. Restart it with \
+                 dnacalc serve {SERVE_MACRO_LEVEL_FLAG} unguarded to load native add-ins.",
+                self.level.label(),
+            )
+        })
+    }
+
     pub(crate) fn load_native(
         &mut self,
         path: &Path,
@@ -381,7 +394,8 @@ impl ApplicationAddins {
                 })
         }));
         AddinList {
-            native: cfg!(target_os = "linux"),
+            native: self.native_enabled(),
+            native_load_note: self.native_load_note(),
             loaded: loaded.collect(),
             ..Default::default()
         }

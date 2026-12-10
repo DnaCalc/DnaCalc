@@ -820,7 +820,8 @@ impl Owner {
                 self.load_vba_addin(id, channel, path, self.level)?;
             }
             AddinCommand::Load(path) => {
-                self.addins.load_native(Path::new(path), &NO_DOCUMENT)?;
+                self.addins.load_native(Path::new(path), &NO_DOCUMENT)
+                    .map_err(|why| self.addins.native_load_note().unwrap_or(why))?;
                 if let Err(why) = self.publish_addin_functions() {
                     self.addins.unload_native(Path::new(path))?;
                     return Err(why);
@@ -1749,6 +1750,30 @@ End Function
         assert_eq!(policy.level(), level);
         assert_eq!(policy.pinned().unwrap().label(), "--macro-level");
         assert_eq!(policy.trust_source(), "--macro-level");
+    }
+
+    /// Native-only: checks the serve owner that admits local native add-ins.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_native_addin_refusal_names_the_serve_startup_level() {
+        let level = MacroSecurity::Off;
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let list = owner.addin_command(1, 0, AddinCommand::List).unwrap();
+        assert!(!list.native, "the process started Off but advertised native loading");
+        assert_eq!(list.vba_levels, [MacroSecurity::Guarded]);
+        let refusal = owner.addin_command(1, 0, AddinCommand::Load("probe.xll")).unwrap_err();
+        assert_eq!(list.native_load_note.as_deref(), Some(refusal.as_str()));
+        assert!(refusal.contains("server started with macro level Off"), "{refusal}");
+        assert!(refusal.contains("dnacalc serve --macro-level unguarded"), "{refusal}");
     }
 
     /// Native-only: runs a recompiled C add-in through serve's add-ins wire commands.
