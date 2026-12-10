@@ -1,20 +1,19 @@
 //! Print projections from the application's ordinary host, styles, calculated values and chart route.
 use crate::{wire, workbook::Workbook};
-use calc_host::ProjectedValue;
+use calc_host::{HostSession, HostState, ProjectedValue, ProjectionRequest};
 use calc_host::value::CellKey;
 use dna_calc_model::printing::*;
 use std::collections::BTreeSet;
 
-pub fn settings(book: &Workbook, sheet: wire::Sheet) -> Result<PageSetupState, String> {
-    let host = book.host();
+pub fn settings(host: &HostState, sheet: wire::Sheet) -> Result<PageSetupState, String> {
     if host.model().sheet_by_id(sheet.id()).is_none() {
         return Err("Worksheet unavailable (dc-971p)".into());
     }
     Ok(PageSetupState {
         revision: host.revision().get(),
-        settings: calc_host::print_plan::page_settings(&host, sheet.id()),
-        print_area: calc_host::print_name(&host, sheet.id(), "_xlnm.Print_Area").unwrap_or_default(),
-        print_titles: calc_host::print_name(&host, sheet.id(), "_xlnm.Print_Titles")
+        settings: calc_host::print_plan::page_settings(host, sheet.id()),
+        print_area: calc_host::print_name(host, sheet.id(), "_xlnm.Print_Area").unwrap_or_default(),
+        print_titles: calc_host::print_name(host, sheet.id(), "_xlnm.Print_Titles")
             .unwrap_or_default(),
     })
 }
@@ -38,7 +37,8 @@ pub fn change(change: PageSetupChange) -> calc_host::PageSetupChange {
     }
 }
 pub fn preview(
-    book: &Workbook,
+    session: &HostSession,
+    book_name: &str,
     sheet: wire::Sheet,
     revision: u64,
     geometry: wire::Geometry,
@@ -47,14 +47,14 @@ pub fn preview(
     sparklines: Vec<dna_calc_model::sparklines::DrawnSparkline>,
     controls: Vec<dna_calc_model::controls::DrawnControl>,
 ) -> Result<PrintDocument, String> {
-    if book.has_pending_calculation() {
+    if session.has_pending_calculation() {
         return Err("Calculation is still running; print preview will refresh when it finishes (dc-971p.57)".into());
     }
-    let host = book.host();
+    let host = session.host();
     if host.revision().get() != revision {
         return Err("The workbook changed; refresh print preview (dc-971p.57)".into());
     }
-    let state = settings(book, sheet)?;
+    let state = settings(host, sheet)?;
     let (chart_views, unread_charts) = host.charts(sheet.id());
     if unread_charts > 0
         || chart_views
@@ -127,7 +127,9 @@ pub fn preview(
         notices.push("Black and white preview uses browser grayscale. Excel printer colour conversion is awaiting measurement.".into());
     }
     // Charts reach rows and columns the cells do not: the print range covers them.
-    let metrics = book.display_metrics(sheet.id());
+    let metrics = dna_calc_model::geometry::sheet_metrics(
+        host.sheet_geometry(sheet.id()).as_ref().map(wire::geometry_of).as_ref(),
+    );
     let (mut bottom, mut right) = (0, 0);
     if state.print_area.is_empty() {
         for chart in &charts {
@@ -206,12 +208,15 @@ pub fn preview(
             "Print preview exceeds 100,000 cells; reduce the print area (dc-971p.57)".into(),
         );
     }
-    let projected = book.project(keys.into_iter().collect());
+    let projected = calc_host::project(host, &ProjectionRequest { cells: keys.into_iter().collect() })
+        .map_err(|why| format!("Cannot project the printed cells: {why:?}"))?;
+    let formats = host.conditional_formats(sheet.id());
+    let palette = Workbook::read_palette(host);
     let mut cells = Vec::new();
     let mut retained = 0usize;
     let mut circular_holds = false;
     let mut external_caches = false;
-    for p in projected {
+    for p in projected.cells() {
         match p.value() {
             ProjectedValue::FileCached(_)
             | ProjectedValue::NotModeled { .. }
@@ -231,14 +236,14 @@ pub fn preview(
             }
             ProjectedValue::Empty | ProjectedValue::Literal(_) => {}
         }
-        let shown = book.shown(&p);
+        let shown = Workbook::show_cell(host, p, &formats, palette.as_deref(), metrics.width(p.at().column()));
         if shown.style.unsupported.is_some() || shown.format == wire::FormatShown::NotModelled {
             return Err(
                 "A cell's formatting is preserved but not modelled for printing (dc-971p.57)"
                     .into(),
             );
         }
-        let cell = book.wire_cell(&p, &shown);
+        let cell = Workbook::project_wire_cell(host, p, &shown);
         retained = retained.saturating_add(cell.retained_bytes());
         if retained > wire::MAX_PUBLICATION_BYTES / 2 {
             return Err("Print preview exceeds the retained display budget; reduce the print area (dc-971p.57)".into());
@@ -255,7 +260,7 @@ pub fn preview(
         revision,
         sheet,
         sheet_name: entry.name().text().to_string_lossy(),
-        book_name: book.name().into(),
+        book_name: book_name.into(),
         settings: state.settings,
         geometry,
         plan,
