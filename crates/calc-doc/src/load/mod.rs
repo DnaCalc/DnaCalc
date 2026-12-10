@@ -1786,8 +1786,22 @@ pub(crate) struct Events<'a> {
     part: &'a str,
 }
 
+#[cfg(test)]
+thread_local! {
+    static COUNTED_READERS: std::cell::Cell<Option<(&'static str, usize)>> =
+        const { std::cell::Cell::new(None) };
+}
+
 impl<'a> Events<'a> {
     pub(crate) fn new(xml: &'a XmlPart) -> Self {
+        #[cfg(test)]
+        COUNTED_READERS.with(|readers| {
+            if let Some((part, count)) = readers.get()
+                && part == xml.name()
+            {
+                readers.set(Some((part, count + 1)));
+            }
+        });
         Events {
             reader: xml.reader(),
             part: xml.name(),
