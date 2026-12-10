@@ -5939,9 +5939,8 @@ fn kurt_stores_the_leading_coefficient_before_the_fourth_moment() {
 
 /// A computed subnormal reaches the measured policies of these functions (Excel 16.0.20625.20142,
 /// na5 rounding1 and sweep1): ROUNDUP, ROUNDDOWN and TRUNC return it, ROUND keeps the positive
-/// least subnormal and gives +0 for the negative one. GAMMALN of a negative subnormal is #NUM!; a
-/// positive one gives -ln x there, which the kernel does not yet produce, so it stays a refusal
-/// (dc-0nrwp). (The recorded bank rows these replace wrote the subnormal to a cell, which holds +0.)
+/// least subnormal and gives +0 for the negative one. GAMMALN gives -ln x for positive computed
+/// subnormals and #NUM! for negative ones (dc-0nrwp, fresh exact Excel 16.0.20625.20174).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
@@ -5955,6 +5954,11 @@ fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
     for bits in [0x8000_0000_0000_0001, 0x800f_ffff_ffff_ffff] {
         for function in ["GAMMALN", "GAMMALN.PRECISE"] {
             error(call(function, vec![n(f64::from_bits(bits))]), Num);
+        }
+    }
+    for (bits, expected) in [(1, 0x4087_4385_446d_71c3), (0x000f_ffff_ffff_ffff, 0x4086_232b_dd7a_bcd2)] {
+        for function in ["GAMMALN", "GAMMALN.PRECISE"] {
+            exact(call(function, vec![n(f64::from_bits(bits))]), f64::from_bits(expected));
         }
     }
 }
