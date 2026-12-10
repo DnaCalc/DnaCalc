@@ -3,7 +3,7 @@
 
 use calc_fml::CallableTable as UserFunctions;
 use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
-use calc_func::value::{CellKey, ReferenceLike};
+use calc_func::value::{CellKey, ReferenceLike, fold_workbook_name};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::Backend;
 pub mod debug;
@@ -26,7 +26,7 @@ pub use office::{
     read_office_project, read_office_project_with,
 };
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
-use std::{cell::RefCell, fmt, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 
 thread_local! {
     static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
@@ -149,6 +149,19 @@ fn prepare_project(
         .worksheet_refusals()
         .map(|(name, qualified, reason)| (name.to_owned(), qualified.to_owned(), reason))
         .collect::<Vec<_>>();
+    // A standard module can have a procedure with the same name as one in another module.
+    // Those procedures keep their qualified entries. The bare worksheet name needs its
+    // own refusal until Excel's handling of that name has been measured.
+    let mut names = BTreeSet::new();
+    let mut ambiguous = BTreeSet::new();
+    for name in metadata.iter().map(|f| f.name.as_str())
+        .chain(refusals.iter().map(|(name, _, _)| name.as_str()))
+    {
+        let folded = fold_workbook_name(name);
+        if !names.insert(folded.clone()) {
+            ambiguous.insert(folded);
+        }
+    }
     // A values-only host registers a function that takes a reference (an `As Range` parameter)
     // as a refusal: it needs a workbook to read the reference from. The other functions keep
     // their index in the module.
@@ -230,9 +243,11 @@ fn prepare_project(
             name: metadata.qualified_name.clone(),
             ..descriptor.clone()
         };
-        functions.register_provider(
-            calc_fml::CallableProvider::Vba, None, &metadata.name, function.clone(), Some(descriptor),
-        )?;
+        if !ambiguous.contains(&fold_workbook_name(&metadata.name)) {
+            functions.register_provider(
+                calc_fml::CallableProvider::Vba, None, &metadata.name, function.clone(), Some(descriptor),
+            )?;
+        }
         functions.register_provider(
             calc_fml::CallableProvider::Vba, None, &metadata.qualified_name, function, Some(qualified),
         )?;
@@ -243,12 +258,22 @@ fn prepare_project(
             name: qualified.clone(),
             reason,
         });
-        functions.register_provider(
-            calc_fml::CallableProvider::Vba, None, &name, function.clone(), None,
-        )?;
+        if !ambiguous.contains(&fold_workbook_name(&name)) {
+            functions.register_provider(
+                calc_fml::CallableProvider::Vba, None, &name, function.clone(), None,
+            )?;
+        }
         functions.register_provider(
             calc_fml::CallableProvider::Vba, None, &qualified, function, None,
         )?;
+    }
+    for name in ambiguous {
+        let function = Rc::new(RefusedVbaFunction {
+            session: session.clone(),
+            name: name.clone(),
+            reason: "worksheet call with multiple VBA functions of the same name",
+        });
+        functions.register_provider(calc_fml::CallableProvider::Vba, None, &name, function, None)?;
     }
     Ok(events::LoadedProject { session, functions })
 }

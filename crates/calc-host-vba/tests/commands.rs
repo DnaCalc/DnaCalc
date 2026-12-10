@@ -177,6 +177,49 @@ fn backends() -> Vec<calc_vba::Backend> {
     backends
 }
 
+/// VBA allows the same public procedure name in separate modules when callers qualify it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn duplicate_function_names_keep_the_qualified_commands_callable() {
+    let bytes = calc_doc::source_vba_package(&[
+        calc_doc::SourceModule {
+            name: "Module1",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: "Public Function SharedScore() As Double\n SharedScore = 17\nEnd Function\n",
+        },
+        calc_doc::SourceModule {
+            name: "Module2",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: "Public Function SharedScore() As Double\n SharedScore = 29\nEnd Function\n",
+        },
+    ])
+    .unwrap();
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let mut session = opened(&bytes);
+        let owner = calc_host_vba::prepare_file_project_with_events(
+            &calc_host_vba::Placement::thread_default(),
+            &grant,
+            session.host(),
+            "cmd.xlsm",
+            100_000,
+            Some(backend),
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        owner.clone().install(&mut session);
+        let functions = owner.functions();
+        for (name, value) in [("Module1.SharedScore", 17.0), ("Module2.SharedScore", 29.0)] {
+            let run = owner.run_procedure(&mut session, name, &[]);
+            assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Number(value)), "{backend:?}: {run:?}");
+            assert_eq!(functions.call(name, &[]).unwrap().as_number(), Some(value));
+        }
+        let ambiguity = functions.call("SharedScore", &[]).unwrap_err();
+        assert!(ambiguity.contains("multiple VBA functions of the same name"), "{ambiguity}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn small_scroll_applies_signed_row_and_column_deltas() {
