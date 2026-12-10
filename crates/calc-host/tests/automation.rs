@@ -20698,6 +20698,17 @@ fn check_unprotect_from_file(hash_attributes: &str, password: &str) {
         !contents(),
         "the right password did not unprotect the sheet"
     );
+    let cell = range(&model, "A1");
+    invoke_kind(
+        &model, &cell, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("0.00")]
+    ).unwrap();
+    assert_eq!(text(&model, &cell, "NumberFormat"), "0.00");
+
+    let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+    invoke_kind(
+        &model, &setup, "PrintArea", InvokeKind::Put, vec![AutoValue::text("$A$1:$B$2")]
+    ).unwrap();
+    assert_eq!(text(&model, &setup, "PrintArea"), "$A$1:$B$2");
 }
 
 /// dc-p7gpy (rw12 Finding 19): typed refusals must cite OPEN owning beads, never closed ones.
