@@ -116,6 +116,8 @@ impl Form {
     /// BeforeUpdate and AfterUpdate now (a check control or a list the person changed).
     pub(crate) fn updated(&self, control: &Control, context: &mut TypedContext) -> Result<bool, TypedFault> {
         let name = control.name();
+        // The ControlSource takes the value first: BeforeUpdate already sees the cell changed.
+        self.update_bound(control, context)?;
         if self.cancelled(&name, "BeforeUpdate", context)? {
             return Ok(false);
         }
@@ -126,6 +128,12 @@ impl Form {
 
     /// Move the focus to `name` with Excel's events; false when a handler kept it where it was.
     pub(crate) fn move_focus(&self, name: &str, context: &mut TypedContext) -> Result<bool, TypedFault> {
+        self.move_focus_with(name, true, context)
+    }
+
+    /// [`Self::move_focus`]; without `update` the control left keeps its change unwritten
+    /// (Escape).
+    pub(crate) fn move_focus_with(&self, name: &str, update: bool, context: &mut TypedContext) -> Result<bool, TypedFault> {
         let controls = self.controls();
         let Some(index) = self.index_of(&controls, name) else {
             return Ok(false);
@@ -145,7 +153,7 @@ impl Form {
         let mut deferred = None;
         if let (Some(&leaving), Some(&last)) = (from.get(common), from.last()) {
             if leaving == last {
-                if !self.update(&controls[last], context)? {
+                if update && !self.update(&controls[last], context)? {
                     self.mark_dirty();
                     return Ok(false);
                 }

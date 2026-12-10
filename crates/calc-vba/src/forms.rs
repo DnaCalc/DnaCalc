@@ -121,6 +121,12 @@ pub(crate) struct Form {
     pending_update: RefCell<std::collections::BTreeSet<String>>,
     /// Counts the runtime's focus decisions, so a window puts the focus back only after one.
     focus_serial: Cell<u32>,
+    /// Unloaded while one of its own handlers still runs: that handler goes on reading the
+    /// controls as they were (Excel 20625, frm1 windows-answers-2 item 7); the next use of the
+    /// form after it loads a new instance.
+    dead: Cell<bool>,
+    /// How many of the form's own event handlers are running.
+    handling: Cell<u32>,
     pending_event: RefCell<Option<String>>,
     event_arguments: RefCell<Vec<Variant>>,
     attach_failure: RefCell<Option<String>>,
@@ -176,6 +182,8 @@ pub(crate) fn attach(
         active: RefCell::new(Default::default()),
         pending_update: RefCell::new(Default::default()),
         focus_serial: Cell::new(0),
+        dead: Cell::new(false),
+        handling: Cell::new(0),
         pending_event: RefCell::new(None),
         event_arguments: RefCell::new(Vec::new()),
         attach_failure: RefCell::new(None),
@@ -429,7 +437,7 @@ impl Form {
         if control.changes.get() != changes && !focus::updates_on_leaving(kind) {
             self.updated(&control, context)?;
         }
-        self.update_bound(&control, context)
+        Ok(())
     }
 
     /// Enter, Escape and accelerator keys, as the form handles them (default and cancel buttons).
@@ -502,8 +510,10 @@ impl Form {
             _ => None,
         };
         if let Some(control) = target {
-            // Enter and Escape take the focus to their button before it clicks (Excel 20625).
-            if !self.move_focus(&control.name(), context)? {
+            // Enter and Escape take the focus to their button before it clicks (Excel 20625);
+            // Escape leaves the box's change unwritten (no BeforeUpdate, ControlSource untouched).
+            let update = input.key.as_deref() != Some("Escape");
+            if !self.move_focus_with(&control.name(), update, context)? {
                 return Ok(());
             }
             let click = view::Input {
@@ -549,6 +559,12 @@ impl Form {
     /// Load the form if it is not loaded: its bound controls read their cells, then Initialize
     /// runs. Excel loads the default instance on the first use of any of its members.
     fn load(&self, context: &mut TypedContext) -> Result<(), TypedFault> {
+        if self.dead.get() {
+            if self.handling.get() > 0 {
+                return Ok(());
+            }
+            self.revive();
+        }
         if self.initialized.get() || self.loading.get() {
             return Ok(());
         }
@@ -620,8 +636,12 @@ impl Form {
         }
         if !source.is_empty()
             && let Some(value) = self.read_range(&source, context)?
+            && control.follow_cell(&value)
+            && self.initialized.get()
         {
-            control.follow_cell(&value);
+            // Excel 20625: a bound box takes its cell's new value at once and raises Change
+            // (frm1 windows-answers-2 item 9).
+            control.fire("Change", context)?;
         }
         Ok(())
     }
@@ -632,7 +652,9 @@ impl Form {
         if source.is_empty() {
             return Ok(());
         }
-        self.write_range(&source, control.bound_value(), context)?;
+        let value = control.bound_value();
+        control.wrote_cell(&value);
+        self.write_range(&source, value, context)?;
         Ok(())
     }
 
@@ -654,11 +676,26 @@ impl Form {
         if cancel != 0 {
             return Ok(false);
         }
+        // The close box writes the focused box's change (Excel 20625: QueryClose 0 >
+        // BeforeUpdate > AfterUpdate > Exit > Terminate, frm1 windows-answers-2 item 9).
+        if mode == 0
+            && let Some(focused) = self.focus.borrow().clone().and_then(|name| self.control(&name))
+        {
+            self.update(&focused, context)?;
+        }
         self.exit_all(context)?;
         self.close();
         if self.initialized.replace(false) {
             self.fire(1, context)?;
         }
+        // The instance is gone; a handler still running keeps reading its controls.
+        self.dead.set(true);
+        Ok(true)
+    }
+
+    /// A new instance in place of the unloaded one: controls, caption and the rest as designed.
+    fn revive(&self) {
+        self.dead.set(false);
         if let Some(design) = &self.design {
             let controls = design
                 .controls
@@ -671,7 +708,6 @@ impl Form {
         self.tag.borrow_mut().clear();
         self.geometry.set([None; 4]);
         *self.focus.borrow_mut() = None;
-        Ok(true)
     }
 
     fn fire(&self, event: i32, context: &mut TypedContext) -> Result<(), TypedFault> {
@@ -685,9 +721,12 @@ impl Form {
             .owner
             .upgrade()
             .ok_or_else(|| refused("The UserForm project has closed"))?;
-        Ok(owner
+        self.handling.set(self.handling.get() + 1);
+        let result = owner
             .deliver_document_event(&self.name, self.events, USERFORM_VBE_BASE + 0x100 + event, &mut [], context)
-            .map_err(|error| error.to_string()))
+            .map_err(|error| error.to_string());
+        self.handling.set(self.handling.get() - 1);
+        Ok(result)
     }
 
     fn show(&self, args: &[Variant], context: &mut TypedContext) -> Result<Variant, TypedFault> {
@@ -804,8 +843,21 @@ impl Form {
         // Any member of an unloaded form loads it first (frm1 windows-answers, the life of a
         // form); DNA Calc's own members are the generated handler's, used while it is loaded.
         let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER].iter().any(|own| own.eq_ignore_ascii_case(name));
+        // Once no handler of the unloaded form runs, naming it is a new instance (Show included).
+        if self.dead.get() && self.handling.get() == 0 {
+            self.revive();
+        }
         if !own && !folded.eq_ignore_ascii_case("show") {
             self.load(context)?;
+        }
+        // The unloaded form inside its own handler: its controls still answer, the form does not.
+        if self.dead.get() && !own && folded != "controls" && self.control(name).is_none() {
+            return Err(TypedFault {
+                description: "Automation error\nThe callee (server [not server application]) is not available and \
+                              disappeared; all connections are invalid. The call may have executed."
+                    .into(),
+                ..fault(-2_147_418_105)
+            });
         }
         if let Some(index) = ["left", "top", "width", "height"]
             .iter()

@@ -64,6 +64,9 @@ pub(crate) struct Control {
     pub(crate) number: Cell<i32>,
     /// How many times the value changed: the form compares it around the person's input.
     pub(crate) changes: Cell<u32>,
+    /// The ControlSource cell's value as the control last saw it: the control follows the cell
+    /// only when it changes, so the person's unsaved typing stays.
+    seen: RefCell<Option<String>>,
     interface: InterfaceId,
     extender: Option<InterfaceId>,
     events: Option<calc_object_model::descriptor::InterfaceId>,
@@ -104,6 +107,7 @@ impl Control {
             check: Cell::new(check.flatten()),
             number: Cell::new(number),
             changes: Cell::new(0),
+            seen: RefCell::new(None),
             list: RefCell::new(ListState {
                 index: -1,
                 ..Default::default()
@@ -252,6 +256,12 @@ impl Control {
         }
     }
 
+    /// The control wrote `value` to its ControlSource cell: that is the cell's value it has seen.
+    pub(crate) fn wrote_cell(&self, value: &Variant) {
+        let text = if is_null(value) { String::new() } else { text_of(value).unwrap_or_default() };
+        *self.seen.borrow_mut() = Some(text);
+    }
+
     /// The value a ControlSource cell takes from the control.
     pub(crate) fn bound_value(&self) -> Variant {
         match self.kind() {
@@ -264,8 +274,12 @@ impl Control {
     }
 
     /// The control's value from its ControlSource cell, without events: the cell, not code, set it.
-    pub(crate) fn follow_cell(&self, value: &Variant) {
+    pub(crate) fn follow_cell(&self, value: &Variant) -> bool {
         let text = if is_null(value) { String::new() } else { text_of(value).unwrap_or_default() };
+        if self.seen.borrow().as_deref() == Some(text.as_str()) {
+            return false;
+        }
+        *self.seen.borrow_mut() = Some(text.clone());
         let changed = match self.kind() {
             ControlKind::TextBox | ControlKind::ComboBox => {
                 let mut state = self.state.borrow_mut();
@@ -291,6 +305,7 @@ impl Control {
         if changed && let Some(form) = self.form.upgrade() {
             form.mark_dirty();
         }
+        changed
     }
 
     /// The text a list row shows in `column` (0-based).
