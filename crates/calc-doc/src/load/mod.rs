@@ -109,15 +109,6 @@ pub(crate) const SHARED_STRINGS: &str =
 const STYLES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
-/// The content types of a workbook part: a workbook, a macro-enabled workbook, and their
-/// templates.
-const WORKBOOK_CONTENT_TYPES: [&str; 4] = [
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-    "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
-    "application/vnd.ms-excel.template.macroEnabled.main+xml",
-];
-
 /// A `sheetProtection` element as the file holds it (ECMA-376 18.3.1.85): the password hash and which commands the
 /// protection still allows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1739,8 +1730,8 @@ impl LoadedWorkbook {
     /// is written without a cached value. Excel calculates an ordinary formula without one when
     /// it opens the package, but not an array formula, so such a save sets `fullCalcOnLoad` when
     /// it writes an array formula without a value, and when the workbook holds a data table,
-    /// whose cached results it keeps (tests/fixtures/d1/excel-open.json). A save of the loaded
-    /// revision itself copies the package as opened, values or not.
+    /// whose cached results it keeps (tests/fixtures/d1/excel-open.json). Fresh values that differ
+    /// from the loaded caches are written even when the authored revision is unchanged.
     /// [`crate::prepare_save`] refuses a value for a cell that holds no formula
     /// ([`SaveRefusal::ValueWithoutFormula`]).
     pub fn snapshot_with_values(
@@ -1786,8 +1777,22 @@ pub(crate) struct Events<'a> {
     part: &'a str,
 }
 
+#[cfg(test)]
+thread_local! {
+    static COUNTED_READERS: std::cell::Cell<Option<(&'static str, usize)>> =
+        const { std::cell::Cell::new(None) };
+}
+
 impl<'a> Events<'a> {
     pub(crate) fn new(xml: &'a XmlPart) -> Self {
+        #[cfg(test)]
+        COUNTED_READERS.with(|readers| {
+            if let Some((part, count)) = readers.get()
+                && part == xml.name()
+            {
+                readers.set(Some((part, count + 1)));
+            }
+        });
         Events {
             reader: xml.reader(),
             part: xml.name(),
@@ -2404,7 +2409,7 @@ pub fn load_preserving_sheet_ids(
             part: workbook.clone(),
         })?
         .content_type();
-    if !content_type.is_some_and(|content_type| WORKBOOK_CONTENT_TYPES.contains(&content_type)) {
+    if content_type.and_then(crate::SpreadsheetFormat::from_content_type).is_none() {
         return Err(LoadError::NotASpreadsheet {
             part: workbook,
             content_type: content_type.map(str::to_owned),

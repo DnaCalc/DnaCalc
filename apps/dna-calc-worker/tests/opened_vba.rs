@@ -162,6 +162,8 @@ fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
         let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("click outcome") };
         if let Some(expected) = value {
             assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+            assert!(report.workbook.summary.changed);
+            assert_eq!(report.workbook.summary.revision, server.book().host().revision().get());
             let Reply::VbaRun(result) = server.execute_current(
                 Request::RunVbaProcedure { procedure: "ReadResult".into() }, None,
             ).reply.unwrap() else { panic!("read result") };
@@ -414,7 +416,9 @@ fn an_opened_macro_workbook_runs_nothing_until_macros_are_enabled() {
         );
         assert!(binary.enable_macros().is_err());
         binary
-            .enable_macros_as(dna_calc_worker::workbook::EnableMode::Unblock)
+            .enable_macros_as(dna_calc_worker::workbook::EnableMode::Unblock(
+                dna_calc_model::VbaPolicy::Full,
+            ))
             .unwrap();
         assert_eq!(binary.macros(), &Macros::Enabled);
         binary.dispatch(SkinIntent::Recalculate);
@@ -1663,7 +1667,7 @@ fn dc_y7tqj_server_install_clears_macro_files_across_workbook_switch() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_75__worker_installs_application_factory_and_page_loader() {
-    use dna_calc_worker::workbook::{EnableMode, Workbook};
+    use dna_calc_worker::workbook::Workbook;
     let macro_open = "Private Sub Workbook_Open()\n \
         Dim added As Workbook\n Set added = Workbooks.Add\n \
         ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = added.Name\n \
@@ -1694,7 +1698,7 @@ fn dc_oxh8w_75__worker_installs_application_factory_and_page_loader() {
             Err("missing".into())
         }
     })));
-    book.enable_macros_as(EnableMode::Person).unwrap();
+    book.enable_macros().unwrap();
     let sheet = book.host().model().sheets()[0].id();
     let a1 = book.host().model().cell(calc_value::CellKey::new(sheet, 1, 1).unwrap()).cloned();
     let a2 = book.host().model().cell(calc_value::CellKey::new(sheet, 2, 1).unwrap()).cloned();
@@ -1712,7 +1716,7 @@ fn dc_oxh8w_75__worker_installs_application_factory_and_page_loader() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_qrnem_cooperative_save_raises_after_save() {
-    use dna_calc_worker::workbook::{EnableMode, Workbook};
+    use dna_calc_worker::workbook::Workbook;
     let book_src = "Private Sub Workbook_AfterSave(ByVal Success As Boolean)\n \
         ThisWorkbook.Worksheets(1).Range(\"D1\").Value2 = \"after:\" & CStr(Success)\nEnd Sub\n";
     let bytes = vba_project::replace_sources(
@@ -1731,7 +1735,7 @@ fn dc_qrnem_cooperative_save_raises_after_save() {
         FileOrigin::Local,
     )
     .unwrap();
-    book.enable_macros_as(EnableMode::Person).unwrap();
+    book.enable_macros().unwrap();
     let policy = calc_host::SavePolicy::default();
     let mut save = book.begin_ordinary_save(false, &policy).unwrap();
     while save.needs_advance(&book.host()) {
@@ -1748,7 +1752,7 @@ fn dc_qrnem_cooperative_save_raises_after_save() {
 }
 
 fn after_save_book(name: &str) -> dna_calc_worker::workbook::Workbook {
-    use dna_calc_worker::workbook::{EnableMode, Workbook};
+    use dna_calc_worker::workbook::Workbook;
     let book_src = "Private Sub Workbook_AfterSave(ByVal Success As Boolean)\n \
         ThisWorkbook.Worksheets(1).Range(\"D1\").Value2 = CStr(Success) & \":\" & ThisWorkbook.Name\nEnd Sub\n";
     let bytes = vba_project::replace_sources(
@@ -1757,7 +1761,7 @@ fn after_save_book(name: &str) -> dna_calc_worker::workbook::Workbook {
     );
     let mut book =
         Workbook::open_with_project_policy(name, bytes, calc_host::WorkBudget::UNLIMITED, FileOrigin::Local).unwrap();
-    book.enable_macros_as(EnableMode::Person).unwrap();
+    book.enable_macros().unwrap();
     book
 }
 
@@ -2163,4 +2167,58 @@ End Function\n";
     assert_eq!(writes[0].mount_id, "fsa-save-1");
     assert_eq!(writes[0].relative_path, "out.txt");
     assert_eq!(writes[0].bytes.as_deref(), Some(&b"alpha,42|saved\r\n"[..]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_macro_list_uses_the_enabled_project_and_runs_its_public_entries() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
+
+    let bytes = source_vba_package(&[
+        SourceModule {
+            name: "Probe",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub WriteValue()
+    Range("A1").Value2 = 17
+End Sub
+Private Sub Hidden()
+End Sub
+Public Sub NeedsArgument(x As Long)
+End Sub
+Public Function WorksheetFunction() As Long
+    WorksheetFunction = 12
+End Function
+"#,
+        },
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub SheetProcedure()\nEnd Sub",
+        },
+    ]).unwrap();
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    assert!(server.execute_current(
+        Request::Open { name: "MacroList.xlsm".into() }, Some(bytes),
+    ).reply.is_ok());
+    assert!(server.execute_current(Request::VbaProcedures, None).reply.is_err());
+    server.execute_current(Request::EnableMacros, None).reply.unwrap();
+
+    let Reply::VbaProcedures(procedures) = server.execute_current(
+        Request::VbaProcedures, None,
+    ).reply.unwrap() else { panic!("expected the workbook macro list") };
+    assert_eq!(procedures, ["Probe.WriteValue"]);
+    let Reply::VbaRun(report) = server.execute_current(
+        Request::RunVbaProcedure { procedure: procedures[0].clone() }, None,
+    ).reply.unwrap() else { panic!("expected the macro invocation receipt") };
+
+    assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+    assert!(report.workbook.summary.changed);
+    let at = at(server.book(), 1);
+    assert!(matches!(
+        server.book().host().model().cell(at),
+        Some(calc_host::CellInput::Number(n)) if n.get() == 17.0
+    ));
 }

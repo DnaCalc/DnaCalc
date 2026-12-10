@@ -1200,7 +1200,7 @@ pub(super) fn load_sheet(
         part: Arc::clone(&source),
         load: SheetLoad {
             pivots: Default::default(),
-            page_setup: super::page_setup::read(&xml)?,
+            page_setup: Default::default(),
             conditional_sources: Vec::new(),
             review: super::review::read(package, part, id),
             protected: false,
@@ -1375,7 +1375,12 @@ pub(super) fn load_sheet(
                     sheet.load.code_name = Some(element.attribute("codeName").map(str::to_owned));
                 }
                 sheet_properties = true;
-                events.skip()?;
+                super::page_setup::read_section(
+                    &mut events,
+                    &element,
+                    &mut sheet.load.page_setup,
+                    !macro_sheet,
+                )?;
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetFormatPr") => {
                 sheet.load.geometry.read_format(&element);
@@ -1431,7 +1436,12 @@ pub(super) fn load_sheet(
                     None => return Err(events.invalid("the part ends inside cols")),
                 }
             },
-            Some(XmlEvent::Start(_)) => events.skip()?,
+            Some(XmlEvent::Start(element)) => super::page_setup::read_section(
+                &mut events,
+                &element,
+                &mut sheet.load.page_setup,
+                !macro_sheet,
+            )?,
             Some(XmlEvent::Text(text)) if text.trim().is_empty() => {}
             Some(XmlEvent::Text(_)) => return Err(events.invalid("worksheet holds text")),
             Some(XmlEvent::End(_)) => break,

@@ -17,6 +17,7 @@ pub mod controller;
 mod format;
 pub mod grid;
 pub mod ledger;
+mod macros;
 mod model_adapter;
 mod names;
 pub mod notebook;

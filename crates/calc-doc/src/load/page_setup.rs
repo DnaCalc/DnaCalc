@@ -3,7 +3,7 @@ use super::{Events, LoadError, MAIN_NAMESPACE, strings::decode};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
 use calc_doc_model::{HEADER_FIELDS, PAGE_SECTIONS, PageBreak, PageSetup};
 
-pub(crate) fn attributes(setup: &mut PageSetup, element: &XmlElement) {
+fn attributes(setup: &mut PageSetup, element: &XmlElement) {
     if let Some((section, names)) = PAGE_SECTIONS
         .iter()
         .find(|(s, _)| element.name.is(MAIN_NAMESPACE, s))
@@ -27,70 +27,69 @@ pub(crate) fn page_break(element: &XmlElement) -> Option<PageBreak> {
     })
 }
 
+/// Reads the print settings of the current XML during a save that edits them.
 pub(crate) fn read(xml: &XmlPart) -> Result<PageSetup, LoadError> {
     let mut events = Events::new(xml);
+    let Some(XmlEvent::Start(root)) = events.next()? else {
+        return Err(events.invalid("print metadata source has no document element"));
+    };
+    let worksheet = root.name.local == "worksheet";
     let mut setup = PageSetup::default();
-    let mut path = Vec::<String>::new();
     while let Some(event) = events.next()? {
-        match event {
-            XmlEvent::Start(e) => {
-                let local = e.name.local.as_str();
-                let main = e.name.namespace.as_deref() == Some(MAIN_NAMESPACE);
-                let direct = path.len() == 1;
-                if main && (direct || path.as_slice() == ["worksheet", "sheetPr"]) {
-                    attributes(&mut setup, &e);
-                }
-                if main
-                    && path.len() == 2
-                    && path[1] == "headerFooter"
-                    && HEADER_FIELDS.contains(&local)
-                {
-                    setup.headers.insert(
-                        local.into(),
-                        calc_doc_model::value::ExcelText::from_utf16_code_units(decode(
-                            &events.text()?,
-                        )),
-                    );
-                    continue;
-                }
-                if main
-                    && path.len() == 2
-                    && ["rowBreaks", "colBreaks"].contains(&path[1].as_str())
-                    && local == "brk"
-                {
-                    if let Some(b) = page_break(&e) {
-                        if path[1] == "rowBreaks" {
-                            setup.row_breaks.push(b);
-                        } else {
-                            setup.column_breaks.push(b);
-                        }
-                    }
-                }
-                // Never materialize worksheet cell nodes for print metadata.
-                if direct
-                    && ![
-                        "sheetPr",
-                        "printOptions",
-                        "pageMargins",
-                        "pageSetup",
-                        "headerFooter",
-                        "rowBreaks",
-                        "colBreaks",
-                    ]
-                    .contains(&local)
-                {
-                    events.skip()?;
-                } else {
-                    path.push(local.into());
-                }
-            }
-            XmlEvent::End(_) => {
-                path.pop();
-            }
-            _ => {}
+        if let XmlEvent::Start(element) = event {
+            read_section(&mut events, &element, &mut setup, worksheet)?;
         }
     }
     Ok(setup)
+}
+
+/// Reads print metadata from the worksheet child's start tag and, where needed, its children.
+pub(super) fn read_section(
+    events: &mut Events<'_>,
+    element: &XmlElement,
+    setup: &mut PageSetup,
+    worksheet: bool,
+) -> Result<(), LoadError> {
+    let section = element.name.local.as_str();
+    attributes(setup, element);
+    if !matches!(section, "headerFooter" | "rowBreaks" | "colBreaks")
+        && !(section == "sheetPr" && worksheet)
+    {
+        return events.skip();
+    }
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(child)) => {
+                if child.name.namespace.as_deref() == Some(MAIN_NAMESPACE) {
+                    let local = child.name.local.as_str();
+                    match section {
+                        "sheetPr" => attributes(setup, &child),
+                        "headerFooter" if HEADER_FIELDS.contains(&local) => {
+                            let text = calc_doc_model::value::ExcelText::from_utf16_code_units(
+                                decode(&events.text()?),
+                            );
+                            setup.headers.insert(local.into(), text);
+                            continue;
+                        }
+                        "rowBreaks" | "colBreaks" if local == "brk" => {
+                            if let Some(break_) = page_break(&child) {
+                                if section == "rowBreaks" {
+                                    setup.row_breaks.push(break_);
+                                } else {
+                                    setup.column_breaks.push(break_);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                events.skip()?;
+            }
+            Some(XmlEvent::Text(_)) => {}
+            Some(XmlEvent::End(_)) => return Ok(()),
+            None => return Err(events.invalid("the part ends inside print metadata")),
+        }
+    }
 }
 
 impl super::LoadedWorkbook {
@@ -225,4 +224,36 @@ fn vml_controls(xml: &crate::xml::XmlPart) -> Result<usize, String> {
         }
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use calc_doc_model::value::IdAllocator;
+
+    use crate::load::COUNTED_READERS;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn worksheet_load_reads_print_metadata_in_the_cell_pass() {
+        let bytes = include_bytes!("../../tests/fixtures/cdoc_m1_2/cells.xlsx");
+        let package = crate::open(
+            Arc::new(crate::MemorySource::new(bytes.to_vec())),
+            &crate::OpenPolicy::default(),
+        )
+        .unwrap();
+        let part = "xl/worksheets/sheet2.xml";
+        COUNTED_READERS.with(|readers| readers.set(Some((part, 0))));
+        let workbook = crate::load(&package, &mut IdAllocator::new()).unwrap();
+        let sheet = workbook
+            .sheets()
+            .iter()
+            .find(|sheet| sheet.part().name() == part)
+            .unwrap();
+        let setup = workbook.model().definitions().page_setup(sheet.id());
+        assert_eq!(setup.get("pageMargins", "left"), Some("0.7"));
+        let (_, count) = COUNTED_READERS.with(|readers| readers.take()).unwrap();
+        assert!(count <= 2, "{count} XML readers opened for {part}");
+    }
 }

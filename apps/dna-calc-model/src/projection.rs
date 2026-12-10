@@ -1282,6 +1282,8 @@ pub enum Request {
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
     CloseBrowserStorage,
+    /// List public, parameterless Subs in the enabled workbook's standard modules.
+    VbaProcedures,
     /// Run a public VBA Sub or Function in the enabled workbook project through the command route.
     RunVbaProcedure {
         procedure: String,
@@ -1391,10 +1393,12 @@ pub struct VbaDenialRecord {
 }
 
 /// Full report of one [`Request::RunVbaProcedure`] execution.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VbaRunOutcome {
     pub entry: String,
     pub outcome: VbaOutcome,
+    /// Workbook state after the invocation, including effects before a VBA error.
+    pub workbook: Box<Outcome>,
     pub dialogs: Vec<VbaDialogRecord>,
     pub denials: Vec<VbaDenialRecord>,
     pub current_directory: Option<String>,
@@ -2061,6 +2065,8 @@ pub enum Reply {
     },
     /// Pending writes/deletions in writable session mounts, drained for page-side handle flush.
     MountWrites(Vec<SessionMountWrite>),
+    /// Qualified procedure names available from [`Request::VbaProcedures`].
+    VbaProcedures(Vec<String>),
     /// Outcome of [`Request::RunVbaProcedure`].
     VbaRun(VbaRunOutcome),
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.

@@ -398,6 +398,7 @@ mod mixed_range_tests {
 
 fn vba_run_outcome(
     record: calc_host_vba::InvocationRecord,
+    workbook: Outcome,
     current_directory: Option<String>,
     mount_writes: u64,
 ) -> wire::VbaRunOutcome {
@@ -468,6 +469,7 @@ fn vba_run_outcome(
     wire::VbaRunOutcome {
         entry: record.entry,
         outcome,
+        workbook: Box::new(workbook),
         dialogs,
         denials,
         current_directory,
@@ -1167,10 +1169,17 @@ impl Server {
                     Ok(self.done(true, None, 0.0))
                 }
                 request @ (Request::EnableMacros | Request::UnblockMacros) => {
+                    // Off permits an explicit per-workbook override. At the other levels,
+                    // approval of a held workbook uses the policy selected by the person.
+                    let policy = self
+                        .macro_policy
+                        .level()
+                        .vba_policy()
+                        .unwrap_or(dna_calc_model::VbaPolicy::Full);
                     let mode = if matches!(request, Request::UnblockMacros) {
-                        crate::workbook::EnableMode::Unblock
+                        crate::workbook::EnableMode::Unblock(policy)
                     } else {
-                        crate::workbook::EnableMode::Person
+                        crate::workbook::EnableMode::Person(policy)
                     };
                     // The bar's Enable enables the workbook's content as well as its macros: at
                     // Off its formulas then reach outside it, from before Workbook_Open runs.
@@ -1515,7 +1524,9 @@ impl Server {
                     self.collect();
                     result.map(Reply::F12Handled)
                 }
+                Request::VbaProcedures => self.book.vba_procedures().map(Reply::VbaProcedures),
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
+                    let started = crate::services::now_ms();
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
                     let record = files.with(|| match request {
@@ -1528,6 +1539,7 @@ impl Server {
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
                         record,
+                        self.outcome(true, None, crate::services::now_ms() - started),
                         current_directory,
                         mount_writes,
                     )))

@@ -5293,3 +5293,81 @@ End Function
         assert!(model.cell(cell).is_none());
     }
 }
+
+/// Excel indexes a parameterless Variant result once and diagnoses indexing a Long before the procedure runs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn guarded_entry_indexes_a_parameterless_variant_result() {
+    let source = r#"
+Option Explicit
+Private Evaluations As Long
+
+Private Function ValuesForProbe() As Variant
+    Evaluations = Evaluations + 1
+    ValuesForProbe = Array(3, 17, 29)
+End Function
+
+Private Function ScalarForProbe() As Long
+    ScalarForProbe = 3
+End Function
+
+Public Sub ReadIndexed()
+    With ThisWorkbook.Worksheets(1)
+        .Range("A1").Value2 = ValuesForProbe(1)
+        .Range("B1").Value2 = Evaluations
+    End With
+End Sub
+
+Public Sub RejectScalarIndex()
+    ThisWorkbook.Worksheets(1).Range("C1").Value2 = 42
+    ScalarForProbe 1
+End Sub
+"#;
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source,
+    }])
+    .unwrap();
+    let name = "parameterless-variant-result.xlsm";
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut session = opened(&bytes, name);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant,
+            &mut session,
+            name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let receipt = project.run_procedure(&mut session, "Module1.ReadIndexed", &[]);
+        assert_eq!(
+            receipt.outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty)
+        );
+        assert!(receipt.denials.is_empty());
+        let invalid = project.run_procedure(&mut session, "Module1.RejectScalarIndex", &[]);
+        assert!(
+            matches!(&invalid.outcome, calc_host_vba::Outcome::Failed(why)
+                if why.contains("Wrong number of arguments or invalid property assignment")),
+            "{backend:?}: {:?}",
+            invalid.outcome
+        );
+        let state = session.host().model();
+        let sheet = state.sheets()[0].id();
+        let untouched = calc_value::CellKey::new(sheet, 1, 3).unwrap();
+        assert!(state.cell(untouched).is_none());
+        for (col, expected) in [(1, 17.), (2, 1.)] {
+            let at = calc_value::CellKey::new(sheet, 1, col).unwrap();
+            assert!(
+                matches!(state.cell(at), Some(calc_host::CellInput::Number(n)) if n.get() == expected)
+            );
+        }
+    }
+}
