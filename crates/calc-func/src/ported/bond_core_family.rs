@@ -337,19 +337,23 @@ fn pcomp_disc(
     }
     let r_per = excel_x87_div(rate, f);
     let coup = excel_x87_mul(100.0, r_per);
-    let accr = excel_x87_mul(100.0, excel_x87_mul(r_per, excel_x87_div(a, e)));
+    let accrued_fraction = excel_x87_div(a, e);
     if p.n == 1 {
-        let den = 1.0 + (yld / f) * (dsc / e);
+        // The single-coupon path prorates the stored coupon (dc-bz31s).
+        let accr = excel_x87_mul(coup, accrued_fraction);
+        let discount_fraction = excel_x87_div(dsc, e);
+        let den = excel_x87_add(1.0, excel_x87_mul(yld / f, discount_fraction));
         if den <= 0.0 {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let dirty = (red + coup) / den;
+        let dirty = excel_x87_div(red + coup, den);
         let ans = dirty - accr;
         if !ans.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
         return Ok((ans, dirty, coup, a, e));
     }
+    let accr = excel_x87_mul(100.0, excel_x87_mul(r_per, accrued_fraction));
     let base = excel_x87_add(1.0, excel_x87_div(yld, f));
     if base <= 0.0 {
         return Err(derr(WorksheetErrorCode::Num));

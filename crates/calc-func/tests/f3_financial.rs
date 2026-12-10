@@ -3152,6 +3152,44 @@ fn bond_redemption_divisions_store_from_pc64() {
     );
 }
 
+/// Touchstone Excel 20625 (dc-bz31s) stores the coupon, day fractions, and
+/// discounted amount when PRICE discounts a single coupon.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn price_single_coupon_stages() {
+    for (args, expected) in [
+        (
+            [
+                0x40e5_c960_0000_8000, 0x40e5_cfc8_0000_0000, 0x4069_3fff_ffff_fffe,
+                0x4078_ffff_ffff_ffff, 0x4067_dfff_ffff_ffff, 0x4010_0000_0000_0000,
+                0x3fff_ffff_fe00_0000,
+            ],
+            0xc0a0_62e5_db7f_c0db,
+        ),
+        (
+            [
+                0x40e6_5320_0000_0000, 0x40e6_5d40_0000_0000, 0x4013_8a8c_0ada_3509,
+                0x4057_dba0_7fa5_6ad4, 0x400d_6f49_2f33_3df3, 0x4010_0000_0000_0000,
+                0x3ff0_0000_0000_0000,
+            ],
+            0xc015_c1a2_8c8e_2c90,
+        ),
+        (
+            [
+                0x40e3_a100_0000_0000, 0x40e3_a920_0000_0000, 0x3fd4_acb4_c112_c345,
+                0x3fe3_7844_3c0a_f4cb, 0x3f36_afa2_6fc7_d0b2, 0x4000_0000_0000_0000,
+                0x3ff0_0000_0000_0000,
+            ],
+            0x4010_d704_19d7_4b04,
+        ),
+    ] {
+        exact(
+            dated("PRICE", args.into_iter().map(|bits| n(f64::from_bits(bits))).collect()),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// R33 zero-coupon division tie. Public DURATION is exactly3 here; the final
 /// MDURATION division distinguishes strict arithmetic from a PC64 store.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
