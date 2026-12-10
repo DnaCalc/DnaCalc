@@ -677,7 +677,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{EC72F590-F375-11CE-B9E8-00AA006B1A69}",
       "kind": "dispatch",
@@ -806,7 +807,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{82B02370-B5BC-11CF-810F-00A0C9030074}",
       "kind": "dispatch",
@@ -848,7 +850,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{82B02371-B5BC-11CF-810F-00A0C9030074}",
       "kind": "dispatch",
@@ -890,7 +893,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{82B02372-B5BC-11CF-810F-00A0C9030074}",
       "kind": "dispatch",
@@ -932,7 +936,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{8A683C90-BA84-11CF-8110-00A0C9030074}",
       "kind": "dispatch",
@@ -974,7 +979,8 @@
       "dispatch_only": true,
       "dual": false,
       "flags": [
-        "dispatchable"
+        "dispatchable",
+        "nonextensible"
       ],
       "guid": "{8A683C91-BA84-11CF-8110-00A0C9030074}",
       "kind": "dispatch",

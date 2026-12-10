@@ -708,7 +708,11 @@ fn a_project_that_lists_msforms_compiles_against_its_types_and_constants() {
                 "Option Explicit\nPublic Function Paste() As Long\n Dim box As MSForms.TextBox\n Paste = fmActionPaste\nEnd Function\n\
                  Public Function Wide() As Long\n Wide = fmPictureSizeModeStretch + fmMousePointerCross\nEnd Function\n\
                  Public Function Up() As Long\n Up = xlUp\nEnd Function\n\
-                 Public Sub Touch(box As MSForms.TextBox, lst As MSForms.ListBox)\n box.Text = \"a\"\n box.Font.Bold = True\n lst.AddItem \"b\"\n lst.ListIndex = 0\nEnd Sub\n",
+                 Public Sub Touch(box As MSForms.TextBox, lst As MSForms.ListBox)\n box.Text = \"a\"\n box.Font.Bold = True\n lst.AddItem \"b\"\n lst.ListIndex = 0\nEnd Sub\n\
+                 Public Sub LateMembers(itemLabel As MSForms.Label, itemButton As MSForms.CommandButton, box As MSForms.TextBox, _\n\
+                     combo As MSForms.ComboBox, itemFrame As MSForms.Frame, itemForm As MSForms.UserForm)\n\
+                   itemLabel.Visible = False\n itemLabel.NoSuchMember\n itemButton.NoSuchMember\n box.NoSuchMember\n\
+                   combo.NoSuchMember\n itemFrame.NoSuchMember\n itemForm.NoSuchMember\nEnd Sub\n",
             )],
             &references,
             1000,
