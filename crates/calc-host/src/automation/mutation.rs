@@ -390,11 +390,15 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let mut edits = crate::copy_metadata::prepare_clear_validations(host, &range)
-                .map_err(|why| AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER))?;
-            edits.extend(crate::format::prepare_clear_formats(host, areas).map_err(|why| {
-                AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER)
-            })?);
+            let clears_merge = check_clear_merges(host, &range)?;
+            let refuse = |why: String| AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER);
+            let mut edits = crate::copy_metadata::prepare_clear_cell_metadata(host, &range)
+                .map_err(|why| refuse(why.to_string()))?;
+            edits.extend(crate::review::prepare_clear_legacy_notes(host, &range).map_err(refuse)?);
+            if clears_merge {
+                edits.extend(crate::merge::prepare_unmerge(host, areas).map_err(refuse)?);
+            }
+            edits.extend(crate::format::prepare_clear_formats(host, areas).map_err(refuse)?);
             edits.extend(areas.iter().map(|&area| CellEdit::Clear { area }));
             Ok(SessionCommand::Edit { edits })
         })?;
@@ -435,6 +439,7 @@ impl WorkbookAutomation {
                     "dc-1nbp.6",
                 ));
             }
+            check_clear_merges(session.host(), &range)?;
             self.write_range(session, range, None)
         })
     }
@@ -860,7 +865,22 @@ impl WorkbookAutomation {
     }
 }
 
-/// Clear's ordinary cell edits cover values, formulas and direct formatting.
+fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<bool, AutoError> {
+    let mut clears_merge = false;
+    for merged in host.merged_areas(range.sheet()) {
+        let mut overlaps = range.areas().iter().filter_map(|area| area.intersection(merged));
+        let Some(first) = overlaps.next() else {
+            continue;
+        };
+        if first != merged && !overlaps.any(|area| area == merged) {
+            return Err(AutoError::excel(1004, "We can't do that to a merged cell."));
+        }
+        clears_merge = true;
+    }
+    Ok(clears_merge)
+}
+
+/// Keep clear operations away from worksheet features whose edit is unavailable.
 fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
     let sheet = area.sheet();
     let definitions = host.model().definitions();
@@ -885,25 +905,10 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
         || special_sheet_or_import
         || authored_axis_style
         || !definitions.sparklines(sheet).is_empty()
-        || host.merged_areas(sheet).into_iter().any(intersects)
         || definitions
             .tables()
             .iter()
             .any(|table| intersects(table.area))
-        || definitions
-            .review_notes(sheet)
-            .iter()
-            .any(|note| area.contains(note.at))
-        || definitions
-            .review_links(sheet)
-            .iter()
-            .any(|link| intersects(link.area))
-        || definitions
-            .conditional_rules(sheet)
-            .iter()
-            .flat_map(|rule| &rule.areas)
-            .copied()
-            .any(intersects)
 }
 
 /// The measured C1 arrays are clipped or padded within the destination.

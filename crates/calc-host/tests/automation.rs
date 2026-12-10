@@ -5098,6 +5098,86 @@ fn dc_xki2a__clear_removes_validation_only_from_its_target() {
     assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(4.0)));
 }
 
+/// Excel 16.0.20625.20174, mac1 Windows answers case 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__clear_trims_conditional_rules_and_removes_hyperlinks() {
+    use calc_value::GridArea;
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part).replace(
+        "</worksheet>",
+        concat!(
+            r#"<conditionalFormatting sqref="A1:A2"><cfRule type="expression" priority="1"><formula>A1&gt;0</formula></cfRule></conditionalFormatting>"#,
+            r#"<hyperlinks><hyperlink ref="A1" location="A2"/><hyperlink ref="A2" location="A1"/></hyperlinks>"#,
+            "</worksheet>",
+        ),
+    );
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    fill(&host, (1, 1), &[&["3"], &["4"]]);
+    let first = at(&host, 1, 1);
+    let second = at(&host, 2, 1);
+    let read = |owner: &Host| {
+        let session = owner.session.borrow();
+        let definitions = session.host().model().definitions();
+        (
+            definitions
+                .review_links(first.sheet())
+                .iter()
+                .map(|link| link.area)
+                .collect::<Vec<_>>(),
+            definitions.conditional_rules(first.sheet()).to_vec(),
+        )
+    };
+    let (links, rules) = read(&host);
+    assert_eq!(links, [GridArea::cell(first), GridArea::cell(second)]);
+    assert_eq!(rules[0].areas, [GridArea::new(first, second).unwrap()]);
+    let cleared = invoke_kind(&model, &range(&model, "A1"), "Clear", InvokeKind::Method, vec![]);
+    assert!(matches!(cleared, Ok(AutoValue::Bool(true))), "{cleared:?}");
+    let (links, rules) = read(&host);
+    assert_eq!(links, [GridArea::cell(second)]);
+    assert_eq!(rules[0].areas, [GridArea::cell(second)]);
+    assert_eq!(rules[0].formulas, ["A2>0"]);
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let saved_sheet = part_text(&saved, part);
+    assert!(saved_sheet.contains(r#"<conditionalFormatting sqref="A2""#), "{saved_sheet}");
+    assert!(saved_sheet.contains("<formula>A2&gt;0</formula>"), "{saved_sheet}");
+    assert!(saved_sheet.contains(r#"<hyperlink ref="A2""#));
+    assert!(!saved_sheet.contains(r#"<hyperlink ref="A1""#));
+}
+
+/// Excel 16.0.20625.20174, mac1 Windows answers case 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__clear_refuses_partial_merges_and_unmerges_a_whole_merge() {
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["17"]]);
+    let merged = range(&model, "A1:B1");
+    let call = |target: &ObjectRef, name: &str| {
+        invoke_kind(&model, target, name, InvokeKind::Method, vec![])
+    };
+    call(&merged, "Merge").unwrap();
+    for (address, method) in [("A1", "Clear"), ("B1", "Clear"), ("A1", "ClearContents")] {
+        let reply = call(&range(&model, address), method);
+        assert_eq!(reply.unwrap_err(), AutoError::excel(1004, "We can't do that to a merged cell."));
+    }
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::R8(17.0)));
+    assert!(matches!(invoke(&model, &merged, "MergeCells", vec![]).unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(call(&merged, "Clear").unwrap(), AutoValue::Bool(true)));
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::Empty));
+    assert!(matches!(invoke(&model, &merged, "MergeCells", vec![]).unwrap(), AutoValue::Bool(false)));
+}
+
 /// Excel Range.AutoFill extends the series based on the source inside the destination.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

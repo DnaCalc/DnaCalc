@@ -245,7 +245,7 @@ fn valid_texts(
 }
 
 /// Remove the selected cells from the saved validation ranges.
-pub(crate) fn prepare_clear_validations(
+fn prepare_clear_validations(
     host: &HostState,
     selection: &ReferenceLike,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
@@ -254,13 +254,7 @@ pub(crate) fn prepare_clear_validations(
     let mut rules = Vec::with_capacity(originals.len());
     for original in originals {
         let original_areas = areas(original, sheet);
-        let mut remaining = original_areas.clone();
-        for &removed in selection.areas() {
-            remaining = remaining.into_iter().flat_map(|area| subtract(area, removed)).collect();
-            if remaining.len() > crate::COPY_LIMIT as usize {
-                return Err(refusal("Clearing would produce too many validation range fragments"));
-            }
-        }
+        let remaining = remaining_after_clear(original_areas.clone(), selection.areas())?;
         if remaining == original_areas {
             rules.push(original.clone());
             continue;
@@ -284,6 +278,71 @@ pub(crate) fn prepare_clear_validations(
         return Ok(Vec::new());
     }
     Ok(vec![CellEdit::Validations { sheet, rules }])
+}
+
+/// Remove the conditional formats and hyperlinks that intersect a Range.Clear target.
+pub(crate) fn prepare_clear_cell_metadata(
+    host: &HostState,
+    selection: &ReferenceLike,
+) -> Result<Vec<CellEdit>, CopyRefusal> {
+    let sheet = selection.sheet();
+    let definitions = host.model().definitions();
+    let mut edits = prepare_clear_validations(host, selection)?;
+    let original_rules = definitions.conditional_rules(sheet);
+    let mut rules = Vec::with_capacity(original_rules.len());
+    for original in original_rules {
+        let remaining = remaining_after_clear(original.areas.clone(), selection.areas())?;
+        if remaining == original.areas {
+            rules.push(original.clone());
+            continue;
+        }
+        let parsed = calc_doc::conditional_rule(original)
+            .map_err(|_| refusal("A conditional rule cannot be interpreted"))?;
+        if parsed.extension_id.is_some() {
+            return Err(refusal("Clearing extension-backed conditional rules is unavailable"));
+        }
+        let Some(at) = remaining.first().map(|area| area.first()) else {
+            continue;
+        };
+        let origin = original.origin().ok_or_else(|| refusal("A conditional rule has no origin"))?;
+        let mut rule = original.clone();
+        rule.areas = remaining;
+        rule_texts(&mut rule, |formula| relocate(host.model(), formula, origin, at))?;
+        rules.push(rule);
+    }
+    if rules != original_rules {
+        edits.push(CellEdit::ConditionalRules { sheet, rules });
+    }
+
+    let original_links = definitions.review_links(sheet);
+    let mut links = Vec::with_capacity(original_links.len());
+    for link in original_links {
+        for area in remaining_after_clear(vec![link.area], selection.areas())? {
+            let mut retained = link.clone();
+            retained.area = area;
+            links.push(retained);
+        }
+        if links.len() > original_links.len().max(10_000) {
+            return Err(refusal("Clearing would leave too many hyperlink fragments"));
+        }
+    }
+    if links != original_links {
+        edits.push(CellEdit::ReviewLinks { sheet, links });
+    }
+    Ok(edits)
+}
+
+fn remaining_after_clear(
+    mut remaining: Vec<GridArea>,
+    removed: &[GridArea],
+) -> Result<Vec<GridArea>, CopyRefusal> {
+    for &area in removed {
+        remaining = remaining.into_iter().flat_map(|source| subtract(source, area)).collect();
+        if remaining.len() > crate::COPY_LIMIT as usize {
+            return Err(refusal("Clearing would produce too many range fragments"));
+        }
+    }
+    Ok(remaining)
 }
 
 pub(crate) fn append(
