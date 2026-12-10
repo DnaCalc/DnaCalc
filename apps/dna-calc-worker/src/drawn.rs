@@ -346,6 +346,7 @@ pub(crate) fn drawn_with(shape: &Shape, place: ChartPlace, theme: &[String], lin
     });
     Some(DrawnShape {
         name: shape.name.clone(),
+        has_macro: shape.macro_name.is_some(),
         kind: kind.to_owned(),
         place,
         geometry: geometry.to_owned(),

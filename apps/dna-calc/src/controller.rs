@@ -614,6 +614,22 @@ impl Controller {
         });
     }
 
+    pub(crate) fn click_shape(&self, sheet: Sheet, id: u32) {
+        let controller = *self;
+        self.ask(Request::ClickShape { sheet, id }, move |reply| {
+            let Reply::VbaRun(report) = reply else { return };
+            let message = match report.outcome {
+                wire::VbaOutcome::Success { .. } => return,
+                wire::VbaOutcome::RuntimeError { number, description } => format!("VBA error {number}. {description}"),
+                wire::VbaOutcome::Refused { reason, .. }
+                | wire::VbaOutcome::NotCallable(reason)
+                | wire::VbaOutcome::Failed(reason) => reason,
+                wire::VbaOutcome::NotAvailableHere { member, .. } => format!("{member} is unavailable here."),
+            };
+            controller.say(message, true);
+        });
+    }
+
     /// A local query owns its unavailable state without overwriting the last workbook action.
     pub fn ask_result(
         &self,

@@ -567,17 +567,37 @@ impl Workbook {
         procedure: &str,
         answers: Option<&calc_host_vba::DialogAnswers>,
     ) -> Result<calc_host_vba::InvocationRecord, String> {
-        let Some(events) = self.macro_events.clone() else {
+        self.run_vba(|events, session| Ok(match answers {
+            Some(answers) => {
+                events.run_procedure_with_dialog_answers(session, procedure, &[], answers)
+            }
+            None => events.run_procedure(session, procedure, &[]),
+        }))
+    }
+
+    /// Deliver a drawing click through the same enabled workbook project and change feed.
+    pub fn click_shape(
+        &mut self,
+        sheet: SheetId,
+        id: u32,
+        answers: Option<&calc_host_vba::DialogAnswers>,
+    ) -> Result<calc_host_vba::InvocationRecord, String> {
+        self.run_vba(|events, session| events.click_shape(session, sheet, id, answers))
+    }
+
+    fn run_vba(
+        &mut self,
+        call: impl FnOnce(
+            &Rc<calc_host_vba::WorkbookEvents>,
+            &mut HostSession,
+        ) -> Result<calc_host_vba::InvocationRecord, String>,
+    ) -> Result<calc_host_vba::InvocationRecord, String> {
+        let Some(events) = self.macro_events.as_ref() else {
             return Err("No VBA project is active for this workbook; enable macros first".into());
         };
-        sample_browser_clock(&mut *self.session.borrow_mut());
+        sample_browser_clock(&mut self.session.borrow_mut());
         let before = self.session.borrow().host().revision();
-        let record = match answers {
-            Some(answers) => {
-                events.run_procedure_with_dialog_answers(&mut *self.session.borrow_mut(), procedure, &[], answers)
-            }
-            None => events.run_procedure(&mut *self.session.borrow_mut(), procedure, &[]),
-        };
+        let record = call(events, &mut self.session.borrow_mut())?;
         if self.session.borrow().host().revision() != before {
             self.changed = true;
             self.conditional.borrow_mut().clear();

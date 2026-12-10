@@ -16,6 +16,9 @@ use std::fmt::Write as _;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawnShape {
     pub name: String,
+    /// The drawing has a saved macro assignment.
+    #[serde(default)]
+    pub has_macro: bool,
     /// `shape`, `textbox` or `connector`.
     pub kind: String,
     pub place: ChartPlace,
@@ -1662,6 +1665,7 @@ mod tests {
 
     fn sample() -> DrawnShape {
         DrawnShape {
+            has_macro: false,
             name: "Rectangle 1".into(),
             kind: "shape".into(),
             place: ChartPlace::Absolute { x: 0.0, y: 0.0, width: 80.0, height: 40.0 },

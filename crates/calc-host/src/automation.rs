@@ -156,6 +156,7 @@ impl<'a> Frame<'a> {
 }
 
 scoped_tls_hkt::scoped_thread_local!(static EVENT_SESSION: for<'a> &'a Frame<'a>);
+scoped_tls_hkt::scoped_thread_local!(static SHAPE_CALLER: for<'a> &'a str);
 scoped_tls_hkt::scoped_thread_local!(
     static VALUE_OBSERVATION: for<'a> &'a Cell<Option<std::num::NonZeroU32>>
 );
@@ -307,6 +308,11 @@ enum Access<'a> {
 }
 
 impl WorkbookAutomation {
+    /// Run a shape's assigned macro with its name as Application.Caller.
+    pub fn with_shape_caller<T>(name: &str, call: impl FnOnce() -> T) -> T {
+        SHAPE_CALLER.set(name, call)
+    }
+
     /// Build a workbook Automation profile with the default member policy.
     pub fn new(host: Rc<dyn AutomationHost>) -> Self {
         Self::with_policy(host, Default::default())
@@ -1166,6 +1172,9 @@ impl WorkbookAutomation {
                     ));
                 }
                 Access::Invocation(context) => context.caller(),
+                _ if !this_cell && SHAPE_CALLER.is_set() => {
+                    return Ok(SHAPE_CALLER.with(AutoValue::text));
+                }
                 _ => self.invocation.get(),
             };
             match caller {

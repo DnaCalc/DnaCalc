@@ -725,6 +725,7 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         kind,
         anchor,
     );
+    shape.macro_name = node.attribute("macro").filter(|name| !name.is_empty()).map(str::to_owned);
     shape.hidden = identity.flag("hidden");
     if kind == ShapeKind::Shape && non_visual.child("cNvSpPr").is_some_and(|p| p.flag("txBox")) {
         shape.kind = ShapeKind::TextBox;

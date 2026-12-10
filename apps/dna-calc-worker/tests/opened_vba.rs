@@ -10,6 +10,78 @@ mod vba_project;
 const LOCAL: &[u8] =
     include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s5kcf_shape_click_uses_saved_assignment_and_name() {
+    use calc_doc::{
+        SourceModule, SourceModuleKind, source_vba_package,
+        model::{ChartAnchor, Shape, ShapeKind, WorkbookOp},
+    };
+    use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
+    use support::d1;
+
+    let package = source_vba_package(&[
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub SheetAction()\n Me.Range(\"A1\").Value = TypeName(Application.Caller) & \":\" & Application.Caller\nEnd Sub",
+        },
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: "Public Sub StandardAction()\n Range(\"A1\").Value = Application.Caller\nEnd Sub\nPublic Function ReadResult() As String\n ReadResult = Range(\"A1\").Value\nEnd Function",
+        },
+    ]).unwrap();
+    let loaded = d1::load(&package);
+    let sheet = d1::sheet(&loaded, "Sheet1");
+    let shapes = [
+        ("Bare", "SheetAction"),
+        ("Qualified", "Sheet1.SheetAction"),
+        ("LocalBook", "[0]!Sheet1.SheetAction"),
+        ("QuotedBook", "'Click.xlsm'!Sheet1.SheetAction"),
+        ("Standard", "StandardAction"),
+        ("Missing", "NoSuchMacro"),
+    ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, action))| {
+            let mut shape = Shape::new(index as u32 + 2, name.into(), ShapeKind::Shape,
+                ChartAnchor::Absolute { x: 0, y: 0, width: 914_400, height: 914_400 });
+            shape.geometry = Some("rect".into());
+            shape.extent = (914_400, 914_400);
+            shape.macro_name = Some(action.into());
+            shape
+        })
+        .collect();
+    let edited = d1::edited(&loaded, vec![WorkbookOp::SetShapes { sheet, shapes }]);
+    let (package, _) = d1::save_model(&loaded, &edited);
+    let mut server = Server::new();
+    server.set_open_origin(FileOrigin::Local);
+    let Reply::Done { outcome, .. } = server.execute_current(
+        Request::Open { name: "Click.xlsm".into() }, Some(package),
+    ).reply.unwrap() else { panic!("open") };
+    let sheet = outcome.summary.sheets[0].0;
+    let click = |server: &mut Server, id| {
+        server.execute_current(Request::ClickShape { sheet, id }, None).reply
+    };
+    assert!(click(&mut server, 3).is_err());
+    assert!(server.execute_current(Request::EnableMacros, None).reply.is_ok());
+    for (id, value) in [(6, Some("Standard")), (2, None), (3, None), (4, None), (5, None), (7, None)] {
+        let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("click outcome") };
+        if let Some(expected) = value {
+            assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+            let Reply::VbaRun(result) = server.execute_current(
+                Request::RunVbaProcedure { procedure: "ReadResult".into() }, None,
+            ).reply.unwrap() else { panic!("read result") };
+            assert_eq!(result.outcome, VbaOutcome::Success { value: Some(expected.into()) });
+        } else if (3..=5).contains(&id) {
+            assert!(matches!(report.outcome, VbaOutcome::Refused { ref owner, .. } if owner == "dc-o7nk0"), "{report:?}");
+        } else {
+            assert!(matches!(report.outcome, VbaOutcome::RuntimeError { number: 1004, .. }), "{report:?}");
+        }
+    }
+}
+
 /// A source-authored workbook declares two synthetic libraries used by no procedure.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
