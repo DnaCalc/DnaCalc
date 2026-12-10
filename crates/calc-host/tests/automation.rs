@@ -23707,3 +23707,57 @@ fn date_range_puts_preserve_excel_serials_and_formats() {
         check(&reopen_formatting(&host));
     }
 }
+
+/// Excel 16.0.20625, mac1 Windows case 58.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sort_preserves_manual_page_break_coordinates() {
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let blank = calc_host::blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let original = part_text(&blank, part);
+    let breaks = concat!(
+        r#"<rowBreaks count="1" manualBreakCount="1"><brk id="2" min="0" max="5" man="1"/></rowBreaks>"#,
+        r#"<colBreaks count="1" manualBreakCount="1"><brk id="1" min="0" max="11" man="1"/></colBreaks>"#,
+    );
+    let xml = original.replace("</worksheet>", &format!("{breaks}</worksheet>"));
+    let file = replace_part(&blank, part, xml.as_bytes());
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(file)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    fill(
+        &host,
+        (1, 1),
+        &[&["key", "tag"], &["30", "c"], &["10", "a"], &["20", "b"]],
+    );
+    let mut args = vec![AutoValue::Missing; 8];
+    args[0] = AutoValue::Object(range(&model, "A1"));
+    args[7] = AutoValue::I4(1); // xlYes
+    assert!(matches!(
+        invoke_kind(
+            &model,
+            &range(&model, "A1:B4"),
+            "Sort",
+            InvokeKind::Method,
+            args,
+        )
+        .unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(10.0)));
+    assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "a");
+    let mut saved = Vec::new();
+    host.session
+        .borrow_mut()
+        .save(&SavePolicy::default(), &mut saved)
+        .unwrap();
+    assert!(part_text(&saved, part).contains(breaks));
+    let reopened = reopen_formatting(&host);
+    assert!(matches!(cell_text(&reopened, "A4"), AutoValue::R8(30.0)));
+}

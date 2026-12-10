@@ -1077,9 +1077,14 @@ impl LoadedWorkbook {
                             | "controls"
                             | "smartTags"
                             | "webPublishItems"
-                            | "rowBreaks"
-                            | "colBreaks"
                     ) =>
+                {
+                    return false;
+                }
+                // Excel keeps manual breaks at their coordinates through a sort (mac1 case 58).
+                Ok(Some(crate::xml::XmlEvent::Start(e)))
+                    if matches!(e.name.local.as_str(), "rowBreaks" | "colBreaks")
+                        && (!sorting || e.name.namespace.as_deref() != Some(MAIN_NAMESPACE)) =>
                 {
                     return false;
                 }
