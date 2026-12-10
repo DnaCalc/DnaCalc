@@ -189,7 +189,7 @@ fn dialog_rows(calls: &[DialogCall]) -> Vec<Value> {
         .collect()
 }
 
-fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
+pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
     let Some(path) = path else {
         return Ok(DialogAnswers::default());
     };
@@ -256,12 +256,23 @@ fn normalize_file_answers(
 }
 
 pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
-    let answers = read_answers(cli.dialog_answers.as_deref())?;
+    #[cfg(target_os = "linux")]
+    let prepared = cli.sandbox_plan.as_ref().map(|plan| &plan.answers);
+    #[cfg(not(target_os = "linux"))]
+    let prepared = None;
+    let loaded;
+    let answers = match prepared {
+        Some(answers) => answers,
+        None => {
+            loaded = read_answers(cli.dialog_answers.as_deref())?;
+            &loaded
+        }
+    };
     if cli.run_open {
-        return run_open(cli, &answers);
+        return run_open(cli, answers);
     }
     if cli.all_macros {
-        return run_all(cli, &answers);
+        return run_all(cli, answers);
     }
     let name = cli
         .macro_name
@@ -272,7 +283,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
             "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
         )));
     }
-    let mut book = session::open_with_answers(cli, Some(&answers))?;
+    let mut book = session::open_with_answers(cli, Some(answers))?;
     let Some(project) = book.project.clone() else {
         let why = book.macros["reason"]
             .as_str()
@@ -282,7 +293,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     let args: Vec<_> = cli.macro_args.iter().map(|a| procedure_argument(a)).collect();
     // The command route: the Sub or Function runs against the live workbook session.
-    let record = project.run_procedure_with_dialog_answers(&mut book.session, name, &args, &answers);
+    let record = project.run_procedure_with_dialog_answers(&mut book.session, name, &args, answers);
     if let calc_host_vba::Outcome::NotCallable(why) = &record.outcome {
         return Err(fail(format!("{name} was not run: {why}")));
     }
