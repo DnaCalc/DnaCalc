@@ -24516,3 +24516,24 @@ fn dc_xki2a__pivot_collection_refreshes_the_table_and_its_cache() {
     ));
     assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(738.)));
 }
+
+/// mvr1 finding 4 (dc-0qe7i): Excel's last cell and UsedRange take in a cell that holds only formatting, as Ctrl+End
+/// does on a sheet with a formatted, empty block; so `Cells(r + 1, 1)` of the "last row" idiom lands below it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_0qe7i_last_cell_and_used_range_count_cells_with_only_formatting() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["1"]]);
+    put_font(&model, &interior(&model, "C10"), "Color", AutoValue::I4(0x00_FFFF)).unwrap();
+    let check = |model: &WorkbookAutomation| {
+        let sheet = obj(invoke(model, &worksheets(model), "Item", vec![AutoValue::I4(1)]).unwrap());
+        let cells = obj(invoke(model, &sheet, "Cells", vec![]).unwrap());
+        let last = obj(invoke_kind(model, &cells, "SpecialCells", InvokeKind::Method, vec![AutoValue::I4(11)]).unwrap());
+        assert_eq!(text(model, &last, "Address"), "$C$10");
+        let used = obj(invoke(model, &sheet, "UsedRange", vec![]).unwrap());
+        assert_eq!(text(model, &used, "Address"), "$A$1:$C$10");
+    };
+    let _ = sheet;
+    check(&model);
+    check(&reopen_formatting(&host));
+}

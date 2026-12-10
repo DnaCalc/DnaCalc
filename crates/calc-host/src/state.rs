@@ -1125,6 +1125,62 @@ impl HostState {
         Some(GridArea::new(first, last).expect("both corners are on the sheet"))
     }
 
+    /// Excel's used range for the object model (`Worksheet.UsedRange`, `SpecialCells(xlCellTypeLastCell)`):
+    /// [`Self::used_area`] and every cell that carries a format of its own, with or without a value (mvr1
+    /// finding 4). Whole-row and whole-column formats do not count. The views keep [`Self::used_area`].
+    pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
+        let mut bounds = self
+            .used_area(sheet)
+            .map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column()));
+        let mut take = |area: GridArea| {
+            let (t, l, b, r) = (area.first().row(), area.first().column(), area.last().row(), area.last().column());
+            bounds = Some(match bounds {
+                None => (t, l, b, r),
+                Some((t0, l0, b0, r0)) => (t0.min(t), l0.min(l), b0.max(b), r0.max(r)),
+            });
+        };
+        for (at, format) in self.model.definitions().cell_formats() {
+            if at.sheet() == sheet && format != 0 {
+                take(GridArea::cell(at));
+            }
+        }
+        for run in self.styles().runs.iter() {
+            if run.area.sheet() == sheet
+                && run.format != 0
+                && run.area.row_count() < calc_value::MAX_ROWS
+                && run.area.column_count() < calc_value::MAX_COLUMNS
+            {
+                take(run.area);
+            }
+        }
+        if let Some(loaded) = self.loaded.sheet(sheet) {
+            for (row, column, _) in loaded.styled_cells() {
+                if let Some(at) = self.position_now(sheet, row, column)
+                    && self.cell_style(at) != 0
+                {
+                    take(GridArea::cell(at));
+                }
+            }
+        }
+        let (top, left, bottom, right) = bounds?;
+        let first = CellKey::new(sheet, top, left).ok()?;
+        let last = CellKey::new(sheet, bottom, right).ok()?;
+        GridArea::new(first, last).ok()
+    }
+
+    /// Where the cell the file held at `row`, `column` of `sheet` is now, after the session's row and column inserts
+    /// and deletes; `None` when one deleted it.
+    fn position_now(&self, sheet: SheetId, row: u32, column: u32) -> Option<CellKey> {
+        let (mut row, mut column) = (row, column);
+        for edit in self.axis_edits.iter().filter(|edit| edit.sheet() == sheet) {
+            match edit.axis() {
+                calc_doc_model::Axis::Rows => row = calc_doc_model::moved_position(*edit, row)?,
+                calc_doc_model::Axis::Columns => column = calc_doc_model::moved_position(*edit, column)?,
+            }
+        }
+        CellKey::new(sheet, row, column).ok()
+    }
+
     /// Whether `at` is a formula cell as Excel counts them (`Range.HasFormula`), which is the cell
     /// set a comparison's inventory holds: a cell whose input is a formula, every cell of a legacy
     /// (Ctrl+Shift+Enter) array formula's area, and every cell of a what-if data table's results.
