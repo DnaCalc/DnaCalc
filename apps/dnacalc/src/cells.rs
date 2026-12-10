@@ -319,6 +319,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
     };
     let entries: Vec<_> = project.procedures().into_iter().filter(|p| p.public).collect();
     let macros = first.macros.clone();
+    let addins = first.addins.clone();
     drop(first);
     let (mut success, mut runtime, mut refused, mut other, mut skipped) = (0u64, 0u64, 0u64, 0u64, 0u64);
     let mut rows = Vec::new();
@@ -339,7 +340,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
             continue;
         }
         let missing = fixture.clone().unwrap_or_default();
-        let mut book = session::open_with_answers(cli, Some(answers))?;
+        let mut book = session::reopen_with_addins(cli, answers, addins.clone())?;
         let Some(project) = book.project.clone() else {
             return Err(fail("the project was not admitted on reopening"));
         };

@@ -47,7 +47,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
     let load_path = move |_| {
         let typed = path.get_untracked().trim().trim_matches('"').to_owned();
         if typed.is_empty() {
-            status.set("Type the path of an .xll or .xlam add-in first.".to_owned());
+            status.set("Type the local add-in path first.".to_owned());
             return;
         }
         send(
@@ -58,6 +58,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
         );
     };
     let native = move || list.with(|l| l.native);
+    let file_picker = crate::app::native_file_picker();
     view! {
         <details class="dc-file-menu dc-addin-menu" data-dnacalc="addin-menu">
             <summary data-dnacalc="addin-toggle">
@@ -71,7 +72,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                 <p data-dnacalc="addin-browser-note" hidden=move || native() || list.with(|l| !l.loaded.is_empty())>
                     "Add-ins (.xll, .xlam) load in the DNA Calc desktop app; this browser page cannot load them."
                 </p>
-                <p>
+                <p hidden=!file_picker>
                     <button
                         type="button"
                         data-dnacalc="addin-load"
@@ -86,7 +87,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                         type="text"
                         data-dnacalc="addin-path"
                         aria-label="Add-in path"
-                        placeholder="C:\\path\\to\\addin.xll"
+                        placeholder="Local add-in path"
                         disabled=move || !native()
                         prop:value=move || path.get()
                         on:input=move |ev| path.set(event_target_value(&ev))

@@ -1,12 +1,14 @@
 //! Loopback browser carrier for the application's native workbook Server (dc-icq4.4).
 //! The URL is a per-run capability: never include request paths in diagnostics.
-use crate::office_addins::OfficeAddins;
+use crate::application_addins::ApplicationAddins;
 use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use calc_addin_host::Document;
 use calc_macro_security::{MacroPolicy, MacroSecurity};
 use calc_platform_desktop::assets::{self, Assets};
 use dna_calc_protocol::{self as wire, Event, FromServer};
+use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
 use dna_calc_worker::server::Server;
 use std::{
     collections::BTreeMap,
@@ -27,6 +29,11 @@ const BRIDGE: &str = include_str!("../../dna-calc/web/desktop-bridge.js");
 const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
+const NO_DOCUMENT: Document<'static> = Document {
+    workbook: "",
+    active_sheet: None,
+    sheets: &[],
+};
 
 #[cfg(embedded_page)]
 const PAGE: &[u8] = include_bytes!(env!("CALC_PAGE_BLOCK"));
@@ -58,9 +65,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             _ => return Err(format!("unknown option {arg}")),
         }
     }
-    if !addins.is_empty() {
-        calc_addin_host::JsBackend::QuickJs.admit(level)?;
-    }
+    ApplicationAddins::admit(&addins, level)?;
     let page = match directory {
         Some(dir) => read_page(Path::new(dir))?,
         None if !PAGE.is_empty() => Assets::parse(PAGE)?,
@@ -151,8 +156,8 @@ impl Runner {
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                match OfficeAddins::load(&paths, level)
-                    .and_then(|addins| OfficePage::new(&addins.loaded).map(|office| (addins, office)))
+                match ApplicationAddins::load(&paths, level, &NO_DOCUMENT)
+                    .and_then(|addins| OfficePage::new(&addins.office.loaded).map(|office| (addins, office)))
                 {
                     Ok((addins, office)) => {
                         if ready.send(Ok(office)).is_ok() {
@@ -433,32 +438,6 @@ fn server_packets(server: &mut Server, out: &mut Packets) -> Result<(), String> 
     Ok(())
 }
 
-fn legacy_answer(
-    server: &mut Server,
-    text: &str,
-    bytes: Option<Vec<u8>>,
-    addins: &OfficeAddins,
-) -> (String, Option<Vec<u8>>) {
-    use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
-    let message = PageMessage::decode(text, bytes);
-    if let Ok(page) = &message
-        && let Some(DesktopCommand::Addin(AddinCommand::List)) = page.desktop_command(false)
-    {
-        let loaded = addins.loaded.iter().map(|addin| wire::LoadedAddin {
-            path: addin.path.clone(),
-            kind: if addin.manifest.as_ref().is_some_and(|manifest| manifest.task_pane_url.is_some()) {
-                "office-js-pane".into()
-            } else {
-                "office-js".into()
-            },
-            functions: addin.functions.clone(),
-            notes: Vec::new(),
-        }).collect();
-        return (page.addins(Ok(wire::AddinList { loaded, ..Default::default() })), None);
-    }
-    message::answer(server, message)
-}
-
 enum Entry {
     Legacy(Server),
     /// A skin channel and the runtime workbook it is attached to.
@@ -539,12 +518,12 @@ struct Conn {
 struct Owner {
     runtime: Rc<calc_host::automation::HostRuntime>,
     conns: BTreeMap<u64, Conn>,
-    addins: OfficeAddins,
+    addins: ApplicationAddins,
     level: MacroSecurity,
 }
 
 impl Owner {
-    fn run(rx: mpsc::Receiver<ToOwner>, addins: OfficeAddins, level: MacroSecurity) {
+    fn run(rx: mpsc::Receiver<ToOwner>, addins: ApplicationAddins, level: MacroSecurity) {
         // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
         // existing UTC clock on this thread, before constructing any channel's Server.
         dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
@@ -654,7 +633,8 @@ impl Owner {
         } else if text == "hello" {
             let mut server = Server::new();
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-            let pinned = (!self.addins.loaded.is_empty()).then_some(self.level);
+            let pinned = (self.addins.native_enabled() || !self.addins.office.loaded.is_empty())
+                .then_some(self.level);
             server.set_macro_policy(MacroPolicy::resolve(self.level, false, None, pinned));
             if self.addins.has_functions() {
                 server.set_user_functions(self.addins.functions().clone());
@@ -679,7 +659,15 @@ impl Owner {
             match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
                 Some(Entry::Legacy(server)) => {
-                    let (reply, bytes) = legacy_answer(server, control, bytes, &self.addins);
+                    let message = PageMessage::decode(control, bytes);
+                    if let Ok(page) = &message
+                        && let Some(DesktopCommand::Addin(command)) = page.desktop_command(false)
+                    {
+                        let reply = page.addins(self.addin_command(command));
+                        self.send(id, channel, vec![(reply, None)]);
+                        return Ok(());
+                    }
+                    let (reply, bytes) = message::answer(server, message);
                     server_packets(server, &mut posts)?;
                     posts.push((reply, bytes));
                 }
@@ -693,9 +681,48 @@ impl Owner {
         Ok(())
     }
 
+    fn addin_command(&mut self, command: AddinCommand<'_>) -> Result<wire::AddinList, String> {
+        match command {
+            AddinCommand::List => {}
+            AddinCommand::Choose => return Err("Enter the add-in's path on the server".into()),
+            AddinCommand::Load(path) => {
+                self.addins.load_native(Path::new(path), &NO_DOCUMENT)?;
+                self.publish_addin_functions();
+            }
+            AddinCommand::Unload(path) => {
+                let result = self.addins.unload_native(Path::new(path));
+                // A close routine can report an error after its registrations were removed.
+                self.publish_addin_functions();
+                result?;
+            }
+        }
+        Ok(self.addins.list())
+    }
+
+    fn publish_addin_functions(&mut self) {
+        let functions = self.addins.functions();
+        for connection in self.conns.values_mut() {
+            for (&channel, entry) in &mut connection.channels {
+                match entry {
+                    Entry::Legacy(server) => server.set_user_functions(functions.clone()),
+                    Entry::Skin(skin, _) => skin.host().set_external_functions(functions.clone()),
+                    Entry::Office(_) => continue,
+                }
+                let mut posts = Packets::new();
+                if let Err(reason) = entry.workbook_posts(&mut posts) {
+                    let _ = connection.out.send(Out::Fail(reason));
+                    continue;
+                }
+                for (control, bytes) in posts {
+                    let _ = connection.out.send(Out::Post(channel, control, bytes));
+                }
+            }
+        }
+    }
+
     fn open_office(&mut self, id: u64, channel: u32, payload: &str) -> Result<(), String> {
         let open: OfficeOpen = serde_json::from_str(payload).map_err(|error| error.to_string())?;
-        if self.level == MacroSecurity::Off || !self.addins.holds_manifest(&open.addin) {
+        if self.level == MacroSecurity::Off || !self.addins.office.holds_manifest(&open.addin) {
             return Err("The Office add-in is not loaded".into());
         }
         let conn = self.conns.get_mut(&id).ok_or("The page connection closed")?;
@@ -822,6 +849,8 @@ fn relay(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use crate::native_addin_fixture;
     use tungstenite::client::IntoClientRequest;
 
     fn runner() -> Runner {
@@ -1121,13 +1150,129 @@ mod tests {
         }
     }
 
+    /// Native-only: runs a recompiled C add-in through serve's add-ins wire commands.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn serve_loads_and_unloads_native_addin_functions_in_both_workbook_channels() {
+        let path = native_addin_fixture::build();
+        let path = path.to_str().unwrap();
+        let level = MacroSecurity::Unguarded;
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
+        let office_path = manifest.to_str().unwrap();
+        let mut owner = Owner {
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[office_path.into()], level, &NO_DOCUMENT).unwrap(),
+            level,
+        };
+        let (out, replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello").unwrap();
+        owner
+            .text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE))
+            .unwrap();
+
+        let edit = |owner: &mut Owner, channel| {
+            let entry = owner
+                .conns
+                .get_mut(&1)
+                .unwrap()
+                .channels
+                .get_mut(&channel)
+                .unwrap();
+            entry
+                .with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    for (row, formula) in [(1, "=DnaPortableAdd(19,23)"), (2, "=Probe.DOUBLE(21)")]
+                    {
+                        let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+                        let receipt = session.dispatch(calc_host::SkinIntent::EnterCell {
+                            at,
+                            text: formula.into(),
+                        });
+                        assert!(receipt.accepted(), "{receipt:?}");
+                    }
+                })
+                .unwrap();
+        };
+        let check_values = |owner: &mut Owner, native| {
+            for _ in 0..32 {
+                owner.tick(Duration::from_millis(2));
+            }
+            for channel in [0, 1] {
+                let entry = owner
+                    .conns
+                    .get_mut(&1)
+                    .unwrap()
+                    .channels
+                    .get_mut(&channel)
+                    .unwrap();
+                entry
+                    .with_workbook(&owner.runtime, |_, session| {
+                        let sheet = session.host().sheets()[0].id();
+                        let addresses = [1, 2]
+                            .map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap());
+                        let cells = crate::session::project(session, addresses.to_vec());
+                        let numbers: Vec<_> = cells
+                            .iter()
+                            .map(|cell| match cell.value() {
+                                calc_host::ProjectedValue::Calculated { value, .. } => {
+                                    value.as_number()
+                                }
+                                other => panic!("expected a calculated formula, got {other:?}"),
+                            })
+                            .collect();
+                        assert_eq!(numbers, [native, Some(42.0)]);
+                    })
+                    .unwrap();
+            }
+        };
+        for channel in [0, 1] {
+            edit(&mut owner, channel);
+        }
+        check_values(&mut owner, None);
+
+        for (id, request, loaded) in [
+            (1, wire::Request::LoadAddin { path: path.into() }, true),
+            (2, wire::Request::UnloadAddin { path: path.into() }, false),
+        ] {
+            owner
+                .text(1, &wire::encode(&wire::ToServer { id, request }))
+                .unwrap();
+            let reply = replies.try_iter().find_map(|reply| {
+                let Out::Post(0, text, None) = reply else {
+                    return None;
+                };
+                let reply = wire::decode::<FromServer>(&text).ok()?;
+                matches!(reply, FromServer::Reply { id: reply_id, .. } | FromServer::Failed { id: Some(reply_id), .. } if reply_id == id).then_some(reply)
+            }).expect("add-in command replied");
+            let FromServer::Reply {
+                reply: wire::Reply::Addins(addins),
+                ..
+            } = reply
+            else {
+                panic!("expected add-in inventory, got {reply:?}");
+            };
+            assert!(addins.native);
+            assert_eq!(addins.loaded.len(), 1 + usize::from(loaded));
+            assert_eq!(addins.loaded[0].path, office_path);
+            let native = addins.loaded.iter().find(|addin| addin.path == path);
+            assert_eq!(native.is_some(), loaded);
+            if let Some(addin) = native {
+                assert!(addin.functions.iter().any(|name| name == "DnaPortableAdd"));
+            }
+            check_values(&mut owner, loaded.then_some(42.0));
+        }
+    }
+
     /// Native-only: runs the same native workbook code and opens a new authored package.
     #[test]
     fn serve_retains_office_functions_when_the_skin_opens_a_workbook() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/office-addin/manifest.xml");
         let level = MacroSecurity::Guarded;
-        let addins = OfficeAddins::load(&[manifest.display().to_string()], level).unwrap();
+        let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1421,7 +1566,7 @@ mod tests {
     fn serve_office_commands_keep_their_own_runtimes() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/office-addin/commands.json");
-        let addins = OfficeAddins::load(&[manifest.display().to_string()], MacroSecurity::Guarded).unwrap();
+        let addins = crate::office_addins::OfficeAddins::load(&[manifest.display().to_string()], MacroSecurity::Guarded).unwrap();
         let page = OfficePage::new(&addins.loaded).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&page.index).unwrap();
         let commands = config[0]["commands"].as_array().unwrap();

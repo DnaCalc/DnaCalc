@@ -26,7 +26,11 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("dnacalc is native-only");
 
+mod application_addins;
 mod cells;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/support/native_addin.rs"]
+mod native_addin_fixture;
 mod diff;
 mod office_addins;
 mod office_connection;
@@ -59,6 +63,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          Office manifests use local resources relative to the manifest. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
+                         Native Linux add-ins (.xll or .so) require --macro-level unguarded.
          --locale <culture>  the regional settings TEXT, VALUE and ASC read (default en-US, DNA Calc's own; Excel's are not read)
          --mounts <file>  Windows path mounts on macOS and Linux (default $XDG_CONFIG_HOME/dnacalc/mounts.toml).
                           Each [[mount]] has windows, host and optional mode (read or read-write).

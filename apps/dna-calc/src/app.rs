@@ -117,7 +117,7 @@ pub(crate) fn focus(selector: &str) {
     }
 }
 
-fn native_file_picker() -> bool {
+pub(crate) fn native_file_picker() -> bool {
     #[cfg(target_arch = "wasm32")]
     {
         js_sys::Reflect::has(&js_sys::global(), &"__dnacalcDesktop".into()).unwrap_or(false)

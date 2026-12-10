@@ -65,10 +65,6 @@ impl OfficeAddins {
         &self.functions
     }
 
-    pub(crate) fn has_functions(&self) -> bool {
-        !self.scripts.is_empty()
-    }
-
     pub(crate) fn holds_manifest(&self, id: &str) -> bool {
         self.manifests.contains(&id.to_ascii_lowercase())
     }

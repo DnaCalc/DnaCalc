@@ -1145,3 +1145,106 @@ End Function
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"]["value"], "0:42:1234");
 }
+
+#[cfg(target_os = "linux")]
+#[path = "support/native_addin.rs"]
+mod native_addin;
+
+/// Native-only: compiles a C add-in and invokes it from an authored workbook.
+#[cfg(target_os = "linux")]
+#[test]
+fn cli_loads_a_native_addin_only_unguarded() {
+    let path = native_addin::build();
+    let library = path.to_str().unwrap();
+    let book = dialog_workbook(
+        "portable-addin.xlsm",
+        r#"Public Sub FillCell()
+    Range("A1").Formula = "=DnaPortableHostSum(19,23)"
+    Range("A2").Formula = "=Probe.DOUBLE(21)"
+End Sub"#,
+    );
+    let saved = temp("portable-addin-saved.xlsm");
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
+    let office = manifest.to_str().unwrap();
+    for level in ["off", "guarded"] {
+        let (report, code, _) = dnacalc(&[
+            "recalc",
+            &book,
+            "--addin",
+            library,
+            "--macro-level",
+            level,
+            "--json",
+        ]);
+        assert_eq!(code, 2, "{report}");
+        let failure = report["error"].as_str().unwrap();
+        assert!(
+            failure.contains(level) && failure.contains("unguarded"),
+            "{failure}"
+        );
+    }
+    let pe = path.with_file_name("windows.xll");
+    std::fs::write(&pe, b"MZ\0\0").unwrap();
+    let (report, code, _) = dnacalc(&[
+        "recalc",
+        &book,
+        "--addin",
+        pe.to_str().unwrap(),
+        "--macro-level",
+        "unguarded",
+        "--json",
+    ]);
+    assert_eq!(code, 2, "{report}");
+    assert!(
+        report["error"]
+            .as_str()
+            .unwrap()
+            .contains("rebuilt for Linux")
+    );
+
+    let (_, code, text) = dnacalc(&[
+        "run",
+        &book,
+        "--macro",
+        "Dialogs.FillCell",
+        "--addin",
+        library,
+        "--macro-level",
+        "unguarded",
+        "--addin",
+        office,
+        "--out",
+        &saved,
+    ]);
+    assert_eq!(code, 0, "{text}");
+    let (report, code, _) = dnacalc(&[
+        "diff",
+        &saved,
+        "--addin",
+        library,
+        "--addin",
+        office,
+        "--macro-level",
+        "unguarded",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["matched"], 2, "{report}");
+    for cell in report["cells"].as_array().unwrap() {
+        assert_eq!(cell["calculated"]["value"], 42.0, "{cell}");
+    }
+    let (report, code, _) = dnacalc(&[
+        "recalc",
+        &saved,
+        "--addin",
+        library,
+        "--addin",
+        office,
+        "--macro-level",
+        "unguarded",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["calculated"], 2);
+}

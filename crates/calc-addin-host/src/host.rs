@@ -196,15 +196,15 @@ impl AddinHost {
 
     /// Add-in Manager removal: runs the XLL's remove then close routines and removes its registrations.
     pub fn unload(&mut self, path: &Path) -> Result<(), String> {
-        self.native.remove(path)?;
+        let outcome = self.native.remove(path);
         let target = std::fs::canonicalize(path).ok();
-        let same = |loaded: &PathBuf| {
-            loaded == path || (target.is_some() && std::fs::canonicalize(loaded).ok() == target)
-        };
-        if let Some(index) = self.xlls.iter().position(same) {
-            self.xlls.remove(index);
+        // A lifecycle routine can report failure even though the host dropped the module.
+        if outcome.is_ok() || target.as_ref().is_some_and(|path| !self.native.contains_loaded_module(path)) {
+            self.xlls.retain(|loaded| {
+                loaded != path && (target.is_none() || std::fs::canonicalize(loaded).ok() != target)
+            });
         }
-        Ok(())
+        outcome
     }
 
     /// The XLLs loaded, in load order, each with the worksheet functions it registered (active,

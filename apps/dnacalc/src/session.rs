@@ -1,6 +1,6 @@
 //! Opening a workbook into the one session, the macro level, addresses and the JSON of values.
 
-use crate::{Cli, Failure, fail, office_addins::OfficeAddins};
+use crate::{Cli, Failure, fail, application_addins::ApplicationAddins};
 use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
@@ -22,7 +22,7 @@ pub(crate) struct Book {
     pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
     /// Application state shared by Workbook_Open and later calls on this book.
     _macro_runtime: Option<Rc<HostRuntime>>,
-    _office_addins: OfficeAddins,
+    pub(crate) addins: Rc<ApplicationAddins>,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
@@ -70,10 +70,38 @@ pub(crate) fn open_with_answers(
     cli: &Cli,
     answers: Option<&calc_host_vba::DialogAnswers>,
 ) -> Result<Book, Failure> {
-    let office_addins = OfficeAddins::load(&cli.addins, cli.level).map_err(fail)?;
-    let mut session = open_session(cli)?;
-    if office_addins.has_functions() {
-        session.set_user_functions(office_addins.functions().clone());
+    ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
+    let session = open_session(cli)?;
+    let names: Vec<_> = session.host().sheets().iter()
+        .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))
+        .collect();
+    let sheets: Vec<_> = names.iter().map(|(id, name)| (*id, name.as_str())).collect();
+    let document = calc_addin_host::Document {
+        workbook: &file_name(&cli.book),
+        active_sheet: sheets.first().map(|(_, name)| *name),
+        sheets: &sheets,
+    };
+    let addins = Rc::new(ApplicationAddins::load(&cli.addins, cli.level, &document).map_err(fail)?);
+    finish_open(cli, answers, session, addins)
+}
+
+/// Reopen the workbook with fresh VBA state and the application's existing add-ins.
+pub(crate) fn reopen_with_addins(
+    cli: &Cli,
+    answers: &calc_host_vba::DialogAnswers,
+    addins: Rc<ApplicationAddins>,
+) -> Result<Book, Failure> {
+    finish_open(cli, Some(answers), open_session(cli)?, addins)
+}
+
+fn finish_open(
+    cli: &Cli,
+    answers: Option<&calc_host_vba::DialogAnswers>,
+    mut session: HostSession,
+    addins: Rc<ApplicationAddins>,
+) -> Result<Book, Failure> {
+    if addins.has_functions() {
+        session.set_user_functions(addins.functions().clone());
     }
     #[cfg(not(windows))]
     let (files, name) = crate::mounts::configure(cli, answers)?;
@@ -134,7 +162,7 @@ pub(crate) fn open_with_answers(
                 );
                 if let Ok(Some(project)) = &prepared {
                     let mut functions = project.functions();
-                    functions.add_from(office_addins.functions()).map_err(fail)?;
+                    functions.add_from(addins.functions()).map_err(fail)?;
                     project.clone().install_with_registry(&mut session, functions);
                     session.notify_workbook_open();
                 }
@@ -165,7 +193,7 @@ pub(crate) fn open_with_answers(
         macros,
         project,
         _macro_runtime: macro_runtime,
-        _office_addins: office_addins,
+        addins,
     })
 }
 
