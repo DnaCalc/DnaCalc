@@ -56,7 +56,15 @@ impl WorkbookAutomation {
     }
 
     fn merge_through(&self, target: &ObjectRef, call: &Call<'_>, merge: Option<bool>) -> Reply {
-        self.mutate_areas_with_owner(target, call, OWNER, |session, range| {
+        // A protected sheet refuses a merge, unlocked cells and AllowFormattingCells or not; only UserInterfaceOnly lets
+        // a macro merge (Excel 16.0.20625, mvf1 protection matrix; dc-irelq).
+        let guard = |session: &HostSession, area: GridArea| {
+            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || match call.member.invoke {
+                InvokeKind::Put => super::super::protection::property_refusal(call),
+                _ => AutoError::excel(1004, "Application-defined or object-defined error"),
+            })
+        };
+        self.mutate_areas_guarded(target, call, OWNER, guard, |session, range| {
             let areas = range.areas().to_vec();
             let command = match merge {
                 Some(across) => WorkbookCommand::MergeCells { areas, across },

@@ -280,7 +280,9 @@ pub(crate) fn prepare_clear_legacy_notes(
         }
     }
     if notes.len() == original.len() {
-        editable(host, sheet)?;
+        // Nothing to remove: no edit, so protection has nothing to refuse (Range.Clear of unlocked cells on a protected
+        // sheet, mvf1 protection matrix, dc-irelq).
+        readable(host, sheet)?;
         return Ok(Vec::new());
     }
     validate(host, sheet, &notes)?;
@@ -288,8 +290,17 @@ pub(crate) fn prepare_clear_legacy_notes(
 }
 
 fn editable(host: &HostState, sheet: SheetId) -> Result<(), String> {
+    if host.sheet_edit_refused(sheet) {
+        return Err(
+            "Review editing needs an editable worksheet with readable review metadata".into(),
+        );
+    }
+    readable(host, sheet)
+}
+
+/// A worksheet whose review metadata (notes) this host reads and writes.
+fn readable(host: &HostState, sheet: SheetId) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none()
-        || host.sheet_edit_refused(sheet)
         || host.loaded().sheet(sheet).is_some_and(|s| {
             s.is_macro_sheet() || !s.review().unsupported.is_empty()
         })

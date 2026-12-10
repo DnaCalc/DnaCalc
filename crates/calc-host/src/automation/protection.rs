@@ -1,10 +1,8 @@
 //! Sheet protection a macro sets (dc-oxh8w.68): `Worksheet.Protect`, `Unprotect` and the `Protect*` getters, and the
 //! refusal a macro meets when it writes a locked cell of a protected sheet. The state belongs to the Automation
 //! profile; the file's own `sheetProtection` (a sheet that loaded protected) counts as contents-protected too.
-use super::cells::{XL_SHIFT_DOWN, XL_SHIFT_UP};
 use super::*;
 use crate::{Allow, Editor, HostState, ProtectedEdit};
-use crate::value::{MAX_COLUMNS, MAX_ROWS};
 
 const OWNER: &str = "dc-9b7zd";
 /// Allow* arguments, and UserInterfaceOnly on a protected sheet (open).
@@ -198,6 +196,25 @@ fn protected_sheet() -> AutoError {
         1004,
         "The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.",
     )
+}
+
+/// Excel's 1004 for a command a protected sheet refuses outright (AutoFilter, SpecialCells, TextToColumns, Subtotal).
+pub(super) fn protected_command() -> AutoError {
+    AutoError::excel(
+        1004,
+        "You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet \
+         (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.",
+    )
+}
+
+/// Excel's 1004 when protection refuses the property put `call`: "Unable to set the Bold property of the Font class";
+/// Interior's members say "Application-defined or object-defined error" (Excel 16.0.20625, mvf1 protection matrix).
+pub(super) fn property_refusal(call: &Call<'_>) -> AutoError {
+    let class = calc_object_model::Descriptor::get().ty(call.interface).name.trim_start_matches('_');
+    if class == "Interior" {
+        return AutoError::excel(1004, "Application-defined or object-defined error");
+    }
+    AutoError::excel(1004, format!("Unable to set the {} property of the {class} class", call.member.name))
 }
 
 fn wrong_password() -> AutoError {
@@ -399,68 +416,43 @@ impl WorkbookAutomation {
         }
     }
 
-    /// `Range.Insert` / `Range.Delete` on a sheet protected for contents (`UserInterfaceOnly` allows it). A cell shift is
-    /// 1004 when a cell it moves is locked (ww22: an unlocked D11 over a locked D12 refused). Whole rows or columns are
-    /// allowed by the matching Allow* flag for Insert, and for Delete when their cells are unlocked; the other cases
-    /// have no Excel answer yet (dc-ml3k0).
-    pub(super) fn guard_shift(
+    /// `Range.Insert` / `Range.Delete` of `area` on a protected sheet: [`ProtectedEdit::Shift`], refused with Excel's
+    /// "Insert method of Range class failed" (mvf1 protection matrix, dc-irelq).
+    pub(super) fn guard_shift(&self, session: &HostSession, area: GridArea, insert: bool) -> Result<(), AutoError> {
+        let verb = if insert { "Insert" } else { "Delete" };
+        self.guard_edit_as(session, area.sheet(), ProtectedEdit::Shift { area, insert }, || {
+            AutoError::excel(1004, format!("{verb} method of Range class failed"))
+        })
+    }
+
+    /// A macro's row height, column width or hidden state on a protected sheet: AllowFormattingRows (Columns), refused with
+    /// Excel's "Unable to set the `property` property of the Range class" (mvf1 protection matrix, dc-irelq).
+    pub(super) fn guard_dimension(
         &self,
         session: &HostSession,
-        area: GridArea,
-        insert: bool,
-        shift: Option<i64>,
+        sheet: SheetId,
+        rows: bool,
+        property: &str,
     ) -> Result<(), AutoError> {
-        let sheet = area.sheet();
-        let Some(held) = self.contents_protection(session, sheet) else {
-            return Ok(());
-        };
-        if held.user_interface_only {
-            return Ok(());
-        }
-        let (first, last) = (area.first(), area.last());
-        let whole_columns = first.row() == 1 && last.row() == MAX_ROWS;
-        let whole_rows = first.column() == 1 && last.column() == MAX_COLUMNS;
-        let verb = if insert { "Insert" } else { "Delete" };
-        if whole_columns || whole_rows {
-            let flag = match (whole_columns, insert) {
-                (true, true) => Allow::InsertingColumns,
-                (false, true) => Allow::InsertingRows,
-                (true, false) => Allow::DeletingColumns,
-                (false, false) => Allow::DeletingRows,
-            };
-            if !held.allow[flag as usize] {
-                return Err(AutoError::not_modelled(
-                    format!("Range.{verb} of whole rows or columns on a protected sheet"),
-                    ALLOW_OWNER,
-                ));
-            }
-            return if insert {
-                Ok(())
-            } else {
-                self.guard_area(session, area)
-            };
-        }
-        let down = match shift {
-            Some(XL_SHIFT_DOWN | XL_SHIFT_UP) => true,
-            Some(_) => false,
-            None => area.column_count() >= area.row_count(),
-        };
-        let moved = if down {
-            CellKey::new(sheet, MAX_ROWS, last.column())
-                .ok()
-                .and_then(|end| GridArea::new(first, end).ok())
-        } else {
-            CellKey::new(sheet, last.row(), MAX_COLUMNS)
-                .ok()
-                .and_then(|end| GridArea::new(first, end).ok())
-        };
-        let Some(moved) = moved else { return Ok(()) };
-        self.guard_area(session, moved).map_err(|_| {
-            AutoError::excel(
-                1004,
-                format!("Unable to get the {verb} property of the Range class"),
-            )
+        let edit = if rows { ProtectedEdit::Rows } else { ProtectedEdit::Columns };
+        self.guard_edit_as(session, sheet, edit, || {
+            AutoError::excel(1004, format!("Unable to set the {property} property of the Range class"))
         })
+    }
+
+    /// A macro's `edit` of `sheet` refused with `refusal` when the sheet's protection refuses it to a program.
+    pub(super) fn guard_edit_as(
+        &self,
+        session: &HostSession,
+        sheet: SheetId,
+        edit: ProtectedEdit<'_>,
+        refusal: impl FnOnce() -> AutoError,
+    ) -> Result<(), AutoError> {
+        match session.host().protection_refuses_for(sheet, Editor::Program, edit) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(refusal()),
+            Err(reason) => Err(AutoError::not_modelled(reason, OWNER)),
+        }
     }
 
     /// A macro's change to something the whole sheet holds (a conditional-format rule): refused with 1004 while the
