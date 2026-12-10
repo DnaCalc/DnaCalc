@@ -27,7 +27,10 @@ fn the_add_in_set_loads_an_excel_dna_add_in_and_calls_its_functions() {
     names.sort();
     assert_eq!(
         names,
-        ["DnaAdd", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaSquares", "DnaSumRange"],
+        [
+            "DnaAdd", "DnaAsyncDouble", "DnaDivide", "DnaGreet", "DnaKind", "DnaOptional", "DnaQueueWorkspace", "DnaQueuedResult", "DnaRtd",
+            "DnaRtdLog", "DnaRtdPush", "DnaRunDouble", "DnaRunThrow", "DnaSquares", "DnaSumRange", "DnaTicks", "DnaTicksThenFail"
+        ],
         "{functions:?}"
     );
 
