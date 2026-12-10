@@ -29,6 +29,7 @@ compile_error!("dnacalc is native-only");
 mod cells;
 mod diff;
 mod office_addins;
+mod office_connection;
 mod portability;
 mod session;
 #[cfg(not(windows))]

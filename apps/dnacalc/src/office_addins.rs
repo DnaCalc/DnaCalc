@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 
 #[derive(Default)]
 pub(crate) struct OfficeAddins {
+    manifests: BTreeSet<String>,
     scripts: Vec<JsAddin>,
     functions: CallableTable,
 }
@@ -22,12 +23,11 @@ impl OfficeAddins {
             return Ok(addins);
         }
         JsBackend::QuickJs.admit(level)?;
-        let mut ids = BTreeSet::new();
         for path in paths {
             let mut load = || {
                 let source = OfficeSource::open(Path::new(path))?;
                 if let Some(manifest) = &source.manifest
-                    && !ids.insert(manifest.id.to_ascii_lowercase())
+                    && !addins.manifests.insert(manifest.id.to_ascii_lowercase())
                 {
                     return Err(format!("duplicate Office add-in id {:?}", manifest.id));
                 }
@@ -50,6 +50,10 @@ impl OfficeAddins {
 
     pub(crate) fn has_functions(&self) -> bool {
         !self.scripts.is_empty()
+    }
+
+    pub(crate) fn holds_manifest(&self, id: &str) -> bool {
+        self.manifests.contains(&id.to_ascii_lowercase())
     }
 }
 
