@@ -599,3 +599,57 @@ fn dc_3ir9d_a_failed_macro_ends_its_modeless_form() {
     assert!(!script.open.get(), "the failed macro's form is still up");
     assert_eq!(cell(&session, 1).as_deref(), Some("Initialize() "));
 }
+
+/// QueryClose takes `Cancel As Integer, CloseMode As Integer` (Excel's signature): the close box
+/// asks it with CloseMode 0 and `Cancel = True` keeps the form up; the next close goes through.
+/// (A helper of the form's own with an Integer parameter still stops the form attaching: CalcVBA,
+/// frm1 for-calcvba.md item 5.)
+const QUERY_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Asked As Long
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Activate()
+    Note "Activate"
+End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Asked = Asked + 1
+    Note "QueryClose" & CloseMode
+    If Asked = 1 Then Cancel = True
+End Sub
+Private Sub UserForm_Terminate()
+    Note "Terminate"
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_query_close_can_keep_the_form_up() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: QUERY_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    OrderForm.Show\n    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = \"after\"\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend([r#"{"event":"close"}"#, r#"{"event":"close"}"#].map(String::from));
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Query.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(cell(&session, 1).as_deref(), Some("Activate QueryClose0 QueryClose0 Terminate "));
+    assert_eq!(cell(&session, 2).as_deref(), Some("after"));
+}
