@@ -24,10 +24,206 @@ use calc_fml::{
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, SheetId, WorksheetErrorCode};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+
+#[cfg(test)]
+thread_local! {
+    static OBSERVATION_SNAPSHOTS: Cell<usize> = const { Cell::new(0) };
+}
 
 #[cfg(test)]
 mod provider_tests {
     use super::*;
+
+    /// dc-ac1r6: while each worksheet call is suspended it owns its captured
+    /// workbook. Published read evidence keeps the frontier and source lineage.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn completed_worksheet_calls_release_their_captured_workbooks() {
+        use calc_doc_model::{
+            AuthoredRevision, CachedValue, FileCached, FiniteNumber, FormulaText, SheetEntry,
+            SheetKey, SheetName, SheetVisibility, SourcePart,
+        };
+        use calc_fml::{
+            CallableTable, UserFunction, UserFunctionContext, UserFunctionInvocation,
+            UserFunctionStep, UserInvocationFrame,
+        };
+        use calc_value::{ExcelText, NumericMode, ReferenceLike};
+        use std::{
+            rc::Rc,
+            sync::{Arc, Weak},
+        };
+
+        #[derive(Debug)]
+        struct Peek {
+            at: CellKey,
+            views: RefCell<Vec<Weak<CachedReadView>>>,
+        }
+
+        #[derive(Debug)]
+        struct PausedPeek {
+            at: CellKey,
+            first: Option<CalcValue>,
+        }
+
+        impl UserFunction for Peek {
+            fn cached_reads(&self) -> bool {
+                true
+            }
+
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                panic!("this call uses the resumable worksheet route")
+            }
+
+            fn begin_call(
+                &self,
+                _: &[CalcValue],
+                frame: UserInvocationFrame,
+                _: &mut dyn UserFunctionContext,
+            ) -> Result<Option<Box<dyn UserFunctionInvocation>>, String> {
+                let view = frame
+                    .read_view
+                    .downcast_ref::<crate::contract::InvocationReadView>()
+                    .unwrap();
+                self.views.borrow_mut().push(Arc::downgrade(&view.view.0));
+                Ok(Some(Box::new(PausedPeek {
+                    at: self.at,
+                    first: None,
+                })))
+            }
+        }
+
+        impl UserFunctionInvocation for PausedPeek {
+            fn resume(
+                &mut self,
+                context: &mut dyn UserFunctionContext,
+                _: u64,
+            ) -> Result<UserFunctionStep, String> {
+                let value = context.values_of(&ReferenceLike::cell(self.at))?;
+                if let Some(first) = self.first.take() {
+                    assert_eq!(first, value);
+                    Ok(UserFunctionStep::Complete(value))
+                } else {
+                    self.first = Some(value);
+                    Ok(UserFunctionStep::Suspended)
+                }
+            }
+        }
+
+        let sheet = SheetId::from_parts(0, 0);
+        let at = |row, col| CellKey::new(sheet, row, col).unwrap();
+        let formula = |text| {
+            CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(text)).unwrap())
+        };
+        let root = ModelRoot::with_cells(
+            AuthoredRevision::new(0),
+            vec![SheetEntry::new(
+                sheet,
+                SheetKey::new(1),
+                SheetName::new(ExcelText::from_interop_assignment("Sheet1")).unwrap(),
+                SheetVisibility::Visible,
+            )],
+            [(at(1, 1), formula("1+2"))]
+                .into_iter()
+                .chain((1..=16).map(|row| (at(row, 2), formula("Peek()")))),
+        )
+        .unwrap();
+        let source = Arc::new(SourcePart::new("xl/worksheets/sheet1.xml".into(), 1, 2));
+        let cache = FileCached::new(
+            CachedValue::Number(FiniteNumber::new(77.0).unwrap()),
+            source.clone(),
+        );
+        let mut state = EngineState::with_file_caches(&root, [(at(1, 1), cache)]).unwrap();
+        let peek = Rc::new(Peek {
+            at: at(1, 1),
+            views: RefCell::default(),
+        });
+        let mut functions = CallableTable::new();
+        functions.register("Peek", peek.clone()).unwrap();
+        state.set_callable_bindings(&root, functions.bindings());
+        let scope = crate::CalcScope::Range(vec![GridArea::new(at(1, 2), at(16, 2)).unwrap()]);
+        let mut work = crate::begin_recalc_scoped(
+            &mut state,
+            &root,
+            NumericMode::Fast,
+            scope,
+            crate::EvalSelection::ForceAll,
+        )
+        .unwrap()
+        .with_functions(&functions);
+        let view = state.result_view();
+        OBSERVATION_SNAPSHOTS.with(|count| count.set(0));
+        let advance = |work: &mut _| {
+            crate::step(
+                &state,
+                &root,
+                work,
+                crate::WorkBudget::evaluations(1),
+                &mut Unobserved,
+            )
+        };
+        advance(&mut work);
+        assert_eq!(peek.views.borrow().len(), 1);
+        assert!(
+            peek.views.borrow()[0].upgrade().is_some(),
+            "suspended call keeps its view"
+        );
+        while let crate::RecalcProgress::Pending { .. } = advance(&mut work) {}
+        crate::finish(&mut state, &root, work).unwrap();
+        for row in 1..=16 {
+            let result = state.result(at(row, 2)).unwrap();
+            assert_eq!(result.calculated().unwrap().0, &CalcValue::number(77.0));
+            let reads = &result.stamp().unwrap().reads;
+            assert!(reads.uses_imported_cache);
+            assert_eq!(reads.observations.len(), 1);
+            let observation = &reads.observations[0];
+            assert_eq!(observation.view.frontier().model, root.revision());
+            assert_eq!(observation.view.frontier().results, view);
+            assert_eq!(
+                observation.lineage.as_ref().unwrap().imported_sources,
+                [source.clone()]
+            );
+        }
+        assert_eq!(peek.views.borrow().len(), 16);
+        let retained = peek
+            .views
+            .borrow()
+            .iter()
+            .filter(|view| view.strong_count() != 0)
+            .count();
+        assert_eq!(
+            retained, 0,
+            "completed worksheet calls retaining a workbook snapshot"
+        );
+        assert_eq!(OBSERVATION_SNAPSHOTS.with(Cell::get), 1);
+
+        // A producer can acquire a new requirement while its published result stays visible.
+        // A new callback sees the dirty lineage while an existing pin keeps its original cut.
+        let progress = Progress::new(0);
+        let spills = SpillIndex::default();
+        let capture = |state: &EngineState| {
+            CachedReadLease::capture(
+                state,
+                &root,
+                state.linked_workbooks.clone(),
+                &progress,
+                &spills,
+                state.volatile_input_version,
+                None,
+                None,
+                &BTreeSet::new(),
+            )
+        };
+        let observed = at(1, 2);
+        let previous = capture(&state);
+        let producer = state.node_at(observed).unwrap();
+        state.contract.invalidate([producer]);
+        let current = capture(&state);
+        assert_eq!(previous.frontier().results, current.frontier().results);
+        assert!(!previous.0.cache.entries[&observed].dirty);
+        assert!(current.0.cache.entries[&observed].dirty);
+        assert_eq!(current.0.cache.entries[&observed].value, CalcValue::number(77.0));
+    }
 
     /// DNA provenance control: shape access keeps external ancestry without granting value access.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -81,6 +277,8 @@ mod provider_tests {
             spills: SpillIndex::default(),
             empty: CalcValue::empty(),
             refused: BTreeSet::new(),
+            provisional: BTreeSet::new(),
+            external_entries: BTreeSet::new(),
         };
         let progress = Progress::new(1);
         let spills = SpillIndex::default();
@@ -635,15 +833,17 @@ fn table_info(table: &calc_doc_model::Table) -> TableInfo {
 
 /// An admission-time cache pin, including the ownership and values of calculated arrays.
 /// Imported images join it only when every child cache and the owning anchor are present.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct BoundarySnapshot {
     view: crate::contract::ReadViewId,
     entries: BTreeMap<CellKey, BoundaryValue>,
     spills: SpillIndex,
     empty: CalcValue,
     refused: BTreeSet<CellKey>,
+    provisional: BTreeSet<CellKey>,
+    external_entries: BTreeSet<CellKey>,
 }
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct BoundaryValue {
     node: NodeId,
     value: CalcValue,
@@ -663,8 +863,15 @@ impl BoundarySnapshot {
         scope: &crate::CalcScope,
         selected_refused: &BTreeSet<NodeId>,
     ) -> Self {
-        let mut entries = BTreeMap::new();
-        let mut spills = SpillIndex::default();
+        let mut snapshot = Self {
+            view: state.result_view(),
+            entries: BTreeMap::new(),
+            spills: SpillIndex::default(),
+            empty: CalcValue::empty(),
+            refused: BTreeSet::new(),
+            provisional: BTreeSet::new(),
+            external_entries: BTreeSet::new(),
+        };
         // A workbook command has no out-of-scope cache. Do not visit every formula merely
         // to discover that, particularly for an edit whose dirty closure has three cells.
         let outside_limit = if matches!(scope, crate::CalcScope::Workbook) {
@@ -689,61 +896,109 @@ impl BoundarySnapshot {
             {
                 continue;
             }
-            let Some(result) = state.permitted_cache(at) else {
-                continue;
-            };
-            let (value, imported, external) = match result {
-                FormulaResult::Calculated { value, calculation } => (
-                    value.clone(),
-                    result
-                        .stamp()
-                        .is_some_and(|stamp| stamp.reads.uses_imported_cache),
-                    calculation.reads_external_links(),
-                ),
-                FormulaResult::FileCached(cache)
-                    if inputs.definitions().array(at).is_none()
-                        || state.cached_arrays.contains_key(&node.id()) =>
-                {
-                    (cache.value().to_value(), true, false)
-                }
-                FormulaResult::FileCached(_) => continue,
-                FormulaResult::NotModeled { .. } => continue,
-            };
-            let requirement = state.contract.requirement(node.id());
-            let held = state
-                .spills
-                .get(at)
-                .or_else(|| state.cached_arrays.get(&node.id()));
-            let extent = held.map(Spill::area);
-            if let Some(spill) = held {
-                spills.insert(spill.clone());
-            }
-            entries.insert(
-                at,
-                BoundaryValue {
-                    source: match result {
-                        FormulaResult::FileCached(cache) => Some(cache.source().clone()),
-                        _ => None,
-                    },
-                    node: node.id(),
-                    extent,
-                    value,
-                    imported,
-                    external,
-                    dirty: state.range_redemand.contains(&node.id())
-                        || state.pending.contains(&node.id())
-                        || requirement.required != requirement.satisfied,
-                },
-            );
+            snapshot.add_published(state, inputs, node.id(), at);
         }
-        Self {
-            view: state.result_view(),
-            entries,
-            spills,
-            empty: CalcValue::empty(),
-            refused: BTreeSet::new(),
+        snapshot
+    }
+
+    fn add_published(
+        &mut self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        node: NodeId,
+        at: CellKey,
+    ) {
+        let Some(result) = state.permitted_cache(at) else {
+            return;
+        };
+        let (value, imported, external) = match result {
+            FormulaResult::Calculated { value, calculation } => (
+                value.clone(),
+                result
+                    .stamp()
+                    .is_some_and(|stamp| stamp.reads.uses_imported_cache),
+                calculation.reads_external_links(),
+            ),
+            FormulaResult::FileCached(cache)
+                if inputs.definitions().array(at).is_none()
+                    || state.cached_arrays.contains_key(&node) =>
+            {
+                (cache.value().to_value(), true, false)
+            }
+            FormulaResult::FileCached(_) => return,
+            FormulaResult::NotModeled { .. } => return,
+        };
+        let requirement = state.contract.requirement(node);
+        let held = state
+            .spills
+            .get(at)
+            .or_else(|| state.cached_arrays.get(&node));
+        let extent = held.map(Spill::area);
+        if let Some(spill) = held {
+            self.spills.insert(spill.clone());
+        }
+        self.entries.insert(
+            at,
+            BoundaryValue {
+                source: match result {
+                    FormulaResult::FileCached(cache) => Some(cache.source().clone()),
+                    _ => None,
+                },
+                node,
+                extent,
+                value,
+                imported,
+                external,
+                dirty: state.range_redemand.contains(&node)
+                    || state.pending.contains(&node)
+                    || requirement.required != requirement.satisfied,
+            },
+        );
+    }
+    fn add_staged(
+        &mut self,
+        inputs: &ModelRoot,
+        spills: &SpillIndex,
+        node: NodeId,
+        at: CellKey,
+        result: &FormulaResult,
+    ) {
+        self.spills.remove(at);
+        match result {
+            FormulaResult::Calculated { value, calculation }
+                if matches!(inputs.cell(at), Some(CellInput::Formula(_))) =>
+            {
+                let spill = spills.get(at);
+                if let Some(spill) = spill {
+                    self.spills.insert(spill.clone());
+                }
+                self.entries.insert(
+                    at,
+                    BoundaryValue {
+                        node,
+                        value: value.clone(),
+                        dirty: false,
+                        imported: result
+                            .stamp()
+                            .is_some_and(|stamp| stamp.reads.uses_imported_cache),
+                        external: calculation.reads_external_links(),
+                        source: None,
+                        extent: spill.map(Spill::area),
+                    },
+                );
+            }
+            FormulaResult::NotModeled { .. } => {
+                self.entries.remove(&at);
+                self.refused.insert(at);
+            }
+            FormulaResult::FileCached(_) => {}
+            FormulaResult::Calculated { .. } => {
+                self.entries.remove(&at);
+                self.refused.insert(at);
+            }
         }
     }
+
     pub(crate) fn span(&self, region: GridArea) -> Option<crate::contract::BoundaryReadSpan> {
         let mut span = crate::contract::BoundaryReadSpan {
             region,
@@ -823,6 +1078,7 @@ pub(crate) struct Progress {
     staged: crate::slots::Slots<(NodeId, FormulaResult)>,
     scheduled: usize,
     pub(crate) footprints: BTreeMap<NodeId, GridArea>,
+    observations: Mutex<ObservationSnapshots>,
 }
 
 const SCHEDULED: u8 = 1;
@@ -838,6 +1094,7 @@ impl Progress {
             staged: crate::slots::Slots::new(slots, expected),
             scheduled: 0,
             footprints: BTreeMap::new(),
+            observations: Mutex::default(),
         }
     }
     pub(crate) fn reserve_slots(&mut self, slots: usize) {
@@ -861,6 +1118,7 @@ impl Progress {
     pub(crate) fn stage(&mut self, node: NodeId, result: FormulaResult) {
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);
+        self.observation_changes([node]);
     }
     /// Exclusion retains the published seed and its unmet requirement; it stages nothing.
     pub(crate) fn exclude(&mut self, node: NodeId) {
@@ -871,6 +1129,24 @@ impl Progress {
         self.staged.remove(node.slot());
         self.footprints.remove(&node);
     }
+    pub(crate) fn observation_changes(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
+        let observations = self.observations.get_mut().unwrap();
+        if observations.snapshot.is_some() {
+            observations.changed.extend(nodes);
+        }
+    }
+
+    pub(crate) fn advance_observation_view(
+        &mut self,
+        before: ObservationVersion,
+        after: ObservationVersion,
+    ) {
+        let observations = self.observations.get_mut().unwrap();
+        if observations.view == Some(before) {
+            observations.view = Some(after);
+        }
+    }
+
     pub(crate) fn staged(&self, node: NodeId) -> Option<&FormulaResult> {
         self.staged
             .get(node.slot())
@@ -2334,8 +2610,100 @@ fn literal_value(input: &CellInput) -> Option<CalcValue> {
     }
 }
 
-/// An immutable observation view. A result retains its historical model and caches;
-/// validation checks this pin rather than demanding the observed cells again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ObservationVersion {
+    view: crate::contract::ReadViewId,
+    epoch: u64,
+}
+
+impl ObservationVersion {
+    pub(crate) fn of(state: &EngineState) -> Self {
+        Self {
+            view: state.result_view(),
+            epoch: state.contract.epoch(),
+        }
+    }
+}
+
+/// One materialized observation cut per recalculation. Staging and early publication track
+/// the changed nodes. Running callbacks keep their own immutable cut across suspension.
+#[derive(Debug, Default)]
+struct ObservationSnapshots {
+    snapshot: Option<Arc<BoundarySnapshot>>,
+    view: Option<ObservationVersion>,
+    changed: BTreeSet<NodeId>,
+}
+
+impl ObservationSnapshots {
+    fn capture(
+        &mut self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        progress: &Progress,
+        spills: &SpillIndex,
+    ) -> Arc<BoundarySnapshot> {
+        let version = ObservationVersion::of(state);
+        if self.view != Some(version) {
+            self.changed.clear();
+            self.view = Some(version);
+            let snapshot = Arc::new(CachedReadLease::snapshot(
+                state,
+                inputs,
+                progress,
+                spills,
+                None,
+                None,
+                &BTreeSet::new(),
+            ));
+            self.snapshot = Some(snapshot.clone());
+            return snapshot;
+        }
+        let snapshot = self.snapshot.as_mut().expect("a materialized observation cut");
+        if !self.changed.is_empty() || snapshot.view != version.view {
+            let snapshot = Arc::make_mut(snapshot);
+            snapshot.view = version.view;
+            for node in std::mem::take(&mut self.changed) {
+                let Some(record) = state.node(node) else {
+                    continue;
+                };
+                let at = record.anchor();
+                snapshot.entries.remove(&at);
+                snapshot.spills.remove(at);
+                snapshot.refused.remove(&at);
+                if matches!(inputs.cell(at), Some(CellInput::Formula(_))) {
+                    snapshot.add_published(state, inputs, node, at);
+                }
+                if cache_refused(state, inputs, node, at) {
+                    snapshot.refused.insert(at);
+                }
+                if let Some(result) = progress.staged(node) {
+                    snapshot.add_staged(inputs, spills, node, at, result);
+                }
+                if snapshot.entries.contains_key(&at) || snapshot.refused.contains(&at) {
+                    snapshot.provisional.remove(&at);
+                } else {
+                    snapshot.provisional.insert(at);
+                }
+                if snapshot.entries.get(&at).is_some_and(|entry| entry.external) {
+                    snapshot.external_entries.insert(at);
+                } else {
+                    snapshot.external_entries.remove(&at);
+                }
+            }
+        }
+        snapshot.clone()
+    }
+}
+
+fn cache_refused(state: &EngineState, inputs: &ModelRoot, node: NodeId, at: CellKey) -> bool {
+    !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
+        || (!state.entered.contains(&node)
+            && matches!(state.result(at), Some(FormulaResult::NotModeled { .. }))
+            && state.permitted_cache(at).is_none())
+}
+
+/// The immutable model and result view owned by an active worksheet callback.
+/// The read certificate records the frontier and lineage observed through this lease.
 #[derive(Clone)]
 pub struct CachedReadLease(std::sync::Arc<CachedReadView>);
 #[derive(Debug)]
@@ -2343,11 +2711,10 @@ struct CachedReadView {
     linked_workbooks: std::sync::Arc<crate::linked::LinkedWorkbooks>,
     id: u64,
     model: std::sync::Arc<ModelRoot>,
-    cache: BoundarySnapshot,
+    cache: Arc<BoundarySnapshot>,
     inputs: u64,
     progress: Progress,
     spills: SpillIndex,
-    provisional: BTreeSet<CellKey>,
 }
 impl std::fmt::Debug for CachedReadLease {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2401,21 +2768,56 @@ impl CachedReadLease {
                 |n| n.checked_add(1),
             )
             .expect("observation view identity exhausted");
+        let cache = if range_caller.is_none() && iterates.is_none() && excluded.is_empty() {
+            progress
+                .observations
+                .lock()
+                .unwrap()
+                .capture(state, inputs, progress, spills)
+        } else {
+            Arc::new(Self::snapshot(
+                state,
+                inputs,
+                progress,
+                spills,
+                range_caller,
+                iterates,
+                excluded,
+            ))
+        };
+        Self(Arc::new(CachedReadView {
+            linked_workbooks,
+            id,
+            model: inputs.pin(),
+            cache,
+            inputs: inputs_cut,
+            progress: Progress::new(0),
+            spills: SpillIndex::default(),
+        }))
+    }
+
+    fn snapshot(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        progress: &Progress,
+        spills: &SpillIndex,
+        range_caller: Option<NodeId>,
+        iterates: Option<&BTreeMap<NodeId, Option<CalcValue>>>,
+        excluded: &BTreeSet<NodeId>,
+    ) -> BoundarySnapshot {
+        #[cfg(test)]
+        OBSERVATION_SNAPSHOTS.with(|count| count.set(count.get() + 1));
         let mut cache = BoundarySnapshot::capture(
             state,
             inputs,
             &crate::CalcScope::Range(Vec::new()),
             &BTreeSet::new(),
         );
-        let mut refused: BTreeSet<_> = state
+        cache.refused = state
             .nodes()
             .filter_map(|node| {
                 let at = node.anchor();
-                let unsupported = !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
-                    || (!state.entered.contains(&node.id())
-                        && matches!(state.result(at), Some(FormulaResult::NotModeled { .. }))
-                        && state.permitted_cache(at).is_none());
-                unsupported.then_some(at)
+                cache_refused(state, inputs, node.id(), at).then_some(at)
             })
             .collect();
         // An iterative callback observes the current sweep's scalar values,
@@ -2443,12 +2845,12 @@ impl CachedReadLease {
             if nonscalar {
                 cache.entries.remove(&at);
                 cache.spills.remove(at);
-                refused.insert(at);
+                cache.refused.insert(at);
                 continue;
             }
             let Some(value) = value else {
                 cache.entries.remove(&at);
-                refused.insert(at);
+                cache.refused.insert(at);
                 continue;
             };
             if let Some(entry) = cache.entries.get_mut(&at) {
@@ -2474,49 +2876,15 @@ impl CachedReadLease {
                 continue;
             };
             let at = record.anchor();
-            cache.spills.remove(at);
-            match result {
-                FormulaResult::Calculated { value, calculation }
-                    if matches!(inputs.cell(at), Some(CellInput::Formula(_))) =>
-                {
-                    let spill = spills.get(at);
-                    if let Some(spill) = spill {
-                        cache.spills.insert(spill.clone());
-                    }
-                    cache.entries.insert(
-                        at,
-                        BoundaryValue {
-                            node,
-                            value: value.clone(),
-                            dirty: false,
-                            imported: result
-                                .stamp()
-                                .is_some_and(|stamp| stamp.reads.uses_imported_cache),
-                            external: calculation.reads_external_links(),
-                            source: None,
-                            extent: spill.map(Spill::area),
-                        },
-                    );
-                }
-                FormulaResult::NotModeled { .. } => {
-                    cache.entries.remove(&at);
-                    refused.insert(at);
-                }
-                FormulaResult::FileCached(_) => {}
-                FormulaResult::Calculated { .. } => {
-                    cache.entries.remove(&at);
-                    refused.insert(at);
-                }
-            }
+            cache.add_staged(inputs, spills, node, at, result);
         }
         for node in excluded {
             if let Some(record) = state.node(*node) {
                 cache.entries.remove(&record.anchor());
                 cache.spills.remove(record.anchor());
-                refused.remove(&record.anchor());
+                cache.refused.remove(&record.anchor());
             }
         }
-        cache.refused = refused.clone();
         if let Some(caller) = range_caller {
             let excluded = crate::recalc::dirty_closure(state, inputs, [caller].into(), &|node| {
                 crate::recalc::published_areas(state, inputs, node)
@@ -2532,22 +2900,19 @@ impl CachedReadLease {
                 !pending || !scalar || excluded.members().binary_search(&value.node).is_ok()
             });
         }
-        let provisional = state
+        cache.provisional = state
             .nodes()
             .map(|node| node.anchor())
-            .filter(|at| !cache.entries.contains_key(at) && !refused.contains(at))
+            .filter(|at| !cache.entries.contains_key(at) && !cache.refused.contains(at))
             .collect();
-        Self(std::sync::Arc::new(CachedReadView {
-            linked_workbooks,
-            id,
-            model: inputs.pin(),
-            cache,
-            inputs: inputs_cut,
-            progress: Progress::new(0),
-            spills: SpillIndex::default(),
-            provisional,
-        }))
+        cache.external_entries = cache
+            .entries
+            .iter()
+            .filter_map(|(at, entry)| entry.external.then_some(*at))
+            .collect();
+        cache
     }
+
     pub(crate) fn view<'a>(
         &'a self,
         state: &'a EngineState,
@@ -2578,7 +2943,10 @@ impl CachedReadLease {
         region: GridArea,
     ) -> crate::contract::CachedObservation {
         crate::contract::CachedObservation {
-            view: self.clone(),
+            view: crate::contract::ObservationView {
+                id: self.id(),
+                frontier: self.frontier(),
+            },
             request,
             region,
             external_cache: self
@@ -2617,16 +2985,16 @@ impl CachedReadLease {
                         })
                     })
                 })
-                || self.0.cache.entries.iter().any(|(at, value)| {
-                    value.external
-                        && (region.contains(*at)
-                            || value
-                                .extent
-                                .is_some_and(|extent| extent.intersection(region).is_some()))
+                || self.0.cache.external_entries.iter().any(|at| {
+                    region.contains(*at)
+                        || self.0.cache.entries[at]
+                            .extent
+                            .is_some_and(|extent| extent.intersection(region).is_some())
                 }),
             lineage: self.0.cache.span(region),
             provisional: self
                 .0
+                .cache
                 .provisional
                 .range(region.first()..=region.last())
                 .any(|at| region.contains(*at)),

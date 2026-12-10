@@ -517,7 +517,7 @@ pub struct RecalcWork {
     service_clock: u64,
     last_service: BySlot<u64>,
     suspended: BTreeMap<NodeId, EvalLocal>,
-    early_published: BTreeMap<NodeId, Option<crate::contract::ResultStamp>>,
+    early_published: BTreeMap<NodeId, Option<Arc<crate::contract::ResultStamp>>>,
     publication_fences: bool,
     fence_flush: Option<usize>,
     publication_sequence: u64,
@@ -794,6 +794,17 @@ macro_rules! shared_of {
 }
 
 impl RecalcWork {
+    fn already_published(&self, node: NodeId, result: &FormulaResult) -> bool {
+        let Some(published) = self.early_published.get(&node) else {
+            return false;
+        };
+        match (published.as_ref(), result.shared_stamp()) {
+            (Some(published), Some(staged)) => Arc::ptr_eq(published, staged) || published == staged,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     /// Retain bounded execution evidence from this admission without changing its scheduling.
     pub fn with_execution_observation(mut self) -> Self {
         self.execution = Some(crate::contract::ExecutionObservation::default());
@@ -2138,7 +2149,7 @@ pub fn step(
             && let Some(segment) = active_segment(work)
             && work.progress.staged_results().any(|(node, result)| {
                 work.segments.get(&node).is_some_and(|own| *own < segment)
-                    && work.early_published.get(&node) != Some(&result.stamp().cloned())
+                    && !work.already_published(node, result)
             })
         {
             work.fence_flush = Some(segment);
@@ -2905,6 +2916,7 @@ pub fn publish_ready(
     {
         return None;
     }
+    let before = crate::read::ObservationVersion::of(state);
     let in_prefix = |node| {
         flush.is_some_and(|segment| work.segments.get(&node).is_some_and(|own| *own < segment))
     };
@@ -2940,7 +2952,7 @@ pub fn publish_ready(
             .expect("candidate came from staged results")
             .clone();
         let stamp = result.stamp();
-        if work.early_published.get(&node) == Some(&stamp.cloned()) {
+        if work.already_published(node, &result) {
             continue;
         }
         let valid = stamp.is_some_and(|stamp| {
@@ -2998,7 +3010,7 @@ pub fn publish_ready(
                 .set_name_bindings(node, stamp.reads.names.clone());
         }
         state.contract.satisfy(node, stamp, work.pass);
-        work.early_published.insert(node, stamp.cloned());
+        work.early_published.insert(node, result.shared_stamp().cloned());
         state.cached_arrays.remove(&node);
         if let Some(volatile) = result
             .stamp()
@@ -3052,19 +3064,22 @@ pub fn publish_ready(
     for node in installed {
         if let Some(result) = state.results.of_mut(node) {
             result.rebase_occupancy(|region| state.contract.occupancy(region));
-            work.early_published.insert(node, result.stamp().cloned());
+            work.early_published.insert(node, result.shared_stamp().cloned());
             work.progress.stage(node, result.clone());
         }
     }
     if !spill_changes.is_empty() && !work.invalidated_outside.is_empty() {
         let invalidated = std::mem::take(&mut work.invalidated_outside);
         state.contract.invalidate(invalidated.iter().copied());
+        work.progress.observation_changes(invalidated.iter().copied());
         state.pending.extend(invalidated);
     }
     if blocked_prefix.is_none() {
         work.fence_flush = None;
     }
     state.advance_view();
+    work.progress
+        .advance_observation_view(before, crate::read::ObservationVersion::of(state));
     work.generation = state.generation;
     state.published_mode = Some(work.calculation.mode().clone());
     work.publication_sequence = work
@@ -3177,7 +3192,7 @@ pub fn finish(
         published.insert(node.slot(), ());
         let at = live_anchor(state, node);
         installed.push(node);
-        if work.early_published.get(&node) == Some(&result.stamp().cloned()) {
+        if work.already_published(node, &result) {
             continue;
         }
         let previous_spill = state.spills.remove(at);
@@ -5853,7 +5868,9 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
                 work.progress.schedule(*node);
                 if evaluated {
                     let at = live_anchor(state, *node);
-                    work.spills.remove(at);
+                    if work.spills.remove(at).is_some() {
+                        work.progress.observation_changes([*node]);
+                    }
                 }
             }
             work.order = order;
@@ -8136,6 +8153,41 @@ mod closure_tests {
 
     fn number(value: f64) -> CellInput {
         CellInput::Number(FiniteNumber::new(value).unwrap())
+    }
+
+    /// An installed scalar and the scheduler's publication record share one certificate.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn early_publication_shares_the_installed_certificate() {
+        let sheet = SheetId::from_parts(0, 0);
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        let root = ModelRoot::with_cells(
+            AuthoredRevision::new(0),
+            vec![sheet_entry(sheet, 1, "Sheet1")],
+            [(at, formula("1+2"))],
+        )
+        .unwrap();
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        work.set_interest(&state, &root, &[GridArea::cell(at)]);
+        step(
+            &state,
+            &root,
+            &mut work,
+            WorkBudget::evaluations(1),
+            &mut crate::Unobserved,
+        );
+        assert!(publish_ready(&mut state, &root, &mut work).is_some());
+        let node = state.node_at(at).unwrap();
+        let published: &crate::contract::ResultStamp =
+            work.early_published[&node].as_ref().unwrap();
+        let installed = state.result(at).unwrap().stamp().unwrap();
+        assert!(std::ptr::eq(published, installed), "publication copied the certificate");
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(
+            state.result(at).unwrap().calculated().unwrap().0,
+            &CalcValue::number(3.0),
+        );
     }
 
     /// The closure as it was built before groups: every member's readers expanded
