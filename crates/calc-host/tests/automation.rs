@@ -24537,3 +24537,22 @@ fn dc_0qe7i_last_cell_and_used_range_count_cells_with_only_formatting() {
     check(&model);
     check(&reopen_formatting(&host));
 }
+
+/// Running a recorded theme-colour macro a second time (mvr1 finding 11): setting ThemeColor again on a tinted font
+/// or fill drops the tint, as Excel does (mac1-answers-2 steps 10 and 25: "The same theme colour assigned again also
+/// drops the tint"), where it was refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g4sfl_theme_color_again_drops_the_tint() {
+    let (_host, model) = setup();
+    for object in [font(&model, "A40"), interior(&model, "A40")] {
+        for _ in 0..2 {
+            put_font(&model, &object, "ThemeColor", AutoValue::I4(5)).unwrap();
+            assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R4(t) if t == 0.0));
+            put_font(&model, &object, "TintAndShade", AutoValue::R8(0.399975585192419)).unwrap();
+        }
+        put_font(&model, &object, "ThemeColor", AutoValue::I4(6)).unwrap();
+        assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R4(t) if t == 0.0));
+        assert_eq!(i4(&model, &object, "ThemeColor"), 6);
+    }
+}

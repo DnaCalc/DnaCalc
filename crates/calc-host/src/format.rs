@@ -800,14 +800,7 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
             ..Default::default()
         });
     } else if let Some(index) = patch.font_color_theme {
-        if font
-            .color
-            .as_ref()
-            .and_then(|color| color.tint.as_deref())
-            .is_some_and(|tint| tint.trim().parse::<f64>() != Ok(0.0))
-        {
-            return Err("The source font has an existing tint".into());
-        }
+        // A new theme colour drops the old tint, as Excel does (mac1-answers-2 steps 10 and 25).
         font.color = Some(StyleColor {
             theme: Some(index.to_string()),
             ..Default::default()
@@ -852,21 +845,9 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
         fill.pattern_type = Some(pattern.clone());
     }
     if let Some(c) = &patch.color {
-        if matches!(c, FillColor::Theme(_)) {
-            if fill.gradient.is_some() {
-                return Err("ThemeColor on a gradient fill".into());
-            }
-            let existing = match kind(&fill).as_str() {
-                "none" => None,
-                "solid" => fill.fg_color.as_ref(),
-                _ => fill.bg_color.as_ref(),
-            };
-            if existing
-                .and_then(|color| color.tint.as_deref())
-                .is_some_and(|tint| tint.trim().parse::<f64>() != Ok(0.0))
-            {
-                return Err("The source fill has an existing tint".into());
-            }
+        // A new colour, theme or RGB, drops the old tint, as Excel does (mac1-answers-2 steps 10 and 25).
+        if matches!(c, FillColor::Theme(_)) && fill.gradient.is_some() {
+            return Err("ThemeColor on a gradient fill".into());
         }
         let c = c.style()?;
         match kind(&fill).as_str() {
