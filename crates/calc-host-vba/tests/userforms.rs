@@ -421,7 +421,9 @@ fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
             r#"{"event":"click","control":"OkButton"}"#,
             // Third Show: the same form, still loaded; close it.
             r#"{"event":"close"}"#,
-            // Fourth Show: Cancel runs Unload Me; the lines after it still run.
+            // Fourth Show: Cancel runs Unload Me; the lines after it still run, and reading a
+            // control there loads the default instance again (as any member does; whether Excel
+            // does so for Me is asked in frm1 RUN-ON-WINDOWS.txt item 7).
             r#"{"event":"click","control":"CancelButton"}"#,
         ]
         .map(String::from),
@@ -445,7 +447,155 @@ fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
             "Initialize() Activate Terminate \
              Initialize() Activate Resize171 \
              Activate Terminate \
-             Initialize() Activate Terminate after-unload() "
+             Initialize() Activate Terminate Initialize() after-unload(set) "
         )
     );
+}
+
+/// RowSource and ControlSource bind controls to cells (Excel 20625, frm1 windows-answers f6-values
+/// lines 120-180): the list is the range's rows and follows the cells; AddItem then raises 70 and
+/// Clear -2147467259; a bad source raises 380 and keeps the old one. A ControlSource reads its cell
+/// and follows it; a write from code does not reach the cell, the person's typing does.
+const BOUND_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Initialize()
+    Note "rows=" & ColourList.ListCount & ":" & ColourList.List(1, 0)
+    On Error Resume Next
+    ColourList.AddItem "x"
+    Note "add=" & Err.Number
+    Err.Clear
+    ColourList.Clear
+    Note "clear=" & Err.Number
+    Err.Clear
+    ColourList.RowSource = "Nope!A1"
+    Note "bad=" & Err.Number & ":" & ColourList.RowSource
+    On Error GoTo 0
+    ThisWorkbook.Worksheets(1).Range("C11").Value2 = "Teal"
+    Note "follow=" & ColourList.List(1, 0)
+    Note "name=" & NameBox.Text
+    NameBox.Text = "code"
+    Note "cell=" & ThisWorkbook.Worksheets(1).Range("D10").Value2
+End Sub
+Private Sub OkButton_Click()
+    Note "typed=" & ThisWorkbook.Worksheets(1).Range("D10").Value2
+    Me.Hide
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
+    let mut design = order_form();
+    for control in &mut design.controls {
+        match control.name.as_str() {
+            "ColourList" => control.row_source = "Sheet1!C10:C12".into(),
+            "NameBox" => control.control_source = "Sheet1!D10".into(),
+            _ => {}
+        }
+    }
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: BOUND_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    With ThisWorkbook.Worksheets(1)\n        .Range(\"C10\").Value2 = \"Red\"\n        .Range(\"C11\").Value2 = \"Green\"\n        .Range(\"C12\").Value2 = \"Blue\"\n        .Range(\"D10\").Value2 = \"Ann\"\n    End With\n    OrderForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend(
+        [r#"{"event":"change","control":"NameBox","value":"Bea"}"#, r#"{"event":"click","control":"OkButton"}"#].map(String::from),
+    );
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Bound.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some(
+            "rows=3:Green add=70 clear=-2147467259 bad=380:Sheet1!C10:C12 follow=Teal \
+             name=Ann cell=Ann typed=Bea "
+        )
+    );
+    let posts = script.posts.borrow();
+    assert!(script.models.borrow()[0].contains("\"Red\""), "{:?}", script.models.borrow());
+    drop(posts);
+}
+
+/// Using a member of the unloaded default instance loads it first: Initialize runs before the
+/// member (Excel 20625, frm1 windows-answers "the life of a form": `UserForm1.Caption` after
+/// Unload runs Initialize), and the later Show does not run it again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_a_member_of_an_unloaded_form_loads_it_first() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: LIFE_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    OrderForm.Tag = \"t\"\n    With ThisWorkbook.Worksheets(1).Range(\"A1\")\n        .Value2 = .Value2 & \"tag(\" & OrderForm.NameBox.Text & \") \"\n    End With\n    OrderForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().push_back(r#"{"event":"close"}"#.into());
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Load.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(cell(&session, 1).as_deref(), Some("Initialize() tag(set) Activate Terminate "));
+}
+
+/// A macro that shows a form modeless and then fails ends as Excel's End does: the form goes away
+/// without QueryClose or Terminate (frm1 windows-answers, the life of a form), and its Activate
+/// does not run later inside another run.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_a_failed_macro_ends_its_modeless_form() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: LIFE_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Fail()\n    OrderForm.Show vbModeless\n    Err.Raise 1234\nEnd Sub\nPublic Sub Other()\n    ThisWorkbook.Worksheets(1).Range(\"B1\").Value2 = \"other\"\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Fail.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let failed = project.run_procedure(&mut session, "Module1.Fail", &[]);
+    let other = project.run_procedure(&mut session, "Module1.Other", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(failed.outcome, calc_host_vba::Outcome::RuntimeError { number: 1234, .. }), "{:?}", failed.outcome);
+    assert!(matches!(other.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", other.outcome);
+    assert!(!script.open.get(), "the failed macro's form is still up");
+    assert_eq!(cell(&session, 1).as_deref(), Some("Initialize() "));
 }

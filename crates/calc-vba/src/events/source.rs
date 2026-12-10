@@ -507,6 +507,9 @@ impl EventSource {
             })
         })
         .map_err(|e| format!("{e} (dc-hsa5.12)"));
+        if result.is_err() && !nested {
+            crate::forms::end_failed_run();
+        }
         // Nested handlers leave the fatal fault on the shared context so the
         // triggering VBA call cannot catch it and continue. Only the outer event
         // boundary drains it before a later top-level event receives a new budget.
@@ -783,6 +786,9 @@ impl super::LoadedProject {
                 })
             }).map_err(|error| ProcedureError::Refused(error.to_string())).and(result)
         } else {
+            if depth == 0 {
+                crate::forms::end_failed_run();
+            }
             result
         };
         RUN_DEPTH.with(|d| d.set(depth));
