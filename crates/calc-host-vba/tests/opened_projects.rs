@@ -8,6 +8,9 @@ mod support;
 mod vba_project;
 #[path = "support/form_stream.rs"]
 mod form_stream;
+#[path = "../../calc-doc/tests/xls_kit/mod.rs"]
+#[allow(dead_code)]
+mod xls_kit;
 
 const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 const STATE: &str = "Public Opens As Long\nPublic Changes As Long\nPublic Calcs As Long\nPublic Saves As Long\nPublic Function Probe() As String\n Probe = CStr(Opens) & \":\" & CStr(Changes) & \":\" & CStr(Calcs) & \":\" & CStr(Saves)\nEnd Function\n";
@@ -4038,6 +4041,128 @@ fn dc_y7tqj__unbound_document_module_refuses_as_unsupported_module() {
         matches!(&err, calc_host_vba::FileProjectError::UnsupportedModule(name) if name.eq_ignore_ascii_case("Sheet1")),
         "expected UnsupportedModule(\"Sheet1\"), got {err:?}"
     );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn legacy_chart_sheet_binds_its_vba_document_code_name() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use std::io::{Cursor, Read, Write};
+    use std::path::Path;
+    use xls_kit::{Sheet, art, ptg};
+
+    let code_name = |name: &str| {
+        let mut body = (name.len() as u16).to_le_bytes().to_vec();
+        body.push(0);
+        body.extend_from_slice(name.as_bytes());
+        xls_kit::record(0x01BA, &body)
+    };
+    let globals = [
+        xls_kit::supbook_self(2),
+        xls_kit::extern_sheet(&[(0, 0, 0)]),
+    ]
+    .concat();
+    let chart = art::chart(
+        &[(
+            "Values",
+            ptg::area3d(0, (0, 1), (0, 0), 0),
+            ptg::area3d(0, (0, 1), (1, 1), 0),
+        )],
+        0,
+        "Trend",
+    );
+    let mut chart_records =
+        chart[xls_kit::bof(0x0020).len()..chart.len() - xls_kit::eof().len()].to_vec();
+    chart_records.extend(code_name("ChartProbe"));
+    let workbook = xls_kit::workbook_stream(
+        false,
+        &globals,
+        &[
+            Sheet::worksheet("Data", xls_kit::number(0, 1, 17.0)),
+            Sheet {
+                kind: 2,
+                ..Sheet::worksheet("Trend", chart_records)
+            },
+        ],
+    );
+
+    let project_bytes = calc_doc::write_vba_project(&[
+        SourceModule {
+            name: "Module1",
+            kind: SourceModuleKind::Standard,
+            source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n",
+        },
+        SourceModule {
+            name: "ChartProbe",
+            kind: SourceModuleKind::Worksheet,
+            source: "Option Explicit\n",
+        },
+    ])
+    .unwrap();
+    // The test writer supplies the worksheet base class for document modules. The BIFF chart
+    // document uses Excel's Chart coclass as its base.
+    let project = calc_vba::read_office_project(&project_bytes).unwrap();
+    let chart_module = project
+        .modules()
+        .iter()
+        .find(|module| module.name == "ChartProbe")
+        .unwrap();
+    let chart_source = chart_module.source.replace(
+        "00020820-0000-0000-C000-000000000046",
+        "00020821-0000-0000-C000-000000000046",
+    );
+    assert_ne!(chart_source, chart_module.source);
+    let chart_stream = calc_doc::compress_vba_stream(chart_source.as_bytes()).unwrap();
+
+    let mut project_file = cfb::CompoundFile::open(Cursor::new(project_bytes)).unwrap();
+    let streams: Vec<_> = project_file
+        .walk()
+        .filter(|entry| entry.is_stream())
+        .map(|entry| entry.path().to_path_buf())
+        .collect();
+    let mut file = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+    file.create_stream("/Workbook")
+        .unwrap()
+        .write_all(&workbook)
+        .unwrap();
+    for path in streams {
+        let target = Path::new("/_VBA_PROJECT_CUR").join(path.strip_prefix("/").unwrap());
+        file.create_storage_all(target.parent().unwrap()).unwrap();
+        let mut stream = file.create_stream(target).unwrap();
+        if path == Path::new("/VBA/ChartProbe") {
+            stream.write_all(&chart_stream).unwrap();
+        } else {
+            let mut bytes = Vec::new();
+            project_file
+                .open_stream(path)
+                .unwrap()
+                .read_to_end(&mut bytes)
+                .unwrap();
+            stream.write_all(&bytes).unwrap();
+        }
+    }
+    let bytes = file.into_inner().into_inner();
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let file_name = "chart-document.xls";
+        let mut session = opened(&bytes, file_name);
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant,
+            &mut session,
+            file_name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let record = project.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(
+            record.outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(51.0)),
+            "{backend:?}: {record:?}"
+        );
+    }
 }
 
 /// dc-9spk9 (rw13 finding 3): a template whose `Workbook_Open` itself calls

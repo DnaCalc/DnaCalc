@@ -494,6 +494,7 @@ fn convert_compound(
                 let mut print_features = features::Features::default();
                 print_features.v5 = v5;
                 let mut print_records = [Vec::new(), Vec::new()];
+                let mut code_names = Vec::new();
                 let mut margin_records = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
                 let mut window_records = Vec::new();
                 let mut custom_view_depth = 0usize;
@@ -520,6 +521,7 @@ fn convert_compound(
                                 0x01AA => custom_view_depth += 1,
                                 0x01AB => custom_view_depth = custom_view_depth.saturating_sub(1),
                                 0x0014 | 0x0015 if custom_view_depth == 0 => print_records[usize::from(record.id - 0x0014)].push(record),
+                                features::CODE_NAME if custom_view_depth == 0 => code_names.push(record),
                                 0x023E if custom_view_depth == 0 => window_records.push(record),
                                 0x0026..=0x0029 if custom_view_depth == 0 => margin_records[usize::from(record.id - 0x0026)].push(record),
                                 0x00A1 if custom_view_depth == 0 => margin_records[4].push(record),
@@ -552,9 +554,11 @@ fn convert_compound(
                         _ => {},
                     }
                 }
-                for records in &print_records {
+                for records in print_records.iter().chain(std::iter::once(&code_names)) {
                     if let [record] = records.as_slice() {
-                        if matches!(print_features.read(record, &globals.styles), Ok(true)) {
+                        if matches!(print_features.read(record, &globals.styles), Ok(true))
+                            && (record.id != features::CODE_NAME || print_features.code_name.is_some())
+                        {
                             if let Some(count) = sheet_unknown.get_mut(&record.id) {
                                 *count -= 1;
                                 if *count == 0 { sheet_unknown.remove(&record.id); }
@@ -1206,6 +1210,7 @@ fn single_relationship(kind: &str, target: &str) -> Vec<u8> {
 fn linked_chartsheet(features: &features::Features, selected: Option<bool>) -> Vec<u8> {
     let mut xml = Xml::new();
     xml.open("chartsheet", &[("xmlns", MAIN_NAMESPACE.to_owned()), ("xmlns:r", RELATIONSHIPS_NAMESPACE.to_owned())]);
+    features.write_chart_properties(&mut xml);
     xml.open("sheetViews", &[]);
     let mut attributes = vec![("workbookViewId", "0".to_owned()), ("zoomToFit", "1".to_owned())];
     if selected == Some(true) { attributes.push(("tabSelected", "1".to_owned())); }
@@ -1251,6 +1256,7 @@ fn chartsheet_drawing(size: Option<(i64, i64)>) -> Vec<u8> {
 fn empty_chartsheet(features: &features::Features, selected: Option<bool>) -> Vec<u8> {
     let mut xml = Xml::new();
     xml.open("chartsheet", &[("xmlns", MAIN_NAMESPACE.to_owned())]);
+    features.write_chart_properties(&mut xml);
     if let Some(selected) = selected {
         xml.open("sheetViews", &[]);
         let mut attributes = vec![("workbookViewId", "0".to_owned())];

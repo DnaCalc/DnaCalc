@@ -32,6 +32,8 @@ pub enum ModuleKind {
     /// `MSForms.UserForm` (dc-1jia7).
     Form,
     Worksheet,
+    /// A chart sheet document bound by its persisted code name.
+    Chart,
     Workbook,
 }
 #[derive(Clone, Debug)]

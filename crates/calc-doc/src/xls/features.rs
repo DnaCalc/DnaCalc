@@ -39,7 +39,7 @@ const STANDARD_WIDTH: u16 = 0x0099;
 const OBJ: u16 = 0x005D;
 const TXO: u16 = 0x01B6;
 const NOTE: u16 = 0x001C;
-const CODE_NAME: u16 = 0x01BA;
+pub(super) const CODE_NAME: u16 = 0x01BA;
 const FEAT: u16 = 0x0868;
 const FEAT_HEADER: u16 = 0x0867;
 
@@ -198,6 +198,12 @@ impl Features {
 
     pub(crate) fn write_chart_setup(&self, x: &mut Xml) {
         if let Some(data) = self.chart_setup { write_chart_setup(x, &data, "pageSetup"); }
+    }
+
+    pub(crate) fn write_chart_properties(&self, x: &mut Xml) {
+        if let Some(name) = self.code_name.as_ref().filter(|name| !name.is_empty()) {
+            x.empty("sheetPr", &[("codeName", name.clone())]);
+        }
     }
 
     /// Chart-sheet margins are retained only when all six values are available.

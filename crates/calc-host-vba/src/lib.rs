@@ -176,6 +176,8 @@ pub enum ModuleTarget {
     Form,
     Workbook,
     Worksheet(SheetId),
+    /// A chart sheet document bound by its persisted code name.
+    Chart(SheetId),
 }
 
 #[derive(Clone, Debug)]
@@ -448,7 +450,14 @@ fn prepare_file_project_selected(
                 }
                 calc_vba::OfficeModuleKind::Document => {
                     match documents.get(&calc_value::fold_workbook_name(&module.name)) {
-                        Some(Some(sheet)) => ModuleTarget::Worksheet(*sheet),
+                        Some(Some(sheet)) => {
+                            let tab = host.model().sheet_by_id(*sheet);
+                            if tab.is_some_and(|tab| tab.kind() == calc_doc::model::SheetKind::Chart) {
+                                ModuleTarget::Chart(*sheet)
+                            } else {
+                                ModuleTarget::Worksheet(*sheet)
+                            }
+                        }
                         Some(None) => ModuleTarget::Workbook,
                         None => return Err(FileProjectError::UnsupportedModule(module.name.clone())),
                     }
@@ -668,14 +677,18 @@ fn prepare_project(
                 ModuleTarget::Workbook => {
                     return Err("Duplicate VBA workbook document (dc-hsa5.12)".into());
                 }
-                ModuleTarget::Worksheet(sheet) => {
-                    if host.model().sheet_by_id(sheet).is_none() || !sheets.insert(sheet) {
-                        return Err(
-                            "Unknown or duplicate VBA worksheet document (dc-hsa5.12)".into()
-                        );
+                ModuleTarget::Worksheet(sheet) | ModuleTarget::Chart(sheet) => {
+                    let chart = matches!(module.target, ModuleTarget::Chart(_));
+                    let tab = host.model().sheet_by_id(sheet);
+                    if tab.is_none_or(|tab| chart && tab.kind() != calc_doc::model::SheetKind::Chart)
+                        || !sheets.insert(sheet)
+                    {
+                        let label = if chart { "chart sheet" } else { "worksheet" };
+                        return Err(format!("Unknown or duplicate VBA {label} document (dc-hsa5.12)"));
                     }
-                    documents.push((module.name.clone(), sheet));
-                    ModuleKind::Worksheet
+                    let kind = if chart { ModuleKind::Chart } else { ModuleKind::Worksheet };
+                    documents.push((module.name.clone(), sheet, kind));
+                    kind
                 }
             };
             Ok(ProjectModule {
@@ -748,13 +761,18 @@ fn prepare_project(
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
-    for (module, sheet) in documents {
-        let obj = automation
-            .worksheet_object(sheet)
-            .map_err(|e| e.description())?;
+    for (module, sheet, kind) in documents {
+        let obj = if kind == ModuleKind::Chart {
+            automation.sheet_object(sheet)
+        } else {
+            automation.worksheet_object(sheet)
+        }
+        .map_err(|e| e.description())?;
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module, &source)?;
-        owner.sheets.insert(sheet, source);
+        if kind == ModuleKind::Worksheet {
+            owner.sheets.insert(sheet, source);
+        }
     }
     for module in modules.iter().filter(|m| m.kind == ModuleKind::Workbook) {
         let obj = automation.workbook_object().map_err(|e| e.description())?;

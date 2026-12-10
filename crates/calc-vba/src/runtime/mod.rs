@@ -144,6 +144,7 @@ impl Module {
                     crate::events::ModuleKind::Class => None,
                     crate::events::ModuleKind::Form => Some("MSForms.UserForm"),
                     crate::events::ModuleKind::Worksheet => Some("Excel.Worksheet"),
+                    crate::events::ModuleKind::Chart => Some("Excel.Chart"),
                     crate::events::ModuleKind::Workbook => Some("Excel.Workbook"),
                 };
                 let mut attributes = sym::ModuleAttributes::named(&module.name);
