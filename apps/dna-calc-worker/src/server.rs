@@ -1167,10 +1167,17 @@ impl Server {
                     Ok(self.done(true, None, 0.0))
                 }
                 request @ (Request::EnableMacros | Request::UnblockMacros) => {
+                    // Off permits an explicit per-workbook override. At the other levels,
+                    // approval of a held workbook uses the policy selected by the person.
+                    let policy = self
+                        .macro_policy
+                        .level()
+                        .vba_policy()
+                        .unwrap_or(dna_calc_model::VbaPolicy::Full);
                     let mode = if matches!(request, Request::UnblockMacros) {
-                        crate::workbook::EnableMode::Unblock
+                        crate::workbook::EnableMode::Unblock(policy)
                     } else {
-                        crate::workbook::EnableMode::Person
+                        crate::workbook::EnableMode::Person(policy)
                     };
                     // The bar's Enable enables the workbook's content as well as its macros: at
                     // Off its formulas then reach outside it, from before Workbook_Open runs.

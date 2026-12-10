@@ -187,9 +187,9 @@ pub enum Macros {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnableMode {
     /// The person clicked Enable macros: refused for a marked or network file.
-    Person,
+    Person(dna_calc_model::VbaPolicy),
     /// The person clicked Unblock and enable behind the warning: any file.
-    Unblock,
+    Unblock(dna_calc_model::VbaPolicy),
     /// The macro security level Unguarded, or `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1`
     /// (`by` says which): any file, with an information notice for a marked or network one.
     Trusted {
@@ -692,7 +692,7 @@ impl Workbook {
 
     /// The person enabled macros for this workbook ([`EnableMode::Person`]).
     pub fn enable_macros(&mut self) -> Result<(), EnableRefused> {
-        self.enable_macros_as(EnableMode::Person)
+        self.enable_macros_as(EnableMode::Person(dna_calc_model::VbaPolicy::Full))
     }
 
     /// Enables the workbook's macros: its project is compiled, its functions are published beside
@@ -715,9 +715,13 @@ impl Workbook {
             Macros::Disabled(origin) => (*origin, None),
         };
         let grant = match mode {
-            EnableMode::Person => calc_host_vba::ProjectGrant::person_enabled(origin)
-                .map_err(EnableRefused::Blocked)?,
-            EnableMode::Unblock => calc_host_vba::ProjectGrant::person_unblocked(origin),
+            EnableMode::Person(policy) => {
+                calc_host_vba::ProjectGrant::person_enabled_under(origin, policy)
+                    .map_err(EnableRefused::Blocked)?
+            }
+            EnableMode::Unblock(policy) => {
+                calc_host_vba::ProjectGrant::person_unblocked_under(origin, policy)
+            }
             EnableMode::Trusted { by, policy } => {
                 calc_host_vba::ProjectGrant::trust_all(by, policy)
             }
@@ -1760,6 +1764,47 @@ fn browser_clock_open_and_explicit_calculate_preserve_manual_file_caches() {
             assert!(!refused.accepted());
             assert_eq!(book.host().entry_environment().now, clock);
             assert_eq!(value(&book, 1), before);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{server::Server, wire::Request};
+    use dna_calc_model::{MacroSecurity, VbaPolicy};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn approval_of_a_held_workbook_uses_the_selected_macro_policy() {
+        let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Probe",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: "Public Sub RunProbe()\n    Range(\"A1\").Value2 = 42\nEnd Sub",
+        }]).unwrap();
+        for (origin, approve) in [
+            (FileOrigin::Local, Request::EnableMacros),
+            (FileOrigin::Unknown, Request::UnblockMacros),
+        ] {
+            for (level, policy) in [
+                (MacroSecurity::Off, VbaPolicy::Full),
+                (MacroSecurity::Guarded, VbaPolicy::Guarded),
+                (MacroSecurity::Unguarded, VbaPolicy::Full),
+            ] {
+                let mut server = Server::new();
+                server.set_open_origin(origin);
+                server.execute_current(
+                    Request::Open { name: "Approval.xlsm".into() }, Some(bytes.clone()),
+                ).reply.unwrap();
+                assert!(server.book().grant.is_none());
+                server.execute_current(Request::SetMacroSecurity { level }, None).reply.unwrap();
+                server.execute_current(approve.clone(), None).reply.unwrap();
+                assert_eq!(
+                    server.book().grant.as_ref().map(|grant| grant.policy()),
+                    Some(policy),
+                    "{origin:?} at {level:?}",
+                );
+            }
         }
     }
 }
