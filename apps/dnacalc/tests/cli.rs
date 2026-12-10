@@ -755,8 +755,8 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     std::fs::write(&addin_path, vba_addin_fixture::workbook()).unwrap();
     std::fs::write(&book_path, calc_doc::blank_package()).unwrap();
 
-    let args = ["run", &book_path, "--open", "A1", "B1", "--addin", &addin_path,
-        "--enter", "A1", "=AddinOpenState()", "--calculate", "--json"];
+    let args = ["run", &book_path, "--open", "A1", "B1", "B3", "--addin", &addin_path,
+        "--enter", "A1", "=AddinOpenState()", "--key", "^+h", "--calculate", "--json"];
     let (off, code, _) = dnacalc(&args);
     assert_eq!(code, 2, "{off}");
     let mut guarded = args.to_vec();
@@ -766,6 +766,7 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     assert_eq!(report["cells"][0]["provenance"], "calculated", "{report}");
     assert_eq!(report["cells"][0]["value"]["value"], "HiddenFunctions.xlam|Consumer.xlsx|1|Consumer.xlsx");
     assert_eq!(report["cells"][1]["value"]["value"], 42.0);
+    assert_eq!(report["cells"][2]["value"]["value"], 45.0);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //!
 //! [`HostRuntime`]: crate::automation::HostRuntime
 use crate::automation::{clipboard, find};
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CancelKey {
@@ -47,8 +47,9 @@ pub(crate) struct AppState {
     /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
     /// returns to them (dc-oxh8w.49). One per application, as Excel's is.
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
-    /// Application.OnKey for F12, held by the application even when another workbook is active.
-    pub f12_binding: RefCell<Option<(u64, String)>>,
+    /// Application.OnKey, held here even when another workbook is active.
+    pub shortcut_bindings: RefCell<BTreeMap<String, (u64, String)>>,
+    pub shortcut_generation: Cell<u64>,
 }
 
 impl Default for AppState {
@@ -64,7 +65,8 @@ impl Default for AppState {
             find: RefCell::default(),
             clipboard: RefCell::new(None),
             last_goto: RefCell::new(None),
-            f12_binding: RefCell::new(None),
+            shortcut_bindings: RefCell::default(),
+            shortcut_generation: Cell::new(0),
         }
     }
 }
