@@ -10,6 +10,18 @@ End Sub
 Private Sub TextBox1_Change()
     Label1.Caption = "Hello " & TextBox1.Text
 End Sub
+Private Sub TextBox1_BeforeUpdate(ByVal Cancel As MSForms.ReturnBoolean)
+    If Len(TextBox1.Text) = 0 Then
+        Label1.Caption = "Name needed"
+        Cancel = True
+    End If
+End Sub
+Private Sub TextBox1_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    ThisWorkbook.Worksheets(1).Range("B2").Value2 = "left " & TextBox1.Text
+End Sub
+Private Sub ListBox1_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
+    ThisWorkbook.Worksheets(1).Range("B3").Value2 = "double " & ListBox1.Value
+End Sub
 Private Sub CheckBox1_Click()
     Frame1.Caption = "Rush: " & CheckBox1.Value
 End Sub

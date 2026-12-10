@@ -895,6 +895,13 @@ impl ComHal for SpreadsheetHost {
                 .map(calcvba_runtime::RuntimeCallResult::value)
                 .map_err(typed_fault_to_hal);
         }
+        if let Some(answer) = crate::forms::lookup_return(&object) {
+            let name = (member.token != 0).then_some(member.name.as_str());
+            return answer
+                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
         if let Some(collection) = crate::forms::lookup_collection(&object) {
             let name = (member.token != 0).then_some(member.name.as_str());
             return collection
@@ -1029,6 +1036,11 @@ impl ComHal for SpreadsheetHost {
             let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
                 .map_err(typed_fault_to_hal)?;
             return control.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
+        }
+        if let Some(answer) = crate::forms::lookup_return(&request.object) {
+            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
+                .map_err(typed_fault_to_hal)?;
+            return answer.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
         }
         if let Some(collection) = crate::forms::lookup_collection(&request.object) {
             let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)

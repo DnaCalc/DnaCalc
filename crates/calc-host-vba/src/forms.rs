@@ -770,12 +770,21 @@ const GENERATED: &str = "\r\n' DNA Calc: the form's controls (dc-3ir9d)\r\n";
 struct EventProcedure {
     control: String,
     event: String,
-    parameters: Vec<&'static str>,
+    parameters: Vec<Parameter>,
+}
+
+/// An event parameter's type as the generated handler holds it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Parameter {
+    /// A scalar in a typed local, written back after the call (ByRef).
+    Scalar(&'static str),
+    /// An MSForms answer object (`ByVal Cancel As MSForms.ReturnBoolean`) the form reads afterwards.
+    Answer(&'static str),
 }
 
 /// The scalar type a parameter declares (`Cancel As Integer`, `KeyAscii%`), or `None` for an
 /// object or a type the generated handler cannot hold in a local.
-fn scalar_parameter(text: &str) -> Option<&'static str> {
+fn scalar_parameter(text: &str) -> Option<Parameter> {
     let mut words: Vec<&str> = text.split_whitespace().collect();
     while let Some(first) = words.first() {
         if ["byval", "byref", "optional"].contains(&first.to_ascii_lowercase().as_str()) {
@@ -785,8 +794,17 @@ fn scalar_parameter(text: &str) -> Option<&'static str> {
         }
     }
     const TYPES: [&str; 10] = ["Integer", "Long", "Single", "Double", "Boolean", "String", "Variant", "Byte", "Currency", "Date"];
+    const ANSWERS: [&str; 2] = ["ReturnBoolean", "ReturnInteger"];
     match words.as_slice() {
-        [name] => Some(match name.chars().last()? {
+        [name, as_, ty] if is_identifier(name) && as_.eq_ignore_ascii_case("as") && {
+            let ty = ty.strip_prefix("MSForms.").unwrap_or(ty);
+            ANSWERS.iter().any(|known| known.eq_ignore_ascii_case(ty))
+        } =>
+        {
+            let ty = ty.strip_prefix("MSForms.").unwrap_or(ty);
+            ANSWERS.iter().find(|known| known.eq_ignore_ascii_case(ty)).map(|known| Parameter::Answer(known))
+        }
+        [name] => Some(Parameter::Scalar(match name.chars().last()? {
             '%' => "Integer",
             '&' => "Long",
             '!' => "Single",
@@ -795,17 +813,18 @@ fn scalar_parameter(text: &str) -> Option<&'static str> {
             '@' => "Currency",
             _ if is_identifier(name) => "Variant",
             _ => return None,
-        }),
+        })),
         [name, as_, ty] if is_identifier(name) && as_.eq_ignore_ascii_case("as") => {
             let ty = ty.strip_prefix("VBA.").unwrap_or(ty);
-            TYPES.iter().find(|known| known.eq_ignore_ascii_case(ty)).copied()
+            TYPES.iter().find(|known| known.eq_ignore_ascii_case(ty)).copied().map(Parameter::Scalar)
         }
         _ => None,
     }
 }
 
 /// The control event procedures of a form's code that the generated handler can call: those
-/// without parameters, and those whose parameters are all scalars (`UserForm_QueryClose`).
+/// whose parameters are all scalars or MSForms answer objects (`UserForm_QueryClose`,
+/// `TextBox1_Exit(ByVal Cancel As MSForms.ReturnBoolean)`).
 fn event_procedures(source: &str, controls: &[&str]) -> Vec<EventProcedure> {
     let mut found = Vec::new();
     let joined = source.replace(" _\r\n", " ").replace(" _\n", " ");
@@ -824,7 +843,7 @@ fn event_procedures(source: &str, controls: &[&str]) -> Vec<EventProcedure> {
         let Some(close) = rest[open..].find(')') else { continue };
         let (name, inside) = (rest[..open].trim_end(), rest[open + 1..open + close].trim());
         let Some((control, event)) = name.rsplit_once('_') else { continue };
-        let parameters: Option<Vec<&'static str>> = if inside.is_empty() {
+        let parameters: Option<Vec<Parameter>> = if inside.is_empty() {
             Some(Vec::new())
         } else {
             inside.split(',').map(scalar_parameter).collect()
@@ -833,11 +852,8 @@ fn event_procedures(source: &str, controls: &[&str]) -> Vec<EventProcedure> {
         let control = if control.eq_ignore_ascii_case("UserForm") && event.eq_ignore_ascii_case("QueryClose") {
             // QueryClose is not one of the form's events CalcVBA delivers (descriptor.rs).
             Some("UserForm")
-        } else if parameters.is_empty() {
-            controls.iter().find(|c| c.eq_ignore_ascii_case(control)).copied()
         } else {
-            // Parameterised control events wait for the input that raises them (dc-3ir9d).
-            None
+            controls.iter().find(|c| c.eq_ignore_ascii_case(control)).copied()
         };
         if let Some(control) = control
             && is_identifier(event)
@@ -879,16 +895,20 @@ fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[St
             members.push_str(&format!("    Case \"{}\"\r\n", format!("{control}_{event}").to_ascii_lowercase()));
             // Each argument goes through a local of its declared type, so ByRef writes come back.
             let local = |index: usize| format!("dnaCalc{at}a{index}");
-            for (index, ty) in parameters.iter().enumerate() {
+            for (index, parameter) in parameters.iter().enumerate() {
+                let (ty, set) = match parameter {
+                    Parameter::Scalar(ty) => (ty.to_string(), ""),
+                    Parameter::Answer(ty) => (format!("MSForms.{ty}"), "Set "),
+                };
                 members.push_str(&format!(
-                    "        Dim {local} As {ty}\r\n        {local} = dnaCalcForm.{argument}({index})\r\n",
+                    "        Dim {local} As {ty}\r\n        {set}{local} = dnaCalcForm.{argument}({index})\r\n",
                     local = local(index),
                     argument = calc_vba::forms::EVENT_ARGUMENT,
                 ));
             }
             let call: Vec<String> = (0..parameters.len()).map(local).collect();
             members.push_str(&format!("        {control}_{event} {}\r\n", call.join(", ")));
-            for index in 0..parameters.len() {
+            for (index, _) in parameters.iter().enumerate().filter(|(_, parameter)| matches!(parameter, Parameter::Scalar(_))) {
                 members.push_str(&format!(
                     "        dnaCalcForm.{argument}({index}) = {local}\r\n",
                     local = local(index),
@@ -1318,7 +1338,14 @@ mod tests {
             ),
             "{declared}"
         );
-        assert!(!declared.contains("okbutton_keypress"), "{declared}");
+        // An MSForms answer object goes through an object local; the form reads it afterwards.
+        assert!(
+            declared.contains(
+                "    Case \"okbutton_keypress\"\r\n        Dim dnaCalc2a0 As MSForms.ReturnInteger\r\n        \
+                 Set dnaCalc2a0 = dnaCalcForm.DnaCalcEventArgument(0)\r\n        OkButton_KeyPress dnaCalc2a0\r\n    Case"
+            ),
+            "{declared}"
+        );
         assert_eq!(undeclare_form(&declared, &design, &[]), code);
         let code = "Private Sub OkButton_Click()\r\n    If x Then unload  me: MsgBox \"Unload Me\" ' Unload Me\r\nEnd Sub\r\n";
         let declared = declare_form(code, &design, &[]);

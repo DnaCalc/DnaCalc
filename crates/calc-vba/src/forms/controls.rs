@@ -62,6 +62,8 @@ pub(crate) struct Control {
     pub(crate) list: RefCell<ListState>,
     pub(crate) check: Cell<Check>,
     pub(crate) number: Cell<i32>,
+    /// How many times the value changed: the form compares it around the person's input.
+    pub(crate) changes: Cell<u32>,
     interface: InterfaceId,
     extender: Option<InterfaceId>,
     events: Option<calc_object_model::descriptor::InterfaceId>,
@@ -101,6 +103,7 @@ impl Control {
             events,
             check: Cell::new(check.flatten()),
             number: Cell::new(number),
+            changes: Cell::new(0),
             list: RefCell::new(ListState {
                 index: -1,
                 ..Default::default()
@@ -199,8 +202,10 @@ impl Control {
     }
 
     fn changed(&self, context: &mut TypedContext, click: bool) -> Result<(), TypedFault> {
+        self.changes.set(self.changes.get().wrapping_add(1));
         if let Some(form) = self.form.upgrade() {
             form.mark_dirty();
+            form.note_change(self);
         }
         self.fire("Change", context)?;
         if click {
@@ -1065,9 +1070,11 @@ impl Control {
             }
             ("topindex", Get, []) if control_kind.has_list() => Ok(Variant::from_i32(0)),
             ("dropdown", Method, []) if control_kind == ControlKind::ComboBox => Ok(Variant::empty()),
+            // Excel 20625: SetFocus raises Exit and Enter as the person's moves do, and 2110 for a
+            // control that cannot take the focus (frm1 windows-answers f5-events).
             ("setfocus", Method, []) => {
                 if let Some(form) = self.form.upgrade() {
-                    form.set_focus(&self.name());
+                    form.move_focus(&self.name(), context)?;
                 }
                 Ok(Variant::empty())
             }
