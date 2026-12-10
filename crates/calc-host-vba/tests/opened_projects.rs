@@ -114,6 +114,46 @@ fn opened(bytes: &[u8], name: &str) -> HostSession {
     .unwrap()
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_view_locked_project_runs_and_its_source_stays_locked() {
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: "Public Sub Probe()\n ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = 17\nEnd Sub\n",
+    }])
+    .unwrap();
+    // MS-OVBA 2.3.1.15 and 2.4.3.2, the published seed and key with fUserProtected set.
+    let locked = vba_project::replace_project_declaration(
+        &bytes,
+        "VersionCompatible32=\"393222000\"",
+        "VersionCompatible32=\"393222000\"\r\nCMG=\"0705D8E3D8EDDBF1DBF1DAF2DAF2\"",
+    );
+    let source_is_locked = |session: &HostSession| {
+        matches!(
+            calc_host_vba::file_module_source(session.host(), "Module1"),
+            Err(calc_host_vba::FileProjectError::Project(reason)) if reason.contains("locked VBA project")
+        )
+    };
+    let name = "view-locked.xlsm";
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let mut session = opened(&locked, name);
+        assert!(source_is_locked(&session));
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 100_000, Some(backend))
+            .unwrap()
+            .unwrap();
+        let run = project.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(run.outcome, calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty));
+        let at = calc_value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        assert!(matches!(session.host().model().cell(at), Some(calc_host::CellInput::Number(number)) if number.get() == 17.0));
+        let mut saved = Vec::new();
+        session.save(&Default::default(), &mut saved).unwrap();
+        assert!(source_is_locked(&opened(&saved, name)));
+    }
+}
+
 /// A module edit the debug host hands over (dc-lgrtp) is the project the host reads at once and
 /// what an XML or a binary save writes into the project part, with the module's attributes where
 /// Excel wrote them; Undo of a workbook edit leaves it, and the reopened workbook runs it.

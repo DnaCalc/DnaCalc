@@ -193,7 +193,22 @@ pub fn read_office_project_with(
     blob: &[u8],
     limits: &OfficeReadLimits,
 ) -> Result<OfficeProject, String> {
-    let project = office::Project::read_bin_with_limits(blob, limits).map_err(|e| e.to_string())?;
+    finish_office_project_read(blob, office::Project::read_bin_with_limits(blob, limits))
+}
+
+/// Reads a saved project for macro preparation, including projects locked for viewing.
+pub fn read_office_project_for_execution(blob: &[u8]) -> Result<OfficeProject, String> {
+    finish_office_project_read(
+        blob,
+        office::Project::read_bin_for_execution(blob, &OfficeReadLimits::default()),
+    )
+}
+
+fn finish_office_project_read(
+    blob: &[u8],
+    project: office::Result<office::Project>,
+) -> Result<OfficeProject, String> {
+    let project = project.map_err(|error| error.to_string())?;
     let mut read = OfficeProject::of(project)?;
     read.writable = mini_chains(blob);
     Ok(read)

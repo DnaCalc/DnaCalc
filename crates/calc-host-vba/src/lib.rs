@@ -215,13 +215,14 @@ impl std::error::Error for FileProjectError {}
 
 fn read_file_project(
     host: &HostState,
+    read: fn(&[u8]) -> Result<calc_vba::OfficeProject, String>,
 ) -> Result<Option<(calc_vba::OfficeProject, calc_host::VbaProjectPart)>, FileProjectError> {
     // CalcDoc hands over the project part as a blob (as edited since the load, when it was).
     // CalcVBA reads its storage and source.
     host.vba_project(&Default::default())
         .map_err(FileProjectError::Read)?
         .map(|part| {
-            calc_vba::read_office_project(&part.bytes)
+            read(&part.bytes)
                 .map(|project| (project, part))
                 .map_err(FileProjectError::Project)
         })
@@ -240,7 +241,7 @@ pub fn take_debugger_edit(
     name: &str,
     code: &str,
 ) -> Result<(), FileProjectError> {
-    let Some((project, part)) = read_file_project(session.host())? else {
+    let Some((project, part)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
         return Err(FileProjectError::Project(
             "the workbook has no VBA project for the edit".to_owned(),
         ));
@@ -266,7 +267,7 @@ pub fn take_debugger_edit(
 
 /// Read the named VBA module for review without preparing or executing the project.
 pub fn file_module_source(host: &HostState, name: &str) -> Result<Option<String>, FileProjectError> {
-    Ok(read_file_project(host)?.and_then(|(project, _)| {
+    Ok(read_file_project(host, calc_vba::read_office_project)?.and_then(|(project, _)| {
         project.modules().iter()
             .find(|module| module.name.eq_ignore_ascii_case(name))
             .map(|module| module.source.clone())
@@ -279,7 +280,7 @@ pub fn file_portability(
     host: &HostState,
     kinds: &[calc_host::portability::HostKind],
 ) -> Result<Vec<Option<calc_vba::office::PortabilityAnalysis>>, FileProjectError> {
-    let project = read_file_project(host)?;
+    let project = read_file_project(host, calc_vba::read_office_project)?;
     kinds
         .iter()
         .map(|kind| {
@@ -420,7 +421,11 @@ fn prepare_file_project_selected(
     compile: Compile,
     automatic_events: bool,
 ) -> Result<Option<Rc<WorkbookEvents>>, FileProjectError> {
-    let Some((project, part)) = read_file_project(host)? else {
+    let read = match compile {
+        Compile::Run(_) => calc_vba::read_office_project_for_execution,
+        Compile::Debug => calc_vba::read_office_project,
+    };
+    let Some((project, part)) = read_file_project(host, read)? else {
         return Ok(None);
     };
     let references =

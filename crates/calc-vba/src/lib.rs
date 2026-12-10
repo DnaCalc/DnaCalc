@@ -23,7 +23,7 @@ mod virtual_fs;
 pub use dialog::{DialogAnswer, DialogAnswers, DialogCall};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
-    read_office_project, read_office_project_with,
+    read_office_project, read_office_project_for_execution, read_office_project_with,
 };
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
 use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
