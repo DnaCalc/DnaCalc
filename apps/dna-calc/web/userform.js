@@ -52,6 +52,25 @@
     carrier.send(JSON.stringify(message));
   }
 
+  // Text the person typed goes to the runtime one change at a time and comes back in its state.
+  // An echo of text already sent must not undo keys typed since; text the form's code set does.
+  function typed(form, name, input) {
+    var node = form.nodes.get(name);
+    node.sent.push(input.value);
+    send(form, { event: "change", control: name, value: input.value });
+  }
+
+  function settle(node, input, text) {
+    var at = node.sent.indexOf(text);
+    if (at >= 0) {
+      node.sent.splice(0, at + 1);
+      if (node.sent.length) { return; }
+    } else {
+      node.sent = [];
+    }
+    if (input.value !== text) { input.value = text; }
+  }
+
   function sunken(node) {
     return css(node, { border: "1px solid #7a7a7a", borderTopColor: "#696969", borderLeftColor: "#696969" });
   }
@@ -72,7 +91,7 @@
         input = element(control.multiLine ? "textarea" : "input");
         if (!control.multiLine) { input.type = control.password ? "password" : "text"; }
         sunken(css(input, { width: "100%", height: "100%", boxSizing: "border-box", padding: "1px 3px", resize: "none", outline: "none", margin: "0" }));
-        input.addEventListener("input", function () { send(form, { event: "change", control: control.name, value: input.value }); });
+        input.addEventListener("input", function () { typed(form, control.name, input); });
         wrap.appendChild(input);
         break;
       case "CommandButton":
@@ -128,7 +147,7 @@
           list.id = "dnacalc-uf-" + form.id + "-" + control.name;
           input.setAttribute("list", list.id);
           wrap.appendChild(list);
-          input.addEventListener("input", function () { send(form, { event: "change", control: control.name, value: input.value }); });
+          input.addEventListener("input", function () { typed(form, control.name, input); });
         }
         sunken(css(input, { width: "100%", height: "100%", boxSizing: "border-box", margin: "0", padding: "0 2px", outline: "none" }));
         wrap.appendChild(input);
@@ -157,7 +176,7 @@
         box.textContent = control.kind;
         wrap.appendChild(box);
     }
-    form.nodes.set(control.name, { wrap: wrap, input: input, box: box, kind: control.kind, list: null });
+    form.nodes.set(control.name, { wrap: wrap, input: input, box: box, kind: control.kind, list: null, sent: [] });
     return wrap;
   }
 
@@ -179,7 +198,7 @@
         if (control.border) { css(node.box, { border: "1px solid #646464", boxSizing: "border-box" }); }
         break;
       case "TextBox":
-        if (input.value !== control.text) { input.value = control.text; }
+        settle(node, input, control.text);
         css(input, { background: control.back, color: control.fore, textAlign: control.align, font: "inherit" });
         input.disabled = !control.enabled;
         input.readOnly = control.locked;
@@ -226,8 +245,8 @@
             input.selectedIndex = control.index;
           }
           if (node.kind === "ListBox") { input.size = Math.max(2, control.list.length); }
-        } else if (input.value !== control.text) {
-          input.value = control.text;
+        } else {
+          settle(node, input, control.text);
         }
         input.disabled = !control.enabled;
         css(input, { background: control.back, color: control.fore, font: "inherit" });
@@ -248,12 +267,18 @@
     }
   }
 
-  // Tab order is TabIndex order: the DOM follows it.
+  // Tab order is TabIndex order: the DOM follows it. Moving a node takes the focus from what it
+  // holds, so the nodes move only when the order changed, and the focus is put back.
   function order(form, controls) {
+    var key = controls.map(function (control) { return control.name + ":" + control.tab; }).join(",");
+    if (form.order === key) { return; }
+    form.order = key;
+    var active = document.activeElement;
     controls.slice().sort(function (a, b) { return a.tab - b.tab; }).forEach(function (control) {
       var node = form.nodes.get(control.name);
       if (node && node.wrap.parentNode) { node.wrap.parentNode.appendChild(node.wrap); }
     });
+    if (active && active !== document.activeElement && form.root.contains(active)) { active.focus(); }
   }
 
   function update(form, state) {
