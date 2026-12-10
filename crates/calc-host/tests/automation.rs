@@ -1565,6 +1565,9 @@ fn dc_xki2a__linksources_lists_saved_workbook_paths() {
             vec![AutoValue::I4(1)],
         )
         .unwrap();
+        // Type defaults to xlExcelLinks (mvr1 finding 11).
+        let omitted = invoke_kind(&model, &book, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+        assert_eq!(format!("{omitted:?}"), format!("{result:?}"));
         if expected.is_empty() {
             assert!(matches!(result, AutoValue::Empty));
         } else {
@@ -24556,3 +24559,4 @@ fn dc_g4sfl_theme_color_again_drops_the_tint() {
         assert_eq!(i4(&model, &object, "ThemeColor"), 6);
     }
 }
+
