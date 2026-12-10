@@ -670,6 +670,34 @@ fn accrint_grid_restarts_at_the_first_interest_date_dc_s1dq8() {
     }
 }
 
+/// Excel 16.0.20625 returns zero for a subnormal per-period rate or coupon,
+/// and for an accrued amount outside the normal range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_stores_the_period_rate_coupon_and_accrual() {
+    let min = f64::MIN_POSITIVE;
+    for (settlement, rate, par, frequency) in [
+        (48650.0, 0.5, min, 1.0),
+        (48650.0, min, 1000.0, 2.0),
+        (45001.0, 1.0, min, 1.0),
+        (45001.0, 2.0, f64::MAX, 4.0),
+        (45366.0, 1.0, f64::MAX, 1.0),
+        (45365.0, f64::from_bits(1), f64::MAX, 1.0),
+    ] {
+        for method in [false, true] {
+            let mut args = [45000.0, 45000.0, settlement, rate, par, frequency, 3.0].map(n).to_vec();
+            args.push(b(method));
+            exact(dated("ACCRINT", args), 0.0);
+        }
+    }
+
+    // At this boundary rate / 4 rounds up to the smallest normal number.
+    let mut args = [781739.0, 1652431.0, 1568168.0, (4.0 * min).next_down(),
+        f64::from_bits(0x412b_435e_a649_85e2), 4.0, 4.0].map(n).to_vec();
+    args.push(b(false));
+    exact(dated("ACCRINT", args), f64::from_bits(0x81e8_878a_1b2c_aadb));
+}
+
 /// Excel 16.0.20625 (Touchstone, fz10, dc-ztvv.26.133): the stub before a first interest date on day 28-31 follows the
 /// back-chain from that date until settlement passes the first clipped date of the forward grid, in every year (the
 /// rule was limited to first <= 365). Rows from a 6,300-row day 28-31 grid over 1900..2100: 135 differed, 75 after;
@@ -927,6 +955,22 @@ fn amordegrc_first_period_overflow_uses_the_annual_charge() {
             ),
             expected,
         );
+    }
+}
+
+/// Excel 16.0.20527 and 16.0.20625 publish the rounded annual schedule after
+/// a prorated charge overflows. Finite capped charges also use decimal rounding.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_extreme_cost_charges_dc_4pc7y() {
+    let rows = [
+        // The first annual charge leaves a balance even though the prorated charge overflowed.
+        ([1e307, 1.0, 2958465.0, 5e306, 1.0, 0.01, 0.0], 0x7f56_3713_3eaf_795b),
+        ([f64::from_bits(0x7fe9_8fa3_de73_05a9), 132421.0, 2211206.0, 0.0, 1.0, 0.5_f64.next_down().next_down().next_down().next_down(), 3.0], 0x7fc3_2bba_e6d6_4440),
+        ([f64::from_bits(0x7fb2_b1c4_4718_0166), 1.0, 11704.0, f64::from_bits(0x7faf_947b_6c6e_66c6), 0.0, f64::from_bits(0x3fc9_2899_a3cb_4d12), 3.0], 0x7f87_3c34_8706_700e),
+    ];
+    for (args, expected) in rows {
+        exact(dated("AMORDEGRC", args.into_iter().map(n).collect()), f64::from_bits(expected));
     }
 }
 

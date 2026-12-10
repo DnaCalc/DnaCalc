@@ -1179,6 +1179,15 @@ fn accrint_grid_walk_in_range(
     Ok(())
 }
 
+fn accrint_value(coupon: f64, fraction: f64) -> f64 {
+    let value = excel_x87_mul(coupon, fraction);
+    if value.is_finite() {
+        excel_underflow_to_zero(value)
+    } else {
+        0.0
+    }
+}
+
 pub fn accrint_kernel(
     issue: f64,
     first_interest: f64,
@@ -1237,8 +1246,11 @@ pub fn accrint_kernel(
     // store. This rare double-rounding site is decisive on the b43 rate ladder
     // and the frozen publication held-out; all earlier day-count arithmetic
     // remains the identified plain-SSE2 graph.
-    // dc-j9k.723 (Excel 20625): par * rate is the x87 double-rounded product, then divided by the frequency.
-    let coupon = crate::ported::excel_numeric::excel_x87_mul(par, rate_) / fc;
+    // dc-hur4m (Excel 20625): the stored period rate and coupon both flush to zero below the
+    // normal range. Rescale the stored rate for the annual product so an overflow there still
+    // gives zero at publication (dc-j9k.723: par * rate is an x87 double-rounded product).
+    let period_rate = excel_underflow_to_zero(rate_ / fc);
+    let coupon = excel_underflow_to_zero(excel_x87_mul(par, period_rate * fc) / fc);
 
     if !from_issue {
         // ---- calc_method FALSE: FLAT fraction (with the whole-period skip). ----
@@ -1260,7 +1272,7 @@ pub fn accrint_kernel(
         } else {
             days_between_num(issue, settlement, basis_)? / canonical
         };
-        return Ok(crate::ported::excel_numeric::excel_x87_mul(coupon, a));
+        return Ok(accrint_value(coupon, a));
     }
 
     // ---- calc_method TRUE: period walk accruing from issue. ----
@@ -1287,7 +1299,7 @@ pub fn accrint_kernel(
                 a += days_i / coup_days_i;
             }
         }
-        return Ok(crate::ported::excel_numeric::excel_x87_mul(coupon, a));
+        return Ok(accrint_value(coupon, a));
     }
 
     // Settlement past the first interest date: forward-collect the period terms, then sum
@@ -1366,7 +1378,7 @@ pub fn accrint_kernel(
     for t in terms.iter().rev() {
         a += *t;
     }
-    Ok(crate::ported::excel_numeric::excel_x87_mul(coupon, a))
+    Ok(accrint_value(coupon, a))
 }
 pub fn map_bond_core_error_to_ws(e: &BondCoreEvalError) -> WorksheetErrorCode {
     match e {
