@@ -24560,3 +24560,23 @@ fn dc_g4sfl_theme_color_again_drops_the_tint() {
     }
 }
 
+/// mvr1 finding 11: a number given to a Boolean format property is coerced as Excel does (non-zero is True), as
+/// Strikethrough already was: `.ShrinkToFit = 1`, `.WrapText = 1`, `.AddIndent = 1`, `.Locked = 0`, `Rows(2).Hidden = 1`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g4sfl_boolean_format_properties_take_numbers() {
+    let (_host, model, _) = blank_report();
+    let cell = range(&model, "B2");
+    for (member, value, expected) in [
+        ("ShrinkToFit", AutoValue::I4(1), true),
+        ("WrapText", AutoValue::I2(1), true),
+        ("AddIndent", AutoValue::R8(1.0), true),
+        ("Locked", AutoValue::I4(0), false),
+    ] {
+        invoke_kind(&model, &cell, member, InvokeKind::Put, vec![value]).unwrap();
+        assert!(matches!(invoke(&model, &cell, member, vec![]).unwrap(), AutoValue::Bool(b) if b == expected), "{member}");
+    }
+    let row = range(&model, "2:2");
+    invoke_kind(&model, &row, "Hidden", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
+    assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
+}
