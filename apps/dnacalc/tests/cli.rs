@@ -446,6 +446,49 @@ fn headless_dialogs_use_explicit_answers_and_record_each_call() {
 }
 
 #[test]
+fn headless_msgbox_answers_can_choose_the_default_button() {
+    let book = dialog_workbook(
+        "dialog-default-button.xlsm",
+        "Public Function Reply() As String\r\n\
+         Reply = CStr(MsgBox(\"Only OK\")) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Continue?\", vbYesNo Or vbDefaultButton2 Or vbQuestion)) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Save?\", vbYesNoCancel Or vbDefaultButton3)) & \"/\" _\r\n\
+          & CStr(MsgBox(\"Override?\", vbYesNo Or vbDefaultButton2))\r\n\
+         End Function\r\n\
+         Public Sub NeedsInput()\r\n\
+         Dim response As String\r\n\
+         response = InputBox(\"Unanswered?\")\r\n\
+         End Sub\r\n",
+    );
+    let answers = temp("dialog-default-button.json");
+    std::fs::write(&answers, r#"{"msgbox_default_button":true,"msgbox":{"Override?":6}}"#).unwrap();
+    let (report, code, text) = dnacalc(&[
+        "run", &book, "--macro", "Dialogs.Reply", "--macro-level", "guarded", "--answers", &answers, "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["result"]["value"], "1/7/2/6");
+    let dialogs = report["invocation"]["dialogs"].as_array().unwrap();
+    assert_eq!(dialogs.len(), 4);
+    for (call, button) in dialogs[..3].iter().zip([1, 7, 2]) {
+        assert_eq!(call["answer"], button);
+        assert_eq!(call["source"], "default-button");
+    }
+    assert_eq!(dialogs[3], serde_json::json!({"member": "MsgBox", "prompt": "Override?", "answer": 6}));
+
+    let (all, code, text) = dnacalc(&[
+        "run", &book, "--all", "--macro-level", "guarded", "--answers", &answers, "--json",
+    ]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(all["success"], 1);
+    let entries = all["invocations"].as_array().unwrap();
+    let reply = entries.iter().find(|row| row["entry"] == "Dialogs.Reply").unwrap();
+    let input = entries.iter().find(|row| row["entry"] == "Dialogs.NeedsInput").unwrap();
+    assert_eq!(reply["dialogs"], report["invocation"]["dialogs"]);
+    assert_eq!(input["outcome"]["kind"], "not-available-here");
+    assert_eq!(input["dialogs"][0]["member"], "InputBox");
+}
+
+#[test]
 fn headless_dialogs_report_an_unanswered_call_even_when_vba_handles_it() {
     let book = dialog_workbook(
         "dialog-unanswered.xlsm",
