@@ -1739,8 +1739,8 @@ impl LoadedWorkbook {
     /// is written without a cached value. Excel calculates an ordinary formula without one when
     /// it opens the package, but not an array formula, so such a save sets `fullCalcOnLoad` when
     /// it writes an array formula without a value, and when the workbook holds a data table,
-    /// whose cached results it keeps (tests/fixtures/d1/excel-open.json). A save of the loaded
-    /// revision itself copies the package as opened, values or not.
+    /// whose cached results it keeps (tests/fixtures/d1/excel-open.json). Fresh values that differ
+    /// from the loaded caches are written even when the authored revision is unchanged.
     /// [`crate::prepare_save`] refuses a value for a cell that holds no formula
     /// ([`SaveRefusal::ValueWithoutFormula`]).
     pub fn snapshot_with_values(
