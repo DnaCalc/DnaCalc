@@ -197,6 +197,7 @@ impl HostRuntime {
                 }
                 if let Some(o) = session.host.overrides().borrow_mut().get_mut(sheet) {
                     o.top_left = None;
+                    o.pane_top_left = None;
                 }
                 Ok(())
             }

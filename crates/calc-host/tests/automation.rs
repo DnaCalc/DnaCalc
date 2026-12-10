@@ -17869,6 +17869,36 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
     assert_eq!(text(&model, &reverted, "Name"), "Normal");
 }
 
+/// Excel mac1 Windows case 4: with A3 as the first unfrozen cell, SmallScroll Down:=1 scrolls to row 4.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__small_scroll_moves_the_unfrozen_origin() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
+    let a3 = range(&model, "A3");
+    invoke_kind(&model, &a3, "Select", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(&model, &window, "FreezePanes", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert!(matches!(
+        invoke_kind(&model, &window, "SmallScroll", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert_eq!(i4(&model, &window, "SplitRow"), 2);
+    assert_eq!(i4(&model, &window, "ScrollRow"), 4);
+    assert_eq!(i4(&model, &window, "ScrollColumn"), 1);
+    {
+        let session = host.session.borrow();
+        let state = session.host();
+        let view = state.sheet_view(state.sheets()[0].id()).unwrap();
+        assert_eq!(view.top_left, Some((1, 1)));
+        assert_eq!(view.pane_top_left, Some((4, 1)));
+    }
+    let reopened = reopen_formatting(&host);
+    let window = obj(invoke(&reopened, &reopened.application(), "ActiveWindow", vec![]).unwrap());
+    assert_eq!(i4(&reopened, &window, "SplitRow"), 2);
+    assert_eq!(i4(&reopened, &window, "ScrollRow"), 4);
+}
+
 /// dc-oxh8w.50: `Application.ActiveWindow` and `Workbook.Windows(1)` answer the workbook's window: ActiveSheet, ActiveCell,
 /// Selection, Zoom (10 to 400), ScrollRow/ScrollColumn, the Display* flags and FreezePanes with SplitRow/SplitColumn
 /// (through the stored frozen panes). Out-of-range values and a second window are 1004.

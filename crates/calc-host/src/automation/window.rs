@@ -393,8 +393,17 @@ impl WorkbookAutomation {
         session: &mut HostSession,
         window: WindowId,
         sheet: SheetId,
+        frozen: bool,
         position: (u32, u32),
     ) -> Result<(), AutoError> {
+        if frozen {
+            self.window_view_cell(window, session)
+                .borrow_mut()
+                .entry(sheet)
+                .or_default()
+                .pane_top_left = Some(position);
+            return Ok(());
+        }
         let (row, column) = position;
         if window.number == 1 {
             HostRuntime::apply_view(
@@ -415,6 +424,14 @@ impl WorkbookAutomation {
                 .or_default()
                 .top_left = Some(position);
             Ok(())
+        }
+    }
+
+    /// Window.ScrollRow and ScrollColumn describe the scrollable pane when bands are frozen.
+    fn window_scroll_origin(view: calc_doc::SheetView) -> (u32, u32) {
+        match view.frozen {
+            Some(panes) => view.pane_top_left.unwrap_or((panes.rows() + 1, panes.columns() + 1)),
+            None => view.top_left.unwrap_or((1, 1)),
         }
     }
 
@@ -440,15 +457,18 @@ impl WorkbookAutomation {
                 .host()
                 .sheet_view_with(sheet, &cell)
                 .unwrap_or_default();
-            if view.pane_layout().is_some() {
-                return Err(unsupported("Window.SmallScroll with split or frozen panes"));
+            if view.split.is_some() && view.frozen.is_none() {
+                return Err(unsupported("Window.SmallScroll with panes split without freezing"));
             }
-            let (old_row, old_column) = view.top_left.unwrap_or((1, 1));
-            let shifted = |origin: u32, delta: i64, last: u32| {
-                (i64::from(origin) + delta).clamp(1, i64::from(last)) as u32
+            let (old_row, old_column) = Self::window_scroll_origin(view);
+            let (first_row, first_column) = view.frozen.map_or((1, 1), |panes| {
+                (panes.rows() + 1, panes.columns() + 1)
+            });
+            let shifted = |origin: u32, delta: i64, first: u32, last: u32| {
+                (i64::from(origin) + delta).clamp(i64::from(first), i64::from(last)) as u32
             };
-            let row = shifted(old_row, down, calc_value::MAX_ROWS);
-            let column = shifted(old_column, right, calc_value::MAX_COLUMNS);
+            let row = shifted(old_row, down, first_row, calc_value::MAX_ROWS);
+            let column = shifted(old_column, right, first_column, calc_value::MAX_COLUMNS);
             if (row, column) != (old_row, old_column) {
                 use calc_doc_model::Axis;
                 let layouts = session.host().model().definitions().visible_axis_layouts();
@@ -463,7 +483,7 @@ impl WorkbookAutomation {
                 {
                     return Err(unsupported("Window.SmallScroll across hidden rows or columns"));
                 }
-                self.set_window_scroll(session, window, sheet, (row, column))?;
+                self.set_window_scroll(session, window, sheet, view.frozen.is_some(), (row, column))?;
             }
             Ok(AutoValue::Bool(true))
         })
@@ -485,8 +505,8 @@ impl WorkbookAutomation {
             let stored = session.host().sheet_view_with(sheet, &cell).unwrap_or_default();
             Ok(match member {
                 "Zoom" => AutoValue::I4(i32::from(stored.display_zoom())),
-                "ScrollRow" => AutoValue::I4(stored.top_left.unwrap_or((1, 1)).0 as i32),
-                "ScrollColumn" => AutoValue::I4(stored.top_left.unwrap_or((1, 1)).1 as i32),
+                "ScrollRow" => AutoValue::I4(Self::window_scroll_origin(stored).0 as i32),
+                "ScrollColumn" => AutoValue::I4(Self::window_scroll_origin(stored).1 as i32),
                 "FreezePanes" => AutoValue::Bool(stored.frozen.is_some()),
                 "Split" => AutoValue::Bool(stored.frozen.is_some() || stored.split.is_some()),
                 "SplitRow" | "SplitColumn" => {
@@ -562,13 +582,21 @@ impl WorkbookAutomation {
                 let row = member == "ScrollRow";
                 return self.with_write(|session| {
                     let cell = self.window_view_cell(window, session);
-                    let (r, c) = session
+                    let view = session
                         .host()
                         .sheet_view_with(sheet, &cell)
-                        .and_then(|v| v.top_left)
-                        .unwrap_or((1, 1));
+                        .unwrap_or_default();
+                    let (r, c) = Self::window_scroll_origin(view);
                     let (row, column) = if row { (n, c) } else { (r, n) };
-                    self.set_window_scroll(session, window, sheet, (row, column))?;
+                    if let Some(panes) = view.frozen
+                        && (row <= panes.rows() || column <= panes.columns())
+                    {
+                        return Err(AutoError::not_modelled(
+                            format!("{} points into frozen bands", call.label()),
+                            REMAINDER,
+                        ));
+                    }
+                    self.set_window_scroll(session, window, sheet, view.frozen.is_some(), (row, column))?;
                     Ok(AutoValue::Empty)
                 });
             }

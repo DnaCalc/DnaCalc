@@ -110,6 +110,7 @@ pub struct OpenReport<'a> {
 pub(crate) struct SheetViewOverride {
     pub zooms: calc_doc::SheetZooms,
     pub top_left: Option<(u32, u32)>,
+    pub pane_top_left: Option<(u32, u32)>,
     pub show_grid_lines: Option<bool>,
     pub show_row_col_headers: Option<bool>,
     pub show_formulas: Option<bool>,
@@ -1556,6 +1557,9 @@ impl HostState {
             o.apply_zoom(&mut view);
             if let Some(top_left) = o.top_left {
                 view.top_left = Some(top_left);
+            }
+            if view.frozen.is_some() && let Some(origin) = o.pane_top_left {
+                view.pane_top_left = Some(origin);
             }
             if let Some(v) = o.show_grid_lines {
                 view.show_grid_lines = Some(v);

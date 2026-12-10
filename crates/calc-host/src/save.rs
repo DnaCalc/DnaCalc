@@ -287,6 +287,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             if existing.top_left.is_none() {
                 existing.top_left = o.top_left;
             }
+            if existing.frozen.is_some() && existing.pane_top_left.is_none() {
+                existing.pane_top_left = o.pane_top_left;
+            }
             if existing.show_grid_lines.is_none() {
                 existing.show_grid_lines = o.show_grid_lines;
             }
