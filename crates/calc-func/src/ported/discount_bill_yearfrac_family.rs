@@ -279,9 +279,13 @@ pub fn pricedisc_kernel(
     }
     // Excel: redemption - discount*redemption*D/B, from left to right (dc-j9k: 40 of 40
     // readings; redemption*(1 - discount*fraction) matched 21).
+    // The stored product and the stored accrual flush to +0 when subnormal; the price itself is
+    // published as it is, subnormal included (Excel 16.0.20625 through Touchstone, lane fxc1
+    // 2026-12-11: PRICEDISC(10, 1000, 1e-7, 1e-307) is 1e-307, PRICEDISC(10, 11, 0.5, 6e-308) is
+    // 6e-308, PRICEDISC(10, 300, 0.99, 3e-308) is 6.405e-309).
     let (days, year) = security_days_and_year(settlement, maturity, basis)?;
-    let amount = excel_x87_mul(discount, redemption);
-    let accrual = excel_x87_div(excel_x87_mul(amount, days), year);
+    let amount = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_mul(discount, redemption));
+    let accrual = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(excel_x87_mul(amount, days), year));
     Ok(excel_x87_sub(redemption, accrual))
 }
 
@@ -702,6 +706,23 @@ mod tests {
             Err(DiscountBillYearfracEvalError::Domain(
                 WorksheetErrorCode::Num
             ))
+        );
+    }
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11): the stored discount * redemption
+    /// and the stored accrual flush to +0 when subnormal; the price is not flushed.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn pricedisc_flushes_a_subnormal_product_and_accrual() {
+        let price = |s: f64, m: f64, d: f64, r: f64| pricedisc_kernel(s, m, d, r, None).map(f64::to_bits);
+        assert_eq!(price(10.0, 1000.0, 1e-7, 1e-307), Ok(1e-307_f64.to_bits()));
+        assert_eq!(price(10.0, 11.0, 0.5, 6e-308), Ok(6e-308_f64.to_bits()));
+        assert_eq!(price(10.0, 100.0, 0.99, 3e-308), Ok(3e-308_f64.to_bits()));
+        assert_eq!(price(10.0, 370.0, 0.5, 6e-308), Ok(3.05e-308_f64.to_bits()));
+        assert_eq!(price(10.0, 300.0, 0.99, 3e-308), Ok(6.404999999999997e-309_f64.to_bits()));
+        // An fnb row (Excel returns the redemption).
+        assert_eq!(
+            price(1.0, 2849964.4529065075, 1.708705141502748e-10, 3.4958784470061826e-307),
+            Ok(3.4958784470061826e-307_f64.to_bits())
         );
     }
 }
