@@ -4190,6 +4190,23 @@ fn variances() {
     exact(call("VARPA", vec![measured]), 1.0);
 }
 
+/// Touchstone Excel 16.0.20625.20174 (dc-ji5zf) flushes a stored subnormal
+/// variance, and a raw-moment overflow is #NUM! even for equal inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn variance_and_standard_deviation_handle_small_and_overflowing_moments() {
+    let tiny = f64::from_bits(0x1eb6_7e9c_127b_6e74);
+    let large = f64::from_bits(0x5fe0_0000_0000_0000);
+    for name in ["STDEV.S", "STDEVP", "STDEVA", "VAR.S", "VARP", "VARA"] {
+        exact(call(name, vec![n(tiny), n(-tiny)]), 0.0);
+        error(call(name, vec![n(large), n(large)]), Num);
+    }
+    // Both centered squares are subnormal, even though their sum is normal.
+    let a = n(f64::from_bits(0x202a_d0cc_3374_4e4b));
+    let b = n(f64::from_bits(0x2030_c27f_a028_b0ef));
+    exact(call("VAR.S", vec![a, b]), 0.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn variance_uses_raw_moments_and_stores_pc64_steps() {
