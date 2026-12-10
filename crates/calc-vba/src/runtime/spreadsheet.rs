@@ -672,10 +672,10 @@ fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dy
     )
 }
 
-/// `DoEvents` hands control to Excel to process pending events and returns 0. This host raises
-/// its events synchronously, as the change that causes them completes, so none is pending.
+/// `DoEvents` hands control to the modeless forms waiting for activation and returns 0.
 impl EventPumpHal for SpreadsheetHost {
     fn do_events_variant(&self) -> HalResult<Variant> {
+        crate::forms::pump_from_host().map_err(|error| fault(error.number, error.description))?;
         Ok(Variant::from_i32(0))
     }
 }
@@ -877,6 +877,11 @@ impl ComHal for SpreadsheetHost {
                 .map(calcvba_runtime::RuntimeCallResult::value)
                 .map_err(typed_fault_to_hal);
         }
+        if let Some(form) = crate::forms::lookup(&object) {
+            return form.invoke_early_hal(member, args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
         Err(fault(438, "foreign or expired spreadsheet object"))
     }
 
@@ -994,6 +999,10 @@ impl ComHal for SpreadsheetHost {
         if let Some(inner) = projection::unwrap_model_object(&request.object) {
             return inner
                 .invoke_dynamic_hal(&request.member, request.call_kind_hint, &request.args)
+                .map_err(typed_fault_to_hal);
+        }
+        if let Some(form) = crate::forms::lookup(&request.object) {
+            return form.invoke_dynamic_hal(&request.member, request.call_kind_hint, &request.args)
                 .map_err(typed_fault_to_hal);
         }
         Err(fault(438, "foreign or expired spreadsheet object"))

@@ -2,7 +2,7 @@
 
 use calcvba_oxir::OxTy;
 use calcvba_runtime::Variant;
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}};
 
 /// Exact prompt or title text and the response the operator supplies for each dialog.
 #[derive(Default)]
@@ -17,6 +17,8 @@ pub struct DialogAnswers {
     pub file_open: BTreeMap<String, Option<String>>,
     /// File path (or `None` for Cancel) by `Application.GetSaveAsFilename` title (`""` when omitted).
     pub file_save: BTreeMap<String, Option<String>>,
+    /// UserForm names the operator explicitly wants closed after activation in a headless run.
+    pub userform_close: BTreeSet<String>,
 }
 
 /// The response that the command supplied to VBA.
@@ -30,6 +32,8 @@ pub enum DialogAnswer {
     Text(String),
     /// A picked path in Windows persona form, or `None` when the dialog was cancelled.
     File(Option<String>),
+    /// Close the named UserForm after its activation.
+    CloseForm,
 }
 
 /// One dialog attempted during the command. A missing answer leaves the call unavailable.
@@ -94,6 +98,21 @@ pub(crate) fn inputbox(prompt: &Variant) -> Option<Variant> {
     })
 }
 
+pub(crate) fn userform_close(name: &str) -> bool {
+    if !ACTIVE.is_set() {
+        return false;
+    }
+    ACTIVE.with(|(answers, attempts)| {
+        let close = answers.userform_close.contains(name);
+        attempts.borrow_mut().push(DialogCall {
+            member: "UserForm.Show",
+            prompt: Some(name.to_owned()),
+            answer: close.then_some(DialogAnswer::CloseForm),
+        });
+        close
+    })
+}
+
 fn answer(
     member: &'static str,
     prompt: &Variant,
@@ -112,7 +131,7 @@ fn answer(
                 Some(Variant::from_i32(*value))
             }
             Some(DialogAnswer::Text(value)) => Some(Variant::from_string(value.as_str())),
-            Some(DialogAnswer::File(_)) | None => None,
+            Some(DialogAnswer::File(_) | DialogAnswer::CloseForm) | None => None,
         };
         attempts.borrow_mut().push(DialogCall {
             member,

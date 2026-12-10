@@ -435,6 +435,7 @@ fn prepare_file_project_selected(
     };
     let references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
+    let mut forms_with_controls = BTreeSet::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
         .loaded()
@@ -483,8 +484,7 @@ fn prepare_file_project_selected(
                     }
                 }
                 calc_vba::OfficeModuleKind::Designer => {
-                    // A UserForm (designer) module loads as a form class with a default
-                    // instance (dc-oxh8w.73, dc-1jia7). What a form does is not modelled.
+                    // A designer module loads as a form class with a default instance.
                     if documents.contains_key(&calc_value::fold_workbook_name(&module.name)) {
                         return Err(FileProjectError::DocumentIdentity(module.name.clone()));
                     }
@@ -494,6 +494,9 @@ fn prepare_file_project_selected(
             // A form's controls are members of its class: declared ahead of its code.
             let source = if target == ModuleTarget::Form {
                 let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
+                if !controls.is_empty() {
+                    forms_with_controls.insert(module.name.clone());
+                }
                 forms::declare_controls(&module.source, &controls)
             } else {
                 module.source.clone()
@@ -526,6 +529,7 @@ fn prepare_file_project_selected(
         host,
         name,
         &modules,
+        &forms_with_controls,
         &references,
         max_steps,
         compile,
@@ -702,6 +706,7 @@ pub fn prepare(
         host,
         name,
         modules,
+        &BTreeSet::new(),
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Run(backend),
@@ -724,6 +729,7 @@ pub fn prepare_for_debugging(
         host,
         name,
         modules,
+        &BTreeSet::new(),
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Debug,
@@ -738,6 +744,7 @@ fn prepare_project(
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
+    forms_with_controls: &BTreeSet<String>,
     references: &calc_vba::events::ProjectReferences,
     max_steps: u64,
     compile: Compile,
@@ -870,6 +877,9 @@ fn prepare_project(
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module.name, &source)?;
         owner.book = Some(source);
+    }
+    for module in modules.iter().filter(|m| m.kind == ModuleKind::Form) {
+        owner.project.attach_form(&module.name, forms_with_controls.contains(&module.name))?;
     }
     let owner = Rc::new(owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);

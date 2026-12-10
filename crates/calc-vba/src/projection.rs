@@ -171,13 +171,17 @@ fn make_view(inner: Rc<ModelObject>, iid: VbaIid) -> HostObject {
 /// Extract the underlying `ModelObject` from a `VbaObjectRef` (including document module
 /// singletons such as `Me` or `ThisWorkbook`, whose `HOST_DOCUMENT_FIELD` holds the `HostObject`).
 pub(crate) fn unwrap_model_object(reference: &VbaObjectRef) -> Option<Rc<ModelObject>> {
-    let host = HostObject::from_object_ref(reference).or_else(|| {
-        let native = reference.project_field_get(calcvba_bundle::HOST_DOCUMENT_FIELD)?;
-        HostObject::from_object_ref(&native.as_object_ref()?)
-    })?;
+    let host = unwrap_host_document(reference)?;
     host.payload()?
         .downcast_ref::<ModelPayload>()
         .map(|p| p.0.clone())
+}
+
+pub(crate) fn unwrap_host_document(reference: &VbaObjectRef) -> Option<HostObject> {
+    HostObject::from_object_ref(reference).or_else(|| {
+        let native = reference.project_field_get(calcvba_bundle::HOST_DOCUMENT_FIELD)?;
+        HostObject::from_object_ref(&native.as_object_ref()?)
+    })
 }
 
 pub(crate) fn is_model_object(reference: &VbaObjectRef) -> bool {
@@ -888,7 +892,7 @@ impl ModelObject {
     }
 }
 
-fn unpack_dynamic_args(args: &[DynamicCallArg]) -> (Vec<Variant>, Vec<Option<&str>>) {
+pub(crate) fn unpack_dynamic_args(args: &[DynamicCallArg]) -> (Vec<Variant>, Vec<Option<&str>>) {
     let mut values = Vec::with_capacity(args.len());
     let mut names = Vec::with_capacity(args.len());
     for arg in args {

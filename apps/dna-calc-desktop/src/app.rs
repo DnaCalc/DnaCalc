@@ -28,6 +28,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+struct UserFormPresenter(isize);
+struct UserFormView(calc_platform_desktop::form_window::FormWindow);
+
+impl calc_vba::forms::FormPresenter for UserFormPresenter {
+    fn present(&self, form: &calc_vba::forms::FormWindow) -> Result<Rc<dyn calc_vba::forms::FormView>, String> {
+        let view = calc_platform_desktop::form_window::FormWindow::open(self.0, &form.caption, form.geometry)?;
+        Ok(Rc::new(UserFormView(view)))
+    }
+}
+
+impl calc_vba::forms::FormView for UserFormView {
+    fn visible(&self) -> bool { self.0.visible() }
+    fn close(&self) { self.0.close(); }
+    fn set_caption(&self, caption: &str) -> Result<(), String> { self.0.set_caption(caption) }
+    fn wait_until_closed(&self) -> Result<(), String> { self.0.wait_until_closed() }
+}
+
 /// Adopts the server's session into `runtime` and binds the COM scope to the id it issues (dc-7gz86): the page and
 /// the COM client then share one window table, ScreenUpdating and feed.
 fn bind_automation(
@@ -1169,6 +1186,7 @@ Open the download page now?"
     let frame = shell.workbook_hwnd();
     if !o.headless {
         shell.show(o.size.0, o.size.1);
+        calc_vba::forms::set_form_presenter(Some(Rc::new(UserFormPresenter(frame as isize))));
     }
     let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
         .map(PathBuf::from)

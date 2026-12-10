@@ -12,6 +12,7 @@ pub mod dialog;
 mod msforms_constants;
 pub mod events;
 pub mod files;
+pub mod forms;
 mod invocation_model;
 pub mod office;
 pub mod policy;

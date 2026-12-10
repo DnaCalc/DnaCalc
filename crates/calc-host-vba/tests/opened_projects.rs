@@ -212,6 +212,122 @@ End Sub
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_0ayrx_default_form_show_requires_an_answer_and_raises_events_in_order() {
+    use calc_host_vba::{DialogAnswer, DialogAnswers, ModuleSource, ModuleTarget};
+    let modules = [
+        ModuleSource {
+            name: "ThisWorkbook".into(), target: ModuleTarget::Workbook,
+            source: r#"
+Private Sub Workbook_Open()
+    ProbeForm.Show
+    Me.Worksheets(1).Range("A3").Value2 = 23
+End Sub
+"#.into(),
+        },
+        ModuleSource {
+            name: "ProbeForm".into(), target: ModuleTarget::Form,
+            source: r#"
+Attribute VB_PredeclaredId = True
+Private Sub UserForm_Initialize()
+    Me.Caption = "Probe form"
+    Me.Tag = "probe"
+    Me.Move 10, 20, 200, 150
+    If Me.Tag = "probe" And Me.Left = 10 And Me.Width = 200 Then
+        ThisWorkbook.Worksheets(1).Range("A1").Value2 = 17
+    End If
+End Sub
+Private Sub UserForm_Activate()
+    If Me.Visible And ThisWorkbook.Worksheets(1).Range("A1").Value2 = 17 Then
+        ThisWorkbook.Worksheets(1).Range("A2").Value2 = 19
+    End If
+End Sub
+"#.into(),
+        },
+    ];
+    for (modeless, close, command) in [
+        (false, true, None),
+        (true, true, None),
+        (false, false, None),
+        (false, true, Some(false)),
+        (false, true, Some(true)),
+    ] {
+        let mut modules = modules.to_vec();
+        if let Some(handlers) = command {
+            modules[0].source.clear();
+            if !handlers {
+                modules[1].source = "Attribute VB_PredeclaredId = True\n".into();
+            }
+            modules.push(ModuleSource {
+                name: "Probe".into(), target: ModuleTarget::Standard,
+                source: r#"
+Public Sub RunForm()
+    ProbeForm.Show
+    ThisWorkbook.Worksheets(1).Range("A3").Value2 = 23
+End Sub
+"#.into(),
+            });
+        }
+        if modeless {
+            modules[0].source = r#"
+Private Sub Workbook_Open()
+    ProbeForm.Show vbModeless
+    With Me.Worksheets(1)
+        If IsEmpty(.Range("A2").Value2) And ProbeForm.Visible Then .Range("A3").Value2 = 23
+    End With
+End Sub
+"#.into();
+        }
+        let name = "DefaultForm.xlsm";
+        let mut session = opened(&calc_host::blank_package(), name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::prepare(&placement, session.host(), name, &modules, 100_000,
+            Some(calc_vba::Backend::Interpreter)).unwrap();
+        project.clone().install(&mut session);
+        let mut answers = DialogAnswers::default();
+        if close {
+            answers.userform_close.insert("ProbeForm".into());
+        }
+        let calls = if let Some(handlers) = command {
+            let record = project.run_procedure_with_dialog_answers(&mut session, "Probe.RunForm", &[], &answers);
+            if handlers {
+                assert!(matches!(record.outcome, calc_host_vba::Outcome::Refused { ref reason, .. }
+                    if reason.contains("lifecycle handlers") && reason.contains("dc-7dioy")), "{:?}", record.outcome);
+                assert!(record.dialogs.is_empty());
+                continue;
+            }
+            assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+            record.dialogs
+        } else {
+            answers.capture(|| session.notify_workbook_open()).1
+        };
+        let failures = session.take_workbook_event_failures();
+        let sheet = session.host().sheets()[0].id();
+        let value = |row| {
+            let at = calc_value::CellKey::new(sheet, row, 1).unwrap();
+            match session.host().model().cell(at) {
+                Some(calc_host::CellInput::Number(value)) => Some(value.get()),
+                _ => None,
+            }
+        };
+        if close {
+            assert!(failures.failures.is_empty(), "{failures:?}");
+            let expected = if command.is_some() { [None, None, Some(23.)] } else { [Some(17.), Some(19.), Some(23.)] };
+            assert_eq!([value(1), value(2), value(3)], expected);
+        } else {
+            assert!(matches!(failures.failures.as_slice(), [failure]
+                if failure.reason.contains("UserForm.Show") && failure.reason.contains("dc-0ayrx")), "{failures:?}");
+            assert!(value(3).is_none());
+        }
+        let [call] = calls.as_slice() else { panic!("{calls:?}") };
+        assert_eq!(call.member, "UserForm.Show");
+        assert_eq!(call.prompt.as_deref(), Some("ProbeForm"));
+        assert_eq!(call.answer, close.then_some(DialogAnswer::CloseForm));
+    }
+}
+
 /// The person enabled macros for these local test files.
 fn grant() -> calc_host_vba::ProjectGrant {
     calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap()
