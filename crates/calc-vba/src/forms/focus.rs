@@ -56,9 +56,21 @@ impl Form {
         !passive(state.kind) && state.visible && state.enabled
     }
 
+    /// Whether `index` is on its MultiPage's selected page (or on no page).
+    fn shown(controls: &[Rc<Control>], index: usize) -> bool {
+        let state = controls[index].state.borrow();
+        match (state.parent, state.page) {
+            (Some(parent), Some(page)) if parent < controls.len() => controls[parent].number.get() == page as i32,
+            _ => true,
+        }
+    }
+
     /// The control the focus lands on when it goes to `index`: a container passes it to its
     /// active control, or to its first in tab order.
     fn landing(&self, controls: &[Rc<Control>], index: usize) -> Option<usize> {
+        if !Self::shown(controls, index) {
+            return None;
+        }
         if !container(controls[index].kind()) {
             return Self::can_focus(&controls[index]).then_some(index);
         }

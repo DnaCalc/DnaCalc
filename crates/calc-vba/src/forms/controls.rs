@@ -341,6 +341,22 @@ impl Control {
             .unwrap_or_default()
     }
 
+    /// A SpinButton's arrow: the value moves by SmallChange within Min and Max (Change), then
+    /// SpinUp or SpinDown, which Excel 20625 raises at the limit too (f5-events).
+    pub(crate) fn spin(&self, up: bool, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let (low, high, step) = {
+            let state = self.state.borrow();
+            (state.min.min(state.max), state.min.max(state.max), state.small_change)
+        };
+        let number = self.number.get();
+        let next = if up { number.saturating_add(step) } else { number.saturating_sub(step) }.clamp(low, high);
+        if next != number {
+            self.number.set(next);
+            self.changed(context, false)?;
+        }
+        self.fire(if up { "SpinUp" } else { "SpinDown" }, context)
+    }
+
     /// Select `index` (-1 for none) as the person or code does.
     pub(crate) fn select(&self, index: i32, context: &mut TypedContext) -> Result<(), TypedFault> {
         let rows = self.list.borrow().rows.len() as i32;
@@ -905,7 +921,31 @@ impl Control {
                     "smallchange" => state.small_change = value,
                     _ => state.large_change = value,
                 }
+                let (low, high) = (state.min.min(state.max), state.min.max(state.max));
+                drop(state);
+                mark();
+                // Excel 20625: a value the new range leaves out moves into it, with Change
+                // (f5-events: `SpinButton1.Max = 3: SpinButton1_Change 3`).
+                let number = self.number.get();
+                if matches!(control_kind, ControlKind::ScrollBar | ControlKind::SpinButton)
+                    && !(low..=high).contains(&number)
+                {
+                    self.number.set(number.clamp(low, high));
+                    self.changed(context, false)?;
+                }
                 Ok(Variant::empty())
+            }
+            ("pages", Get | Method, []) if control_kind == ControlKind::MultiPage => Ok(super::pages::PageList::variant(self)),
+            ("tabs", Get | Method, []) if control_kind == ControlKind::TabStrip => Ok(super::pages::PageList::variant(self)),
+            // `MultiPage1.Pages(1)`: the collection's default member in one call.
+            ("pages", Get | Method, [key]) if control_kind == ControlKind::MultiPage => super::pages::PageList::item(self, key),
+            ("tabs", Get | Method, [key]) if control_kind == ControlKind::TabStrip => super::pages::PageList::item(self, key),
+            ("selecteditem", Get | Method, []) if matches!(control_kind, ControlKind::MultiPage | ControlKind::TabStrip) => {
+                let (index, count) = (self.number.get(), self.state.borrow().pages.len());
+                if index < 0 || index as usize >= count {
+                    return Err(fault(91));
+                }
+                Ok(super::pages::PageItem::variant(self, index as usize))
             }
             // Value and Text.
             ("value", Get, []) => match control_kind {
@@ -915,7 +955,9 @@ impl Control {
                     None => Variant::null(),
                 }),
                 k if k.has_list() => Ok(self.list_value()),
-                ControlKind::ScrollBar | ControlKind::SpinButton => Ok(Variant::from_i32(self.number.get())),
+                ControlKind::ScrollBar | ControlKind::SpinButton | ControlKind::MultiPage | ControlKind::TabStrip => {
+                    Ok(Variant::from_i32(self.number.get()))
+                }
                 ControlKind::CommandButton => Ok(Variant::from_bool(false)),
                 _ => Err(fault(438)),
             },
@@ -961,6 +1003,18 @@ impl Control {
                         (state.min.min(state.max), state.min.max(state.max))
                     };
                     if !(min..=max).contains(&number) {
+                        return Err(fault(380));
+                    }
+                    if self.number.get() != number {
+                        self.number.set(number);
+                        self.changed(context, false)?;
+                    }
+                    Ok(Variant::empty())
+                }
+                // The selected page or tab; Excel 20625 raises 380 for one it does not have.
+                ControlKind::MultiPage | ControlKind::TabStrip => {
+                    let number = long_of(value)?;
+                    if number < 0 || number as usize >= self.state.borrow().pages.len() {
                         return Err(fault(380));
                     }
                     if self.number.get() != number {

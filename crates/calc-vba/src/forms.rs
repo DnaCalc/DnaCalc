@@ -21,13 +21,15 @@ use crate::descriptor::{USERFORM_VBE_BASE, interface_iid_bytes};
 mod controls;
 mod design;
 mod focus;
+mod pages;
 mod returns;
 mod view;
 
 pub(crate) use controls::Control;
+pub(crate) use pages::{lookup_page, lookup_pages};
 pub(crate) use returns::lookup_return;
 pub use design::{
-    ControlDesign, ControlKind, FontDesign, FormDesign, css_color, himetric_to_points,
+    ControlDesign, ControlKind, FontDesign, FormDesign, PageDesign, css_color, himetric_to_points,
 };
 
 /// The form event DNA Calc raises for a control event, and the form member that names it
@@ -371,8 +373,14 @@ impl Form {
     fn input(&self, input: &str, context: &mut TypedContext) -> Result<(), TypedFault> {
         let input = view::Input::parse(input).map_err(|reason| refused(&reason))?;
         // The person moved the focus (a click or Tab): Exit and Enter first. A handler that
-        // keeps the focus where it was drops the input that would have moved it.
-        if let Some(focus) = input.focus.as_deref().filter(|focus| self.control(focus).is_some()) {
+        // keeps the focus where it was drops the input that would have moved it. A control the
+        // person used takes the focus first, whatever focus the window last reported (it may
+        // have put the focus back before the click went).
+        let used = matches!(input.event.as_str(), "click" | "change" | "select" | "selected" | "dblclick" | "spin")
+            .then(|| input.control.clone())
+            .flatten()
+            .filter(|name| self.control(name).is_some_and(|control| control.kind() != ControlKind::Frame));
+        if let Some(focus) = used.as_deref().or(input.focus.as_deref()).filter(|focus| self.control(focus).is_some()) {
             match self.move_focus(focus, context) {
                 Ok(true) => {}
                 Ok(false) => return Ok(()),
@@ -420,10 +428,20 @@ impl Form {
                         let number: i32 = text.parse().map_err(|_| refused("A scroll value that is not a number"))?;
                         control.invoke(Some("Value"), DynamicMemberKind::Let, &[Variant::from_i32(number)], context)?;
                     }
+                    // The person picked a tab: Change, then Click (Excel 20625, f5-events).
+                    ControlKind::MultiPage | ControlKind::TabStrip => {
+                        let number: i32 = text.parse().map_err(|_| refused("A tab that is not a number"))?;
+                        let before = control.changes.get();
+                        control.invoke(Some("Value"), DynamicMemberKind::Let, &[Variant::from_i32(number)], context)?;
+                        if control.changes.get() != before {
+                            control.fire("Click", context)?;
+                        }
+                    }
                     _ => return Err(refused("Text input for a control without text")),
                 }
             }
             "select" => control.select(input.index.unwrap_or(-1), context)?,
+            "spin" if kind == ControlKind::SpinButton => control.spin(input.key.as_deref() == Some("up"), context)?,
             "selected" => {
                 let index = input.index.unwrap_or(-1);
                 if index >= 0 {

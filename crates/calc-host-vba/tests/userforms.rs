@@ -14,14 +14,14 @@ use std::{
 
 /// A window that replays the person's input and records what the form sent it.
 #[derive(Default)]
-struct Script {
-    inputs: RefCell<VecDeque<String>>,
-    models: RefCell<Vec<String>>,
-    posts: RefCell<Vec<String>>,
-    open: Cell<bool>,
+pub(crate) struct Script {
+    pub(crate) inputs: RefCell<VecDeque<String>>,
+    pub(crate) models: RefCell<Vec<String>>,
+    pub(crate) posts: RefCell<Vec<String>>,
+    pub(crate) open: Cell<bool>,
 }
 
-struct Presenter(Rc<Script>);
+pub(crate) struct Presenter(pub(crate) Rc<Script>);
 struct View(Rc<Script>);
 
 impl FormPresenter for Presenter {
@@ -724,6 +724,8 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
             r#"{"event":"change","control":"NameBox","value":"bad","focus":"NameBox"}"#,
             r#"{"event":"focus","focus":"RushCheck"}"#,
             r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
+            // The window put the focus back before the click went: the click still moves it first.
+            r#"{"event":"click","control":"RushCheck","focus":"NameBox"}"#,
             r#"{"event":"change","control":"NameBox","value":"Ann","focus":"NameBox"}"#,
             r#"{"event":"focus","focus":"RushCheck"}"#,
             r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
@@ -748,7 +750,7 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
     assert_eq!(
         cell(&session, 1).as_deref(),
         Some(
-            "Enter Activate BeforeUpdate BeforeUpdate BeforeUpdate AfterUpdate Exit RushEnter \
+            "Enter Activate BeforeUpdate BeforeUpdate BeforeUpdate BeforeUpdate AfterUpdate Exit RushEnter \
              RushClick RushAfter DblGreen "
         )
     );

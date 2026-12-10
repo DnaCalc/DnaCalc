@@ -44,6 +44,18 @@ fn control(control: &Control) -> Value {
             .upgrade()
             .and_then(|form| form.controls().get(parent).map(|parent| parent.name()))
     });
+    let pages: Vec<Value> = state
+        .pages
+        .iter()
+        .map(|page| {
+            json!({
+                "name": page.name,
+                "caption": page.caption,
+                "tip": page.tip,
+                "accelerator": page.accelerator.map(String::from),
+            })
+        })
+        .collect();
     json!({
         "name": state.name,
         "kind": state.kind.class(),
@@ -83,6 +95,9 @@ fn control(control: &Control) -> Value {
         "dropList": state.drop_list,
         "columns": state.column_count,
         "tip": state.tip,
+        "orientation": state.orientation,
+        "pages": pages,
+        "page": state.page,
     })
 }
 

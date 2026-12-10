@@ -10,6 +10,9 @@
   if (!carrier) { return; }
   var forms = new Map();
   var SYSTEM_FONT = "\"Segoe UI\", Tahoma, Arial, sans-serif";
+  // The row of tabs over a MultiPage's or TabStrip's client area (Excel's, at 8-point Tahoma).
+  var TAB_HEIGHT = 19;
+  var RAISED = { borderStyle: "solid", borderWidth: "1px", borderColor: "#ffffff #696969 #696969 #ffffff" };
 
   function css(node, styles) {
     Object.keys(styles).forEach(function (key) { node.style[key] = styles[key]; });
@@ -161,8 +164,40 @@
         wrap.appendChild(box);
         css(wrap, { overflow: "visible" });
         break;
-      case "ScrollBar":
+      case "MultiPage":
+      case "TabStrip":
+        // Tabs above a client area; a MultiPage's controls are on its pages, in the client area.
+        input = element("div", "dnacalc-uf-tabs");
+        input.setAttribute("role", "tablist");
+        css(input, { position: "absolute", left: "0", top: "0", height: TAB_HEIGHT + "px", display: "flex", alignItems: "flex-end", whiteSpace: "nowrap", outline: "none" });
+        box = element("div", "dnacalc-uf-page");
+        css(box, RAISED);
+        css(box, { position: "absolute", left: "0", right: "0", top: (TAB_HEIGHT - 1) + "px", bottom: "0", boxSizing: "border-box" });
+        input.addEventListener("click", function (event) {
+          var tab = event.target.closest("[data-tab]");
+          if (tab) { send(form, { event: "change", control: control.name, value: tab.getAttribute("data-tab") }); }
+        });
+        wrap.appendChild(box);
+        wrap.appendChild(input);
+        css(wrap, { overflow: "visible" });
+        break;
       case "SpinButton":
+        // Two arrow buttons: up and down, or left and right when wider than tall.
+        input = element("div", "dnacalc-uf-spin");
+        css(input, { display: "flex", width: "100%", height: "100%", outline: "none" });
+        ["up", "down"].forEach(function (way) {
+          var arrow = element("button");
+          arrow.type = "button";
+          arrow.tabIndex = -1;
+          arrow.setAttribute("data-spin", way);
+          css(arrow, RAISED);
+          css(arrow, { flex: "1", margin: "0", padding: "0", background: "#f0f0f0", fontSize: "7px", lineHeight: "1", minWidth: "0", minHeight: "0", color: "#000000" });
+          arrow.addEventListener("click", function () { send(form, { event: "spin", control: control.name, key: way }); });
+          input.appendChild(arrow);
+        });
+        wrap.appendChild(input);
+        break;
+      case "ScrollBar":
         input = element("input");
         input.type = "range";
         css(input, { width: "100%", height: "100%", margin: "0" });
@@ -268,10 +303,49 @@
         css(node.box, { background: control.back });
         break;
       case "ScrollBar":
-      case "SpinButton":
-        input.min = control.min; input.max = control.max; input.value = control.number;
+        input.min = Math.min(control.min, control.max); input.max = Math.max(control.min, control.max); input.value = control.number;
         input.disabled = !control.enabled;
+        // Vertical when set so, or by shape (fmOrientationAuto): the minimum at the top, as Windows.
+        css(input, { writingMode: control.orientation === 0 || control.orientation === -1 && control.height > control.width ? "vertical-lr" : "horizontal-tb" });
         break;
+      case "SpinButton":
+        var across = control.orientation === 1 || control.orientation === -1 && control.width > control.height;
+        css(input, { flexDirection: across ? "row-reverse" : "column" });
+        input.firstChild.textContent = across ? "\u25B6" : "\u25B2";
+        input.lastChild.textContent = across ? "\u25C0" : "\u25BC";
+        Array.prototype.forEach.call(input.children, function (arrow) { arrow.disabled = !control.enabled; });
+        break;
+      case "MultiPage":
+      case "TabStrip":
+        var tabs = JSON.stringify(control.pages) + ":" + control.number;
+        if (node.list !== tabs) {
+          node.list = tabs;
+          input.textContent = "";
+          control.pages.forEach(function (page, index) {
+            var tab = element("span");
+            var on = index === control.number;
+            tab.setAttribute("data-tab", String(index));
+            tab.setAttribute("role", "tab");
+            tab.setAttribute("aria-selected", on ? "true" : "false");
+            if (page.tip) { tab.title = page.tip; }
+            css(tab, RAISED);
+            css(tab, {
+              borderBottomWidth: on ? "0" : "1px", padding: "1px 5px", marginLeft: index ? "-1px" : "0",
+              height: (on ? TAB_HEIGHT : TAB_HEIGHT - 2) + "px", boxSizing: "border-box", background: control.back,
+              position: "relative", zIndex: on ? "1" : "0", cursor: "default", lineHeight: (TAB_HEIGHT - 5) + "px"
+            });
+            setCaption(tab, page.caption, page.accelerator);
+            input.appendChild(tab);
+          });
+        }
+        css(node.box, { background: control.back });
+        form.pages.set(control.name, control.number);
+        break;
+    }
+    // A control on a MultiPage shows only while its page is the selected one.
+    if (control.page !== null && control.page !== undefined && control.parent && form.pages.has(control.parent)
+        && form.pages.get(control.parent) !== control.page) {
+      css(wrap, { display: "none" });
     }
     if (input) {
       input.tabIndex = control.tabStop ? 0 : -1;
@@ -320,7 +394,7 @@
   }
 
   function open(model) {
-    var form = { id: model.form, nodes: new Map(), selected: new Map(), focusSerial: null, placing: false };
+    var form = { id: model.form, nodes: new Map(), selected: new Map(), pages: new Map(), focusSerial: null, placing: false };
     var cover = element("div", "dnacalc-uf-cover");
     css(cover, { position: "fixed", inset: "0", zIndex: "10000", background: "transparent" });
     if (!model.modal) { css(cover, { pointerEvents: "none" }); }
