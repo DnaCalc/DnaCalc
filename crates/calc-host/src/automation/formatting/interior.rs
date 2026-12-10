@@ -34,7 +34,7 @@ impl WorkbookAutomation {
     pub(super) fn register_range_interior(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Interior", InvokeKind::Get, Self::range_interior);
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
-        for member in ["ColorIndex", "Pattern", "PatternColor"] {
+        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex"] {
             handlers.on(
                 "Interior",
                 member,
@@ -48,12 +48,6 @@ impl WorkbookAutomation {
                 Self::range_interior_put,
             );
         }
-        handlers.on(
-            "Interior",
-            "PatternColorIndex",
-            InvokeKind::Get,
-            Self::range_interior_get,
-        );
     }
 
     fn range_interior(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -142,6 +136,13 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
     match call.member.name.as_str() {
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
+        // ww36 cmh1 cases 2–7: automatic sets the pattern colour, and none clears the fill.
+        "PatternColorIndex" => match integral_format_arg(call)? {
+            NO_COLOR => patch.pattern = Some("none".into()),
+            AUTOMATIC_COLOR => patch.pattern_color = Some(FillColor::Automatic),
+            index @ 1..=56 => patch.pattern_color = Some(FillColor::Indexed(index as u8 + 7)),
+            _ => return Err(format_error()),
+        },
         "Pattern" => match integral_format_arg(call)? {
             // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
             AUTOMATIC_COLOR => patch.pattern = Some("solid".into()),

@@ -13002,6 +13002,46 @@ fn dc_oxh8w_33_interior_pattern_keeps_color_and_pattern_color() {
     assert_eq!(i4(&reopened, &cell, "PatternColor"), 0xFF0000);
 }
 
+/// Excel 16.0.20625, ww36 cmh1-interior.txt cases 2 through 7.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__interior_pattern_color_index_writes_and_reopens() {
+    let (host, model, _) = blank_report();
+    let cases = [
+        ("B2", None, 3, [1, 16_777_215, -4105, 255, 3]),
+        ("B3", Some(65280), 3, [1, 65280, 4, 255, 3]),
+        ("B4", Some(65280), -4105, [1, 65280, 4, 0, -4105]),
+        ("B5", Some(65280), -4142, [-4142, 16_777_215, -4142, 0, -4142]),
+        ("B6", None, -4105, [1, 16_777_215, -4105, 0, -4105]),
+        ("B7", None, -4142, [-4142, 16_777_215, -4142, 0, -4142]),
+    ];
+    for (address, fill, index, _) in cases {
+        let cell = interior(&model, address);
+        if let Some(fill) = fill {
+            put_font(&model, &cell, "Color", AutoValue::I4(fill)).unwrap();
+        }
+        put_font(&model, &cell, "PatternColorIndex", AutoValue::I4(index)).unwrap();
+    }
+    let reopened = reopen_formatting(&host);
+    for inspected in [&model, &reopened] {
+        for (address, _, _, expected) in cases {
+            let cell = interior(inspected, address);
+            for (member, expected) in [
+                "Pattern",
+                "Color",
+                "ColorIndex",
+                "PatternColor",
+                "PatternColorIndex",
+            ]
+            .into_iter()
+            .zip(expected)
+            {
+                assert_eq!(i4(inspected, &cell, member), expected, "{address}.{member}");
+            }
+        }
+    }
+}
+
 fn border(model: &WorkbookAutomation, address: &str, index: i32) -> ObjectRef {
     let target = range(model, address);
     let borders = obj(invoke(model, &target, "Borders", vec![]).unwrap());
