@@ -2,6 +2,7 @@
 use super::*;
 use crate::SessionCommand;
 use crate::facts::EXCEL_OPERATING_SYSTEM;
+use crate::runtime::app_state::CancelKey;
 
 /// The Excel build the captures record (16.0.20527).
 const EXCEL_BUILD: i32 = 20527;
@@ -52,6 +53,18 @@ impl WorkbookAutomation {
             "DisplayAlerts",
             InvokeKind::Put,
             Self::put_display_alerts,
+        );
+        handlers.on(
+            "Application",
+            "EnableCancelKey",
+            InvokeKind::Get,
+            Self::get_enable_cancel_key,
+        );
+        handlers.on(
+            "Application",
+            "EnableCancelKey",
+            InvokeKind::Put,
+            Self::put_enable_cancel_key,
         );
         handlers.on(
             "Application",
@@ -760,6 +773,31 @@ impl WorkbookAutomation {
         }
         let enabled = geometry::boolean(call.arg(0))?;
         self.runtime().execute_app(self.actor(), AppCommand::SetDisplayAlerts(enabled))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_enable_cancel_key(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.runtime().app.cancel_key() as i32))
+    }
+
+    fn put_enable_cancel_key(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        // Case 76 measured Excel accepting 3 and -1 and reading back 0 and 1.
+        let setting = match geometry::integer(call.arg(0))? {
+            0 | 3 => CancelKey::Disabled,
+            -1 | 1 => CancelKey::Interrupt,
+            2 => CancelKey::ErrorHandler,
+            _ => {
+                return Err(AutoError::not_modelled(
+                    "Application.EnableCancelKey value",
+                    "dc-xki2a",
+                ));
+            }
+        };
+        self.runtime().app.set_cancel_key(setting);
         Ok(AutoValue::Empty)
     }
 

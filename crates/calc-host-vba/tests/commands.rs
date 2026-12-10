@@ -220,6 +220,49 @@ fn duplicate_function_names_keep_the_qualified_commands_callable() {
     }
 }
 
+/// Excel 16.0.20625, mac1 case 76: settings survive nested calls and reset between macros.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__enable_cancel_key_is_shared_during_a_macro_and_resets_at_idle() {
+    const SOURCE: &str = r#"
+Public Function CancelKeySettings() As String
+ Dim setting As Variant
+ CancelKeySettings = CStr(Application.EnableCancelKey)
+ For Each setting In Array(0, 1, 2, 3, -1)
+    Application.EnableCancelKey = setting
+    CancelKeySettings = CancelKeySettings & ":" & CStr(Application.EnableCancelKey) & CStr(NestedSetting())
+ Next setting
+ Application.EnableCancelKey = xlErrorHandler
+End Function
+Private Function NestedSetting() As Long
+ NestedSetting = Application.EnableCancelKey
+End Function
+Public Sub FailWithCancelKeyDisabled()
+ Application.EnableCancelKey = xlDisabled
+ Err.Raise 17
+End Sub
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        for previous_macro_failed in [false, false, true] {
+            if previous_macro_failed {
+                let failed = owner.run_procedure(&mut session, "FailWithCancelKeyDisabled", &[]);
+                assert!(
+                    matches!(failed.outcome, Outcome::RuntimeError { number: 17, .. }),
+                    "{backend:?}: {failed:?}"
+                );
+            }
+            let run = owner.run_procedure(&mut session, "CancelKeySettings", &[]);
+            assert_eq!(
+                run.outcome,
+                Outcome::Success(ProcedureResult::Text("1:00:11:22:00:11".into())),
+                "{backend:?}: {run:?}"
+            );
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn small_scroll_applies_signed_row_and_column_deltas() {
