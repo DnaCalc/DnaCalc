@@ -17,6 +17,8 @@ portability = "native-only"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calc-host = { path = "../../crates/calc-host" }
 calc-addin-host = { path = "../../crates/calc-addin-host" }
+calc-func = { path = "../../crates/calc-func" }
+calc-object-model = { path = "../../crates/calc-object-model" }
 calc-office-js = { path = "../../crates/calc-office-js" }
 calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
