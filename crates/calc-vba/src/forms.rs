@@ -18,6 +18,21 @@ use std::{
 
 use crate::descriptor::{USERFORM_VBE_BASE, interface_iid_bytes};
 
+mod controls;
+mod design;
+mod view;
+
+pub(crate) use controls::Control;
+pub use design::{
+    ControlDesign, ControlKind, FontDesign, FormDesign, css_color, himetric_to_points,
+};
+
+/// The form event DNA Calc raises for a control event, and the form member that names it
+/// (`namebox_change`). Neither is Excel's: the handler is generated with the form's members
+/// (calc-host-vba `declare_form`), never authored.
+pub const CONTROL_EVENT: &str = "DnaCalcControlEvent";
+pub const CONTROL_EVENT_NAME: &str = "DnaCalcControlEventName";
+
 /// A UserForm the application is being asked to present.
 pub struct FormWindow {
     /// The form's caption at Show.
@@ -26,6 +41,10 @@ pub struct FormWindow {
     pub modal: bool,
     /// Explicit Left, Top, Width and Height in points, when set by VBA.
     pub geometry: [Option<f32>; 4],
+    /// The form and its controls as JSON (see `view`), when the form has saved controls. A
+    /// presenter that shows controls renders this and sends the person's input back through
+    /// [`FormView::next_input`].
+    pub model: Option<String>,
 }
 
 /// One visible form window supplied by the application.
@@ -38,6 +57,19 @@ pub trait FormView {
     fn set_caption(&self, caption: &str) -> Result<(), String>;
     /// Process window input until the person or VBA dismisses the modal form.
     fn wait_until_closed(&self) -> Result<(), String>;
+    /// Send the form's current state (JSON, see `view`) to the window.
+    fn post(&self, _state: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// Wait for the person's next input on the form (JSON, see `view`); `None` when the window
+    /// closed. A window without controls only waits until it closes.
+    fn next_input(&self) -> Result<Option<String>, String> {
+        self.wait_until_closed().map(|()| None)
+    }
+    /// The next input already waiting, without blocking (a modeless form).
+    fn try_input(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 /// The application carrier for a VBA UserForm on the current thread.
@@ -49,6 +81,8 @@ pub trait FormPresenter {
 thread_local! {
     static PRESENTER: RefCell<Option<Rc<dyn FormPresenter>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Vec<Weak<Form>>> = const { RefCell::new(Vec::new()) };
+    static SHOWN: RefCell<Vec<Weak<Form>>> = const { RefCell::new(Vec::new()) };
+    static NEXT_FORM: Cell<u64> = const { Cell::new(1) };
 }
 
 /// Set the application carrier on its workbook thread.
@@ -62,7 +96,12 @@ pub(crate) struct Form {
     name: String,
     interface: InterfaceId,
     events: InterfaceId,
-    has_controls: bool,
+    id: u64,
+    design: Option<FormDesign>,
+    controls: RefCell<Vec<Rc<Control>>>,
+    dirty: Cell<bool>,
+    focus: RefCell<Option<String>>,
+    pending_event: RefCell<Option<String>>,
     attach_failure: RefCell<Option<String>>,
     unavailable_event: RefCell<Option<String>>,
     has_lifecycle_handlers: Cell<bool>,
@@ -78,7 +117,7 @@ pub(crate) struct Form {
 pub(crate) fn attach(
     owner: Weak<calcvba_host::OwnedSession>,
     name: &str,
-    has_controls: bool,
+    design: Option<FormDesign>,
 ) -> Result<(), String> {
     let session = owner
         .upgrade()
@@ -96,11 +135,26 @@ pub(crate) fn attach(
         name: name.to_owned(),
         interface: interface_iid_bytes(descriptor.default_interface(form)),
         events: interface_iid_bytes(events),
-        has_controls,
+        id: NEXT_FORM.with(|next| {
+            let id = next.get();
+            next.set(id + 1);
+            id
+        }),
+        caption: RefCell::new(
+            design
+                .as_ref()
+                .map(|design| design.caption.clone())
+                .filter(|caption| !caption.is_empty())
+                .unwrap_or_else(|| name.to_owned()),
+        ),
+        controls: RefCell::new(Vec::new()),
+        design,
+        dirty: Cell::new(false),
+        focus: RefCell::new(None),
+        pending_event: RefCell::new(None),
         attach_failure: RefCell::new(None),
         unavailable_event: RefCell::new(None),
         has_lifecycle_handlers: Cell::new(false),
-        caption: RefCell::new(name.to_owned()),
         tag: RefCell::new(String::new()),
         geometry: Cell::new([None; 4]),
         view: RefCell::new(None),
@@ -108,6 +162,14 @@ pub(crate) fn attach(
         displaying: Cell::new(false),
         headless: Cell::new(false),
     });
+    if let Some(design) = &form.design {
+        let controls = design
+            .controls
+            .iter()
+            .map(|control| Control::new(Rc::downgrade(&form), control.clone()))
+            .collect();
+        *form.controls.borrow_mut() = controls;
+    }
     if let Err(error) = session.attach_document(name, &form.object(form.interface)) {
         // A designer may have an event signature the runtime cannot deliver yet.
         // Retain the refusal on its container so it cannot make Show succeed silently.
@@ -116,6 +178,9 @@ pub(crate) fn attach(
     }
     Ok(())
 }
+
+/// The index of [`CONTROL_EVENT`] among the VBE's form events.
+pub(crate) const CONTROL_EVENT_INDEX: i32 = 6;
 
 fn fault(number: i32) -> TypedFault {
     TypedFault {
@@ -227,6 +292,203 @@ impl Form {
         }
     }
 
+    pub(crate) fn has_controls(&self) -> bool {
+        !self.controls.borrow().is_empty()
+    }
+
+    pub(crate) fn controls(&self) -> Vec<Rc<Control>> {
+        self.controls.borrow().clone()
+    }
+
+    pub(crate) fn control(&self, name: &str) -> Option<Rc<Control>> {
+        self.controls
+            .borrow()
+            .iter()
+            .find(|control| control.name().eq_ignore_ascii_case(name))
+            .cloned()
+    }
+
+    pub(crate) fn mark_dirty(&self) {
+        self.dirty.set(true);
+    }
+
+    pub(crate) fn set_focus(&self, name: &str) {
+        *self.focus.borrow_mut() = Some(name.to_owned());
+        self.dirty.set(true);
+    }
+
+    pub(crate) fn variant(&self) -> Variant {
+        match self.own.upgrade() {
+            Some(own) => Variant::from_object_ref(own.object(self.interface).object_ref()),
+            None => Variant::nothing(),
+        }
+    }
+
+    /// Send the form's state to its window when VBA changed it.
+    fn flush(&self) -> Result<(), TypedFault> {
+        if !self.dirty.replace(false) {
+            return Ok(());
+        }
+        let view = self.view.borrow().clone();
+        if let Some(view) = view.filter(|view| view.visible()) {
+            view.post(&view::state(self))
+                .map_err(|reason| refused(&format!("UserForm window: {reason}")))?;
+        }
+        Ok(())
+    }
+
+    /// Apply one input from the form's window and run its handlers.
+    fn input(&self, input: &str, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let input = view::Input::parse(input).map_err(|reason| refused(&reason))?;
+        if let Some(focus) = &input.focus {
+            *self.focus.borrow_mut() = Some(focus.clone());
+        }
+        match input.event.as_str() {
+            "close" => {
+                // The title bar's Close: QueryClose and Terminate are CalcVBA's (dc-v5vv1).
+                self.close();
+                self.initialized.set(false);
+                return Ok(());
+            }
+            "key" => return self.key(&input, context),
+            _ => {}
+        }
+        let control = input
+            .control
+            .as_deref()
+            .and_then(|name| self.control(name))
+            .ok_or_else(|| refused("Input for a control the form does not have"))?;
+        if !control.state.borrow().enabled {
+            return Ok(());
+        }
+        let kind = control.kind();
+        match input.event.as_str() {
+            "click" => match kind {
+                ControlKind::CheckBox | ControlKind::ToggleButton => {
+                    let next = !control.check.get().unwrap_or(false);
+                    control.set_check(Some(next), context)?
+                }
+                ControlKind::OptionButton => control.set_check(Some(true), context)?,
+                _ => control.fire("Click", context)?,
+            },
+            "change" => {
+                let text = input.value.unwrap_or_default();
+                match kind {
+                    ControlKind::TextBox | ControlKind::ComboBox => control.set_text(&text, context)?,
+                    ControlKind::ScrollBar | ControlKind::SpinButton => {
+                        let number: i32 = text.parse().map_err(|_| refused("A scroll value that is not a number"))?;
+                        control.invoke(Some("Value"), DynamicMemberKind::Let, &[Variant::from_i32(number)], context)?;
+                    }
+                    _ => return Err(refused("Text input for a control without text")),
+                }
+            }
+            "select" => control.select(input.index.unwrap_or(-1), context)?,
+            "selected" => {
+                let index = input.index.unwrap_or(-1);
+                if index >= 0 {
+                    control.set_selected(index as usize, input.on.unwrap_or(true), context)?;
+                }
+            }
+            other => return Err(refused(&format!("UserForm input {other:?}"))),
+        }
+        Ok(())
+    }
+
+    /// Enter, Escape and accelerator keys, as the form handles them (default and cancel buttons).
+    fn key(&self, input: &view::Input, context: &mut TypedContext) -> Result<(), TypedFault> {
+        let focused = self.focus.borrow().clone().and_then(|name| self.control(&name));
+        let button = |pick: fn(&ControlDesign) -> bool| {
+            self.controls()
+                .into_iter()
+                .find(|control| {
+                    let state = control.state.borrow();
+                    state.kind == ControlKind::CommandButton && pick(&state) && state.visible && state.enabled
+                })
+        };
+        let target = match input.key.as_deref() {
+            Some("Enter") => {
+                let own = focused.as_ref().filter(|control| {
+                    let state = control.state.borrow();
+                    state.kind == ControlKind::CommandButton
+                        || (state.kind == ControlKind::TextBox && state.multi_line)
+                });
+                match own {
+                    Some(control) if control.kind() == ControlKind::CommandButton => Some(control.clone()),
+                    Some(_) => None,
+                    None => button(|state| state.default),
+                }
+            }
+            Some("Escape") => button(|state| state.cancel),
+            Some(key) if input.alt => {
+                let mut chars = key.chars();
+                let (Some(letter), None) = (chars.next(), chars.next()) else {
+                    return Ok(());
+                };
+                let controls = self.controls();
+                let Some(at) = controls.iter().position(|control| {
+                    let state = control.state.borrow();
+                    state.visible
+                        && state.enabled
+                        && state.accelerator.is_some_and(|accelerator| accelerator.eq_ignore_ascii_case(&letter))
+                }) else {
+                    return Ok(());
+                };
+                let control = controls[at].clone();
+                match control.kind() {
+                    // A Label's or Frame's accelerator moves the focus to the next control in tab order.
+                    ControlKind::Label | ControlKind::Frame => {
+                        let index = control.state.borrow().tab_index;
+                        let next = controls
+                            .iter()
+                            .filter(|other| {
+                                let state = other.state.borrow();
+                                state.tab_index > index && state.tab_stop && state.visible && state.enabled
+                            })
+                            .min_by_key(|other| other.state.borrow().tab_index)
+                            .cloned();
+                        if let Some(next) = next {
+                            self.set_focus(&next.name());
+                        }
+                        None
+                    }
+                    ControlKind::TextBox | ControlKind::ListBox | ControlKind::ComboBox => {
+                        self.set_focus(&control.name());
+                        None
+                    }
+                    _ => {
+                        self.set_focus(&control.name());
+                        Some(control)
+                    }
+                }
+            }
+            _ => None,
+        };
+        if let Some(control) = target {
+            let click = view::Input {
+                event: "click".into(),
+                control: Some(control.name()),
+                ..Default::default()
+            };
+            self.input(&click.to_json(), context)?;
+        }
+        Ok(())
+    }
+
+    /// Run the form's `<control>_<event>` procedure, if it has one.
+    pub(crate) fn control_event(
+        &self,
+        control: &str,
+        event: &str,
+        context: &mut TypedContext,
+    ) -> Result<(), TypedFault> {
+        let previous = self
+            .pending_event
+            .replace(Some(format!("{control}_{event}").to_ascii_lowercase()));
+        let result = self.fire(CONTROL_EVENT_INDEX, context);
+        *self.pending_event.borrow_mut() = previous;
+        result
+    }
+
     fn fire(&self, event: i32, context: &mut TypedContext) -> Result<(), TypedFault> {
         let owner = self
             .owner
@@ -266,11 +528,6 @@ impl Form {
         if self.displaying.get() || self.visible() {
             return Err(refused("Showing an already displayed UserForm"));
         }
-        if self.has_controls {
-            return Err(refused(
-                "UserForm.Show with designer controls requires a control presenter (dc-1jia7)",
-            ));
-        }
         if self.view.borrow().is_some() {
             self.close();
             self.initialized.set(false);
@@ -309,12 +566,15 @@ impl Form {
                         caption: self.caption.borrow().clone(),
                         modal,
                         geometry: self.geometry.get(),
+                        model: self.has_controls().then(|| view::model(self, modal)),
                     })
                     .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))
             })
             .transpose()?;
         *self.view.borrow_mut() = view.clone();
         self.headless.set(close);
+        self.dirty.set(false);
+        SHOWN.with(|shown| shown.borrow_mut().push(self.own.clone()));
         if !modal {
             PENDING.with(|pending| pending.borrow_mut().push(self.own.clone()));
             return Ok(());
@@ -322,8 +582,17 @@ impl Form {
         self.fire(2, context)?;
         let unloaded = self.visible();
         if let Some(view) = view {
-            view.wait_until_closed()
-                .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))?;
+            // The macro waits here while the person uses the form (Excel's modal Show).
+            while self.visible() {
+                self.flush()?;
+                let input = view
+                    .next_input()
+                    .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))?;
+                match input {
+                    Some(input) => self.input(&input, context)?,
+                    None => break,
+                }
+            }
         }
         self.close();
         if unloaded {
@@ -347,7 +616,33 @@ impl Form {
         {
             return self.geometry_member(index, kind, args);
         }
+        if let (Get, []) = (kind, args)
+            && let Some(control) = self.control(name)
+        {
+            return Ok(control.variant());
+        }
         match (folded.as_str(), kind, args) {
+            ("controls", Get, []) => Ok(ControlsCollection::variant(self)),
+            (n, Get, []) if n == CONTROL_EVENT_NAME.to_ascii_lowercase() => Ok(Variant::from_string(
+                self.pending_event.borrow().clone().unwrap_or_default().as_str(),
+            )),
+            ("controls", Get, [key]) => ControlsCollection::item(self, key),
+            ("insidewidth", Get, []) => Ok(Variant::from_f32(
+                self.design.as_ref().map_or(228.0, |design| design.inside_width),
+            )),
+            ("insideheight", Get, []) if self.design.as_ref().is_some_and(|d| d.inside_height > 0.0) => {
+                Ok(Variant::from_f32(self.design.as_ref().map_or(0.0, |design| design.inside_height)))
+            }
+            ("backcolor" | "forecolor", Get, []) => {
+                let design = self.design.clone().unwrap_or_default();
+                let color = if folded == "backcolor" { design.back_color } else { design.fore_color };
+                Ok(Variant::from_i32(color as i32))
+            }
+            ("repaint", Method, []) => {
+                self.dirty.set(true);
+                self.flush()?;
+                Ok(Variant::empty())
+            }
             ("show", Method, _) => self.show(args, context),
             ("hide", Method, []) => {
                 self.close();
@@ -358,9 +653,7 @@ impl Form {
             ("caption", Get, []) => Ok(Variant::from_string(self.caption.borrow().as_str())),
             ("tag", Get, []) => Ok(Variant::from_string(self.tag.borrow().as_str())),
             ("move", Method, values) if (1..=4).contains(&values.len()) => {
-                if self.visible() {
-                    return Err(refused("Moving a visible UserForm is unavailable"));
-                }
+                self.dirty.set(true);
                 let mut geometry = self.geometry.get();
                 for (index, value) in values.iter().enumerate() {
                     if value.as_error_code() != Some(0x8002_0004_u32 as i32) || index == 0 {
@@ -371,6 +664,7 @@ impl Form {
                 Ok(Variant::empty())
             }
             ("caption" | "tag", Let, [arg]) => {
+                self.dirty.set(true);
                 let value = crate::runtime::coerce_argument(arg.clone(), &OxTy::Str)
                     .map_err(|_| fault(13))?;
                 let text = value.as_bstr().ok_or_else(|| fault(13))?.to_string();
@@ -398,17 +692,23 @@ impl Form {
         let mut geometry = self.geometry.get();
         match (kind, args) {
             (Get, []) => geometry[index]
-                .or_else(|| (index < 2).then_some(0.0))
+                .or_else(|| match index {
+                    0 | 1 => Some(0.0),
+                    // Excel 20625 reports Width 240 for a form whose InsideWidth is 228 (smc7).
+                    2 => Some(self.design.as_ref().map_or(228.0, |design| design.inside_width) + 12.0),
+                    _ => None,
+                })
                 .map(Variant::from_f32)
-                .ok_or_else(|| refused("The UserForm's saved design size is unavailable")),
-            (Let, [value]) if !self.visible() => {
+                .ok_or_else(|| {
+                    refused("UserForm.Height before it is set awaits Excel's caption and border height")
+                }),
+            (Let, [value]) => {
                 geometry[index] = Some(coordinate(value, index)?);
                 self.geometry.set(geometry);
+                self.dirty.set(true);
                 Ok(Variant::empty())
             }
-            _ => Err(refused(
-                "Changing the dimensions of a visible UserForm is unavailable",
-            )),
+            _ => Err(fault(450)),
         }
     }
 }
@@ -445,6 +745,7 @@ impl HostObjectServices for Form {
         }
         if matches!(event.name.as_str(), "Initialize" | "Activate") {
             self.has_lifecycle_handlers.set(true);
+        } else if event.name == CONTROL_EVENT {
         } else {
             *self.unavailable_event.borrow_mut() = Some(event.name.clone());
         }
@@ -514,4 +815,176 @@ pub(crate) fn pump_from_host() -> Result<(), TypedFault> {
             "UserForm activation inside this DoEvents call is unavailable",
         ))
     })
+}
+
+/// `UserForm.Controls`: every control of the form, in site order.
+pub(crate) struct ControlsCollection {
+    own: Weak<Self>,
+    form: Weak<Form>,
+}
+
+impl ControlsCollection {
+    fn variant(form: &Form) -> Variant {
+        let collection = Rc::new_cyclic(|own| Self {
+            own: own.clone(),
+            form: form.own.clone(),
+        });
+        let descriptor = calc_object_model::Descriptor::get();
+        let interface = descriptor
+            .id_in("MSForms", "Controls")
+            .map(interface_iid_bytes)
+            .unwrap_or(form.interface);
+        let identity = Rc::as_ptr(&collection).cast();
+        // SAFETY: the retained payload and the services keep this identity live.
+        let object = unsafe {
+            HostObject::new_with_services(interface, vec![], collection.clone(), identity, collection)
+        };
+        Variant::from_object_ref(object.object_ref())
+    }
+
+    fn item(form: &Form, key: &Variant) -> Result<Variant, TypedFault> {
+        let controls = form.controls();
+        let found = match key.as_bstr() {
+            Some(name) => controls
+                .iter()
+                .find(|control| control.name().eq_ignore_ascii_case(&name.to_string())),
+            None => {
+                let index = controls::long_of(key)?;
+                (index >= 0).then(|| controls.get(index as usize)).flatten()
+            }
+        };
+        found
+            .map(|control| control.variant())
+            .ok_or_else(|| controls::fault(-2_147_024_809))
+    }
+
+    fn invoke(&self, name: Option<&str>, kind: DynamicMemberKind, args: &[Variant]) -> Result<Variant, TypedFault> {
+        let form = self.form.upgrade().ok_or_else(|| fault(91))?;
+        let folded = name.unwrap_or("item").to_ascii_lowercase();
+        match (folded.as_str(), kind, args) {
+            ("item" | "", DynamicMemberKind::Get | DynamicMemberKind::Method, [key]) => Self::item(&form, key),
+            ("count", DynamicMemberKind::Get, []) => Ok(Variant::from_i32(form.controls().len() as i32)),
+            _ => Err(refused(&format!("Controls.{} is unavailable", name.unwrap_or("[default]")))),
+        }
+    }
+}
+
+impl HostObjectServices for ControlsCollection {
+    fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
+        let own = self.own.upgrade().ok_or(91)?;
+        let identity = Rc::as_ptr(&own).cast();
+        // SAFETY: the retained payload and the services keep this identity live.
+        Ok(unsafe { HostObject::new_with_services(interface, vec![], own.clone(), identity, own) })
+    }
+
+    fn invoke_early(
+        &self,
+        call: &EarlyMemberCall<'_>,
+        args: &mut [Variant],
+        _context: &mut TypedContext,
+    ) -> Result<Variant, TypedFault> {
+        let name = (call.member_id != 0).then_some(call.name);
+        self.invoke(name, call.kind, args)
+    }
+
+    fn invoke_dynamic(
+        &self,
+        call: &DynamicMemberCall,
+        args: &mut [Variant],
+        _context: &mut TypedContext,
+    ) -> Result<Variant, TypedFault> {
+        self.invoke(call.name.as_deref(), call.kind, args)
+    }
+
+    fn enumerator(&self, _context: &mut TypedContext) -> Result<calcvba_host_api::object::HostEnumerator, i32> {
+        let controls = self.form.upgrade().ok_or(91)?.controls();
+        let mut at = 0;
+        Ok(calcvba_host_api::object::HostEnumerator::new(move |_| {
+            let next = controls.get(at).map(|control| calcvba_host_api::Value::Object(Some(control.object())));
+            at += 1;
+            Ok(next)
+        }))
+    }
+}
+
+/// The control behind `reference`, for the interpreter's calls and event subscriptions.
+pub(crate) fn lookup_control(reference: &ObjectRef) -> Option<Rc<Control>> {
+    let object = HostObject::from_object_ref(reference)?;
+    object.payload()?.downcast_ref::<Control>()?.own.upgrade()
+}
+
+/// The `Controls` collection behind `reference`.
+pub(crate) fn lookup_collection(reference: &ObjectRef) -> Option<Rc<ControlsCollection>> {
+    let object = HostObject::from_object_ref(reference)?;
+    object.payload()?.downcast_ref::<ControlsCollection>()?.own.upgrade()
+}
+
+impl ControlsCollection {
+    pub(crate) fn invoke_hal(
+        &self,
+        name: Option<&str>,
+        kind: DynamicMemberKind,
+        args: &[calcvba_com::DynamicCallArg],
+    ) -> Result<Variant, TypedFault> {
+        let (values, _) = crate::projection::unpack_dynamic_args(args);
+        self.invoke(name, kind, &values)
+    }
+}
+
+/// Deliver the window input that arrived for a modeless form while no macro waits on it.
+/// Returns whether any form took input.
+pub fn pump_modeless() -> Result<bool, String> {
+    let shown = SHOWN.with(|shown| {
+        let mut shown = shown.borrow_mut();
+        shown.retain(|form| form.upgrade().is_some_and(|form| form.visible()));
+        shown.clone()
+    });
+    let mut any = false;
+    for form in shown.into_iter().filter_map(|form| form.upgrade()) {
+        let Some(view) = form.view.borrow().clone() else {
+            continue;
+        };
+        while let Some(input) = view.try_input().map_err(|reason| reason.to_string())? {
+            any = true;
+            let mut context = TypedContext {
+                remaining_blocks: 1_000_000,
+            };
+            form.input(&input, &mut context).map_err(|fault| fault.description)?;
+            form.flush().map_err(|fault| fault.description)?;
+        }
+        form.flush().map_err(|fault| fault.description)?;
+    }
+    Ok(any)
+}
+
+/// An interpreter subscription to a control's events; dropping it unsubscribes.
+pub(crate) struct ControlConnection(#[allow(dead_code)] pub(crate) Rc<()>);
+impl calcvba_com::call::ComEventConnection for ControlConnection {}
+
+pub(crate) fn member_kind(kind: TypeLibMemberInvokeKind) -> DynamicMemberKind {
+    match kind {
+        TypeLibMemberInvokeKind::Method => DynamicMemberKind::Method,
+        TypeLibMemberInvokeKind::PropertyGet => DynamicMemberKind::Get,
+        TypeLibMemberInvokeKind::PropertyPut => DynamicMemberKind::Let,
+        TypeLibMemberInvokeKind::PropertyPutRef => DynamicMemberKind::Set,
+    }
+}
+
+/// The name (None for the default member) and kind an interpreter late-bound call selects.
+pub(crate) fn dynamic_selector(
+    member: &DynamicMemberSelector,
+    kind: Option<DynamicCallKind>,
+) -> Result<(Option<&str>, DynamicMemberKind), TypedFault> {
+    let kind = match kind {
+        Some(DynamicCallKind::Method) => DynamicMemberKind::Method,
+        Some(DynamicCallKind::PropertyLet) => DynamicMemberKind::Let,
+        Some(DynamicCallKind::PropertySet) => DynamicMemberKind::Set,
+        Some(DynamicCallKind::PropertyGet) | None => DynamicMemberKind::Get,
+    };
+    let name = match member {
+        DynamicMemberSelector::Name(name) | DynamicMemberSelector::TokenNamed { name, .. } => Some(name.as_str()),
+        DynamicMemberSelector::DefaultMember => None,
+        _ => return Err(controls::refused("Form control member selection by index")),
+    };
+    Ok((name, kind))
 }

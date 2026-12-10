@@ -11,3 +11,6 @@ mod commands;
 
 #[path = "workbook_sheet_events.rs"]
 mod workbook_sheet_events;
+
+#[path = "userforms.rs"]
+mod userforms;

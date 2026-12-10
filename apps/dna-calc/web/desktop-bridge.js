@@ -167,6 +167,18 @@
     }
   };
   window.Worker = DesktopWorker;
+  // VBA UserForms (userform.js) travel on their own `@form` mark, apart from every Worker channel.
+  var FORM_MARK = "@form" + CHANNEL_MARK;
+  window.__dnacalcFormCarrier = {
+    send: function (text) { host.postMessage(FORM_MARK + text); },
+    listen: function (receive) {
+      host.addEventListener("message", function (event) {
+        if (typeof event.data === "string" && event.data.startsWith(FORM_MARK)) {
+          receive(event.data.slice(FORM_MARK.length));
+        }
+      });
+    }
+  };
   if (socketCarrier) {
     window.__dnacalcOfficeConnect = function (addin, onEvent) {
       var workbook = receivers.keys().next().value;

@@ -781,6 +781,18 @@ fn userform_vbe_members(
             members.push(metadata);
         }
     }
+    // DNA Calc's own: the control event a generated form handler dispatches (forms::CONTROL_EVENT).
+    if let Some(name) = members
+        .iter()
+        .find(|m| m.name == "Name" && m.invoke_kind == TypeLibMemberInvokeKind::PropertyGet)
+        .cloned()
+    {
+        members.push(TypeLibMemberMetadata {
+            name: crate::forms::CONTROL_EVENT_NAME.into(),
+            token: USERFORM_VBE_BASE + 10,
+            ..name
+        });
+    }
     members
 }
 
@@ -804,6 +816,8 @@ fn userform_vbe_events(source_guid: Option<String>) -> Vec<TypeLibEventMetadata>
         event(3, "Deactivate", vec![]),
         event(4, "Resize", vec![]),
         event(5, "QueryClose", vec![P::ByRefInteger, P::ByRefInteger]),
+        // DNA Calc's own: a control event, run through a generated handler (crate::forms::CONTROL_EVENT).
+        event(crate::forms::CONTROL_EVENT_INDEX, crate::forms::CONTROL_EVENT, vec![]),
     ]
 }
 

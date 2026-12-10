@@ -62,8 +62,12 @@ impl LoadedProject {
             .map_err(|e| format!("automatic document attachment ({module}, dc-hsa5.12): {e}"))
     }
     /// Attach the UserForm container to its predeclared document instance.
-    pub fn attach_form(&self, module: &str, has_controls: bool) -> Result<(), String> {
-        crate::forms::attach(self.session.form_session(), module, has_controls)
+    pub fn attach_form(
+        &self,
+        module: &str,
+        design: Option<crate::forms::FormDesign>,
+    ) -> Result<(), String> {
+        crate::forms::attach(self.session.form_session(), module, design)
     }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
