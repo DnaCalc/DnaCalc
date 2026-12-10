@@ -109,14 +109,11 @@ impl WorkbookAutomation {
             .iter()
             .find(|(id, _)| *id == sheet)
             .map(|(_, part)| part.clone());
-        let part = part.ok_or_else(|| {
-            AutoError::not_modelled("a chart sheet without a chart", "dc-oxh8w.3")
-        })?;
         Ok(super::report::report(
             meta.workbook,
             sheet,
             "Chart",
-            ReportItem::Chart(part),
+            part.map_or(ReportItem::ChartSheet, ReportItem::Chart),
         ))
     }
 

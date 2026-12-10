@@ -30,7 +30,6 @@ impl WorkbookAutomation {
     /// `Chart.Name`: a chart sheet's name is its sheet's; an embedded chart is `<sheet> <object name>`.
     fn chart_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
             let model = s.host().model();
             let entry = model
@@ -40,6 +39,7 @@ impl WorkbookAutomation {
             if entry.kind() == calc_doc_model::SheetKind::Chart {
                 return Ok(AutoValue::text(&sheet_name));
             }
+            let part = Self::chart_token(target)?;
             let chart = model
                 .definitions()
                 .charts(sheet)

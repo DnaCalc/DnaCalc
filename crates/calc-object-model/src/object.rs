@@ -175,6 +175,8 @@ pub enum ReportItem {
     ChartObject(String),
     /// The chart within a frame, identified by chart part or pending chart token.
     Chart(String),
+    /// A chart sheet retained from the workbook whose plot could not be loaded.
+    ChartSheet,
     /// The title of the chart identified by chart part or pending chart token.
     ChartTitle(String),
     /// The series of a chart, by chart part.

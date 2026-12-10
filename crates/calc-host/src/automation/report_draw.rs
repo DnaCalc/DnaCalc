@@ -168,6 +168,10 @@ impl WorkbookAutomation {
                     | ReportItem::TickLabels(part, _),
                 ..
             } => Ok(part.clone()),
+            ObjectKey::Report { item: ReportItem::ChartSheet, .. } => Err(AutoError::not_modelled(
+                "the plot of this imported chart sheet",
+                "dc-zjsg",
+            )),
             _ => Err(geometry::type_mismatch()),
         }
     }

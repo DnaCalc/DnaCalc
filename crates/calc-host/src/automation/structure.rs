@@ -115,7 +115,7 @@ impl WorkbookAutomation {
                 key:
                     ObjectKey::Report {
                         sheet,
-                        item: ReportItem::Chart(_),
+                        item: ReportItem::Chart(_) | ReportItem::ChartSheet,
                         ..
                     },
                 ..
@@ -337,7 +337,7 @@ impl WorkbookAutomation {
 
     fn visibility_sheet(target: &ObjectRef, meta: &BookView) -> Result<SheetId, AutoError> {
         match target.key {
-            ObjectKey::Report { sheet, item: ReportItem::Chart(_), .. } => {
+            ObjectKey::Report { sheet, item: ReportItem::Chart(_) | ReportItem::ChartSheet, .. } => {
                 if meta.chart_sheets.contains(&sheet) {
                     Ok(sheet)
                 } else {

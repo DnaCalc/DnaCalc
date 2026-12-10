@@ -4046,6 +4046,16 @@ fn dc_y7tqj__unbound_document_module_refuses_as_unsupported_module() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn legacy_chart_sheet_binds_its_vba_document_code_name() {
+    check_legacy_chart_document(false);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn legacy_chart_sheet_binds_its_document_when_the_plot_is_unavailable() {
+    check_legacy_chart_document(true);
+}
+
+fn check_legacy_chart_document(three_dimensional: bool) {
     use calc_doc::{SourceModule, SourceModuleKind};
     use std::io::{Cursor, Read, Write};
     use std::path::Path;
@@ -4073,6 +4083,17 @@ fn legacy_chart_sheet_binds_its_vba_document_code_name() {
     );
     let mut chart_records =
         chart[xls_kit::bof(0x0020).len()..chart.len() - xls_kit::eof().len()].to_vec();
+    if three_dimensional {
+        let bar = xls_kit::record(0x1017, &xls_kit::u16s(&[0, 150, 0]));
+        let bar_start = chart_records
+            .windows(bar.len())
+            .position(|bytes| bytes == bar)
+            .unwrap();
+        let after_bar = bar_start + bar.len();
+        // MS-XLS 2.4.46: rotation, elevation, perspective, height, depth, gap, flags.
+        let chart3d = xls_kit::record(0x103A, &xls_kit::u16s(&[20, 15, 30, 100, 100, 150, 1]));
+        chart_records.splice(after_bar..after_bar, chart3d);
+    }
     chart_records.extend(code_name("ChartProbe"));
     let workbook = xls_kit::workbook_stream(
         false,
@@ -4090,7 +4111,8 @@ fn legacy_chart_sheet_binds_its_vba_document_code_name() {
         SourceModule {
             name: "Module1",
             kind: SourceModuleKind::Standard,
-            source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n",
+            source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n\
+                     Public Function ProbeName() As String\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n",
         },
         SourceModule {
             name: "ChartProbe",
@@ -4156,12 +4178,26 @@ fn legacy_chart_sheet_binds_its_vba_document_code_name() {
         )
         .unwrap()
         .unwrap();
-        let record = project.run_procedure(&mut session, "Module1.Probe", &[]);
-        assert_eq!(
-            record.outcome,
-            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(51.0)),
-            "{backend:?}: {record:?}"
-        );
+        let name = project.run_procedure(&mut session, "Module1.ProbeName", &[]);
+        match name.outcome {
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(text)) => {
+                assert_eq!(text, "Trend");
+            }
+            other => panic!("{backend:?}: {other:?}"),
+        }
+        let chart_type = project.run_procedure(&mut session, "Module1.Probe", &[]).outcome;
+        if three_dimensional {
+            assert!(
+                matches!(chart_type, calc_host_vba::Outcome::Refused { .. }),
+                "{backend:?}: {chart_type:?}"
+            );
+        } else {
+            assert_eq!(
+                chart_type,
+                calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(51.0)),
+                "{backend:?}"
+            );
+        }
     }
 }
 
