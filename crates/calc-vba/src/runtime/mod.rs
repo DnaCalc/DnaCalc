@@ -101,6 +101,8 @@ pub struct Module {
     types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// The ProgIDs the project's source activates late-bound.
     late: late_binding::LateBinding,
+    /// Saved workbook components without a registered document instance.
+    detached_workbooks: Vec<String>,
     /// The modules as compiled, when the project was compiled for the debugger.
     debug_modules: Option<Vec<crate::debug::DebugModule>>,
 }
@@ -136,6 +138,11 @@ impl Module {
         events: crate::events::DocumentEvents,
         debug: bool,
     ) -> Result<Self, Error> {
+        let detached_workbooks = modules
+            .iter()
+            .filter(|module| module.kind == crate::events::ModuleKind::DetachedWorkbook)
+            .map(|module| module.name.clone())
+            .collect();
         let modules = modules
             .iter()
             .map(|module| {
@@ -146,7 +153,9 @@ impl Module {
                     crate::events::ModuleKind::Form => Some("MSForms.UserForm"),
                     crate::events::ModuleKind::Worksheet => Some("Excel.Worksheet"),
                     crate::events::ModuleKind::Chart => Some("Excel.Chart"),
-                    crate::events::ModuleKind::Workbook => Some("Excel.Workbook"),
+                    crate::events::ModuleKind::Workbook | crate::events::ModuleKind::DetachedWorkbook => {
+                        Some("Excel.Workbook")
+                    }
                 };
                 let detached = module.kind == crate::events::ModuleKind::DetachedWorksheet;
                 let mut attributes = sym::ModuleAttributes::named(&module.name);
@@ -166,7 +175,7 @@ impl Module {
                 }
             })
             .collect();
-        Self::load_modules(
+        let mut loaded = Self::load_modules(
             modules,
             references,
             true,
@@ -174,7 +183,9 @@ impl Module {
             private_worksheet_lookup,
             events,
             debug,
-        )
+        )?;
+        loaded.detached_workbooks = detached_workbooks;
+        Ok(loaded)
     }
     #[allow(clippy::too_many_arguments)]
     fn load_modules(
@@ -423,6 +434,7 @@ impl Module {
             com: references.com,
             types_only: references.types_only.clone(),
             late,
+            detached_workbooks: Vec::new(),
             debug_modules,
         })
     }

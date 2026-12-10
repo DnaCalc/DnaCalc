@@ -236,6 +236,7 @@ fn split_module(
             module.com,
             module.types_only.clone(),
             module.late.clone(),
+            module.detached_workbooks,
             resolved,
             external,
         ))

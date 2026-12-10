@@ -174,6 +174,8 @@ pub enum ModuleTarget {
     Class,
     /// A saved worksheet component that has lost its worksheet association.
     DetachedWorksheet,
+    /// A saved workbook component that is no longer named by the workbook.
+    DetachedWorkbook,
     /// A UserForm (designer) module, hosted by `MSForms.UserForm` (dc-1jia7).
     Form,
     Workbook,
@@ -444,6 +446,7 @@ fn prepare_file_project_selected(
         }
     }
     let mut detached_worksheet = false;
+    let mut detached_workbook = false;
     let mut modules = project
         .modules()
         .iter()
@@ -470,6 +473,10 @@ fn prepare_file_project_selected(
                         None if module.document.as_deref() == Some("Excel.Worksheet") => {
                             detached_worksheet = true;
                             ModuleTarget::DetachedWorksheet
+                        }
+                        None if module.document.as_deref() == Some("Excel.Workbook") => {
+                            detached_workbook = true;
+                            ModuleTarget::DetachedWorkbook
                         }
                         None => return Err(FileProjectError::UnsupportedModule(module.name.clone())),
                     }
@@ -499,6 +506,19 @@ fn prepare_file_project_selected(
         .collect::<Result<Vec<_>, _>>()?;
     if detached_worksheet {
         add_replacement_worksheet_modules(host, &documents, &mut modules);
+    }
+    if detached_workbook && !modules.iter().any(|module| module.target == ModuleTarget::Workbook) {
+        let used: BTreeSet<_> = documents
+            .iter()
+            .filter(|(_, (_, sheet))| sheet.is_some())
+            .map(|(key, _)| key.clone())
+            .chain(modules.iter().map(|module| calc_value::fold_workbook_name(&module.name)))
+            .collect();
+        let name = std::iter::once("ThisWorkbook".to_owned())
+            .chain((1..).map(|index| format!("ThisWorkbook{index}")))
+            .find(|name| !used.contains(&calc_value::fold_workbook_name(name)))
+            .expect("finite set of workbook and module names");
+        modules.push(ModuleSource { name, source: String::new(), target: ModuleTarget::Workbook });
     }
     prepare_project(
         placement,
@@ -734,6 +754,7 @@ fn prepare_project(
                 ModuleTarget::Standard => ModuleKind::Standard,
                 ModuleTarget::Class => ModuleKind::Class,
                 ModuleTarget::DetachedWorksheet => ModuleKind::DetachedWorksheet,
+                ModuleTarget::DetachedWorkbook => ModuleKind::DetachedWorkbook,
                 ModuleTarget::Form => ModuleKind::Form,
                 ModuleTarget::Workbook if !workbook => {
                     workbook = true;

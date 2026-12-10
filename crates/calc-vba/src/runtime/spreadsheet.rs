@@ -287,6 +287,8 @@ pub(crate) struct SpreadsheetHost {
     types_only: Arc<crate::typelib_table::TypeLibraryTable>,
     /// What the project's own source activates late-bound (refused).
     late: super::late_binding::LateBinding,
+    /// Saved workbook modules whose default host object cannot be created.
+    detached_workbooks: Vec<String>,
     /// CLSID and ProgID to class: what `New` activates (the same table native callers use).
     classes: calc_object_model::ClassTable,
 }
@@ -362,6 +364,7 @@ impl SpreadsheetHost {
         com: bool,
         types_only: Arc<crate::typelib_table::TypeLibraryTable>,
         late: super::late_binding::LateBinding,
+        detached_workbooks: Vec<String>,
         model: Rc<dyn ObjectModel>,
         external_model: bool,
     ) -> Self {
@@ -388,6 +391,7 @@ impl SpreadsheetHost {
         Self {
             types_only,
             late,
+            detached_workbooks,
             base,
             has_mounted_files,
             model_id,
@@ -677,6 +681,17 @@ impl EventPumpHal for SpreadsheetHost {
 }
 
 impl ComHal for SpreadsheetHost {
+    fn document_object_variant(&self, module: &str) -> HalResult<Option<Variant>> {
+        if self
+            .detached_workbooks
+            .iter()
+            .any(|name| calc_func::value::workbook_names_equal(name, module))
+        {
+            return Err(fault(429, "ActiveX component can't create object"));
+        }
+        Ok(None)
+    }
+
     fn get_object_variant(&self, pathname: Variant, class: Variant) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().get_object_variant(pathname, class),
@@ -1067,6 +1082,7 @@ mod tests {
             false,
             Default::default(),
             Default::default(),
+            Vec::new(),
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,
         )
