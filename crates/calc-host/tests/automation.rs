@@ -8094,6 +8094,64 @@ fn dc_xki2a__print_area_can_change_on_an_imported_protected_sheet() {
     check(&reopen_formatting(&host), "$A$1:$E$5", "$A$1:$F$6");
 }
 
+/// Excel 16.0.20625, mac1 cases 86 and 90: either band can change on a protected sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__print_titles_can_change_on_a_protected_sheet() {
+    let (host, model) = setup();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let settings = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+    let put = |model: &WorkbookAutomation, settings: &ObjectRef, member, value| {
+        invoke_kind(
+            model,
+            settings,
+            member,
+            InvokeKind::Put,
+            vec![AutoValue::text(value)],
+        )
+        .unwrap();
+    };
+    put(&model, &settings, "PrintTitleRows", "$2:$3");
+    put(&model, &settings, "PrintTitleColumns", "$A:$B");
+    invoke_kind(&model, &sheet, "Protect", InvokeKind::Method, vec![]).unwrap();
+    for value in ["", "$6:$7"] {
+        put(&model, &settings, "PrintTitleRows", value);
+        assert_eq!(text(&model, &settings, "PrintTitleRows"), value);
+        assert_eq!(text(&model, &settings, "PrintTitleColumns"), "$A:$B");
+    }
+
+    for value in ["", "$D:$E"] {
+        put(&model, &settings, "PrintTitleColumns", value);
+        assert_eq!(text(&model, &settings, "PrintTitleColumns"), value);
+        assert_eq!(text(&model, &settings, "PrintTitleRows"), "$6:$7");
+    }
+
+    let reopened = reopen_formatting(&host);
+    let sheet = obj(invoke(&reopened, &reopened.application(), "ActiveSheet", vec![]).unwrap());
+    let settings = obj(invoke(&reopened, &sheet, "PageSetup", vec![]).unwrap());
+    assert!(matches!(
+        invoke(&reopened, &sheet, "ProtectContents", vec![]).unwrap(),
+        AutoValue::Bool(true)
+    ));
+    assert_eq!(text(&reopened, &settings, "PrintTitleRows"), "$6:$7");
+    put(&reopened, &settings, "PrintTitleRows", "$1:$1");
+    assert_eq!(text(&reopened, &settings, "PrintTitleRows"), "$1:$1");
+    assert_eq!(text(&reopened, &settings, "PrintTitleColumns"), "$D:$E");
+    put(&reopened, &settings, "PrintTitleRows", "");
+    put(&reopened, &settings, "PrintTitleColumns", "");
+    assert_eq!(text(&reopened, &settings, "PrintTitleRows"), "");
+    assert_eq!(text(&reopened, &settings, "PrintTitleColumns"), "");
+    assert_eq!(
+        excel_error(put_value(
+            &reopened,
+            &range(&reopened, "A1"),
+            AutoValue::R8(17.)
+        ))
+        .0,
+        1004
+    );
+}
+
 /// dc-oxh8w.8: a macro sets up a sheet for printing through the members and reads it back, and the
 /// same state is what the file saves.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
