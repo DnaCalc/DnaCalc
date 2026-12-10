@@ -9848,6 +9848,13 @@ fn dc_j9k_587_lognorm_density_num_vs_div0_and_half_square_overflow() {
     let ln_x = 1e-300_f64.ln();
     error(pdf(1e-300, ln_x - 2.48e-10, 1e-10), Num);
     assert!(number(pdf(1e-300, ln_x - 2.50e-10, 1e-10)).is_finite());
+    // Touchstone Excel 16.0.20625.20174, seed 612001279420261283. The
+    // exponential of the sum's residual can overflow before publication.
+    let large_x = b(0x7fda_943a_d5b9_20b8);
+    error(pdf(large_x, -1e10, 1.0), Num);
+    exact(pdf(large_x, -1e10, 3.0), 0.0);
+    exact(pdf(large_x, 0.0, 1.0), 0.0);
+    exact(pdf(b(0x7fe9_8845_33d4_3651), -1e10, 0.5), 0.0);
 }
 
 /// Excel 16.0.20625.20174 (dc-0nrwp, dc-hlpbw) distinguishes the two
