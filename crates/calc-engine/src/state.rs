@@ -607,8 +607,8 @@ impl EngineState {
     pub(crate) fn begin_tick(&mut self) {
         self.last_tick = self.allocate_tick();
     }
-    /// Cell, save and explicit name passes share this owner-issued sequence.
-    /// Reserving a diagnostic pass does not publish or change the last cell tick.
+    /// Calculation passes and direct worksheet-function calls share this owner-issued sequence.
+    /// Reserving a sequence does not publish or change the last cell tick.
     pub(crate) fn allocate_tick(&self) -> u64 {
         self.tick_sequence
             .fetch_update(
@@ -1335,6 +1335,12 @@ impl EngineState {
     /// a recalculation's draws can be reproduced from the seed and the tick.
     pub fn random_seed(&self) -> u64 {
         self.random_seed
+    }
+
+    /// Give an explicit worksheet-function call outside formula evaluation its own random
+    /// stream. The call consumes no draws from a cell's retained evaluation.
+    pub fn direct_function_random(&self) -> impl calc_fml::RandomSource + use<> {
+        crate::random::RandomStream::for_direct_function(self.random_seed, self.allocate_tick())
     }
 
     /// Sets the seed RAND, RANDBETWEEN and RANDARRAY draw from (see

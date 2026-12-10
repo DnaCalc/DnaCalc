@@ -28,8 +28,16 @@ impl RandomStream {
         key[4..8].copy_from_slice(&at.sheet().generation().to_le_bytes());
         key[8..12].copy_from_slice(&at.row().to_le_bytes());
         key[12..16].copy_from_slice(&at.column().to_le_bytes());
+        Self::keyed(seed, tick, &key)
+    }
+
+    pub(crate) fn for_direct_function(seed: u64, tick: u64) -> Self {
+        Self::keyed(seed, tick, b"direct worksheet function")
+    }
+
+    fn keyed(seed: u64, tick: u64, key: &[u8]) -> Self {
         RandomStream {
-            state: splitmix64(seed ^ splitmix64(tick)) ^ splitmix64(fnv1a64(&key)),
+            state: splitmix64(seed ^ splitmix64(tick)) ^ splitmix64(fnv1a64(key)),
         }
     }
 }

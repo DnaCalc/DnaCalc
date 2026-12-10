@@ -572,10 +572,16 @@ impl WorkbookAutomation {
                             .collect::<Result<Vec<_>, _>>()?;
                         let environment = session.host().entry_environment();
                         let numeric = session.host().recalc_context().numeric;
+                        let mut random = target
+                            .uses_context(calc_catalogue::ContextFacility::Random)
+                            .then(|| session.host().engine.direct_function_random());
                         let mut reader = SessionCells(session, *strict);
                         let mut services =
                             calc_func::EvalServices::with_cells(&numeric, &mut reader)
                                 .with_environment(&environment);
+                        if let Some(random) = &mut random {
+                            services = services.with_random(random);
+                        }
                         worksheet_function::catalogue_call(name, &args, &mut services)
                     }
                 },

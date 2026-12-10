@@ -872,6 +872,44 @@ fn dc_711ye__application_answers_worksheet_function_names() {
     }
 }
 
+/// Microsoft documents inclusive integer bounds and a Double result for WorksheetFunction.RandBetween.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn worksheet_randbetween_draws_in_a_guarded_command() {
+    let source = "\
+Public Sub Probe()
+    Dim row As Long, value As Double, first As Double, changed As Boolean
+    first = WorksheetFunction.RandBetween(0, 255)
+    For row = 1 To 6
+        value = WorksheetFunction.RandBetween(0, 255)
+        If value <> first Then changed = True
+        Cells(row, 1).Value2 = value
+    Next row
+    Cells(1, 2).Value2 = IIf(changed, 1, 0)
+    Cells(2, 2).Value2 = WorksheetFunction.RandBetween(42, 42)
+End Sub
+";
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        session.set_random_seed(17);
+        let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {run:?}");
+        for row in 1..=6 {
+            assert!(matches!(
+                cell(&session, row, 1),
+                Some(calc_host::CellInput::Number(n))
+                    if (0.0..=255.0).contains(&n.get()) && n.get().fract() == 0.0
+            ));
+        }
+        for (row, expected) in [(1, 1.0), (2, 42.0)] {
+            assert!(matches!(
+                cell(&session, row, 2), Some(calc_host::CellInput::Number(n)) if n.get() == expected
+            ));
+        }
+    }
+}
+
 const EXCEL_ANSWERS: &str = "\
 Public Sub Probe()
  Dim x As Variant
