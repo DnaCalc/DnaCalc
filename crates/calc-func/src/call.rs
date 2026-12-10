@@ -913,11 +913,10 @@ fn admit_argument(
 ///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB, SYD; +0 from SQRTPI);
 /// - kernel values: ERF's largest subnormal differs in the last bit, GAMMALN computes -ln x,
 ///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, COMBIN and COMBINA test the
-///   sign before truncating, SERIESSUM, T.INV, TIME, ACCRINT.
+///   sign before truncating, SERIESSUM, T.INV and TIME.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
     use SubnormalSign::{Any, Negative, Positive};
     &[
-        ("ACCRINT", &[(3, Positive)]),
         ("BESSELJ", &[(0, Any)]),
         ("BESSELY", &[(0, Positive)]),
         ("BETA.INV", &[(0, Positive)]),
