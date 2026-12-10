@@ -58,6 +58,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
     let native = move || list.with(|l| l.native);
     let with_server = move || list.with(|l| !l.vba_levels.is_empty());
     let can_load_path = move || native() || with_server();
+    let vba_path = move || path.with(|path| is_vba_path(path.trim().trim_matches('"')));
     let file_picker = crate::app::native_file_picker();
     view! {
         <details class="dc-file-menu dc-addin-menu" data-dnacalc="addin-menu">
@@ -71,6 +72,9 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                 <h2>"Add-ins"</h2>
                 <p data-dnacalc="addin-browser-note" hidden=move || can_load_path() || list.with(|l| !l.loaded.is_empty())>
                     "To load add-ins, use the DNA Calc desktop app or open the page through dnacalc serve."
+                </p>
+                <p data-dnacalc="addin-native-note" hidden=move || vba_path() || list.with(|l| l.native_load_note.is_none())>
+                    {move || list.with(|l| l.native_load_note.clone()).unwrap_or_default()}
                 </p>
                 <p hidden=!file_picker>
                     <button
@@ -92,7 +96,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                         prop:value=move || path.get()
                         on:input=move |ev| path.set(event_target_value(&ev))
                     />
-                    <label hidden=move || !with_server() || !path.with(|path| is_vba_path(path.trim().trim_matches('"')))>
+                    <label hidden=move || !with_server() || !vba_path()>
                         "Macro level "
                         <select
                             data-dnacalc="addin-vba-level"
@@ -111,7 +115,7 @@ pub(crate) fn controls(controller: Controller) -> impl IntoView {
                     <button
                         type="button"
                         data-dnacalc="addin-load-path"
-                        disabled=move || !can_load_path() || busy.get()
+                        disabled=move || !(native() || (with_server() && vba_path())) || busy.get()
                         on:click=load_path
                     >
                         "Load path"
