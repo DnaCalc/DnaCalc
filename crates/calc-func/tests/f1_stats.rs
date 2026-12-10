@@ -9833,6 +9833,30 @@ fn dc_j9k_587_lognorm_density_num_vs_div0_and_half_square_overflow() {
     assert!(number(pdf(1e-300, ln_x - 2.50e-10, 1e-10)).is_finite());
 }
 
+/// Excel 16.0.20625.20174 (dc-0nrwp, dc-hlpbw) distinguishes the two
+/// adjacent computed subnormals around the lognormal argument floor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lognormal_subnormal_argument_floor_and_division() {
+    let below = f64::from_bits(0x0000_ffff_ffff_ffff);
+    let floor = f64::from_bits(0x0001_0000_0000_0000);
+    for (name, flags) in [("LOGNORM.DIST", vec![b(true)]), ("LOGNORMDIST", vec![])] {
+        let cdf = |x, sigma| {
+            let mut args = vec![n(x), n(3.5), n(sigma)];
+            args.extend(flags.iter().cloned());
+            call(name, args)
+        };
+        error(cdf(below, 1.2), Num);
+        exact(cdf(floor, 1.2), 0.0);
+        error(cdf(4.0, below), Num);
+        error(cdf(4.0, floor), Div0);
+    }
+    let pdf = |x, sigma| call("LOGNORM.DIST", vec![n(x), n(0.0), n(sigma), b(false)]);
+    exact(pdf(floor, 1e100), f64::from_bits(0x6b36_5695_b56f_c986));
+    error(pdf(1e-300, floor), Num);
+    error(pdf(1e150, floor), Div0);
+}
+
 /// Excel 16.0 b20625 (Touchstone, dc-j9k.571 and dc-j9k.572): BETA.DIST PDF and CDF (bfrac arm)
 /// propagate `#DIV/0!` when `deviance_series` overflows `x + np` (within `|x - np| < 0.2*(x + np)`)
 /// and `#NUM!` when `deviance` overflows outside the series range or `a + b` overflows.

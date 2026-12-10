@@ -89,11 +89,15 @@ ported_shared_family! {
         out(s, nl::norm_s_inv_kernel(num(s, a, 0)?))
     }
     9 lognorm_dist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
+        let x = num_with_subnormal(s, a, 0)?;
+        let m = num(s, a, 1)?;
+        let sd_ = num_with_subnormal(s, a, 2)?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
     }
     10 lognormdist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
+        let x = num_with_subnormal(s, a, 0)?;
+        let m = num(s, a, 1)?;
+        let sd_ = num_with_subnormal(s, a, 2)?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, true))
     }
     11 lognorm_inv |s, a, sv| {
