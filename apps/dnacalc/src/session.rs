@@ -1,6 +1,7 @@
 //! Opening a workbook into the one session, the macro level, addresses and the JSON of values.
 
 use crate::{Cli, Failure, fail};
+use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
     CalcMode, CalcScope, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
@@ -19,6 +20,8 @@ pub(crate) struct Book {
     pub(crate) session: HostSession,
     pub(crate) macros: Value,
     pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    /// Application state shared by Workbook_Open and later calls on this book.
+    _macro_runtime: Option<Rc<HostRuntime>>,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
@@ -105,18 +108,20 @@ pub(crate) fn open_with_answers(
         .vba_project(&Default::default())
         .map(|p| p.is_some())
         .unwrap_or(false);
-    let (macros, project) = match (cli.level.vba_policy(), has_project) {
-        (_, false) => (json!({"level": cli.level.key(), "project": false}), None),
+    let (macros, project, macro_runtime) = match (cli.level.vba_policy(), has_project) {
+        (_, false) => (json!({"level": cli.level.key(), "project": false}), None, None),
         (None, true) => (
             json!({"level": cli.level.key(), "project": true, "ran": false,
                    "reason": "the macro level is off: the file's VBA project does not run"}),
+            None,
             None,
         ),
         (Some(policy), true) => {
             let by = format!("dnacalc --macro-level {}", cli.level.key());
             let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
             // One run, one workbook: the project joins a runtime of its own, not the thread's default.
-            let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new());
+            let runtime = HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
             let mut prepare = || {
                 calc_host_vba::open_file_project(&placement, &grant, &mut session, &name, cli.steps, None)
             };
@@ -129,11 +134,13 @@ pub(crate) fn open_with_answers(
                     json!({"level": cli.level.key(), "project": true, "ran": true,
                            "policy": match policy { VbaPolicy::Guarded => "guarded", VbaPolicy::Full => "full" }}),
                     project,
+                    Some(runtime),
                 ),
                 Err(error) => (
                     json!({"level": cli.level.key(), "project": true, "ran": false,
                            "reason": error.to_string()}),
                     None,
+                    Some(runtime),
                 ),
             }
         }
@@ -142,6 +149,7 @@ pub(crate) fn open_with_answers(
         session,
         macros,
         project,
+        _macro_runtime: macro_runtime,
     })
 }
 
