@@ -292,12 +292,7 @@ End Sub
         }
         let calls = if let Some(handlers) = command {
             let record = project.run_procedure_with_dialog_answers(&mut session, "Probe.RunForm", &[], &answers);
-            if handlers {
-                assert!(matches!(record.outcome, calc_host_vba::Outcome::Refused { ref reason, .. }
-                    if reason.contains("lifecycle handlers") && reason.contains("dc-7dioy")), "{:?}", record.outcome);
-                assert!(record.dialogs.is_empty());
-                continue;
-            }
+            // With handlers, Initialize and Activate run on the macro's own run (CalcVBA 5dfceac87).
             assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
             record.dialogs
         } else {
@@ -314,7 +309,7 @@ End Sub
         };
         if close {
             assert!(failures.failures.is_empty(), "{failures:?}");
-            let expected = if command.is_some() { [None, None, Some(23.)] } else { [Some(17.), Some(19.), Some(23.)] };
+            let expected = if command == Some(false) { [None, None, Some(23.)] } else { [Some(17.), Some(19.), Some(23.)] };
             assert_eq!([value(1), value(2), value(3)], expected);
         } else {
             assert!(matches!(failures.failures.as_slice(), [failure]

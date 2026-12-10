@@ -32,6 +32,12 @@ pub use design::{
 /// (calc-host-vba `declare_form`), never authored.
 pub const CONTROL_EVENT: &str = "DnaCalcControlEvent";
 pub const CONTROL_EVENT_NAME: &str = "DnaCalcControlEventName";
+/// The form member that carries that event's arguments by position, read and written back by
+/// the generated handler (`UserForm_QueryClose`'s Cancel and CloseMode).
+pub const EVENT_ARGUMENT: &str = "DnaCalcEventArgument";
+/// The form member a form's generated `DnaCalcUnloadMe` calls for `Unload Me`: CalcVBA's
+/// `Unload` statement cannot reach a host form yet (frm1 for-calcvba.md item 7).
+pub const UNLOAD_MEMBER: &str = "DnaCalcUnload";
 
 /// A UserForm the application is being asked to present.
 pub struct FormWindow {
@@ -102,6 +108,7 @@ pub(crate) struct Form {
     dirty: Cell<bool>,
     focus: RefCell<Option<String>>,
     pending_event: RefCell<Option<String>>,
+    event_arguments: RefCell<Vec<Variant>>,
     attach_failure: RefCell<Option<String>>,
     unavailable_event: RefCell<Option<String>>,
     has_lifecycle_handlers: Cell<bool>,
@@ -152,6 +159,7 @@ pub(crate) fn attach(
         dirty: Cell::new(false),
         focus: RefCell::new(None),
         pending_event: RefCell::new(None),
+        event_arguments: RefCell::new(Vec::new()),
         attach_failure: RefCell::new(None),
         unavailable_event: RefCell::new(None),
         has_lifecycle_handlers: Cell::new(false),
@@ -248,11 +256,6 @@ impl Form {
         kind: DynamicMemberKind,
         args: &[DynamicCallArg],
     ) -> Result<Variant, TypedFault> {
-        if name.eq_ignore_ascii_case("Show") && self.has_lifecycle_handlers.get() {
-            return Err(refused(
-                "UserForm.Show cannot deliver lifecycle handlers inside this VBA run (dc-7dioy)",
-            ));
-        }
         let (values, names) = crate::projection::unpack_dynamic_args(args);
         if name.eq_ignore_ascii_case("Move") && names.iter().any(Option::is_some) {
             return Err(fault(446));
@@ -345,9 +348,7 @@ impl Form {
         }
         match input.event.as_str() {
             "close" => {
-                // The title bar's Close: QueryClose and Terminate are CalcVBA's (dc-v5vv1).
-                self.close();
-                self.initialized.set(false);
+                self.unload(0, context)?;
                 return Ok(());
             }
             "key" => return self.key(&input, context),
@@ -374,7 +375,7 @@ impl Form {
             "change" => {
                 let text = input.value.unwrap_or_default();
                 match kind {
-                    ControlKind::TextBox | ControlKind::ComboBox => control.set_text(&text, context)?,
+                    ControlKind::TextBox | ControlKind::ComboBox => control.set_text(&text, false, context)?,
                     ControlKind::ScrollBar | ControlKind::SpinButton => {
                         let number: i32 = text.parse().map_err(|_| refused("A scroll value that is not a number"))?;
                         control.invoke(Some("Value"), DynamicMemberKind::Let, &[Variant::from_i32(number)], context)?;
@@ -489,6 +490,58 @@ impl Form {
         result
     }
 
+    /// Run the form's `<control>_<event>` procedure with `arguments`; their values afterwards,
+    /// as the procedure left its ByRef parameters.
+    pub(crate) fn control_event_with(
+        &self,
+        control: &str,
+        event: &str,
+        arguments: Vec<Variant>,
+        context: &mut TypedContext,
+    ) -> Result<Vec<Variant>, TypedFault> {
+        let previous = self.event_arguments.replace(arguments);
+        let result = self.control_event(control, event, context);
+        let arguments = self.event_arguments.replace(previous);
+        result.map(|()| arguments)
+    }
+
+    /// Unload the form as the close box (`mode` 0) or `Unload` (1) does (Excel 20625, frm1
+    /// windows-answers): QueryClose, which may cancel, then Terminate. The controls go back to
+    /// their design; the next Show runs Initialize again.
+    pub(crate) fn unload(&self, mode: i16, context: &mut TypedContext) -> Result<bool, TypedFault> {
+        let answer = self.control_event_with(
+            "UserForm",
+            "QueryClose",
+            vec![Variant::from_i16(0), Variant::from_i16(mode)],
+            context,
+        )?;
+        let cancel = answer
+            .first()
+            .and_then(|value| crate::runtime::coerce_argument(value.clone(), &OxTy::Long).ok())
+            .and_then(|value| value.as_i32())
+            .unwrap_or(0);
+        if cancel != 0 {
+            return Ok(false);
+        }
+        self.close();
+        if self.initialized.replace(false) {
+            self.fire(1, context)?;
+        }
+        if let Some(design) = &self.design {
+            let controls = design
+                .controls
+                .iter()
+                .map(|control| Control::new(self.own.clone(), control.clone()))
+                .collect();
+            *self.controls.borrow_mut() = controls;
+            *self.caption.borrow_mut() = if design.caption.is_empty() { self.name.clone() } else { design.caption.clone() };
+        }
+        self.tag.borrow_mut().clear();
+        self.geometry.set([None; 4]);
+        *self.focus.borrow_mut() = None;
+        Ok(true)
+    }
+
     fn fire(&self, event: i32, context: &mut TypedContext) -> Result<(), TypedFault> {
         let owner = self
             .owner
@@ -580,24 +633,31 @@ impl Form {
             return Ok(());
         }
         self.fire(2, context)?;
-        let unloaded = self.visible();
-        if let Some(view) = view {
-            // The macro waits here while the person uses the form (Excel's modal Show).
-            while self.visible() {
-                self.flush()?;
-                let input = view
-                    .next_input()
-                    .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))?;
-                match input {
-                    Some(input) => self.input(&input, context)?,
-                    None => break,
+        match view {
+            // The macro waits here while the person uses the form (Excel's modal Show), until
+            // Hide, the close box or the window going away.
+            Some(view) => {
+                while self.visible() {
+                    self.flush()?;
+                    let input = view
+                        .next_input()
+                        .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))?;
+                    match input {
+                        Some(input) => self.input(&input, context)?,
+                        None => {
+                            self.unload(0, context)?;
+                            break;
+                        }
+                    }
                 }
             }
+            // The explicit close answer is the person pressing the close box.
+            None if self.visible() => {
+                self.unload(0, context)?;
+            }
+            None => {}
         }
         self.close();
-        if unloaded {
-            self.initialized.set(false);
-        }
         Ok(())
     }
 
@@ -614,7 +674,7 @@ impl Form {
             .iter()
             .position(|name| *name == folded)
         {
-            return self.geometry_member(index, kind, args);
+            return self.geometry_member(index, kind, args, context);
         }
         if let (Get, []) = (kind, args)
             && let Some(control) = self.control(name)
@@ -627,12 +687,26 @@ impl Form {
                 self.pending_event.borrow().clone().unwrap_or_default().as_str(),
             )),
             ("controls", Get, [key]) => ControlsCollection::item(self, key),
-            ("insidewidth", Get, []) => Ok(Variant::from_f32(
-                self.design.as_ref().map_or(228.0, |design| design.inside_width),
-            )),
-            ("insideheight", Get, []) if self.design.as_ref().is_some_and(|d| d.inside_height > 0.0) => {
-                Ok(Variant::from_f32(self.design.as_ref().map_or(0.0, |design| design.inside_height)))
+            (n, Get, [index]) if n == EVENT_ARGUMENT.to_ascii_lowercase() => {
+                let index = crate::runtime::coerce_argument(index.clone(), &OxTy::Long)
+                    .ok()
+                    .and_then(|value| value.as_i32())
+                    .ok_or_else(|| fault(13))?;
+                let arguments = self.event_arguments.borrow();
+                usize::try_from(index).ok().and_then(|index| arguments.get(index).cloned()).ok_or_else(|| fault(9))
             }
+            (n, Let, [index, value]) if n == EVENT_ARGUMENT.to_ascii_lowercase() => {
+                let index = crate::runtime::coerce_argument(index.clone(), &OxTy::Long)
+                    .ok()
+                    .and_then(|value| value.as_i32())
+                    .ok_or_else(|| fault(13))?;
+                let mut arguments = self.event_arguments.borrow_mut();
+                let slot = usize::try_from(index).ok().and_then(|index| arguments.get_mut(index)).ok_or_else(|| fault(9))?;
+                *slot = value.clone();
+                Ok(Variant::empty())
+            }
+            ("insidewidth", Get, []) => Ok(Variant::from_f32(self.inside(2))),
+            ("insideheight", Get, []) => Ok(Variant::from_f32(self.inside(3))),
             ("backcolor" | "forecolor", Get, []) => {
                 let design = self.design.clone().unwrap_or_default();
                 let color = if folded == "backcolor" { design.back_color } else { design.fore_color };
@@ -644,6 +718,10 @@ impl Form {
                 Ok(Variant::empty())
             }
             ("show", Method, _) => self.show(args, context),
+            (n, Method, []) if n == UNLOAD_MEMBER.to_ascii_lowercase() => {
+                self.unload(1, context)?;
+                Ok(Variant::empty())
+            }
             ("hide", Method, []) => {
                 self.close();
                 Ok(Variant::empty())
@@ -655,12 +733,18 @@ impl Form {
             ("move", Method, values) if (1..=4).contains(&values.len()) => {
                 self.dirty.set(true);
                 let mut geometry = self.geometry.get();
+                let mut sized = false;
                 for (index, value) in values.iter().enumerate() {
                     if value.as_error_code() != Some(0x8002_0004_u32 as i32) || index == 0 {
                         geometry[index] = Some(coordinate(value, index)?);
+                        sized |= index >= 2;
                     }
                 }
                 self.geometry.set(geometry);
+                // Excel 20625: one Resize for a Move that sizes; none for Left and Top only.
+                if sized && self.initialized.get() {
+                    self.fire(4, context)?;
+                }
                 Ok(Variant::empty())
             }
             ("caption" | "tag", Let, [arg]) => {
@@ -687,38 +771,77 @@ impl Form {
         index: usize,
         kind: DynamicMemberKind,
         args: &[Variant],
+        context: &mut TypedContext,
     ) -> Result<Variant, TypedFault> {
         use DynamicMemberKind::{Get, Let};
         let mut geometry = self.geometry.get();
         match (kind, args) {
-            (Get, []) => geometry[index]
-                .or_else(|| match index {
-                    0 | 1 => Some(0.0),
-                    // Excel 20625 reports Width 240 for a form whose InsideWidth is 228 (smc7).
-                    2 => Some(self.design.as_ref().map_or(228.0, |design| design.inside_width) + 12.0),
-                    _ => None,
-                })
-                .map(Variant::from_f32)
-                .ok_or_else(|| {
-                    refused("UserForm.Height before it is set awaits Excel's caption and border height")
-                }),
+            (Get, []) => Ok(Variant::from_f32(geometry[index].unwrap_or_else(|| self.outside(index)))),
             (Let, [value]) => {
-                geometry[index] = Some(coordinate(value, index)?);
+                let mut value = coordinate(value, index)?;
+                // Excel 20625: Width = 10 makes 102, Height = 0 makes 29.25 (the frame alone).
+                if index == 2 {
+                    value = value.max(102.0);
+                } else if index == 3 {
+                    value = value.max(FRAME_PIXELS[1] as f32 * 0.75);
+                }
+                geometry[index] = Some(value);
                 self.geometry.set(geometry);
                 self.dirty.set(true);
+                if index >= 2 && self.initialized.get() {
+                    self.fire(4, context)?;
+                }
                 Ok(Variant::empty())
             }
             _ => Err(fault(450)),
         }
     }
+
+    /// The design's inside width (2) or height (3) in points.
+    fn designed_inside(&self, index: usize) -> f32 {
+        match (&self.design, index) {
+            (Some(design), 2) if design.inside_width > 0.0 => design.inside_width,
+            (Some(design), 3) if design.inside_height > 0.0 => design.inside_height,
+            // A new form in the designer: ClientWidth 4560, ClientHeight 3015 twips.
+            (_, 2) => 228.0,
+            _ => 150.75,
+        }
+    }
+
+    /// Left, Top, Width or Height before code sets it. Excel 20625 at 96 dpi (frm1
+    /// windows-answers section 1): the window is the inside in pixels plus 16 x 39 pixels of
+    /// border and caption, so a 228 x 150.75 inside makes 240 x 180.
+    fn outside(&self, index: usize) -> f32 {
+        match index {
+            0 | 1 => 0.0,
+            _ => (points_to_pixels(self.designed_inside(index)) + FRAME_PIXELS[index - 2]) as f32 * 0.75,
+        }
+    }
+
+    /// InsideWidth (2) or InsideHeight (3): the window's whole pixels less the frame.
+    fn inside(&self, index: usize) -> f32 {
+        match self.geometry.get()[index] {
+            Some(outside) => (points_to_pixels(outside) - FRAME_PIXELS[index - 2]).max(0) as f32 * 0.75,
+            None => self.designed_inside(index),
+        }
+    }
+}
+
+/// A form window's border and caption in pixels at 96 dpi: 8 left and right, 31 above and 8 below.
+const FRAME_PIXELS: [i32; 2] = [16, 39];
+
+/// Points to whole pixels at 96 dpi, as Excel sizes a form's window (200 points make 267).
+fn points_to_pixels(points: f32) -> i32 {
+    (f64::from(points) * 96.0 / 72.0).round() as i32
 }
 
 fn coordinate(value: &Variant, index: usize) -> Result<f32, TypedFault> {
     crate::runtime::coerce_argument(value.clone(), &OxTy::Single)
         .ok()
         .and_then(|value| value.as_f32())
-        .filter(|value| value.is_finite() && (index < 2 || *value > 0.0))
+        .filter(|value| value.is_finite())
         .ok_or_else(|| fault(5))
+        .and_then(|value| if index >= 2 && value < 0.0 { Err(fault(380)) } else { Ok(value) })
 }
 
 impl Drop for Form {
@@ -743,7 +866,8 @@ impl HostObjectServices for Form {
         if event.interface != self.events {
             return Err(438);
         }
-        if matches!(event.name.as_str(), "Initialize" | "Activate") {
+        // Excel 20625 never raised Deactivate for a form (frm1 windows-answers).
+        if matches!(event.name.as_str(), "Initialize" | "Activate" | "Terminate" | "Resize" | "Deactivate") {
             self.has_lifecycle_handlers.set(true);
         } else if event.name == CONTROL_EVENT {
         } else {
@@ -796,8 +920,7 @@ pub(crate) fn pump(context: &mut TypedContext) -> Result<(), TypedFault> {
         if form.visible() {
             form.fire(2, context)?;
             if form.headless.get() {
-                form.close();
-                form.initialized.set(false);
+                form.unload(0, context)?;
             }
         }
     }
@@ -988,3 +1111,4 @@ pub(crate) fn dynamic_selector(
     };
     Ok((name, kind))
 }
+
