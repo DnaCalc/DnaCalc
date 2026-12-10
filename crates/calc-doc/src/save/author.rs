@@ -1366,6 +1366,8 @@ pub(super) fn plan(
                 .definitions()
                 .hidden_rows(sheet.id(), 1, 1048576)
                 .ne(model.definitions().hidden_rows(sheet.id(), 1, 1048576))
+                || base.definitions().axis_layouts().default_row_height(sheet.id())
+                    != model.definitions().axis_layouts().default_row_height(sheet.id())
                 || model
                     .definitions()
                     .styles()

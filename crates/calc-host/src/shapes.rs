@@ -551,12 +551,23 @@ impl HostState {
         }
         format
             .size()
-            .or_else(|| {
-                self.loaded()
-                    .sheet(sheet)
-                    .and_then(|s| s.geometry().default_row_height)
-            })
-            .unwrap_or_else(|| crate::facts::default_row_points(self.styles()))
+            .unwrap_or_else(|| self.default_row_points(sheet))
+    }
+
+    pub(crate) fn default_row_points(&self, sheet: SheetId) -> f64 {
+        self.model()
+            .definitions()
+            .axis_layouts()
+            .default_row_height(sheet)
+            .map(calc_doc_model::FiniteNumber::get)
+            .unwrap_or_else(|| self.imported_row_points(sheet))
+    }
+
+    fn imported_row_points(&self, sheet: SheetId) -> f64 {
+        self.loaded()
+            .sheet(sheet)
+            .and_then(|s| s.geometry().default_row_height)
+            .unwrap_or_else(|| self.default_font_row_points())
     }
 
     /// The sheet's x offset, in points, of the left edge of zero-based `column`.
@@ -1867,6 +1878,17 @@ impl Frame {
 /// found anew in the new sizes. A plain two-cell anchor moves and sizes with its cells as it is. Empty when nothing
 /// changes.
 pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -> Vec<CellEdit> {
+    let row_default = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::DefaultRowHeight {
+            sheet: owner,
+            height,
+        } if *owner == sheet => Some(
+            height
+                .map(calc_doc_model::FiniteNumber::get)
+                .unwrap_or_else(|| host.imported_row_points(sheet)),
+        ),
+        _ => None,
+    });
     use calc_doc_model::Axis;
     let changed: std::collections::BTreeMap<(bool, u32), calc_doc_model::AxisFormat> = edits
         .iter()
@@ -1877,7 +1899,7 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             _ => None,
         })
         .collect();
-    if changed.is_empty() {
+    if changed.is_empty() && row_default.is_none() {
         return Vec::new();
     }
     let layouts = host.model().definitions().axis_layouts();
@@ -1891,13 +1913,18 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         )
     };
     let row_new = |r: u32| {
-        host.row_points_of(
-            sheet,
-            changed
-                .get(&(true, r))
-                .copied()
-                .unwrap_or_else(|| layouts.get(sheet, Axis::Rows, r)),
-        )
+        let format = changed
+            .get(&(true, r))
+            .copied()
+            .unwrap_or_else(|| layouts.get(sheet, Axis::Rows, r));
+        if format.hidden() {
+            0.0
+        } else {
+            format
+                .size()
+                .or(row_default)
+                .unwrap_or_else(|| host.default_row_points(sheet))
+        }
     };
     let x_new = |p: &DrawingPoint| {
         (1..=p.column).map(column_new).sum::<f64>() + p.column_offset as f64 / EMU_PER_POINT

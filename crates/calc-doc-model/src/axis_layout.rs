@@ -68,6 +68,7 @@ impl AxisFormat {
 pub struct AxisLayouts {
     rows: BTreeMap<(SheetId, u32), AxisFormat>,
     columns: BTreeMap<(SheetId, u32), AxisFormat>,
+    default_row_heights: BTreeMap<SheetId, FiniteNumber>,
     summary_before: std::collections::BTreeSet<(SheetId, bool)>,
 }
 impl AxisLayouts {
@@ -125,11 +126,27 @@ impl AxisLayouts {
         }
     }
     pub fn sheets(&self) -> impl Iterator<Item = SheetId> + '_ {
-        self.rows.keys().chain(self.columns.keys()).map(|(s, _)| *s)
+        self.rows
+            .keys()
+            .chain(self.columns.keys())
+            .map(|(s, _)| *s)
+            .chain(self.default_row_heights.keys().copied())
+    }
+    /// An authored change to the default row height, in points.
+    pub fn default_row_height(&self, sheet: SheetId) -> Option<FiniteNumber> {
+        self.default_row_heights.get(&sheet).copied()
+    }
+    pub(crate) fn set_default_row_height(&mut self, sheet: SheetId, height: Option<FiniteNumber>) {
+        if let Some(height) = height {
+            self.default_row_heights.insert(sheet, height);
+        } else {
+            self.default_row_heights.remove(&sheet);
+        }
     }
     pub fn without_sheet(&mut self, sheet: SheetId) {
         self.rows.retain(|(s, _), _| *s != sheet);
         self.columns.retain(|(s, _), _| *s != sheet);
+        self.default_row_heights.remove(&sheet);
         self.summary_before.retain(|(s, _)| *s != sheet);
     }
     pub fn moved(&self, edit: AxisEdit) -> Self {
@@ -282,6 +299,11 @@ impl AxisLayouts {
         let mut visible = Self {
             rows: bands(Axis::Rows),
             columns: bands(Axis::Columns),
+            default_row_heights: self
+                .default_row_heights
+                .range(sheet..=sheet)
+                .map(|(&sheet, &height)| (sheet, height))
+                .collect(),
             summary_before: self
                 .summary_before
                 .range((sheet, false)..=(sheet, true))

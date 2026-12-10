@@ -205,15 +205,19 @@ impl WorkbookAutomation {
                 // The widened region is what the filter's header buttons and hidden rows touch.
                 self.guard_area(session, area)?;
             }
-            // Excel refuses a macro turning AutoFilter on or off on a protected sheet, AllowFiltering or not
-            // (ww24/b case 1, autofilterToggle); AllowFiltering is for changing an existing filter's criteria
-            // (dc-l74t0).
-            let toggles = field.is_none() || existing.is_none();
-            if let Some(held) = session.host().sheet_protection(sheet)
-                && !held.user_interface_only
-                && (toggles || !held.allows(crate::Allow::Filtering))
+            // On a protected sheet Excel refuses a macro every Range.AutoFilter (on, off or a criterion), AllowFiltering
+            // or not; AllowFiltering is for a person's drop-down arrows. Only UserInterfaceOnly lets it through
+            // (ww24/b case 1; mvf1 W4, docs/plan/windows-evidence/mvf1; dc-l74t0, dc-irelq).
+            if session
+                .host()
+                .sheet_protection(sheet)
+                .is_some_and(|held| !held.user_interface_only)
             {
-                return Err(error_1004());
+                return Err(AutoError::excel(
+                    1004,
+                    "You cannot use this command on a protected sheet. To use this command, you must first unprotect \
+                     the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.",
+                ));
             }
             let change = match field {
                 None if existing.is_some() => FilterChange::Remove,

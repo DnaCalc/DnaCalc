@@ -118,6 +118,13 @@ pub enum CellEdit {
     Sheet(calc_doc_model::SheetEdit),
     /// Changes a physical row height, column width or hidden flag.
     AxisFormat(calc_doc_model::AxisFormatEdit),
+    /// Change the default row height in points, or restore the worksheet's imported default.
+    DefaultRowHeight {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// The authored height, or no override to the imported default.
+        height: Option<calc_doc_model::FiniteNumber>,
+    },
     /// Changes a worksheet window's frozen leading bands without changing cells.
     PaneLayout {
         /// The worksheet to edit.
@@ -258,6 +265,10 @@ impl CellEdit {
             },
             CellEdit::Sheet(edit) => WorkbookOp::EditSheet(edit.clone()),
             CellEdit::AxisFormat(edit) => WorkbookOp::SetAxisFormat(edit.clone()),
+            CellEdit::DefaultRowHeight { sheet, height } => WorkbookOp::SetDefaultRowHeight {
+                sheet: *sheet,
+                height: *height,
+            },
             CellEdit::PaneLayout { sheet, layout } => WorkbookOp::SetPaneLayout {
                 sheet: *sheet,
                 layout: *layout,
@@ -1295,7 +1306,9 @@ fn stage_slice<T>(
     let facts_changed = batch.operations.iter().any(|op| {
         matches!(
             op,
-            WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetAutoFilter { .. }
+            WorkbookOp::SetAxisFormat(_)
+                | WorkbookOp::SetDefaultRowHeight { .. }
+                | WorkbookOp::SetAutoFilter { .. }
         )
     });
     // A cell rewritten with its own literal changes no input; its readers are still pending.

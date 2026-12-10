@@ -591,7 +591,7 @@ impl WireOp {
             WorkbookOp::SetAutoFilter { .. } => {
                 unreachable!("AutoFilter is refused before encoding")
             }
-            WorkbookOp::SetAxisFormat(_) => {
+            WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetDefaultRowHeight { .. } => {
                 unreachable!("wire version 1 refuses physical dimensions before encoding")
             }
             WorkbookOp::SetTextSources(_)

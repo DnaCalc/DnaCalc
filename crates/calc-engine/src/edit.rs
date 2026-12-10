@@ -424,7 +424,8 @@ pub fn prepare_edit<'s, 'r>(
             // reference become pending when the change is committed.
             WorkbookOp::SetIteration(_) => {}
             WorkbookOp::SetAxisFormat(edit) => require_sheet(inputs, operation, edit.sheet())?,
-            WorkbookOp::SetAutoFilter { sheet, .. }
+            WorkbookOp::SetDefaultRowHeight { sheet, .. }
+            | WorkbookOp::SetAutoFilter { sheet, .. }
             | WorkbookOp::SetPageSetup { sheet, .. }
             | WorkbookOp::SetValidations { sheet, .. }
             | WorkbookOp::SetScenarios { sheet, .. }
@@ -599,6 +600,7 @@ pub fn prepare_edit<'s, 'r>(
             matches!(
                 op,
                 WorkbookOp::SetAxisFormat(_)
+                    | WorkbookOp::SetDefaultRowHeight { .. }
                     | WorkbookOp::SetAutoFilter { .. }
                     | WorkbookOp::SetDataModel(_)
             )
@@ -807,6 +809,7 @@ fn structural_moves(
                 | WorkbookOp::RestoreNames(_)
                 | WorkbookOp::SetIteration(_)
                 | WorkbookOp::SetAxisFormat(_)
+                | WorkbookOp::SetDefaultRowHeight { .. }
                 | WorkbookOp::SetPageSetup { .. }
                 | WorkbookOp::SetValidations { .. }
                 | WorkbookOp::SetScenarios { .. }
@@ -850,6 +853,7 @@ fn structural_moves(
             | WorkbookOp::RestoreNames(_)
             | WorkbookOp::SetIteration(_)
             | WorkbookOp::SetAxisFormat(_)
+            | WorkbookOp::SetDefaultRowHeight { .. }
             | WorkbookOp::SetPageSetup { .. }
             | WorkbookOp::SetValidations { .. }
             | WorkbookOp::SetScenarios { .. }

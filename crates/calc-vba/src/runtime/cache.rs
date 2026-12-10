@@ -9,6 +9,7 @@ pub struct OwnedSession {
     spreadsheet: Option<Arc<spreadsheet::SpreadsheetHost>>,
     bound: Vec<calcvba_host_api::BoundProcedure>,
     catalogue: Vec<calcvba_host_api::Procedure>,
+    document_catalogue: Vec<calcvba_host_api::Procedure>,
     typed: Vec<Option<typed::TypedEntry>>,
     event_project: bool,
     /// Reason a document function uses the dynamic runtime. The owning entry requires a
@@ -41,7 +42,8 @@ impl OwnedSession {
                 calcvba_host_api::BoundProcedure::from_provider(bound.clone(), bound.generation())
             })
             .collect();
-        let catalogue = neutral::catalogue(&inner);
+        let catalogue = neutral::catalogue(&inner, inner.procedures());
+        let document_catalogue = neutral::catalogue(&inner, inner.document_procedures());
         let typed = typed::entries(&inner, &functions, &bound);
         let mut dynamic = vec![None; functions.len()];
         if event_project {
@@ -79,6 +81,7 @@ impl OwnedSession {
             dynamic,
             typed,
             catalogue,
+            document_catalogue,
             inner: std::rc::Rc::new(inner),
             functions,
             spreadsheet,

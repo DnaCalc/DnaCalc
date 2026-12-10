@@ -37,24 +37,33 @@ pub enum ProtectedEdit<'a> {
 /// Index into [`SheetProtection::allow`]: the Allow* arguments of `Worksheet.Protect`, in order.
 #[derive(Clone, Copy, Debug)]
 pub enum Allow {
+    /// AllowFormattingCells.
     FormattingCells = 0,
+    /// AllowInsertingColumns.
     InsertingColumns = 3,
+    /// AllowInsertingRows.
     InsertingRows = 4,
+    /// AllowDeletingColumns.
     DeletingColumns = 6,
+    /// AllowDeletingRows.
     DeletingRows = 7,
+    /// AllowSorting.
     Sorting = 8,
+    /// AllowFiltering.
     Filtering = 9,
 }
 
 /// A sheet's protection for contents as it is now.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetProtection {
+    /// `UserInterfaceOnly`: programs may edit; held for the session only.
     pub user_interface_only: bool,
     /// The eleven Allow* flags, in `Worksheet.Protect` argument order.
     pub allow: [bool; 11],
 }
 
 impl SheetProtection {
+    /// Whether the Allow* argument `flag` was given as True.
     pub fn allows(&self, flag: Allow) -> bool {
         self.allow[flag as usize]
     }

@@ -1604,8 +1604,49 @@ pub(crate) fn axis_format_edits(
     size_bits: Option<u64>,
     hidden: Option<bool>,
 ) -> Result<Vec<CellEdit>, String> {
+    if rows
+        && first == 1
+        && count == Axis::Rows.size()
+        && hidden.is_none()
+        && let Some(size) = size_bits
+    {
+        return whole_sheet_row_height(host, sheet, f64::from_bits(size));
+    }
     let formats = axis_formats(host, sheet, rows, first, count, size_bits, hidden)?;
     Ok(axis_edits_with_drawings(host, sheet, formats))
+}
+
+fn whole_sheet_row_height(
+    host: &HostState,
+    sheet: SheetId,
+    points: f64,
+) -> Result<Vec<CellEdit>, String> {
+    check_dimension_sheet(host, sheet)?;
+    check_row_visibility(host, sheet, 1, Axis::Rows.size(), true)?;
+    let height = stored_axis_size(true, points)?
+        .and_then(calc_doc_model::FiniteNumber::new)
+        .ok_or("Hiding every row with a zero height is not modelled (dc-xki2a)")?;
+    let layouts = host.model().definitions().axis_layouts();
+    let mut edits = Vec::new();
+    if layouts.default_row_height(sheet) != Some(height) {
+        edits.push(CellEdit::DefaultRowHeight {
+            sheet,
+            height: Some(height),
+        });
+    }
+    for (row, old) in layouts.bands(sheet, Axis::Rows) {
+        let next = old
+            .with_size(Some(height.get()), false)
+            .expect("validated height")
+            .with_hidden(false);
+        if next != old {
+            edits.push(CellEdit::AxisFormat(
+                crate::AxisFormatEdit::new(sheet, Axis::Rows, row, next).expect("stored row"),
+            ));
+        }
+    }
+    edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
+    Ok(edits)
 }
 
 /// Prepare column visibility for inclusive ranges, preserving drawings against the final widths.
@@ -1697,16 +1738,7 @@ fn axis_formats(
     size_bits: Option<u64>,
     hidden: Option<bool>,
 ) -> Result<Vec<crate::AxisFormatEdit>, String> {
-    if host.model().sheet_by_id(sheet).is_none() {
-        return Err("The sheet is unavailable".into());
-    }
-    let loaded = host.loaded().sheet(sheet);
-    if loaded.is_some_and(|s| s.geometry().outline_unsupported) {
-        return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
-    }
-    if host.sheet_edit_refused(sheet) {
-        return Err("Dimensions on a protected sheet are not available here".to_owned());
-    }
+    check_dimension_sheet(host, sheet)?;
     let axis = if rows {
         crate::Axis::Rows
     } else {
@@ -1720,41 +1752,14 @@ fn axis_formats(
     if count > 16_384 {
         return Err("Change at most 16384 rows or columns at once".to_owned());
     }
-    if rows
-        && (hidden.is_some() || size_bits.is_some())
-        && host
-            .model()
-            .definitions()
-            .auto_filter(sheet)
-            .is_some_and(|f| {
-                f.unsupported && first <= f.area.last().row() && last > f.area.first().row()
-            })
-    {
-        return Err("Row visibility for imported filter metadata is not modelled (dc-971p); nothing changed".into());
-    }
-    if rows
-        && host
-            .model()
-            .definitions()
-            .hidden_rows(sheet, first, last)
-            .any(|(row, why)| {
-                why == crate::RowHidden::Filtered
-                    && (!host
-                        .model()
-                        .definitions()
-                        .auto_filter(sheet)
-                        .is_some_and(|f| f.filtered_rows.contains(&row))
-                        || host.model().definitions().tables().iter().any(|t| {
-                            t.sheet == sheet
-                                && row > t.area.first().row()
-                                && row <= t.area.last().row()
-                        }))
-            })
-    {
-        return Err(
-            "Rows hidden by an imported table filter cannot be resized or shown here (dc-971p)"
-                .into(),
-        );
+    if rows {
+        check_row_visibility(
+            host,
+            sheet,
+            first,
+            last,
+            hidden.is_some() || size_bits.is_some(),
+        )?;
     }
     let size = size_bits
         .map(|b| {
@@ -1799,6 +1804,45 @@ fn axis_formats(
         }
     }
     Ok(edits)
+}
+
+fn check_dimension_sheet(host: &HostState, sheet: SheetId) -> Result<(), String> {
+    if host.model().sheet_by_id(sheet).is_none() {
+        return Err("The sheet is unavailable".into());
+    }
+    if host.loaded().sheet(sheet).is_some_and(|s| s.geometry().outline_unsupported) {
+        return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
+    }
+    if host.sheet_edit_refused(sheet) {
+        return Err("Dimensions on a protected sheet are not available here".into());
+    }
+    Ok(())
+}
+
+fn check_row_visibility(
+    host: &HostState,
+    sheet: SheetId,
+    first: u32,
+    last: u32,
+    changes_visibility: bool,
+) -> Result<(), String> {
+    let definitions = host.model().definitions();
+    let filter = definitions.auto_filter(sheet);
+    if changes_visibility && filter.is_some_and(|f| {
+        f.unsupported && first <= f.area.last().row() && last > f.area.first().row()
+    }) {
+        return Err("Row visibility for imported filter metadata is not modelled (dc-971p); nothing changed".into());
+    }
+    if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
+        why == crate::RowHidden::Filtered
+            && (!filter.is_some_and(|f| f.filtered_rows.contains(&row))
+                || definitions.tables().iter().any(|t| {
+                    t.sheet == sheet && row > t.area.first().row() && row <= t.area.last().row()
+                }))
+    }) {
+        return Err("Rows hidden by an imported table filter cannot be resized or shown here (dc-971p)".into());
+    }
+    Ok(())
 }
 
 /// The save appends cell style formats and cannot rewrite the ones the file holds: a write to one is refused, as

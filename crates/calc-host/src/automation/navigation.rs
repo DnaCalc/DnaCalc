@@ -1,7 +1,6 @@
 //! Workbook collections and Range geometry, resolved against the current session on every call.
 use super::*;
 use calc_object_model::ReportItem;
-use calc_session_types::SheetBoundary;
 
 const XL_CELL_TYPE_LAST_CELL: i64 = 11;
 const XL_CELL_TYPE_ALL_VALIDATION: i64 = -4174;
