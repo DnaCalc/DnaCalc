@@ -1037,6 +1037,11 @@ pub enum Request {
     LoadAddin {
         path: String,
     },
+    /// Load a workbook add-in on the server under the level chosen for the file.
+    LoadVbaAddin {
+        path: String,
+        level: MacroSecurity,
+    },
     /// The native host unloads the add-in it loaded from `path`.
     UnloadAddin {
         path: String,
@@ -1483,6 +1488,9 @@ pub struct AddinList {
     /// The person closed the file dialog without choosing: nothing changed.
     #[serde(default)]
     pub cancelled: bool,
+    /// Macro levels the host offers when loading a VBA add-in by path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vba_levels: Vec<MacroSecurity>,
     pub loaded: Vec<LoadedAddin>,
 }
 

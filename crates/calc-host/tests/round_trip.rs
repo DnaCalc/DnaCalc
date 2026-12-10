@@ -30968,7 +30968,8 @@ fn dc_971p_38__service_measured_text_classes_use_the_canonical_sort_route() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_38__equal_rich_text_keeps_distinct_runs_phonetics_and_axis_history() {
     use calc_host::{SortKey, WorkbookCommand as W};
-    let xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>3</v></c><c r="B1" t="inlineStr"><is><r><rPr><b/></rPr><t>same</t></r></is></c><c r="C1"><f>A1*10</f></c></row><row r="2"><c r="A2"><v>1</v></c><c r="B2" t="inlineStr"><is><r><rPr><i/></rPr><t>same</t></r></is></c><c r="C2"><f>A2*10</f></c></row><row r="3"><c r="A3"><v>2</v></c><c r="B3" ph="1" t="inlineStr"><is><t>same</t><rPh sb="0" eb="4"><t>reading</t></rPh><phoneticPr fontId="0" type="Hiragana"/></is></c><c r="C3"><f>A3*10</f></c></row><row r="5"><c r="E5"><f>C1+C2+C3</f></c></row></sheetData></worksheet>"#;
+    // The loaded caches match the values recalculated after Undo, so Save can copy the sheet XML.
+    let xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>3</v></c><c r="B1" t="inlineStr"><is><r><rPr><b/></rPr><t>same</t></r></is></c><c r="C1"><f>A1*10</f><v>30</v></c></row><row r="2"><c r="A2"><v>1</v></c><c r="B2" t="inlineStr"><is><r><rPr><i/></rPr><t>same</t></r></is></c><c r="C2"><f>A2*10</f><v>10</v></c></row><row r="3"><c r="A3"><v>2</v></c><c r="B3" ph="1" t="inlineStr"><is><t>same</t><rPh sb="0" eb="4"><t>reading</t></rPh><phoneticPr fontId="0" type="Hiragana"/></is></c><c r="C3"><f>A3*10</f><v>20</v></c></row><row r="5"><c r="E5"><f>C1+C2+C3</f><v>60</v></c></row></sheetData></worksheet>"#;
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |_| xml.into());
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();

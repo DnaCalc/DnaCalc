@@ -97,3 +97,8 @@ Toolbar
 Protection
 # Chart.FullSeriesCollection collection object (dc-oxh8w.3); regenerate excel.json on Windows.
 FullSeriesCollection
+
+# Worksheet pivot report collections and cache refresh (dc-xki2a)
+PivotTables
+PivotTable
+PivotCache
