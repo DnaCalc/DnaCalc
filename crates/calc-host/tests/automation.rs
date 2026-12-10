@@ -3690,6 +3690,206 @@ fn blank_report() -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef) {
     (host, model, sheet)
 }
 
+/// Excel 16.0.20625, mac1 cases 66–68 and 81. A failed search leaves the final trial in the changing cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__goal_seek_uses_the_workbook_calculation_and_keeps_the_last_trial() {
+    let (host, model, _) = blank_report();
+    let input = range(&model, "A1");
+    let target = range(&model, "B1");
+    let unrelated = range(&model, "E1");
+    let seek = |goal| {
+        invoke_kind(
+            &model,
+            &target,
+            "GoalSeek",
+            InvokeKind::Method,
+            vec![goal, AutoValue::Object(input.clone())],
+        )
+    };
+    fill(&host, (1, 2), &[&["=3*A1+2"]]);
+    fill(&host, (1, 4), &[&["4", "=D1*2"]]);
+    let result = seek(AutoValue::text("17"));
+    assert!(matches!(result, Ok(AutoValue::Bool(true))), "{result:?}");
+    assert!(matches!(
+        invoke(&model, &input, "Value2", vec![]),
+        Ok(AutoValue::R8(value)) if (value - 5.0).abs() < 1e-12
+    ));
+    assert!(matches!(
+        invoke(&model, &target, "Value2", vec![]),
+        Ok(AutoValue::R8(value)) if (value - 17.0).abs() < 1e-12
+    ));
+
+    fill(&host, (1, 1), &[&["1", "=7+0*A1"]]);
+    assert!(matches!(
+        seek(AutoValue::R8(0.0)),
+        Ok(AutoValue::Bool(false))
+    ));
+    assert!(
+        matches!(invoke(&model, &input, "Value2", vec![]), Ok(AutoValue::R8(x)) if (x + 335543.32).abs() < 1e-8)
+    );
+    assert!(matches!(
+        invoke(&model, &target, "Value2", vec![]),
+        Ok(AutoValue::R8(7.0))
+    ));
+
+    fill(&host, (1, 1), &[&["1", "=3*A1+2"]]);
+    invoke_kind(
+        &model,
+        &model.application(),
+        "Calculation",
+        InvokeKind::Put,
+        vec![AutoValue::I4(-4135)],
+    )
+    .unwrap();
+    enter_held(&host, at(&host, 1, 4), "5");
+    assert!(matches!(
+        invoke(&model, &unrelated, "Value2", vec![]),
+        Ok(AutoValue::R8(8.0))
+    ));
+    assert!(matches!(
+        seek(AutoValue::R8(17.0)),
+        Ok(AutoValue::Bool(true))
+    ));
+    assert!(matches!(
+        invoke(&model, &unrelated, "Value2", vec![]),
+        Ok(AutoValue::R8(10.0))
+    ));
+
+    for invalid in ["'1", "TRUE", "#DIV/0!", "=1"] {
+        enter(&host, at(&host, 1, 1), invalid);
+        let revision = host.session.borrow().host().revision();
+        let error = seek(AutoValue::R8(17.0)).unwrap_err();
+        assert_eq!(error.number(), 1004, "{invalid}: {error:?}");
+        assert_eq!(error.description(), "Reference isn't valid.");
+        assert_eq!(host.session.borrow().host().revision(), revision);
+    }
+
+    let added = obj(invoke_kind(
+        &model,
+        &worksheets(&model),
+        "Add",
+        InvokeKind::Method,
+        vec![],
+    )
+    .unwrap());
+    let other_input = obj(invoke(&model, &added, "Range", vec![AutoValue::text("A1")]).unwrap());
+    invoke_kind(
+        &model,
+        &other_input,
+        "Value2",
+        InvokeKind::Put,
+        vec![AutoValue::R8(1.0)],
+    )
+    .unwrap();
+    let formula = format!("=3*'{}'!A1+2", text(&model, &added, "Name"));
+    invoke_kind(
+        &model,
+        &target,
+        "Formula",
+        InvokeKind::Put,
+        vec![AutoValue::text(&formula)],
+    )
+    .unwrap();
+    let result = invoke_kind(
+        &model,
+        &target,
+        "GoalSeek",
+        InvokeKind::Method,
+        vec![AutoValue::R8(17.0), AutoValue::Object(other_input.clone())],
+    );
+    assert!(matches!(result, Ok(AutoValue::Bool(true))), "{result:?}");
+    assert!(matches!(
+        invoke(&model, &other_input, "Value2", vec![]),
+        Ok(AutoValue::R8(5.0))
+    ));
+}
+
+/// Excel 16.0.20625, mac1 case 70. SheetCalculate runs after all trials and reads the final cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__goal_seek_delivers_calculate_after_the_search_without_change() {
+    struct Observations {
+        inputs: [CellKey; 2],
+        calculated: RefCell<Vec<(f64, f64)>>,
+        changes: Cell<usize>,
+    }
+    impl WorkbookEventObserver for Observations {
+        fn worksheet_change(
+            &self,
+            _: &mut HostSession,
+            _: calc_value::SheetId,
+            _: &[calc_value::GridArea],
+        ) -> Result<(), String> {
+            self.changes.set(self.changes.get() + 1);
+            Ok(())
+        }
+        fn worksheet_calculate(
+            &self,
+            session: &mut HostSession,
+            _: calc_value::SheetId,
+        ) -> Result<(), String> {
+            let values = project(
+                session.host(),
+                &ProjectionRequest {
+                    cells: self.inputs.to_vec(),
+                },
+            )
+            .map_err(|why| why.to_string())?;
+            let read = |slot: usize| match values.cells()[slot].value() {
+                ProjectedValue::Literal(value) | ProjectedValue::Calculated { value, .. } => {
+                    value.as_number().ok_or_else(|| "expected a number".into())
+                }
+                value => Err(format!("expected a current value, found {value:?}")),
+            };
+            self.calculated.borrow_mut().push((read(0)?, read(1)?));
+            Ok(())
+        }
+    }
+    for (mode, start, count) in [
+        (-4105, "1", 8),
+        (-4135, "1", 8),
+        (-4105, "5", 1),
+        (-4135, "5", 1),
+    ] {
+        let (host, model, _) = blank_report();
+        fill(&host, (1, 1), &[&[start, "=3*A1+2"]]);
+        invoke_kind(
+            &model,
+            &model.application(),
+            "Calculation",
+            InvokeKind::Put,
+            vec![AutoValue::I4(mode)],
+        )
+        .unwrap();
+        let observed = Rc::new(Observations {
+            inputs: [at(&host, 1, 1), at(&host, 1, 2)],
+            calculated: RefCell::default(),
+            changes: Cell::new(0),
+        });
+        host.session
+            .borrow_mut()
+            .add_workbook_event_observer(observed.clone());
+        let output = invoke_kind(
+            &model,
+            &range(&model, "B1"),
+            "GoalSeek",
+            InvokeKind::Method,
+            vec![AutoValue::R8(17.0), AutoValue::Object(range(&model, "A1"))],
+        );
+        assert!(matches!(output, Ok(AutoValue::Bool(true))), "{output:?}");
+        assert_eq!(observed.changes.get(), 0);
+        assert_eq!(&*observed.calculated.borrow(), &vec![(5.0, 17.0); count]);
+        assert!(
+            host.session
+                .borrow()
+                .workbook_event_failures()
+                .failures
+                .is_empty()
+        );
+    }
+}
+
 fn fill(host: &Host, top_left: (u32, u32), rows: &[&[&str]]) {
     for (r, row) in rows.iter().enumerate() {
         for (c, value) in row.iter().enumerate() {

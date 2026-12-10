@@ -320,6 +320,32 @@ End Function
     }
 }
 
+/// The corpus passes a literal zero goal and a named changing cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__goal_seek_runs_a_guarded_workbook_macro_with_named_arguments() {
+    const SOURCE: &str = r#"
+Public Function Solve() As String
+ Dim found As Boolean, sheet As Worksheet
+ Set sheet = ThisWorkbook.Worksheets(1)
+ sheet.Range("A1").Value2 = 1
+ sheet.Range("B1").Formula = "=3*A1-15"
+ found = sheet.Range("B1").GoalSeek(Goal:=0, ChangingCell:=sheet.Range("A1"))
+ Solve = CStr(found) & "/" & CStr(sheet.Range("A1").Value2) & "/" & CStr(sheet.Range("B1").Value2)
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Solve", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("True/5/0".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn small_scroll_applies_signed_row_and_column_deltas() {
