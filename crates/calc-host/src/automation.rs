@@ -61,6 +61,7 @@ mod mutation;
 mod navigation;
 mod pivot_tables;
 mod print;
+pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod range_end;
 mod report;
 mod report_draw;
