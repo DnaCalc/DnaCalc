@@ -11,6 +11,7 @@ use crate::descriptor;
 use calc_object_model::{
     AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InterfaceId, InvokeKind, Member,
     ObjectModel, ObjectRef, ParamFlag,
+    descriptor::TypeRef,
 };
 use calc_func::value::ExcelText;
 use calcvba_com::{DynamicCallArg, DynamicCallKind, DynamicMemberSelector, TypeLibMemberInvokeKind};
@@ -603,8 +604,19 @@ impl ModelObject {
             .model
             .invoke_with_observation(&self.object, &call)
             .map_err(|err| map_auto_error(&*self.model, err))?;
-        let mut value =
-            auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))?;
+        let mut value = if matches!(result, AutoValue::Empty)
+            && member.retval().is_some_and(|parameter| match parameter.type_ref().underlying() {
+                TypeRef::Pointer(out) => match *out {
+                    TypeRef::Pointer(interface) => matches!(*interface, TypeRef::Named(_)),
+                    _ => false,
+                },
+                _ => false,
+            })
+        {
+            Variant::nothing()
+        } else {
+            auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))?
+        };
         if let Some(tag) = observation {
             value.set_observation_tag(tag);
         }

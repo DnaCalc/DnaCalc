@@ -205,6 +205,29 @@ End Function
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn intersect_returns_a_range_or_nothing() {
+    const SOURCE: &str = r#"
+Public Function Intersection() As String
+    Dim result As Range
+    Set result = Application.Intersect(Range("A1:C3"), Range("B2:D4"), Range("C1:C4"))
+    Intersection = result.Address
+    Set result = Application.Intersect(Range("A1:A2"), Range("B1:B2"))
+    If result Is Nothing Then Intersection = Intersection & "|Nothing"
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) = project_with(SOURCE, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.Intersection", &[]);
+        assert_eq!(
+            run.outcome,
+            Outcome::Success(ProcedureResult::Text("$C$2:$C$3|Nothing".into())),
+            "{backend:?}: {run:?}"
+        );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn module_value_remembers_a_stale_cell_after_the_read_log_is_drained() {
     const SOURCE: &str = r#"
 Private held As Variant

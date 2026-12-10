@@ -461,6 +461,7 @@ impl WorkbookAutomation {
         );
         handlers.on("Range", "Parent", InvokeKind::Get, Self::range_sheet);
         handlers.on("Application", "Union", InvokeKind::Method, Self::union);
+        handlers.on("Application", "Intersect", InvokeKind::Method, Self::intersect);
         worksheet_function::register(
             &mut handlers,
             Self::worksheet_functions,
@@ -1643,6 +1644,31 @@ impl WorkbookAutomation {
         ))))
     }
     fn union(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.combine_ranges(target, call, |ranges| geometry::union(ranges).map(Some))
+    }
+
+    fn intersect(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.combine_ranges(target, call, |ranges| {
+            let sheet = ranges[0].sheet();
+            if ranges.iter().any(|range| range.sheet() != sheet) {
+                return Err(AutoError::excel(1004, "Intersect method of Application class failed"));
+            }
+            if ranges.iter().any(|range| range.areas().len() != 1) {
+                return Err(AutoError::not_modelled("Application.Intersect with multi-area ranges", OWNER));
+            }
+            let area = ranges[1..].iter().try_fold(ranges[0].areas()[0], |area, next| {
+                area.intersection(next.areas()[0])
+            });
+            Ok(area.map(ReferenceLike::area))
+        })
+    }
+
+    fn combine_ranges(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        combine: impl Fn(&[ReferenceLike]) -> Result<Option<ReferenceLike>, AutoError>,
+    ) -> Reply {
         if call.args.len() < 2
             || call.args.len() > 30
             || call.arg(0).is_missing()
@@ -1680,12 +1706,15 @@ impl WorkbookAutomation {
                     return Err(geometry::type_mismatch());
                 };
                 if !self.owns_range(held) {
-                    // A range of another workbook: no union (as Application.Range's two ranges).
+                    // Like Application.Range's two ranges, the arguments must share a workbook.
                     return Err(AutoError::excel(1004, ""));
                 }
                 ranges.push(self.resolve(&mut access, held)?);
             }
-            self.acquire(&mut access, &geometry::union(&ranges)?, RangeAxis::Cells)
+            match combine(&ranges)? {
+                Some(reference) => self.acquire(&mut access, &reference, RangeAxis::Cells),
+                None => Ok(AutoValue::Empty),
+            }
         })
     }
     fn put_events(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
