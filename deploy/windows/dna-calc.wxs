@@ -68,7 +68,7 @@
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Component Id="Shortcut" Guid="5E410A3C-9505-42AE-A458-F1AC23474E80">
-          <Shortcut Id="StartMenuShortcut" Name="DNA Calc" Target="[INSTALLDIR]dna-calc-desktop.exe"
+          <Shortcut Id="StartMenuShortcut" Name="DNA Calc" Target="[INSTALLDIR]dna-calc-desktop.exe" Arguments="--app"
                     WorkingDirectory="INSTALLDIR" />
           <RegistryValue Root="HKCU" Key="Software\DNA Calc\DNA Calc" Name="StartMenuShortcut"
                          Type="integer" Value="1" KeyPath="yes" />
