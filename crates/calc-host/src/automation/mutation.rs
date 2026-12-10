@@ -106,6 +106,7 @@ impl WorkbookAutomation {
 
     pub(super) fn register_mutation(handlers: &mut Handlers<Self>) {
         handlers.on("Workbook", "RefreshAll", InvokeKind::Method, Self::refresh_all);
+        handlers.on("Application", "Undo", InvokeKind::Method, Self::undo_worksheet_entry);
         handlers.on("Range", "Value", InvokeKind::Put, Self::put_value);
         handlers.on("Range", "Value2", InvokeKind::Put, Self::put_value2);
         handlers.on("Range", "_Default", InvokeKind::Put, Self::put_default);
@@ -156,6 +157,36 @@ impl WorkbookAutomation {
             Ok(SessionCommand::Command(WorkbookCommand::RefreshAll {
                 revision: session.host().revision().get(),
             }))
+        })
+    }
+
+    fn undo_worksheet_entry(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        use crate::events::UndoChange;
+        no_args(call)?;
+        self.with_write(|session| {
+            let metadata = self.metadata()?;
+            self.validate(target, &metadata)?;
+            let edits = match session.take_worksheet_change_undo() {
+                UndoChange::Restore(edits) => edits,
+                UndoChange::Unavailable => {
+                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                }
+                UndoChange::Unsupported => {
+                    return Err(AutoError::not_modelled(
+                        "Application.Undo outside a single grid entry's Change with events suspended",
+                        "dc-gigu3",
+                    ));
+                }
+            };
+            let receipt = session.execute(SessionCommand::Edit { edits });
+            if let Some(error) = receipt.error {
+                return Err(AutoError::not_modelled(
+                    format!("Application.Undo: {error}"), "dc-zz1mw",
+                ));
+            }
+            let result = Self::settle(session, receipt.recalc, call);
+            self.context_changed(session);
+            result.map(|()| AutoValue::Empty)
         })
     }
 

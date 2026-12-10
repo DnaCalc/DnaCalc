@@ -145,6 +145,73 @@ End Sub
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zz1mw_worksheet_change_undo_only_reverts_the_current_grid_entry() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use calc_host::{CellEdit, CellInput, SessionCommand};
+    use calc_value::CellKey;
+
+    let bytes = source_vba_package(&[
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: r#"
+Private Sub Worksheet_Change(ByVal Target As Range)
+    If Target.Address <> "$B$2" Then Exit Sub
+    Me.Range("H1").Value2 = Target.Value2
+    Application.EnableEvents = False
+    On Error Resume Next
+    Application.Undo
+    Dim status As Long
+    status = Err.Number
+    On Error GoTo 0
+    Me.Range("H2").Value2 = Target.Value2
+    Me.Range("H3").Value2 = status
+    Application.EnableEvents = True
+End Sub
+"#,
+        },
+    ]).unwrap();
+    for (automation, entered, expected, status) in [
+        (false, "next", "prior", 0.0),
+        (true, "from outside", "from outside", 1004.0),
+    ] {
+        let route = if automation { "COM" } else { "grid" };
+        let name = "UndoEntry.xlsm";
+        let mut session = opened(&bytes, name);
+        enter(&mut session, 2, 2, "prior");
+        let sheet = session.host().sheets()[0].id();
+        let key = |row, col| CellKey::new(sheet, row, col).unwrap();
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let _project = calc_host_vba::open_file_project(
+            &placement, &grant(), &mut session, name,
+            100_000, Some(calc_vba::Backend::Interpreter),
+        ).unwrap().unwrap();
+        assert!(session.dispatch(SkinIntent::EnterCell { at: key(5, 4), text: "first".into() }).accepted());
+        if automation {
+            let text = calc_value::ExcelText::from_utf16_code_units(entered.encode_utf16().collect());
+            let edits = vec![CellEdit::Set {
+                at: key(2, 2),
+                input: CellInput::Text(calc_doc::model::CellText::new(text).unwrap()),
+            }];
+            assert!(session.execute(SessionCommand::Edit { edits }).accepted());
+        } else {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: key(2, 2), text: entered.into() }).accepted());
+        }
+        drain(&mut session);
+        let failures = session.take_workbook_event_failures();
+        assert!(failures.failures.is_empty(), "{route}: {failures:?}");
+        for (at, expected) in [(key(2, 2), expected), (key(1, 8), entered), (key(2, 8), expected), (key(5, 4), "first")] {
+            assert!(matches!(session.host().model().cell(at), Some(CellInput::Text(actual)) if actual.text().to_string_lossy() == expected),
+                "{route}: {at:?} expected {expected:?}, found {:?}", session.host().model().cell(at));
+        }
+        assert!(matches!(session.host().model().cell(key(3, 8)), Some(CellInput::Number(actual)) if actual.get() == status), "{route}");
+        assert_eq!(session.history_depth(), (0, 0), "{route}");
+    }
+}
+
 /// The person enabled macros for these local test files.
 fn grant() -> calc_host_vba::ProjectGrant {
     calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap()
