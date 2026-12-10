@@ -388,6 +388,8 @@ impl WorkbookAutomation {
         on("TextRange2", "Text", Put, Self::range_put_text);
         on("FillFormat", "ForeColor", Get, Self::fill_colour);
         on("LineFormat", "ForeColor", Get, Self::line_colour);
+        on("LineFormat", "Visible", Get, Self::line_visible);
+        on("LineFormat", "Visible", Put, Self::line_put_visible);
         on("LineFormat", "Weight", Get, Self::line_weight);
         on("LineFormat", "Weight", Put, Self::line_put_weight);
         on("ColorFormat", "RGB", Get, Self::colour_rgb);

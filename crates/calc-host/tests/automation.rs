@@ -16125,6 +16125,44 @@ fn dc_xki2a__shape_top_left_cell_follows_its_position() {
     assert_eq!(text(&model, &cell_of(&shape), "Address"), "$C$2");
 }
 
+/// LineFormat.Visible changes the outline without hiding the shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__line_visibility_is_independent_of_the_shape() {
+    let (host, model, sheet) = blank_report();
+    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+    let shape = obj(invoke_kind(
+        &model,
+        &shapes,
+        "AddShape",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::I4(12), AutoValue::I4(13), AutoValue::I4(40), AutoValue::I4(25)],
+    ).unwrap());
+    let line = obj(invoke(&model, &shape, "Line", vec![]).unwrap());
+    let colour = obj(invoke(&model, &line, "ForeColor", vec![]).unwrap());
+    invoke_kind(&model, &colour, "RGB", InvokeKind::Put, vec![AutoValue::I4(0x332211)]).unwrap();
+    assert_eq!(i4(&model, &line, "Visible"), -1);
+    invoke_kind(&model, &line, "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
+    assert_eq!(i4(&model, &line, "Visible"), 0);
+    {
+        let session = host.session.borrow();
+        let state = session.host();
+        let sheet = state.sheets()[0].id();
+        let [shape] = state.shapes(sheet) else { panic!("expected one shape") };
+        assert!(!shape.hidden);
+    }
+    invoke_kind(&model, &line, "Visible", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert_eq!(i4(&model, &line, "Visible"), -1);
+    assert_eq!(i4(&model, &colour, "RGB"), 0x332211);
+    invoke_kind(&model, &line, "Visible", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+    let reopened = reopen_formatting(&host);
+    let sheet = obj(invoke(&reopened, &reopened.application(), "ActiveSheet", vec![]).unwrap());
+    let shapes = obj(invoke(&reopened, &sheet, "Shapes", vec![]).unwrap());
+    let shape = obj(invoke_kind(&reopened, &shapes, "Item", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    let line = obj(invoke(&reopened, &shape, "Line", vec![]).unwrap());
+    assert_eq!(i4(&reopened, &line, "Visible"), 0);
+}
+
 /// Chart.Visible reads and writes the XlSheetVisibility of a chart sheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

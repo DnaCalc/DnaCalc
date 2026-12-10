@@ -27,6 +27,23 @@ pub(super) fn number(value: &AutoValue) -> Result<f64, AutoError> {
     }
 }
 
+fn drawing_visible_argument(call: &Call<'_>) -> Result<bool, AutoError> {
+    let [value] = call.args.as_slice() else {
+        return Err(geometry::bad_count());
+    };
+    if let AutoValue::Bool(visible) = value {
+        return Ok(*visible);
+    }
+    match number(value)? {
+        -1.0 => Ok(true),
+        0.0 => Ok(false),
+        _ => Err(AutoError::not_modelled(
+            format!("{} with a value other than msoTrue or msoFalse", call.label()),
+            SHAPES,
+        )),
+    }
+}
+
 /// Which side of a rectangle a Left/Top/Width/Height member is.
 #[derive(Clone, Copy)]
 pub(super) enum Side {
@@ -1865,6 +1882,47 @@ impl WorkbookAutomation {
             }
         })
     }
+
+    fn shape_has_outline(shape: &Shape) -> bool {
+        shape.line.colour.is_some()
+            || match &shape.style {
+                Some(style) => style.line.index != 0 && style.line.colour.is_some(),
+                None => matches!(shape.kind, ShapeKind::Shape | ShapeKind::Connector),
+            }
+    }
+
+    pub(super) fn line_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let id = Self::shape_id_of(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let shape = Self::shape_of(session, sheet, id)?;
+            let visible = !shape.line.hidden && Self::shape_has_outline(&shape);
+            Ok(AutoValue::I4(if visible { -1 } else { 0 }))
+        })
+    }
+
+    pub(super) fn line_put_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let id = Self::shape_id_of(target)?;
+        let visible = drawing_visible_argument(call)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.command(call, |session| {
+            let shape = Self::shape_of(session, sheet, id)?;
+            if visible && !Self::shape_has_outline(&shape) {
+                return Err(AutoError::not_modelled(
+                    "LineFormat.Visible without an outline colour",
+                    SHAPES,
+                ));
+            }
+            let mut line = shape.line;
+            line.hidden = !visible;
+            Ok(WorkbookCommand::Shape {
+                sheet,
+                revision: session.host().revision().get(),
+                change: ShapeChange::Line { id, line },
+            })
+        })
+    }
+
     pub(super) fn line_put_weight(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let id = Self::shape_id_of(target)?;
         let weight = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
