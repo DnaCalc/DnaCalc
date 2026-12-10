@@ -855,21 +855,6 @@ pub(crate) fn excel_x87_sub_sub(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::sub(&first, &load(c), CW), CW)
 }
 
-/// The PERCENTRANK interpolation `k / den + (x - lx) / (ux - lx) / den` as Excel's x87 forms it
-/// (dc-j9k.716): the lower rank and the scaled fraction are each stored to binary64, the fraction
-/// itself and the differences stay in the register, and the sum is stored once more. 779 of 800
-/// random PERCENTRANK.EXC rows (3 to 12 points) read the same 15 digits as Excel 16.0.20625;
-/// the plain binary64 form reads 764.
-pub(crate) fn excel_x87_rank_interpolation(k: f64, den: f64, x: f64, lx: f64, ux: f64) -> f64 {
-    let stored = |v: Ext80| load(Native::store(&v, CW));
-    let lower = stored(Native::div(&load(k), &load(den), CW));
-    let near = Native::sub(&load(x), &load(lx), CW);
-    let span = Native::sub(&load(ux), &load(lx), CW);
-    let fraction = Native::div(&near, &span, CW);
-    let scaled = stored(Native::div(&fraction, &load(den), CW));
-    Native::store(&Native::add(&lower, &scaled, CW), CW)
-}
-
 /// `10^k` as Excel's x87 integer power forms it: right-to-left binary exponentiation with every
 /// product at precision 64, stored once to binary64. It is the correctly rounded power for every
 /// `k` in 1..=308 except 126, where it is one ULP above (live Excel 20430, DOLLARDE and DOLLARFR
