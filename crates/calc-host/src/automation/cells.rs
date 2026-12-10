@@ -259,9 +259,8 @@ impl WorkbookAutomation {
 }
 
 impl WorkbookAutomation {
-    /// Range.Sort over a multi-cell range: up to three keys given as ranges (the key's first column),
-    /// Order, Header, MatchCase. Sorting columns, custom lists, data options and a sort of one cell
-    /// (which Excel widens to the current region) refuse typed.
+    /// Range.Sort uses up to three range keys, Order, Header, MatchCase and the normal sort order.
+    /// Excel widens a single cell to its current region.
     fn range_sort(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 16 {
             return Err(geometry::bad_count());
@@ -275,8 +274,16 @@ impl WorkbookAutomation {
                 Ok(default)
             }
         };
-        if given(3) || given(8) || given(15) {
-            return refuse("Type, OrderCustom and SubField1");
+        if given(3) || given(15) {
+            return refuse("Type and SubField1");
+        }
+        // Excel reserves 1 for normal order. Custom list n uses n + 1.
+        match number(8, 1)? {
+            1 => {}
+            invalid if invalid < 1 => {
+                return Err(AutoError::excel(1004, "Sort method of Range class failed"));
+            }
+            _ => return refuse("custom order"),
         }
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         // xlGuess 0, xlYes 1, xlNo 2; xlSortColumns 1, xlSortRows 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.

@@ -12112,6 +12112,31 @@ fn dc_oxh8w_4__range_sort_orders_rows_by_key_columns() {
     assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "c");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__sort_explicit_normal_order_matches_excel() {
+    // Excel 16.0.20625.20174, mac1 Windows answers case 2.
+    let (host, model, _) = blank_report();
+    fill(&host, (1, 1), &[&["Tuesday"], &["Sunday"], &["Monday"]]);
+    let key = AutoValue::Object(range(&model, "A1"));
+    let mut args = vec![key];
+    args.extend(std::iter::repeat_n(AutoValue::Missing, 6));
+    args.push(AutoValue::I4(2)); // xlNo
+    args.push(AutoValue::I4(0));
+    let target = range(&model, "A1:A3");
+    let sort = |args| invoke_kind(&model, &target, "Sort", InvokeKind::Method, args);
+    assert!(matches!(
+        sort(args.clone()),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert_eq!(cell_text(&model, "A1").as_text().as_deref(), Some("Tuesday"));
+    args[8] = AutoValue::I4(1);
+    sort(args).unwrap();
+    assert_eq!(cell_text(&model, "A1").as_text().as_deref(), Some("Monday"));
+    assert_eq!(cell_text(&model, "A2").as_text().as_deref(), Some("Sunday"));
+    assert_eq!(cell_text(&model, "A3").as_text().as_deref(), Some("Tuesday"));
+}
+
 /// dc-oxh8w.15: Range.Find / FindNext / FindPrevious are one member each in calc-host: the search starts
 /// after `After` (default the range's first cell) and wraps; LookIn, LookAt, SearchOrder, SearchDirection and
 /// MatchCase apply, are saved between calls, and a miss is Nothing.
