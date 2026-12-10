@@ -37,6 +37,8 @@ mod office_addins;
 mod office_connection;
 mod office_page;
 mod portability;
+#[cfg(target_os = "linux")]
+mod sandbox;
 mod session;
 #[cfg(not(windows))]
 mod mounts;
@@ -54,11 +56,13 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
+         --select <cell>, --enter <cell> <text>, --calculate   worksheet actions after --open, executed in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
              \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
+         --sandbox  confine the run to its mounted folders (Linux Landlock ABI 3 or later)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
@@ -85,6 +89,12 @@ pub(crate) fn fail(message: impl Into<String>) -> Failure {
     }
 }
 
+pub(crate) enum RunAction {
+    Select(String),
+    Enter(String, String),
+    Calculate,
+}
+
 /// The parsed command line.
 pub(crate) struct Cli {
     pub(crate) command: String,
@@ -95,6 +105,7 @@ pub(crate) struct Cli {
     pub(crate) list_cells: bool,
     pub(crate) level: calc_macro_security::MacroSecurity,
     pub(crate) run_open: bool,
+    pub(crate) run_actions: Vec<RunAction>,
     pub(crate) macro_name: Option<String>,
     pub(crate) macro_args: Vec<String>,
     pub(crate) all_macros: bool,
@@ -105,6 +116,9 @@ pub(crate) struct Cli {
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
     pub(crate) addins: Vec<String>,
+    pub(crate) sandbox: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) sandbox_plan: Option<sandbox::Prepared>,
 }
 
 fn parse(args: &[String]) -> Result<Cli, Failure> {
@@ -119,6 +133,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         list_cells: false,
         level: calc_macro_security::MacroSecurity::Off,
         run_open: false,
+        run_actions: Vec::new(),
         macro_name: None,
         macro_args: Vec::new(),
         all_macros: false,
@@ -129,6 +144,9 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         dialog_answers: None,
         mounts: None,
         addins: Vec::new(),
+        sandbox: false,
+        #[cfg(target_os = "linux")]
+        sandbox_plan: None,
     };
     let mut books = Vec::new();
     while let Some(arg) = rest.next() {
@@ -151,6 +169,11 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             }
             "--out" => cli.out = Some(value("a file")?),
             "--open" if cli.command == "run" => cli.run_open = true,
+            "--select" if cli.command == "run" => cli.run_actions.push(RunAction::Select(value("a cell")?)),
+            "--enter" if cli.command == "run" => {
+                cli.run_actions.push(RunAction::Enter(value("a cell")?, value("cell text")?));
+            }
+            "--calculate" if cli.command == "run" => cli.run_actions.push(RunAction::Calculate),
             "--macro" => cli.macro_name = Some(value("Module.Proc")?),
             "--arg" => cli.macro_args.push(value("a value")?),
             "--locale" => cli.locale = value("a culture such as en-US")?,
@@ -159,6 +182,12 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
             "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff") => {
                 cli.addins.push(value("a file")?);
+            }
+            "--sandbox" if cli.command == "run" => {
+                if !cfg!(target_os = "linux") {
+                    return Err(fail("--sandbox requires Linux Landlock"));
+                }
+                cli.sandbox = true;
             }
             "--macro-level" => {
                 let text = value("off, guarded or unguarded")?;
@@ -175,6 +204,9 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
     let mut books = books.into_iter();
     cli.book = books.next().ok_or_else(|| fail(USAGE))?;
     cli.positional = books.collect();
+    if !cli.run_actions.is_empty() && !cli.run_open {
+        return Err(fail("--select, --enter and --calculate require run --open"));
+    }
     Ok(cli)
 }
 
@@ -200,8 +232,52 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let result = if args.first().is_some_and(|command| command == "skin") {
         skin::validate(&args[1..]).map(|report| (args.iter().any(|arg| arg == "--json"), false, report, 0))
     } else {
-        workbook_command(args)
+        parse(args).and_then(|cli| {
+            if cli.sandbox {
+                return Err(fail("--sandbox needs the dnacalc executable"));
+            }
+            workbook_command(cli)
+        })
     };
+    write_result(args, out, err, result)
+}
+
+/// Run the command on the CLI process's initial thread.
+///
+/// # Safety
+/// Call before starting any other thread or creating any live file-descriptor owner other than
+/// the standard streams. Sandbox setup closes nonstandard descriptors inherited from the launcher.
+pub unsafe fn run_process(args: Vec<String>) -> u8 {
+    #[cfg(target_os = "linux")]
+    // SAFETY: the CLI entry point has not started the worker or acquired other owned descriptors.
+    let setup = match unsafe { sandbox::prepare(&args) } {
+        Ok(setup) => setup,
+        Err(error) => {
+            return write_result(&args, &mut std::io::stdout(), &mut std::io::stderr(), Err(error));
+        }
+    };
+    // The VBA runtime and evaluator need a larger stack than the main thread provides.
+    let child = std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(move || {
+            calc_host::use_deep_stack_evaluation();
+            let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+            #[cfg(target_os = "linux")]
+            if let Some(cli) = setup {
+                return write_result(&args, &mut out, &mut err, workbook_command(cli));
+            }
+            run(&args, &mut out, &mut err)
+        })
+        .expect("the worker thread starts");
+    child.join().unwrap_or(70)
+}
+
+fn write_result(
+    args: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    result: Result<(bool, bool, Value, u8), Failure>,
+) -> u8 {
     match result {
         Ok((json, list, report, code)) => {
             let text = if json {
@@ -228,19 +304,17 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     }
 }
 
-fn workbook_command(args: &[String]) -> Result<(bool, bool, Value, u8), Failure> {
-    parse(args).and_then(|cli| {
-        let (report, code) = match cli.command.as_str() {
-            "recalc" => cells::recalc(&cli)?,
-            "diff" => diff::diff(&cli)?,
-            "get" => cells::get(&cli)?,
-            "set" => cells::set(&cli)?,
-            "run" => cells::run_macro(&cli)?,
-            "portability" => portability::inspect(&cli)?,
-            other => return Err(fail(format!("unknown command {other:?}\n{USAGE}"))),
-        };
-        Ok((cli.json, cli.list_cells || cli.command != "diff", report, code))
-    })
+fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
+    let (report, code) = match cli.command.as_str() {
+        "recalc" => cells::recalc(&cli)?,
+        "diff" => diff::diff(&cli)?,
+        "get" => cells::get(&cli)?,
+        "set" => cells::set(&cli)?,
+        "run" => cells::run_macro(&cli)?,
+        "portability" => portability::inspect(&cli)?,
+        other => return Err(fail(format!("unknown command {other:?}\n{USAGE}"))),
+    };
+    Ok((cli.json, cli.list_cells || cli.command != "diff", report, code))
 }
 
 /// The text form: one `key: value` line per summary field, then the per-cell rows when asked.

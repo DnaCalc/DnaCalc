@@ -782,6 +782,51 @@ fn run_open_reports_private_handler_effects_and_failures() {
     }
 }
 
+#[test]
+fn run_open_drives_sheet_events_through_grid_actions() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let bytes = calc_doc::source_vba_package_for_sheets(
+        &["First", "Second"],
+        &[SourceModule {
+            name: "Sheet2",
+            kind: SourceModuleKind::Worksheet,
+            source: r#"
+Private Sub Worksheet_Activate()
+    Me.Range("D1").Value2 = 1
+End Sub
+Private Sub Worksheet_SelectionChange(ByVal Target As Excel.Range)
+    Me.Range("A1").Value2 = Target.Row
+End Sub
+Private Sub Worksheet_Change(ByVal Target As Excel.Range)
+    If Target.Column = 2 Then Me.Range("C1").Value2 = Target.Value2
+End Sub
+"#,
+        }],
+    )
+    .unwrap();
+    let path = temp("sheet-event-actions.xlsm");
+    std::fs::write(&path, bytes).unwrap();
+    let (report, code, text) = dnacalc(&[
+        "run", &path, "--open",
+        "--select", "Second!A1",
+        "--select", "Second!B2",
+        "--enter", "Second!B2", "17",
+        "Second!A1", "Second!C1", "Second!D1",
+        "--macro-level", "guarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["initial_sheet"], "First");
+    assert_eq!(report["active_sheet"], "Second");
+    assert_eq!(report["event_failures"], serde_json::json!([]));
+    let cells = report["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 3);
+    for (row, value) in cells.iter().zip([2.0, 17.0, 1.0]) {
+        assert_eq!(row["provenance"], "literal");
+        assert_eq!(row["value"]["value"], value);
+    }
+}
+
 /// `--steps <n>` sets the most steps one VBA call may take (default 50,000,000): a long Monte Carlo
 /// entry finishes with a larger budget, and a small one ends the entry with the typed budget failure.
 /// (dc-re3qu)
@@ -1287,4 +1332,134 @@ End Sub"#,
     ]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["calculated"], 2);
+}
+
+/// Native-only: runs a dnacalc subprocess and checks its kernel-enforced filesystem access.
+#[cfg(target_os = "linux")]
+#[test]
+fn run_sandbox_limits_native_code_to_the_mounts() {
+    let dir = PathBuf::from(temp("sandbox"));
+    let mounted = dir.join("mounted");
+    let read_only = dir.join("read-only");
+    let outside = dir.join("outside");
+    for path in [&mounted, &read_only, &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let inside_file = read_only.join("read.txt");
+    let output_file = mounted.join("created.txt");
+    let outside_file = outside.join("outside.txt");
+    std::fs::write(&inside_file, "readable").unwrap();
+    std::fs::write(&outside_file, "outside").unwrap();
+    let config = dir.join("mounts.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[[mount]]\nwindows = 'C:\\'\nhost = '{}'\nmode = 'read-write'\n\
+             [[mount]]\nwindows = 'D:\\'\nhost = '{}'\nmode = 'read'\n",
+            mounted.display(),
+            read_only.display(),
+        ),
+    )
+    .unwrap();
+
+    let book = dialog_workbook(
+        "sandbox.xlsm",
+        r#"Private Declare PtrSafe Function ProbeMounts Lib "sandbox_policy.dll" (ByVal ro As String, ByVal rw As String, ByVal outside As String) As Long
+Public Function TryNative(ByVal ro As String, ByVal rw As String, ByVal outside As String) As Long
+    TryNative = ProbeMounts(ro, rw, outside)
+End Function
+"#,
+    );
+    let local_book = mounted.join("sandbox.xlsm");
+    std::fs::rename(book, &local_book).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sandbox_policy.c");
+    let build = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args([
+            "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+        ])
+        .arg(source)
+        .arg("-o")
+        .arg(mounted.join("sandbox_policy.so"))
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let run = |level: &str| {
+        let inherited = std::fs::File::open(&outside_file).unwrap();
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"));
+        command
+            .arg("run")
+            .arg(&local_book)
+            .args(["--sandbox", "--mounts"])
+            .arg(&config)
+            .args([
+                "--macro",
+                "Dialogs.TryNative",
+                "--macro-level",
+                level,
+                "--json",
+                "--arg",
+            ])
+            .arg(&inside_file)
+            .arg("--arg")
+            .arg(&output_file)
+            .arg("--arg")
+            .arg(&outside_file);
+        // SAFETY: this pre-exec closure only calls async-signal-safe descriptor operations.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::dup2(inherited.as_raw_fd(), 254) < 0
+                    || libc::fcntl(254, libc::F_SETFD, 0) < 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let run = command.output().unwrap();
+        let reply: Value = serde_json::from_slice(&run.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&run.stderr)));
+        (run.status.code(), reply)
+    };
+    // SAFETY: this is the kernel's read-only ABI query with a null buffer.
+    let abi = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<u64>(),
+            0usize,
+            1u32,
+        )
+    };
+    let (status, reply) = run("unguarded");
+    if abi < 3 {
+        assert_eq!(status, Some(2), "{reply}");
+        assert!(
+            reply["error"].as_str().unwrap().contains("Landlock"),
+            "{reply}"
+        );
+        return;
+    }
+    assert_eq!(status, Some(0), "{reply}");
+    assert_eq!(reply["result"]["value"], 5.0, "{reply}");
+    assert_eq!(std::fs::read_to_string(&inside_file).unwrap(), "readable");
+    assert!(output_file.is_file());
+    assert_eq!(std::fs::read_to_string(&outside_file).unwrap(), "outside");
+    let (status, reply) = run("guarded");
+    assert_eq!(status, Some(1), "{reply}");
+    assert_eq!(reply["invocation"]["outcome"]["number"], 53, "{reply}");
+    let (status, reply) = run("off");
+    assert_eq!(status, Some(2), "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("macro level is off"),
+        "{reply}"
+    );
 }

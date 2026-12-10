@@ -51,10 +51,13 @@ pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<(Vec<Str
                         "sysClr" => element.attribute("lastClr"),
                         _ => None,
                     };
-                    if let Some(value) = value
+                    // Only `RRGGBB` is a colour; the value reaches markup as an attribute (dc-psyfa).
+                    if let Some(value) = value.map(str::trim)
                         && colors[index].is_empty()
+                        && value.len() == 6
+                        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
                     {
-                        colors[index] = value.trim().to_ascii_uppercase();
+                        colors[index] = value.to_ascii_uppercase();
                     }
                 }
             }

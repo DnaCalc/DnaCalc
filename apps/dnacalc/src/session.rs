@@ -5,7 +5,8 @@ use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
     CalcMode, CalcScope, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
-    OpenPolicy, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy, SkinIntent,
+    OpenPolicy, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy, Selection,
+    SheetVisibility, SkinIntent,
 };
 use calc_macro_security::VbaPolicy;
 use serde_json::{Value, json};
@@ -42,9 +43,9 @@ pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
         source,
         &OpenPolicy::default(),
         HostOptions {
-            // Excel recalculates a file whatever mode it declares when asked to; the runner
-            // calculates under the automatic mode as the corpus oracle does.
-            calc_mode: Some(CalcMode::Automatic),
+            // Opening and editing use the saved mode. The calculation commands use automatic
+            // mode as the corpus oracle does.
+            calc_mode: (!cli.run_open).then_some(CalcMode::Automatic),
             // A stated policy of the runner, as the corpus oracle's DNA-only runs state it: not
             // Excel's own regional settings, which a file does not record.
             locale: Some(calc_host::FormatProfile::for_culture(&cli.locale).ok_or_else(|| {
@@ -56,6 +57,26 @@ pub(crate) fn open_session(cli: &Cli) -> Result<HostSession, Failure> {
     .map_err(|e| fail(format!("{}: the package was refused: {e}", cli.book)))?;
     session.set_clock(Some(clock_now()));
     session.set_formula_policy(calc_host::FormulaPolicy::from_level(cli.level));
+    if !cli.run_actions.is_empty() {
+        // Establish the saved selection before VBA is enabled, as when a person opens the grid.
+        // The first user action can then switch away from that sheet or select a different cell.
+        let host = session.host();
+        let active = host.loaded().active_sheet().filter(|id| {
+            host.sheets()
+                .iter()
+                .any(|sheet| sheet.id() == *id && sheet.visibility() == SheetVisibility::Visible)
+        });
+        let at = active.and_then(|sheet| {
+            let view = host.sheet_view(sheet)?;
+            let (row, column) = view.active_cell.unwrap_or((1, 1));
+            CellKey::new(sheet, row, column).ok()
+        });
+        if let Some(at) = at {
+            session.dispatch(SkinIntent::Select(Selection::cell(at)));
+        } else {
+            session.select_default();
+        }
+    }
     Ok(session)
 }
 

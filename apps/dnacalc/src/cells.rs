@@ -1,8 +1,8 @@
 //! `recalc`, `get`, `set` and `run`.
 
 use crate::session::{self, cell_json, provenance};
-use crate::{Cli, Failure, fail};
-use calc_host::SkinIntent;
+use crate::{Cli, Failure, RunAction, fail};
+use calc_host::{HostSession, Selection, SkinIntent};
 use calc_host_vba::{DialogAnswer, DialogAnswers, DialogCall};
 use serde_json::{Value, json};
 
@@ -189,7 +189,7 @@ fn dialog_rows(calls: &[DialogCall]) -> Vec<Value> {
         .collect()
 }
 
-fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
+pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure> {
     let Some(path) = path else {
         return Ok(DialogAnswers::default());
     };
@@ -256,12 +256,23 @@ fn normalize_file_answers(
 }
 
 pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
-    let answers = read_answers(cli.dialog_answers.as_deref())?;
+    #[cfg(target_os = "linux")]
+    let prepared = cli.sandbox_plan.as_ref().map(|plan| &plan.answers);
+    #[cfg(not(target_os = "linux"))]
+    let prepared = None;
+    let loaded;
+    let answers = match prepared {
+        Some(answers) => answers,
+        None => {
+            loaded = read_answers(cli.dialog_answers.as_deref())?;
+            &loaded
+        }
+    };
     if cli.run_open {
-        return run_open(cli, &answers);
+        return run_open(cli, answers);
     }
     if cli.all_macros {
-        return run_all(cli, &answers);
+        return run_all(cli, answers);
     }
     let name = cli
         .macro_name
@@ -272,7 +283,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
             "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
         )));
     }
-    let mut book = session::open_with_answers(cli, Some(&answers))?;
+    let mut book = session::open_with_answers(cli, Some(answers))?;
     let Some(project) = book.project.clone() else {
         let why = book.macros["reason"]
             .as_str()
@@ -282,7 +293,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     };
     let args: Vec<_> = cli.macro_args.iter().map(|a| procedure_argument(a)).collect();
     // The command route: the Sub or Function runs against the live workbook session.
-    let record = project.run_procedure_with_dialog_answers(&mut book.session, name, &args, &answers);
+    let record = project.run_procedure_with_dialog_answers(&mut book.session, name, &args, answers);
     if let calc_host_vba::Outcome::NotCallable(why) = &record.outcome {
         return Err(fail(format!("{name} was not run: {why}")));
     }
@@ -324,9 +335,17 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
         let calculation = session::drain(&mut book.session);
-        Ok((book, calculation))
+        let at_open = book.session.workbook_event_failures();
+        let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
+        let open_revision = book.session.host().revision().get();
+        let actions = if calculation.is_ok() {
+            run_actions(&mut book.session, &cli.run_actions)
+        } else {
+            Ok(())
+        };
+        Ok((book, calculation, last_open_failure, open_revision, actions))
     });
-    let (mut book, calculation) = opened?;
+    let (mut book, calculation, last_open_failure, open_revision, actions) = opened?;
     let at = cli
         .positional
         .iter()
@@ -340,6 +359,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     let failures: Vec<_> = events.failures.iter().map(|failure| json!({
         "event": format!("{:?}", failure.event),
         "sequence": failure.sequence,
+        "phase": if failure.sequence <= last_open_failure { "open" } else { "action" },
         "reason": failure.reason,
     })).collect();
     let host = book.session.host();
@@ -355,10 +375,13 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             .find(|sheet| Some(sheet.id()) == id)
             .map(|sheet| sheet.name().text().to_string_lossy())
     };
-    let code = u8::from(!failures.is_empty() || events.omitted > 0 || calculation.is_err());
+    let code = u8::from(
+        !failures.is_empty() || events.omitted > 0 || calculation.is_err() || actions.is_err(),
+    );
     let mut report = json!({
         "book": cli.book,
         "macros": book.macros,
+        "open_revision": open_revision,
         "revision": book.session.host().revision().get(),
         "initial_sheet": name(initial_sheet),
         "active_sheet": name(active_sheet),
@@ -371,6 +394,9 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if let Err(failure) = calculation {
         report["calculation_error"] = json!(failure.message);
     }
+    if let Err(failure) = actions {
+        report["action_error"] = json!(failure.message);
+    }
     if code == 0
         && let Some(path) = &cli.out
     {
@@ -378,6 +404,26 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
     Ok((report, code))
+}
+
+fn run_actions(session: &mut HostSession, actions: &[RunAction]) -> Result<(), Failure> {
+    for action in actions {
+        let intent = match action {
+            RunAction::Select(cell) => {
+                SkinIntent::Select(Selection::cell(session::parse_cell(session, cell)?))
+            }
+            RunAction::Enter(cell, text) => SkinIntent::EnterCell {
+                at: session::parse_cell(session, cell)?,
+                text: text.clone(),
+            },
+            RunAction::Calculate => SkinIntent::Recalculate,
+        };
+        if let Some(error) = session.dispatch(intent).error {
+            return Err(fail(error.to_string()));
+        }
+        session::drain(session)?;
+    }
+    Ok(())
 }
 
 /// `run --all`: every public Sub and Function of the project that needs no argument, each in a

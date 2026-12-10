@@ -5,6 +5,7 @@ use calc_host_vba::files::{FileSession, HostPolicy, WindowsMountAccess};
 use calc_macro_security::MacroSecurity;
 use serde::Deserialize;
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
 };
@@ -93,7 +94,13 @@ fn read_config(cli: &Cli, home: Option<&Path>) -> Result<Option<(PathBuf, Config
     Ok(Some((path, config)))
 }
 
-fn add_mount(policy: HostPolicy, mut mount: Mount) -> Result<HostPolicy, Failure> {
+type MountDirectories = BTreeMap<Vec<String>, (PathBuf, Mode)>;
+
+fn add_mount(
+    policy: HostPolicy,
+    mut mount: Mount,
+    directories: &mut MountDirectories,
+) -> Result<HostPolicy, Failure> {
     let host = std::fs::canonicalize(&mount.host).map_err(|error| {
         fail(format!(
             "mount directory {} is unavailable: {error}",
@@ -114,6 +121,13 @@ fn add_mount(policy: HostPolicy, mut mount: Mount) -> Result<HostPolicy, Failure
     {
         return Err(fail("the Windows C: root must map to a private directory"));
     }
+    let key = mount
+        .windows
+        .split(['\\', '/'])
+        .filter(|part| !part.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    directories.insert(key, (host.clone(), mount.mode));
     mount.host = host;
     let access = mount.mode.into();
     if let Some(share) = mount.windows.strip_prefix(r"\\") {
@@ -139,6 +153,7 @@ fn built_in(
     home: Option<&Path>,
     user: &str,
     unguarded: bool,
+    directories: &mut MountDirectories,
 ) -> Result<(HostPolicy, String), Failure> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -155,6 +170,7 @@ fn built_in(
             private.display()
         ))
     })?;
+    directories.insert(vec!["c:".to_owned()], (private.clone(), Mode::ReadWrite));
     policy = policy.with_windows_drive_root('C', &private);
 
     if let Some(home) = home.filter(|_| unguarded) {
@@ -180,6 +196,7 @@ fn built_in(
                         host,
                         mode: Mode::ReadWrite,
                     },
+                    directories,
                 )?;
             }
         }
@@ -214,6 +231,68 @@ pub(crate) fn configure(
     cli: &Cli,
     answers: Option<&calc_host_vba::DialogAnswers>,
 ) -> Result<(FileSession, String), Failure> {
+    #[cfg(target_os = "linux")]
+    if let Some(sandbox) = &cli.sandbox_plan {
+        return sandbox.mounts.open();
+    }
+    configure_mounts(cli, answers, &mut MountDirectories::new())?.open()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct SandboxMounts {
+    directories: MountDirectories,
+    plan: MountPlan,
+}
+
+struct MountPlan {
+    policy: HostPolicy,
+    full_name: String,
+    starting_directory: Option<String>,
+}
+
+impl MountPlan {
+    fn open(&self) -> Result<(FileSession, String), Failure> {
+        let mut files = FileSession::new(self.policy.clone());
+        if let Some(directory) = &self.starting_directory {
+            files
+                .set_default_directory(directory.clone())
+                .map_err(|error| {
+                    fail(format!(
+                        "cannot set the Windows starting directory: {error}"
+                    ))
+                })?;
+        }
+        Ok((files, self.full_name.clone()))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl SandboxMounts {
+    pub(crate) fn prepare(
+        cli: &Cli,
+        answers: &calc_host_vba::DialogAnswers,
+    ) -> Result<Self, Failure> {
+        let mut directories = MountDirectories::new();
+        let plan = configure_mounts(cli, Some(answers), &mut directories)?;
+        Ok(Self { directories, plan })
+    }
+
+    pub(crate) fn directories(&self) -> impl Iterator<Item = (&Path, bool)> {
+        self.directories
+            .values()
+            .map(|(path, mode)| (path.as_path(), matches!(mode, Mode::ReadWrite)))
+    }
+
+    fn open(&self) -> Result<(FileSession, String), Failure> {
+        self.plan.open()
+    }
+}
+
+fn configure_mounts(
+    cli: &Cli,
+    answers: Option<&calc_host_vba::DialogAnswers>,
+    directories: &mut MountDirectories,
+) -> Result<MountPlan, Failure> {
     let home = home_path();
     let user = home_component(home.as_deref());
     let unguarded = cli.level == MacroSecurity::Unguarded;
@@ -229,7 +308,7 @@ pub(crate) fn configure(
     {
         for mut mount in config.mount {
             mount.host = host_path(&mount.host, &config_path, home.as_deref())?;
-            policy = add_mount(policy, mount)?;
+            policy = add_mount(policy, mount, directories)?;
         }
         for directory in config.native_library_dirs {
             let host = host_path(&directory, &config_path, home.as_deref())?;
@@ -249,7 +328,8 @@ pub(crate) fn configure(
         }
         config.default_directory
     } else {
-        let (defaults, directory) = built_in(policy, home.as_deref(), user, unguarded)?;
+        let (defaults, directory) =
+            built_in(policy, home.as_deref(), user, unguarded, directories)?;
         policy = defaults;
         Some(directory)
     };
@@ -289,7 +369,7 @@ pub(crate) fn configure(
                 Mode::Read
             },
         };
-        policy = add_mount(policy, mount)?;
+        policy = add_mount(policy, mount, directories)?;
         files = FileSession::new(policy.clone());
     }
     if let Some(answers) = answers {
@@ -335,9 +415,10 @@ pub(crate) fn configure(
                         host,
                         mode,
                     },
+                    directories,
                 )?;
             }
-            files = FileSession::new(policy);
+            files = FileSession::new(policy.clone());
         }
     }
     let full_name = files.windows_path(&workbook).ok_or_else(|| {
@@ -346,7 +427,7 @@ pub(crate) fn configure(
             cli.book
         ))
     })?;
-    if let Some(directory) = default_directory.or_else(|| {
+    let starting_directory = default_directory.or_else(|| {
         full_name
             .rsplit_once('\\')
             .filter(|(folder, _)| folder.contains(':'))
@@ -357,12 +438,10 @@ pub(crate) fn configure(
                     folder.to_owned()
                 }
             })
-    }) {
-        files.set_default_directory(directory).map_err(|error| {
-            fail(format!(
-                "cannot set the Windows starting directory: {error}"
-            ))
-        })?;
-    }
-    Ok((files, full_name))
+    });
+    Ok(MountPlan {
+        policy,
+        full_name,
+        starting_directory,
+    })
 }
