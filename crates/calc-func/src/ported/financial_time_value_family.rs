@@ -1104,8 +1104,8 @@ pub fn ppmt(
 /// The EXPM1 span preserves small principal amounts without subtracting balances.
 /// Ending payments then multiply the stored core by stored 1+rate: all 160
 /// recorded timing pairs agree, including the addition double-rounding cases.
-/// Beginning payments add their whole first payment after the span from period 2.
-/// None preserves the caller's existing fallback outside PMT's quotient domain.
+/// Beginning payments add their stored first payment after the span from period 2.
+/// An overflowing payment or principal span yields no number.
 pub(crate) fn cumulative_principal(
     periodic_rate: f64,
     periods: f64,
@@ -1119,6 +1119,11 @@ pub(crate) fn cumulative_principal(
     }
     let (log_growth, quotient) = end_payment_quotient(periodic_rate, periods, present_value, 0.0)?;
     let beginning = matches!(timing, PaymentTiming::BeginningOfPeriod);
+    let payment_factor = if beginning { due_coefficient(periodic_rate) } else { periodic_rate };
+    let payment = excel_underflow_to_zero(excel_x87_mul(quotient, payment_factor));
+    if !payment.is_finite() {
+        return None;
+    }
     let first = if beginning { start_period.max(2.0) } else { start_period };
     let mut total = 0.0;
     if end_period >= first {
@@ -1140,16 +1145,13 @@ pub(crate) fn cumulative_principal(
         }
     }
     if beginning && start_period == 1.0 {
-        total = excel_x87_add(total, excel_x87_mul(quotient, due_coefficient(periodic_rate)));
+        total = excel_x87_add(total, payment);
     }
     total.is_finite().then_some(total)
 }
 
-/// The discounted-payment principal expression. The cumulative beginning-payment
-/// fallback still uses it: its singletons differ from public PPMT, whose measured
-/// positive-rate finish uses the shared period component above. Keep this earlier
-/// expression outside the shared quotient domain.
-pub(crate) fn discounted_payment_principal(
+/// The discounted-payment principal when PPMT falls outside the shared quotient domain.
+fn discounted_payment_principal(
     periodic_rate: f64,
     period_index: f64,
     periods: f64,
@@ -1228,11 +1230,14 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
+    // A zero flow belongs to the reinvested stream: its discount power is read there, and an
+    // unusable one is #DIV/0! (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11:
+    // MIRR({-1;5;0}, 0.1, 1e200) is #DIV/0!, MIRR({-1;5;0}, 1e200, 0.1) is #NUM!).
     let (positive_npv, positive_time_zero, growth, last_power) = discounted_npv_of(
         reinvest_base,
         cashflows
             .iter()
-            .map(|value| if *value > 0.0 { Some(*value) } else { None }),
+            .map(|value| if *value >= 0.0 { Some(*value) } else { None }),
         defer_final_overflow,
         zero_finance_divisor_at,
     )?;
@@ -3177,5 +3182,17 @@ mod tests {
             let got = ppmt(b(rate), b(per), b(nper), b(pv), 0.0, PaymentTiming::EndOfPeriod).unwrap();
             assert_eq!(got.to_bits(), excel, "rate {} per {} nper {}", b(rate), b(per), b(nper));
         }
+    }
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11): a zero flow is in the
+    /// reinvested stream (its overflowed discount is #DIV/0!) and not in the finance stream.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mirr_reads_a_zero_flows_discount_in_the_reinvested_stream() {
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 0.1, 1e200), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 0.1, -1e200), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0, 0.0], 0.1, 1e154), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-1.0, 5.0, 0.0], 1e200, 0.1), Err(FinancialError::Num));
+        // The fnb row (MIRR({-1e-10; 1e300; 0}, 100, -7.5e255)).
+        assert_eq!(mirr(&[-1e-10, 1e300, 0.0], 100.0, -7.5075168288047e+255), Err(FinancialError::Div0));
     }
 }

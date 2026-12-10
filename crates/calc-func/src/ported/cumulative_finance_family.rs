@@ -2,6 +2,7 @@
 // principal span. Its publications differ from sums of the public PPMT values.
 pub use crate::ported::financial_time_value_family::PaymentTiming;
 use crate::ported::financial_time_value_family::{self as time_value, FinancialError};
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::CalcValue;
 use crate::value::WorksheetErrorCode;
 
@@ -13,8 +14,6 @@ pub enum CumulativeFinanceEvalError {
         actual: usize,
     },
     Domain(WorksheetErrorCode),
-    /// A fallback span outside the closed form is too long to walk (owned by open epic dc-j9k).
-    NotModelled,
 }
 
 fn validate_finite(values: &[f64]) -> Result<(), CumulativeFinanceEvalError> {
@@ -71,7 +70,7 @@ fn kernel_error(error: FinancialError) -> CumulativeFinanceEvalError {
     })
 }
 
-/// The shared principal span, with a bounded fallback outside its quotient domain.
+/// Excel reports an overflowing principal span as #NUM!, regardless of its length (dc-o944c).
 fn principal_sum(
     rate: f64,
     periods: f64,
@@ -80,53 +79,8 @@ fn principal_sum(
     end_period: f64,
     timing: PaymentTiming,
 ) -> Result<f64, CumulativeFinanceEvalError> {
-    if let Some(total) =
-        time_value::cumulative_principal(rate, periods, pv, start_period, end_period, timing)
-    {
-        return Ok(total);
-    }
-    // Check PMT first so overflowing quotients / underflowing discounts return Excel's #NUM!
-    // directly rather than hitting a fallback refusal.
-    let payment = time_value::pmt(rate, periods, pv, 0.0, timing).map_err(kernel_error)?;
-    let beginning_payment = if timing == PaymentTiming::BeginningOfPeriod {
-        Some(payment)
-    } else {
-        None
-    };
-    let span = end_period - start_period;
-    if !end_period.is_finite() || end_period >= (1_u64 << 53) as f64 || span > 10_000.0 {
-        return Err(CumulativeFinanceEvalError::NotModelled);
-    }
-    let mut total = 0.0;
-    let mut period = start_period;
-    while period <= end_period {
-        let principal = if let Some(payment) = beginning_payment {
-            // Keep the previous numeric admission as well as its expression.
-            // CUMPRINC is not a sum of the public PPMT publications in Excel.
-            let interest = time_value::ipmt(rate, period, periods, pv, 0.0, timing)
-                .map_err(kernel_error)?;
-            if period == 1.0 {
-                payment - interest
-            } else {
-                time_value::discounted_payment_principal(
-                    rate,
-                    period,
-                    periods,
-                    payment,
-                    0.0,
-                    timing,
-                )
-            }
-        } else {
-            time_value::ppmt(rate, period, periods, pv, 0.0, timing).map_err(kernel_error)?
-        };
-        if !principal.is_finite() {
-            return Err(CumulativeFinanceEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        total += principal;
-        period += 1.0;
-    }
-    Ok(total)
+    time_value::cumulative_principal(rate, periods, pv, start_period, end_period, timing)
+        .ok_or(CumulativeFinanceEvalError::Domain(WorksheetErrorCode::Num))
 }
 
 /// CUMIPMT stores both the count-times-payment result and its subtraction from PC64.
@@ -187,7 +141,9 @@ pub fn cumipmt_kernel(
     if start_period > end_period {
         return Ok(0.0);
     }
-    let principal = principal_sum(rate, periods, pv, start_period, end_period, timing)?;
+    // The stored principal flushes before the subtraction. Cancellation of normal
+    // operands in the subtraction can still produce a subnormal interest amount.
+    let principal = excel_underflow_to_zero(principal_sum(rate, periods, pv, start_period, end_period, timing)?);
     let total = interest_finish(end_period - start_period + 1.0, payment, principal);
     if total.is_finite() {
         Ok(total)
@@ -214,12 +170,7 @@ pub fn cumprinc_kernel(
         return Ok(0.0);
     }
 
-    let total = principal_sum(rate, periods, pv, start_period, end_period, timing)?;
-    if total.is_finite() {
-        Ok(total)
-    } else {
-        Err(CumulativeFinanceEvalError::Domain(WorksheetErrorCode::Num))
-    }
+    principal_sum(rate, periods, pv, start_period, end_period, timing)
 }
 
 pub fn map_cumulative_finance_error_to_ws(
@@ -228,7 +179,6 @@ pub fn map_cumulative_finance_error_to_ws(
     match error {
         CumulativeFinanceEvalError::ArityMismatch { .. } => WorksheetErrorCode::Value,
         CumulativeFinanceEvalError::Domain(code) => *code,
-        CumulativeFinanceEvalError::NotModelled => WorksheetErrorCode::Num,
     }
 }
 
@@ -250,31 +200,6 @@ mod tests {
             actual.to_bits(),
             expected.to_bits(),
             "{actual} vs {expected}"
-        );
-    }
-
-    /// dc-5299v: fallback spans > 10_000 and end_period >= 2^53 return typed NotModelled when the
-    /// closed form overflows while PMT remains finite.
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn fallback_spans_over_limit_or_beyond_2_53_return_not_modelled() {
-        // span > 10_000 with end_period < 2^53
-        assert_eq!(
-            cumprinc_kernel(0.032, 20_000.0, f64::MAX, 1.0, 20_000.0, 0.0),
-            Err(CumulativeFinanceEvalError::NotModelled)
-        );
-        assert_eq!(
-            cumipmt_kernel(0.032, 20_000.0, f64::MAX, 1.0, 20_000.0, 0.0),
-            Err(CumulativeFinanceEvalError::NotModelled)
-        );
-        // end_period >= 2^53 with span == 5_000 <= 10_000
-        assert_eq!(
-            cumprinc_kernel(0.032, 1e16, f64::MAX, 1e16 - 5_000.0, 1e16, 0.0),
-            Err(CumulativeFinanceEvalError::NotModelled)
-        );
-        assert_eq!(
-            cumipmt_kernel(0.032, 1e16, f64::MAX, 1e16 - 5_000.0, 1e16, 0.0),
-            Err(CumulativeFinanceEvalError::NotModelled)
         );
     }
 

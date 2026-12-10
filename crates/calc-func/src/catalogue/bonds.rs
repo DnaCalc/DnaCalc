@@ -330,7 +330,11 @@ ported_shared_family! {
     }
     19 pricedisc_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
-        bill_out(s, bill::pricedisc_kernel(settlement, maturity, x, y, basis))
+        // A subnormal price is published (Excel 16.0.20625, lane fxc1: 6.405e-309).
+        match bill::pricedisc_kernel(settlement, maturity, x, y, basis) {
+            Ok(price) if price.is_subnormal() => Ok(CalcValue::number(price)),
+            result => bill_out(s, result),
+        }
     }
     20 tbilleq_fn |s, a, sv| {
         let [settlement, maturity, rate] = bill_arguments(s, a, sv)?;
