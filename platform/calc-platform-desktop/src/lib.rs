@@ -26,6 +26,7 @@ pub mod assets;
 pub mod com_registration;
 pub mod macro_security;
 pub mod origin;
+pub mod page_origin;
 pub mod surrogate;
 #[cfg(windows)]
 mod background;
