@@ -253,20 +253,24 @@ impl WorkbookAutomation {
         );
     }
 
-    /// The protection a sheet has now: what a macro set, else what the file holds (contents only).
+    /// The protection a sheet has now: what a macro set, else what the file holds.
     fn sheet_protection(&self, host: &HostState, sheet: SheetId) -> Option<SheetProtect> {
         if let Some(held) = self.with_book_state(|state| state.sheet_protect.get(&sheet).cloned()) {
             return held;
         }
-        let loaded = host.loaded().sheet(sheet).filter(|s| s.protected())?;
+        let loaded = host.loaded().sheet(sheet)?;
         let file = loaded.protection();
+        let contents = loaded.protected();
+        if !contents && !file.is_some_and(|protection| protection.objects || protection.scenarios) {
+            return None;
+        }
         Some(SheetProtect {
             password: None,
             file_hash: file
                 .filter(|f| !f.hash.is_empty() || !f.legacy_password.is_empty())
                 .cloned(),
             drawing_objects: file.is_some_and(|f| f.objects),
-            contents: true,
+            contents,
             scenarios: file.is_some_and(|f| f.scenarios),
             user_interface_only: false,
             allow: file.map_or([false; 11], |f| f.allow),

@@ -24013,3 +24013,58 @@ fn sort_preserves_manual_page_break_coordinates() {
     let reopened = reopen_formatting(&host);
     assert!(matches!(cell_text(&reopened, "A4"), AutoValue::R8(30.0)));
 }
+
+/// Excel's DrawingObjects protection is independent from protection of cell contents.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xki2a__stored_drawing_only_protection_guards_forms_buttons() {
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let source = include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx");
+    let sheet = "xl/worksheets/sheet1.xml";
+    let xml = part_text(source, sheet).replace(
+        "</sheetData>",
+        "</sheetData><sheetProtection objects=\"1\" sheet=\"0\"/>",
+    );
+    let bytes = replace_part(source, sheet, xml.as_bytes());
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let tab = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let shapes = obj(invoke(&model, &tab, "Shapes", vec![]).unwrap());
+    let button = obj(invoke_kind(
+        &model,
+        &shapes,
+        "Item",
+        InvokeKind::Method,
+        vec![AutoValue::text("Button 1")],
+    )
+    .unwrap());
+    assert!(matches!(
+        invoke(&model, &tab, "ProtectContents", vec![]),
+        Ok(AutoValue::Bool(false))
+    ));
+    assert!(matches!(
+        invoke(&model, &tab, "ProtectDrawingObjects", vec![]),
+        Ok(AutoValue::Bool(true))
+    ));
+    let hide = || {
+        invoke_kind(
+            &model,
+            &button,
+            "Visible",
+            InvokeKind::Put,
+            vec![AutoValue::I4(0)],
+        )
+    };
+    assert!(matches!(hide(), Err(AutoError::NotModelled { .. })));
+    assert_eq!(i4(&model, &button, "Visible"), -1);
+    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    hide().unwrap();
+    assert_eq!(i4(&model, &button, "Visible"), 0);
+}
