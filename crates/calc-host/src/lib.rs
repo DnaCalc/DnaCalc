@@ -235,7 +235,7 @@ pub use session_command::SessionCommand;
 pub use state::{HostOptions, HostState, OpenFailure, OpenReport, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,
-    editable_validation_list, validation_editable,
+    editable_validation_list, validation_areas, validation_editable,
 };
 
 pub use calc_doc::{

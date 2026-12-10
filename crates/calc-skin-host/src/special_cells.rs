@@ -399,17 +399,20 @@ pub(crate) fn find(
                 .collect();
             found(if same { parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect() } else { within(&parts) })
         }
-        SpecialCells::DataValidation { same } => {
+        SpecialCells::DataValidation { same: false } => {
+            found(calc_host::validation_areas(host.model(), &selected))
+        }
+        SpecialCells::DataValidation { same: true } => {
             let holds = |part: &(u32, u32, u32, u32)| {
                 (part.0..=part.2).contains(&at.row()) && (part.1..=part.3).contains(&at.column())
             };
             let rules = host.model().definitions().validations(sheet);
             let parts: Vec<_> = rules
                 .iter()
-                .filter(|rule| !same || rule.areas.iter().any(holds))
+                .filter(|rule| rule.areas.iter().any(holds))
                 .flat_map(|rule| rule.areas.iter().copied())
                 .collect();
-            found(if same { parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect() } else { within(&parts) })
+            found(parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect())
         }
         SpecialCells::Objects => Err(unavailable(OWNER, "Go To Special: Objects")),
         SpecialCells::RowDifferences => Err(unavailable(OWNER, "Go To Special: Row differences")),
