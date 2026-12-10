@@ -4512,7 +4512,9 @@ fn legacy_chart_sheet_binds_its_document_when_the_plot_is_unavailable() {
     check_legacy_chart_document(true);
 }
 
-fn check_legacy_chart_document(three_dimensional: bool) {
+/// An .xls with a worksheet Data (A1 = 17) and a chart sheet Trend whose VBA document module ChartProbe holds
+/// `chart_source`; Module1 has Probe, ProbeName (activates the chart sheet) and ReadMark (Data!B1).
+fn legacy_chart_book(three_dimensional: bool, chart_source: &str) -> Vec<u8> {
     use calc_doc::{SourceModule, SourceModuleKind};
     use std::io::{Cursor, Read, Write};
     use std::path::Path;
@@ -4569,12 +4571,13 @@ fn check_legacy_chart_document(three_dimensional: bool) {
             name: "Module1",
             kind: SourceModuleKind::Standard,
             source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n\
-                     Public Function ProbeName() As String\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n",
+                     Public Function ProbeName() As String\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n\
+                     Public Function ReadMark() As Variant\n ReadMark = Worksheets(\"Data\").Range(\"B1\").Value\nEnd Function\n",
         },
         SourceModule {
             name: "ChartProbe",
             kind: SourceModuleKind::Worksheet,
-            source: "Option Explicit\n",
+            source: chart_source,
         },
     ])
     .unwrap();
@@ -4621,6 +4624,11 @@ fn check_legacy_chart_document(three_dimensional: bool) {
         }
     }
     let bytes = file.into_inner().into_inner();
+    bytes
+}
+
+fn check_legacy_chart_document(three_dimensional: bool) {
+    let bytes = legacy_chart_book(three_dimensional, "Option Explicit\n");
     let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
     for backend in backends() {
         let file_name = "chart-document.xls";
@@ -4655,6 +4663,46 @@ fn check_legacy_chart_document(three_dimensional: bool) {
                 "{backend:?}"
             );
         }
+    }
+}
+
+/// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated. DNA
+/// Calc must run it too, or refuse the project at admission; it must never admit the handler and skip it. Today it is
+/// refused at admission (an unsupported automatic-event prefix, dc-hsa5.12) on both backends.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
+    let bytes = legacy_chart_book(
+        false,
+        "Private Sub Chart_Activate()\n Worksheets(\"Data\").Range(\"B1\").Value = 7\nEnd Sub\n",
+    );
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let file_name = "chart-events.xls";
+        let mut session = opened(&bytes, file_name);
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant,
+            &mut session,
+            file_name,
+            100_000,
+            Some(backend),
+        );
+        let project = match project {
+            Err(refusal) => {
+                assert!(refusal.to_string().contains("Chart_Activate"), "{backend:?}: {refusal}");
+                continue;
+            }
+            Ok(project) => project.expect("the file has a project"),
+        };
+        let shown = project.run_procedure(&mut session, "Module1.ProbeName", &[]).outcome;
+        assert!(matches!(shown, calc_host_vba::Outcome::Success(_)), "{backend:?}: {shown:?}");
+        let mark = project.run_procedure(&mut session, "Module1.ReadMark", &[]).outcome;
+        assert_eq!(
+            mark,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(7.0)),
+            "{backend:?}: Chart_Activate was admitted and did not run"
+        );
     }
 }
 
@@ -5369,5 +5417,46 @@ End Sub
                 matches!(state.cell(at), Some(calc_host::CellInput::Number(n)) if n.get() == expected)
             );
         }
+    }
+}
+
+/// mvr1 finding 6: when a person opens a workbook Excel raises Workbook_Open, then Workbook_Activate and
+/// Workbook_WindowActivate, and then runs Auto_Open (Microsoft, Workbook.RunAutoMacros: Auto_Open runs when the user
+/// opens the workbook, not when VBA opens it).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_persons_open_raises_activate_and_window_activate_then_runs_auto_open() {
+    const BOOK: &str = "Private Sub Workbook_Open()\n Module1.Mark \"Open\"\nEnd Sub\n\
+                        Private Sub Workbook_Activate()\n Module1.Mark \"Activate\"\nEnd Sub\n\
+                        Private Sub Workbook_WindowActivate(ByVal Wn As Window)\n Module1.Mark \"WindowActivate\"\nEnd Sub\n";
+    const MODULE: &str = "Public Sub Mark(ByVal s As String)\n Worksheets(1).Range(\"Z1\").Value = Worksheets(1).Range(\"Z1\").Value & s & \";\"\nEnd Sub\n\
+                          Sub Auto_Open()\n Mark \"Auto_Open\"\nEnd Sub\n\
+                          Public Function Trail() As String\n Trail = Worksheets(1).Range(\"Z1\").Value\nEnd Function\n";
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[("Module1", MODULE), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", BOOK)],
+    );
+    for backend in backends() {
+        let mut session = opened(&bytes, "AutoOpen.xlsm");
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant(),
+            &mut session,
+            "AutoOpen.xlsm",
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap()
+        .expect("the file has a project");
+        let failures = session.workbook_event_failures().failures;
+        assert!(failures.is_empty(), "{backend:?}: {failures:?}");
+        let trail = project.run_procedure(&mut session, "Module1.Trail", &[]).outcome;
+        assert_eq!(
+            trail,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(
+                "Open;Activate;WindowActivate;Auto_Open;".into()
+            )),
+            "{backend:?}"
+        );
     }
 }

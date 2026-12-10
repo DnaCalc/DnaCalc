@@ -76,6 +76,24 @@ fn split_refusal(reason: &str) -> (String, String) {
 }
 
 impl WorkbookEvents {
+    /// Run the project's `Auto_Open`, a Sub without arguments in a standard module, as Excel does after `Workbook_Open`
+    /// when a person opens the workbook (Microsoft, Workbook.RunAutoMacros; mvr1 finding 6). Nothing to run is Ok.
+    pub(crate) fn run_auto_open(&self, session: &mut HostSession) -> Result<(), String> {
+        let Some(entry) = self.procedures().into_iter().find(|entry| {
+            entry.name.eq_ignore_ascii_case("Auto_Open")
+                && entry.kind == ProcedureKind::Sub
+                && entry.parameters.is_empty()
+                && self.module_kinds.get(&entry.module.to_ascii_lowercase())
+                    == Some(&calc_vba::events::ModuleKind::Standard)
+        }) else {
+            return Ok(());
+        };
+        let (result, _) = self.automation.with_event_session(session, self.file_project, || {
+            self.project.run_procedure_recorded(&entry.module, &entry.name, &[], self.max_steps)
+        });
+        result.map(|_| ()).map_err(|error| format!("{}.Auto_Open: {error:?}", entry.module))
+    }
+
     /// Every Sub and Function the project declares.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
         self.project.procedures()
