@@ -550,6 +550,11 @@ impl XllHost {
         self.reap_cancelled_async();
         self.state.borrow().pending_async.len()
     }
+    /// The RTD servers the loaded add-ins serve through their `DnaCalcRtd*` exports
+    /// ([`crate::rtd`]): the server source of an [`crate::RtdClient`] off Windows.
+    pub fn rtd_servers(&self) -> Box<dyn crate::RtdServerSource> {
+        Box::new(crate::rtd::XllServers { state: Rc::downgrade(&self.state) })
+    }
     pub fn set_rtd_service(&self, service: Rc<dyn crate::RtdService>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         if state.closed || state.rtd.is_some() {

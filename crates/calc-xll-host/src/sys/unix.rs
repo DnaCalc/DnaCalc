@@ -223,6 +223,13 @@ impl Module {
             let doorbell: unsafe extern "C" fn(unsafe extern "C" fn(*const u16)) = unsafe { std::mem::transmute(doorbell) };
             unsafe { doorbell(crate::callbacks::post_macro12) };
         }
+        // Optional: an add-in that serves RTD learns that this host drives its servers through the
+        // `DnaCalcRtd*` exports (crate::rtd, version 1) before xlAutoOpen (dc-5rwgm).
+        if let Ok(bind) = self.address("DnaCalcBindRtd") {
+            // ubs:ignore -- the export takes the ABI version; it comes from the leased module.
+            let bind: unsafe extern "C" fn(i32) = unsafe { std::mem::transmute(bind) };
+            unsafe { bind(1) };
+        }
         Ok(())
     }
     /// Runtime initialization limits are measured for Windows hosts only.

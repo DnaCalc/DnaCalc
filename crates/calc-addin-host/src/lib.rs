@@ -30,13 +30,15 @@ mod host;
 pub use host::{AddinHost, Document, VbaAddinLoad};
 
 #[cfg(windows)]
-pub use calc_com_host::{Projection, RtdClient, RtdInput};
+pub use calc_com_host::Projection;
+#[cfg(not(target_arch = "wasm32"))]
+pub use calc_xll_host::{RtdClient, RtdInput};
 #[cfg(not(target_arch = "wasm32"))]
 pub use calc_fml::CallableTable;
 #[cfg(windows)]
 pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-pub use calc_xll_host::{AsyncReturn, RegistrationInfo, XllHost};
+pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
 
 /// Must run before this process creates a thread or loads an add-in. Older Excel-DNA releases
 /// run their Excel-only start-up when the process is called `EXCEL.EXE`; this opts a host with

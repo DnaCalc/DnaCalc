@@ -1,11 +1,11 @@
 #[cfg(windows)]
-use calc_com_host::{Projection, RtdClient, RtdInput};
+use calc_com_host::Projection;
 use calc_fml::CallableTable;
 use calc_macro_security::MacroSecurity;
 #[cfg(windows)]
 use calc_platform_desktop::Shell;
 use calc_value::{CalcValue, SheetId};
-use calc_xll_host::{AsyncReturn, RegistrationInfo, XllHost};
+use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdClient, RtdInput, XllHost};
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
@@ -28,7 +28,6 @@ pub struct AddinHost {
     native: Rc<XllHost>,
     #[cfg(windows)]
     projection: Rc<Projection>,
-    #[cfg(windows)]
     rtd: Option<Rc<RtdClient>>,
     xlls: Vec<PathBuf>,
     vba: Vec<(String, CallableTable)>,
@@ -117,7 +116,8 @@ impl AddinHost {
 
     /// An empty add-in set against `document` with no window chain and no Excel object model
     /// (dc-n3p3t): native XLLs, VBA and JavaScript add-ins load; COM add-ins, RTD and the
-    /// object-model events need the Windows shell.
+    /// object-model events need the Windows shell. RTD servers are the add-ins' own, through their
+    /// `DnaCalcRtd*` exports ([`Self::enable_rtd`]).
     #[cfg(unix)]
     pub fn new(document: &Document<'_>) -> Result<Self, String> {
         Self::with_profile(document, calc_vba::Profile::Full)
@@ -136,6 +136,7 @@ impl AddinHost {
         }
         Ok(Self {
             native,
+            rtd: None,
             xlls: Vec::new(),
             vba: Vec::new(),
             js: Vec::new(),
@@ -505,24 +506,25 @@ impl AddinHost {
         self.native.take_async_returns()
     }
 
-    /// Starts the RTD client the XLLs' real-time-data calls connect through.
-    #[cfg(windows)]
+    /// Starts the RTD client the XLLs' real-time-data calls connect through. Its servers are the
+    /// registered COM classes on Windows and the loaded add-ins' own elsewhere (calc_xll_host::rtd).
     pub fn enable_rtd(&mut self) -> Result<Rc<RtdClient>, String> {
-        let client = Rc::new(RtdClient::new()?);
+        #[cfg(windows)]
+        let client = Rc::new(calc_com_host::rtd_client());
+        #[cfg(not(windows))]
+        let client = Rc::new(RtdClient::new(self.native.rtd_servers()));
         self.native.set_rtd_service(client.clone())?;
         self.rtd = Some(client.clone());
         Ok(client)
     }
 
     /// The RTD client, once [`Self::enable_rtd`] started it.
-    #[cfg(windows)]
     pub fn rtd(&self) -> Option<&Rc<RtdClient>> {
         self.rtd.as_ref()
     }
 
     /// The RTD updates that have arrived, oldest first (none without a client). While the owner
     /// is evaluating, only the updates its evaluation may see are taken.
-    #[cfg(windows)]
     pub fn poll_rtd(&self, evaluating: bool) -> Result<Vec<RtdInput>, String> {
         match &self.rtd {
             None => Ok(Vec::new()),

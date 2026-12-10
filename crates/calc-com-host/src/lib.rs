@@ -120,4 +120,4 @@ pub use projection::Projection;
 #[cfg(windows)]
 mod rtd;
 #[cfg(windows)]
-pub use rtd::{RtdClient, RtdInput};
+pub use rtd::{RtdClient, RtdInput, rtd_client};

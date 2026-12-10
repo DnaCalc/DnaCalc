@@ -1,69 +1,37 @@
-//! Native RTD transport, ported from rtd.cpp at ef34ca50. It owns no evaluator state.
+//! The COM side of the one RTD client (calc_xll_host::rtd): servers made from the registry and
+//! driven through IRtdServer, ported from rtd.cpp at ef34ca50. The client, the server lifecycle, the
+//! throttle and the heartbeat live in calc-xll-host, shared with the add-in transport off Windows.
 use crate::{
     addins::native::registry_string,
     interfaces::{IRTDUpdateEvent, IRTDUpdateEvent_Impl, IRtdServer},
-    values::{self, status},
+    values,
 };
 use calc_object_model::{AutoError, AutoValue};
 use calc_value::CalcValue;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ffi::c_void,
-    ptr,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
-    },
-};
+use calc_xll_host::{RtdNotices, RtdServerObject, RtdServerSource, rtd::RefreshColumn};
+use std::{ptr, sync::Arc};
 use windows::{
     Win32::{
         Foundation::*,
-        System::{
-            Com::*, Ole::*, Registry::HKEY_CLASSES_ROOT, SystemInformation::GetTickCount64,
-            Threading::GetCurrentThreadId, Variant::*,
-        },
+        System::{Com::*, Ole::*, Registry::HKEY_CLASSES_ROOT, Variant::*},
     },
     core::{GUID, HRESULT, Interface, PCWSTR, implement},
 };
 
 type Result<T> = std::result::Result<T, AutoError>;
-fn hr(result: Result<()>) -> i32 {
-    result
-        .err()
-        .map_or(0, |e| crate::runtime::error(&e, ptr::null_mut()).0)
-}
-fn now() -> u64 {
-    unsafe { GetTickCount64() }
-}
-pub(crate) type Value = CalcValue;
-struct Notices {
-    alive: AtomicBool,
-    dirty: AtomicBool,
-    heartbeat: AtomicI32,
-    notified: AtomicU64,
-}
-impl Notices {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            alive: AtomicBool::new(true),
-            dirty: AtomicBool::new(false),
-            heartbeat: AtomicI32::new(15000),
-            notified: AtomicU64::new(now()),
-        })
-    }
+/// The HRESULT the client sees for a COM-side failure.
+fn code(error: AutoError) -> i32 {
+    crate::runtime::error(&error, ptr::null_mut()).0
 }
 // windows::implement's default agile implementation supplies IMarshal through the system
-// free-threaded marshaler. This sink contains only atomics and an Arc, never an STA pointer.
+// free-threaded marshaler. This sink holds only the client's atomic notices, never an STA pointer.
 #[implement(IRTDUpdateEvent)]
 struct UpdateSink {
-    notices: Arc<Notices>,
+    notices: Arc<RtdNotices>,
 }
 impl IRTDUpdateEvent_Impl for UpdateSink_Impl {
     unsafe fn UpdateNotify(&self) -> HRESULT {
-        if self.notices.alive.load(Ordering::Acquire) {
-            self.notices.notified.fetch_max(now(), Ordering::AcqRel);
-            self.notices.dirty.store(true, Ordering::Release);
-        }
+        self.notices.update_notify();
         S_OK
     }
     unsafe fn HeartbeatInterval(&self, result: *mut i32) -> HRESULT {
@@ -71,19 +39,18 @@ impl IRTDUpdateEvent_Impl for UpdateSink_Impl {
             return E_POINTER;
         }
         unsafe {
-            *result = self.notices.heartbeat.load(Ordering::Acquire);
+            *result = self.notices.heartbeat_interval();
         }
         S_OK
     }
     unsafe fn SetHeartbeatInterval(&self, value: i32) -> HRESULT {
-        if value < 0 {
-            return E_INVALIDARG;
+        match self.notices.set_heartbeat_interval(value) {
+            Ok(()) => S_OK,
+            Err(code) => HRESULT(code),
         }
-        self.notices.heartbeat.store(value, Ordering::Release);
-        S_OK
     }
     unsafe fn Disconnect(&self) -> HRESULT {
-        self.notices.alive.store(false, Ordering::Release);
+        self.notices.disconnect();
         S_OK
     }
 }
@@ -151,9 +118,7 @@ impl IDispatch_Impl for UpdateSink_Impl {
                     return Err(windows::core::Error::from_hresult(E_POINTER));
                 }
                 unsafe {
-                    result.write(VARIANT::from(
-                        self.notices.heartbeat.load(Ordering::Acquire),
-                    ));
+                    result.write(VARIANT::from(self.notices.heartbeat_interval()));
                 }
                 Ok(())
             }
@@ -179,228 +144,94 @@ fn com_error(error: AutoError) -> windows::core::Error {
     windows::core::Error::from_hresult(crate::runtime::error(&error, ptr::null_mut()))
 }
 
-struct Server {
-    object: IRtdServer,
-    _sink: IRTDUpdateEvent,
-    notices: Arc<Notices>,
-    topics: BTreeSet<i32>,
-    retired: BTreeSet<i32>,
-    refresh: u64,
-    heartbeat: u64,
-    stop_attempted: bool,
-    stop_error: Option<AutoError>,
+/// Servers are COM classes: the ProgID's registered CLSID, created in or out of process.
+pub(crate) struct ComServers;
+impl RtdServerSource for ComServers {
+    fn create(&mut self, progid: &str) -> std::result::Result<Box<dyn RtdServerObject>, i32> {
+        // Read exact mappings. CLSIDFromProgID may create OLE1 mappings for unknown names.
+        let clsid = registry_string(HKEY_CLASSES_ROOT, &format!("{progid}\\CLSID"), None)
+            .ok_or(REGDB_E_CLASSNOTREG.0)?;
+        let wide: Vec<_> = clsid.encode_utf16().chain(Some(0)).collect();
+        let clsid = unsafe { CLSIDFromString(PCWSTR(wide.as_ptr())) }.map_err(|e| e.code().0)?;
+        let object = unsafe {
+            CoCreateInstance::<_, IRtdServer>(
+                &clsid,
+                None,
+                CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER,
+            )
+        }
+        .map_err(|e| e.code().0)?;
+        Ok(Box::new(ComServer::new(object)))
+    }
 }
-impl Server {
-    fn new(object: IRtdServer) -> Self {
-        let notices = Notices::new();
+/// One IRtdServer, with the update sink it was started with.
+pub(crate) struct ComServer {
+    object: IRtdServer,
+    sink: Option<IRTDUpdateEvent>,
+}
+impl ComServer {
+    pub(crate) fn new(object: IRtdServer) -> Self {
+        Self { object, sink: None }
+    }
+}
+impl RtdServerObject for ComServer {
+    fn server_start(&mut self, notices: &Arc<RtdNotices>) -> std::result::Result<i32, i32> {
         let sink: IRTDUpdateEvent = UpdateSink {
             notices: notices.clone(),
         }
         .into();
-        Self {
-            object,
-            _sink: sink,
-            notices,
-            topics: BTreeSet::new(),
-            retired: BTreeSet::new(),
-            refresh: 0,
-            heartbeat: now(),
-            stop_attempted: false,
-            stop_error: None,
-        }
+        let mut started = 0;
+        let result = unsafe { self.object.ServerStart(sink.as_raw(), &mut started) }.ok();
+        self.sink = Some(sink);
+        result.map_err(|e| e.code().0)?;
+        Ok(started)
     }
-    fn stop(&mut self) -> Result<()> {
-        if self.stop_attempted {
-            return self.stop_error.clone().map_or(Ok(()), Err);
-        }
-        self.stop_attempted = true;
-        self.notices.alive.store(false, Ordering::Release);
-        let mut first = None;
-        for topic in &self.topics {
-            if let Err(e) = unsafe { self.object.DisconnectData(*topic) }.ok() {
-                first.get_or_insert_with(|| status(e));
-            }
-        }
-        if let Err(e) = unsafe { self.object.ServerTerminate() }.ok() {
-            first.get_or_insert_with(|| status(e));
-        }
-        if first.is_none() {
-            self.topics.clear();
-        }
-        self.stop_error = first.clone();
-        first.map_or(Ok(()), Err)
-    }
-}
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.stop();
-    }
-}
-pub(crate) struct NativeClient {
-    owner: u32,
-    closed: bool,
-    close_error: Option<AutoError>,
-    throttle: u64,
-    servers: BTreeMap<String, Server>,
-    topics: BTreeMap<i32, String>,
-    #[cfg(test)]
-    fixture: Option<std::rc::Rc<FixtureState>>,
-}
-impl NativeClient {
-    fn new() -> Self {
-        Self {
-            owner: unsafe { GetCurrentThreadId() },
-            closed: false,
-            close_error: None,
-            throttle: 2000,
-            servers: BTreeMap::new(),
-            topics: BTreeMap::new(),
-            #[cfg(test)]
-            fixture: None,
-        }
-    }
-    fn check(&self) -> Result<()> {
-        if unsafe { GetCurrentThreadId() } != self.owner {
-            return Err(AutoError::Status(RPC_E_WRONG_THREAD.0));
-        }
-        if self.closed {
-            return Err(AutoError::Disconnected);
-        }
-        Ok(())
-    }
-    fn server(&mut self, progid: &str) -> Result<&mut Server> {
-        if !self.servers.contains_key(progid) {
-            if progid.is_empty() || progid.contains(['\\', '/']) {
-                return Err(AutoError::Status(E_INVALIDARG.0));
-            }
-            // Read exact mappings. CLSIDFromProgID may create OLE1 mappings for unknown names.
-            let clsid = registry_string(HKEY_CLASSES_ROOT, &format!("{progid}\\CLSID"), None)
-                .ok_or(AutoError::Status(REGDB_E_CLASSNOTREG.0))?;
-            let wide: Vec<_> = clsid.encode_utf16().chain(Some(0)).collect();
-            let clsid = unsafe { CLSIDFromString(PCWSTR(wide.as_ptr())) }.map_err(status)?;
-            let object = unsafe {
-                CoCreateInstance::<_, IRtdServer>(
-                    &clsid,
-                    None,
-                    CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER,
-                )
-            }
-            .map_err(status)?;
-            let mut server = Server::new(object);
-            let mut started = 0;
-            let result = unsafe {
-                server
-                    .object
-                    .ServerStart(server._sink.as_raw(), &mut started)
-            }
-            .ok()
-            .map_err(status);
-            if result.is_err() || started <= 0 {
-                let failure = result.err().unwrap_or(AutoError::Status(E_FAIL.0));
-                if let Err(error) = server.stop() {
-                    self.close_error = Some(error);
-                    self.closed = true;
-                    self.servers.insert(progid.into(), server);
-                }
-                return Err(failure);
-            }
-            self.servers.insert(progid.into(), server);
-        }
-        Ok(self.servers.get_mut(progid).unwrap())
-    }
-    fn connect(&mut self, progid: &str, topic: i32, strings: &[String]) -> Result<CalcValue> {
-        self.check()?;
-        if topic <= 0
-            || self.topics.contains_key(&topic)
-            || strings.is_empty()
-            || strings.len() > 253
-        {
-            return Err(AutoError::Status(E_INVALIDARG.0));
-        }
-        let server = self.server(progid)?;
+    fn connect_data(
+        &mut self,
+        topic: i32,
+        strings: &[String],
+    ) -> std::result::Result<std::result::Result<CalcValue, i32>, i32> {
         let mut array = unsafe { SafeArrayCreateVector(VT_VARIANT, 0, strings.len() as u32) };
-        let owned = values::ArrayOwner::new(array)?;
+        let owned = values::ArrayOwner::new(array).map_err(code)?;
         for (i, text) in strings.iter().enumerate() {
             let value = VARIANT::from(text.as_str());
             unsafe { SafeArrayPutElement(array, &(i as i32), (&value as *const VARIANT).cast()) }
-                .map_err(status)?;
+                .map_err(|e| e.code().0)?;
         }
         let _ = owned.take();
         let mut initial = VARIANT::default();
         let mut fresh = -1i16;
         let result = unsafe {
-            server
-                .object
+            self.object
                 .ConnectData(topic, &mut array, &mut fresh, &mut initial)
         }
-        .ok()
-        .map_err(status);
+        .ok();
         drop(values::ArrayOwner(array));
-        result?;
-        server.topics.insert(topic);
-        match flatten(&initial) {
-            Ok(value) => {
-                self.topics.insert(topic, progid.into());
-                Ok(value)
-            }
-            Err(error) => {
-                let _ = unsafe { server.object.DisconnectData(topic) };
-                server.topics.remove(&topic);
-                server.retired.insert(topic);
-                Err(error)
-            }
-        }
+        result.map_err(|e| e.code().0)?;
+        Ok(flatten(&initial).map_err(code))
     }
-    fn poll(&mut self, mut publish: impl FnMut(i32, &CalcValue) -> Result<()>) -> Result<()> {
-        self.check()?;
-        let now = now();
-        for server in self.servers.values_mut() {
-            if !server.notices.alive.load(Ordering::Acquire) {
-                return Err(AutoError::Disconnected);
+    fn refresh_data(&mut self) -> std::result::Result<Vec<RefreshColumn>, i32> {
+        let mut count = 0;
+        let mut array = ptr::null_mut();
+        let result = unsafe { self.object.RefreshData(&mut count, &mut array) }.ok();
+        let owned = values::ArrayOwner(array);
+        result.map_err(|e| e.code().0)?;
+        if array.is_null() {
+            if count == 0 {
+                return Ok(Vec::new());
             }
-            let heartbeat = server.notices.heartbeat.load(Ordering::Acquire);
-            let last = server
-                .notices
-                .notified
-                .load(Ordering::Acquire)
-                .max(server.heartbeat);
-            if heartbeat > 0 && now.saturating_sub(last) >= heartbeat as u64 {
-                let mut alive = 0;
-                unsafe { server.object.Heartbeat(&mut alive) }
-                    .ok()
-                    .map_err(status)?;
-                server.heartbeat = now;
-                if alive <= 0 {
-                    return Err(AutoError::Disconnected);
-                }
-            }
-            if now.saturating_sub(server.refresh) < self.throttle
-                || !server.notices.dirty.swap(false, Ordering::AcqRel)
-            {
-                continue;
-            }
-            let mut count = 0;
-            let mut array = ptr::null_mut();
-            let result = unsafe { server.object.RefreshData(&mut count, &mut array) }
-                .ok()
-                .map_err(status);
-            server.refresh = now;
-            let owned = values::ArrayOwner(array);
-            result?;
-            if array.is_null() {
-                if count == 0 {
-                    continue;
-                }
-                return Err(AutoError::Status(E_UNEXPECTED.0));
-            }
-            let (first, low, last, high) = unsafe { values::array_bounds(array) }?;
-            if i64::from(last) - i64::from(first) + 1 != 2
-                || count < 0
-                || i64::from(high) - i64::from(low) + 1 != i64::from(count)
-            {
-                return values::mismatch();
-            }
-            for column in low..=high {
+            return Err(E_UNEXPECTED.0);
+        }
+        let (first, low, last, high) = unsafe { values::array_bounds(array) }.map_err(code)?;
+        if i64::from(last) - i64::from(first) + 1 != 2
+            || count < 0
+            || i64::from(high) - i64::from(low) + 1 != i64::from(count)
+        {
+            return Err(DISP_E_TYPEMISMATCH.0);
+        }
+        let mut columns = Vec::new();
+        for column in low..=high {
+            let topic = (|| {
                 let topic_value = unsafe { values::array_element(array, first, column)? };
                 // An RTD topic ID must be exactly VT_I4, as the old transport requires.
                 if topic_value.vt() != VT_I4 {
@@ -410,71 +241,41 @@ impl NativeClient {
                 else {
                     return values::mismatch();
                 };
-                if !server.topics.contains(&topic) {
-                    if server.retired.contains(&topic) {
-                        continue;
-                    }
-                    return Err(AutoError::Status(E_INVALIDARG.0));
+                Ok(topic)
+            })();
+            match topic {
+                Ok(topic) => {
+                    let value = unsafe { values::array_element(array, first + 1, column) }
+                        .and_then(|value| flatten(&value))
+                        .map_err(code);
+                    columns.push(Ok((topic, value)));
                 }
-                let value = flatten(&unsafe { values::array_element(array, first + 1, column)? })?;
-                publish(topic, &value)?;
+                Err(error) => {
+                    // The client stops the batch at this column, as the transport did.
+                    columns.push(Err(code(error)));
+                    break;
+                }
             }
-            drop(owned);
         }
-        Ok(())
+        drop(owned);
+        Ok(columns)
     }
-    fn disconnect(&mut self, topic: i32) -> Result<()> {
-        self.check()?;
-        let key = self
-            .topics
-            .get(&topic)
-            .cloned()
-            .ok_or(AutoError::Status(E_INVALIDARG.0))?;
-        let server = self.servers.get_mut(&key).unwrap();
-        unsafe { server.object.DisconnectData(topic) }
+    fn disconnect_data(&mut self, topic: i32) -> std::result::Result<(), i32> {
+        unsafe { self.object.DisconnectData(topic) }
             .ok()
-            .map_err(status)?;
-        server.topics.remove(&topic);
-        server.retired.insert(topic);
-        self.topics.remove(&topic);
-        if server.topics.is_empty() {
-            if let Err(error) = server.stop() {
-                self.closed = true;
-                self.close_error = Some(error.clone());
-                return Err(error);
-            }
-            self.servers.remove(&key);
-        }
-        Ok(())
+            .map_err(|e| e.code().0)
     }
-    fn close(&mut self) -> Result<()> {
-        if unsafe { GetCurrentThreadId() } != self.owner {
-            return Err(AutoError::Status(RPC_E_WRONG_THREAD.0));
-        }
-        if self.closed {
-            return self.close_error.clone().map_or(Ok(()), Err);
-        }
-        self.closed = true;
-        let mut first = None;
-        for server in self.servers.values_mut() {
-            if let Err(error) = server.stop() {
-                first.get_or_insert(error);
-            }
-        }
-        if first.is_none() {
-            self.topics.clear();
-            self.servers.clear();
-        }
-        self.close_error = first.clone();
-        first.map_or(Ok(()), Err)
+    fn heartbeat(&mut self) -> std::result::Result<i32, i32> {
+        let mut alive = 0;
+        unsafe { self.object.Heartbeat(&mut alive) }
+            .ok()
+            .map_err(|e| e.code().0)?;
+        Ok(alive)
     }
-}
-impl Drop for NativeClient {
-    fn drop(&mut self) {
-        if self.close().is_err() {
-            let servers = std::mem::take(&mut self.servers);
-            std::mem::forget(servers);
-        }
+    fn server_terminate(&mut self) -> std::result::Result<(), i32> {
+        unsafe { self.object.ServerTerminate() }
+            .ok()
+            .map_err(|e| e.code().0)
     }
 }
 fn flatten(value: &VARIANT) -> Result<CalcValue> {
@@ -504,67 +305,6 @@ fn flatten_auto(value: &AutoValue) -> Result<CalcValue> {
     }
 }
 
-// Internal Rust transport adapter: rtd.rs keeps the existing lease/declaration machinery.
-// None of these are exported C functions or a second Automation converter.
-pub(crate) unsafe fn dna_rtd_create() -> *mut c_void {
-    Box::into_raw(Box::new(NativeClient::new())).cast()
-}
-pub(crate) unsafe fn dna_rtd_connect(
-    client: *mut c_void,
-    progid: *const u16,
-    topic: i32,
-    strings: *const *const u16,
-    count: usize,
-    out: *mut Value,
-) -> i32 {
-    hr((|| {
-        if client.is_null() || progid.is_null() || out.is_null() || strings.is_null() {
-            return Err(AutoError::Status(E_POINTER.0));
-        }
-        let progid =
-            unsafe { PCWSTR(progid).to_string() }.map_err(|_| AutoError::Status(E_INVALIDARG.0))?;
-        let strings = unsafe { std::slice::from_raw_parts(strings, count) }
-            .iter()
-            .map(|s| {
-                unsafe { PCWSTR(*s).to_string() }.map_err(|_| AutoError::Status(E_INVALIDARG.0))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let value =
-            unsafe { &mut *client.cast::<NativeClient>() }.connect(&progid, topic, &strings)?;
-        unsafe {
-            *out = value;
-        }
-        Ok(())
-    })())
-}
-pub(crate) unsafe fn dna_rtd_poll(
-    client: *mut c_void,
-    publish: unsafe extern "system" fn(*mut c_void, i32, *const Value) -> i32,
-    context: *mut c_void,
-) -> i32 {
-    hr(
-        unsafe { &mut *client.cast::<NativeClient>() }.poll(|topic, value| {
-            HRESULT(unsafe { publish(context, topic, value) })
-                .ok()
-                .map_err(status)
-        }),
-    )
-}
-pub(crate) unsafe fn dna_rtd_disconnect(client: *mut c_void, topic: i32) -> i32 {
-    hr(unsafe { &mut *client.cast::<NativeClient>() }.disconnect(topic))
-}
-pub(crate) unsafe fn dna_rtd_close(client: *mut c_void) -> i32 {
-    hr(unsafe { &mut *client.cast::<NativeClient>() }.close())
-}
-pub(crate) unsafe fn dna_rtd_destroy(client: *mut c_void) {
-    drop(unsafe { Box::from_raw(client.cast::<NativeClient>()) });
-}
-pub(crate) unsafe fn dna_rtd_value_clear(value: *mut Value) {
-    unsafe {
-        *value = CalcValue::empty();
-    }
-}
-
 #[cfg(test)]
 #[derive(Default)]
 struct FixtureState {
@@ -578,7 +318,7 @@ struct QueuedServer {
 }
 #[cfg(test)]
 impl crate::interfaces::IRtdServer_Impl for QueuedServer_Impl {
-    unsafe fn ServerStart(&self, _: *mut c_void, result: *mut i32) -> HRESULT {
+    unsafe fn ServerStart(&self, _: *mut std::ffi::c_void, result: *mut i32) -> HRESULT {
         if result.is_null() {
             return E_POINTER;
         }
@@ -707,53 +447,27 @@ impl IDispatch_Impl for QueuedServer_Impl {
     }
 }
 #[cfg(test)]
-pub(crate) unsafe fn dna_rtd_test_attach_queued(pointer: *mut c_void) -> i32 {
-    let client = unsafe { &mut *pointer.cast::<NativeClient>() };
-    if let Err(e) = client.check() {
-        return hr(Err(e));
-    }
-    if !client.servers.is_empty() || !client.topics.is_empty() {
-        return E_UNEXPECTED.0;
-    }
-    let state = std::rc::Rc::new(FixtureState::default());
-    client.fixture = Some(state.clone());
-    client
-        .servers
-        .insert("fixture".into(), Server::new(QueuedServer { state }.into()));
-    0
-}
+struct QueuedSource(std::rc::Rc<FixtureState>);
 #[cfg(test)]
-pub(crate) unsafe fn dna_rtd_test_event(
-    pointer: *mut c_void,
-    index: i32,
-    method: *mut i32,
-    topic: *mut i32,
-) -> i32 {
-    if pointer.is_null() || method.is_null() || topic.is_null() || index < 0 {
-        return E_INVALIDARG.0;
-    }
-    let client = unsafe { &*pointer.cast::<NativeClient>() };
-    if let Err(e) = client.check() {
-        return hr(Err(e));
-    }
-    if !client.servers.contains_key("fixture") {
-        return S_FALSE.0;
-    }
-    let calls = client.fixture.as_ref().unwrap().calls.borrow();
-    if let Some(&(m, t)) = calls.get(index as usize) {
-        unsafe {
-            *method = m;
-            *topic = t;
+impl RtdServerSource for QueuedSource {
+    fn create(&mut self, progid: &str) -> std::result::Result<Box<dyn RtdServerObject>, i32> {
+        if progid != "fixture" {
+            return Err(REGDB_E_CLASSNOTREG.0);
         }
-        0
-    } else {
-        S_FALSE.0
+        Ok(Box::new(ComServer::new(
+            QueuedServer {
+                state: self.0.clone(),
+            }
+            .into(),
+        )))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_xll_host::RtdServers;
+    use std::ffi::c_void;
 
     /// Native-only: retains the RTD transport's scalar-kind refusals and array-valued #N/A.
     #[test]
@@ -786,28 +500,22 @@ mod tests {
     /// Native-only: drives IRtdServer's real COM vtable and two-dimensional SAFEARRAY refresh.
     #[test]
     fn obsolete_transport_updates_cannot_reach_a_reconnected_topic() {
-        let mut client = NativeClient::new();
-        client.throttle = 0;
+        let state = std::rc::Rc::new(FixtureState::default());
+        let mut servers = RtdServers::new(Box::new(QueuedSource(state.clone())));
+        servers.set_throttle(0);
         assert_eq!(
-            unsafe { dna_rtd_test_attach_queued((&mut client as *mut NativeClient).cast()) },
-            0
-        );
-        assert_eq!(
-            client.connect("fixture", 1, &["old".into()]).unwrap(),
+            servers.connect("fixture", 1, &["old".into()]).unwrap(),
             CalcValue::number(11.)
         );
-        client.connect("fixture", 2, &["other".into()]).unwrap();
-        client.disconnect(1).unwrap();
+        servers.connect("fixture", 2, &["other".into()]).unwrap();
+        servers.disconnect(1).unwrap();
         assert_eq!(
-            client.connect("fixture", 3, &["new".into()]).unwrap(),
+            servers.connect("fixture", 3, &["new".into()]).unwrap(),
             CalcValue::number(33.)
         );
-        client.servers["fixture"]
-            .notices
-            .dirty
-            .store(true, Ordering::Release);
+        servers.notices("fixture").unwrap().update_notify();
         let mut values = Vec::new();
-        client
+        servers
             .poll(|id, value| {
                 values.push((id, value.clone()));
                 Ok(())
@@ -817,23 +525,18 @@ mod tests {
             values,
             [(2, CalcValue::number(22.)), (3, CalcValue::number(33.))]
         );
-        client.fixture.as_ref().unwrap().unknown.set(true);
-        client.servers["fixture"]
-            .notices
-            .dirty
-            .store(true, Ordering::Release);
-        assert_eq!(
-            client.poll(|_, _| Ok(())).unwrap_err(),
-            AutoError::Status(E_INVALIDARG.0)
-        );
-        client.close().unwrap();
+        assert_eq!(*state.calls.borrow(), vec![(1, 1), (1, 2), (2, 1), (1, 3)]);
+        state.unknown.set(true);
+        servers.notices("fixture").unwrap().update_notify();
+        assert_eq!(servers.poll(|_, _| Ok(())).unwrap_err(), E_INVALIDARG.0);
+        servers.close().unwrap();
     }
 
     /// Native-only: proves the update sink exposes IMarshal and admits cross-thread notifications.
     #[test]
     fn update_sink_is_free_threaded_and_disconnect_stops_notices() {
         let _apartment = crate::tests::Apartment::new();
-        let notices = Notices::new();
+        let notices = RtdNotices::new();
         let sink: IRTDUpdateEvent = UpdateSink {
             notices: notices.clone(),
         }
@@ -852,11 +555,11 @@ mod tests {
         })
         .join()
         .unwrap();
-        assert!(notices.dirty.swap(false, Ordering::AcqRel));
+        assert!(notices.take_dirty());
         unsafe {
             sink.Disconnect().ok().unwrap();
             sink.UpdateNotify().ok().unwrap();
         }
-        assert!(!notices.dirty.load(Ordering::Acquire));
+        assert!(!notices.is_dirty());
     }
 }
