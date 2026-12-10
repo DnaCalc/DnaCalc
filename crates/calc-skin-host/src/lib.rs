@@ -34,7 +34,8 @@ pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
 use calc_host::automation::HostRuntime;
 use calc_host::{
-    CommandJournal, CommandStamp, CopySnapshot, HostProgress, HostSession, SkinIntent, ValueChange,
+    CallableTable, CommandJournal, CommandStamp, CopySnapshot, HostProgress, HostSession,
+    SkinIntent, ValueChange,
 };
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::FormulaResultChange;
@@ -106,6 +107,7 @@ struct State {
     copy_mark: Option<calc_host::automation::MarkedArea>,
     copy_mark_seq: u64,
     host_profile: calc_host::portability::HostProfile,
+    external_functions: Option<CallableTable>,
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
@@ -616,6 +618,7 @@ impl SkinHost {
                 copy_mark: None,
                 copy_mark_seq: 0,
                 host_profile,
+                external_functions: None,
                 macros: Default::default(),
                 selection_seq: 1,
                 selection_cause: SelectionCause::Open,
@@ -713,6 +716,13 @@ impl SkinHost {
             ) == calc_host::RtdDisposition::Accepted;
         }
         changed
+    }
+
+    /// Publish the application's add-in registry to this workbook and carry it into the next
+    /// workbook this view opens. The application keeps the add-in providers alive.
+    pub fn set_external_functions(&self, functions: CallableTable) {
+        self.state.borrow_mut().external_functions = Some(functions.clone());
+        self.with_session(SelectionCause::Open, |session| session.set_user_functions(functions));
     }
 
     /// Lets the native application perform its existing file or automation operation on this session.
@@ -1761,11 +1771,12 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
-        let (locale, use_clock) = {
+        let (locale, use_clock, external_functions) = {
             let state = self.host.borrow();
             (
                 state.session().host().entry_environment().profile,
                 state.clock.is_some(),
+                state.external_functions.clone(),
             )
         };
         let mut session = calc_host::HostSession::open_named(
@@ -1781,6 +1792,9 @@ impl Connection {
             reason: format!("{error:?}"),
         })?;
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+        if let Some(functions) = external_functions {
+            session.set_user_functions(functions);
+        }
         session.observe_result_differences();
         session.set_observation_clock(snapshot::captured_unix_ms);
         let clock = use_clock.then(|| session.install_model_clock());
