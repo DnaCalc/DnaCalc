@@ -773,6 +773,11 @@ impl HostSession {
     pub fn set_default_file_path(&mut self, directory: Option<String>) {
         *self.default_file_path.borrow().borrow_mut() = directory;
     }
+    /// The file the workbook was opened from or last saved to, when the native host gave one
+    /// ([`Self::set_file_location`]).
+    pub fn file_location(&self) -> Option<&str> {
+        self.file_location.as_deref()
+    }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
         self.file_location.as_deref().unwrap_or_else(|| {

@@ -386,8 +386,11 @@ pub fn lognorm_dist_kernel(
     sigma: f64,
     cumulative: bool,
 ) -> Result<f64, WorksheetErrorCode> {
+    use crate::catalogue::excel_hi16_zero;
     validate_positive_sigma(sigma)?;
-    if x <= 0.0 || !x.is_finite() {
+    // Computed x and sigma have the inclusive 2^-1026 domain floor in
+    // Excel 20625 (dc-0nrwp, dc-hlpbw).
+    if x <= 0.0 || !x.is_finite() || excel_hi16_zero(x) || excel_hi16_zero(sigma) {
         return Err(WorksheetErrorCode::Num);
     }
     // Inverse-problem identity, live Excel 16.0 b20228: LOGNORM.DIST(x,μ,σ,TRUE)
@@ -396,6 +399,9 @@ pub fn lognorm_dist_kernel(
     // The full recorded banks distinguish the internal CRT logarithm at oc3066;
     // the public LN chain differs there. The earlier 45-row identity still holds.
     if cumulative {
+        if sigma.is_subnormal() {
+            return Err(WorksheetErrorCode::Div0);
+        }
         // Standardised on the x87, each operation stored (dc-ifw3z).
         let z = crate::ported::excel_numeric::excel_x87_div(crate::ported::excel_numeric::excel_x87_sub(crt_log(x), mean), sigma);
         return Ok(norm_cdf(z));

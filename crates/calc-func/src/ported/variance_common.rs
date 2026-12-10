@@ -2,6 +2,7 @@ use super::excel_numeric::{
     excel_sqrt_staged, excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul,
     excel_x87_sub as sub,
 };
+use super::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,11 @@ pub fn variance_from_values(
         VarianceDivisor::Population => (mul(count, squares), square_total),
     };
     let numerator = sub(left, correction);
+    // Excel rejects an overflow in the raw moments before considering the
+    // centered pass, even when centering would give zero (dc-ji5zf).
+    if !numerator.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     let denom = match divisor {
         VarianceDivisor::Population => count,
         VarianceDivisor::Sample => (values.len() - 1) as f64,
@@ -54,15 +60,14 @@ pub fn variance_from_values(
     // numerator<0.01*squares, a resident product, and strict variance*1000<mean.
     // The original negative-mean controls also require the absolute mean.
     // Range/array transfer at the new edges remains a separate Excel question.
-    // Nonfinite raw moments take the centered pass to retain finite centered
-    // results when an intermediate square or count*squares overflows.
     let cancellation = div(div(square_total, count), squares) > 0.99;
     let small_variance = mul(variance, 1000.0) <= mean.abs();
-    if !variance.is_finite() || cancellation || small_variance {
-        Ok(centered_variance_from_mean(values, mean, denom, std::convert::identity))
+    let variance = if cancellation || small_variance {
+        centered_variance_from_mean(values, mean, denom, excel_underflow_to_zero)
     } else {
-        Ok(variance)
-    }
+        variance
+    };
+    Ok(excel_underflow_to_zero(variance))
 }
 
 pub(super) fn centered_variance_from_mean(

@@ -685,6 +685,14 @@ impl SkinHost {
         }
     }
 
+    /// Whether the workbook on show has changed since it was opened (its cells, formats, sheets or
+    /// names: the model, not the view), or `None` while a request is being served.
+    pub fn edited(&self) -> Option<bool> {
+        let state = self.state.try_borrow().ok()?;
+        let session = state.session.try_borrow().ok()?;
+        Some(session.host().skin_stamp().model != state.opened_at.model)
+    }
+
     /// Whether the workbook still has pending calculation slices to advance.
     pub fn has_pending_calculation(&self) -> bool {
         self.state.borrow().session().has_pending_calculation()
