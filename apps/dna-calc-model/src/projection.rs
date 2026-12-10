@@ -1278,6 +1278,8 @@ pub enum Request {
     },
     /// Clear registered browser file-dialog answers.
     ClearFileDialogAnswers,
+    /// Return the button picked in a native worker's modal VBA message box.
+    AnswerVbaMsgBox { id: u64, button: i32 },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
@@ -1382,6 +1384,15 @@ pub struct VbaDialogRecord {
     pub member: String,
     pub prompt: Option<String>,
     pub answer: Option<String>,
+}
+
+/// A VBA message box awaiting a button result from the page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaMsgBox {
+    pub id: u64,
+    pub prompt: String,
+    pub buttons: Vec<i32>,
+    pub default_button: Option<i32>,
 }
 
 /// One policy denial audited during [`Request::RunVbaProcedure`].
@@ -2069,6 +2080,8 @@ pub enum Reply {
     VbaProcedures(Vec<String>),
     /// Outcome of [`Request::RunVbaProcedure`].
     VbaRun(VbaRunOutcome),
+    /// The socket delivered the selected button to the waiting invocation.
+    VbaMsgBoxAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
 }
@@ -2301,6 +2314,7 @@ impl Cell {
 /// use the binary codec on worker transports.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
+    VbaMsgBox(VbaMsgBox),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

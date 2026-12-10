@@ -177,6 +177,7 @@ pub struct Controller {
     command_answers: StoredValue<BTreeMap<u64, CommandAnswer>, LocalStorage>,
     personal_template: StoredValue<Option<String>>,
     save_download: StoredValue<Option<(u64, u64, SaveDownload)>, LocalStorage>,
+    pub(crate) msgbox: RwSignal<Option<wire::VbaMsgBox>>,
     deferred_version: ModelField<u64>,
     replaying: ModelField<bool>,
     flush_scheduled: ModelField<bool>,
@@ -459,6 +460,7 @@ impl Controller {
             command_answers: StoredValue::new_local(BTreeMap::new()),
             personal_template: StoredValue::new(None),
             save_download: StoredValue::new_local(None),
+            msgbox: RwSignal::new(None),
             deferred_version: Field::new(
                 model,
                 |m| &m.runtime.deferred_version,
@@ -847,6 +849,10 @@ impl Controller {
     /// Projection controls bracket binary fragments. Only a closed transaction and its
     /// completion barrier replace the root a skin can read.
     fn receive(&self, event: Event) {
+        if let Event::VbaMsgBox(prompt) = event {
+            self.msgbox.set(Some(prompt));
+            return;
+        }
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
         // That VBA went on holds whatever workbook it names.
         if let Event::VbaStopped {
@@ -1108,7 +1114,8 @@ impl Controller {
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
-            | Event::VbaStopped { .. } => {
+            | Event::VbaStopped { .. }
+            | Event::VbaMsgBox(_) => {
                 unreachable!("owner controls are handled above")
             }
         };
@@ -1127,7 +1134,8 @@ impl Controller {
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
-            | Event::VbaStopped { .. } => {
+            | Event::VbaStopped { .. }
+            | Event::VbaMsgBox(_) => {
                 unreachable!("owner controls are handled above")
             }
             Event::ProjectionFailed { .. } => {

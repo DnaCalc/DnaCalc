@@ -1496,10 +1496,12 @@ impl Server {
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::ClearFileDialogAnswers => {
-                    self.dialog_answers = Default::default();
-                    self.has_dialog_answers = false;
+                    self.dialog_answers.file_open.clear();
+                    self.dialog_answers.file_save.clear();
+                    self.has_dialog_answers = self.dialog_answers.msgbox_handler.is_some();
                     Ok(self.done(true, None, 0.0))
                 }
+                Request::AnswerVbaMsgBox { .. } => Err("No page message box is waiting".into()),
                 Request::TakeMountWrites => {
                     let writes = self.browser_fs.take_mount_writes();
                     self.reported_mount_writes = 0;
@@ -2116,6 +2118,12 @@ impl Server {
 
     pub fn drain_formula_audit(&mut self) -> Vec<calc_host::FormulaAuditRecord> {
         self.book.drain_formula_audit()
+    }
+
+    /// Presents message boxes through the native workbook channel while an invocation waits.
+    pub fn set_msgbox_handler(&mut self, handler: std::sync::Arc<calc_host_vba::MsgBoxHandler>) {
+        self.dialog_answers.msgbox_handler = Some(handler);
+        self.has_dialog_answers = true;
     }
 
     /// The formula policy for the open workbook at the level in force: Off denies its
@@ -4294,6 +4302,7 @@ impl Server {
             | Event::MacroFiles { .. }
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
+            | Event::VbaMsgBox(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -7595,7 +7604,8 @@ mod tile_tests {
                 | Event::MacroFiles { .. }
                 | Event::MountWritesPending { .. }
                 | Event::WorkbookEventFailed { .. }
-                | Event::VbaStopped { .. } => {
+                | Event::VbaStopped { .. }
+                | Event::VbaMsgBox(_) => {
                     unreachable!("projection helper removes owner controls")
                 }
             }
