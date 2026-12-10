@@ -101,6 +101,10 @@ pub fn workbook() -> Vec<u8> {
           </tab></tabs></ribbon>
         </customUI>"#),
     }).unwrap();
+    as_addin(bytes)
+}
+
+pub(crate) fn as_addin(bytes: Vec<u8>) -> Vec<u8> {
     let source = Arc::new(MemorySource::new(bytes));
     let doc = calc_doc::open(source, &OpenPolicy::default()).unwrap();
     let plan = calc_doc::prepare_save(&doc.snapshot(), &SavePolicy {

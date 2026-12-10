@@ -124,6 +124,7 @@ struct Books {
 pub struct HostRuntime {
     pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
+    pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
     /// The window table (HOST_LAYERS 5.3).
@@ -161,6 +162,7 @@ impl HostRuntime {
                 factory: None,
             }),
             app: Default::default(),
+            scheduled_macros: Default::default(),
             command_bars: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
@@ -291,6 +293,7 @@ impl HostRuntime {
         }
 
         self.command_bars.detach(id);
+        self.scheduled_macros.detach(id);
         self.release_session(id);
         let mut books = self.books.borrow_mut();
         books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
@@ -345,6 +348,15 @@ impl HostRuntime {
         let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
         runner.run_registered_macro(&procedure)?;
         Ok(())
+    }
+
+    /// Run one due VBA callback when the application's owner is idle.
+    pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
+        let (workbook, procedure) = self.scheduled_macros.take_due(ready)?;
+        let outcome = self.registered_macro_runner(workbook)
+            .ok_or(AutoError::Disconnected)
+            .and_then(|runner| runner.run_registered_macro(&procedure));
+        Some(outcome.map(|_| ()))
     }
 
     fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
@@ -613,6 +625,7 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
+        handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
         handlers.on(
             "Application",
             "ActiveWorkbook",

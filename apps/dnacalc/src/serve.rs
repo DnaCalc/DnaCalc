@@ -170,6 +170,7 @@ impl Runner {
                 calc_host::use_deep_stack_evaluation();
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
+                    runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
@@ -1189,8 +1190,28 @@ impl Owner {
         }
     }
 
+    fn run_due_vba_macro(&mut self) {
+        let Some((id, channel)) = self.active else {
+            let _ = self.runtime.run_due_scheduled_macro(false);
+            return;
+        };
+        let entry = self.conns.get(&id).and_then(|conn| conn.channels.get(&channel));
+        let ready = match entry {
+            Some(Entry::Legacy(server)) => !server.has_pending_calculation(),
+            Some(Entry::Skin(skin, _)) => !skin.host().has_pending_calculation(),
+            _ => false,
+        };
+        if let Some(result) = self.runtime.run_due_scheduled_macro(ready) {
+            if let Err(why) = result && let Some(connection) = self.conns.get(&id) {
+                let _ = connection.out.send(Out::Fail(why.description()));
+            }
+            self.post_addin_workbook_changes();
+        }
+    }
+
     fn tick(&mut self, elapsed: Duration) {
         self.deliver_addin_results();
+        self.run_due_vba_macro();
         self.run_addin_macros();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
@@ -2037,6 +2058,114 @@ End Function
             check(&mut owner, loaded);
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn scheduled_workbook() -> Vec<u8> {
+        use calc_doc::{SourceModule, SourceModuleKind};
+        let bytes = calc_doc::source_vba_package(&[
+            SourceModule {
+                name: "ThisWorkbook",
+                kind: SourceModuleKind::Workbook,
+                source: "Private Sub Workbook_Open()\nScheduleWitnesses\nEnd Sub\n",
+            },
+            SourceModule {
+                name: "ScheduledWitnesses",
+                kind: SourceModuleKind::Standard,
+                source: r#"
+Private RunCount As Long
+
+Public Sub ScheduleWitnesses()
+    Dim cancelled As Double
+    cancelled = 45000 + (2 / 86400)
+    Application.OnTime 45000 + (1.4 / 86400), "WriteMarker"
+    Application.OnTime cancelled, "WriteCancelled"
+    Application.OnTime cancelled, "WriteCancelled", Schedule:=False
+    Application.OnTime 45000 + (3 / 86400), "WriteExpired", 45000 + (4 / 86400)
+    Application.OnTime 45000 + (30 / 86400), "WriteUnloaded"
+End Sub
+
+Public Sub WriteMarker()
+    RunCount = RunCount + 1
+    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = RunCount
+End Sub
+
+Public Sub WriteCancelled()
+    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = "Cancelled timer ran"
+End Sub
+
+Public Sub WriteExpired()
+    ActiveWorkbook.Worksheets(1).Range("D4").Value2 = "Expired timer ran"
+End Sub
+
+Public Sub WriteUnloaded()
+    ActiveWorkbook.Worksheets(1).Range("D5").Value2 = "Unloaded timer ran"
+End Sub
+"#,
+            },
+        ])
+        .unwrap();
+        crate::vba_addin_fixture::as_addin(bytes)
+    }
+
+    /// Native-only: exercises scheduled callbacks using a file add-in and the serve owner.
+    #[test]
+    fn serve_runs_and_revokes_scheduled_workbook_macros() {
+        let directory = std::env::temp_dir().join(format!("dnacalc-scheduled-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("ScheduledWitness.xlam");
+        std::fs::write(&path, scheduled_workbook()).unwrap();
+        let path = path.to_str().unwrap();
+        let level = MacroSecurity::Guarded;
+        let runtime = calc_host::automation::HostRuntime::new();
+        let start = 45000.0;
+        let clock = Rc::new(std::cell::Cell::new(start));
+        runtime.set_scheduled_macro_clock({
+            let clock = clock.clone();
+            move || Some(clock.get())
+        });
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime,
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let (out, _replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello", None).unwrap();
+        owner.active = Some((1, 0));
+        let list = owner.addin_command(1, 0, AddinCommand::LoadVba(path, level)).unwrap();
+        assert_eq!(list.loaded.len(), 1);
+        assert!(list.loaded[0].notes.is_empty(), "{:?}", list.loaded[0].notes);
+        let inspect = |owner: &mut Owner| {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+            entry.with_workbook(&owner.runtime, |_, session| {
+                let sheet = session.host().sheets()[0].id();
+                let cells = (2..=5)
+                    .map(|row| calc_host::value::CellKey::new(sheet, row, 4).unwrap())
+                    .collect();
+                crate::session::project(session, cells)
+                    .iter()
+                    .map(|cell| crate::session::cell_json(session, cell)["value"]["value"].clone())
+                    .collect::<Vec<_>>()
+            }).unwrap()
+        };
+        let advance = |owner: &mut Owner, seconds| {
+            clock.set(start + seconds / 86_400.0);
+            owner.tick(Duration::from_millis(2));
+            inspect(owner)
+        };
+        let blank = serde_json::Value::Null;
+        assert_eq!(advance(&mut owner, 0.9), vec![blank.clone(); 4]);
+        let marker = vec![serde_json::json!(1.0), blank.clone(), blank.clone(), blank];
+        assert_eq!(advance(&mut owner, 1.1), marker);
+        assert_eq!(advance(&mut owner, 5.0), marker);
+        owner.addin_command(1, 0, AddinCommand::Unload(path)).unwrap();
+        assert_eq!(advance(&mut owner, 31.0), marker);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     /// Native-only: uses the serve owner and a local Office.js test manifest.

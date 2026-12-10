@@ -392,18 +392,8 @@ impl SpreadsheetHost {
         });
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            native_clock: (external_model && !has_mounted_files).then(|| {
-                // A native workbook can supply time without mounting a filesystem for VBA.
-                HostBuilder::new()
-                    .profile(calcvba_hal::model::native_host_profile())
-                    .policy(HostPolicy {
-                        deterministic_mode: false,
-                        allow_com_activation: false,
-                        allow_process_spawn: false,
-                        ..HostPolicy::default()
-                    })
-                    .build()
-            }),
+            native_clock: (external_model && !has_mounted_files)
+                .then(crate::files::native_clock_host),
             types_only,
             late,
             detached_workbooks,
