@@ -401,6 +401,14 @@ enum Entry {
 }
 
 impl Entry {
+    fn workbook_incarnation(&self, runtime: &calc_host::automation::HostRuntime) -> Option<calc_skin::WorkbookId> {
+        match self {
+            Self::Legacy(server) => Some(server.book().host().skin_stamp().workbook),
+            Self::Skin(_, book) => Some(runtime.session_of(*book)?.borrow().host().skin_stamp().workbook),
+            Self::Office(_) => None,
+        }
+    }
+
     fn with_workbook<R>(
         &mut self,
         runtime: &Rc<calc_host::automation::HostRuntime>,
@@ -643,6 +651,9 @@ impl Owner {
             return Err("The Office connection closed".into());
         };
         if text == "bye" {
+            if let Some(parent) = conn.channels.get_mut(&office.parent) {
+                parent.with_workbook(&self.runtime, |_, session| office.detach(session));
+            }
             return Ok(());
         }
         let parent = office.parent;
@@ -686,6 +697,15 @@ impl Owner {
                 }
                 for (control, bytes) in posts {
                     let _ = conn.out.send(Out::Post(channel, control, bytes));
+                }
+            }
+            for (&channel, entry) in &conn.channels {
+                if let Entry::Office(office) = entry {
+                    let current = conn.channels.get(&office.parent)
+                        .and_then(|entry| entry.workbook_incarnation(&self.runtime));
+                    for event in office.drain_events(current) {
+                        let _ = conn.out.send(Out::Post(channel, event, None));
+                    }
                 }
             }
         }
@@ -1138,8 +1158,19 @@ mod tests {
         let batch = &answer["Reply"]["reply"]["AutomationBatch"];
         assert!(batch["error"].is_null(), "{answer}");
         assert_eq!(batch["results"][5]["loaded"][0][1], serde_json::json!({"t":"r8","bits":"4031000000000000"}));
+        let changed = receive_office(&mut socket);
+        assert_eq!(
+            changed["Event"]["AutomationEvent"]["kind"]["Changed"]["address"]["v"],
+            "$A$1",
+            "{changed}"
+        );
         send(&mut socket, 1, &request.to_string());
-        let replay = receive_office(&mut socket);
+        let replay = loop {
+            let reply = receive_office(&mut socket);
+            if reply.get("Event").is_none() {
+                break reply;
+            }
+        };
         assert_eq!(replay["Reply"]["reply"]["AutomationBatch"]["error"]["code"], "GeneralException");
 
         send(&mut socket, 0, "bye");

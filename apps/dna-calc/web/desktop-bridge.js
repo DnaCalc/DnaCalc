@@ -165,6 +165,73 @@
     }
   };
   window.Worker = DesktopWorker;
+  if (socketCarrier) {
+    window.__dnacalcOfficeConnect = function (addin, onEvent) {
+      var workbook = receivers.keys().next().value;
+      if (workbook === undefined) { throw new Error("Open a workbook before opening an add-in"); }
+      var channel = channels++;
+      var prefix = "@" + channel + CHANNEL_MARK;
+      var pending = new Map(), connected = false, closed = false;
+      var open, refuse;
+      var ready = new Promise(function (resolve, reject) { open = resolve; refuse = reject; });
+
+      function stop(message) {
+        if (closed) { return; }
+        closed = true;
+        host.removeEventListener("message", receive);
+        host.removeEventListener("close", disconnect);
+        host.removeEventListener("error", disconnect);
+        if (!connected) { refuse(new Error(message)); }
+        pending.forEach(function (request) {
+          request.reject(new Error(message + "; the outcome is unknown"));
+        });
+        pending.clear();
+      }
+
+      function disconnect() { stop("The native Office connection closed"); }
+
+      function receive(event) {
+        if (typeof event.data !== "string" || !event.data.startsWith(prefix)) { return; }
+        var text = event.data.slice(prefix.length);
+        var reply = JSON.parse(text);
+        if (!connected) {
+          if (reply.OfficeOpened === true) { connected = true; open(); }
+          else { stop(reply.Failed?.message || "The host refused the Office connection"); }
+        } else if (reply.Event) {
+          onEvent(reply.Event);
+        } else {
+          var id = reply.Reply?.id ?? reply.Failed?.id;
+          var request = pending.get(id);
+          if (request) { pending.delete(id); request.resolve(text); }
+          else if (reply.Failed) { stop(reply.Failed.message); }
+        }
+      }
+
+      host.addEventListener("message", receive);
+      host.addEventListener("close", disconnect);
+      host.addEventListener("error", disconnect);
+      try {
+        host.postMessage(prefix + "hello:office:" + JSON.stringify({ workbook: workbook, addin: addin }));
+      } catch (error) { stop(error.message); }
+      return {
+        ready: ready,
+        request: function (text) {
+          return new Promise(function (resolve, reject) {
+            if (!connected || closed) { return reject(new Error("The Office connection is unavailable")); }
+            var id = JSON.parse(text).id;
+            if (!Number.isSafeInteger(id) || pending.has(id)) { return reject(new Error("Invalid Office request id")); }
+            pending.set(id, { resolve: resolve, reject: reject });
+            try { host.postMessage(prefix + text); }
+            catch (error) { stop(error.message); }
+          });
+        },
+        close: function () {
+          if (closed) { return; }
+          try { host.postMessage(prefix + "bye"); } finally { disconnect(); }
+        }
+      };
+    };
+  }
   // The desktop marker selects native file dialogs in the page. The socket route uses the
   // browser's file input and downloads, even though its workbook worker is native.
   if (!socketCarrier) { window.__dnacalcDesktop = { native: NativeWorker !== undefined }; }
