@@ -233,7 +233,7 @@ impl WorkbookEvents {
             return Err(Outcome::Refused {
                 member: format!("Shape.OnAction {request}"),
                 owner: "dc-o7nk0".into(),
-                reason: "CalcVBA cannot invoke a public macro on the bound worksheet (dc-o7nk0)".into(),
+                reason: "CalcVBA cannot invoke a public macro of a document module (dc-o7nk0)".into(),
             });
         }
         let entry = self.resolve(request).map_err(|_| missing())?;
@@ -243,10 +243,14 @@ impl WorkbookEvents {
         Ok(entry)
     }
 
+    /// A procedure of a document module: a worksheet's, a chart sheet's or the workbook's (mvr1 finding 8).
     fn is_document_macro(&self, request: &str) -> bool {
+        use calc_vba::events::ModuleKind;
         request.split_once('.').is_some_and(|(module, _)| {
-            self.module_kinds.get(&module.to_ascii_lowercase())
-                == Some(&calc_vba::events::ModuleKind::Worksheet)
+            matches!(
+                self.module_kinds.get(&module.to_ascii_lowercase()),
+                Some(ModuleKind::Worksheet | ModuleKind::Chart | ModuleKind::Workbook)
+            )
         })
     }
 
@@ -651,6 +655,11 @@ mod tests {
                     target: crate::ModuleTarget::Standard,
                     source: "Public Function StandardAction() As Long\n StandardAction = 2\nEnd Function".into(),
                 },
+                crate::ModuleSource {
+                    name: "ThisWorkbook".into(),
+                    target: crate::ModuleTarget::Workbook,
+                    source: "Public Function BookAction() As Long\n BookAction = 3\nEnd Function".into(),
+                },
             ],
             100_000,
             None,
@@ -663,8 +672,12 @@ mod tests {
         }
         let standard = run(&mut session, &owner, &[AutoValue::text("StandardAction")]);
         assert!(matches!(standard, Ok(AutoValue::R8(2.0))), "{standard:?}");
-        let qualified = run(&mut session, &owner, &[AutoValue::text("Sheet1.SheetAction")]);
-        assert!(matches!(qualified, Err(AutoError::NotModelled { owner: "dc-o7nk0", .. })), "{qualified:?}");
+        // A procedure of any document module, the workbook's too, gets the typed refusal (mvr1 finding 8), not
+        // the 1004 a missing macro gives.
+        for name in ["Sheet1.SheetAction", "ThisWorkbook.BookAction", "'Click.xlsm'!ThisWorkbook.BookAction"] {
+            let qualified = run(&mut session, &owner, &[AutoValue::text(name)]);
+            assert!(matches!(qualified, Err(AutoError::NotModelled { owner: "dc-o7nk0", .. })), "{name}: {qualified:?}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

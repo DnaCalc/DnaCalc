@@ -289,7 +289,7 @@ pub(crate) fn prepare_clear_legacy_notes(
 
 fn editable(host: &HostState, sheet: SheetId) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none()
-        || host.sheet_contents_protected(sheet)
+        || host.sheet_edit_refused(sheet)
         || host.loaded().sheet(sheet).is_some_and(|s| {
             s.is_macro_sheet() || !s.review().unsupported.is_empty()
         })

@@ -191,6 +191,13 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn with_write(&self, mut call: impl FnMut(&mut HostSession) -> Reply) -> Reply {
+        // Every edit inside is a program's: protection's UserInterfaceOnly lets it through (dc-l74t0).
+        let mut call = move |session: &mut HostSession| {
+            let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
+            let reply = call(session);
+            session.host.editor = previous;
+            reply
+        };
         if let Some(reply) = self.host.with_invocation(&mut |_| {
             Err(AutoError::excel(
                 1004,
@@ -971,7 +978,7 @@ fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
             && (run.area.row_count() == calc_value::MAX_ROWS
                 || run.area.column_count() == calc_value::MAX_COLUMNS)
     });
-    host.sheet_contents_protected(sheet)
+    host.sheet_edit_refused(sheet)
         || special_sheet_or_import
         || authored_axis_style
         || !definitions.sparklines(sheet).is_empty()

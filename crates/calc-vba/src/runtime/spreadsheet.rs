@@ -888,6 +888,20 @@ impl ComHal for SpreadsheetHost {
                 .map(calcvba_runtime::RuntimeCallResult::value)
                 .map_err(typed_fault_to_hal);
         }
+        if let Some(control) = crate::forms::lookup_control(&object) {
+            let name = (member.token != 0).then_some(member.name.as_str());
+            return control
+                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
+        if let Some(collection) = crate::forms::lookup_collection(&object) {
+            let name = (member.token != 0).then_some(member.name.as_str());
+            return collection
+                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
         Err(fault(438, "foreign or expired spreadsheet object"))
     }
 
@@ -1011,6 +1025,16 @@ impl ComHal for SpreadsheetHost {
             return form.invoke_dynamic_hal(&request.member, request.call_kind_hint, &request.args)
                 .map_err(typed_fault_to_hal);
         }
+        if let Some(control) = crate::forms::lookup_control(&request.object) {
+            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
+                .map_err(typed_fault_to_hal)?;
+            return control.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
+        }
+        if let Some(collection) = crate::forms::lookup_collection(&request.object) {
+            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
+                .map_err(typed_fault_to_hal)?;
+            return collection.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
+        }
         Err(fault(438, "foreign or expired spreadsheet object"))
     }
     fn advise_events(
@@ -1021,6 +1045,12 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<Box<dyn calcvba_com::call::ComEventConnection>> {
         if let Some(com) = self.foreign(source) {
             return com.advise_events(source, interface, key);
+        }
+        if let Some(control) = crate::forms::lookup_control(source) {
+            let token = control
+                .advise(interface, key)
+                .map_err(|number| fault(number, "Object or class does not support the set of events"))?;
+            return Ok(Box::new(crate::forms::ControlConnection(token)));
         }
         self.unsupported("spreadsheet WithEvents subscriptions are not modelled")
     }

@@ -70,57 +70,175 @@ const TEXT_PROPS_GUID: [u8; 16] =
 
 const SITE_FLAG_STREAMED: u32 = 1 << 4;
 const SITE_FLAG_PROMOTE_CONTROLS: u32 = 1 << 18;
+/// The file format default of a site's `BitFlags`: fTabStop, fVisible, fStreamed, fAutoSize
+/// (MS-OFORMS 2.5.4).
+const SITE_FLAGS_DEFAULT: u32 = 0x33;
+
+/// How one property of a DataBlock or ExtraDataBlock is stored (MS-OFORMS 2.1.1.2).
+#[derive(Clone, Copy)]
+enum Field {
+    U8,
+    U16,
+    U32,
+    /// A `CountOfBytesWithCompressionFlag` in the DataBlock; its `fmString` follows in the
+    /// ExtraDataBlock in the order the extra fields list it.
+    Str,
+    /// An `fmSize` or `fmPosition`: two 4-byte integers in the ExtraDataBlock.
+    Pair,
+}
+
+/// The properties one block stored, by PropMask bit.
+#[derive(Default)]
+struct Block {
+    numbers: std::collections::BTreeMap<u32, u32>,
+    strings: std::collections::BTreeMap<u32, String>,
+    pairs: std::collections::BTreeMap<u32, (i32, i32)>,
+}
+
+impl Block {
+    fn number(&self, bit: u32) -> Option<u32> {
+        self.numbers.get(&bit).copied()
+    }
+    fn string(&self, bit: u32) -> String {
+        self.strings.get(&bit).cloned().unwrap_or_default()
+    }
+}
+
+/// Reads a DataBlock (`data`, aligned from `origin`) and an ExtraDataBlock (`extra`) for `mask`.
+fn read_block(
+    r: &mut Reader<'_>,
+    origin: usize,
+    mask: u64,
+    data: &[(u32, Field)],
+    extra: &[(u32, Field)],
+    code_page: u16,
+) -> Result<Block, FormReadError> {
+    let present = |bit: u32| mask & (1u64 << bit) != 0;
+    let mut block = Block::default();
+    let mut lengths = std::collections::BTreeMap::new();
+    for &(bit, field) in data {
+        if !present(bit) {
+            continue;
+        }
+        let value = match field {
+            Field::U8 => u32::from(r.u8()?),
+            Field::U16 => {
+                r.align(2, origin)?;
+                u32::from(r.u16()?)
+            }
+            Field::U32 | Field::Str => {
+                r.align(4, origin)?;
+                r.u32()?
+            }
+            Field::Pair => return bad("a size in a data block"),
+        };
+        if matches!(field, Field::Str) {
+            lengths.insert(bit, value);
+        } else {
+            block.numbers.insert(bit, value);
+        }
+    }
+    r.align(4, origin)?;
+    for &(bit, field) in extra {
+        if !present(bit) {
+            continue;
+        }
+        match field {
+            Field::Str => {
+                let data = lengths.get(&bit).copied().unwrap_or(0);
+                let length = (data & 0x7FFF_FFFF) as usize;
+                let text = decode(r.take(length)?, data & 0x8000_0000 != 0, code_page);
+                // An fmString is padded to 4 bytes; a record that ends with the string may stop
+                // short of its padding.
+                let pad = (4 - (r.at - origin) % 4) % 4;
+                r.take(pad.min(r.bytes.len() - r.at))?;
+                block.strings.insert(bit, text);
+            }
+            Field::Pair => {
+                let (a, b) = (r.u32()? as i32, r.u32()? as i32);
+                block.pairs.insert(bit, (a, b));
+            }
+            _ => return bad("a number in an extra data block"),
+        }
+    }
+    Ok(block)
+}
+
+/// A form's or a Frame's own properties, from its `FormControl` (MS-OFORMS 2.2.10).
+struct FormProps {
+    caption: String,
+    displayed: Option<(i32, i32)>,
+    back_color: Option<u32>,
+    fore_color: Option<u32>,
+    font: Option<calc_vba::forms::FontDesign>,
+}
 
 struct ControlSite {
     name: String,
+    id: Option<u32>,
+    flags: u32,
+    tab_index: i16,
+    class: u16,
+    object_size: u32,
+    position: (i32, i32),
+    tag: String,
+    tip: String,
+    control_source: String,
+    row_source: String,
+    depth: u8,
     promoted_children: Option<u32>,
 }
 
-/// Reads the embedded controls from the form's `f` stream in site order.
-fn control_sites(f: &[u8], code_page: u16) -> Result<Vec<ControlSite>, FormReadError> {
+/// Reads a `FormControl` stream: its own properties and its embedded controls in site order.
+fn form_control(f: &[u8], code_page: u16) -> Result<(FormProps, Vec<ControlSite>), FormReadError> {
     let mut r = Reader { bytes: f, at: 0 };
     let (minor, major) = (r.u8()?, r.u8()?);
     if (minor, major) != (0, 4) {
         return bad("is not a FormControl (version 4.0)");
     }
     let cb_form = r.u16()? as usize;
-    let form = r.take(cb_form)?;
-    if form.len() < 4 {
+    let mut form = Reader { bytes: r.take(cb_form)?, at: 0 };
+    if form.bytes.len() < 4 {
         return bad("has no property mask");
     }
-    let mask = u32::from_le_bytes([form[0], form[1], form[2], form[3]]);
-    // The DataBlock follows the mask: BackColor, ForeColor and NextAvailableID (4 bytes each, if
-    // present) come before BooleanProperties.
-    let before_flags = [1u32 << 1, 1 << 2, 1 << 3].iter().filter(|bit| mask & **bit != 0).count();
-    let flags = if mask & (1 << 6) != 0 {
-        let at = 4 + 4 * before_flags;
-        match form.get(at..at + 4) {
-            Some(b) => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-            None => return bad("ends inside the form's data block"),
-        }
-    } else {
-        0
-    };
+    let mask = form.u32()?;
+    use Field::*;
+    let block = read_block(
+        &mut form,
+        0,
+        u64::from(mask),
+        &[
+            (1, U32), (2, U32), (3, U32), (6, U32), (7, U8), (8, U8), (9, U8), (13, U32),
+            (15, U16), (16, U8), (17, U8), (18, U32), (19, Str), (20, U16), (21, U16), (22, U32),
+            (23, U8), (25, U8), (26, U32), (27, U32),
+        ],
+        &[(10, Pair), (11, Pair), (12, Pair), (19, Str)],
+        code_page,
+    )?;
+    let flags = block.number(6).unwrap_or(0);
     // StreamData: MouseIcon, Font and Picture, each present when its mask bit is set.
     if mask & FORM_MASK_MOUSE_ICON != 0 {
         skip_picture(&mut r)?;
     }
+    let mut font = None;
     if mask & FORM_MASK_FONT != 0 {
         let guid = r.take(16)?; // FontGUID: the type of FormFont that follows
-        if guid == TEXT_PROPS_GUID {
-            // TextProps: MinorVersion, MajorVersion, cbTextProps, then that many bytes.
-            r.take(2)?;
-            let cb = r.u16()? as usize;
-            r.take(cb)?;
+        font = Some(if guid == TEXT_PROPS_GUID {
+            text_props(&mut r, code_page)?.0
         } else {
-            r.take(1 + 2 + 1 + 2 + 4)?; // StdFont: Version, Charset, Flags, Weight, Height
-            let face = r.u8()? as usize;
-            r.take(face)?;
-        }
+            std_font(&mut r)?
+        });
     }
     if mask & FORM_MASK_PICTURE != 0 {
         skip_picture(&mut r)?;
     }
+    let props = FormProps {
+        caption: block.string(19),
+        displayed: block.pairs.get(&10).copied(),
+        back_color: block.number(1),
+        fore_color: block.number(2),
+        font,
+    };
     // SiteData.
     if flags & FORM_FLAG_DONTSAVECLASSTABLE == 0 {
         let classes = r.u16()?;
@@ -138,29 +256,37 @@ fn control_sites(f: &[u8], code_page: u16) -> Result<Vec<ControlSite>, FormReadE
     }
     // SiteDepthsAndTypes: Depth, then TypeOrCount (7 bits; bit 7 says it is a count of consecutive
     // controls sharing the type, which follows).
-    let mut counted = 0usize;
-    while counted < sites {
-        r.u8()?;
+    let mut depths = Vec::with_capacity(sites);
+    while depths.len() < sites {
+        let depth = r.u8()?;
         let type_or_count = r.u8()?;
-        if type_or_count & 0x80 != 0 {
+        let count = if type_or_count & 0x80 != 0 {
             r.u8()?;
-            counted += (type_or_count & 0x7F) as usize;
+            (type_or_count & 0x7F) as usize
         } else {
-            counted += 1;
-        }
+            1
+        };
+        depths.extend(std::iter::repeat_n(depth, count));
     }
-    if counted != sites {
+    if depths.len() != sites {
         return bad("site depths do not add up to the site count");
     }
     r.align(4, start)?;
     let mut controls = Vec::with_capacity(sites);
-    for _ in 0..sites {
-        controls.push(control_site(&mut r, code_page)?);
+    for depth in depths {
+        let mut site = control_site(&mut r, code_page)?;
+        site.depth = depth;
+        controls.push(site);
     }
     if r.at - start != cb_sites {
         return bad("sites do not fill the byte count the site data states");
     }
-    Ok(controls)
+    Ok((props, controls))
+}
+
+/// Reads the embedded controls from the form's `f` stream in site order.
+fn control_sites(f: &[u8], code_page: u16) -> Result<Vec<ControlSite>, FormReadError> {
+    Ok(form_control(f, code_page)?.1)
 }
 
 fn skip_picture(r: &mut Reader<'_>) -> Result<(), FormReadError> {
@@ -173,58 +299,251 @@ fn skip_picture(r: &mut Reader<'_>) -> Result<(), FormReadError> {
     Ok(())
 }
 
-/// One `OleSiteConcreteControl`, with an ID for any storage that promotes its children.
+/// A `StdFont` (MS-OFORMS 2.4.12).
+fn std_font(r: &mut Reader<'_>) -> Result<calc_vba::forms::FontDesign, FormReadError> {
+    r.u8()?; // Version
+    r.u16()?; // sCharset
+    let flags = r.u8()?;
+    let weight = r.u16()?;
+    let height = r.u32()?;
+    let face = r.u8()? as usize;
+    let name = r.take(face)?.iter().map(|b| char::from(*b)).collect();
+    Ok(calc_vba::forms::FontDesign {
+        name,
+        size: height as f32 / 10_000.0,
+        bold: weight >= 600,
+        italic: flags & 2 != 0,
+        underline: flags & 4 != 0,
+        strikeout: flags & 8 != 0,
+    })
+}
+
+/// A `TextProps` (MS-OFORMS 2.3.1): the font and the paragraph alignment.
+fn text_props(r: &mut Reader<'_>, code_page: u16) -> Result<(calc_vba::forms::FontDesign, u8), FormReadError> {
+    let (_minor, _major) = (r.u8()?, r.u8()?);
+    let cb = r.u16()? as usize;
+    let mut t = Reader { bytes: r.take(cb)?, at: 0 };
+    let mask = t.u32()?;
+    use Field::*;
+    let block = read_block(
+        &mut t,
+        0,
+        u64::from(mask),
+        &[(0, Str), (1, U32), (2, U32), (4, U8), (5, U8), (6, U8), (7, U16)],
+        &[(0, Str)],
+        code_page,
+    )?;
+    let mut font = calc_vba::forms::FontDesign::default();
+    if mask & 1 != 0 {
+        font.name = block.string(0);
+    }
+    let effects = block.number(1).unwrap_or(0);
+    font.bold = effects & 1 != 0 || block.number(7).is_some_and(|weight| weight >= 600);
+    font.italic = effects & 2 != 0;
+    font.underline = effects & 4 != 0;
+    font.strikeout = effects & 8 != 0;
+    // FontHeight is in twips (MS-OFORMS 2.5.27).
+    font.size = block.number(2).unwrap_or(160) as f32 / 20.0;
+    // PARAFORMAT_Alignment (1 left, 2 right, 3 centre) to fmTextAlign (1 left, 2 centre, 3 right).
+    let align = match block.number(6).unwrap_or(1) {
+        2 => 3,
+        3 => 2,
+        _ => 1,
+    };
+    Ok((font, align))
+}
+
+/// One `OleSiteConcreteControl` (MS-OFORMS 2.2.10.12).
 fn control_site(r: &mut Reader<'_>, code_page: u16) -> Result<ControlSite, FormReadError> {
     r.u16()?; // Version
     let cb = r.u16()? as usize;
-    let site = r.take(cb)?;
-    let mut s = Reader { bytes: site, at: 0 };
+    let mut s = Reader { bytes: r.take(cb)?, at: 0 };
     let mask = s.u32()?;
-    // DataBlock, in order, each only when its mask bit is set, aligned to its own size from the
-    // start of the block.
-    let origin = s.at;
-    let mut name_data = None;
-    let present = |bit: u32| mask & (1 << bit) != 0;
-    if present(0) {
-        name_data = Some(s.u32()?);
-    }
-    let mut id = None;
-    let mut flags = 0;
-    for bit in [1, 2, 3, 4, 5] {
-        if present(bit) {
-            let value = s.u32()?; // TagData, ID, HelpContextID, BitFlags, ObjectStreamSize
-            match bit {
-                2 => id = Some(value),
-                4 => flags = value,
-                _ => {}
-            }
-        }
-    }
-    for bit in [6, 7, 9] {
-        if present(bit) {
-            s.u16()?; // TabIndex, ClsidCacheIndex, GroupID
-        }
-    }
-    for bit in [11, 12, 13, 14] {
-        if present(bit) {
-            s.align(4, origin)?;
-            s.u32()?;
-        }
-    }
-    s.align(4, origin)?;
-    let name = match name_data {
-        Some(data) => {
-            let length = (data & 0x7FFF_FFFF) as usize;
-            let compressed = data & 0x8000_0000 != 0;
-            decode(s.take(length)?, compressed, code_page)
-        }
-        None => String::new(),
-    };
+    use Field::*;
+    let block = read_block(
+        &mut s,
+        0,
+        u64::from(mask),
+        &[
+            (0, Str), (1, Str), (2, U32), (3, U32), (4, U32), (5, U32), (6, U16), (7, U16),
+            (9, U16), (11, Str), (12, Str), (13, Str), (14, Str),
+        ],
+        &[(0, Str), (1, Str), (8, Pair), (11, Str), (12, Str), (13, Str), (14, Str)],
+        code_page,
+    )?;
+    let id = block.number(2);
+    let flags = block.number(4).unwrap_or(SITE_FLAGS_DEFAULT);
     // MS-OFORMS 2.5.4.1 promotes members of Frame, MultiPage and Page to their parent.
     let promoted_children = id.filter(|_| {
         flags & (SITE_FLAG_PROMOTE_CONTROLS | SITE_FLAG_STREAMED) == SITE_FLAG_PROMOTE_CONTROLS
     });
-    Ok(ControlSite { name, promoted_children })
+    Ok(ControlSite {
+        name: block.string(0),
+        id,
+        flags,
+        tab_index: block.number(6).map_or(0, |index| index as u16 as i16),
+        class: block.number(7).map_or(0x7FFF, |class| class as u16),
+        object_size: block.number(5).unwrap_or(0),
+        position: block.pairs.get(&8).copied().unwrap_or((0, 0)),
+        tag: block.string(1),
+        tip: block.string(11),
+        control_source: block.string(13),
+        row_source: block.string(14),
+        depth: 0,
+        promoted_children,
+    })
+}
+
+/// Reads one streamed control's own properties (MS-OFORMS 2.2.1, 2.2.4, 2.2.5) into `control`.
+fn embedded_control(
+    bytes: &[u8],
+    control: &mut calc_vba::forms::ControlDesign,
+    code_page: u16,
+) -> Result<(), FormReadError> {
+    use calc_vba::forms::ControlKind as K;
+    use Field::*;
+    let mut r = Reader { bytes, at: 0 };
+    let (_minor, _major) = (r.u8()?, r.u8()?);
+    let cb = r.u16()? as usize;
+    let mut c = Reader { bytes: r.take(cb)?, at: 0 };
+    let morph = matches!(
+        control.kind,
+        K::TextBox | K::ListBox | K::ComboBox | K::CheckBox | K::OptionButton | K::ToggleButton
+    );
+    let mask = if morph {
+        let low = c.u32()?;
+        u64::from(low) | (u64::from(c.u32()?) << 32)
+    } else {
+        u64::from(c.u32()?)
+    };
+    let origin = 0;
+    let (block, size, various, fore, back, caption, accelerator, pictures);
+    match control.kind {
+        K::CommandButton => {
+            block = read_block(
+                &mut c, origin, mask,
+                &[(0, U32), (1, U32), (2, U32), (3, Str), (4, U32), (6, U8), (7, U16), (8, U16), (10, U16)],
+                &[(3, Str), (5, Pair)],
+                code_page,
+            )?;
+            (size, various, fore, back, caption, accelerator) = (5, 2, 0, 1, 3, 8);
+            pictures = [7, 10].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+        }
+        K::Label => {
+            block = read_block(
+                &mut c, origin, mask,
+                &[
+                    (0, U32), (1, U32), (2, U32), (3, Str), (4, U32), (6, U8), (7, U32), (8, U16),
+                    (9, U16), (10, U16), (11, U16), (12, U16),
+                ],
+                &[(3, Str), (5, Pair)],
+                code_page,
+            )?;
+            (size, various, fore, back, caption, accelerator) = (5, 2, 0, 1, 3, 11);
+            pictures = [10, 12].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+            if let Some(style) = block.number(8) {
+                control.border_style = style as u8;
+            }
+            if let Some(effect) = block.number(9) {
+                control.special_effect = effect as u8;
+            }
+        }
+        _ if morph => {
+            block = read_block(
+                &mut c, origin, mask,
+                &[
+                    (0, U32), (1, U32), (2, U32), (3, U32), (4, U8), (5, U8), (6, U8), (7, U8),
+                    (9, U16), (10, U32), (11, U16), (12, U16), (13, U16), (14, U16), (15, U16),
+                    (16, U8), (17, U8), (18, U8), (20, U8), (21, U8), (22, Str), (23, Str),
+                    (24, U32), (25, U32), (26, U32), (27, U16), (28, U16), (29, U16), (32, Str),
+                ],
+                &[(8, Pair), (22, Str), (23, Str), (32, Str)],
+                code_page,
+            )?;
+            (size, various, fore, back, caption, accelerator) = (8, 0, 2, 1, 23, 29);
+            pictures = [27, 28].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+            control.value = block.string(22);
+            control.group_name = block.string(32);
+            if let Some(kind) = block.number(6).and_then(|style| K::from_display_style(style as u8)) {
+                control.kind = kind;
+                control.drop_list = block.number(6) == Some(7);
+            }
+            if let Some(length) = block.number(3) {
+                control.max_length = length;
+            }
+            if let Some(style) = block.number(4) {
+                control.border_style = style as u8;
+            }
+            if let Some(effect) = block.number(26) {
+                control.special_effect = effect as u8;
+            }
+            control.password_char = block
+                .number(9)
+                .and_then(|c| char::from_u32(c).filter(|c| *c != '\0'));
+            if let Some(column) = block.number(11) {
+                control.bound_column = column as u16;
+            }
+            if let Some(column) = block.number(12) {
+                control.text_column = column as u16 as i16;
+            }
+            if let Some(count) = block.number(13) {
+                control.column_count = count as u16 as i16;
+            }
+            if let Some(rows) = block.number(14) {
+                control.list_rows = rows as u16;
+            }
+            if let Some(select) = block.number(21) {
+                control.multi_select = select as u8;
+            }
+        }
+        // ScrollBar, SpinButton, Image and TabStrip keep their defaults until they are read.
+        _ => return Ok(()),
+    }
+    if let Some((width, height)) = block.pairs.get(&size) {
+        control.width = calc_vba::forms::himetric_to_points(*width);
+        control.height = calc_vba::forms::himetric_to_points(*height);
+    }
+    if let Some(color) = block.number(fore) {
+        control.fore_color = color;
+    }
+    if let Some(color) = block.number(back) {
+        control.back_color = color;
+    }
+    control.caption = block.string(caption);
+    control.accelerator = block
+        .number(accelerator)
+        .and_then(char::from_u32)
+        .filter(|c| *c != '\0');
+    if let Some(bits) = block.number(various) {
+        // VariousPropertiesBitfield (MS-OFORMS 2.5.96.1).
+        control.enabled = bits & (1 << 1) != 0;
+        control.locked = bits & (1 << 2) != 0;
+        control.back_style_opaque = bits & (1 << 3) != 0;
+        control.column_heads = bits & (1 << 10) != 0;
+        control.word_wrap = bits & (1 << 23) != 0;
+        control.auto_size = bits & (1 << 28) != 0;
+        control.multi_line = bits & (1 << 31) != 0;
+    }
+    // StreamData pictures, then TextProps.
+    for _ in 0..pictures {
+        r.take(16)?; // GUID
+        skip_picture_body(&mut r)?;
+    }
+    if r.at < bytes.len() {
+        let (font, align) = text_props(&mut r, code_page)?;
+        control.font = font;
+        control.text_align = align;
+    }
+    Ok(())
+}
+
+fn skip_picture_body(r: &mut Reader<'_>) -> Result<(), FormReadError> {
+    if r.u32()? != 0x0000_746C {
+        return bad("has a picture without its preamble");
+    }
+    let size = r.u32()? as usize;
+    r.take(size)?;
+    Ok(())
 }
 
 fn decode(bytes: &[u8], compressed: bool, _code_page: u16) -> String {
@@ -265,6 +584,134 @@ pub fn declare_controls(source: &str, controls: &[String]) -> String {
         out.push_str("\r\n");
     }
     out.push_str(&declarations);
+    out.push_str(&source[at..]);
+    out
+}
+
+/// The members a saved form adds to its class, appended after its code: each control as a
+/// property that returns the live control from the form's `Controls`, and the handler that runs
+/// the form's control event procedures (`NameBox_Change`) when DNA Calc raises
+/// [`calc_vba::forms::CONTROL_EVENT`]. Excel's form class declares the controls `WithEvents`
+/// (smc7 answers); CalcVBA's owning route cannot yet bind a WithEvents member typed by an MSForms
+/// class, so the handlers are called by name (for-calcvba.md). `others` are designer members the
+/// design does not type: late bound, unset.
+pub fn declare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
+    let (declarations, members) = form_members(source, design, others);
+    let mut out = declare_lines(source, &declarations);
+    out.push_str(&members);
+    out
+}
+
+/// `source` with what [`declare_form`] added taken out again: the form's code as the VBE shows it.
+pub fn undeclare_form(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> String {
+    let authored = source.rfind(GENERATED).map_or(source, |at| &source[..at]);
+    let (declarations, _) = form_members(authored, design, others);
+    let mut out = authored.to_owned();
+    if !declarations.is_empty()
+        && let Some(at) = out.find(&declarations)
+    {
+        out.replace_range(at..at + declarations.len(), "");
+    }
+    out
+}
+
+/// The line that starts the members [`declare_form`] appends.
+const GENERATED: &str = "\r\n' DNA Calc: the form's controls (dc-3ir9d)\r\n";
+
+/// The control event procedures of a form's code that take no arguments, as (control, event).
+fn event_procedures(source: &str, controls: &[&str]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in source.lines() {
+        let mut words = line.trim_start();
+        for prefix in ["Private ", "Public ", "Friend "] {
+            if words.len() >= prefix.len() && words[..prefix.len()].eq_ignore_ascii_case(prefix) {
+                words = words[prefix.len()..].trim_start();
+            }
+        }
+        if !(words.len() > 4 && words[..4].eq_ignore_ascii_case("sub ")) {
+            continue;
+        }
+        let rest = words[4..].trim_start();
+        let Some(open) = rest.find('(') else { continue };
+        let (name, after) = (rest[..open].trim_end(), &rest[open + 1..]);
+        if !after.trim_start().starts_with(')') {
+            continue;
+        }
+        let Some((control, event)) = name.rsplit_once('_') else { continue };
+        if let Some(control) = controls.iter().find(|c| c.eq_ignore_ascii_case(control))
+            && is_identifier(event)
+        {
+            found.push(((*control).to_owned(), event.to_owned()));
+        }
+    }
+    found
+}
+
+fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[String]) -> (String, String) {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut declarations = String::new();
+    let mut members = String::new();
+    let mut names = Vec::new();
+    for control in &design.controls {
+        if !is_identifier(&control.name) || !seen.insert(control.name.to_lowercase()) {
+            continue;
+        }
+        names.push(control.name.as_str());
+        members.push_str(&format!(
+            "Public Property Get {name}() As Object\r\n    Dim dnaCalcForm As MSForms.UserForm\r\n    Set dnaCalcForm = Me\r\n    Set {name} = dnaCalcForm.Controls.Item(\"{name}\")\r\nEnd Property\r\n",
+            name = control.name
+        ));
+    }
+    for name in others {
+        if is_identifier(name) && seen.insert(name.to_lowercase()) {
+            declarations.push_str(&format!("Public {name} As Object\r\n"));
+        }
+    }
+    let procedures = event_procedures(source, &names);
+    if !procedures.is_empty() {
+        members.push_str(&format!(
+            "Private Sub UserForm_{}()\r\n    Dim dnaCalcForm As MSForms.UserForm\r\n    Set dnaCalcForm = Me\r\n    Select Case dnaCalcForm.{}\r\n",
+            calc_vba::forms::CONTROL_EVENT,
+            calc_vba::forms::CONTROL_EVENT_NAME,
+        ));
+        for (control, event) in procedures {
+            members.push_str(&format!(
+                "    Case \"{}\"\r\n        {control}_{event}\r\n",
+                format!("{control}_{event}").to_ascii_lowercase()
+            ));
+        }
+        members.push_str("    End Select\r\nEnd Sub\r\n");
+    }
+    if !members.is_empty() {
+        members.insert_str(0, GENERATED);
+    }
+    (declarations, members)
+}
+
+/// `source` with `declarations` after its leading `Option` statements and comments.
+fn declare_lines(source: &str, declarations: &str) -> String {
+    if declarations.is_empty() {
+        return source.to_owned();
+    }
+    let mut at = 0;
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        // A module's Attribute lines stay first: VB_PredeclaredId makes the default instance.
+        let leading = trimmed.is_empty()
+            || trimmed.starts_with('\'')
+            || trimmed.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("option "))
+            || trimmed.get(..10).is_some_and(|start| start.eq_ignore_ascii_case("attribute "));
+        if !leading {
+            break;
+        }
+        at += line.len();
+    }
+    let mut out = String::with_capacity(source.len() + declarations.len());
+    out.push_str(&source[..at]);
+    if at > 0 && !source[..at].ends_with('\n') {
+        out.push_str("\r\n");
+    }
+    out.push_str(declarations);
     out.push_str(&source[at..]);
     out
 }
@@ -315,6 +762,145 @@ fn designer_sites(
         .and_then(|mut stream| stream.read_to_end(&mut bytes))
         .map_err(|error| FormReadError(format!("{}: {error}", path.display())))?;
     control_sites(&bytes, code_page)
+}
+
+fn read_stream(
+    compound: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    path: &Path,
+) -> Result<Vec<u8>, FormReadError> {
+    let mut bytes = Vec::new();
+    compound
+        .open_stream(path)
+        .and_then(|mut stream| stream.read_to_end(&mut bytes))
+        .map_err(|error| FormReadError(format!("{}: {error}", path.display())))?;
+    Ok(bytes)
+}
+
+/// The child storage `i<ID>` of a parent control (MS-OFORMS 2.1.2.2.2), however it is padded.
+fn child_storage(
+    compound: &cfb::CompoundFile<Cursor<&[u8]>>,
+    storage: &Path,
+    id: u32,
+) -> Option<PathBuf> {
+    let mut matches = compound.read_storage(storage).ok()?.filter(|entry| {
+        entry.is_storage()
+            && entry
+                .name()
+                .strip_prefix(['i', 'I'])
+                .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|digits| digits.parse::<u32>().ok())
+                == Some(id)
+    });
+    let found = matches.next()?.path().to_path_buf();
+    matches.next().is_none().then_some(found)
+}
+
+/// Adds the controls of the parent control saved in `storage` to `out`, under `parent`.
+fn add_controls(
+    compound: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    storage: &Path,
+    parent: Option<usize>,
+    out: &mut Vec<calc_vba::forms::ControlDesign>,
+    code_page: u16,
+    depth: usize,
+) -> Result<FormProps, FormReadError> {
+    use calc_vba::forms::{ControlDesign, ControlKind};
+    let (props, sites) = form_control(&read_stream(compound, &storage.join("f"))?, code_page)?;
+    // A parent with no streamed controls still has its (empty) `o` stream; a missing one only
+    // loses the streamed controls' own properties.
+    let objects = read_stream(compound, &storage.join("o")).unwrap_or_default();
+    let mut at = 0usize;
+    for site in sites {
+        // A MorphData site (15) is a TextBox until its DisplayStyle says otherwise.
+        let kind = match site.class {
+            15 => Some(ControlKind::TextBox),
+            class => ControlKind::from_cache_index(class),
+        };
+        let streamed = site.flags & SITE_FLAG_STREAMED != 0;
+        let bytes = if streamed {
+            let size = site.object_size as usize;
+            let bytes = objects.get(at..at + size);
+            at += size;
+            bytes
+        } else {
+            None
+        };
+        let Some(kind) = kind else {
+            // A control outside the cached MSForms set (a class-table entry): named, not shown.
+            continue;
+        };
+        let mut control = ControlDesign::new(&site.name, kind);
+        control.parent = parent;
+        control.left = calc_vba::forms::himetric_to_points(site.position.0);
+        control.top = calc_vba::forms::himetric_to_points(site.position.1);
+        control.tab_index = site.tab_index;
+        control.tab_stop = site.flags & 1 != 0;
+        control.visible = site.flags & (1 << 1) != 0;
+        control.default = site.flags & (1 << 2) != 0;
+        control.cancel = site.flags & (1 << 3) != 0;
+        control.tag = site.tag;
+        control.tip = site.tip;
+        control.control_source = site.control_source;
+        control.row_source = site.row_source;
+        if let Some(bytes) = bytes {
+            // A control whose own data cannot be read keeps the format defaults.
+            let _ = embedded_control(bytes, &mut control, code_page);
+        }
+        let index = out.len();
+        out.push(control);
+        if !streamed
+            && depth < 8
+            && let Some(id) = site.id
+            && let Some(child) = child_storage(compound, storage, id)
+        {
+            // A Frame's own caption, size and colours are its FormControl's.
+            if let Ok(frame) = add_controls(compound, &child, Some(index), out, code_page, depth + 1) {
+                let control = &mut out[index];
+                control.caption = frame.caption;
+                if let Some((width, height)) = frame.displayed {
+                    control.width = calc_vba::forms::himetric_to_points(width);
+                    control.height = calc_vba::forms::himetric_to_points(height);
+                }
+                if let Some(color) = frame.back_color {
+                    control.back_color = color;
+                }
+                if let Some(color) = frame.fore_color {
+                    control.fore_color = color;
+                }
+                if let Some(font) = frame.font {
+                    control.font = font;
+                }
+            }
+        }
+    }
+    Ok(props)
+}
+
+/// The saved form `module`: its own properties and every control the designer stored.
+pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vba::forms::FormDesign, FormReadError> {
+    let mut compound = cfb::CompoundFile::open(Cursor::new(project))
+        .map_err(|error| FormReadError(format!("project storage: {error}")))?;
+    let mut controls = Vec::new();
+    let props = add_controls(&mut compound, &PathBuf::from(format!("/{module}")), None, &mut controls, code_page, 0)?;
+    let mut design = calc_vba::forms::FormDesign {
+        caption: props.caption,
+        controls,
+        ..Default::default()
+    };
+    if let Some((width, height)) = props.displayed {
+        design.inside_width = calc_vba::forms::himetric_to_points(width);
+        design.inside_height = calc_vba::forms::himetric_to_points(height);
+    }
+    if let Some(color) = props.back_color {
+        design.back_color = color;
+    }
+    if let Some(color) = props.fore_color {
+        design.fore_color = color;
+    }
+    if let Some(font) = props.font {
+        design.font = font;
+    }
+    Ok(design)
 }
 
 /// The designer members of `module`, including controls promoted through linked child storages.
@@ -402,6 +988,99 @@ mod tests {
             controls_of(&project, "TestForm", 1252),
             ["Frame1", "Other1", "NestedCheck", "NestedFrame", "NestedText"],
         );
+    }
+
+    /// A form `f` stream with one site of class `class` at (`left`, `top`) HIMETRIC whose object
+    /// takes `size` bytes of the `o` stream, and the form's caption and client size
+    /// (MS-OFORMS 2.2.10, 2.2.10.12). Authored, not observed.
+    fn designed_form(name: &str, class: u16, left: i32, top: i32, size: u32) -> Vec<u8> {
+        let mut form = Vec::new();
+        // FormPropMask: fDisplayedSize (10), fCaption (19).
+        form.extend(((1u32 << 10) | (1 << 19)).to_le_bytes());
+        form.extend((5u32 | 0x8000_0000).to_le_bytes()); // Caption "Order", compressed
+        form.extend(9525i32.to_le_bytes()); // DisplayedSize: 270 x 180 pt
+        form.extend(6350i32.to_le_bytes());
+        form.extend(b"Order\0\0\0");
+        let mut out = vec![0, 4];
+        out.extend((form.len() as u16).to_le_bytes());
+        out.extend(form);
+        out.extend(0u16.to_le_bytes()); // no class table
+        out.extend(1u32.to_le_bytes());
+        let mut site = Vec::new();
+        // SitePropMask: fName, fObjectStreamSize, fTabIndex, fClsidCacheIndex, fPosition.
+        site.extend((1u32 | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8)).to_le_bytes());
+        site.extend((name.len() as u32 | 0x8000_0000).to_le_bytes());
+        site.extend(size.to_le_bytes());
+        site.extend(3u16.to_le_bytes()); // TabIndex
+        site.extend(class.to_le_bytes());
+        site.extend(name.as_bytes());
+        while site.len() % 4 != 0 {
+            site.push(0);
+        }
+        site.extend(left.to_le_bytes());
+        site.extend(top.to_le_bytes());
+        let mut sites = vec![0u8, 1, 0, 0];
+        sites.extend(0u16.to_le_bytes());
+        sites.extend((site.len() as u16).to_le_bytes());
+        sites.extend(site);
+        out.extend((sites.len() as u32).to_le_bytes());
+        out.extend(sites);
+        out
+    }
+
+    /// A CommandButtonControl with a caption, an accelerator and a size (MS-OFORMS 2.2.1).
+    fn command_button(caption: &str) -> Vec<u8> {
+        let mut block = Vec::new();
+        // fCaption (3), fSize (5), fAccelerator (8).
+        block.extend(((1u32 << 3) | (1 << 5) | (1 << 8)).to_le_bytes());
+        block.extend((caption.len() as u32 | 0x8000_0000).to_le_bytes());
+        block.extend(u16::from(b'O').to_le_bytes());
+        block.extend([0, 0]);
+        block.extend(caption.as_bytes());
+        while block.len() % 4 != 0 {
+            block.push(0);
+        }
+        block.extend(2540i32.to_le_bytes()); // 72 x 24 pt
+        block.extend(847i32.to_le_bytes());
+        let mut out = vec![0, 2];
+        out.extend((block.len() as u16).to_le_bytes());
+        out.extend(block);
+        out
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_saved_form_gives_its_caption_size_and_each_control_with_its_class_place_and_properties() {
+        use std::io::Write;
+        let button = command_button("OK");
+        let mut compound = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        compound.create_storage_all(Path::new("/OrderForm")).unwrap();
+        compound
+            .create_stream("/OrderForm/f")
+            .unwrap()
+            .write_all(&designed_form("OkButton", 17, 1270, 2540, button.len() as u32))
+            .unwrap();
+        compound.create_stream("/OrderForm/o").unwrap().write_all(&button).unwrap();
+        let project = compound.into_inner().into_inner();
+        let design = design_of(&project, "OrderForm", 1252).unwrap();
+        assert_eq!(design.caption, "Order");
+        assert_eq!((design.inside_width, design.inside_height), (270.0, 180.0));
+        let [control] = design.controls.as_slice() else { panic!("{design:?}") };
+        assert_eq!(control.name, "OkButton");
+        assert_eq!(control.kind, calc_vba::forms::ControlKind::CommandButton);
+        assert_eq!((control.left, control.top), (36.0, 72.0));
+        assert_eq!(control.width, 72.0);
+        assert!((control.height - 24.0).abs() < 0.01, "{}", control.height);
+        assert_eq!(control.caption, "OK");
+        assert_eq!(control.accelerator, Some('O'));
+        assert_eq!(control.tab_index, 3);
+        assert!(control.visible && control.enabled && control.tab_stop);
+        // The form's code gains a property per control, and loses it again for the VBE.
+        let code = "Option Explicit\r\nPrivate Sub OkButton_Click()\r\nEnd Sub\r\n";
+        let declared = declare_form(code, &design, &[]);
+        assert!(declared.contains("Public Property Get OkButton() As Object"), "{declared}");
+        assert!(declared.contains("Case \"okbutton_click\""), "{declared}");
+        assert_eq!(undeclare_form(&declared, &design, &[]), code);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -278,8 +278,6 @@ pub struct WorkbookAutomation {
 /// What the runtime keeps for one open workbook, whichever scope (COM client, VBA project) asks (HOST_LAYERS 5.4).
 #[derive(Default)]
 pub(super) struct BookState {
-    /// The protection a macro set on each sheet (`None`: it unprotected a sheet the file protects) (dc-oxh8w.68).
-    sheet_protect: HashMap<SheetId, Option<protection::SheetProtect>>,
     /// The rows an in-place `AdvancedFilter` hid, by sheet, with the sheet's row and column insertions and deletions
     /// counted then (dc-hduqd): FilterMode and ShowAllData read it; a structural edit since drops it.
     in_place: HashMap<SheetId, (usize, std::collections::BTreeSet<u32>)>,
