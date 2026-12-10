@@ -24045,6 +24045,39 @@ fn date_range_puts_preserve_excel_serials_and_formats() {
     }
 }
 
+/// Range.Value passes an OLE DATE (days from 1899-12-30) both ways (dc-dibvx): a 1904 book stores
+/// the Date less 1462 (Windows cases 13 and 50) and reads it back with 1462 added, so
+/// `c.Value = c.Value` leaves the cell's serial as it was.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_dibvx_range_value_reads_an_ole_date_and_value_equals_value_keeps_the_serial() {
+    for date1904 in [false, true] {
+        let file = calc_doc::blank_package_for_sheets_in(&["Sheet1"], date1904).unwrap();
+        let (host, model) = setup_session(
+            HostSession::open(Arc::new(MemorySource::new(file)), &OpenPolicy::default(), HostOptions::default())
+                .unwrap(),
+        );
+        let stored = if date1904 { 43889.25 } else { 45351.25 };
+        let cell = range(&model, "A1");
+        put_font(&model, &cell, "Value", AutoValue::Date(45351.25)).unwrap();
+        for _ in 0..3 {
+            let read = invoke(&model, &cell, "Value", vec![]).unwrap();
+            assert!(matches!(read, AutoValue::Date(n) if n == 45351.25), "{date1904}: {read:?}");
+            put_font(&model, &cell, "Value", read).unwrap();
+            assert!(matches!(invoke(&model, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == stored));
+        }
+        // B1 = A1 through Value copies the date, not the serial less 1462.
+        let copied = invoke(&model, &cell, "Value", vec![]).unwrap();
+        put_font(&model, &range(&model, "B1"), "Value", copied).unwrap();
+        let reopened = reopen_formatting(&host);
+        for address in ["A1", "B1"] {
+            let cell = range(&reopened, address);
+            assert!(matches!(invoke(&reopened, &cell, "Value2", vec![]), Ok(AutoValue::R8(n)) if n == stored));
+            assert!(matches!(invoke(&reopened, &cell, "Value", vec![]), Ok(AutoValue::Date(n)) if n == 45351.25));
+        }
+    }
+}
+
 /// Excel 16.0.20625, mac1 Windows case 58.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
