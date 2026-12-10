@@ -4159,27 +4159,34 @@ fn a_bare_vba_assignment_target_still_needs_its_argument() {
                      NeedsArg = n\n\
                  End Function\n\
                  Public Sub Probe()\n\
+                     ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = 99\n\
                      NeedsArg = 17\n\
                  End Sub\n",
     }])
     .unwrap();
     let name = "required-assignment-argument.xlsm";
-    let session = opened(&bytes, name);
+    let mut session = opened(&bytes, name);
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
-    let error = calc_host_vba::prepare_file_project(
+    let project = calc_host_vba::open_file_project(
         &placement,
         &grant,
-        session.host(),
+        &mut session,
         name,
         100_000,
         Some(calc_vba::Backend::Interpreter),
     )
-    .err()
-    .expect("the bare NeedsArg call requires its parameter")
-    .to_string();
-    assert!(error.contains("BIND-E-ARGUMENT-NOT-OPTIONAL"), "{error}");
+    .unwrap()
+    .unwrap();
+    let probe = project.run_procedure(&mut session, "Module1.Probe", &[]);
+    assert!(
+        matches!(&probe.outcome, calc_host_vba::Outcome::Failed(why) if why.contains("Argument not optional")),
+        "{probe:?}"
+    );
+    let model = session.host().model();
+    let a1 = calc_value::CellKey::new(model.sheets()[0].id(), 1, 1).unwrap();
+    assert!(model.cell(a1).is_none());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4479,33 +4486,42 @@ fn designer_controls_are_members_of_the_form_and_of_the_code_that_shows_it() {
     let original = include_bytes!(
         "../../calc-engine/tests/fixtures/excel-calc-probes/P04/plain-settles-full-01.xlsm"
     );
-    let form = "Option Explicit\r\nPrivate Sub CommandButton1_Click()\r\n TextBox1.Text = \"x\"\r\n lstInfo.AddItem \"y\"\r\nEnd Sub\r\nPublic Function Greeting() As String\r\n Greeting = Me.TextBox1.Text\r\nEnd Function\r\n";
+    let form = "Option Explicit\r\nPrivate Sub CommandButton1_Click()\r\n TextBox1.Text = \"x\"\r\n lstInfo.AddItem \"y\"\r\nEnd Sub\r\nPublic Function Greeting() As String\r\n Dim control As Object\r\n Set control = TextBox1\r\n Set control = lstInfo\r\n Set control = CommandButton1\r\n Greeting = \"bound\"\r\nEnd Function\r\n";
     let controls = form_stream::form_stream(
         &[("TextBox1", true), ("lstInfo", true), ("CommandButton1", true)],
         form_stream::Font::TextProps,
     );
-    // Automatic events on: the document modules are attached to the project, which is where a form's
-    // members must survive too.
-    let prepare = |bytes: &[u8], backend| {
-        let session = opened(bytes, "designer.xlsm");
-        calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
-            &grant(),
-            session.host(),
-            "designer.xlsm",
-            100_000,
-            Some(backend),
-            true,
+    let original = vba_project::replace_sources(
+        original,
+        &[("OracleProbe", "Public Function ReadControls() As String\n ReadControls = ProbeEvents.Greeting()\nEnd Function\n")],
+    );
+    // Both files open. Undefined control names in a called procedure are diagnosed at that call.
+    let run = |bytes: &[u8], backend| {
+        let name = "designer.xlsm";
+        let mut session = opened(bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement, &grant(), &mut session, name, 100_000, Some(backend),
         )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        .unwrap()
+        .unwrap();
+        project.run_procedure(&mut session, "OracleProbe.ReadControls", &[]).outcome
     };
-    let with = vba_project::replace_with_designer(original, "ProbeEvents", form, &controls);
+    let with = vba_project::replace_with_designer(&original, "ProbeEvents", form, &controls);
     // The same form with a designer storage that is not a form stream declares no controls.
-    let without = vba_project::replace_with_designer(original, "ProbeEvents", form, &[0, 0]);
+    let without = vba_project::replace_with_designer(&original, "ProbeEvents", form, &[0, 0]);
     for backend in backends() {
-        prepare(&with, backend).unwrap_or_else(|error| panic!("{backend:?}: form with controls: {error}"));
-        let refusal = prepare(&without, backend).expect_err("controls the storage does not name are undefined");
-        assert!(refusal.contains("TextBox1"), "{backend:?}: {refusal}");
+        assert_eq!(
+            run(&with, backend),
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("bound".into())),
+            "{backend:?}"
+        );
+        let refusal = run(&without, backend);
+        assert!(
+            matches!(&refusal, calc_host_vba::Outcome::Failed(why) if why.contains("TextBox1") && why.contains("Variable not defined")),
+            "{backend:?}: {refusal:?}"
+        );
     }
 }
 
@@ -4695,5 +4711,64 @@ End Sub
                 );
             }
         }
+    }
+}
+
+/// Excel 16.0.20625, mac1 Windows case 60. An undefined procedure is diagnosed
+/// on the affected call, before any of its body runs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hosted_compile_diagnostic_preserves_the_independent_entry() {
+    let source = r#"
+Option Explicit
+Public Sub Independent()
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = 17
+End Sub
+
+Public Sub BadEntry()
+    ThisWorkbook.Worksheets(1).Range("B1").Value2 = 99
+    Call Mac1UnknownProcedure()
+End Sub
+"#;
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source,
+    }])
+    .unwrap();
+    let name = "deferred-procedure-diagnostic.xlsm";
+    let grant =
+        calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant,
+            &mut session,
+            name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let good = project.run_procedure(&mut session, "Module1.Independent", &[]);
+        assert_eq!(
+            good.outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Empty)
+        );
+        assert!(good.denials.is_empty());
+        let bad = project.run_procedure(&mut session, "Module1.BadEntry", &[]);
+        assert!(
+            matches!(&bad.outcome, calc_host_vba::Outcome::Failed(why) if why.contains("Sub or Function not defined")),
+            "{backend:?}: {bad:?}"
+        );
+        let state = session.host().model();
+        let sheet = state.sheets()[0].id();
+        let a1 = calc_value::CellKey::new(sheet, 1, 1).unwrap();
+        let b1 = calc_value::CellKey::new(sheet, 1, 2).unwrap();
+        assert!(matches!(state.cell(a1), Some(calc_host::CellInput::Number(n)) if n.get() == 17.));
+        assert!(state.cell(b1).is_none());
     }
 }
