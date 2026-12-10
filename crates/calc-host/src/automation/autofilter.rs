@@ -205,6 +205,16 @@ impl WorkbookAutomation {
                 // The widened region is what the filter's header buttons and hidden rows touch.
                 self.guard_area(session, area)?;
             }
+            // Excel refuses a macro turning AutoFilter on or off on a protected sheet, AllowFiltering or not
+            // (ww24/b case 1, autofilterToggle); AllowFiltering is for changing an existing filter's criteria
+            // (dc-l74t0).
+            let toggles = field.is_none() || existing.is_none();
+            if let Some(held) = session.host().sheet_protection(sheet)
+                && !held.user_interface_only
+                && (toggles || !held.allows(crate::Allow::Filtering))
+            {
+                return Err(error_1004());
+            }
             let change = match field {
                 None if existing.is_some() => FilterChange::Remove,
                 None => FilterChange::Enable { area },

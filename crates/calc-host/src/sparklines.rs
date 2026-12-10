@@ -460,7 +460,7 @@ pub(crate) fn prepare(
         .loaded()
         .sheet(sheet)
         .ok_or_else(|| refusal("Save and reopen the new worksheet before adding sparklines"))?;
-    if source.protected() || source.is_macro_sheet() {
+    if source.is_macro_sheet() || host.sheet_edit_refused(sheet) {
         return Err(refusal("Sparklines need an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {

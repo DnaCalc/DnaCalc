@@ -1469,8 +1469,12 @@ fn run_sandbox_limits_native_code_to_the_mounts() {
     let book = dialog_workbook(
         "sandbox.xlsm",
         r#"Private Declare PtrSafe Function ProbeMounts Lib "sandbox_policy.dll" (ByVal ro As String, ByVal rw As String, ByVal outside As String) As Long
+Private Declare PtrSafe Function ProbeNetwork Lib "sandbox_policy.dll" (ByVal port As Long) As Long
 Public Function TryNative(ByVal ro As String, ByVal rw As String, ByVal outside As String) As Long
     TryNative = ProbeMounts(ro, rw, outside)
+End Function
+Public Function TryNetwork(ByVal port As Variant) As Long
+    TryNetwork = ProbeNetwork(CLng(port))
 End Function
 "#,
     );
@@ -1494,7 +1498,10 @@ End Function
 
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
-    let run = |level: &str| {
+    // Something to reach over TCP: native code in the sandbox must not connect to it (mvf1).
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let run_macro = |level: &str, name: &str, args: &[&std::ffi::OsStr]| {
         let inherited = std::fs::File::open(&outside_file).unwrap();
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"));
         command
@@ -1502,19 +1509,10 @@ End Function
             .arg(&local_book)
             .args(["--sandbox", "--mounts"])
             .arg(&config)
-            .args([
-                "--macro",
-                "Dialogs.TryNative",
-                "--macro-level",
-                level,
-                "--json",
-                "--arg",
-            ])
-            .arg(&inside_file)
-            .arg("--arg")
-            .arg(&output_file)
-            .arg("--arg")
-            .arg(&outside_file);
+            .args(["--macro", name, "--macro-level", level, "--json"]);
+        for arg in args {
+            command.arg("--arg").arg(arg);
+        }
         // SAFETY: this pre-exec closure only calls async-signal-safe descriptor operations.
         unsafe {
             command.pre_exec(move || {
@@ -1531,6 +1529,13 @@ End Function
             .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&run.stderr)));
         (run.status.code(), reply)
     };
+    let run = |level: &str| {
+        run_macro(
+            level,
+            "Dialogs.TryNative",
+            &[inside_file.as_os_str(), output_file.as_os_str(), outside_file.as_os_str()],
+        )
+    };
     // SAFETY: this is the kernel's read-only ABI query with a null buffer.
     let abi = unsafe {
         libc::syscall(
@@ -1541,7 +1546,7 @@ End Function
         )
     };
     let (status, reply) = run("unguarded");
-    if abi < 3 {
+    if abi < 6 {
         assert_eq!(status, Some(2), "{reply}");
         assert!(
             reply["error"].as_str().unwrap().contains("Landlock"),
@@ -1554,6 +1559,11 @@ End Function
     assert_eq!(std::fs::read_to_string(&inside_file).unwrap(), "readable");
     assert!(output_file.is_file());
     assert_eq!(std::fs::read_to_string(&outside_file).unwrap(), "outside");
+    // No TCP connection, UDP or UNIX socket, abstract socket or signal to the test process: bits 0 to 4 clear.
+    let (status, reply) = run_macro("unguarded", "Dialogs.TryNetwork", &[std::ffi::OsStr::new(&port)]);
+    assert_eq!(status, Some(0), "{reply}");
+    assert_eq!(reply["result"]["value"], 0.0, "{reply}");
+    drop(listener);
     let (status, reply) = run("guarded");
     assert_eq!(status, Some(1), "{reply}");
     assert_eq!(reply["invocation"]["outcome"]["number"], 53, "{reply}");

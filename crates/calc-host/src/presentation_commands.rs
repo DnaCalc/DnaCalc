@@ -11,12 +11,8 @@ pub fn can_edit(host: &HostState, at: CellKey) -> Result<(), String> {
     if host.model().sheet_by_id(at.sheet()).is_none() {
         return Err("The worksheet is unavailable".into());
     }
-    if host
-        .loaded()
-        .sheet(at.sheet())
-        .is_some_and(|s| {
-            s.is_macro_sheet() || (s.protected() && host.sheet_contents_protected(at.sheet()))
-        })
+    if host.loaded().sheet(at.sheet()).is_some_and(|s| s.is_macro_sheet())
+        || host.sheet_edit_refused(at.sheet())
     {
         return Err("Editing protected or macro worksheets is unavailable".into());
     }
@@ -24,20 +20,9 @@ pub fn can_edit(host: &HostState, at: CellKey) -> Result<(), String> {
 }
 
 impl HostState {
-    /// Whether Excel content protection currently applies to this worksheet.
+    /// Whether Excel content protection currently applies to this worksheet ([`HostState::sheet_protection`]).
     pub fn sheet_contents_protected(&self, sheet: calc_value::SheetId) -> bool {
-        self.sheet_protection_saves.get(&sheet).map_or_else(
-            || {
-                self.loaded()
-                    .sheet(sheet)
-                    .is_some_and(|sheet| sheet.protected())
-            },
-            |protection| {
-                protection
-                    .as_ref()
-                    .is_some_and(|protection| protection.contents)
-            },
-        )
+        self.sheet_protection(sheet).is_some()
     }
 
     /// The effective Excel cell style's Locked property.
@@ -246,11 +231,7 @@ pub fn autofit_cells(
     if host.model().sheet_by_id(target.sheet()).is_none() {
         return Err("The sheet is unavailable".to_owned());
     }
-    if host
-        .loaded()
-        .sheet(target.sheet())
-        .is_some_and(|s| s.protected())
-    {
+    if host.sheet_edit_refused(target.sheet()) {
         return Err("Fitting a protected sheet is unavailable here".to_owned());
     }
     if host.merged_areas(target.sheet()).iter().any(|merge| {

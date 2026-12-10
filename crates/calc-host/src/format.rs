@@ -1325,7 +1325,16 @@ pub(crate) fn prepare_groups<'a>(
             .map(|area| area.sheet())
             .collect::<BTreeSet<_>>()
         {
-            crate::can_edit(host, CellKey::new(sheet, 1, 1).unwrap())?;
+            if host.model().sheet_by_id(sheet).is_none()
+                || host.loaded().sheet(sheet).is_some_and(|s| s.is_macro_sheet())
+            {
+                return Err("Editing protected or macro worksheets is unavailable".into());
+            }
+            // A program's format has met the object model's Locked rule for the cells it names; a border plan
+            // also writes a neighbour's shared edge, which that rule admits (dc-l74t0).
+            if host.protection_refuses(sheet, crate::ProtectedEdit::Checked)? {
+                return Err("Editing protected or macro worksheets is unavailable".into());
+            }
         }
         if patch != &empty {
             let table = table.get_or_insert_with(|| (**host.styles()).clone());
