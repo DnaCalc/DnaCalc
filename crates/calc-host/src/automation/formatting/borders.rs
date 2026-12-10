@@ -284,7 +284,14 @@ impl WorkbookAutomation {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
             "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
-            _ => change.color = Some(indexed_color(integral_format_arg(call)?)?),
+            _ => {
+                let index = integral_format_arg(call)?;
+                if index == NO_LINE {
+                    change.line = Some(EdgeLine::None);
+                } else {
+                    change.color = Some(indexed_color(index)?);
+                }
+            }
         }
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();

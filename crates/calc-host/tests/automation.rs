@@ -13414,6 +13414,29 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
 }
 
+/// Excel's Border.ColorIndex and Borders.ColorIndex accept xlColorIndexNone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn border_color_index_none_removes_the_line() {
+    let (host, model, _) = blank_report();
+    let cell = range(&model, "B2");
+    let borders = obj(invoke(&model, &cell, "Borders", vec![]).unwrap());
+    put_font(&model, &borders, "Color", AutoValue::I4(255)).unwrap();
+    put_font(&model, &borders, "ColorIndex", AutoValue::I4(-4142)).unwrap();
+    for index in 7..=10 {
+        let edge = border(&model, "B2", index);
+        assert_eq!(i4(&model, &edge, "LineStyle"), -4142);
+        assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
+    }
+
+    let edge = border(&model, "C4", 9);
+    put_font(&model, &edge, "Color", AutoValue::I4(255)).unwrap();
+    put_font(&model, &edge, "ColorIndex", AutoValue::I4(-4142)).unwrap();
+    let reopened = reopen_formatting(&host);
+    assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), -4142);
+    assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), -4142);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
