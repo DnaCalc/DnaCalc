@@ -632,6 +632,7 @@ fn run_cases(
                             "excel-error"
                         };
                         let shape = if lane.shaped { " shaped" } else { "" };
+                        keep_failed_request(opts, &batch, &error);
                         return format!(
                             "{kind}:{} at {}{shape} calls",
                             one_line(&error),
@@ -709,6 +710,35 @@ fn sheet_work(args: &[Value]) -> bool {
             Ok(touchstone_client::Arg::Range { .. } | touchstone_client::Arg::ArrayExpr { .. })
         )
     })
+}
+
+/// The rows of a request Excel did not answer (a deadline kill above all), with ours, so the
+/// slow input can be found: `visits/<function>-<seed>-<skip>-failed.json`.
+fn keep_failed_request(opts: &Options, batch: &[FuzzCase], error: &str) {
+    let dir = opts.out_dir.join("visits");
+    let path = dir.join(format!(
+        "{}-{}-{}-failed.json",
+        opts.function,
+        opts.seed_label().replace('/', "_"),
+        opts.skip
+    ));
+    let rows: Vec<Value> = batch
+        .iter()
+        .map(|case| json!({"args": case.args, "ours": case.prediction}))
+        .collect();
+    let doc = json!({"function": opts.function, "error": error, "rows": rows});
+    let written = fs::create_dir_all(&dir).and_then(|()| {
+        fs::write(
+            &path,
+            serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n",
+        )
+    });
+    if let Err(e) = written {
+        eprintln!(
+            "fuzz deep: cannot keep the failed request: {}: {e}",
+            path.display()
+        );
+    }
 }
 
 fn tally(
