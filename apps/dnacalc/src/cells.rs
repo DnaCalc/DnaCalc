@@ -436,8 +436,8 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
     if cli.level == calc_macro_security::MacroSecurity::Off {
         return Err(fail("the macro level is off, so the file's VBA project does not run; pass --macro-level guarded or unguarded"));
     }
-    let first = session::open(cli)?;
-    let Some(project) = first.project.clone() else {
+    let (prepared, first) = session::open_for_entries(cli)?;
+    let Some(project) = first.project.as_ref() else {
         let why = first.macros["reason"].as_str().unwrap_or("the file has no VBA project").to_owned();
         return Err(fail(format!("no macro was called: {why}")));
     };
@@ -464,7 +464,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
             continue;
         }
         let missing = fixture.clone().unwrap_or_default();
-        let mut book = session::reopen_with_addins(cli, answers, addins.clone())?;
+        let mut book = session::reopen_with_addins(cli, &prepared, answers, addins.clone())?;
         let Some(project) = book.project.clone() else {
             return Err(fail("the project was not admitted on reopening"));
         };

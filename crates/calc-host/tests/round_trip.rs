@@ -1002,6 +1002,31 @@ fn session(bytes: &[u8]) -> HostSession {
     HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("it opens")
 }
 
+/// Independent sessions can reuse the parsed document without reading it again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn prepared_workbook_reads_the_package_once_for_independent_sessions() {
+    let source = Arc::new(existing_wire_support::RecordingSource::new(calc_host::blank_package()));
+    let options = HostOptions::default();
+    let policy = OpenPolicy::default();
+    let prepared = calc_host::PreparedWorkbook::read(source.clone(), &policy).unwrap();
+    let reads = source.reads().len();
+    assert!(reads > 0);
+
+    let mut first = HostSession::new(prepared.fresh_host(options.clone()).unwrap());
+    let second = HostSession::new(prepared.fresh_host(options).unwrap());
+    assert_eq!(source.reads().len(), reads);
+    assert_ne!(
+        first.host().skin_stamp().workbook,
+        second.host().skin_stamp().workbook,
+    );
+    let first_cell = at(first.host().sheets()[0].id(), "A1");
+    let second_cell = at(second.host().sheets()[0].id(), "A1");
+    enter(&mut first, first_cell, "17");
+    assert_eq!(first.host().model().cell(first_cell), Some(&number(17.0)));
+    assert_eq!(second.host().model().cell(second_cell), None);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn contract_p05_published_spill_discharges_blank_reader_before_a_refused_callback() {
