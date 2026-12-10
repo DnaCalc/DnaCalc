@@ -18930,6 +18930,35 @@ fn auto_filter_can_change_after_unprotecting_an_imported_sheet() {
     ));
 }
 
+/// Excel allows a whole row to be hidden after the worksheet's protection is removed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b7k85__range_hidden_honors_unprotect_after_reopening() {
+    use existing_wire_support::d1::{part_text, replace_part};
+
+    let book = blank_package();
+    let part = "xl/worksheets/sheet1.xml";
+    let xml = part_text(&book, part).replace(
+        "</worksheet>",
+        r#"<sheetProtection sheet="1"/></worksheet>"#,
+    );
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(replace_part(&book, part, xml.as_bytes()))),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let row = range(&model, "3:3");
+    let hide = || invoke_kind(&model, &row, "Hidden", InvokeKind::Put, vec![AutoValue::Bool(true)]);
+    assert_eq!(excel_error(hide()).0, 1004);
+    invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    hide().unwrap();
+    assert!(matches!(invoke(&model, &row, "Hidden", vec![]).unwrap(), AutoValue::Bool(true)));
+}
+
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
 /// host's own AutoFilter command; Worksheet.AutoFilterMode, FilterMode and ShowAllData read and clear it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

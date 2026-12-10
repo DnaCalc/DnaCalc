@@ -1675,7 +1675,7 @@ fn axis_formats(
     if loaded.is_some_and(|s| s.geometry().outline_unsupported) {
         return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
     }
-    if loaded.is_some_and(|s| s.protected()) {
+    if loaded.is_some_and(|s| s.protected()) && host.sheet_contents_protected(sheet) {
         return Err("Dimensions on a protected sheet are not available here".to_owned());
     }
     let axis = if rows {
