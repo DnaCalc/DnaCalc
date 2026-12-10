@@ -80,10 +80,15 @@
      "cell": "A1",
      "until_prefix": "> ",
      "wait_ms": 12000
+    },
+    {
+     "cell": "A2",
+     "until_prefix": "> ",
+     "wait_ms": 12000
     }
    ],
-   "expect": "fails",
-   "note": "fails: the queued macro writes through Excel's COM object model (ExcelDnaUtil.Application), which Excel-DNA on Linux does not have (dc-viod1)"
+   "expect": "works",
+   "note": "the queued macro writes through ExcelDnaUtil.Application late-bound: Excel-DNA's CApiApplication off Windows (Range[...].Value by xlSet, dc-vl3jc); Excel: A1 after 5.1 s"
   },
   {
    "sample": "BatchedFunctionCalls",
