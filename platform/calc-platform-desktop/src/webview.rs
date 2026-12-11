@@ -327,6 +327,18 @@ impl WebView {
         })
     }
 
+    /// Turns off the browser's own keys (F5 and Ctrl+R reload, Ctrl+P print, Ctrl+F find, F12 and
+    /// Ctrl+Shift+I developer tools, Ctrl+Plus zoom) for a page that is an application: it takes
+    /// them for its own commands, as Excel's F5, Ctrl+R, Ctrl+P, Ctrl+F and F12 are, and a reload
+    /// would lose its unsaved work. The page still receives every key; editing keys stay.
+    pub fn disable_browser_keys(&self) -> Result<(), String> {
+        let settings = unsafe { self.view.Settings() }.map_err(|e| e.to_string())?;
+        let settings = settings
+            .cast::<ICoreWebView2Settings3>()
+            .map_err(|e| format!("this WebView2 runtime cannot turn off browser keys: {e}"))?;
+        unsafe { settings.SetAreBrowserAcceleratorKeysEnabled(false) }.map_err(|e| e.to_string())
+    }
+
     /// Runs `source` in every document before its own scripts (the page side of the bridge).
     pub fn add_script(&self, source: &str) -> Result<(), String> {
         let view = self.view.clone();
