@@ -100,6 +100,7 @@ pub struct Server {
     shortcut_generation: u64,
     custom_undo_label: Option<String>,
     caption: Option<String>,
+    r1c1_references: bool,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -515,6 +516,7 @@ impl Server {
             shortcut_generation: 0,
             custom_undo_label: None,
             caption: None,
+            r1c1_references: false,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -582,6 +584,7 @@ impl Server {
     pub fn has_application_updates(&self) -> bool {
         self.has_shortcut_updates()
             || self.caption != self.runtime.custom_caption()
+            || self.r1c1_references != self.runtime.r1c1_references()
             || self.custom_undo_label != self.registered_undo_label()
     }
 
@@ -4422,6 +4425,7 @@ impl Server {
             | Event::ShortcutsChanged(_)
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4750,6 +4754,11 @@ impl Server {
         if self.caption != caption {
             self.caption = caption.clone();
             self.events.push(Event::CaptionChanged(caption));
+        }
+        let r1c1 = self.runtime.r1c1_references();
+        if self.r1c1_references != r1c1 {
+            self.r1c1_references = r1c1;
+            self.events.push(Event::ReferenceStyleChanged { r1c1 });
         }
         let custom_undo_label = self.registered_undo_label();
         if custom_undo_label != self.custom_undo_label {
@@ -7737,6 +7746,7 @@ mod tile_tests {
                 | Event::ShortcutsChanged(_)
                 | Event::CustomUndoChanged(_)
                 | Event::CaptionChanged(_)
+                | Event::ReferenceStyleChanged { .. }
                 | Event::VbaMsgBox(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")

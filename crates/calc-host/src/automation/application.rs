@@ -92,6 +92,8 @@ impl WorkbookAutomation {
         );
         handlers.on("Application", "Caption", InvokeKind::Get, Self::get_caption);
         handlers.on("Application", "Caption", InvokeKind::Put, Self::put_caption);
+        handlers.on("Application", "ReferenceStyle", InvokeKind::Get, Self::get_reference_style);
+        handlers.on("Application", "ReferenceStyle", InvokeKind::Put, Self::put_reference_style);
         handlers.on("Application", "Build", InvokeKind::Get, Self::get_build);
         handlers.on(
             "Application",
@@ -742,6 +744,32 @@ impl WorkbookAutomation {
             _ => return Err(geometry::type_mismatch()),
         };
         self.runtime().execute_app(self.actor(), AppCommand::SetCaption(caption))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_reference_style(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(match self.runtime().app.reference_style.get() {
+            geometry::ReferenceStyle::A1 => 1,
+            geometry::ReferenceStyle::R1C1 => -4150,
+        }))
+    }
+
+    fn put_reference_style(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let style = match geometry::integer(call.arg(0)) {
+            Ok(1) => geometry::ReferenceStyle::A1,
+            Ok(-4150) => geometry::ReferenceStyle::R1C1,
+            _ => {
+                return Err(AutoError::excel(
+                    1004,
+                    "Unable to set the ReferenceStyle property of the Application class",
+                ));
+            }
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetReferenceStyle(style))?;
         Ok(AutoValue::Empty)
     }
 

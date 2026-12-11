@@ -308,6 +308,7 @@ impl ReviewDraft {
 pub struct RuntimeState {
     review_sequence: u64,
     pub font_revision: u64,
+    pub r1c1_references: bool,
     pub tools: ToolState,
     pub active_calculation: Option<(u64, u64)>,
     pub calculation_frontier: u64,
@@ -406,6 +407,7 @@ impl Default for RuntimeState {
         Self {
             review_sequence: 0,
             font_revision: 0,
+            r1c1_references: false,
             tools: ToolState::default(),
             active_calculation: None,
             calculation_frontier: 0,

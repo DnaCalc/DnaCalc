@@ -5,6 +5,7 @@
 //!
 //! [`HostRuntime`]: crate::automation::HostRuntime
 use crate::automation::{clipboard, find};
+use calc_object_model::geometry::ReferenceStyle;
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Copy)]
@@ -55,6 +56,8 @@ pub(crate) struct AppState {
     pub status_bar: RefCell<Option<String>>,
     /// The main application's custom caption, or the default title.
     pub caption: RefCell<Option<calc_value::ExcelText>>,
+    /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
+    pub reference_style: Cell<ReferenceStyle>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
@@ -82,6 +85,7 @@ impl Default for AppState {
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
+            reference_style: Cell::new(ReferenceStyle::A1),
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),

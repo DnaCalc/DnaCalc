@@ -2432,6 +2432,8 @@ pub enum Event {
     CustomUndoChanged(Option<String>),
     /// The title VBA assigned to the application, if it assigned one.
     CaptionChanged(Option<String>),
+    /// Whether the application displays worksheet references in R1C1 notation.
+    ReferenceStyleChanged { r1c1: bool },
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,
