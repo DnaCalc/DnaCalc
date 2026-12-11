@@ -9,81 +9,106 @@
 use super::rng::{Rng, hex_f64};
 use serde_json::{Value, json};
 
-/// The families and the functions each one builds cases for.
+/// The aggregates: one or more ranges, arrays or scalars reduced to one value.
+const AGGREGATES: &[&str] = &[
+    "SUM",
+    "AVERAGE",
+    "MAX",
+    "MIN",
+    "COUNT",
+    "COUNTA",
+    "COUNTBLANK",
+    "PRODUCT",
+    "SUMSQ",
+    "AND",
+    "OR",
+    "XOR",
+    "MEDIAN",
+    "STDEV.S",
+    "STDEV.P",
+    "VAR.S",
+    "VAR.P",
+    "STDEV",
+    "VAR",
+    "AVERAGEA",
+    "MAXA",
+    "MINA",
+    "LARGE",
+    "SMALL",
+    "RANK.EQ",
+    "RANK",
+    "SUMPRODUCT",
+    "MODE.SNGL",
+    "GEOMEAN",
+    "HARMEAN",
+    "AVEDEV",
+    "DEVSQ",
+    "SUBTOTAL",
+    "AGGREGATE",
+    "CONCAT",
+    "TEXTJOIN",
+    // Lessons dc-l5o5m (TRIMMEAN) and dc-ym7jm (PERCENTILE): the trimmed and interpolated
+    // order statistics.
+    "TRIMMEAN",
+    "PERCENTILE.INC",
+    "PERCENTILE.EXC",
+    "QUARTILE.INC",
+    "QUARTILE.EXC",
+    "PERCENTRANK.INC",
+    "PERCENTRANK.EXC",
+];
+
+/// The conditional aggregates: criteria ranges with criteria, and a value range.
+const CRITERIA: &[&str] = &[
+    "SUMIF",
+    "COUNTIF",
+    "AVERAGEIF",
+    "SUMIFS",
+    "COUNTIFS",
+    "AVERAGEIFS",
+    "MAXIFS",
+    "MINIFS",
+];
+
+/// Two paired ranges (x and y) reduced to one value: the regression and moment functions.
+const PAIRED: &[&str] = &[
+    "SLOPE",
+    "INTERCEPT",
+    "RSQ",
+    "PEARSON",
+    "CORREL",
+    "COVAR",
+    "COVARIANCE.P",
+    "COVARIANCE.S",
+    "STEYX",
+    "FORECAST",
+    "FORECAST.LINEAR",
+    "SUMX2MY2",
+    "SUMX2PY2",
+    "SUMXMY2",
+];
+
+/// The families and the functions each one builds cases for. An `-edges` family builds the same
+/// cases with numbers at the binary64 edges (`edge_number`): lesson dc-rdyv3 (AVERAGE publishes a
+/// subnormal mean as +0), dc-tq3mr (SLOPE near DBL_MIN) and dc-qajso (LINEST at 2^1023), carried to
+/// every function that sums, multiplies or divides cell values.
 pub const FAMILIES: &[(&str, &[&str])] = &[
     (
         "typed-text",
         &["VALUE", "DATEVALUE", "TIMEVALUE", "NUMBERVALUE"],
     ),
-    (
-        "aggregate",
-        &[
-            "SUM",
-            "AVERAGE",
-            "MAX",
-            "MIN",
-            "COUNT",
-            "COUNTA",
-            "COUNTBLANK",
-            "PRODUCT",
-            "SUMSQ",
-            "AND",
-            "OR",
-            "XOR",
-            "MEDIAN",
-            "STDEV.S",
-            "STDEV.P",
-            "VAR.S",
-            "VAR.P",
-            "STDEV",
-            "VAR",
-            "AVERAGEA",
-            "MAXA",
-            "MINA",
-            "LARGE",
-            "SMALL",
-            "RANK.EQ",
-            "RANK",
-            "SUMPRODUCT",
-            "MODE.SNGL",
-            "GEOMEAN",
-            "HARMEAN",
-            "AVEDEV",
-            "DEVSQ",
-            "SUBTOTAL",
-            "AGGREGATE",
-            "CONCAT",
-            "TEXTJOIN",
-            // Lessons dc-l5o5m (TRIMMEAN) and dc-ym7jm (PERCENTILE): the trimmed and interpolated
-            // order statistics.
-            "TRIMMEAN",
-            "PERCENTILE.INC",
-            "PERCENTILE.EXC",
-            "QUARTILE.INC",
-            "QUARTILE.EXC",
-            "PERCENTRANK.INC",
-            "PERCENTRANK.EXC",
-        ],
-    ),
+    ("aggregate", AGGREGATES),
+    ("aggregate-edges", AGGREGATES),
     (
         "lookup",
         &[
             "VLOOKUP", "HLOOKUP", "MATCH", "XLOOKUP", "XMATCH", "LOOKUP", "INDEX",
         ],
     ),
-    (
-        "criteria",
-        &[
-            "SUMIF",
-            "COUNTIF",
-            "AVERAGEIF",
-            "SUMIFS",
-            "COUNTIFS",
-            "AVERAGEIFS",
-            "MAXIFS",
-            "MINIFS",
-        ],
-    ),
+    ("criteria", CRITERIA),
+    ("criteria-edges", CRITERIA),
+    ("paired", PAIRED),
+    ("paired-edges", PAIRED),
 ];
 
 pub fn family_has(family: &str, function: &str) -> bool {
@@ -134,17 +159,90 @@ fn typed_number(rng: &mut Rng) -> f64 {
     }
 }
 
+/// The bit of `mix` that draws a range's numbers from `edge_number` instead of `typed_number`.
+const EDGES: u8 = 0x10;
+
+/// A number at a binary64 edge, either sign: DBL_MIN and its small multiples (a mean or a
+/// difference of them is subnormal), the square roots of DBL_MIN and DBL_MAX (a square or a
+/// product leaves the range), DBL_MAX and its halves and thirds (a sum overflows), the edges of
+/// exact integers, and typed numbers among them. Never a subnormal: a cell cannot hold one.
+fn edge_number(rng: &mut Rng) -> f64 {
+    let min = f64::MIN_POSITIVE;
+    let v = match rng.gen_range(6) {
+        0 => *rng.pick(&[
+            min,
+            min * 1.5,
+            min * 2.0,
+            min * 3.0,
+            f64::from_bits(min.to_bits() + 1),
+            min * 4.0,
+            1e-307,
+            1e-306,
+            1e-305,
+            3e-308,
+            4e-308,
+        ]),
+        1 => *rng.pick(&[
+            1e-154,
+            1.5e-154,
+            1.491_668_146_240_041_3e-154,
+            1e-160,
+            1e-155,
+            1e154,
+            1.340_780_792_994_259_6e154,
+            1e155,
+            2e154,
+        ]),
+        2 => *rng.pick(&[
+            f64::MAX,
+            f64::MAX / 2.0,
+            f64::MAX / 3.0,
+            8.988_465_674_311_579e307,
+            1e308,
+            1.7e308,
+            9e307,
+            6e307,
+            4.5e307,
+            1e307,
+        ]),
+        3 => *rng.pick(&[
+            9_007_199_254_740_992.0,
+            9_007_199_254_740_991.0,
+            9_007_199_254_740_994.0,
+            1e15,
+            1e16,
+            999_999_999_999_999.0,
+            0.1,
+            0.2,
+            0.3,
+            1.0 / 3.0,
+        ]),
+        4 => *rng.pick(&[0.0, 1.0]),
+        _ => typed_number(rng),
+    };
+    if rng.chance(0.4) { -v } else { v }
+}
+
+/// A cell's number: typed, or at an edge when `mix` carries `EDGES`.
+fn cell_number(rng: &mut Rng, mix: u8) -> f64 {
+    if mix & EDGES != 0 {
+        edge_number(rng)
+    } else {
+        typed_number(rng)
+    }
+}
+
 /// One cell of a mixed range: mostly typed numbers, then blanks, numeric and other text,
 /// logicals and errors.
 fn mixed_cell(rng: &mut Rng, mix: u8) -> Value {
     let r = rng.next_f64();
-    let numeric_share = match mix {
+    let numeric_share = match mix & !EDGES {
         0 => 1.0,
         1 => 0.8,
         _ => 0.55,
     };
     if r < numeric_share {
-        return hex_f64(typed_number(rng));
+        return hex_f64(cell_number(rng, mix));
     }
     match rng.gen_range(9) {
         0 | 1 => Value::Null,
@@ -159,7 +257,7 @@ fn mixed_cell(rng: &mut Rng, mix: u8) -> Value {
         ),
         4 | 5 => Value::Bool(rng.chance(0.5)),
         6 => json!({"error": rng.pick(&["NA", "Div0", "Value", "Num", "Ref", "Name", "Null"])}),
-        _ => hex_f64(typed_number(rng)),
+        _ => hex_f64(cell_number(rng, mix)),
     }
 }
 
@@ -194,7 +292,9 @@ fn aggregate_arg(rng: &mut Rng, mix: u8) -> Value {
             let (rows, cols) = (1 + rng.gen_range(3), 1 + rng.gen_range(4));
             Value::Array(
                 (0..rows)
-                    .map(|_| Value::Array((0..cols).map(|_| hex_f64(typed_number(rng))).collect()))
+                    .map(|_| {
+                        Value::Array((0..cols).map(|_| hex_f64(cell_number(rng, mix))).collect())
+                    })
                     .collect(),
             )
         }
@@ -202,8 +302,8 @@ fn aggregate_arg(rng: &mut Rng, mix: u8) -> Value {
     }
 }
 
-fn aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
-    let mix = rng.gen_range(3) as u8;
+fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
+    let mix = rng.gen_range(3) as u8 | edges;
     match function {
         "LARGE" | "SMALL" => {
             let (rows, cols) = shape(rng);
@@ -281,7 +381,7 @@ fn aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
         }
         "COUNTBLANK" => {
             let (rows, cols) = shape(rng);
-            vec![mixed_range(rng, rows, cols, 2)]
+            vec![mixed_range(rng, rows, cols, 2 | edges)]
         }
         _ => (0..1 + rng.gen_range(3))
             .map(|_| aggregate_arg(rng, mix))
@@ -469,14 +569,35 @@ fn criterion(rng: &mut Rng) -> Value {
     }
 }
 
-fn criteria(function: &str, rng: &mut Rng) -> Vec<Value> {
+/// A criterion that splits numbers at an edge: by sign, at zero, at 1E-307 or 1E+308.
+fn edge_criterion(rng: &mut Rng) -> Value {
+    if rng.chance(0.5) {
+        return criterion(rng);
+    }
+    json!(
+        rng.pick(&[
+            "<>0", ">0", "<0", "=0", ">=0", "<=0", ">1E-307", "<1E+308", "0", ">-1E-300",
+        ])
+        .to_string()
+    )
+}
+
+fn criteria(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
     let (rows, cols) = shape(rng);
-    let mix = 1 + rng.gen_range(2) as u8;
+    let mix = (1 + rng.gen_range(2) as u8) | edges;
+    let value = 1 | edges;
+    let criterion = |rng: &mut Rng| {
+        if edges != 0 {
+            edge_criterion(rng)
+        } else {
+            criterion(rng)
+        }
+    };
     match function {
         "SUMIF" | "AVERAGEIF" => {
             let mut args = vec![mixed_range(rng, rows, cols, mix), criterion(rng)];
             if rng.chance(0.6) {
-                args.push(mixed_range(rng, rows, cols, 1));
+                args.push(mixed_range(rng, rows, cols, value));
             }
             args
         }
@@ -493,7 +614,7 @@ fn criteria(function: &str, rng: &mut Rng) -> Vec<Value> {
         _ => {
             // SUMIFS, AVERAGEIFS, MAXIFS, MINIFS: value range first, then pairs.
             let pairs = 1 + rng.gen_range(3);
-            let mut args = vec![mixed_range(rng, rows, cols, 1)];
+            let mut args = vec![mixed_range(rng, rows, cols, value)];
             for _ in 0..pairs {
                 args.push(mixed_range(rng, rows, cols, mix));
                 args.push(criterion(rng));
@@ -590,13 +711,42 @@ fn typed_text(function: &str, rng: &mut Rng) -> Vec<Value> {
     args
 }
 
+/// Two ranges of one shape (most often; sometimes of different counts, which Excel refuses),
+/// mostly numbers, for the paired functions; FORECAST takes an x before them.
+fn paired(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
+    let mix = rng.gen_range(2) as u8 | edges;
+    let n = 1 + rng.gen_range(12);
+    let column = rng.chance(0.7);
+    let make = |rng: &mut Rng, n: usize| {
+        let cells: Vec<Value> = (0..n).map(|_| mixed_cell(rng, mix)).collect();
+        if column {
+            range(cells.into_iter().map(|c| vec![c]).collect())
+        } else {
+            range(vec![cells])
+        }
+    };
+    let y = make(rng, n);
+    let m = if rng.chance(0.05) {
+        1 + rng.gen_range(12)
+    } else {
+        n
+    };
+    let x = make(rng, m);
+    match function {
+        "FORECAST" | "FORECAST.LINEAR" => vec![hex_f64(cell_number(rng, mix)), y, x],
+        _ => vec![y, x],
+    }
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
-    match family {
+    let edges = if family.ends_with("-edges") { EDGES } else { 0 };
+    match family.trim_end_matches("-edges") {
         "typed-text" => typed_text(function, rng),
         "lookup" => lookup(function, rng),
-        "criteria" => criteria(function, rng),
-        _ => aggregate(function, rng),
+        "criteria" => criteria(function, rng, edges),
+        "paired" => paired(function, rng, edges),
+        _ => aggregate(function, rng, edges),
     }
 }
 
@@ -608,6 +758,42 @@ mod tests {
         value["range"].as_array().map_or(0, |rows| {
             rows.iter().map(|r| r.as_array().map_or(0, Vec::len)).sum()
         })
+    }
+
+    /// The edge families put DBL_MIN, DBL_MAX and their neighbours in the cells, never a
+    /// subnormal; the paired family gives FORECAST an x and two ranges.
+    #[test]
+    fn edge_families_reach_the_binary64_edges_without_subnormals() {
+        let mut seen_min = false;
+        let mut seen_max = false;
+        for family in ["aggregate-edges", "criteria-edges", "paired-edges"] {
+            for function in ["SUM", "AVERAGE", "SUMIFS", "SLOPE", "FORECAST"] {
+                if !family_has(family, function) {
+                    continue;
+                }
+                let mut rng = Rng::from_seed_and_tag(9, function);
+                for _ in 0..400 {
+                    let args = generate(family, function, &mut rng);
+                    if function == "FORECAST" {
+                        assert_eq!(args.len(), 3);
+                    }
+                    let text = serde_json::to_string(&args).unwrap();
+                    for word in text.split('"') {
+                        if let Some(bits) = word
+                            .strip_prefix("0x")
+                            .and_then(|h| u64::from_str_radix(h, 16).ok())
+                        {
+                            let v = f64::from_bits(bits);
+                            assert!(!v.is_subnormal(), "{family} {function} {v:e}");
+                            seen_min |= v.abs() == f64::MIN_POSITIVE;
+                            seen_max |= v.abs() == f64::MAX;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen_min && seen_max);
+        assert!(family_has("paired", "STEYX") && !family_has("paired", "SUM"));
     }
 
     #[test]
