@@ -209,6 +209,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             CellEdit::AutoFilter { .. }
             | CellEdit::TextSources(_)
             | CellEdit::VbaArgumentHelp { .. }
+            | CellEdit::RetargetExternalBook { .. }
             | CellEdit::Pivots(_)
             | CellEdit::DataModel(_)
             | CellEdit::Tables(_)
@@ -266,6 +267,7 @@ pub(crate) fn inverse(
                 edit,
                 CellEdit::TextSources(_)
                     | CellEdit::VbaArgumentHelp { .. }
+                    | CellEdit::RetargetExternalBook { .. }
                     | CellEdit::Merges { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::Layout(_)

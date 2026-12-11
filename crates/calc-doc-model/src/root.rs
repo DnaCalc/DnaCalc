@@ -194,6 +194,8 @@ pub enum ApplyError {
     ForeignRoot,
     /// The operation at this index names a defined name the root does not hold.
     UnknownName { operation: usize },
+    /// The external workbook reference or its replacement target cannot be edited.
+    ExternalBookTarget { operation: usize },
     /// Retained records disagree with their scoped key or live order.
     InvalidNameRestoration { operation: usize },
     ReadOnlyViewPart { operation: usize },
@@ -250,6 +252,10 @@ impl fmt::Display for ApplyError {
             ApplyError::UnknownName { operation } => write!(
                 f,
                 "operation {operation} names a defined name the root does not hold"
+            ),
+            ApplyError::ExternalBookTarget { operation } => write!(
+                f,
+                "operation {operation} cannot retarget this external workbook (dc-q6ynq)"
             ),
         }
     }
@@ -869,6 +875,7 @@ impl ModelRoot {
         let mut links = Vec::new();
         let mut charts = Vec::new();
         let mut vba_argument_help = Vec::new();
+        let mut external_targets = Vec::new();
         let mut shapes = Vec::new();
         let mut sparklines = Vec::new();
         let mut controls = Vec::new();
@@ -910,6 +917,22 @@ impl ModelRoot {
                 }
                 WorkbookOp::SetVbaArgumentHelp { procedure, arguments } => {
                     vba_argument_help.push((procedure.clone(), arguments.clone()));
+                }
+                WorkbookOp::RetargetExternalBook { number, target } => {
+                    // This edit handles workbook callable links. A link carrying sheet values or
+                    // formula definitions needs replacement metadata from its new workbook.
+                    let supported = self.definitions.external_book(*number)
+                        .is_some_and(|book| {
+                            book.target.is_some() && book.file_name.is_some()
+                                && book.sheets.iter().all(|sheet| !sheet.refresh_error && sheet.cells.is_empty())
+                                && book.defined_names.iter().all(|name| name.refers_to.is_none())
+                        });
+                    if !supported || target.is_empty() || target.ends_with(['/', '\\'])
+                        || target.chars().any(char::is_control)
+                    {
+                        return Err(ApplyError::ExternalBookTarget { operation });
+                    }
+                    external_targets.push((*number, target.clone()));
                 }
                 WorkbookOp::SetCharts {
                     sheet,
@@ -1167,6 +1190,7 @@ impl ModelRoot {
             || !links.is_empty()
             || !charts.is_empty()
             || !vba_argument_help.is_empty()
+            || !external_targets.is_empty()
             || !shapes.is_empty()
             || !sparklines.is_empty()
             || !controls.is_empty()
@@ -1215,6 +1239,9 @@ impl ModelRoot {
             }
             for (procedure, arguments) in vba_argument_help {
                 next.set_vba_argument_help(procedure, arguments);
+            }
+            for (number, target) in external_targets {
+                next.retarget_external_book(number, target);
             }
             for (sheet, values) in charts {
                 next = next.with_charts(sheet, values);

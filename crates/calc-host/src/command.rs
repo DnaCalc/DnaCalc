@@ -194,6 +194,8 @@ pub enum CellEdit {
         /// The descriptions in parameter order.
         arguments: Vec<calc_value::ExcelText>,
     },
+    /// Change the saved source of a numbered external workbook reference.
+    RetargetExternalBook { number: u32, target: String },
     /// Sets the workbook's iterative-calculation settings
     /// ([`calc_doc_model::WorkbookOp::SetIteration`], dc-y2o.2): Excel's "Enable iterative
     /// calculation", "Maximum Iterations" and "Maximum Change", which the workbook saves in its
@@ -207,6 +209,10 @@ impl CellEdit {
             CellEdit::VbaArgumentHelp { procedure, arguments } => WorkbookOp::SetVbaArgumentHelp {
                 procedure: procedure.clone(),
                 arguments: arguments.clone(),
+            },
+            CellEdit::RetargetExternalBook { number, target } => WorkbookOp::RetargetExternalBook {
+                number: *number,
+                target: target.clone(),
             },
             CellEdit::TextSources(sources) => WorkbookOp::SetTextSources(sources.clone()),
             CellEdit::DataModel(state) => WorkbookOp::SetDataModel(state.clone()),
@@ -1422,6 +1428,7 @@ fn stage_slice<T>(
     });
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     if changes_inputs
+        || batch.operations.iter().any(|op| matches!(op, WorkbookOp::RetargetExternalBook { .. }))
         || !axis_edits.is_empty()
         || sheet_edit
             .is_some_and(|edit| !matches!(edit, calc_doc_model::SheetEdit::SetVisibility { .. }))

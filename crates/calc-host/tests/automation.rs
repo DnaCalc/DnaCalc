@@ -1619,6 +1619,64 @@ fn dc_xki2a__linksources_lists_saved_workbook_paths() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn change_link_rebinds_the_calculation_and_updates_the_saved_relationships() {
+    #[derive(Debug)]
+    struct Add;
+    impl UserFunction for Add {
+        fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(4000. + arguments[0].as_number().unwrap()))
+        }
+    }
+
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(bytes.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() },
+    ).unwrap();
+    let (host, model) = setup_session(session);
+    let workbook = model.workbook_object().unwrap();
+    let held = invoke_kind(&model, &workbook, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+    let AutoValue::Array(paths) = held else { panic!("expected the saved paths: {held:?}") };
+    let old = &paths.values[1];
+    let destination = r"C:\Cases\Relinked.xlam";
+    let mut functions = CallableTable::default();
+    functions.register_for(Some(destination), "AddFunc", Rc::new(Add)).unwrap();
+    host.session.borrow_mut().set_user_functions(functions);
+    let cell = at(&host, 6, 2);
+    let calculate = |selection| {
+        let mut session = host.session.borrow_mut();
+        let receipt = session.dispatch(SkinIntent::Calculate { scope: CalcScope::Workbook, selection });
+        assert!(receipt.accepted(), "{receipt:?}");
+        while session.has_pending_calculation() {
+            assert!(!matches!(session.advance_calculation(), HostProgress::Failed(_) | HostProgress::Waiting { .. }));
+        }
+        let page = project(session.host(), &ProjectionRequest { cells: vec![cell] }).unwrap();
+        page.cells()[0].value().clone()
+    };
+    assert!(matches!(calculate(EvalSelection::ForceAll), ProjectedValue::NotModeled { .. }));
+    invoke_kind(&model, &workbook, "ChangeLink", InvokeKind::Method,
+        vec![old.clone(), AutoValue::text(destination), AutoValue::I4(1)]).unwrap();
+    let result = calculate(EvalSelection::DirtyAndVolatile);
+    assert!(matches!(&result, ProjectedValue::Calculated { value, .. } if value.as_number() == Some(4002.)), "{result:?}");
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let saved = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let link = saved.host().model().definitions().external_book(2).unwrap();
+    assert_eq!(link.target.as_deref(), Some("file:///C:/Cases/Relinked.xlam"));
+    assert_eq!(link.absolute_target, link.target);
+    assert!(link.sheets.iter().all(|sheet| !sheet.cached));
+    let (_, saved) = setup_session(saved);
+    let workbook = saved.workbook_object().unwrap();
+    let actual = invoke_kind(&saved, &workbook, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+    let AutoValue::Array(updated) = actual else { panic!("expected the saved paths: {actual:?}") };
+    assert_eq!(updated.values[0].as_text(), paths.values[0].as_text());
+    assert_eq!(updated.values[1].as_text().as_deref(), Some(destination));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_range_members_follow_identity_selection_and_address_flags() {
     let (host, model) = setup();
     host.session

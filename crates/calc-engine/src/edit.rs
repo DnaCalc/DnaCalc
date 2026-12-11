@@ -188,6 +188,7 @@ pub struct PreparedEngineChange<'s, 'r> {
     /// Formula bindings which embedded an edited definition or watched its scoped spelling.
     names_rebind: Vec<NodeId>,
     names_changed: bool,
+    relinked_books: Vec<u32>,
     /// The batch changes the iteration settings (dc-y2o.2): the formulas on a circular reference
     /// become pending when it commits.
     iteration_changed: bool,
@@ -298,6 +299,7 @@ pub fn prepare_edit<'s, 'r>(
             // A structural commit empties the templates anyway.
             names_rebind: Vec::new(),
             names_changed: false,
+            relinked_books: Vec::new(),
             iteration_changed: false,
             dimensions_pending: None,
             pivot_results: None,
@@ -412,6 +414,7 @@ pub fn prepare_edit<'s, 'r>(
             WorkbookOp::SetTextSources(_)
             | WorkbookOp::EditSkinLayout(_)
             | WorkbookOp::SetVbaArgumentHelp { .. }
+            | WorkbookOp::RetargetExternalBook { .. }
             | WorkbookOp::EditView(_)
             | WorkbookOp::SetFormat { .. }
             | WorkbookOp::SetStyles(_)
@@ -606,7 +609,11 @@ pub fn prepare_edit<'s, 'r>(
             )
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
-    let schema_changed = change.operations.iter().any(|op| {
+    let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
+        WorkbookOp::RetargetExternalBook { number, .. } => Some(*number),
+        _ => None,
+    }).collect();
+    let schema_changed = !relinked_books.is_empty() || change.operations.iter().any(|op| {
         matches!(
             op,
             WorkbookOp::SetIteration(_) | WorkbookOp::SetPivots(_) | WorkbookOp::SetDataModel(_)
@@ -663,6 +670,10 @@ pub fn prepare_edit<'s, 'r>(
             key,
             dependents: users.into_iter().collect(),
         });
+    }
+    if !relinked_books.is_empty() {
+        // Qualified callable plans embed the path selected by their workbook ordinal.
+        names_rebind.extend(state.nodes().map(|node| node.id()));
     }
     let mut regions: Vec<GridArea> = change
         .operations
@@ -756,6 +767,7 @@ pub fn prepare_edit<'s, 'r>(
                 WorkbookOp::SetNameFormula { .. } | WorkbookOp::RestoreNames(_)
             )
         }),
+        relinked_books,
         dimensions_pending,
         pivot_results,
         iteration_changed: change.operations.iter().any(|op| {
@@ -807,6 +819,7 @@ fn structural_moves(
                 | WorkbookOp::SetTables(_)
                 | WorkbookOp::SetNameFormula { .. }
                 | WorkbookOp::RestoreNames(_)
+                | WorkbookOp::RetargetExternalBook { .. }
                 | WorkbookOp::SetIteration(_)
                 | WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
@@ -893,6 +906,7 @@ fn structural_moves(
             )
             | WorkbookOp::EditSkinLayout(_)
             | WorkbookOp::SetVbaArgumentHelp { .. }
+            | WorkbookOp::RetargetExternalBook { .. }
             | WorkbookOp::EditView(_) => {}
         }
     }
@@ -972,6 +986,13 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     }
     for node in std::mem::take(&mut change.names_rebind) {
         state.rebind_names(node);
+    }
+    if !change.relinked_books.is_empty() {
+        state.templates.clear();
+        state.plans.evict_expired();
+        for number in std::mem::take(&mut change.relinked_books) {
+            state.set_linked_workbook(number, None);
+        }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular
     // reference are calculated again under them.

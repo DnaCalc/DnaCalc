@@ -1966,6 +1966,14 @@ struct WorkbookPart {
     external_references: Vec<String>,
 }
 
+pub(crate) fn external_link_parts(package: &Package, workbook: &str) -> Result<Vec<Option<String>>, LoadError> {
+    let parts = read_workbook(package, workbook)?.external_references;
+    let relationships = package.relationships_of(Some(workbook));
+    Ok(parts.into_iter().map(|id| {
+        external::link_part(relationships?, &id).map(str::to_owned)
+    }).collect())
+}
+
 /// The text of the `definedName` element whose start tag was just read, with its `_xHHHH_`
 /// escapes decoded; the text of an element inside it, which the schema does not give it, is not
 /// part of it.

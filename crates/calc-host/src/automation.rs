@@ -441,6 +441,7 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "FullName", InvokeKind::Get, Self::full_name);
         handlers.on("Workbook", "Path", InvokeKind::Get, Self::path);
         handlers.on("Workbook", "LinkSources", InvokeKind::Method, Self::link_sources);
+        handlers.on("Workbook", "ChangeLink", InvokeKind::Method, Self::change_link);
         handlers.on(
             "Workbook",
             "ActiveSheet",
@@ -1509,11 +1510,7 @@ impl WorkbookAutomation {
                 if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
                     continue;
                 }
-                let path = [book.target.as_deref(), book.absolute_target.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|saved| windows_link_path(saved, &full_name))
-                    .ok_or_else(unavailable)?;
+                let path = external_book_path(book, &full_name).ok_or_else(unavailable)?;
                 paths.push(AutoValue::text(&path));
             }
             if paths.is_empty() {
@@ -1521,6 +1518,53 @@ impl WorkbookAutomation {
             } else {
                 Ok(AutoValue::Array(Box::new(AutoArray::vector(1, paths))))
             }
+        })
+    }
+
+    fn change_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if !(2..=3).contains(&call.args.len()) {
+            return Err(geometry::bad_count());
+        }
+        let refusal = || AutoError::not_modelled("Workbook.ChangeLink external workbook reference", "dc-q6ynq");
+        if !matches!(call.arg(2), AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1)
+            | AutoValue::R4(1.0) | AutoValue::R8(1.0))
+        {
+            return Err(refusal());
+        }
+        let old = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        let replacement = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let full_name = self.book_full_name(&meta);
+            let source = windows_link_path(&old, &full_name).ok_or_else(refusal)?;
+            let destination = windows_link_path(&replacement, &full_name).ok_or_else(refusal)?;
+            if destination.starts_with("\\\\") {
+                return Err(refusal());
+            }
+            let destination = format!("file:///{}", destination.trim_start_matches('\\').replace('\\', "/"));
+            let edits: Vec<_> = meta.model.definitions().external_books()
+                .filter_map(|(number, book)| {
+                    let current = external_book_path(book, &full_name)?;
+                    calc_value::workbook_names_equal(&source, &current).then(|| {
+                        crate::CellEdit::RetargetExternalBook { number, target: destination.clone() }
+                    })
+                }).collect();
+            if edits.is_empty() {
+                return Err(AutoError::excel(1004, "Unable to change this workbook link"));
+            }
+            let receipt = session.dispatch_from(
+                crate::CommandIngress::Automation, crate::SkinIntent::Edit { edits },
+            );
+            if receipt.error.is_some() {
+                return Err(refusal());
+            }
+            let result = Self::settle(session, receipt.recalc, call);
+            self.context_changed(session);
+            result.map(|()| AutoValue::Empty).map_err(|cause| AutoError::AfterCommit {
+                revision: session.host().revision().get(),
+                cause: Box::new(cause),
+            })
         })
     }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -2274,12 +2318,19 @@ fn windows_drive(path: &str) -> Option<&str> {
     }
 }
 
+fn external_book_path(book: &calc_doc_model::ExternalBook, workbook: &str) -> Option<String> {
+    [book.target.as_deref(), book.absolute_target.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|target| windows_link_path(target, workbook))
+}
+
 /// Interpret saved Windows workbook paths without opening the link or consulting the filesystem.
 fn windows_link_path(saved: &str, workbook: &str) -> Option<String> {
-    let path = if saved
+    let file_url = saved
         .get(..8)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:///"))
-    {
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:///"));
+    let path = if file_url {
         let path = &saved[8..];
         if path.contains('%') {
             return None;
@@ -2294,14 +2345,16 @@ fn windows_link_path(saved: &str, workbook: &str) -> Option<String> {
     {
         return None;
     }
-    if windows_drive(path).is_some() || path.starts_with(r"\\") {
-        Some(path.replace('/', "\\"))
-    } else if path.starts_with('\\') {
-        Some(format!(
-            "{}{}",
-            windows_drive(workbook)?,
-            path.replace('/', "\\")
-        ))
+    let path = path.replace('/', "\\");
+    if windows_drive(&path).is_some() || path.starts_with(r"\\") {
+        Some(path)
+    } else if file_url || path.starts_with('\\') {
+        let rooted = format!("\\{}", path.trim_start_matches('\\'));
+        if let Some(drive) = windows_drive(workbook) {
+            Some(format!("{drive}{rooted}"))
+        } else {
+            Some(rooted)
+        }
     } else {
         None
     }
