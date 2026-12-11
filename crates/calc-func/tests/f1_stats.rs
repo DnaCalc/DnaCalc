@@ -2517,6 +2517,19 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step([90.0, 100.0, 107.0]), 90.0);
     error(step([100.0, 90.0, 107.0]), Num);
     error(step([90.0, 100.0, 112.0]), Num);
+    // One repeated interval: no shortest-interval shortcut, and a filled bin answers with its
+    // earliest interval (the two 1s of (1.022, 1, 1, 0.978) differ in their last bit).
+    let y5 = col(&[1.0, 3.0, 2.0, 5.0, 4.0]);
+    let step4 = |gaps: [f64; 4]| {
+        let mut t = vec![0.0];
+        for g in gaps {
+            t.push(t[t.len() - 1] + g);
+        }
+        call("FORECAST.ETS.STAT", vec![y5.clone(), col(&t), n(8.0)])
+    };
+    exact(step4([1.0, 1.048, 0.952, 1.0]), 1.0);
+    exact(step4([1.05, 1.0, 1.0, 0.95]), 0.9999999999999998);
+    exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
 }
 
 /// Touchstone Excel 16.0.20625.20174, dc-j9k.838. Measurements within the
