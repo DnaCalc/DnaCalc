@@ -908,7 +908,7 @@ mod tests {
     use super::super::soft87::ext_pi;
     use super::super::{
         Counting, Four, FourCall, Soft, SoftAmd, SoftIntel, SoftTwin, atan_reduced_with,
-        atan_with, atan2_with, backend_name, cos_with, sin_with, take_counts, take_four_calls,
+        atan_with, atan_plus_with, backend_name, cos_with, sin_with, take_counts, take_four_calls,
         tan_with,
     };
     use super::*;
@@ -1079,7 +1079,8 @@ mod tests {
                 "POWER({base:e}, {exponent:e}): {calls:?}"
             );
 
-            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2: FPATAN(y / x, 1).
+            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2's register sum:
+            // FPATAN(stored y / x, 1).
             let x = a.signed(-40, 40);
             atan_with::<C>(x);
             let call = only(take_four_calls(), Four::Fpatan);
@@ -1091,11 +1092,10 @@ mod tests {
             } else {
                 assert_eq!((call.st1, call.st0), (Some(load(x)), one));
             }
-            let (y, x) = (a.signed(-40, 40), a.signed(-40, 40));
-            atan2_with::<C>(y, x);
+            let ratio = a.signed(-40, 40);
+            atan_plus_with::<C>(ratio, std::f64::consts::PI);
             let call = only(take_four_calls(), Four::Fpatan);
-            assert_eq!(call.st1, Some(C::div(&load(y), &load(x), CW)));
-            assert_eq!(call.st0, one);
+            assert_eq!((call.st1, call.st0), (Some(load(ratio)), one));
             let _ = take_four_calls();
 
             // SIN, COS, TAN: FPTAN of the FPREM1 remainder, at most pi/4 in magnitude.
