@@ -2756,6 +2756,35 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// A forecast that rounds to a cancellation residue is returned as 0 (dc-j9k.711), but the fitted
+/// values an interpolation starts from are not: before the first time and inside the history Excel
+/// interpolates from the unzeroed fitted values (Excel 16.0.20625 through Touchstone, lane cbn1:
+/// two re-asked fuzz rows on two-point histories whose first or last value is under a thousandth of
+/// the other; 184 such fuzz rows were wrong, by as much as the whole first value).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_interpolation_starts_from_unzeroed_fitted_values() {
+    let w = f64::from_bits;
+    // Before the first time: the line through -5.75e-9 and 5.75e-6, not through 0.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0xc0a9e40000000000)),
+            col(&[w(0xbe38b5a79ba27ffd), w(0x3ed8216cae65afbb)]),
+            col(&[w(0xbfd3cc346b2ec6e7), w(0x412456f75d42108d)]),
+        ]),
+        w(0xbe6275ec1fd3f864),
+    );
+    // Inside the history: from the last value 4.1e-8 along the trend, not from 0.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x4081f00000000000)),
+            col(&[w(0xc127c85651e6961f), w(0x3e6603489d8502d1)]),
+            col(&[w(0xc126dad720eaf409), w(0x415cbc9049d852d2)]),
+        ]),
+        w(0xc125a15fa273cb05),
+    );
+}
+
 /// Further than 0.999 step before the first time an unordered timeline's forecast is #NUM!, as a
 /// sorted one's is (Excel 16.0.20625 through Touchstone, lane cbn1: a re-asked fuzz row on times
 /// -428.44, 924.76, -5.46, 446.84, 440.24; all 46 such fuzz and bank rows, shuffled and reversed,
