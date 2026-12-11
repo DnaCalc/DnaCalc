@@ -461,7 +461,10 @@ struct OursState {
 fn ours_worker(work: std::sync::Arc<OursWork>, worker: usize) {
     loop {
         let index = {
-            let mut state = work.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut state = work
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if state.abandoned[worker] || state.next >= work.args.len() {
                 return;
             }
@@ -479,7 +482,10 @@ fn ours_worker(work: std::sync::Arc<OursWork>, worker: usize) {
             true,
         );
         let seconds = started.elapsed().as_secs_f64();
-        let mut state = work.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut state = work
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.abandoned[worker] {
             return;
         }
@@ -781,7 +787,9 @@ fn dry(opts: &Options) -> Result<(), String> {
     if !matches!(source, Source::Recipe(_)) {
         let mut skipped = 0usize;
         while skipped < opts.skip {
-            let drawn = source.draw(&opts.function, (opts.skip - skipped).min(MAX_REQUEST))?.len();
+            let drawn = source
+                .draw(&opts.function, (opts.skip - skipped).min(MAX_REQUEST))?
+                .len();
             if drawn == 0 {
                 break;
             }
@@ -799,12 +807,16 @@ fn dry(opts: &Options) -> Result<(), String> {
         }
         if opts.list {
             for (i, case) in cases.iter().enumerate() {
-                println!("{}", json!({"index": opts.skip + times.len() + i, "args": case.args}));
+                println!(
+                    "{}",
+                    json!({"index": opts.skip + times.len() + i, "args": case.args})
+                );
             }
             times.extend(cases.into_iter().map(|c| (0.0, c.args, c.prediction)));
             continue;
         }
-        let (seconds, timed_out) = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        let (seconds, timed_out) =
+            evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
         timeouts += usize::from(timed_out);
         times.extend(
             seconds
@@ -1895,7 +1907,13 @@ mod tests {
         assert!(!timed_out);
         assert_eq!(seconds.len(), cases.len());
         for case in &cases {
-            let alone = crate::witness::calculate_with_context("ABS", &case.args, None, Some(&context), true);
+            let alone = crate::witness::calculate_with_context(
+                "ABS",
+                &case.args,
+                None,
+                Some(&context),
+                true,
+            );
             assert_eq!(case.prediction, alone);
         }
         assert_eq!(evaluate_ours("ABS", &mut [], &context, 4).0.len(), 0);
