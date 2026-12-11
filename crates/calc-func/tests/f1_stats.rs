@@ -6149,6 +6149,15 @@ fn gammaln_lower_band_uses_worksheet_log() {
     }
 }
 
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11, through Touchstone): a mean below the normal range is
+/// +0, as Excel's division stores a subnormal quotient (TRIMMEAN's mean does the same, dc-l5o5m).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn average_publishes_a_subnormal_mean_as_zero() {
+    exact(call("AVERAGE", vec![arr(vec![vec![-1e300, 1e300, f64::MIN_POSITIVE]])]), 0.0);
+    exact(call("AVERAGE", vec![arr(vec![vec![-1.0, 1.0, 2.0 * f64::MIN_POSITIVE]])]), 0.0);
+}
+
 /// R33 Excel20527 Value2 control: normalization and fourth-power sums are exact.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

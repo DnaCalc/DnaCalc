@@ -2012,6 +2012,11 @@ End Function
                 assert_eq!(group.label, "Witness");
                 assert_eq!(group.controls[0].label, "Mark 0");
                 assert_eq!(group.controls[1].children[0].label, "Run");
+                let choices = &group.controls[4];
+                assert_eq!(choices.id, "dynamicChoice");
+                assert_eq!(choices.items, ["Item 1", "Item 2"]);
+                assert_eq!(choices.selected, Some(1));
+                assert_eq!(group.controls[5].items, choices.items);
                 let legacy = list.ribbon.iter().find(|tab| tab.label == "Add-ins").unwrap();
                 assert_eq!(legacy.groups[0].label, "Worksheet Menu Bar");
                 let menu = &legacy.groups[0].controls[0];
@@ -2034,7 +2039,7 @@ End Function
                         path: list.loaded[0].path.clone(), control: control.into(), action,
                     }).0
                 };
-                use wire::AddinRibbonAction::{Click, Text, Toggle};
+                use wire::AddinRibbonAction::{Click, Select, Text, Toggle};
                 use wire::WorksheetMenuTarget::{Cell, Column, ListRange};
                 assert_eq!(list.worksheet_menus.iter().map(|menu| menu.target).collect::<Vec<_>>(), [Cell, Column, ListRange]);
                 let context_controls = &list.worksheet_menus[0].group.controls;
@@ -2063,8 +2068,11 @@ End Function
                     panic!("{clicked:?}");
                 };
                 assert_eq!(updated.ribbon[0].groups[0].controls[0].label, "Mark 1");
+                assert_eq!(updated.ribbon[0].groups[0].controls[4].items, ["Item 1", "Item 2", "Item 3"]);
+                assert_eq!(updated.ribbon[0].groups[0].controls[5].items, ["Item 1", "Item 2", "Item 3"]);
                 for (id, control, action) in [
                     (12, "child", Click), (13, "toggle", Toggle(true)), (14, "choice", Text("Two".into())),
+                    (23, "dynamicChoice", Select(2)),
                 ] {
                     let reply = ribbon(&mut owner, id, control, action);
                     assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
@@ -2089,7 +2097,8 @@ End Function
                         (5, serde_json::json!(111.0)),
                         (6, serde_json::json!(117.0)),
                         (7, serde_json::json!("saveControl:toolbar")),
-                        (8, serde_json::json!("markCell:cell"))]
+                        (8, serde_json::json!("markCell:cell")),
+                        (9, serde_json::json!("choice-2:2"))]
                     {
                         let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
                         let cells = crate::session::project(session, vec![at]);

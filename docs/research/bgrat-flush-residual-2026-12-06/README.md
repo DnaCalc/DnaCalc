@@ -115,6 +115,52 @@ model, so it is excluded. Next: whether the quantity Excel tests is the value it
 a separately formed product, and stores inside the pieces of `ln B(a, b)` and of the first
 recurrence step that the debug hook does not print yet.
 
+## 2026-12-11, lane fxd1: no rounding of the present formula explains it, and nu's last bit does not matter
+
+Offline (the Excel service was down), engine at 9c268f02a, the same 25 flat-top runs (10,025
+BETADIST rows in `f2.json`, `f4.json`, `f5.json`). Scripts in `fxd1-2026-12-11/`; the debug hook
+(`dbg-hook.patch.txt`) prints every intermediate of the correction, the pieces of `ln B(a, b)`,
+`q`, `r` and `d_1 .. d_3`.
+
+Instrument (`lp.py`): a linear program finds the largest margin `t` by which per-run offsets plus
+free weights on candidate features separate Excel's zero and non-zero rows (the 7,035 rows within
+8 units of the edge). Offsets alone give `t = -0.71`; a true set of features gives `t > 0`.
+
+1. Free weights (|w| <= 4) on 114 features at once reach only `t = -0.23` (`pp.py`): binary64
+   stores of every partial product of `exp(-z)`, the numerator, `1 / den`, `s_no`, `nu`, `nu`,
+   `1 / z`, the partial sums and stored leaves of `ln B`, the unstored numerator, log power and
+   `b + 1`, exact `ln B`, and the own errors of `q` and `r`. Variants: the first term `d_1 j_1`
+   in place of `s_no` -0.34 (`pp2.py`); the sum seeded with `J_0 = q / r` as in TOMS 708 -0.31
+   (`pp3.py`); round-toward-zero stores of every partial product -0.24 (`rz.py`); stored ratios
+   `corr / q`, `corr / r`, `q / r` -0.55 (`rho.py`). The residual is no weighted mix of the
+   roundings of the present formula's intermediates.
+2. Whole programs (`sim.py`): 7,200 orders of the product chain in plain binary64 (every step
+   rounded; `s_no` and `den` each in two forms) give at best a mean gap of -0.77 and at most one
+   consistent run (the model: -0.93, none). All 5,040 orders of summing the six pieces of `ln B`
+   with LN(nu) (`lbperm.py`): the model's order is best, tied only by the orders that swap the three
+   small leading pieces (with or without LN(nu) in the chain); every other order is worse (-1.40 and
+   down). The `ln B` formula and its order stand.
+3. Two natural experiments in the rows. (a) Runs f5:11 and f5:12 differ by one ulp of `a`: `nu`
+   differs by one ulp; `z`, `x`, the numerator and `d_1` are identical, `ln B` on 398 of 401 rows.
+   Excel's zero pattern is identical on 400 of 401 rows (the other is a row where the stored
+   `ln B` differs) and the model misses the same rows in both. The residual does not depend on the
+   last bit of `nu` or `a`: a rounding of anything that carries `nu` other than through LN(nu)
+   (`s_no`, `v`, `j_1`, `nu^2` alone) is excluded. (b) 23 of the 25 runs share one of five `b`
+   grids (3 to 8 runs per grid at different x, a, z). A free offset per `b` (|d| <= 2) plus the
+   per-run offsets cannot fit the grids of 4, 5 and 8 runs (`t` = -0.02, -0.07, -0.11;
+   `bonly.py`): the residual is not a function of `b` alone.
+
+4. One x87 exponential for merged factors, computed in the hook with the engine's own operations
+   (`var.py`, hook lines `BGV`): `exp(lp - z) / den`, `exp(lp - z - (ln nu + ln B))` in two orders,
+   `exp(-z - (ln nu + ln B))` times the stored numerator, `exp(lp - (ln nu + ln B)) exp(-z)`: mean
+   gaps -0.94 to -1.06, none consistent. Also the 263 tail ties of the recorded BETADIST and
+   BETA.DIST rows (`ties.py`): the sign of the unstored correction's dropped bits gives Excel's side
+   on 188 (71%), as the noise model expects, not as a rule.
+
+So the residual is a function of `b` together with x or `z`, not of `nu`, and it is not a rounding
+of any intermediate the model forms. A candidate program must keep (a) and reach `t > 0` in
+`lp.py` (or 25 of 25 in `f7.py`).
+
 ## Service notes
 
 The answer service refused BETADIST and BETA.DIST for an hour each (`excel-deadline-budget`)
