@@ -1706,11 +1706,12 @@ impl HostSession {
                         insert: *insert,
                     }),
                     crate::WorkbookCommand::Table {
-                        change: crate::TableChange::InsertColumn { cells, .. }, ..
+                        change: change @ (crate::TableChange::InsertColumn { cells, .. }
+                            | crate::TableChange::DeleteColumn { cells, .. }), ..
                     } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
                         area: *cells,
                         down: false,
-                        insert: true,
+                        insert: matches!(change, crate::TableChange::InsertColumn { .. }),
                     }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
                     _ => None,

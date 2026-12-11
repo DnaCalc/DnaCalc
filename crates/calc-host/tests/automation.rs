@@ -19861,6 +19861,43 @@ fn list_column_data_body_range_addresses_and_writes_just_the_column_data() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Region", "Units"], &["apple", "East", "6"], &["pear", "West", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:E5"), Some(1)).unwrap());
+    fill(&host, (4, 7), &[&["moving"]]);
+    fill(&host, (6, 6), &[&["fixed"]]);
+    fill(&host, (7, 8), &[&["=G4"]]);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("West")]).unwrap();
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    invoke_kind(&model, &column, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+    assert_eq!(text(&model, &range(&model, "D3"), "Value2"), "Units");
+    assert_eq!(text(&model, &range(&model, "F4"), "Value2"), "moving");
+    assert_eq!(text(&model, &range(&model, "F6"), "Value2"), "fixed");
+    assert_eq!(text(&model, &range(&model, "H7"), "Formula"), "=F4");
+    assert!(matches!(invoke(&model, &range(&model, "G4"), "Value2", vec![]), Ok(AutoValue::Empty)));
+    let session = host.session.borrow();
+    let filter = session.host().model().definitions().tables()[0].filter.as_ref().unwrap();
+    assert!(filter.columns.is_empty());
+    assert!(filter.filtered_rows.is_empty());
+    drop(session);
+
+    fill(&host, (8, 8), &[&["=SUM(Table1[Units])"]]);
+    let remaining = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    let revision = host.session.borrow().host().revision();
+    let refused = invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(refused, Err(AutoError::NotModelled { what, .. })
+        if what.contains("structured reference uses the deleted table column")));
+    assert_eq!(host.session.borrow().host().revision(), revision);
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     let (host, model, sheet) = blank_report();
     fill(
