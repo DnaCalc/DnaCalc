@@ -951,10 +951,10 @@ pub fn app_with_transport(
                     disabled=move || {
                         controller.command_availability(dna_calc_model::CommandId::Undo).is_err()
                     }
-                    title="Undo (Ctrl+Z)"
+                    title=move || format!("{} (Ctrl+Z)", controller.undo_label())
                     on:click=move |_| controller.undo()
                 >
-                    "Undo"
+                    {move || controller.undo_label()}
                 </button>
                 <button
                     type="button"

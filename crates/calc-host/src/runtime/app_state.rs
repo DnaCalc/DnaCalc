@@ -25,6 +25,21 @@ impl Drop for CancelKeyScope<'_> {
     }
 }
 
+pub(crate) struct UndoMacro {
+    pub id: u64,
+    pub owner: u64,
+    pub label: String,
+    pub procedure: String,
+}
+
+pub(crate) struct UndoCallbackScope<'a>(&'a Cell<bool>);
+
+impl Drop for UndoCallbackScope<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
 pub(crate) struct AppState {
     /// `Application.ScreenUpdating`: a flag the application holds; no renderer is attached here.
     pub screen_updating: Rc<Cell<bool>>,
@@ -52,6 +67,9 @@ pub(crate) struct AppState {
     /// Application.OnKey, held here even when another workbook is active.
     pub shortcut_bindings: RefCell<BTreeMap<String, (u64, String)>>,
     pub shortcut_generation: Cell<u64>,
+    pub custom_undo: RefCell<Option<UndoMacro>>,
+    pub next_custom_undo: Cell<u64>,
+    pub invoking_undo: Cell<bool>,
 }
 
 impl Default for AppState {
@@ -70,11 +88,28 @@ impl Default for AppState {
             last_goto: RefCell::new(None),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),
+            custom_undo: RefCell::default(),
+            next_custom_undo: Cell::new(1),
+            invoking_undo: Cell::new(false),
         }
     }
 }
 
 impl AppState {
+    pub(crate) fn custom_undo_id(&self) -> Option<u64> {
+        self.custom_undo.borrow().as_ref().map(|job| job.id)
+    }
+
+    pub(crate) fn take_undo_if_current(&self, id: Option<u64>) -> bool {
+        let mut current = self.custom_undo.borrow_mut();
+        current.take_if(|job| id == Some(job.id)).is_some()
+    }
+
+    pub(crate) fn begin_undo_callback(&self) -> UndoCallbackScope<'_> {
+        self.invoking_undo.set(true);
+        UndoCallbackScope(&self.invoking_undo)
+    }
+
     pub(crate) fn cancel_key_scope(&self) -> CancelKeyScope<'_> {
         if self.cancel_key.get().is_some() {
             return CancelKeyScope(None);

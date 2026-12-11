@@ -98,6 +98,7 @@ pub struct Server {
     runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
     addin_scope: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
     shortcut_generation: u64,
+    custom_undo_label: Option<String>,
     caption: Option<String>,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
@@ -512,6 +513,7 @@ impl Server {
             runtime,
             addin_scope: None,
             shortcut_generation: 0,
+            custom_undo_label: None,
             caption: None,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
@@ -578,7 +580,14 @@ impl Server {
     }
 
     pub fn has_application_updates(&self) -> bool {
-        self.has_shortcut_updates() || self.caption != self.runtime.custom_caption()
+        self.has_shortcut_updates()
+            || self.caption != self.runtime.custom_caption()
+            || self.custom_undo_label != self.registered_undo_label()
+    }
+
+    fn registered_undo_label(&self) -> Option<String> {
+        (self.book.session().history_depth().0 == 0)
+            .then(|| self.runtime.custom_undo_label()).flatten()
     }
 
     fn has_shortcut_updates(&self) -> bool {
@@ -3970,7 +3979,23 @@ impl Server {
                 to: area(to)?,
                 cut,
             },
-            Intent::Undo => SkinIntent::Undo,
+            Intent::Undo => {
+                let started = crate::services::now_ms();
+                let before = self.book.host().revision();
+                let files = self.browser_fs.file_session();
+                let answers = self.addin_dialogs();
+                let (result, _) = answers.capture(|| {
+                    files.with(|| self.book.run_custom_undo(&self.runtime))
+                });
+                if matches!(result, Ok(false)) {
+                    SkinIntent::Undo
+                } else {
+                    let elapsed = crate::services::now_ms() - started;
+                    let mut outcome = self.outcome(result.is_ok(), result.err(), elapsed);
+                    outcome.committed = self.book.host().revision() != before;
+                    return Ok(Reply::Done { outcome, opened: None, saved: None });
+                }
+            }
             Intent::Redo => SkinIntent::Redo,
             Intent::Recalculate => SkinIntent::Recalculate,
             Intent::Rebuild => SkinIntent::Rebuild,
@@ -4395,6 +4420,7 @@ impl Server {
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_)
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::VbaStopped { .. } => true,
         });
@@ -4724,6 +4750,11 @@ impl Server {
         if self.caption != caption {
             self.caption = caption.clone();
             self.events.push(Event::CaptionChanged(caption));
+        }
+        let custom_undo_label = self.registered_undo_label();
+        if custom_undo_label != self.custom_undo_label {
+            self.custom_undo_label = custom_undo_label.clone();
+            self.events.push(Event::CustomUndoChanged(custom_undo_label));
         }
         let written = self.book.take_macro_output_files();
         if !written.is_empty() {
@@ -7704,6 +7735,7 @@ mod tile_tests {
                 | Event::WorkbookEventFailed { .. }
                 | Event::VbaStopped { .. }
                 | Event::ShortcutsChanged(_)
+                | Event::CustomUndoChanged(_)
                 | Event::CaptionChanged(_)
                 | Event::VbaMsgBox(_)
                 | Event::VbaPrint(_) => {

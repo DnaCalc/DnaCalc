@@ -292,6 +292,11 @@ impl HostRuntime {
 
         self.command_bars.detach(id);
         self.scheduled_macros.detach(id);
+        let mut undo = self.app.custom_undo.borrow_mut();
+        if undo.as_ref().is_some_and(|job| job.owner == id) {
+            undo.take();
+        }
+        drop(undo);
         self.release_session(id);
         let mut books = self.books.borrow_mut();
         books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
@@ -332,6 +337,22 @@ impl HostRuntime {
             )
         })?;
         runner.run_registered_macro(&procedure)?;
+        Ok(true)
+    }
+
+    /// The application's custom Undo command caption, if a macro registered one.
+    pub fn custom_undo_label(&self) -> Option<String> {
+        self.app.custom_undo.borrow().as_ref().map(|job| job.label.clone())
+    }
+
+    /// Run the application's current VBA Undo command, consuming its registration before dispatch.
+    pub fn run_custom_undo(&self) -> Result<bool, AutoError> {
+        let Some(job) = self.app.custom_undo.borrow_mut().take() else {
+            return Ok(false);
+        };
+        let runner = self.registered_macro_runner(job.owner).ok_or(AutoError::Disconnected)?;
+        let _scope = self.app.begin_undo_callback();
+        runner.run_registered_macro(&job.procedure)?;
         Ok(true)
     }
 
@@ -619,6 +640,7 @@ impl WorkbookAutomation {
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
+        handlers.on("Application", "OnUndo", InvokeKind::Method, Self::on_undo);
         handlers.on(
             "Application",
             "ActiveWorkbook",
@@ -1145,6 +1167,45 @@ impl WorkbookAutomation {
             procedure,
         })?;
         Ok(AutoValue::Empty)
+    }
+
+    fn on_undo(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 2 {
+            return Err(geometry::bad_count());
+        }
+        let label = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        let procedure = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
+        let runtime = self.runtime();
+        if runtime.app.invoking_undo.get() {
+            return Ok(AutoValue::Empty);
+        }
+        self.with_write(|session| {
+            let metadata = self.metadata()?;
+            self.validate(target, &metadata)?;
+            let other_books: Vec<_> = {
+                let domain = runtime.calculation_domain();
+                domain.workbook_ids()
+                    .filter(|id| id.get() != metadata.workbook && !runtime.is_addin(id.get()))
+                    .filter_map(|id| domain.shared(id))
+                    .collect()
+            };
+            let mut other_sessions = other_books.iter()
+                .map(|book| book.try_borrow_mut().map_err(|_| busy()))
+                .collect::<Result<Vec<_>, _>>()?;
+            session.discard_undo_history();
+            for book in &mut other_sessions {
+                book.discard_undo_history();
+            }
+            let undo = (!procedure.is_empty()).then(|| {
+                let id = runtime.app.next_custom_undo.get();
+                runtime.app.next_custom_undo.set(id.checked_add(1).expect("undo identity exhausted"));
+                crate::runtime::app_state::UndoMacro {
+                    id, owner: metadata.workbook, label: label.clone(), procedure: procedure.clone(),
+                }
+            });
+            runtime.app.custom_undo.replace(undo);
+            Ok(AutoValue::Empty)
+        })
     }
 
     pub(super) fn unregister(&self, id: u64) {

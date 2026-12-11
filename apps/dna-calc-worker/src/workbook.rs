@@ -598,6 +598,20 @@ impl Workbook {
         result
     }
 
+    /// Resolve a workbook Undo command through the application's VBA registration.
+    pub fn run_custom_undo(
+        &mut self,
+        runtime: &calc_host::automation::HostRuntime,
+    ) -> Result<bool, String> {
+        if self.session.borrow().history_depth().0 != 0 {
+            return Ok(false);
+        }
+        let before = self.host().revision();
+        let result = runtime.run_custom_undo().map_err(|why| why.description());
+        self.finish_vba_edits(before);
+        result
+    }
+
     fn run_vba(
         &mut self,
         call: impl FnOnce(
