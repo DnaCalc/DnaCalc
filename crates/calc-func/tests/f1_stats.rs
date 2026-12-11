@@ -2596,6 +2596,11 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step4([1.0, 1.03, 0.97, 1.0]), 1.0);
     exact(step4([1.05, 1.0, 1.0, 0.95]), 0.9999999999999998);
     exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
+    // The forward window ends strictly below 110% of the bin's start: times 1, 2, 3.1, 4, 5 (a
+    // recorded row; the interval 1.1000000000000001 equals 1.1 times the bin start 1) are #NUM!.
+    let times = col(&[1.0, 2.0, 3.1, 4.0, 5.0]);
+    error(call("FORECAST.ETS.STAT", vec![y5.clone(), times.clone(), n(8.0)]), Num);
+    error(call("FORECAST.ETS", vec![n(6.0), y5.clone(), times]), Num);
 }
 
 /// CONFINT inside the last historical interval is zero on uneven timelines too (lane cbn1, a

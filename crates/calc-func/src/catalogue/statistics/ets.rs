@@ -233,7 +233,9 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     //    rounds it into the histogram (its bin index below `bins`) and the window's end falls in
     //    or past its bin (lane cbn1: (98.4, 30, 90) is 90, (109.6, 20, 100) is 100, 30 recorded
     //    rows; on the (a, 100, c) grid 7 such timelines are 100 in Excel and all 454 whose longest
-    //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained).
+    //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained). The window
+    //    ends strictly below 110% (lane cbn1: times 1, 2, 3.1, 4, 5 are #NUM!, their 1.1000000000000001
+    //    equal to 1.1 times the bin start 1; 49,669 of 49,732 measured steps, 2 more than with <=).
     let mut forward = (0, None);
     for bin in &filled {
         let x = start(bin.0);
@@ -242,7 +244,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
             .iter()
             .filter(|&&d| {
                 let k = ((d - minimum) / width).floor();
-                d >= x && (d <= 1.1 * x || (d == maximum && k < bins && k <= last_bin))
+                d >= x && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin))
             })
             .count();
         if held > forward.0 {
