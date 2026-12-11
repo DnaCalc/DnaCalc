@@ -114,6 +114,7 @@ const PAIRED: &[&str] = &[
     "FTEST",
     "CHISQ.TEST",
     "CHITEST",
+    "PERCENTOF",
 ];
 
 /// Cash flows as a person types them (an outlay then returns, in money), with dates and guesses:
@@ -143,7 +144,8 @@ const REGRESSION: &[&str] = &["LINEST", "LOGEST", "TREND", "GROWTH", "FREQUENCY"
 /// The dynamic-array shapers: one source range and counts or indexes at their edges.
 const ARRAYS: &[&str] = &[
     "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "EXPAND", "WRAPROWS", "WRAPCOLS", "TOCOL",
-    "TOROW", "HSTACK", "VSTACK", "SORTBY", "SORT", "UNIQUE", "FILTER", "TRANSPOSE",
+    "TOROW", "HSTACK", "VSTACK", "SORTBY", "SORT", "UNIQUE", "FILTER", "TRANSPOSE", "ROWS",
+    "COLUMNS", "ARRAYTOTEXT",
 ];
 
 /// Small matrices: integer, typed-decimal, singular and nearly singular, at magnitudes far apart.
@@ -1672,6 +1674,13 @@ fn arrays(function: &str, rng: &mut Rng) -> Vec<Value> {
             let mut args = vec![source, range(include)];
             if rng.chance(0.5) {
                 args.push(mixed_cell(rng, 2));
+            }
+            args
+        }
+        "ARRAYTOTEXT" => {
+            let mut args = vec![source];
+            if rng.chance(0.7) {
+                args.push(flag(rng));
             }
             args
         }

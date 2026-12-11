@@ -146,3 +146,14 @@ batch valuetotext/kinds-and-numbers
   v    = cat(list 0 1 -1.5 1e308 0.1 "" "a" "1" "TRUE" TRUE FALSE blank #NULL! #DIV/0! #VALUE! #REF! #NAME? #NUM! #N/A, list 0x3fd5555555555555 1e20 1e-20 123456789012345678 -0.5 1e15 1e16 0.000001 1e-7 99999999999999.9 1234567.891 2.5e-5 100 -1e-300 0.30000000000000004)
   f    = list 0 1
   space  v * f
+
+batch text-split/grid
+  claim  exhaustive: eight texts, column and row delimiters (comma, two-character, case), ignore-empty, both match modes, three pads
+  call   TEXTSPLIT(t, c, r, i, m, p)
+  t    = list "a,b;c,d" "a,,b;;c" "" "a" "A, b;C" "1,2;3" ",;" "aXbxc;d"
+  c    = list "," ", " "x" ";"
+  r    = list ";" "," "x"
+  i    = list FALSE TRUE
+  m    = list 0 1
+  p    = list #N/A "-" 0
+  space  t * c * r * i * m * p
