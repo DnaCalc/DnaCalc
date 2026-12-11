@@ -1379,9 +1379,10 @@ impl Lane {
         *fastest = fastest.min(each);
         let (&small, &t_small) = self.fastest.first_key_value().expect("one size recorded");
         let (&large, &t_large) = self.fastest.last_key_value().expect("one size recorded");
-        // Two sizes give a slope that leaves the queue out; a slope at or below zero (the small
-        // request waited longer than the large one) says nothing, and the plain time per call of
-        // the largest size, queue included, is kept instead.
+        // Two sizes give a slope that leaves the queue out. One size, or a slope at or below zero
+        // (the times are the queue's), gives none: scalar rows are then taken as cheap (growth is
+        // by four a step, each step measured again); shaped rows, which the worker kills past its
+        // deadline, keep the plain time per call of the largest size, queue included.
         let slope = if large > small {
             (t_large - t_small) / (large - small) as f64
         } else {
@@ -1389,6 +1390,8 @@ impl Lane {
         };
         self.per_call = if slope > 0.0 {
             slope
+        } else if large > small && !self.shaped {
+            1e-6
         } else {
             t_large / large as f64
         }
@@ -1414,9 +1417,22 @@ impl Lane {
         let per_call = self.per_call;
         self.step += 1;
         // One size measured cannot tell the queue from the cost: the next request is twice the
-        // size, at most twice an observed request's time, and gives the slope.
+        // size when this one was within the target time, half of it otherwise (a request that
+        // took long may be costly, and twice it could pass the worker's deadline); either gives
+        // the slope.
         if self.fastest.len() < 2 {
-            self.size = self.size.saturating_mul(2).min(max_request).max(1);
+            let target = if self.shaped {
+                SHAPED_TARGET_SECONDS
+            } else {
+                TARGET_REQUEST_SECONDS
+            };
+            let took = self.fastest.values().next().copied().unwrap_or(0.0);
+            self.size = if took <= target {
+                self.size.saturating_mul(2).min(max_request)
+            } else {
+                self.size / 2
+            }
+            .max(1);
             return;
         }
         if self.shaped {
@@ -2168,26 +2184,36 @@ mod tests {
     #[test]
     fn lane_charges_the_cost_model_and_grows_past_queue_waits() {
         let mut lane = Lane::new(false, MAX_REQUEST);
-        // 64 rows after a 10 s wait: one size only, charged what it took; the next is twice it.
+        // 64 rows after a 10 s wait: one size only, charged what it took; it took longer than
+        // the target, so the next request is half of it.
         assert_eq!(lane.observe(64, 1, 64, 10.3), 10.3);
         lane.grow(MAX_REQUEST);
-        assert_eq!(lane.size, 128);
-        // 128 rows after the same wait: the slope (1.6 ms a call) leaves the wait out.
-        let charged = lane.observe(128, 1, 128, 10.4);
-        assert!(charged < 0.6, "{charged}");
+        assert_eq!(lane.size, 32);
+        // 32 rows after the same wait: the slope (10 ms a call) leaves the wait out.
+        let charged = lane.observe(32, 1, 32, 10.0);
+        assert!(charged < 0.9, "{charged}");
         lane.grow(MAX_REQUEST);
-        assert_eq!(lane.size, RAMP[2]);
-        // A slower small request than large one gives no slope: the large size's own rate.
+        assert_eq!(lane.size, 256);
+        // A quick first request is followed by twice its size.
+        let mut quick = Lane::new(false, MAX_REQUEST);
+        quick.observe(64, 1, 64, 0.3);
+        quick.grow(MAX_REQUEST);
+        assert_eq!(quick.size, 128);
+        // A slower small request than large one gives no slope: queue only, scalar rows cheap.
         let mut noisy = Lane::new(false, MAX_REQUEST);
         noisy.observe(64, 1, 64, 10.0);
         noisy.observe(256, 1, 256, 2.0);
-        assert!((noisy.per_call - 2.0 / 256.0).abs() < 1e-12);
-        // Shaped requests stay small when their calls are slow.
+        assert_eq!(noisy.per_call, 1e-6);
+        // Shaped requests stay small when their calls are slow, and shrink after a long first one.
         let mut shaped = Lane::new(true, MAX_REQUEST);
         shaped.observe(8, 1, 8, 1.0);
         shaped.observe(16, 1, 16, 3.0);
         shaped.grow(MAX_REQUEST);
         assert!(shaped.size <= 8, "{}", shaped.size);
+        let mut waited = Lane::new(true, MAX_REQUEST);
+        waited.observe(8, 1, 8, 85.0);
+        waited.grow(MAX_REQUEST);
+        assert_eq!(waited.size, 4);
     }
 
     /// A refusal group in the visit file keeps each case with our refusal and Excel's answer,
