@@ -2756,6 +2756,22 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// Three intervals whose first is the shortest: the first is the step when the last also lies
+/// below the fourth histogram bin's start (Excel 16.0.20625 through Touchstone, lane cbn1: times
+/// 1, 2, 4, 5.1153833 have step 1, and #NUM! once 5.115384616 puts the last interval in the fourth
+/// bin, which starts at 1 + 3/26; 52 re-asked fuzz rows).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_three_intervals_take_the_first_when_the_last_is_short() {
+    let w = f64::from_bits;
+    let values = col(&[10.0, 12.0, 14.0, 16.0]);
+    let step = |third: u64| {
+        call("FORECAST.ETS.STAT", vec![values.clone(), col(&[1.0, 2.0, w(third), 4.0]), n(8.0)])
+    };
+    exact(step(0x401476270b8c66da), 1.0);
+    error(step(0x40147627627ae1ba), Num);
+}
+
 /// A forecast that rounds to a cancellation residue is returned as 0 (dc-j9k.711), but the fitted
 /// values an interpolation starts from are not: before the first time and inside the history Excel
 /// interpolates from the unzeroed fitted values (Excel 16.0.20625 through Touchstone, lane cbn1:

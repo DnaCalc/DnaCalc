@@ -336,6 +336,10 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     //    #NUM! where 100 is 1.117 times it; the earlier 112% bound answered 89.5 at 17 such rows and
     //    was right at two, c = 125 and 167.5, which stay unexplained. 49,669 -> 49,684 of 49,732
     //    measured steps.)
+    //    Of three intervals it is also the step when the last lies below the fourth bin's start
+    //    (lane cbn1: times 1, 2, 4, 5.1153833 are step 1 in Excel and #NUM! once the last interval
+    //    reaches the fourth bin's start 1 + 3/26; 52 re-asked fuzz rows and 15 measured fuzz
+    //    timelines; the (a, 100, c) grid, whose longest interval is last, is unchanged).
     let first = intervals[0];
     if same_interval(first, minimum) {
         let fourth = minimum + 3.0 * width;
@@ -343,7 +347,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
             .iter()
             .filter(|&&d| 0.9 * d <= first && d < fourth)
             .count();
-        if 2 * held > count {
+        if 2 * held > count || (count == 3 && intervals[2] < fourth) {
             return Ok(first);
         }
     }
