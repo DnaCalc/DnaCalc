@@ -179,10 +179,11 @@ impl ProjectReferences {
                 .com_references()
                 .iter()
                 .filter(|reference| {
-                    !crate::typelib_table::is_implemented_library(
-                        reference.guid().as_deref(),
-                        Some(reference.name()),
-                    )
+                    use crate::typelib_table::{is_implemented_library, is_portable_catalog_library};
+                    let guid = reference.guid();
+                    let name = Some(reference.name());
+                    !is_implemented_library(guid.as_deref(), name)
+                        && !is_portable_catalog_library(guid.as_deref(), name)
                 })
                 .map(|reference| reference.name().to_owned())
                 .collect();

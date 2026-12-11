@@ -624,6 +624,7 @@ fn bind_portability_effects(
         "stdole".to_owned(),
         "Scripting".to_owned(),
         "VBScript_RegExp_55".to_owned(),
+        "VBIDE".to_owned(),
     ];
     let resolver = crate::descriptor::WithReferences {
         own: &own,
