@@ -19838,6 +19838,29 @@ fn list_columns_add_at_a_position_keeps_the_existing_columns_and_filter() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_column_data_body_range_addresses_and_writes_just_the_column_data() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Quantity"], &["apple", "6"], &["pear", "7"], &["plum", "8"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D6"), Some(1)).unwrap());
+    invoke_kind(&model, &table, "ShowTotals", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let total = range(&model, "D7");
+    let total_formula = text(&model, &total, "Formula");
+    assert!(matches!(invoke(&model, &total, "Value2", vec![]), Ok(AutoValue::R8(21.0))));
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    let body = obj(invoke(&model, &column, "DataBodyRange", vec![]).unwrap());
+    assert_eq!(text(&model, &body, "Address"), "$D$4:$D$6");
+    invoke_kind(&model, &body, "Value2", InvokeKind::Put, vec![AutoValue::I4(19)]).unwrap();
+    assert_eq!(text(&model, &range(&model, "D3"), "Value2"), "Quantity");
+    for address in ["D4", "D5", "D6"] {
+        assert!(matches!(invoke(&model, &range(&model, address), "Value2", vec![]), Ok(AutoValue::R8(19.0))));
+    }
+    assert_eq!(text(&model, &total, "Formula"), total_formula);
+    assert!(matches!(invoke(&model, &total, "Value2", vec![]), Ok(AutoValue::R8(57.0))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     let (host, model, sheet) = blank_report();
     fill(

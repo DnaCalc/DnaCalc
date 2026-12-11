@@ -96,6 +96,7 @@ impl WorkbookAutomation {
         on("ListColumns", "Count", Get, Self::columns_count);
         on("ListColumns", "Item", Get, Self::columns_item);
         on("ListColumns", "_Default", Get, Self::columns_item);
+        on("ListColumn", "DataBodyRange", Get, Self::column_body);
         on("ListColumn", "Name", Get, Self::column_name);
         on("ListColumn", "Name", Put, Self::column_put_name);
         on("ListRows", "Count", Get, Self::rows_count);
@@ -906,19 +907,20 @@ impl WorkbookAutomation {
     }
     fn table_body(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.table_area_reply(target, |t| {
-            let (first, last) = (
-                t.area.first().row() + t.header_rows,
-                t.area.last().row() - t.totals_rows,
-            );
-            (first <= last).then(|| {
-                GridArea::new(
-                    CellKey::new(t.sheet, first, t.area.first().column()).unwrap(),
-                    CellKey::new(t.sheet, last, t.area.last().column()).unwrap(),
-                )
-                .unwrap()
-            })
+        self.table_area_reply(target, |table| {
+            Self::data_body_area(table, table.area.first().column(), table.area.last().column())
         })
+    }
+    fn data_body_area(table: &calc_doc_model::Table, left: u32, right: u32) -> Option<GridArea> {
+        let first = table.area.first().row() + table.header_rows;
+        let last = table.area.last().row().checked_sub(table.totals_rows)?;
+        if first > last || right > table.area.last().column() {
+            return None;
+        }
+        GridArea::new(
+            CellKey::new(table.sheet, first, left).ok()?,
+            CellKey::new(table.sheet, last, right).ok()?,
+        ).ok()
     }
     fn table_show_auto_filter(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -1087,6 +1089,16 @@ impl WorkbookAutomation {
                 "ListColumn",
                 ReportItem::ListColumn(part.clone(), index as u32),
             ))
+        })
+    }
+    fn column_body(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ReportItem::ListColumn(_, index) = Self::report_key(target)?.2 else {
+            return Err(geometry::type_mismatch());
+        };
+        self.table_area_reply(target, |table| {
+            let column = table.area.first().column() + index;
+            Self::data_body_area(table, column, column)
         })
     }
     fn column_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
