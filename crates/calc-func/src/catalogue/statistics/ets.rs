@@ -2354,18 +2354,18 @@ pub(super) fn evaluate(
             return fail(WorksheetErrorCode::Num);
         }
         let fitted = |h: f64| -> Step<f64> {
-            match evaluate_fitted(site, &series, output, statistic, confidence, season, h)?.core_ref() {
+            match evaluate_fitted_raw(site, &series, output, statistic, confidence, season, h)?.core_ref() {
                 CoreRef::Number(v) => Ok(v),
                 _ => Err(unfinished(site)),
             }
         };
         let first = fitted(first_horizon)?;
         if along > -0.001 {
-            return site.number(first);
+            return site.number(cancellation_zero(&series, first));
         }
         let second = fitted(first_horizon + 1.0)?;
         let increment = crate::ported::excel_numeric::excel_x87_mul(second - first, along);
-        return finite(site, first + increment);
+        return finite(site, cancellation_zero(&series, first + increment));
     }
     if output == Output::Confidence && target <= series.last {
         // Excel returns zero inside the last historical
@@ -2472,17 +2472,17 @@ pub(super) fn evaluate(
             // does before the first timestamp (Touchstone, eng21).
             let anchor = lower_horizon + 1.0;
             let fitted = |h: f64| -> Step<f64> {
-                match evaluate_fitted(site, &series, output, statistic, confidence, season, h)?.core_ref() {
+                match evaluate_fitted_raw(site, &series, output, statistic, confidence, season, h)?.core_ref() {
                     CoreRef::Number(v) => Ok(v),
                     _ => Err(unfinished(site)),
                 }
             };
             let first = fitted(anchor)?;
             let second = fitted(anchor + 1.0)?;
-            return finite(site, first + (second - first) * (horizon - anchor));
+            return finite(site, cancellation_zero(&series, first + (second - first) * (horizon - anchor)));
         }
-        let lower = evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon)?;
-        let upper = evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon + 1.0)?;
+        let lower = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon)?;
+        let upper = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon + 1.0)?;
         let (lower, upper) = match (lower.core_ref(), upper.core_ref()) {
             (CoreRef::Number(lower), CoreRef::Number(upper)) => (lower, upper),
             _ => return Err(unfinished(site)),
@@ -2490,7 +2490,7 @@ pub(super) fn evaluate(
         use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         let difference = excel_x87_sub(upper, lower);
         let increment = excel_x87_mul(difference, fraction);
-        return site.number(excel_x87_add(lower, increment));
+        return site.number(cancellation_zero(&series, excel_x87_add(lower, increment)));
     }
     evaluate_fitted(site, &series, output, statistic, confidence, season, horizon)
 }
@@ -2504,22 +2504,39 @@ fn evaluate_fitted(
     season: f64,
     horizon: f64,
 ) -> Step<CalcValue> {
-    let value = or_general(
-        evaluate_measured(site, series, output, statistic, confidence, season, horizon),
-        || general(site, &series.values, season, output, statistic, horizon, confidence),
-    )?;
-    // Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
-    // the history's largest value is the cancellation residue of the fit, and is returned as 0
-    // (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept).
+    let value = evaluate_fitted_raw(site, series, output, statistic, confidence, season, horizon)?;
     if output == Output::Forecast {
         if let CoreRef::Number(v) = value.core_ref() {
-            let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
-            if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 {
-                return site.number(0.0);
-            }
+            return site.number(cancellation_zero(series, v));
         }
     }
     Ok(value)
+}
+
+/// Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
+/// the history's largest value is the cancellation residue of the fit, and is returned as 0
+/// (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept). It applies to
+/// the forecast returned, not to the fitted values an interpolation starts from (lane cbn1: 184
+/// re-asked fuzz rows on two-point histories before the first time and inside the history).
+fn cancellation_zero(series: &Series, v: f64) -> f64 {
+    let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
+    if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 { 0.0 } else { v }
+}
+
+/// The fitted value or statistic at `horizon`, before the cancellation zero.
+fn evaluate_fitted_raw(
+    site: &Site<'_>,
+    series: &Series,
+    output: Output,
+    statistic: f64,
+    confidence: f64,
+    season: f64,
+    horizon: f64,
+) -> Step<CalcValue> {
+    or_general(
+        evaluate_measured(site, series, output, statistic, confidence, season, horizon),
+        || general(site, &series.values, season, output, statistic, horizon, confidence),
+    )
 }
 
 fn evaluate_measured(
