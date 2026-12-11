@@ -3,26 +3,29 @@ use crate::ported::excel_numeric::excel_sqrt_staged;
 use crate::ported::special_math_common::bratio;
 use crate::value::WorksheetErrorCode;
 
+/// The mean as Excel's T.TEST forms it: each addition and the division on the x87, each stored
+/// (Excel 16.0.20625, lane fxd1 2026-12-11, as F.TEST's samples, dc-j9k.74).
 fn sample_mean(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
     if values.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
-    Ok(values.iter().sum::<f64>() / values.len() as f64)
+    Ok(excel_x87_div(values.iter().copied().fold(0.0, excel_x87_add), values.len() as f64))
 }
 
+/// The sample variance about [`sample_mean`], each difference, square, addition and the division
+/// on the x87, each stored.
 fn sample_variance(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     if values.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
     }
     let mean = sample_mean(values)?;
-    Ok(values
-        .iter()
-        .map(|v| {
-            let d = *v - mean;
-            d * d
-        })
-        .sum::<f64>()
-        / (values.len() - 1) as f64)
+    Ok(crate::ported::variance_common::centered_variance_from_mean(
+        values,
+        mean,
+        (values.len() - 1) as f64,
+        std::convert::identity,
+    ))
 }
 
 fn validate_positive_df(df: f64) -> Result<f64, WorksheetErrorCode> {
@@ -56,7 +59,7 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
 }
 
 pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
     use crate::ported::variance_common::centered_variance_from_mean;
 
     if array1.len() < 2 || array2.len() < 2 {
@@ -82,13 +85,13 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     // Equal stored variances put the second sample's degrees of freedom first.
     let (ratio, df1, df2) = if var1 > var2 {
         (
-            var1 / var2,
+            crate::ported::excel_numeric::excel_x87_div(var1, var2),
             (array1.len() - 1) as f64,
             (array2.len() - 1) as f64,
         )
     } else {
         (
-            var2 / var1,
+            crate::ported::excel_numeric::excel_x87_div(var2, var1),
             (array2.len() - 1) as f64,
             (array1.len() - 1) as f64,
         )
@@ -101,9 +104,9 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     // (`d2 / (d2 + n)` and `n / (d2 + n)` as in F.DIST.RT, dc-6332.8), and reflects `p > 0.5` as
     // `2 * (1 - p)` (Touchstone Probe 2 SHA-256 `91a3bbdee9b6e3b3`: 15/15 exact vs 0/15 for
     // `bratio`'s unrounded `[0.25, 0.5)` companion `q`, dc-7me49).
-    let num = df1 * ratio;
-    let den = df2 + num;
-    let p = bratio(df2 / 2.0, df1 / 2.0, df2 / den, num / den).0;
+    let num = excel_x87_mul(df1, ratio);
+    let den = excel_x87_add(df2, num);
+    let p = bratio(df2 / 2.0, df1 / 2.0, excel_x87_div(df2, den), excel_x87_div(num, den)).0;
     Ok(2.0 * p.min(1.0 - p))
 }
 
@@ -122,16 +125,21 @@ pub(crate) fn t_test_paired_kernel(
     let xs: Vec<f64> = pairs.iter().map(|p| p.0).collect();
     let ys: Vec<f64> = pairs.iter().map(|p| p.1).collect();
     let n = xs.len() as f64;
+    // Every step is an x87 operation stored to binary64 (Excel 16.0.20625, lane fxd1 2026-12-11:
+    // the sweep rows of TTEST with a constant first sample).
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let (mx, my) = (sample_mean(&xs)?, sample_mean(&ys)?);
-    let cross: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
-    let cov = cross / (n - 1.0);
-    let var = ((sample_variance(&xs)? - 2.0 * cov) + sample_variance(&ys)?).max(0.0);
-    let mean = mx - my;
-    let se = excel_sqrt_staged(var / n);
+    let cross = xs.iter().zip(&ys).fold(0.0, |sum, (x, y)| {
+        excel_x87_add(sum, excel_x87_mul(excel_x87_sub(*x, mx), excel_x87_sub(*y, my)))
+    });
+    let cov = excel_x87_div(cross, n - 1.0);
+    let var = excel_x87_add(excel_x87_sub(sample_variance(&xs)?, excel_x87_mul(2.0, cov)), sample_variance(&ys)?).max(0.0);
+    let mean = excel_x87_sub(mx, my);
+    let se = excel_sqrt_staged(excel_x87_div(var, n));
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    t_probability((mean / se).abs(), (xs.len() - 1) as f64, tails)
+    t_probability(excel_x87_div(mean, se).abs(), (xs.len() - 1) as f64, tails)
 }
 
 pub(crate) fn t_test_equal_variance_kernel(
@@ -147,12 +155,14 @@ pub(crate) fn t_test_equal_variance_kernel(
     let var1 = sample_variance(array1)?;
     let var2 = sample_variance(array2)?;
     let df = (array1.len() + array2.len() - 2) as f64;
-    let pooled = (((array1.len() - 1) as f64) * var1 + ((array2.len() - 1) as f64) * var2) / df;
-    let se = excel_sqrt_staged(pooled * (1.0 / array1.len() as f64 + 1.0 / array2.len() as f64));
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+    let (n1, n2) = (array1.len() as f64, array2.len() as f64);
+    let pooled = excel_x87_div(excel_x87_add(excel_x87_mul(n1 - 1.0, var1), excel_x87_mul(n2 - 1.0, var2)), df);
+    let se = excel_sqrt_staged(excel_x87_mul(pooled, excel_x87_add(excel_x87_div(1.0, n1), excel_x87_div(1.0, n2))));
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    t_probability(((mean1 - mean2) / se).abs(), df, tails)
+    t_probability(excel_x87_div(excel_x87_sub(mean1, mean2), se).abs(), df, tails)
 }
 
 pub(crate) fn t_test_unequal_variance_kernel(
@@ -167,24 +177,47 @@ pub(crate) fn t_test_unequal_variance_kernel(
     let mean2 = sample_mean(array2)?;
     let var1 = sample_variance(array1)?;
     let var2 = sample_variance(array2)?;
-    let term1 = var1 / array1.len() as f64;
-    let term2 = var2 / array2.len() as f64;
-    let se = excel_sqrt_staged(term1 + term2);
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+    let term1 = excel_x87_div(var1, array1.len() as f64);
+    let term2 = excel_x87_div(var2, array2.len() as f64);
+    let sum = excel_x87_add(term1, term2);
+    let se = excel_sqrt_staged(sum);
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let denom =
-        term1 * term1 / (array1.len() - 1) as f64 + term2 * term2 / (array2.len() - 1) as f64;
+    let denom = excel_x87_add(
+        excel_x87_div(excel_x87_mul(term1, term1), (array1.len() - 1) as f64),
+        excel_x87_div(excel_x87_mul(term2, term2), (array2.len() - 1) as f64),
+    );
     if denom == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let df = (term1 + term2) * (term1 + term2) / denom;
-    t_probability(((mean1 - mean2) / se).abs(), df, tails)
+    let df = excel_x87_div(excel_x87_mul(sum, sum), denom);
+    t_probability(excel_x87_div(excel_x87_sub(mean1, mean2), se).abs(), df, tails)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11): the t and F statistics are formed on the x87,
+    /// each step stored. Sweep rows: TTEST paired with a constant first sample (2 ulp), F.TEST
+    /// (sweep F.TEST-3434677749009163674, 11 ulp; F.TEST-13200574825615938024, 4 ulp).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_and_f_statistics_are_formed_on_the_x87() {
+        let b = f64::from_bits;
+        let ys = [0xc07ead45ff6de2c6, 0x4068dafd5325a798, 0xc0465ff16f99d840].map(b);
+        let pairs: Vec<(f64, f64)> = ys.iter().map(|y| (1.0, *y)).collect();
+        assert_eq!(t_test_paired_kernel(&pairs, 1).map(f64::to_bits), Ok(0x3fd434362780a894));
+        assert_eq!(t_test_paired_kernel(&pairs, 2).map(f64::to_bits), Ok(0x3fe434362780a894));
+        let a = [0xbf0a4a68b9eff834, 0xc096247e0b35f7b8, 0xc0915055fd0496b0, 0xbfccab057dfa9530].map(b);
+        let c = [0xc06d4c80c51233bf, 0xbf8c8a1c1b61cd89, 0xbf5818c8b34b9803, 0xc021debdb09b51b3, 0x3f6fd81fde25512a, 0x40495c0e719cc811].map(b);
+        assert_eq!(f_test_kernel(&a, &c).map(f64::to_bits), Ok(0x3f45370ed7e52fd7));
+        let d = [0xc08e9f0e521bcc38, 0x407bf57c3e6c2040].map(b);
+        let e = [0x408847409e1f391c, 0x407b7e3235e49fb0, 0xc088400876340ef9, 0xc0670f03be8bb7c4, 0xc058965773841328, 0x4064de31832ed868, 0xc080f7de4d6f5e93].map(b);
+        assert_eq!(f_test_kernel(&d, &e).map(f64::to_bits), Ok(0x3fcc927ce305e971));
+    }
 
     /// Excel 20228, answers-ftest-wrapper-heldout-v1.json, ft-wrapper-ho-010-equal-forward.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
