@@ -161,6 +161,17 @@ So the residual is a function of `b` together with x or `z`, not of `nu`, and it
 of any intermediate the model forms. A candidate program must keep (a) and reach `t > 0` in
 `lp.py` (or 25 of 25 in `f7.py`).
 
+Later the same day (lane fxd1, run 4, offline again), two more negatives on the same runs:
+
+5. (a) does not exclude a store whose value is equal in both runs: `st(1 / nu)` agrees when `nu`
+   moves by one ulp, so TOMS 708's literal first step in binary64 was scored as a whole program
+   (`tl.py`): `v = 0.25 * (1 / nu)**2` in three store patterns, `z + bp2n + 1` as `(z + b) + 1`,
+   `z + (b + 1)` or exact, `j` and `dj = d_1 j` stored or not. All 48 forms leave 0 of 25 runs
+   consistent with mean gaps -0.97 to -1.22, against -0.93 for the model.
+6. A smooth difference along `b` (`trend.py`: a per-run offset plus a polynomial in the run's `b`
+   index) does not fit either: degree 1 makes no run consistent, degree 2 or 3 two of 25. The
+   residual is row-by-row, not a misplaced maximum or a slope.
+
 ## Service notes
 
 The answer service refused BETADIST and BETA.DIST for an hour each (`excel-deadline-budget`)
