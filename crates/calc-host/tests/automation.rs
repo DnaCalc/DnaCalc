@@ -3091,6 +3091,35 @@ fn name_visibility_reads_and_saves_the_scoped_definition() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_r1c1_formula_uses_the_stored_definition_origin() {
+    let source = crate::round_trip::package_with_names(
+        r#"<definedName name="MixedWitness">$B3:D$4</definedName><definedName name="AbsoluteWitness">$B$3</definedName>"#,
+    );
+    let (_, model) = setup_session(HostSession::open(
+        Arc::new(MemorySource::new(source)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap());
+    let workbook = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &workbook, "Names", vec![]).unwrap());
+    let item = |name| obj(invoke_kind(
+        &model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)],
+    ).unwrap());
+    let mixed = item("MixedWitness");
+    let absolute = item("AbsoluteWitness");
+
+    for selected in ["A1", "J20"] {
+        invoke_kind(&model, &range(&model, selected), "Select", InvokeKind::Method, vec![]).unwrap();
+        assert_eq!(text(&model, &mixed, "RefersTo"), "=$B3:D$4");
+        for property in ["RefersToR1C1", "RefersToR1C1Local"] {
+            assert_eq!(text(&model, &mixed, property), "=R[2]C2:R4C[3]");
+            assert_eq!(text(&model, &absolute, property), "=R3C2");
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn name_refers_to_local_requires_supported_formula_syntax() {
     let (_, model) = setup_session(
         HostSession::open(
@@ -3113,10 +3142,12 @@ fn name_refers_to_local_requires_supported_formula_syntax() {
         vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
     ).unwrap());
     assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
-    assert!(matches!(
-        invoke(&model, &name, "RefersToLocal", vec![]),
-        Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
-    ));
+    for property in ["RefersToLocal", "RefersToR1C1Local"] {
+        assert!(matches!(
+            invoke(&model, &name, property, vec![]),
+            Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
+        ));
+    }
 }
 
 // The E6 inputs/answers are retained in calc-xll-reference's three independent Excel runs.

@@ -87,6 +87,8 @@ impl WorkbookAutomation {
         handlers.on("Name", "Visible", InvokeKind::Put, Self::put_name_visible);
         handlers.on("Name", "RefersTo", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToLocal", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToR1C1", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToR1C1Local", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToRange", InvokeKind::Get, Self::name_range);
         handlers.on(
             "Name",
@@ -705,13 +707,33 @@ impl WorkbookAutomation {
 
     fn name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |_, meta, definition| {
-            if call.member.name == "RefersToLocal"
+            let member = call.member.name.as_str();
+            if member.ends_with("Local")
                 && !super::formula::local_formula_syntax_is_invariant(meta.formats.profile)
             {
                 return Err(AutoError::not_modelled(
-                    "Name.RefersToLocal for this language or separators",
+                    format!("{} for this language or separators", call.label()),
                     OWNER,
                 ));
+            }
+            if matches!(member, "RefersToR1C1" | "RefersToR1C1Local") {
+                use calc_fml::reference::ReferenceNotation::{A1, R1C1};
+
+                let sheet = match definition.scope {
+                    calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                    calc_doc_model::NameScope::Workbook => self.book_active(meta)
+                        .map(CellKey::sheet)
+                        .or_else(|| meta.model.sheets().first().map(|sheet| sheet.id())),
+                }
+                .ok_or_else(|| AutoError::not_modelled(format!("{} without a worksheet", call.label()), OWNER))?;
+                // Defined names in the document store offsets relative to A1,
+                // regardless of the active cell where the name is evaluated.
+                let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
+                let formula = calc_engine::convert_formula_notation(
+                    &meta.model, &definition.formula, origin, A1, R1C1,
+                )
+                .ok_or_else(|| AutoError::not_modelled(format!("{} formula syntax", call.label()), OWNER))?;
+                return Ok(AutoValue::text(&format!("={formula}")));
             }
             Ok(AutoValue::text(&format!("={}", definition.formula)))
         })
