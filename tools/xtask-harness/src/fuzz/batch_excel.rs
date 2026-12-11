@@ -1,4 +1,5 @@
-//! Checked Touchstone evidence for the numeric BINOM.DIST batch pilot.
+//! Checked Touchstone evidence for numeric batches (number and logical arguments, number and
+//! error answers), first run for the BINOM.DIST pilot.
 
 use crate::fuzz::oracle::{connect_client, echo_matches_arg};
 use calc_verdict::batch::{AnswerDigestHasher, ArgDigestHasher, CHUNK_ROWS, ValueToken};
@@ -49,10 +50,13 @@ fn excel_key(env: &Value) -> Result<String, String> {
         }
         key.insert(name, value.clone());
     }
+    // The workers stopped reporting add-in lists (Excel 16.0.20625.20142 onward). A missing list
+    // is keyed as unobserved: distinct from an observed empty or null list, never refused.
     for name in ["addins_open", "addins_installed"] {
-        let value = env
-            .get(name)
-            .ok_or_else(|| format!("Excel environment has no {name} observation"))?;
+        let Some(value) = env.get(name) else {
+            key.insert(name, json!({"unobserved": true}));
+            continue;
+        };
         let normalized = if value.is_null() {
             Value::Null
         } else {
@@ -161,7 +165,7 @@ fn check_reply(
                 Answer::Number(bits) => Ok(ValueToken::Number(*bits)),
                 Answer::Error(code) => Ok(ValueToken::from_excel_error(code)),
                 answer => Err(format!(
-                    "unexpected BINOM.DIST answer at offset {offset}: {answer:?}"
+                    "batch runs read number and error answers only; offset {offset}: {answer:?}"
                 )),
             }
         })
@@ -471,7 +475,7 @@ fn numeric_arg(arg: &Argument) -> Result<Arg, String> {
     match arg {
         Argument::Number(bits) => Ok(Arg::Number(*bits)),
         Argument::Logical(value) => Ok(Arg::Boolean(*value)),
-        _ => Err("BINOM.DIST pilot accepts only number and logical arguments".into()),
+        _ => Err("batch runs take number and logical arguments only".into()),
     }
 }
 
@@ -629,9 +633,6 @@ pub(super) fn run(
     let opts = RunOptions::parse(flags)?;
     let name = opts.batch.ok_or("batch run requires --batch")?;
     let function = opts.function.ok_or("batch run requires --func")?;
-    if !function.eq_ignore_ascii_case("BINOM.DIST") {
-        return Err("batch run supports the numeric BINOM.DIST pilot".into());
-    }
     let batch = batches
         .iter()
         .find(|batch| batch.name == name)
@@ -698,7 +699,9 @@ pub(super) fn run(
         return Ok(());
     }
     if opts.status {
-        return Err("--status needs --verify-only: a line is written from a verified capture".into());
+        return Err(
+            "--status needs --verify-only: a line is written from a verified capture".into(),
+        );
     }
 
     let commit = run_output(Command::new("git").args(["rev-parse", "HEAD"]))?
@@ -855,9 +858,6 @@ impl AskChanged {
         endpoint: Option<&Path>,
     ) -> Result<Self, String> {
         let call = &batch.calls[call_index];
-        if !call.function.eq_ignore_ascii_case("BINOM.DIST") {
-            return Err("batch diff --ask supports the numeric BINOM.DIST pilot".into());
-        }
         let dir = evidence_dir(dir)?;
         let lock = lock_runner(&dir)?;
         let commit = run_output(Command::new("git").args(["rev-parse", "HEAD"]))?
@@ -992,11 +992,11 @@ mod tests {
         env.as_object_mut().unwrap().remove("user_culture");
         env["addins_open"] = Value::Null;
         assert_ne!(excel_key(&env).unwrap(), key);
+        let null_key = excel_key(&env).unwrap();
         env.as_object_mut().unwrap().remove("addins_open");
-        assert_eq!(
-            excel_key(&env).unwrap_err(),
-            "Excel environment has no addins_open observation"
-        );
+        let unobserved = excel_key(&env).unwrap();
+        assert_ne!(unobserved, key);
+        assert_ne!(unobserved, null_key);
     }
 
     fn serial_reply(env: Value) -> Reply {
