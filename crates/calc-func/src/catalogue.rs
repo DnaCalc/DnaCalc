@@ -874,6 +874,12 @@ mod shared_declaration_equivalence {
                         );
                         class = Some(super::ParameterClass::ValueOrReference);
                     }
+                    // ... and T reading a range at its first cell, as N does (lane fxc1, Excel
+                    // 16.0.20625: T(A2:A3) is A2's text).
+                    if entry.id() == super::FunctionId::new(calc_catalogue::ported::text_functions::CODE, 27) && i == 0 {
+                        assert_eq!(class, Some(super::ParameterClass::ValueOrReference), "T");
+                        class = Some(super::ParameterClass::Value);
+                    }
                     (i, class, entry.entry_class(i), entry.legacy_place(i))
                 })
                 .collect();

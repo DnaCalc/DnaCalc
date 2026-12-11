@@ -215,6 +215,31 @@ fn dc_h9u__function_values_are_written_with_xleta() {
     }
 }
 
+/// dc-1yqlq: a call Excel spills is a dynamic array. Excel 16.0.20625 through Touchstone (lane
+/// fxc1, 2026-12-11, Formula2; the cell-context family toolpak-ranges) spills EOMONTH and COUPDAYS
+/// over an array constant at an argument where a range is #VALUE! (measured file form: not a
+/// dynamic array), the .INTL weekend over a range (past the measured positions), and T over an
+/// array constant, while T reads a range's first cell without spilling. The stored forms are
+/// inferred from those answers, not read from a saved file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1yqlq__array_constants_at_toolpak_arguments_are_dynamic() {
+    for (entered, dynamic) in [
+        ("EOMONTH({40000;41000},0)", true),
+        ("EOMONTH(A1:A2,0)", false),
+        ("COUPDAYS(A1,B1,{2;2},D1)", true),
+        ("COUPDAYS(A1,B1,C1,D2:D3)", false),
+        ("WORKDAY.INTL(40000,5,E2:E3)", true),
+        ("NETWORKDAYS.INTL(40000,40100,E2:E3)", true),
+        ("WORKDAY.INTL(A2:A3,5,1)", false),
+        ("T({0;0})", true),
+        ("T(A2:A3)", false),
+        ("ABS(A1:A2)", true),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn d1_file_form__prefixed_text_is_left_as_written() {
