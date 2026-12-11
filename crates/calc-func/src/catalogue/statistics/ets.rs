@@ -256,14 +256,18 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     {
         return Ok(earliest(&bin.1));
     }
-    // 4. The first interval, when it is the shortest and a strict majority lies both below 112%
-    //    of it and below the fourth bin's start: the one place the order of the timeline enters.
+    // 4. The first interval, when it is the shortest and a strict majority of intervals both have
+    //    it within 10% below them (0.9 d <= first) and lie below the fourth bin's start: the one
+    //    place the order of the timeline enters. (Lane cbn1: on the (a, 100, c) grid a = 89.5 is
+    //    #NUM! where 100 is 1.117 times it; the earlier 112% bound answered 89.5 at 17 such rows and
+    //    was right at two, c = 125 and 167.5, which stay unexplained. 49,669 -> 49,684 of 49,732
+    //    measured steps.)
     let first = intervals[0];
     if same_interval(first, minimum) {
         let fourth = minimum + 3.0 * width;
         let held = intervals
             .iter()
-            .filter(|&&d| d < 1.12 * first && d < fourth)
+            .filter(|&&d| 0.9 * d <= first && d < fourth)
             .count();
         if 2 * held > count {
             return Ok(first);

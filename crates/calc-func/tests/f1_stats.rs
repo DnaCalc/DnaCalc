@@ -2605,6 +2605,11 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step([90.0, 100.0, 107.0]), 90.0);
     error(step([100.0, 90.0, 107.0]), Num);
     error(step([90.0, 100.0, 112.0]), Num);
+    // ... and lies within 10% below the intervals it holds (0.9 * 100 <= 90): 89.5 does not
+    // (Excel 16.0.20625 grid rows (a, 100, c)).
+    exact(step([90.0, 100.0, 150.0]), 90.0);
+    error(step([89.5, 100.0, 150.0]), Num);
+    error(step([89.5, 100.0, 200.0]), Num);
     // One repeated interval: no shortest-interval shortcut, and a filled bin answers with its
     // earliest interval (the two 1s of (1.022, 1, 1, 0.978) differ in their last bit).
     let y5 = col(&[1.0, 3.0, 2.0, 5.0, 4.0]);
