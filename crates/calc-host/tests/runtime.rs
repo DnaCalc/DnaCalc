@@ -833,6 +833,48 @@ fn addin_compatibility_the_application_caption_is_shared_within_one_runtime() {
     ));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_reference_style_is_shared_within_one_runtime() {
+    use calc_host::automation::RuntimeEvent;
+    use calc_object_model::geometry::ReferenceStyle;
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(1)));
+    put(&first, "ReferenceStyle", AutoValue::I4(-4150));
+    assert!(matches!(get(&second, "ReferenceStyle"), AutoValue::I4(-4150)));
+    assert!(matches!(get(&isolated, "ReferenceStyle"), AutoValue::I4(1)));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::ReferenceStyle(ReferenceStyle::R1C1)
+    ));
+    put(&second, "ReferenceStyle", AutoValue::I4(-4150));
+    assert!(feed.next_batch().is_empty());
+
+    let app = second.application();
+    let invalid = Call {
+        interface: app.interface,
+        member: Descriptor::get().member(app.interface, "ReferenceStyle", InvokeKind::Put).unwrap(),
+        args: vec![AutoValue::I4(11)],
+        lcid: 0,
+    };
+    assert!(matches!(second.invoke(&app, &invalid), Err(AutoError::Excel { .. })));
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(-4150)));
+    assert!(feed.next_batch().is_empty());
+
+    put(&second, "ReferenceStyle", AutoValue::I4(1));
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(1)));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::ReferenceStyle(ReferenceStyle::A1)
+    ));
+}
+
 /// dc-nddci (HOST_LAYERS 5.8, review F4): the session resets ScreenUpdating itself when a macro's checkpoint is
 /// restored (`HostSession::set_screen_updating`); the feed still tells every subscriber, once, after the marks
 /// it withheld.

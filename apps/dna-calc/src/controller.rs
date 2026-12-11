@@ -154,6 +154,7 @@ pub struct Controller {
     /// The cells of the session's selection, as the application's subscription delivered them.
     pub selection: ModelField<Snapshot<ViewMirror>>,
     pub status: ModelField<Status>,
+    pub r1c1_references: ModelField<bool>,
     /// Where an edit is in progress, if one is.
     pub editing: ModelField<Option<EditOrigin>>,
     /// The text being edited, or the active cell's input when nothing is.
@@ -413,6 +414,11 @@ impl Controller {
                 |m| &mut m.runtime.selection,
             ),
             status: Field::new(model, |m| &m.runtime.status, |m| &mut m.runtime.status),
+            r1c1_references: Field::new(
+                model,
+                |m| &m.runtime.r1c1_references,
+                |m| &mut m.runtime.r1c1_references,
+            ),
             editing: Field::new(model, |m| &m.edit.surface, |m| &mut m.edit.surface),
             edit_text,
             assist,
@@ -889,6 +895,10 @@ impl Controller {
             let _ = caption;
             return;
         }
+        if let Event::ReferenceStyleChanged { r1c1 } = event {
+            self.r1c1_references.set(r1c1);
+            return;
+        }
         if let Event::CustomUndoChanged(label) = event {
             self.custom_undo_label.set(label);
             return;
@@ -1158,6 +1168,7 @@ impl Controller {
             | Event::ShortcutsChanged(_)
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
@@ -1182,6 +1193,7 @@ impl Controller {
             | Event::ShortcutsChanged(_)
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
