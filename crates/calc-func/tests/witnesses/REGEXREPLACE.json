@@ -8,7 +8,7 @@
   "witnesses": [
     {"id":"dc-zmk.12-alt-replace","args":["cat dog bat","cat|dog","X"],"expected_bits":"text:X X bat","reading":"r0","calc_func":"fault:NotImplemented"},
     {"id":"dc-zmk.12-numbered-backref-replace","args":["aa bb ab","([a-z])\\1","<$1>"],"expected_bits":"text:<a> <b> ab","reading":"r0","calc_func":"fault:NotImplemented"},
-    {"id":"dc-zmk.12-zero-lookbehind-replace","args":["aaa","(?<=a)","X"],"expected_bits":"text:aXaXaX","reading":"r0","calc_func":"fault:NotImplemented"},
-    {"id":"dc-zmk.12-zero-optional-replace","args":["ba","(a)?","X"],"expected_bits":"text:XbXX","reading":"r0","calc_func":"fault:NotImplemented"}
+    {"id":"dc-zmk.12-zero-lookbehind-replace","args":["aaa","(?<=a)","X"],"expected_bits":"text:aXaXaX","reading":"r0"},
+    {"id":"dc-zmk.12-zero-optional-replace","args":["ba","(a)?","X"],"expected_bits":"text:XbXX","reading":"r0"}
   ]
 }

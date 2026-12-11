@@ -32,6 +32,21 @@ fn seriessum_flushes_the_coefficient_product_not_the_power() {
     }
 }
 
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11; sweep rows of dc-usw5d): SERIESSUM's running sum is an
+/// x87 addition stored to binary64.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn seriessum_adds_the_terms_on_the_x87() {
+    let b = f64::from_bits;
+    let coefficients = || arr(vec![vec![b(0xbfc5_1110_6e4a_d8cf), b(0x409b_3575_4fdc_4559), b(0xbffd_533c_8eae_ff7e)]]);
+    for (x, expected) in [(0x4054_e129_d4c2_105f_u64, 0xbcff_164a_32e5_bccc_u64), (0x4054_e129_d4c2_1346, 0xbcff_164a_32e5_a226)] {
+        exact(
+            call("SERIESSUM", vec![n(b(x)), n(b(0xc025_c95c_ea4d_54d6)), n(b(0x3ffc_0b94_8ed9_8d28)), coefficients()]),
+            b(expected),
+        );
+    }
+}
+
 /// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.826): for a negative argument ACOT adds
 /// the stored reciprocal angle to binary64 pi on the x87 (64-bit significand) and stores the sum,
 /// so a sum within the double-rounding window rounds twice. 60 constructed window inputs all
