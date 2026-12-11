@@ -150,6 +150,13 @@ free weights on candidate features separate Excel's zero and non-zero rows (the 
    per-run offsets cannot fit the grids of 4, 5 and 8 runs (`t` = -0.02, -0.07, -0.11;
    `bonly.py`): the residual is not a function of `b` alone.
 
+4. One x87 exponential for merged factors, computed in the hook with the engine's own operations
+   (`var.py`, hook lines `BGV`): `exp(lp - z) / den`, `exp(lp - z - (ln nu + ln B))` in two orders,
+   `exp(-z - (ln nu + ln B))` times the stored numerator, `exp(lp - (ln nu + ln B)) exp(-z)`: mean
+   gaps -0.94 to -1.06, none consistent. Also the 263 tail ties of the recorded BETADIST and
+   BETA.DIST rows (`ties.py`): the sign of the unstored correction's dropped bits gives Excel's side
+   on 188 (71%), as the noise model expects, not as a rule.
+
 So the residual is a function of `b` together with x or `z`, not of `nu`, and it is not a rounding
 of any intermediate the model forms. A candidate program must keep (a) and reach `t > 0` in
 `lp.py` (or 25 of 25 in `f7.py`).
