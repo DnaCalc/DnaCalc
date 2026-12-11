@@ -1048,6 +1048,8 @@ pub enum Request {
         control: String,
         action: AddinRibbonAction,
     },
+    /// Press a currently available legacy CommandBar button.
+    PressCommandBar { token: u64 },
     /// The native host unloads the add-in it loaded from `path`.
     UnloadAddin {
         path: String,
@@ -1541,9 +1543,18 @@ pub struct AddinRibbonTab {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddinRibbonGroup {
-    pub addin: String,
+    pub source: AddinRibbonSource,
     pub label: String,
     pub controls: Vec<AddinRibbonControl>,
+}
+
+/// The host object that accepts actions from a projected ribbon group.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AddinRibbonSource {
+    /// A workbook's saved RibbonX.
+    Workbook { path: String },
+    /// Excel's application command bar registry.
+    CommandBars,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

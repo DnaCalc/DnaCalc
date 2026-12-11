@@ -32,13 +32,13 @@ impl Office {
             "IRibbonControl",
             "Id",
             InvokeKind::Get,
-            Self::control_caption,
+            Self::ribbon_control_id,
         );
         handlers.on(
             "IRibbonControl",
             "Tag",
             InvokeKind::Get,
-            Self::control_action,
+            Self::ribbon_control_tag,
         );
         handlers.on(
             "IRibbonControl",
@@ -54,6 +54,14 @@ impl Office {
                 Self::ribbon_invalidate,
             );
         }
+    }
+
+    fn ribbon_control_id(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
+        Ok(AutoValue::Text(self.node(target)?.ribbon_id.borrow().clone()))
+    }
+
+    fn ribbon_control_tag(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
+        Ok(AutoValue::Text(self.node(target)?.ribbon_tag.borrow().clone()))
     }
 
     fn ribbon_context(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
@@ -125,8 +133,8 @@ impl Office {
         let mut buttons = Vec::new();
         for spec in parsed.buttons {
             let control = self.make(node.target.clone(), Role::RibbonControl)?;
-            control.caption.replace(text(&spec.id));
-            control.action.replace(text(&spec.tag));
+            control.ribbon_id.replace(text(&spec.id));
+            control.ribbon_tag.replace(text(&spec.tag));
             buttons.push(LiveButton {
                 spec,
                 control,

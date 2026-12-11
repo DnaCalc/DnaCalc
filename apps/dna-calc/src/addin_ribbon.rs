@@ -1,5 +1,7 @@
 //! Workbook ribbon controls projected by the add-in host.
-use crate::wire::{AddinList, AddinRibbonAction, AddinRibbonControl, AddinRibbonKind, Request};
+use crate::wire::{
+    AddinList, AddinRibbonAction, AddinRibbonControl, AddinRibbonKind, AddinRibbonSource, Request,
+};
 use leptos::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -33,7 +35,7 @@ pub(crate) fn controls(
                 }).map(|tab| {
                     tab.groups.into_iter().map(|group| {
                         let buttons = group.controls.into_iter().map(|control| {
-                            control_view(&group.addin, control, run)
+                            control_view(&group.source, control, run)
                         }).collect_view();
                         view! {
                             <fieldset data-dnacalc="addin-ribbon-group">
@@ -54,7 +56,7 @@ pub(crate) fn controls(
 }
 
 fn control_view(
-    addin: &str,
+    source: &AddinRibbonSource,
     control: AddinRibbonControl,
     run: impl Fn(Request) + Copy + Send + Sync + 'static,
 ) -> AnyView {
@@ -70,15 +72,23 @@ fn control_view(
         selected,
         text,
     } = control;
-    let addin_path = addin.to_owned();
+    let button = source.clone();
     let control_id = id.clone();
-    let run_action = run;
     let act = move |action| {
-        run_action(Request::AddinRibbonAction {
-            path: addin_path.clone(),
-            control: control_id.clone(),
-            action,
-        })
+        let request = match &button {
+            AddinRibbonSource::Workbook { path } => Request::AddinRibbonAction {
+                path: path.clone(),
+                control: control_id.clone(),
+                action,
+            },
+            AddinRibbonSource::CommandBars => {
+                let Ok(token) = control_id.parse() else {
+                    return;
+                };
+                Request::PressCommandBar { token }
+            }
+        };
+        run(request);
     };
     match kind {
         AddinRibbonKind::Button => view! {
@@ -97,7 +107,7 @@ fn control_view(
             </label>
         }.into_any(),
         AddinRibbonKind::Menu => {
-            let commands = children.into_iter().map(|child| control_view(addin, child, run)).collect_view();
+            let commands = children.into_iter().map(|child| control_view(source, child, run)).collect_view();
             view! {
                 <details title=screentip data-dnacalc="addin-ribbon-menu" data-control=id>
                     <summary aria-disabled=!enabled on:click=move |event| {
@@ -111,7 +121,7 @@ fn control_view(
         }
         AddinRibbonKind::Combo | AddinRibbonKind::Text => {
             let mut identity = DefaultHasher::new();
-            (addin, &id).hash(&mut identity);
+            (source, &id).hash(&mut identity);
             let list_id = format!("addin-choice-{:x}", identity.finish());
             let suggestions = items.into_iter().map(|item| view! {
                 <option value=item/>

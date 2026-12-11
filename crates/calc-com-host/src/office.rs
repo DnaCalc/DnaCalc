@@ -12,6 +12,7 @@ use crate::{
     values::{self, Objects, status},
 };
 use calc_object_model::{AutoError, AutoValue, Call, Handlers, InvokeKind, ObjectKey, ObjectRef};
+use calc_object_model::command_bars::CommandBars;
 use calc_value::ExcelText;
 use std::{
     cell::{Cell, RefCell},
@@ -57,11 +58,6 @@ impl ModuleLease {
 enum Role {
     Addins,
     Addin,
-    Bars,
-    Bar,
-    Controls,
-    Popup,
-    Button,
     RibbonUi,
     RibbonControl,
 }
@@ -70,11 +66,6 @@ impl Role {
         match self {
             Self::Addins => "COMAddIns",
             Self::Addin => "COMAddIn",
-            Self::Bars => "_CommandBars",
-            Self::Bar => "CommandBar",
-            Self::Controls => "CommandBarControls",
-            Self::Popup => "CommandBarPopup",
-            Self::Button => "_CommandBarButton",
             Self::RibbonUi => "IRibbonUI",
             Self::RibbonControl => "IRibbonControl",
         }
@@ -84,9 +75,8 @@ struct Node {
     target: ObjectRef,
     parent: ObjectRef,
     children: RefCell<Vec<u64>>,
-    controls: Cell<Option<u64>>,
-    caption: RefCell<ExcelText>,
-    action: RefCell<ExcelText>,
+    ribbon_id: RefCell<ExcelText>,
+    ribbon_tag: RefCell<ExcelText>,
     deleted: Cell<bool>,
     addin: RefCell<Option<Rc<Addin>>>,
 }
@@ -183,7 +173,7 @@ pub(crate) struct Office {
     addins: Cell<Option<u64>>,
     addin_mode: Cell<AddinMode>,
     pub ribbon_revision: Cell<u64>,
-    bars: Cell<Option<u64>>,
+    bars: CommandBars,
     closing: Cell<bool>,
     failure: Cell<Option<i32>>,
 }
@@ -222,45 +212,19 @@ impl Office {
             InvokeKind::Get,
             Self::application_addins,
         );
-        handlers.on(
-            "_Application",
-            "CommandBars",
-            InvokeKind::Get,
-            Self::application_bars,
-        );
-        for role in [
-            Role::Addins,
-            Role::Addin,
-            Role::Bars,
-            Role::Bar,
-            Role::Controls,
-            Role::Popup,
-            Role::Button,
-        ] {
+        for role in [Role::Addins, Role::Addin] {
             let interface = role.interface();
-            handlers.on(
-                interface,
-                "Application",
-                InvokeKind::Get,
-                Self::common_application,
-            );
+            handlers.on(interface, "Application", InvokeKind::Get, Self::common_application);
             handlers.on(interface, "Creator", InvokeKind::Get, Self::common_creator);
-            if matches!(
-                role,
-                Role::Addins | Role::Addin | Role::Bars | Role::Controls
-            ) {
-                handlers.on(interface, "Parent", InvokeKind::Get, Self::common_parent);
-            }
-            if matches!(role, Role::Addins | Role::Bars | Role::Controls) {
-                let descriptor = calc_object_model::Descriptor::get();
-                for kind in [InvokeKind::Get, InvokeKind::Method] {
-                    if descriptor.member(id(interface), "Item", kind).is_some() {
-                        handlers.on(interface, "Item", kind, Self::collection_item);
-                    }
-                }
-                handlers.on(interface, "Count", InvokeKind::Get, Self::collection_count);
+            handlers.on(interface, "Parent", InvokeKind::Get, Self::common_parent);
+        }
+        let descriptor = calc_object_model::Descriptor::get();
+        for kind in [InvokeKind::Get, InvokeKind::Method] {
+            if descriptor.member(id("COMAddIns"), "Item", kind).is_some() {
+                handlers.on("COMAddIns", "Item", kind, Self::collection_item);
             }
         }
+        handlers.on("COMAddIns", "Count", InvokeKind::Get, Self::collection_count);
         handlers.on(
             "COMAddIns",
             "Update",
@@ -289,91 +253,6 @@ impl Office {
             InvokeKind::Put,
             Self::addin_put_object,
         );
-        handlers.on(
-            "CommandBar",
-            "Controls",
-            InvokeKind::Get,
-            Self::control_controls,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "Controls",
-            InvokeKind::Get,
-            Self::control_controls,
-        );
-        handlers.on("CommandBar", "Name", InvokeKind::Get, Self::control_caption);
-        handlers.on(
-            "CommandBar",
-            "Name",
-            InvokeKind::Put,
-            Self::control_put_caption,
-        );
-        handlers.on(
-            "CommandBarControls",
-            "Add",
-            InvokeKind::Method,
-            Self::control_add,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "Caption",
-            InvokeKind::Get,
-            Self::control_caption,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "Caption",
-            InvokeKind::Put,
-            Self::control_put_caption,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "OnAction",
-            InvokeKind::Get,
-            Self::control_action,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "OnAction",
-            InvokeKind::Put,
-            Self::control_put_action,
-        );
-        handlers.on(
-            "CommandBarPopup",
-            "Delete",
-            InvokeKind::Method,
-            Self::control_delete,
-        );
-        handlers.on(
-            "_CommandBarButton",
-            "Caption",
-            InvokeKind::Get,
-            Self::control_caption,
-        );
-        handlers.on(
-            "_CommandBarButton",
-            "Caption",
-            InvokeKind::Put,
-            Self::control_put_caption,
-        );
-        handlers.on(
-            "_CommandBarButton",
-            "OnAction",
-            InvokeKind::Get,
-            Self::control_action,
-        );
-        handlers.on(
-            "_CommandBarButton",
-            "OnAction",
-            InvokeKind::Put,
-            Self::control_put_action,
-        );
-        handlers.on(
-            "_CommandBarButton",
-            "Delete",
-            InvokeKind::Method,
-            Self::control_delete,
-        );
         Self::ribbon_handlers(&mut handlers);
         Self {
             state,
@@ -383,7 +262,7 @@ impl Office {
             addins: Cell::new(None),
             addin_mode: Cell::new(AddinMode::Xll),
             ribbon_revision: Cell::new(0),
-            bars: Cell::new(None),
+            bars: Default::default(),
             closing: Cell::new(false),
             failure: Cell::new(None),
         }
@@ -392,10 +271,22 @@ impl Office {
         self.state.upgrade().ok_or(AutoError::Disconnected)
     }
     pub fn handles(&self, target: &ObjectRef, call: &Call<'_>) -> bool {
-        matches!(target.key, ObjectKey::Host(_))
+        CommandBars::handles(target, call)
+            || matches!(target.key, ObjectKey::Host(_))
             || self.handlers.implements(call.interface, call.member)
     }
     pub fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
+        if CommandBars::handles(target, call) {
+            let state = self.state()?;
+            let model = state.model.borrow().clone();
+            let bars = model.command_bars();
+            return bars.as_deref().unwrap_or(&self.bars).invoke(
+                model.application(),
+                target,
+                call,
+                None,
+            );
+        }
         if let ObjectKey::Host(_) = target.key {
             self.node(target)?;
         }
@@ -426,9 +317,8 @@ impl Office {
             target: ObjectRef::new(id(role.interface()), ObjectKey::Host(key)),
             parent,
             children: RefCell::default(),
-            controls: Cell::new(None),
-            caption: RefCell::new(text("")),
-            action: RefCell::new(text("")),
+            ribbon_id: RefCell::new(text("")),
+            ribbon_tag: RefCell::new(text("")),
             deleted: Cell::new(false),
             addin: RefCell::default(),
         });
@@ -474,19 +364,6 @@ impl Office {
         self.refresh(&addins, false)?;
         Ok(AutoValue::Object(addins.target.clone()))
     }
-    fn application_bars(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-
-        if let Some(key) = self.bars.get() {
-            return Ok(AutoValue::Object(self.nodes.borrow()[&key].target.clone()));
-        }
-        let bars = self.make(self.state()?.application(), Role::Bars)?;
-        let bar = self.make(bars.target.clone(), Role::Bar)?;
-        *bar.caption.borrow_mut() = text("Worksheet Menu Bar");
-        bars.children.borrow_mut().push(Self::key(&bar));
-        self.bars.set(Some(Self::key(&bars)));
-        Ok(AutoValue::Object(bars.target.clone()))
-    }
     fn common_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
         let _ = (target, call);
         Ok(AutoValue::I4(0x5843454c))
@@ -521,9 +398,7 @@ impl Office {
                     .addin
                     .borrow()
                     .as_ref()
-                    .map(|a| a.progid.clone())
-                    .unwrap_or_else(|| child.caption.borrow().to_string_lossy())
-                    .eq_ignore_ascii_case(&key)
+                    .is_some_and(|addin| addin.progid.eq_ignore_ascii_case(&key))
             })
         } else {
             let n = values::number(call.arg(0))?;
@@ -536,87 +411,6 @@ impl Office {
         found
             .map(|child| AutoValue::Object(child.target.clone()))
             .ok_or(AutoError::Status(DISP_E_BADINDEX.0))
-    }
-    fn controls(&self, node: &Node) -> Result<Rc<Node>> {
-        if let Some(key) = node.controls.get() {
-            return Ok(self.nodes.borrow()[&key].clone());
-        }
-        let controls = self.make(node.target.clone(), Role::Controls)?;
-        node.controls.set(Some(Self::key(&controls)));
-        Ok(controls)
-    }
-    fn control_controls(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        Ok(AutoValue::Object(
-            self.controls(self.node(target)?.as_ref())?.target.clone(),
-        ))
-    }
-    fn control_caption(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        Ok(AutoValue::Text(self.node(target)?.caption.borrow().clone()))
-    }
-    fn control_put_caption(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        let node = self.node(target)?;
-        let AutoValue::Text(value) = call.arg(0) else {
-            return values::mismatch();
-        };
-        *node.caption.borrow_mut() = value.clone();
-        Ok(AutoValue::Empty)
-    }
-    fn control_action(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        Ok(AutoValue::Text(self.node(target)?.action.borrow().clone()))
-    }
-    fn control_put_action(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        let node = self.node(target)?;
-        let AutoValue::Text(value) = call.arg(0) else {
-            return values::mismatch();
-        };
-        *node.action.borrow_mut() = value.clone();
-        Ok(AutoValue::Empty)
-    }
-    fn control_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        self.node(target)?.deleted.set(true);
-        Ok(AutoValue::Empty)
-    }
-    fn control_add(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let _ = (target, call);
-        let node = self.node(target)?;
-
-        let role = match values::number(call.arg(0))? as i32 {
-            1 => Role::Button,
-            10 => Role::Popup,
-            _ => return Err(AutoError::not_modelled(call.label(), "dc-snz.2")),
-        };
-        let missing = |v: &AutoValue| matches!(v, AutoValue::Missing | AutoValue::Empty);
-        if (!missing(call.arg(1)) && values::number(call.arg(1))? != 1.0)
-            || !missing(call.arg(2))
-            || (!missing(call.arg(4)) && values::number(call.arg(4))? == 0.0)
-        {
-            return Err(AutoError::not_modelled(call.label(), "dc-snz.2"));
-        }
-        let mut before = node.children.borrow().len();
-        if !missing(call.arg(3)) {
-            let n = values::number(call.arg(3))?;
-            let children = self.children(&node);
-            if n < 1.0 || n.fract() != 0.0 || n > (children.len() + 1) as f64 {
-                return failure(E_INVALIDARG);
-            }
-            if let Some(child) = children.get(n as usize - 1) {
-                before = node
-                    .children
-                    .borrow()
-                    .iter()
-                    .position(|key| *key == Self::key(child))
-                    .unwrap();
-            }
-        }
-        let child = self.make(node.target.clone(), role)?;
-        node.children.borrow_mut().insert(before, Self::key(&child));
-        Ok(AutoValue::Object(child.target.clone()))
     }
     fn addin_description(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
         let _ = (target, call);

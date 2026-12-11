@@ -41,7 +41,7 @@ impl BookRunner for OwnedBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.run_here(name, request, arguments))
     }
-    fn run_on_key(&self, procedure: &str) -> Reply {
+    fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.application_run(procedure, &[]))
     }
     fn knows(&self, request: &str) -> bool {
@@ -125,7 +125,7 @@ impl BookRunner for LentBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.events()?.run_here(name, request, arguments)
     }
-    fn run_on_key(&self, procedure: &str) -> Reply {
+    fn run_registered_macro(&self, procedure: &str) -> Reply {
         let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
         let model = &events.automation;
         let workbook = model.workbook_identity()?;
