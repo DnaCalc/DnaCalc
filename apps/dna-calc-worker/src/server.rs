@@ -7769,6 +7769,57 @@ mod tile_tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn large_sheet_geometry_commits_with_its_tiles() {
+        let mut server = Server::new();
+        let sheet = server.book().sheets()[0].id;
+        let wire_sheet = Sheet::of(sheet);
+        enter(&mut server, "Visible with custom row sizes");
+        subscribe(&mut server, 11);
+        let mut mirror = ViewMirror::default();
+        let first = receive(&mut mirror, projection_events(&mut server));
+        let old = mirror.geometry(sheet).unwrap().clone();
+        server.handle(Request::TileAck(first), None).reply.unwrap();
+
+        let edits = (1..=5_000)
+            .map(|row| {
+                let height = if row % 2 == 0 { 19.0 } else { 21.0 };
+                let format = calc_host::AxisFormat::new(Some(height), false, false).unwrap();
+                let edit = calc_host::AxisFormatEdit::new(sheet, calc_host::Axis::Rows, row, format).unwrap();
+                calc_host::CellEdit::AxisFormat(edit)
+            })
+            .collect();
+        let result = server.book_mut().dispatch(SkinIntent::Edit { edits });
+        assert!(result.accepted(), "{result:?}");
+        let expected = server.geometry(wire_sheet).rows;
+        assert_eq!(expected.len(), 5_000);
+        server.collect();
+        let events = projection_events(&mut server);
+        assert!(!events.iter().any(|e| matches!(e, Event::ProjectionFailed { .. })), "{events:?}");
+        let mut geometry_fragments = 0;
+        for event in events {
+            match event {
+                Event::TileAdmission(stamp) => { mirror.admit(stamp).unwrap(); }
+                Event::Tiles(batch) => {
+                    geometry_fragments += usize::from(!batch.geometry.is_empty());
+                    let bytes = wire::encode_tiles(&batch).unwrap();
+                    assert!(bytes.len() <= wire::MAX_TILE_BYTES);
+                    mirror.stage(&wire::decode_tiles(&bytes).unwrap()).unwrap();
+                    assert_eq!(mirror.geometry(sheet), Some(&old));
+                }
+                Event::TileCompletion(barrier) => {
+                    assert_eq!(mirror.complete(barrier), Ok(TileApply::Applied(barrier)));
+                }
+                other => panic!("Unexpected publication event {other:?}"),
+            }
+        }
+        assert!(geometry_fragments > 1);
+        assert_eq!(mirror.geometry(sheet).unwrap().rows, expected);
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        assert_eq!(mirror.cell(at).unwrap().text, "Visible with custom row sizes");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fragmented_spills_shrink_atomically_through_the_application_codec() {
         let mut server = Server::new();
         enter(&mut server, "=SEQUENCE(600)");
