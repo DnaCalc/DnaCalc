@@ -2608,10 +2608,9 @@ fn workbook_names_keep_their_identity_and_resolve_through_the_workbook_binder() 
         .unwrap())
     );
     assert_eq!(text(&model, &name, "Name"), "InputBlock");
-    assert_eq!(
-        text(&model, &name, "RefersTo"),
-        format!("='{sheet}'!$A$10:$B$11")
-    );
+    let formula = format!("='{sheet}'!$A$10:$B$11");
+    assert_eq!(text(&model, &name, "RefersTo"), formula);
+    assert_eq!(text(&model, &name, "RefersToLocal"), formula);
     let referred = obj(invoke(&model, &name, "RefersToRange", vec![]).unwrap());
     assert_eq!(text(&model, &referred, "Address"), "$A$10:$B$11");
     let node = host
@@ -3043,6 +3042,36 @@ fn names_index_order_is_alphabetical_and_local_names_cannot_silently_shadow_a_he
     // The listing now includes the sheet-local name (one more than the global ones defined above).
     let listed = invoke(&model, &names, "Count", vec![]).unwrap();
     assert!(matches!(listed, AutoValue::I4(n) if n >= 2), "{listed:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_refers_to_local_requires_supported_formula_syntax() {
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                locale: Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::DeDe)),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    let name = obj(invoke_kind(
+        &model,
+        &names,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
+    ).unwrap());
+    assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
+    assert!(matches!(
+        invoke(&model, &name, "RefersToLocal", vec![]),
+        Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
+    ));
 }
 
 // The E6 inputs/answers are retained in calc-xll-reference's three independent Excel runs.

@@ -84,6 +84,7 @@ impl WorkbookAutomation {
         handlers.on("Names", "_Default", InvokeKind::Method, Self::names_item);
         handlers.on("Name", "Name", InvokeKind::Get, Self::name_text);
         handlers.on("Name", "RefersTo", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToLocal", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToRange", InvokeKind::Get, Self::name_range);
         handlers.on(
             "Name",
@@ -673,7 +674,15 @@ impl WorkbookAutomation {
         })
     }
     fn name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_name(target, call, |_, _, definition| {
+        self.with_name(target, call, |_, meta, definition| {
+            if call.member.name == "RefersToLocal"
+                && !super::formula::local_formula_syntax_is_invariant(meta.formats.profile)
+            {
+                return Err(AutoError::not_modelled(
+                    "Name.RefersToLocal for this language or separators",
+                    OWNER,
+                ));
+            }
             Ok(AutoValue::text(&format!("={}", definition.formula)))
         })
     }
