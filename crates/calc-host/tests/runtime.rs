@@ -5,7 +5,7 @@ use calc_host::{
     *,
 };
 use calc_object_model::profile::ApplicationHost;
-use calc_value::CellKey;
+use calc_value::{CellKey, GridArea};
 use calc_host::automation::{Actor, CallerContext, FileOrigin, Grant};
 use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
 use std::{
@@ -402,6 +402,47 @@ fn runtime_zoom_and_scroll_are_what_the_window_reads() {
     // The object model's setter is the same command.
     model.invoke(&window, &window_call(&window, "Zoom", InvokeKind::Put, vec![AutoValue::I4(80)])).unwrap();
     assert!(matches!(read("Zoom"), AutoValue::I4(80)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn window_visible_range_uses_only_its_displayed_worksheet() {
+    let runtime = HostRuntime::new();
+    let bytes = calc_doc::blank_package_for_sheets(&["First", "Second"]).unwrap();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    ));
+    let model = Rc::new(WorkbookAutomation::with_runtime(Rc::new(SharedHost { session: session.clone() }), &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.bind_session(workbook, session.clone());
+    let (sheet, other_sheet) = {
+        let held = session.borrow();
+        let sheets = held.host().sheets();
+        (sheets[0].id(), sheets[1].id())
+    };
+    let window = obj_of(get(&model, "ActiveWindow"));
+    let visible_range = |window: &ObjectRef| {
+        model.invoke(window, &window_call(window, "VisibleRange", InvokeKind::Get, vec![]))
+    };
+    let unavailable = |reply| assert!(matches!(reply, Err(AutoError::NotModelled { .. })));
+    unavailable(visible_range(&window));
+
+    let area = GridArea::new(CellKey::new(sheet, 5, 3).unwrap(), CellKey::new(sheet, 13, 12).unwrap()).unwrap();
+    runtime.report_window_visible_range(workbook, 1, Some(area));
+    let range = obj_of(visible_range(&window).unwrap());
+    let address = model.invoke(&range, &call(&range, "Address")).unwrap();
+    assert_eq!(address.as_text().as_deref(), Some("$C$5:$L$13"));
+
+    runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet: other_sheet }).unwrap();
+    unavailable(visible_range(&window));
+    runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet }).unwrap();
+
+    assert_eq!(runtime.open_window(workbook), Some(2));
+    unavailable(visible_range(&obj_of(get(&model, "ActiveWindow"))));
+    runtime.report_window_visible_range(workbook, 1, None);
+    unavailable(visible_range(&window));
 }
 
 /// dc-29zzx (HOST_LAYERS 5.5): Zoom and Scroll view commands name the window they act on; a command for window 2

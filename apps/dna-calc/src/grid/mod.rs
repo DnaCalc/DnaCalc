@@ -469,6 +469,53 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     let subscription: StoredValue<Option<(u64, u64)>> = StoredValue::new(None);
     let scroller: NodeRef<leptos::html::Div> = NodeRef::new();
     let layer: NodeRef<leptos::html::Div> = NodeRef::new();
+    if ctx.index == 0 {
+        // The host can answer VisibleRange from the displayed cells rather than from
+        // the wider tile subscription or the worksheet's used range.
+        let reported = StoredValue::new(None);
+        Effect::new(move |_| {
+            let workbook = controller.summary.with(|summary| summary.workbook);
+            if workbook == 0 {
+                return;
+            }
+            let unsplit = ctx.layout.with(|layout| {
+                layout.split.is_none() && layout.frozen_rows == 0 && layout.frozen_columns == 0
+            });
+            let area = controller.sheet.get().and_then(|sheet| {
+                if !unsplit
+                    || !ctx.loaded.get()
+                    || ctx.source.get() != Some((controller.generation.get(), sheet))
+                    || scroller.get().is_none()
+                {
+                    return None;
+                }
+                let v = viewport.get();
+                metrics.with(|m| {
+                    let (top, bottom) = visible_row_range(m, &v, MAX_ROW)?;
+                    let (left, right) = visible_col_range(m, &v, MAX_COLUMN)?;
+                    let first = CellKey::new(sheet, top, left).ok()?;
+                    let last = CellKey::new(sheet, bottom, right).ok()?;
+                    GridArea::new(first, last).ok().map(wire::Area::of)
+                })
+            });
+            let reading = Some((workbook, area));
+            if reported.get_value() != reading {
+                reported.set_value(reading);
+                controller.ask_result(
+                    wire::Request::ReportWindowVisibleRange { workbook, area },
+                    |_| {},
+                );
+            }
+        });
+        on_cleanup(move || {
+            if let Some((workbook, Some(_))) = reported.try_get_value().flatten() {
+                controller.ask_result(
+                    wire::Request::ReportWindowVisibleRange { workbook, area: None },
+                    |_| {},
+                );
+            }
+        });
+    }
     let assist = controller.assist.another_field();
     controller.register_editor_surface(
         dna_calc_model::SurfaceDescriptor::editor_with_navigation(EditOrigin::Cell, SkinId::Grid),
