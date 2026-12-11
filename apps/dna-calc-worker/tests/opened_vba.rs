@@ -190,7 +190,7 @@ End Function
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_evbtt_forms_checkbox_toggles_before_running_its_assignment() {
+fn worksheet_forms_controls_run_saved_standard_module_assignments() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use calc_doc::model::{ChartAnchor, DrawingPoint, FormControl, WorkbookOp};
     use calc_host::{CellInput, value::CellKey};
@@ -198,16 +198,23 @@ fn dc_evbtt_forms_checkbox_toggles_before_running_its_assignment() {
     use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
     use support::d1;
 
-    let package = source_vba_package(&[SourceModule {
-        name: "ControlActions",
-        kind: SourceModuleKind::Standard,
-        source: r#"
+    let package = source_vba_package(&[
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub SheetAction()\n Me.Range(\"D1\").Value2 = \"sheet action\"\nEnd Sub",
+        },
+        SourceModule {
+            name: "ControlActions",
+            kind: SourceModuleKind::Standard,
+            source: r#"
 Public Sub RecordClick()
     Range("D1").Value2 = Application.Caller
     Range("D2").Value2 = Range("B1").Value2
 End Sub
 "#,
-    }]).unwrap();
+        },
+    ]).unwrap();
     let loaded = d1::load(&package);
     let sheet = d1::sheet(&loaded, "Sheet1");
     let point = |column, row| DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
@@ -240,7 +247,25 @@ End Sub
         link: Some("$B$1".into()),
         ..checkbox.clone()
     };
-    let edited = d1::edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: vec![checkbox, linked] }]);
+    let button = FormControl {
+        id: 1027,
+        name: "Record button".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 5), to: point(2, 6) },
+        kind: "Button".into(),
+        macro_name: Some("[0]!ControlActions.RecordClick".into()),
+        ..checkbox.clone()
+    };
+    let sheet_button = FormControl {
+        id: 1028,
+        name: "Sheet button".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 6), to: point(2, 7) },
+        macro_name: Some("[0]!Sheet1.SheetAction".into()),
+        ..button.clone()
+    };
+    let edited = d1::edited(&loaded, vec![WorkbookOp::SetControls {
+        sheet,
+        controls: vec![checkbox, linked, button, sheet_button],
+    }]);
     let (package, _) = d1::save_model(&loaded, &edited);
 
     for level in [MacroSecurity::Guarded, MacroSecurity::Unguarded] {
@@ -263,10 +288,18 @@ End Sub
         let Reply::Done { outcome, .. } = click(&mut server, 1025).unwrap() else { panic!("checkbox edit") };
         assert!(outcome.committed);
         assert_eq!(checked(&mut server, 1025), "Checked");
+        assert!(click(&mut server, 1027).is_err());
         assert!(input(&server, 1, 4).is_none());
 
         server.execute_current(Request::SetMacroSecurity { level }, None).reply.unwrap();
         server.execute_current(Request::EnableMacros, None).reply.unwrap();
+        let Reply::VbaRun(report) = click(&mut server, 1027).unwrap() else { panic!("button outcome") };
+        assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+        assert!(report.workbook.committed);
+        assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "Record button"));
+        let Reply::VbaRun(report) = click(&mut server, 1028).unwrap() else { panic!("sheet button outcome") };
+        assert!(matches!(report.outcome, VbaOutcome::Refused { ref owner, .. } if owner == "dc-zu9zr"), "{report:?}");
+        assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "Record button"));
         for (id, caller, expected) in [
             (1025, "Unlinked choice", "Unchecked"),
             (1026, "Linked choice", "Checked"),

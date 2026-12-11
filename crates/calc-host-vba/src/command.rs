@@ -64,6 +64,19 @@ pub struct InvocationRecord {
     pub dialogs: Vec<DialogCall>,
 }
 
+enum ShapeClick<'a> {
+    Drawing(&'a str),
+    FormsButton(&'a str),
+}
+
+fn shape_refusal(member: String, owner: &str) -> Outcome {
+    Outcome::Refused {
+        reason: format!("DNA Calc does not model {member} yet ({owner})"),
+        member,
+        owner: owner.to_owned(),
+    }
+}
+
 /// `DNA Calc does not model {what} yet ({owner})` back into its parts.
 fn split_refusal(reason: &str) -> (String, String) {
     let body = reason.strip_prefix("DNA Calc does not model ").unwrap_or(reason);
@@ -225,13 +238,19 @@ impl WorkbookEvents {
         {
             let assignment = assignment.clone();
             let caller = checkbox.name.clone();
-            return Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)));
+            return Ok(self.run_procedure_inner(
+                session, &assignment, &[], answers, Some(ShapeClick::Drawing(&caller)),
+            ));
         }
         if let Some(button) = host.model().definitions().controls(sheet).iter()
-            .find(|control| control.id == id && control.kind == "Button" && control.macro_name.is_some())
+            .find(|control| control.id == id && !control.hidden && control.kind == "Button")
+            && let Some(assignment) = &button.macro_name
         {
-            let member = format!("Forms button click ({})", button.name);
-            return Ok(self.record_shape_refusal(member, "dc-zu9zr"));
+            let assignment = assignment.clone();
+            let caller = button.name.clone();
+            return Ok(self.run_procedure_inner(
+                session, &assignment, &[], answers, Some(ShapeClick::FormsButton(&caller)),
+            ));
         }
         let shape = host.shapes(sheet).iter().find(|shape| shape.id == id && !shape.hidden)
             .ok_or_else(|| "The drawing is unavailable.".to_owned())?;
@@ -241,18 +260,16 @@ impl WorkbookEvents {
         if shape.kind != calc_host::ShapeKind::Shape {
             return Ok(self.record_shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf"));
         }
-        Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)))
+        Ok(self.run_procedure_inner(
+            session, &assignment, &[], answers, Some(ShapeClick::Drawing(&caller)),
+        ))
     }
 
     fn record_shape_refusal(&self, member: String, owner: &str) -> InvocationRecord {
         let record = InvocationRecord {
             entry: member.clone(),
             kind: InvocationKind::ShapeClick,
-            outcome: Outcome::Refused {
-                reason: format!("DNA Calc does not model {member} yet ({owner})"),
-                member,
-                owner: owner.to_owned(),
-            },
+            outcome: shape_refusal(member, owner),
             denials: vec![],
             allowed: 0,
             dialogs: vec![],
@@ -296,11 +313,21 @@ impl WorkbookEvents {
         request: &str,
         arguments: &[ProcedureArg],
         answers: Option<&DialogAnswers>,
-        shape: Option<&str>,
+        shape: Option<ShapeClick<'_>>,
     ) -> InvocationRecord {
-        let (kind, entry) = match shape {
-            Some(_) => (InvocationKind::ShapeClick, self.resolve_shape_action(request)),
-            None => (InvocationKind::Command, self.resolve(request).map_err(Outcome::NotCallable)),
+        let (kind, entry, caller) = match shape {
+            Some(ShapeClick::Drawing(name)) => (
+                InvocationKind::ShapeClick, self.resolve_shape_action(request), Some(name),
+            ),
+            Some(ShapeClick::FormsButton(name)) => {
+                let entry = self.resolve_shape_action(request).ok().filter(|entry| {
+                    self.module_kinds.get(&entry.module.to_ascii_lowercase())
+                        == Some(&calc_vba::events::ModuleKind::Standard)
+                });
+                let entry = entry.ok_or_else(|| shape_refusal(format!("Forms button click ({name})"), "dc-zu9zr"));
+                (InvocationKind::ShapeClick, entry, Some(name))
+            }
+            None => (InvocationKind::Command, self.resolve(request).map_err(Outcome::NotCallable), None),
         };
         let record = match entry {
             Err(outcome) => InvocationRecord {
@@ -321,7 +348,7 @@ impl WorkbookEvents {
                         let call = || self.project.run_procedure_recorded(
                             &entry.module, &entry.name, arguments, self.max_steps,
                         );
-                        match shape {
+                        match caller {
                             Some(name) => WorkbookAutomation::with_shape_caller(name, call),
                             None => call(),
                         }
