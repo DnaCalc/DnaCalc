@@ -836,15 +836,6 @@ pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::add(&product, &load(c), CW), CW)
 }
 
-/// `RN53(RN64(RN64(a b) + RN64(c d)))` (or with the second product subtracted): both products in
-/// the registers, one store (a complex product's part compiled for the x87; dc-c2jb9).
-pub(crate) fn excel_x87_two_products(a: f64, b: f64, c: f64, d: f64, subtract: bool) -> f64 {
-    let first = Native::mul(&load(a), &load(b), CW);
-    let second = Native::mul(&load(c), &load(d), CW);
-    let sum = if subtract { Native::sub(&first, &second, CW) } else { Native::add(&first, &second, CW) };
-    Native::store(&sum, CW)
-}
-
 /// `RN53(RN64(RN64(a - b) + c))`: the difference stays in the register and is added to `c`,
 /// one store to binary64 (an accumulator `c += a - b` compiled for the x87).
 pub(crate) fn excel_x87_sub_add(a: f64, b: f64, c: f64) -> f64 {

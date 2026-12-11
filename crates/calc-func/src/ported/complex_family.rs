@@ -96,14 +96,16 @@ impl ParsedComplex {
     pub(crate) fn sub(self, other: Self) -> Self {
         Self::new(self.re - other.re, self.im - other.im, None)
     }
-    /// Each part's two products and their sum or difference in the x87 registers, one store
-    /// (dc-c2jb9, lane cbn1: the sweep's real IMPRODUCT row of seven factors is
-    /// 7.1767166915624E+28 that way and 7.17671669156239E+28 with binary64 products).
+    /// Each product is the x87 one stored to binary64, and each part their stored x87 sum or
+    /// difference (dc-c2jb9, lane cbn1: the sweep's real IMPRODUCT row of seven factors is
+    /// 7.1767166915624E+28 that way, 7.17671669156239E+28 with binary64 products; 1,500 of
+    /// 1,500 fresh complex products of two to seven factors match, where keeping both products
+    /// in the registers before one store matched 1,428).
     pub(crate) fn mul(self, other: Self) -> Self {
-        use crate::ported::excel_numeric::excel_x87_two_products;
+        use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         Self::new(
-            excel_x87_two_products(self.re, other.re, self.im, other.im, true),
-            excel_x87_two_products(self.re, other.im, self.im, other.re, false),
+            excel_x87_sub(excel_x87_mul(self.re, other.re), excel_x87_mul(self.im, other.im)),
+            excel_x87_add(excel_x87_mul(self.re, other.im), excel_x87_mul(self.im, other.re)),
             None,
         )
     }
