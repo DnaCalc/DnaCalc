@@ -92,6 +92,7 @@ impl WorkbookAutomation {
         on("ListObject", "TableStyle", Put, Self::table_put_style);
         on("ListObject", "ListColumns", Get, Self::table_columns);
         on("ListObject", "ListRows", Get, Self::table_rows);
+        on("ListColumns", "Add", Method, Self::columns_add);
         on("ListColumns", "Count", Get, Self::columns_count);
         on("ListColumns", "Item", Get, Self::columns_item);
         on("ListColumns", "_Default", Get, Self::columns_item);
@@ -1015,6 +1016,43 @@ impl WorkbookAutomation {
     fn table_rows(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.table_child(target, "ListRows", ReportItem::ListRows)
+    }
+    fn columns_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        let position = call.arg(0);
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let part = Self::table_part(target)?;
+        let mut index = 0;
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            let count = table.columns.len() as i64;
+            let position = if position.is_missing() {
+                count + 1
+            } else {
+                geometry::integer(position)?
+            };
+            if !(1..=count + 1).contains(&position) {
+                return Err(AutoError::excel(1004, "The table column position is outside the table"));
+            }
+            index = (position - 1) as u32;
+            let first = table.area.first();
+            let last = table.area.last();
+            CellKey::new(sheet, last.row(), last.column() + 1)
+                .map_err(|_| AutoError::excel(1004, "There is no room to add a column"))?;
+            let column = first.column() + index;
+            let cells = GridArea::new(
+                CellKey::new(sheet, first.row(), column).unwrap(),
+                CellKey::new(sheet, last.row(), column).unwrap(),
+            ).unwrap();
+            Ok(WorkbookCommand::Table {
+                revision: session.host().revision().get(),
+                change: TableChange::InsertColumn { part: part.clone(), cells },
+            })
+        })?;
+        Ok(report(workbook, sheet, "ListColumn", ReportItem::ListColumn(part, index)))
     }
     fn columns_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

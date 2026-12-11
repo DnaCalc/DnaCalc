@@ -7303,7 +7303,7 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
 fn package_with_part(name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_part_from(&calc_host::blank_package(), name, rewrite)
 }
-fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
+pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_parts_from(blank, name, rewrite, &[])
 }
 // The same retained-source fixture adapter also appends parts for relationship admission cases.
