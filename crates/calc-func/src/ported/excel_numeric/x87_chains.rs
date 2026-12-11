@@ -184,10 +184,16 @@ fn exp_running_argument<F: Fpu>(start: f64, terms: &[f64]) -> (f64, f64) {
     (stored, dropped)
 }
 
-/// F.DIST's density: [`excel_exp_running`], with the stored correction `1 + (registers - stored)`
-/// divided by `x` and stored before it multiplies the exponential. Read from Excel 16.0.20625
-/// (dc-j9k.73): on runs of 1,500 adjacent `x` at four pairs of degrees of freedom, dividing the
-/// product by `x` gave 882, 795, 934 and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+/// F.DIST's density: [`excel_exp_running`], with the stored correction divided by `x` and stored
+/// before it multiplies the exponential. Read from Excel 16.0.20625 (dc-j9k.73): on runs of 1,500
+/// adjacent `x` at four pairs of degrees of freedom, dividing the product by `x` gave 882, 795, 934
+/// and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+///
+/// The correction is EXP of what the stores dropped, as for the binomial masses (dc-je54t), not
+/// the stored `1 + dropped` (dc-2ay1o, lane fxd1): the two differ only where `1 + dropped` rounds
+/// twice, to a 64-bit tie and then to a binary64 tie. All 8 recorded F.DIST(x, 215, 345, FALSE)
+/// rows 1 or 2 ulp low have `dropped = 2^-53 + 2^-64` exactly, where `1 + dropped` stores 1 and
+/// Excel's factor is `1 + 2^-52`; the full bank's other 5,756 F.DIST rows keep their answers.
 pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
     exp_running_over::<Native>(start, terms, x)
 }
@@ -199,7 +205,7 @@ fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
     // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
     // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
     F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
 }

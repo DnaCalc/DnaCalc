@@ -1219,6 +1219,27 @@ mod tests {
         }
     }
 
+    /// The density's correction is EXP of the dropped part (dc-2ay1o, lane fxd1, Excel 16.0.20625
+    /// through Touchstone, recorded rows of the cs2 bank): at these x the dropped part is exactly
+    /// 2^-53 + 2^-64 and the stored `1 + dropped` double-rounded to 1, 1 or 2 ulp low.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_density_correction_is_exp_of_the_dropped_part() {
+        for (x, excel) in [
+            (0x3feffc45ab4e3392_u64, 0x4009f5a5a2069748_u64),
+            (0x3feffc45ab4e33d0, 0x4009f5a5a206967a),
+            (0x3feffc45ab4e33d9, 0x4009f5a5a206974b),
+            (0x3feffc45ab4e33ef, 0x4009f5a5a206972e),
+            (0x3feffc45ab4e33f8, 0x4009f5a5a20696ad),
+            (0x3feffc45ab4e3417, 0x4009f5a5a2069761),
+            (0x3feffc45ab4e3455, 0x4009f5a5a2069776),
+            (0x3feffc45ab4e345e, 0x4009f5a5a2069611),
+        ] {
+            let got = f_pdf_kernel(f64::from_bits(x), 215.0, 345.0).expect("a finite density").to_bits();
+            assert_eq!(got, excel, "F.DIST({x:#018x}, 215, 345, FALSE) = {got:#018x}, Excel {excel:#018x}");
+        }
+    }
+
     // BUG-FUNC-039 item 2: df exactly 1e10 must be admitted; df > 1e10 rejected.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
