@@ -928,6 +928,39 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625.20174 through Touchstone (dc-j9k.821; smart fuzzer seed 20261212, cluster C01,
+    /// 2,464 rows of Excel #NUM! where we answered 0): the cumulative at shapes beside 2^52 with fewer
+    /// than 39 failures. The arm is bup then bgrat (`b0 = f + 1 < 40`, `b0 x0 > 0.7`, no swap while
+    /// `lambda >= 0`), and bup's shift-sum coefficients `(a + b + i) / (a + 1 + i)` overflow, so the
+    /// sum is NaN. Excel's #NUM! runs from the bpser edge `35 p = 0.7` to the swap at `lambda = 0`
+    /// whether the density is normal, subnormal or zero: the flushed zero still multiplies the sum,
+    /// and bgrat's `total < 2^-970` test lets the NaN through. With `f + 1 = 40` bfrac answers.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_821_overflowed_shift_sum_is_num_to_the_swap() {
+        let two52 = f64::from_bits(0x4330_0000_0000_0000);
+        let f34 = f64::from_bits(0x4041_0000_0000_0001);
+        for &(f, s, p, cumulative, expected) in &[
+            // The cluster's minimal and worst representatives.
+            (f34, f64::from_bits(0x4300_0000_0000_0000), 0x3fef_ffff_ffff_fc14_u64, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            // Edges in p: the bpser edge at 0.02 and the swap at 1 - 69.5 * 2^-53.
+            (f34, two52, 0x3f94_7ae1_47ae_147a, true, Ok(0.0)),
+            (f34, two52, 0x3f94_7ae1_47ae_147b, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_ffba, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_ffbb, true, Ok(f64::from_bits(0x3fe0_5d09_e3c4_fb00))),
+            // Edge in s, both sides #NUM!; edge in f at 39 failures; the mass beside it.
+            (f34, f64::from_bits(0x4330_00ed_c64f_0e3b), 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (f34, f64::from_bits(0x4330_00ed_c64f_0e3c), 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (f64::from_bits(0x4043_7fff_ffff_ffff), two52, 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (39.0, two52, 0x3fef_ffff_ffff_f9e6, true, Ok(f64::from_bits(0x0753_066e_350a_0cd7))),
+            (f34, two52, 0x3fef_ffff_ffff_f9e6, false, Ok(f64::from_bits(0x05f2_070b_f855_46c8))),
+        ] {
+            let got = negbinom_dist_kernel(f, s, f64::from_bits(p), cumulative);
+            assert_eq!(got, expected, "NEGBINOM.DIST({f}, {s:e}, {p:#018x}, {cumulative})");
+        }
+    }
+
     /// Excel 16.0.20625.20142 (dc-j9k.821, Touchstone frozen SHA-256 `9a260d425b30c3cb` and
     /// `401d1feb3af60c47`): `bfrac` does not skip the continued fraction when `bf == 0`. Modified
     /// Lentz checks `|del - 1| <= 10 * EPS` at `iter = 0` (`del_0 = st(st(b0 + 1e30) * st(1 / b0))`):

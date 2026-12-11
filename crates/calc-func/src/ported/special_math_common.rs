@@ -1340,24 +1340,19 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
             // (dc-j9k.45.1: verified to 1 ULP across 9 independent `b0 < 0.25` transitions where
             // `scale > 1` would otherwise magnify a subnormal density into a normal first term,
             // including `a = 1015, b = 2.001` where `exp(stored)` is normal and `density` is subnormal).
-            if density.is_subnormal() {
-                return 0.0;
-            }
+            // Each flush below leaves a zero that still multiplies the shift sum: a sum whose
+            // coefficients overflowed then makes the zero NaN, #NUM! (dc-j9k.821: NEGBINOM.DIST(34,
+            // 2^52, p, TRUE) for p from 0.02 to the swap at lambda = 0, density normal, subnormal or 0).
+            let density = crate::ported::beta_gamma_stats_family::flush_subnormal(density);
             let xy = excel_x87_mul(x, y);
             d = 1.0;
             // The division store flushes before the density multiplier.
             // At the minimum normal coordinate it leaves the bgrat seed zero.
-            let scale = excel_x87_div(xy, a);
-            if scale.is_subnormal() {
-                return 0.0;
-            }
-            let first = excel_x87_mul(scale, density);
+            let scale = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_div(xy, a));
             // Excel flushes the stored first term `(x * y / a) * density` before
             // the recurrence (dc-iuwct.63: measured at b0 = 0.5, 0.1, 0.01 where
             // `x * y * density` is already subnormal while `first` is normal).
-            if first.is_subnormal() {
-                return 0.0;
-            }
+            let first = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_mul(scale, density));
             // One finite-recurrence sum for every `n >= 2` (dc-j9k.55, dc-j9k.45; lane lb1): the
             // twenty-step shift before bgrat (b <= 1) and the b-reduction loop (b > 1) share it.
             // Coefficients are stored binary64; the terms up to TOMS 708's largest term are a
