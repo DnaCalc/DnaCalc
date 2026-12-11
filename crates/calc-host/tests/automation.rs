@@ -19668,6 +19668,41 @@ fn dc_xki2a__auto_filter_uses_displayed_file_values_without_calculating() {
     assert_eq!(filter.filtered_rows, [3].into());
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host,
+        (3, 3),
+        &[&["Item", "Quantity"], &["a", "5"], &["b", "15"], &["c", "25"]],
+    );
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D6"), Some(1)).unwrap());
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    let filter = |args| invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, args);
+    let shown = || invoke(&model, &table, "ShowAutoFilter", vec![]).unwrap();
+
+    filter(vec![AutoValue::I4(2), AutoValue::text(">10")]).unwrap();
+    {
+        let session = host.session.borrow();
+        let definitions = session.host().model().definitions();
+        let table = &definitions.tables()[0];
+        let table_filter = table.filter.as_ref().unwrap();
+        assert_eq!(table_filter.filtered_rows, [4].into());
+        assert_eq!(table_filter.columns.keys().copied().collect::<Vec<_>>(), [4]);
+        assert!(definitions.auto_filter(table.sheet).is_none());
+    }
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    assert!(matches!(filter(vec![AutoValue::I4(3)]), Err(AutoError::Excel { number: 1004, .. })));
+    let body_cell = range(&model, "D4");
+    invoke_kind(&model, &body_cell, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(shown(), AutoValue::Bool(false)));
+    filter(vec![AutoValue::I4(1), AutoValue::text("b")]).unwrap();
+    let session = host.session.borrow();
+    let table_filter = session.host().model().definitions().tables()[0].filter.as_ref().unwrap();
+    assert_eq!(table_filter.filtered_rows, [4, 6].into());
+}
+
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
 /// host's own AutoFilter command; Worksheet.AutoFilterMode, FilterMode and ShowAllData read and clear it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -194,13 +194,18 @@ impl WorkbookAutomation {
         self.mutate_range_with_owner(target, call, OWNER, |session, range| {
             let mut area = range.areas()[0];
             let sheet = area.sheet();
-            let existing = session
-                .host()
-                .model()
-                .definitions()
-                .auto_filter(sheet)
-                .map(|f| f.area);
-            if area.cell_count() == 1 && existing.is_none() {
+            let definitions = session.host().model().definitions();
+            let table = definitions.tables().iter().find(|table| {
+                table.area == area || (area.cell_count() == 1 && table.area.contains(area.first()))
+            });
+            let existing = table.map_or_else(
+                || definitions.auto_filter(sheet),
+                |table| table.filter.as_ref(),
+            ).map(|filter| filter.area);
+            if let Some(table) = table {
+                area = crate::filter::table_filter_area(table).ok_or_else(error_1004)?;
+                self.guard_area(session, area)?;
+            } else if area.cell_count() == 1 && existing.is_none() {
                 area = crate::filter::current_region(session.host().model(), area.first());
                 // The widened region is what the filter's header buttons and hidden rows touch.
                 self.guard_area(session, area)?;
@@ -230,11 +235,17 @@ impl WorkbookAutomation {
                     }
                 }
             };
-            Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
-                sheet,
-                revision: session.host().revision().get(),
-                change,
-            }))
+            let revision = session.host().revision().get();
+            let command = match table {
+                Some(table) => WorkbookCommand::TableFilter {
+                    sheet,
+                    revision,
+                    part: table.part.clone(),
+                    change,
+                },
+                None => WorkbookCommand::AutoFilter { sheet, revision, change },
+            };
+            Ok(SessionCommand::Command(command))
         })?;
         Ok(AutoValue::Bool(true))
     }

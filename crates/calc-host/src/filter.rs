@@ -61,14 +61,7 @@ pub fn prepare_filter_toggle(
         let change = if table.filter.is_some() {
             FilterChange::Remove
         } else {
-            let end = table.area.last();
-            let last_data_row = end
-                .row()
-                .checked_sub(table.totals_rows)
-                .filter(|&row| row > table.area.first().row() && table.header_rows > 0)
-                .ok_or("The table must have a header and data rows")?;
-            let last = CellKey::new(sheet, last_data_row, end.column()).expect("inside the table");
-            let area = GridArea::new(table.area.first(), last).expect("an ordered table range");
+            let area = table_filter_area(table).ok_or("The table must have a header and data rows")?;
             FilterChange::Enable { area }
         };
         return prepare_for(host, sheet, revision, Some(&table.part), change);
@@ -84,6 +77,16 @@ pub fn prepare_filter_toggle(
         FilterChange::Enable { area }
     };
     prepare(host, sheet, revision, change)
+}
+
+pub(crate) fn table_filter_area(table: &calc_doc_model::Table) -> Option<GridArea> {
+    let end = table.area.last();
+    let last_data_row = end
+        .row()
+        .checked_sub(table.totals_rows)
+        .filter(|&row| row > table.area.first().row() && table.header_rows > 0)?;
+    let last = CellKey::new(table.sheet, last_data_row, end.column()).ok()?;
+    GridArea::new(table.area.first(), last).ok()
 }
 
 /// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
