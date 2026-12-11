@@ -19938,26 +19938,58 @@ fn cell_command_bar_filters_the_active_table_column_by_the_literal_value() {
     );
     tables_add(&model, &sheet, &range(&model, "A1:B4"), Some(1)).unwrap();
     select_cells(&host, (2, 2), (2, 2));
-    let bars = obj(invoke(&model, &model.application(), "CommandBars", vec![]).unwrap());
-    let cell = obj(invoke(&model, &bars, "Item", vec![AutoValue::text("Cell")]).unwrap());
-    assert_eq!(text(&model, &cell, "Name"), "Cell");
-    let action = obj(invoke_kind(
-        &model,
-        &cell,
-        "FindControl",
-        InvokeKind::Method,
-        vec![
-            AutoValue::Missing, AutoValue::I4(12232), AutoValue::Missing,
-            AutoValue::Missing, AutoValue::Bool(true),
-        ],
-    ).unwrap());
-    invoke_kind(&model, &action, "Execute", InvokeKind::Method, vec![]).unwrap();
+    execute_cell_filter(&model, 12232);
     let session = host.session.borrow();
     let defs = session.host().model().definitions();
     let filter = defs.tables()[0].filter.as_ref().unwrap();
     assert_eq!(filter.filtered_rows, [3].into());
     assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [2]);
-    assert!(defs.auto_filter(at(&host, 2, 2).sheet()).is_none());
+    assert!(defs.auto_filter(defs.tables()[0].sheet).is_none());
+}
+
+fn execute_cell_filter(model: &WorkbookAutomation, id: i32) {
+    let bars = obj(invoke(model, &model.application(), "CommandBars", vec![]).unwrap());
+    let cell = obj(invoke(model, &bars, "Item", vec![AutoValue::text("Cell")]).unwrap());
+    assert_eq!(text(model, &cell, "Name"), "Cell");
+    let action = obj(invoke_kind(
+        model,
+        &cell,
+        "FindControl",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Missing, AutoValue::I4(id), AutoValue::Missing,
+            AutoValue::Missing, AutoValue::Bool(true),
+        ],
+    ).unwrap());
+    invoke_kind(model, &action, "Execute", InvokeKind::Method, vec![]).unwrap();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cell_command_bar_uses_the_selected_fill_and_font_as_filter_criteria() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["Id", "Group"], &["1", "East"], &["2", "West"], &["3", "North"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "A1:B4"), Some(1)).unwrap());
+    invoke_kind(&model, &table, "TableStyle", InvokeKind::Put, vec![AutoValue::text("")]).unwrap();
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    for (address, fill, font) in [("B2", 255, 255), ("B3", 0xff0000, 255), ("B4", 255, 0xff0000)] {
+        let cell = range(&model, address);
+        for (property, color) in [("Interior", fill), ("Font", font)] {
+            let style = obj(invoke(&model, &cell, property, vec![]).unwrap());
+            invoke_kind(&model, &style, "Color", InvokeKind::Put, vec![AutoValue::I4(color)]).unwrap();
+        }
+    }
+    select_cells(&host, (2, 2), (2, 2));
+    let hidden = || {
+        host.session.borrow().host().model().definitions().tables()[0]
+            .filter.as_ref().unwrap().filtered_rows.clone()
+    };
+    execute_cell_filter(&model, 12233);
+    assert_eq!(hidden(), [3].into());
+    invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]).unwrap();
+    execute_cell_filter(&model, 12234);
+    assert_eq!(hidden(), [4].into());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

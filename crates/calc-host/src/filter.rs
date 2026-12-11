@@ -122,6 +122,15 @@ pub enum FilterChange {
         /// Color text to resolve into a differential format.
         color: String,
     },
+    /// Filter the chosen range using a cell's effective fill or font colour.
+    SelectedColor {
+        /// Range to use when enabling AutoFilter.
+        area: GridArea,
+        /// Cell whose colour supplies the criterion.
+        at: CellKey,
+        /// Match the fill when true and the font when false.
+        cell_color: bool,
+    },
     /// Set the AutoFilter range.
     Enable {
         /// Range containing the header row and the data rows.
@@ -229,6 +238,20 @@ pub(crate) fn prepare_for(
     if revision != host.revision().get() {
         return Err("The workbook changed; reopen the filter and try again".into());
     }
+    let (change, seed_area) = match change {
+        FilterChange::SelectedColor { area, at, cell_color } => {
+            if area.sheet() != sheet || !area.contains(at) || at.row() == area.first().row() {
+                return Err(refusal("needs a selected cell inside the filter's data rows"));
+            }
+            let context = DetachedEvaluationContext::new_with_numeric_mode(
+                &host.engine, host.model(), DetachedReadPolicy::CurrentValues, &host.options.numeric,
+            ).map_err(refusal)?;
+            let formats = host.conditional_formats_for(GridArea::cell(at), &context);
+            let color = effective_filter_color(host, at, cell_color, &formats, &context)?;
+            (FilterChange::Color { column: at.column(), cell_color, color: color.unwrap_or_default() }, Some(area))
+        }
+        change => (change, None),
+    };
     let mut staged_styles = None;
     let change = match change {
         FilterChange::Color {
@@ -267,9 +290,10 @@ pub(crate) fn prepare_for(
                 id
             };
             staged_styles = Some(styles);
-            FilterChange::Column {
-                column,
-                criteria: Some(FilterCriteria::Color { dxf_id, cell_color }),
+            let criteria = Some(FilterCriteria::Color { dxf_id, cell_color });
+            match seed_area {
+                Some(area) => FilterChange::EnableColumn { area, column, criteria },
+                None => FilterChange::Column { column, criteria },
             }
         }
         change => change,
@@ -783,67 +807,7 @@ pub(crate) fn apply(
         if !hidden.contains(&row) {
             for (col, cell_color, expected, formats) in &colors {
                 let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
-                let table = host.styles();
-                let default_format = calc_doc_model::CellFormat::default();
-                let id = host.cell_style(at);
-                let format = table
-                    .cell_formats
-                    .get(id as usize)
-                    .or_else(|| (id == 0).then_some(&default_format))
-                    .ok_or_else(|| refusal("cell format is unavailable"))?;
-                let parent = format
-                    .xf_id
-                    .and_then(|i| table.cell_style_formats.get(i as usize));
-                let mut actual = if *cell_color {
-                    let index = format
-                        .fill_id
-                        .or_else(|| parent.and_then(|p| p.fill_id))
-                        .unwrap_or(0);
-                    let fill = table.fills.get(index as usize);
-                    if fill.is_none() && index != 0 {
-                        return Err(refusal("fill is unavailable"));
-                    }
-                    fill_color(host, fill)?
-                } else {
-                    let index = format
-                        .font_id
-                        .or_else(|| parent.and_then(|p| p.font_id))
-                        .unwrap_or(0);
-                    let font = table.fonts.get(index as usize);
-                    if font.is_none() && index != 0 {
-                        return Err(refusal("font is unavailable"));
-                    }
-                    font_color(host, font)?
-                };
-                if formats.rule_count() > 0 {
-                    let refused = formats.refused();
-                    let look = formats.look_in(host, at, &context).unwrap_or_default();
-                    if formats.refused() != refused {
-                        return Err(refusal(
-                            "the conditional-format formula or its current inputs are unavailable",
-                        ));
-                    }
-                    if let Some(color) = if *cell_color {
-                        look.fill
-                    } else {
-                        look.font_color
-                    } {
-                        actual = Some(match color {
-                            crate::LookColor::Rgb(rgb) => rgb,
-                            crate::LookColor::Indexed(index) => color_value(
-                                host,
-                                Some(&calc_doc_model::StyleColor {
-                                    indexed: Some(index.to_string()),
-                                    ..Default::default()
-                                }),
-                                None,
-                            )?
-                            .ok_or_else(|| {
-                                refusal("a conditional indexed colour cannot be resolved")
-                            })?,
-                        });
-                    }
-                }
+                let actual = effective_filter_color(host, at, *cell_color, formats, &context)?;
                 if &actual != expected {
                     hidden.insert(row);
                     break;
@@ -1036,6 +1000,77 @@ fn collect_filter_values(
         blank,
         has_blank,
     })
+}
+
+fn effective_filter_color(
+    host: &HostState,
+    at: CellKey,
+    cell_color: bool,
+    formats: &crate::ConditionalFormats,
+    context: &DetachedEvaluationContext<'_>,
+) -> Result<Option<String>, String> {
+    let table = host.styles();
+    let default_format = calc_doc_model::CellFormat::default();
+    let id = host.cell_style(at);
+    let format = table
+        .cell_formats
+        .get(id as usize)
+        .or_else(|| (id == 0).then_some(&default_format))
+        .ok_or_else(|| refusal("cell format is unavailable"))?;
+    let parent = format
+        .xf_id
+        .and_then(|i| table.cell_style_formats.get(i as usize));
+    let mut actual = if cell_color {
+        let index = format
+            .fill_id
+            .or_else(|| parent.and_then(|p| p.fill_id))
+            .unwrap_or(0);
+        let fill = table.fills.get(index as usize);
+        if fill.is_none() && index != 0 {
+            return Err(refusal("fill is unavailable"));
+        }
+        fill_color(host, fill)?
+    } else {
+        let index = format
+            .font_id
+            .or_else(|| parent.and_then(|p| p.font_id))
+            .unwrap_or(0);
+        let font = table.fonts.get(index as usize);
+        if font.is_none() && index != 0 {
+            return Err(refusal("font is unavailable"));
+        }
+        font_color(host, font)?
+    };
+    if formats.rule_count() > 0 {
+        let refused = formats.refused();
+        let look = formats.look_in(host, at, context).unwrap_or_default();
+        if formats.refused() != refused {
+            return Err(refusal(
+                "the conditional-format formula or its current inputs are unavailable",
+            ));
+        }
+        if let Some(color) = if cell_color {
+            look.fill
+        } else {
+            look.font_color
+        } {
+            actual = Some(match color {
+                crate::LookColor::Rgb(rgb) => rgb,
+                crate::LookColor::Indexed(index) => color_value(
+                    host,
+                    Some(&calc_doc_model::StyleColor {
+                        indexed: Some(index.to_string()),
+                        ..Default::default()
+                    }),
+                    None,
+                )?
+                .ok_or_else(|| {
+                    refusal("a conditional indexed colour cannot be resolved")
+                })?,
+            });
+        }
+    }
+    Ok(actual)
 }
 
 fn color_value(

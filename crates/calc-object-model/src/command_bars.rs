@@ -9,7 +9,22 @@ use std::{cell::RefCell, collections::BTreeMap};
 type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
 const BUILTIN_WORKSHEET_BAR: u64 = 2;
-const FILTER_SELECTED_CELL_VALUE: i32 = 12_232;
+/// The Cell context menu commands that filter using the active cell.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectedCellFilter {
+    /// Match the cell's value.
+    Value,
+    /// Match its fill colour.
+    Fill,
+    /// Match its font colour.
+    Font,
+}
+
+const CELL_FILTER_CONTROLS: [(i32, &str, SelectedCellFilter); 3] = [
+    (12_232, "Filter by Selected Cell's Value", SelectedCellFilter::Value),
+    (12_233, "Filter by Selected Cell's Color", SelectedCellFilter::Fill),
+    (12_234, "Filter by Selected Cell's Font Color", SelectedCellFilter::Font),
+];
 const CUSTOM_CONTROL_ID: i32 = 1;
 // The top-level menus on Excel for Windows' legacy Worksheet Menu Bar.
 const WORKSHEET_MENUS: [(&str, i32); 9] = [
@@ -366,13 +381,13 @@ impl Default for CommandBars {
         filter.caption = ExcelText::from_utf16_code_units("Filter".encode_utf16().collect());
         let filter = state.add(controls, filter, &AutoValue::Missing).expect("Cell filter menu");
         let controls = state.controls(filter).expect("Cell filter menu controls");
-        let mut value = Entry::new(Kind::Button, Some(controls), None);
-        value.builtin = true;
-        value.builtin_id = Some(FILTER_SELECTED_CELL_VALUE);
-        value.caption = ExcelText::from_utf16_code_units(
-            "Filter by Selected Cell's Value".encode_utf16().collect(),
-        );
-        state.add(controls, value, &AutoValue::Missing).expect("selected-cell filter command");
+        for (id, caption, _) in CELL_FILTER_CONTROLS {
+            let mut button = Entry::new(Kind::Button, Some(controls), None);
+            button.builtin = true;
+            button.builtin_id = Some(id);
+            button.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
+            state.add(controls, button, &AutoValue::Missing).expect("selected-cell filter command");
+        }
         Self {
             state: RefCell::new(state),
         }
@@ -380,17 +395,19 @@ impl Default for CommandBars {
 }
 
 impl CommandBars {
-    /// The enabled state of the built-in command that filters by the active cell value.
-    pub fn selected_value_filter_enabled(&self, target: &ObjectRef) -> Option<bool> {
+    /// The built-in active-cell filter addressed by the object and whether it is enabled.
+    pub fn selected_cell_filter(&self, target: &ObjectRef) -> Option<(SelectedCellFilter, bool)> {
         let ObjectKey::Host(token) = target.key else {
             return None;
         };
         let state = self.state.borrow();
         let entry = state.entries.get(&token)?;
-        (target.interface == Kind::Button.interface()
-            && entry.kind == Kind::Button
-            && entry.builtin_id == Some(FILTER_SELECTED_CELL_VALUE))
-            .then_some(entry.enabled)
+        if target.interface != Kind::Button.interface() || entry.kind != Kind::Button {
+            return None;
+        }
+        let id = entry.builtin_id?;
+        CELL_FILTER_CONTROLS.iter().find(|&(known, _, _)| *known == id)
+            .map(|&(_, _, action)| (action, entry.enabled))
     }
 
     /// Whether `target` is the application's CommandBars collection itself.

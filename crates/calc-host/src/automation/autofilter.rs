@@ -12,6 +12,8 @@ use crate::{
     FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SessionCommand, WorkbookCommand,
 };
 
+use calc_object_model::command_bars::SelectedCellFilter;
+
 const OWNER: &str = "dc-oxh8w.43";
 const XL_AND: i64 = 1;
 const XL_OR: i64 = 2;
@@ -28,6 +30,11 @@ enum FilterField {
     Toggle,
     Relative(i64),
     SelectedCell,
+}
+
+enum CriteriaRequest {
+    Comparison(Option<FilterCriteria>),
+    SelectedColor { fill: bool },
 }
 
 fn error_1004() -> AutoError {
@@ -193,7 +200,7 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
             other => (FilterField::Relative(geometry::integer(other)?), Self::criterion(call)?),
         };
-        self.apply_range_filter(target, call, field, criteria)
+        self.apply_range_filter(target, call, field, CriteriaRequest::Comparison(criteria))
     }
 
     fn apply_range_filter(
@@ -201,7 +208,7 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
         field: FilterField,
-        criteria: Option<FilterCriteria>,
+        criteria: CriteriaRequest,
     ) -> Reply {
         self.mutate_range_with_owner(target, call, OWNER, |session, range| {
             let mut area = range.areas()[0];
@@ -247,10 +254,17 @@ impl WorkbookAutomation {
                         }
                         _ => return Err(error_1004()),
                     };
-                    FilterChange::EnableColumn {
-                        area,
-                        column,
-                        criteria: criteria.clone(),
+                    match &criteria {
+                        CriteriaRequest::Comparison(criteria) => FilterChange::EnableColumn {
+                            area,
+                            column,
+                            criteria: criteria.clone(),
+                        },
+                        CriteriaRequest::SelectedColor { fill } => FilterChange::SelectedColor {
+                            area: base,
+                            at: selected,
+                            cell_color: *fill,
+                        },
                     }
                 }
             };
@@ -269,8 +283,8 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
-    /// Run the Cell context menu's built-in value filter against the active workbook.
-    pub(super) fn execute_selected_value_filter(&self, call: &Call<'_>) -> Reply {
+    /// Run a Cell context menu filter against the active workbook.
+    pub(super) fn execute_selected_cell_filter(&self, call: &Call<'_>, action: SelectedCellFilter) -> Reply {
         let dispatch_get = |target: &ObjectRef, name| {
             let interface = target.interface;
             let member = Descriptor::get().member(interface, name, InvokeKind::Get)
@@ -280,15 +294,20 @@ impl WorkbookAutomation {
         let AutoValue::Object(cell) = dispatch_get(&self.application(), "ActiveCell")? else {
             return Err(error_1004());
         };
-        let value = dispatch_get(&cell, "Value2")?;
-        let text = Self::entry_of(&value).map_err(|_| {
-            AutoError::not_modelled("Filter by selected cell for this value", "dc-rclfe")
-        })?;
-        let blank = text.is_empty();
-        let values = if blank { Vec::new() } else { vec![text] };
-        self.apply_range_filter(
-            &cell, call, FilterField::SelectedCell, Some(FilterCriteria::Values { values, blank }),
-        )?;
+        let criteria = match action {
+            SelectedCellFilter::Value => {
+                let value = dispatch_get(&cell, "Value2")?;
+                let text = Self::entry_of(&value).map_err(|_| {
+                    AutoError::not_modelled("Filter by selected cell for this value", "dc-rclfe")
+                })?;
+                let blank = text.is_empty();
+                let values = if blank { Vec::new() } else { vec![text] };
+                CriteriaRequest::Comparison(Some(FilterCriteria::Values { values, blank }))
+            }
+            SelectedCellFilter::Fill => CriteriaRequest::SelectedColor { fill: true },
+            SelectedCellFilter::Font => CriteriaRequest::SelectedColor { fill: false },
+        };
+        self.apply_range_filter(&cell, call, FilterField::SelectedCell, criteria)?;
         Ok(AutoValue::Empty)
     }
 
