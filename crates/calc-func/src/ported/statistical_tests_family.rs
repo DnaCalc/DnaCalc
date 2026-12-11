@@ -128,7 +128,10 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
         return Ok(0.0);
     }
     let p = bratio(df2 / 2.0, df1 / 2.0, small, excel_x87_div(num, den)).0;
-    Ok(2.0 * p.min(1.0 - p))
+    // A subnormal tail is kept, but a two-tailed probability below the normal range is 0 (Excel
+    // 16.0.20625, lane fxd1 2026-12-11: 2p = 1.0002 DBL_MIN is published, 0.996 DBL_MIN is 0).
+    let two_tailed = 2.0 * p.min(1.0 - p);
+    Ok(if two_tailed.is_subnormal() { 0.0 } else { two_tailed })
 }
 
 pub(crate) fn t_test_paired_kernel(
@@ -264,6 +267,26 @@ mod tests {
         let tiny = |last: u64| [0x8031fa182c40c60d, 0x0010000000000000, last].map(b);
         assert_eq!(f_test_kernel(&six(0xbff000000006df38), &tiny(0x2011836dc6155977)), Err(WorksheetErrorCode::Num));
         assert_eq!(f_test_kernel(&six(0xbddb7cdfd9d7bdbb), &tiny(0x1ff5c773b449da82)), Err(WorksheetErrorCode::Div0));
+    }
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11, Touchstone): a two-tailed probability below the
+    /// normal range is 0, but a subnormal tail whose double is normal is kept (FTEST fuzz seed
+    /// 1211073's two refused rows; a scan of 61 rows {-k, 0, k} against {0, 0, 0, 1, -1}: 45 equal
+    /// down to 1.0002 DBL_MIN, 16 below it are 0).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_test_publishes_a_subnormal_probability_as_zero() {
+        let b = f64::from_bits;
+        let second = [0.0, 0.0, 0.0, 1.0, -1.0];
+        let first = |k: u64| [-b(k), 0.0, b(k)];
+        assert_eq!(f_test_kernel(&first(0x4feae832cc27deaa), &second).map(f64::to_bits), Ok(0x0010_0102_d0aa_0b50));
+        assert_eq!(f_test_kernel(&first(0x4feaef6134d22d1d), &second), Ok(0.0));
+        let a = [0x3fb999999999999a, 0xbf1a36e2eb1c432d, 0x54b249ad2594c37d].map(b);
+        let c = [0xbddb7cdfd9d7bdbb, 0x8010000000000000, 0xbf1a36e2eb1c432d, 0x3cd203af9ee75616].map(b);
+        assert_eq!(f_test_kernel(&a, &c), Ok(0.0));
+        let a = [0xbff0000000000000, 0x3cd203af9ee75616, 0x54b249ad2594c37d].map(b);
+        let c = [0xab2bff2ee48e0530, 0x2b2bff2ee48e0530, 0x3ddb7cdfd9d7bdbb, 0x3e7ad7f29abcaf48].map(b);
+        assert_eq!(f_test_kernel(&a, &c), Ok(0.0));
     }
 
     /// Excel 16.0.20625 (fuzz seeds 1211061 and 1211062, 2,902 rows): a mean or variance beyond
