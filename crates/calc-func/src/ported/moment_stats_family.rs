@@ -205,7 +205,10 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     for _ in 0..surplus_high {
         total = excel_x87_sub(total, high);
     }
-    Ok(excel_x87_div(total, (values.len() - 2 * each_side) as f64))
+    // A subnormal mean is +0, as Excel's division stores it (Excel 16.0.20625, lane fxd1
+    // 2026-12-11: TRIMMEAN({-1E300, 1E300, DBL_MIN}, 1E-307) and ({-1, 1, 2 DBL_MIN}, 0) are 0).
+    let mean = excel_x87_div(total, (values.len() - 2 * each_side) as f64);
+    Ok(if mean.is_subnormal() { 0.0 } else { mean })
 }
 
 #[cfg(test)]
@@ -226,6 +229,8 @@ mod tests {
         let (a, c, d) = (b(0xc08853313be22e5e), b(0x4074087ae147ae14), b(0xc01b4e923749b60e));
         let mut repeated = [a, c, d, a, a, d];
         assert_eq!(trimmean_kernel(&mut repeated, 0.5).map(f64::to_bits), Ok(0xc07889ce6050c1cb));
+        let mut subnormal = [-1.0, 1.0, 2.0 * f64::MIN_POSITIVE];
+        assert_eq!(trimmean_kernel(&mut subnormal, 0.0).map(f64::to_bits), Ok(0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
