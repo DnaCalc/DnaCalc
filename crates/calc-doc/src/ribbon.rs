@@ -156,7 +156,7 @@ impl RibbonElement {
 
     /// Whether this tab set belongs to Excel's structured-table selection.
     pub fn is_table_tab_set(&self) -> bool {
-        self.kind == RibbonKind::TabSet && self.attribute("idMso") == Some("TabSetTableTools")
+        self.kind == RibbonKind::TabSet && self.attribute("idMso") == Some("TabSetTableToolsExcel")
     }
 
     /// Child elements of one kind in document order.

@@ -2227,17 +2227,18 @@ pub(super) fn evaluate(
         return finite(site, first + increment);
     }
     if output == Output::Confidence && target <= series.last {
-        // On directly observed timelines Excel returns zero inside the last historical
+        // Excel returns zero inside the last historical
         // interval and #NUM! within a thousandth of a step of either end: zero exactly when
         // -0.999 <= (target - last) / step <= -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
         // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1). Two to twenty
         // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do),
         // whatever the seasonality (fzd1, dc-j9k.785: 120 rows, 4 to 12 points, seasonality 0 to 6)
         // and whatever the order the timeline is given in (dc-j9k.786: 80 rows over descending and
-        // shuffled timelines answer as the sorted one does).
+        // shuffled timelines answer as the sorted one does). Uneven timelines and timelines whose
+        // last points share a slot do the same, measured from the last slot's first time (lane
+        // cbn1: 34 recorded rows such as times 0, 100, 200, 220 at target 199 are zero in Excel).
         let along = (target - series.last) / series.step;
-        if series.directly_observed
-            && (2..=20).contains(&series.values.len())
+        if (2..=20).contains(&series.values.len())
             && (-0.999..=-0.001).contains(&along)
         {
             return site.number(0.0);
