@@ -439,21 +439,12 @@ fn atan_with<F: Fpu>(x: f64) -> f64 {
     F::store(&F::fpatan(&load(x), &ext_one(), CW), CW)
 }
 
-/// `ATAN2`'s angle: the ratio `y / x` formed by one x87 `FDIV` and kept in the register, `FPATAN` of
-/// it, and for `x < 0` the binary64 `PI` added (or subtracted for `y < 0`) in the register before the
-/// one binary64 store. Used for tiny ratios only (see `atan2_kernel`): there it matches the 12 live Excel
-/// 16.0.20625 rows of dc-j9k.769 the double-rounded `atan(y / x) +- PI` missed; over the whole bank it
-/// loses 266 of 2,746 rows.
-fn atan2_with<F: Fpu>(y: f64, x: f64) -> f64 {
-    let ratio = F::div(&load(y), &load(x), CW);
-    let angle = F::fpatan(&ratio, &ext_one(), CW);
-    if x > 0.0 {
-        F::store(&angle, CW)
-    } else if y >= 0.0 {
-        F::store(&F::add(&angle, &load(std::f64::consts::PI), CW), CW)
-    } else {
-        F::store(&F::sub(&angle, &load(std::f64::consts::PI), CW), CW)
-    }
+/// `ATAN2`'s angle for `x < 0` and a small ratio: `FPATAN` of the stored quotient `y / x`, and the
+/// binary64 `PI` added (or subtracted for `y < 0`) in the register before the one binary64 store
+/// (see `atan2_kernel`).
+fn atan_plus_with<F: Fpu>(ratio: f64, addend: f64) -> f64 {
+    let angle = F::fpatan(&load(ratio), &ext_one(), CW);
+    F::store(&F::add(&angle, &load(addend), CW), CW)
 }
 
 /// For `|x| > 1`: `pi/2 - FPATAN(1, |x|)` in the registers, the sign of `x` after the store.
@@ -708,12 +699,15 @@ pub(crate) fn exp_portable(x: f64) -> f64 {
 
 /// Positive fractional power used by the depreciation kernels.
 ///
-/// They retain the binary64 square-root shortcut. Worksheet POWER handles its
-/// half powers in the worksheet kernel. The distribution substrate uses the
-/// raw log/exp chain, including for half exponents.
+/// A half power is the x87 square root stored to binary64, as the worksheet SQRT
+/// ([`excel_sqrt_staged`]): DB(1, 0.2878322500000005, 2, 1, 12) is 0.464 in Excel 16.0.20625,
+/// from the double-rounded root 0.5365000000000004, and DB at salvage/cost near 1e172 needs a
+/// root, not the log/exp chain (lane fxc1, 2026-12-11). Worksheet POWER handles its half
+/// powers in the worksheet kernel. The distribution substrate uses the raw log/exp chain,
+/// including for half exponents.
 pub(crate) fn excel_pow_positive(base: f64, exp: f64) -> f64 {
     if exp == 0.5 {
-        return base.sqrt();
+        return excel_sqrt_staged(base);
     }
     excel_pow_chain(base, exp)
 }
@@ -963,9 +957,9 @@ pub(crate) fn excel_atan(x: f64) -> f64 {
     }
 }
 
-/// `ATAN2(x, y)` for `x != 0` (see [`atan2_with`]).
-pub(crate) fn excel_atan2(y: f64, x: f64) -> f64 {
-    atan2_with::<Native>(y, x)
+/// `ATAN(ratio) + addend` with the sum formed in the register (see [`atan_plus_with`]).
+pub(crate) fn excel_atan_plus(ratio: f64, addend: f64) -> f64 {
+    atan_plus_with::<Native>(ratio, addend)
 }
 
 /// Magnitude-reduced ATAN graph characterized by W111 live observations.

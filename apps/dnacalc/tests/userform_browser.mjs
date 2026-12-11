@@ -4,8 +4,10 @@
 // OptionButton1-3, ListBox1, ComboBox1, CommandButton1 (Default), CommandButton2 (Cancel), Frame1); OK writes the
 // controls' values to A1:A6 and unloads the form, and the macro then writes B1. TextBox1's BeforeUpdate keeps the focus
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
+// With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
+// SpinButton, whose handlers write A1:A3, and closes with CommandButton1.
 import { spawn } from "node:child_process";
-import { resolve, join } from "node:path";
+import { resolve, join, basename } from "node:path";
 import { mkdirSync } from "node:fs";
 import { browser } from "../../../docs/guide/skinning/shots/cdp.mjs";
 
@@ -69,6 +71,54 @@ try {
   await page.send("DOM.setFileInputFiles", { nodeId, files: [resolve(workbook)] });
   await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
   await page.sleep(400);
+  if (basename(workbook) === "pages.xlsm") {
+    await pages();
+  } else {
+    await controls();
+  }
+  const faults = await js(`JSON.stringify(window.__dnacalcFaults || [])`);
+  if (faults !== "[]") throw new Error(`page faults ${faults}`);
+  console.log("UserForm browser check passed");
+} catch (error) {
+  await shot("99-failure.png").catch(() => {});
+  console.error(error.stack || error);
+  process.exitCode = 1;
+} finally {
+  await page.close();
+  server.child.kill();
+}
+
+async function shown(name) {
+  return js(`(() => {
+    const node = document.querySelector('.dnacalc-uf-window [data-control="${name}"]');
+    return Boolean(node) && getComputedStyle(node).display !== "none";
+  })()`);
+}
+
+async function pages() {
+  for (const name of ["MultiPage1", "TabStrip1", "SpinButton1", "ScrollBar1", "TextBox4", "CheckBox3"]) {
+    await until(`${name} drawn`, () => js(`Boolean(document.querySelector('.dnacalc-uf-window [data-control="${name}"]'))`));
+  }
+  if (!(await shown("TextBox4")) || (await shown("CheckBox3"))) throw new Error("the first page is not the one shown");
+  await shot("01-pages-shown.png");
+  await click(`.dnacalc-uf-window [data-control="MultiPage1"] [data-tab="1"]`);
+  await until("Page2 shown", async () => (await shown("CheckBox3")) && !(await shown("TextBox4")));
+  await click(`.dnacalc-uf-window [data-control="TabStrip1"] [data-tab="1"]`);
+  await until("the second tab selected", () => js(`document.querySelector('.dnacalc-uf-window [data-control="TabStrip1"] [data-tab="1"]').getAttribute("aria-selected") === "true"`));
+  await click(`.dnacalc-uf-window [data-control="SpinButton1"] [data-spin="up"]`);
+  await page.sleep(300);
+  await shot("02-pages-used.png");
+  await click(control("CommandButton1", "button"));
+  await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
+  await until("B1 after Show returns", async () => (await cell("B1")) === "after");
+  const values = [];
+  for (const address of ["A1", "A2", "A3", "B1"]) values.push(`${address}=${await cell(address)}`);
+  console.log("cells:", values.join(" "));
+  const expected = "A1=page Page2 A2=tab 1 A3=spin 1 B1=after";
+  if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
+}
+
+async function controls() {
   const form = JSON.parse(await js(`JSON.stringify((() => {
     const win = document.querySelector(".dnacalc-uf-window");
     const box = win.getBoundingClientRect();
@@ -133,14 +183,4 @@ try {
   const expected = "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after B2=left Ada B3=double Green";
   await shot("04-after-ok.png");
   if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
-  const faults = await js(`JSON.stringify(window.__dnacalcFaults || [])`);
-  if (faults !== "[]") throw new Error(`page faults ${faults}`);
-  console.log("UserForm browser check passed");
-} catch (error) {
-  await shot("99-failure.png").catch(() => {});
-  console.error(error.stack || error);
-  process.exitCode = 1;
-} finally {
-  await page.close();
-  server.child.kill();
 }

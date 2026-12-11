@@ -910,10 +910,9 @@ fn admit_argument(
 ///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
 ///   STANDARDIZE and WEIBULL);
 /// - domain checks and flushed products on the least subnormal (#NUM! in BETA.INV, BINOM.INV,
-///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB, SYD; +0 from SQRTPI);
-/// - kernel values: ERF's largest subnormal differs in the last bit, GAMMALN computes -ln x,
-///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, COMBIN and COMBINA test the
-///   sign before truncating, SERIESSUM, T.INV and TIME.
+///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB and SYD);
+/// - kernel values: ERF's largest subnormal differs in the last bit,
+///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, SERIESSUM, T.INV and TIME.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
     use SubnormalSign::{Any, Negative, Positive};
     &[
@@ -927,8 +926,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("BINOMDIST", &[(2, Positive)]),
         ("CEILING.MATH", &[(1, Any)]),
         ("CEILING.PRECISE", &[(1, Any)]),
-        ("COMBIN", &[(1, Negative)]),
-        ("COMBINA", &[(1, Negative)]),
         ("CONFIDENCE", &[(1, Positive)]),
         ("CONFIDENCE.NORM", &[(1, Positive)]),
         ("CONFIDENCE.T", &[(1, Positive)]),
@@ -948,8 +945,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("GAMMA", &[(0, Any)]),
         ("GAMMA.DIST", &[(0, Positive)]),
         ("GAMMADIST", &[(0, Positive)]),
-        ("GAMMALN", &[(0, Positive)]),
-        ("GAMMALN.PRECISE", &[(0, Positive)]),
         ("ISO.CEILING", &[(1, Any)]),
         ("ISPMT", &[(2, Any)]),
         ("LOGINV", &[(0, Positive), (2, Positive)]),
@@ -966,7 +961,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
         ("SERIESSUM", &[(0, Positive)]),
         ("SLN", &[(2, Any)]),
-        ("SQRTPI", &[(0, Positive)]),
         ("STANDARDIZE", &[(2, Positive)]),
         ("SYD", &[(3, Positive)]),
         ("T.INV", &[(0, Positive)]),

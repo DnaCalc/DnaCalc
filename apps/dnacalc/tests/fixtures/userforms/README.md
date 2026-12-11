@@ -9,3 +9,11 @@ module code was then replaced with `UserForm1.bas` and `ThisWorkbook.bas` throug
 Workbook_Open shows the form modally; OK writes the controls' values to A1:A6 and runs `Unload Me`; the macro
 then writes B1. TextBox1_BeforeUpdate cancels while the box is empty (the focus stays), TextBox1_Exit writes B2 and
 ListBox1_DblClick writes B3. `apps/dnacalc/tests/userform_browser.mjs` uses it in headless Chromium.
+
+`all-controls.xlsm` is own work too: the frm1 Windows lane's `f5.xlsm` (Excel 16.0 build 20625, 2026-12-10), whose
+form `Ev` holds one of every MSForms control (a Frame, a MultiPage with two pages, a TabStrip, a SpinButton, a
+ScrollBar, an Image) as Excel's designer saved them. Tests replace its module code; the designer storage is Excel's.
+
+`pages.xlsm` is `all-controls.xlsm` with `Pages.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's
+(written through `vba_project::replace_sources`, which stores the package uncompressed): Workbook_Open shows the form;
+turning MultiPage1's page, TabStrip1's tab and SpinButton1 write A1:A3, and CommandButton1 unloads it.

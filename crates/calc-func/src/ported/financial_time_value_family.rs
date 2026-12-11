@@ -1230,6 +1230,19 @@ pub fn mirr(
         || (zero_finance_divisor_at.is_some()
             && reinvest_rate == (-1.0_f64).next_down()
             && cashflows.len() <= 16);
+    // The finance compounding that overflows only at its last, unused multiply ((1 + fr)^n
+    // with (1 + fr)^(n-1) finite) is #NUM! before the reinvested stream's discounts are read
+    // (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11: 4 flows, 8 sign patterns, each
+    // stream's first overflow at power 2, 3, 4 or never; an earlier finance overflow leaves the
+    // reinvested stream's #DIV/0! first). The reinvested side has the same rule below.
+    if let Ok(finance) = discounted_cashflows(
+        excel_x87_add(1.0, finance_rate),
+        cashflows.iter().map(|value| if *value < 0.0 { Some(*value) } else { None }),
+    ) {
+        if finance.last_power.is_finite() && !finance.terminal_power.is_finite() {
+            return Err(FinancialError::Num);
+        }
+    }
     // A zero flow belongs to the reinvested stream: its discount power is read there, and an
     // unusable one is #DIV/0! (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11:
     // MIRR({-1;5;0}, 0.1, 1e200) is #DIV/0!, MIRR({-1;5;0}, 1e200, 0.1) is #NUM!).

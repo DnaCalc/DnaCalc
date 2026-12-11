@@ -1,0 +1,98 @@
+gen 1
+# Designed batches, third set (lane fzb1, dc-gp8ef, 2026-12-11): lessons the fix lanes learnt,
+# carried to the sibling functions that share the code or the arithmetic. Each claim names the
+# bead the lesson comes from.
+
+batch lesson/inverse-p-near-dbl-min
+  claim  exhaustive: dc-iqqk2 (F.INV.RT at p within 1e-3 of DBL_MIN) for every continuous inverse: p within 64 doubles of DBL_MIN, every 2^-k for k 1000..1022, and within 64 doubles of 1 - 2^-53; typical degrees of freedom
+  call   CHISQ.INV.RT(p, d)
+  call   CHISQ.INV(p, d)
+  call   CHIINV(p, d)
+  call   T.INV(p, d)
+  call   T.INV.2T(p, d)
+  call   TINV(p, d)
+  c    = cat(list 0x0010000000000000 0x3fefffffffffffff, pow2 -1022..-1000)
+  p    = around c -64..64
+  d    = list 1 2 3 5 10 30 100 1000
+  space  c * p * d
+
+batch lesson/inverse-p-near-dbl-min-3
+  claim  exhaustive: dc-iqqk2 for the three-argument inverses: the same p, typical shapes
+  call   F.INV.RT(p, a, b)
+  call   F.INV(p, a, b)
+  call   FINV(p, a, b)
+  call   BETA.INV(p, a, b)
+  call   BETAINV(p, a, b)
+  call   GAMMA.INV(p, a, b)
+  call   GAMMAINV(p, a, b)
+  call   NORM.INV(p, a, b)
+  call   LOGNORM.INV(p, a, b)
+  c    = cat(list 0x0010000000000000 0x3fefffffffffffff, pow2 -1022..-1000)
+  p    = around c -16..16
+  a    = list 0.5 1 2 5 30
+  b    = list 0.5 1 2 5 30
+  space  c * p * a * b
+
+batch lesson/inverse-small-p-unit-shape
+  claim  exhaustive: dc-mtage (BETA.INV(p, a, 1) at p 1e-14..1e-16) for the inverses with a unit shape: p = m * 10^e for e -20..-8, shapes with one side 1
+  call   BETA.INV(p, a, b)
+  call   BETAINV(p, a, b)
+  call   GAMMA.INV(p, a, b)
+  call   F.INV(p, a, b)
+  p    = pow10 -20..-8 x 1 2 5
+  a    = list 0.25 0.5 1 2 5 10
+  b    = list 1 0.5 2
+  space  p * a * b
+
+batch lesson/annuity-ln1p-third
+  claim  exhaustive: dc-yhc9p (PMT's ln(1+rate) one ulp off at rates near 1/3, atanh tail form) for the annuity siblings: rate 0.3000..0.4000 step 0.0001 as typed and within 16 doubles of the two rates of the bead; nper 1..30; pv 1000; both types
+  call   PMT(r, n, pv, 0, t)
+  call   FV(r, n, -100, pv, t)
+  call   PV(r, n, -100, 0, t)
+  call   NPER(r, -100, pv, 0, t)
+  r0   = cat(dec 0.3000..0.4000 step 0.0001, list 0.3336498353258061 0.3340274493094933)
+  r    = around r0 -16..16
+  n    = ints 1..30
+  pv   = 1000
+  t    = list 0 1
+  space  r0 * r * n * t
+
+batch lesson/annuity-tiny-pv-huge-n
+  claim  exhaustive: dc-2bc6w (CUMPRINC/CUMIPMT with pv near 1e-300 and nper 1e15) for PMT, IPMT, PPMT, FV and PV: pv within 2 doubles of 1e-300, 1e-308 and DBL_MIN, nper 10^0..10^15, typed rates
+  call   PMT(r, n, pv, 0, 0)
+  call   IPMT(r, 1, n, pv, 0, 0)
+  call   PPMT(r, 1, n, pv, 0, 0)
+  call   FV(r, n, 0, pv, 0)
+  call   PV(r, n, 0, pv, 0)
+  c    = list 1e-300 1e-308 0x0010000000000000 -1e-300
+  pv   = around c -2..2
+  n    = pow10 0..15 x 1 3
+  r    = list 0.0001 0.001 0.01 0.05 0.1 0.5
+  space  c * pv * n * r
+
+batch lesson/density-extreme-scale
+  claim  exhaustive: dc-vkael, dc-sznxy, dc-16mnz (LOGNORM.DIST density at tiny x with tiny sigma, exponent residual overflow, sigma 1e9..3e10) for the normal and lognormal densities: x and sigma powers of ten across the range, three means
+  call   LOGNORM.DIST(x, m, s, FALSE)
+  call   NORM.DIST(x, m, s, FALSE)
+  x    = pow10 -300..300 x 1 3
+  m    = list 0 1 -1
+  s    = pow10 -300..30 x 1 3
+  space  x * m * s
+
+batch lesson/density-at-zero
+  claim  exhaustive: dc-8343w (GAMMA.DIST density at x = 0 with shape near DBL_MAX and scale below 1) for the densities defined at 0: shapes across the range, scales across the range
+  call   GAMMA.DIST(x, a, b, FALSE)
+  call   WEIBULL.DIST(x, a, b, FALSE)
+  call   BETA.DIST(x, a, b, FALSE)
+  x    = list 0 0x0010000000000000 1e-300
+  a    = cat(pow10 -300..300 x 1, list 1 0x3ff0000000000001 0x3fefffffffffffff)
+  b    = list 1e-300 1e-10 0.5 1 2 1e10
+  space  x * a * b
+
+batch lesson/weibull-expon-cumulative
+  claim  exhaustive: dc-dxpdq (LN rounding in WEIBULL.DIST cumulative) for EXPON.DIST and GAMMA.DIST with shape 1: x 0.00..20.00 step 0.01 as typed, lambda 0.1..5.0 step 0.1
+  call   EXPON.DIST(x, l, TRUE)
+  call   EXPONDIST(x, l, TRUE)
+  x    = dec 0.00..20.00 step 0.01
+  l    = dec 0.1..5.0 step 0.1
+  space  x * l

@@ -626,6 +626,7 @@ dependencies = [
  "calc-vba",
  "cfb",
  "miniz_oxide 0.8.9",
+ "serde_json",
  "wasm-bindgen-test",
 ]
 

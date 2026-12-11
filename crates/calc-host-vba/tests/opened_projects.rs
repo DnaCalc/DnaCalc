@@ -5472,6 +5472,77 @@ fn a_persons_open_raises_activate_and_window_activate_then_runs_auto_open() {
     }
 }
 
+/// MultiPage pages, TabStrip tabs and a SpinButton as Excel 16.0 build 20625 saved them (the frm1
+/// Windows lane's f5 form `Ev`, all-controls.xlsm): the window gets each page with its caption and
+/// each control on its page; picking a page raises Change with the page selected, and a spin arrow
+/// moves the value and raises SpinUp.
+const PAGES_CODE: &str = "Option Explicit
+Private Sub UserForm_Initialize()
+    ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = MultiPage1.Pages.Count & \":\" & MultiPage1.Pages(1).Caption _
+        & \":\" & MultiPage1.Value & \":\" & TabStrip1.Tabs.Count & \":\" & TabStrip1.Tabs(0).Caption & \":\" & SpinButton1.Max
+End Sub
+Private Sub MultiPage1_Change()
+    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = \"page \" & MultiPage1.Value & \" \" & MultiPage1.SelectedItem.Name
+End Sub
+Private Sub SpinButton1_SpinUp()
+    ThisWorkbook.Worksheets(1).Range(\"A3\").Value2 = \"up \" & SpinButton1.Value
+End Sub
+";
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
+    let original = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/all-controls.xlsm");
+    let bytes = vba_project::replace_sources(
+        original,
+        &[
+            ("Ev", PAGES_CODE),
+            ("Module1", "Public Sub Go()\n    Ev.Show\nEnd Sub\n"),
+            ("ThisWorkbook", ""),
+            ("Sheet1", ""),
+        ],
+    );
+    let script = std::rc::Rc::new(crate::userforms::Script::default());
+    script.inputs.borrow_mut().extend(
+        [
+            r#"{"event":"change","control":"MultiPage1","value":"1"}"#,
+            r#"{"event":"spin","control":"SpinButton1","key":"up"}"#,
+            r#"{"event":"close"}"#,
+        ]
+        .map(String::from),
+    );
+    calc_vba::forms::set_form_presenter(Some(std::rc::Rc::new(crate::userforms::Presenter(script.clone()))));
+    let name = "all-controls.xlsm";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let mut session = opened(&bytes, name);
+    let project = calc_host_vba::open_file_project(&placement, &grant(), &mut session, name, 1_000_000, Some(calc_vba::Backend::Interpreter))
+        .unwrap()
+        .unwrap();
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    let text = |row: u32| {
+        let at = calc_value::CellKey::new(session.host().model().sheets()[0].id(), row, 1).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        }
+    };
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {}", record.outcome, text(1));
+    let model: serde_json::Value = serde_json::from_str(&script.models.borrow()[0]).unwrap();
+    let control = |name: &str| model["controls"].as_array().unwrap().iter().find(|c| c["name"] == name).cloned().unwrap();
+    let pages: Vec<_> = control("MultiPage1")["pages"].as_array().unwrap().iter().map(|p| (p["name"].clone(), p["caption"].clone())).collect();
+    assert_eq!(pages, [(serde_json::json!("Page1"), serde_json::json!("Page1")), (serde_json::json!("Page2"), serde_json::json!("Page2"))]);
+    assert_eq!((control("TextBox4")["parent"].clone(), control("TextBox4")["page"].clone()), (serde_json::json!("MultiPage1"), serde_json::json!(0)));
+    assert_eq!(control("CheckBox3")["page"], serde_json::json!(1));
+    assert_eq!(control("TabStrip1")["pages"].as_array().unwrap().len(), 2);
+    // The MultiPage's own tab strip is not a control of the form.
+    assert!(model["controls"].as_array().unwrap().iter().all(|c| c["name"] != ""), "{model}");
+    assert_eq!(text(1), "2:Page2:0:2:Tab1:100");
+    assert_eq!(text(2), "page 1 Page2");
+    assert_eq!(text(3), "up 1");
+}
+
 /// An assignment to a project's object-valued getter uses the returned Range's default Value.
 /// https://learn.microsoft.com/en-us/office/vba/api/excel.range.value
 #[cfg_attr(not(target_arch = "wasm32"), test)]

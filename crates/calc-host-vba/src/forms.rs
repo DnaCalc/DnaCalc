@@ -85,6 +85,9 @@ enum Field {
     Str,
     /// An `fmSize` or `fmPosition`: two 4-byte integers in the ExtraDataBlock.
     Pair,
+    /// The byte size of an array of `ArrayString` in the DataBlock; the array follows in the
+    /// ExtraDataBlock (MS-OFORMS 2.4.14.1).
+    Array,
 }
 
 /// The properties one block stored, by PropMask bit.
@@ -93,6 +96,7 @@ struct Block {
     numbers: std::collections::BTreeMap<u32, u32>,
     strings: std::collections::BTreeMap<u32, String>,
     pairs: std::collections::BTreeMap<u32, (i32, i32)>,
+    arrays: std::collections::BTreeMap<u32, Vec<String>>,
 }
 
 impl Block {
@@ -126,13 +130,13 @@ fn read_block(
                 r.align(2, origin)?;
                 u32::from(r.u16()?)
             }
-            Field::U32 | Field::Str => {
+            Field::U32 | Field::Str | Field::Array => {
                 r.align(4, origin)?;
                 r.u32()?
             }
             Field::Pair => return bad("a size in a data block"),
         };
-        if matches!(field, Field::Str) {
+        if matches!(field, Field::Str | Field::Array) {
             lengths.insert(bit, value);
         } else {
             block.numbers.insert(bit, value);
@@ -157,6 +161,21 @@ fn read_block(
             Field::Pair => {
                 let (a, b) = (r.u32()? as i32, r.u32()? as i32);
                 block.pairs.insert(bit, (a, b));
+            }
+            Field::Array => {
+                let size = lengths.get(&bit).copied().unwrap_or(0) as usize;
+                let mut items = Reader { bytes: r.take(size)?, at: 0 };
+                let mut strings = Vec::new();
+                while items.at + 4 <= items.bytes.len() {
+                    let count = items.u32()?;
+                    let compressed = count & 0x8000_0000 != 0;
+                    let chars = (count & 0x7FFF_FFFF) as usize;
+                    let text = decode(items.take(if compressed { chars } else { chars * 2 })?, compressed, code_page);
+                    let pad = (4 - items.at % 4) % 4;
+                    items.take(pad.min(items.bytes.len() - items.at))?;
+                    strings.push(text);
+                }
+                block.arrays.insert(bit, strings);
             }
             _ => return bad("a number in an extra data block"),
         }
@@ -496,7 +515,52 @@ fn embedded_control(
                 control.multi_select = select as u8;
             }
         }
-        // ScrollBar, SpinButton, Image and TabStrip keep their defaults until they are read.
+        K::SpinButton => {
+            block = read_block(
+                &mut c, origin, mask,
+                &[
+                    (0, U32), (1, U32), (2, U32), (5, U32), (6, U32), (7, U32), (8, U32), (9, U32),
+                    (10, U32), (11, U32), (12, U32), (13, U16), (14, U8),
+                ],
+                &[(3, Pair)],
+                code_page,
+            )?;
+            // SpinButtonControl (MS-OFORMS 2.2.8): Min 0, Max 100 and Position 0 by default.
+            control.min = block.number(5).map_or(0, |n| n as i32);
+            control.max = block.number(6).map_or(100, |n| n as i32);
+            control.value = block.number(7).map_or(0, |n| n as i32).to_string();
+            control.small_change = block.number(10).map_or(1, |n| n as i32);
+            control.orientation = block.number(11).map_or(-1, |n| n as i32);
+            (size, various, fore, back, caption, accelerator) = (3, 2, 0, 1, u32::MAX, u32::MAX);
+            pictures = usize::from(mask & (1 << 13) != 0);
+        }
+        K::ScrollBar => {
+            block = read_block(
+                &mut c, origin, mask,
+                &[
+                    (0, U32), (1, U32), (2, U32), (4, U8), (5, U32), (6, U32), (7, U32), (9, U32),
+                    (10, U32), (11, U32), (12, U32), (13, U32), (14, U16), (15, U32), (16, U16),
+                ],
+                &[(3, Pair)],
+                code_page,
+            )?;
+            // ScrollBarControl (MS-OFORMS 2.2.7): Min 0, Max 32767, Position 0 by default.
+            control.min = block.number(5).map_or(0, |n| n as i32);
+            control.max = block.number(6).map_or(32767, |n| n as i32);
+            control.value = block.number(7).map_or(0, |n| n as i32).to_string();
+            control.small_change = block.number(11).map_or(1, |n| n as i32);
+            control.large_change = block.number(12).map_or(1, |n| n as i32);
+            control.orientation = block.number(13).map_or(-1, |n| n as i32);
+            (size, various, fore, back, caption, accelerator) = (3, 2, 0, 1, u32::MAX, u32::MAX);
+            pictures = usize::from(mask & (1 << 16) != 0);
+        }
+        K::TabStrip => {
+            block = tab_strip_block(&mut c, mask, code_page)?;
+            tab_strip_pages(&block, control);
+            (size, various, fore, back, caption, accelerator) = (4, 18, 2, 1, u32::MAX, u32::MAX);
+            pictures = usize::from(mask & (1 << 24) != 0);
+        }
+        // Image keeps its defaults until it is read.
         _ => return Ok(()),
     }
     if let Some((width, height)) = block.pairs.get(&size) {
@@ -535,6 +599,75 @@ fn embedded_control(
         control.text_align = align;
     }
     Ok(())
+}
+
+/// A TabStripControl's DataBlock and ExtraDataBlock (MS-OFORMS 2.2.9), the TabStrip control's own
+/// and the one a MultiPage keeps for its page tabs in its `o` stream.
+fn tab_strip_block(c: &mut Reader<'_>, mask: u64, code_page: u16) -> Result<Block, FormReadError> {
+    use Field::*;
+    read_block(
+        c, 0, mask,
+        &[
+            (0, U32), (1, U32), (2, U32), (5, Array), (6, U8), (8, U32), (9, U32), (11, U32), (12, U32),
+            (15, Array), (17, Array), (18, U32), (20, U32), (21, Array), (22, U32), (23, Array), (24, U16),
+        ],
+        &[(4, Pair), (5, Array), (15, Array), (17, Array), (21, Array), (23, Array)],
+        code_page,
+    )
+}
+
+/// The tabs a TabStripControl block names: captions (Items), tips, names and accelerators, and the
+/// selected one (ListIndex, 0 by default).
+fn tab_strip_pages(block: &Block, control: &mut calc_vba::forms::ControlDesign) {
+    let list = |bit: u32| block.arrays.get(&bit).cloned().unwrap_or_default();
+    let (items, tips, names, accelerators) = (list(5), list(15), list(17), list(23));
+    let count = items.len().max(names.len());
+    control.pages.resize(count, calc_vba::forms::PageDesign::default());
+    for (at, page) in control.pages.iter_mut().enumerate() {
+        page.caption = items.get(at).cloned().unwrap_or_default();
+        page.tip = tips.get(at).cloned().unwrap_or_default();
+        if page.name.is_empty() {
+            page.name = names.get(at).cloned().unwrap_or_default();
+        }
+        page.accelerator = accelerators.get(at).and_then(|text| text.chars().next());
+    }
+    control.value = block.number(0).map_or(0, |n| n as i32).to_string();
+}
+
+/// The page IDs of a MultiPage, in page order, from its `x` stream: PageProperties for each page
+/// and one more, then MultiPageProperties (MS-OFORMS 2.1.2.3, 2.2.6).
+/// A MultiPage's tab captions from the TabStripControl in its `o` stream.
+fn multi_page_tabs(o: &[u8], control: &mut calc_vba::forms::ControlDesign, code_page: u16) -> Result<(), FormReadError> {
+    let mut r = Reader { bytes: o, at: 0 };
+    let (_minor, _major) = (r.u8()?, r.u8()?);
+    let cb = r.u16()? as usize;
+    let mut c = Reader { bytes: r.take(cb)?, at: 0 };
+    let mask = u64::from(c.u32()?);
+    let block = tab_strip_block(&mut c, mask, code_page)?;
+    tab_strip_pages(&block, control);
+    Ok(())
+}
+
+fn page_ids(x: &[u8]) -> Result<Vec<u32>, FormReadError> {
+    let mut r = Reader { bytes: x, at: 0 };
+    let mut index = 0usize;
+    loop {
+        let (_minor, _major) = (r.u8()?, r.u8()?);
+        let cb = r.u16()? as usize;
+        let mut body = Reader { bytes: r.take(cb)?, at: 0 };
+        let mask = body.u32()?;
+        // The MultiPageProperties is the record after PageCount + 1 PageProperties.
+        if mask & 0b10 != 0 {
+            let count = body.u32()? as usize;
+            if count + 1 == index {
+                return (0..count).map(|_| r.u32()).collect();
+            }
+        }
+        index += 1;
+        if r.at >= x.len() {
+            return bad("MultiPage page IDs");
+        }
+    }
 }
 
 fn skip_picture_body(r: &mut Reader<'_>) -> Result<(), FormReadError> {
@@ -1058,8 +1191,47 @@ fn add_controls(
     // A parent with no streamed controls still has its (empty) `o` stream; a missing one only
     // loses the streamed controls' own properties.
     let objects = read_stream(compound, &storage.join("o")).unwrap_or_default();
+    // A MultiPage's storage: its sites are its Pages (class 7), in the order of its `x` stream.
+    let pages = parent
+        .filter(|&parent| out[parent].kind == calc_vba::forms::ControlKind::MultiPage)
+        .and_then(|_| read_stream(compound, &storage.join("x")).ok())
+        .and_then(|x| page_ids(&x).ok());
     let mut at = 0usize;
+    let mut page_sites = 0usize;
     for site in sites {
+        if let (Some(ids), Some(parent)) = (&pages, parent)
+            && site.class == 7
+        {
+            let page = site.id.and_then(|id| ids.iter().position(|page| *page == id)).unwrap_or(page_sites);
+            page_sites += 1;
+            if out[parent].pages.len() <= page {
+                out[parent].pages.resize(page + 1, calc_vba::forms::PageDesign::default());
+            }
+            out[parent].pages[page].name = site.name.clone();
+            if depth < 8
+                && let Some(id) = site.id
+                && let Some(child) = child_storage(compound, storage, id)
+            {
+                let first = out.len();
+                // A page's controls are the MultiPage's, on that page.
+                if add_controls(compound, &child, Some(parent), out, code_page, depth + 1).is_ok() {
+                    for control in &mut out[first..] {
+                        if control.parent == Some(parent) && control.page.is_none() {
+                            control.page = Some(page);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        // A MultiPage's own tab strip is an unnamed TabStrip site of its storage (MS-OFORMS
+        // 2.1.2.3): its tabs are the pages' captions, read with the MultiPage.
+        if pages.is_some() && site.class == 18 && site.name.is_empty() {
+            if site.flags & SITE_FLAG_STREAMED != 0 {
+                at += site.object_size as usize;
+            }
+            continue;
+        }
         // A MorphData site (15) is a TextBox until its DisplayStyle says otherwise.
         let kind = match site.class {
             15 => Some(ControlKind::TextBox),
@@ -1102,6 +1274,13 @@ fn add_controls(
             && let Some(id) = site.id
             && let Some(child) = child_storage(compound, storage, id)
         {
+            // A MultiPage keeps its page tabs in a TabStripControl in its own `o` stream.
+            if kind == ControlKind::MultiPage
+                && let Ok(o) = read_stream(compound, &child.join("o"))
+            {
+                // Unreadable tabs leave the pages their site names.
+                let _ = multi_page_tabs(&o, &mut out[index], code_page);
+            }
             // A Frame's own caption, size and colours are its FormControl's.
             if let Ok(frame) = add_controls(compound, &child, Some(index), out, code_page, depth + 1) {
                 let control = &mut out[index];

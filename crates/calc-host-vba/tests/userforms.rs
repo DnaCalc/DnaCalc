@@ -14,14 +14,14 @@ use std::{
 
 /// A window that replays the person's input and records what the form sent it.
 #[derive(Default)]
-struct Script {
-    inputs: RefCell<VecDeque<String>>,
-    models: RefCell<Vec<String>>,
-    posts: RefCell<Vec<String>>,
-    open: Cell<bool>,
+pub(crate) struct Script {
+    pub(crate) inputs: RefCell<VecDeque<String>>,
+    pub(crate) models: RefCell<Vec<String>>,
+    pub(crate) posts: RefCell<Vec<String>>,
+    pub(crate) open: Cell<bool>,
 }
 
-struct Presenter(Rc<Script>);
+pub(crate) struct Presenter(pub(crate) Rc<Script>);
 struct View(Rc<Script>);
 
 impl FormPresenter for Presenter {
@@ -421,9 +421,8 @@ fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
             r#"{"event":"click","control":"OkButton"}"#,
             // Third Show: the same form, still loaded; close it.
             r#"{"event":"close"}"#,
-            // Fourth Show: Cancel runs Unload Me; the lines after it still run, and reading a
-            // control there loads the default instance again (as any member does; whether Excel
-            // does so for Me is asked in frm1 RUN-ON-WINDOWS.txt item 7).
+            // Fourth Show: Cancel runs Unload Me; the lines after it still run and read the
+            // unloaded form's control as it was, with no reload (frm1 windows-answers-2 item 7).
             r#"{"event":"click","control":"CancelButton"}"#,
         ]
         .map(String::from),
@@ -447,7 +446,7 @@ fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
             "Initialize() Activate Terminate \
              Initialize() Activate Resize171 \
              Activate Terminate \
-             Initialize() Activate Terminate Initialize() after-unload(set) "
+             Initialize() Activate Terminate after-unload(set) "
         )
     );
 }
@@ -507,7 +506,11 @@ fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
     ];
     let script = Rc::new(Script::default());
     script.inputs.borrow_mut().extend(
-        [r#"{"event":"change","control":"NameBox","value":"Bea"}"#, r#"{"event":"click","control":"OkButton"}"#].map(String::from),
+        [
+            r#"{"event":"change","control":"NameBox","value":"Bea","focus":"NameBox"}"#,
+            r#"{"event":"click","control":"OkButton","focus":"OkButton"}"#,
+        ]
+        .map(String::from),
     );
     calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
     let mut session = opened();
@@ -721,6 +724,8 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
             r#"{"event":"change","control":"NameBox","value":"bad","focus":"NameBox"}"#,
             r#"{"event":"focus","focus":"RushCheck"}"#,
             r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
+            // The window put the focus back before the click went: the click still moves it first.
+            r#"{"event":"click","control":"RushCheck","focus":"NameBox"}"#,
             r#"{"event":"change","control":"NameBox","value":"Ann","focus":"NameBox"}"#,
             r#"{"event":"focus","focus":"RushCheck"}"#,
             r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
@@ -745,11 +750,158 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
     assert_eq!(
         cell(&session, 1).as_deref(),
         Some(
-            "Enter Activate BeforeUpdate BeforeUpdate BeforeUpdate AfterUpdate Exit RushEnter \
+            "Enter Activate BeforeUpdate BeforeUpdate BeforeUpdate BeforeUpdate AfterUpdate Exit RushEnter \
              RushClick RushAfter DblGreen "
         )
     );
     assert_eq!(cell(&session, 2).as_deref(), Some("TRUE"));
     // The window was told the focus stayed in the box whose BeforeUpdate cancelled.
     assert!(script.posts.borrow().iter().any(|post| post.contains("\"focus\":\"NameBox\"")), "{:?}", script.posts.borrow());
+}
+
+/// What Excel 20625 does after `Unload Me` inside a handler (frm1 windows-answers-2 item 7): the
+/// handler goes on with the dead form, reading its controls as they were with no reload, while
+/// the form's own members raise -2147418105; once the handler is done, naming the form loads a new
+/// instance (Initialize, controls as designed).
+const DEAD_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Initialize()
+    Note "Initialize(" & NameBox.Text & ")"
+End Sub
+Private Sub UserForm_Terminate()
+    Note "Terminate"
+End Sub
+Private Sub OkButton_Click()
+    Unload Me
+    Note "after(" & NameBox.Text & ")"
+    NameBox.Text = "written after"
+    Note "again(" & NameBox.Text & ")"
+    On Error Resume Next
+    Dim shown As Boolean
+    shown = Me.Visible
+    Note "visible=" & Err.Number
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_a_handler_goes_on_with_the_form_it_unloaded() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: DEAD_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    OrderForm.NameBox.Text = \"set before Show\"\n    OrderForm.Show\n    Dim text As String\n    text = OrderForm.NameBox.Text\n    With ThisWorkbook.Worksheets(1).Range(\"A1\")\n        .Value2 = .Value2 & \"macro(\" & text & \")\"\n    End With\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().push_back(r#"{"event":"click","control":"OkButton","focus":"OkButton"}"#.into());
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Dead.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some(
+            "Initialize() Terminate after(set before Show) again(written after) visible=-2147418105 \
+             Initialize() macro()"
+        )
+    );
+}
+
+/// A ControlSource takes the typed text when the focus leaves the box, before its BeforeUpdate,
+/// and at the close box after QueryClose; Escape leaves the cell alone; a cell changed under a
+/// shown form raises the box's Change (frm1 windows-answers-2 item 9).
+const SOURCE_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub NameBox_Change()
+    Note "Change(" & NameBox.Text & ":" & ThisWorkbook.Worksheets(1).Range("D10").Value2 & ")"
+End Sub
+Private Sub NameBox_BeforeUpdate(ByVal Cancel As MSForms.ReturnBoolean)
+    Note "BeforeUpdate(" & ThisWorkbook.Worksheets(1).Range("D10").Value2 & ")"
+End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Note "QueryClose(" & ThisWorkbook.Worksheets(1).Range("D10").Value2 & ")"
+End Sub
+Private Sub RushCheck_Click()
+    ThisWorkbook.Worksheets(1).Range("D10").Value2 = "cell"
+End Sub
+Private Sub CancelButton_Click()
+    Note "Cancel(" & ThisWorkbook.Worksheets(1).Range("D10").Value2 & ")"
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
+    let mut design = order_form();
+    for (tab, control) in design.controls.iter_mut().enumerate() {
+        control.tab_index = tab as i16;
+        if control.name == "NameBox" {
+            control.control_source = "Sheet1!D10".into();
+        }
+    }
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: SOURCE_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    ThisWorkbook.Worksheets(1).Range(\"D10\").Value2 = \"5\"\n    OrderForm.Show\n    OrderForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend(
+        [
+            // First Show: typing leaves the cell alone, and so does Escape.
+            r#"{"event":"change","control":"NameBox","value":"57","focus":"NameBox"}"#,
+            r#"{"event":"key","key":"Escape","focus":"NameBox"}"#,
+            // Code writes the cell: the box follows it and raises Change.
+            r#"{"event":"click","control":"RushCheck","focus":"RushCheck"}"#,
+            // Typing again, then the close box: QueryClose sees the old cell, BeforeUpdate the new.
+            r#"{"event":"change","control":"NameBox","value":"77","focus":"NameBox"}"#,
+            r#"{"event":"close"}"#,
+            // Second Show: leaving the box writes the cell before BeforeUpdate.
+            r#"{"event":"change","control":"NameBox","value":"88","focus":"NameBox"}"#,
+            r#"{"event":"click","control":"OkButton","focus":"OkButton"}"#,
+            r#"{"event":"close"}"#,
+        ]
+        .map(String::from),
+    );
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Source.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some(
+            "Change(57:5) Cancel(5) Change(cell:cell) Change(77:cell) QueryClose(cell) BeforeUpdate(77) \
+             Change(88:77) BeforeUpdate(88) QueryClose(88) "
+        )
+    );
 }

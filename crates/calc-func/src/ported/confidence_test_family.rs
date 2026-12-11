@@ -81,7 +81,7 @@ pub fn z_test_kernel(
     // Excel stores the scaled difference before dividing by sigma and uses the
     // lower normal CDF of the resulting statistic (catalogue Z.TEST({1,5,3},2)).
     // Excel 16.0.20625 (fuzz dc-j9k.810): the product with sqrt(n) and the quotient are each stored before the next step.
-    let z = excel_x87_div(excel_x87_mul(x - mean, count.sqrt()), sigma);
+    let z = excel_x87_div(excel_x87_mul(x - mean, excel_sqrt_staged(count)), sigma);
     // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407).
     if mean.is_finite() && z.is_infinite() {
         return Ok(0.5);

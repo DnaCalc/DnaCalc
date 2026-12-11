@@ -26,19 +26,7 @@ pub fn combin_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
     if !n.is_finite() || !k.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    // The current x64 reference uses denormals-are-zero at this admission
-    // seam. Preserve the sign on the zero itself; ordinary `< 0` checks then
-    // admit either subnormal sign as zero while rejecting negative normals.
-    let n = if n.is_subnormal() {
-        0.0_f64.copysign(n)
-    } else {
-        n
-    };
-    let k = if k.is_subnormal() {
-        0.0_f64.copysign(k)
-    } else {
-        k
-    };
+    // Excel checks the sign of a computed count before truncating (dc-0nrwp).
     let n = trunc_nonnegative(n)?;
     let raw_k = trunc_nonnegative(k)?;
     if n > COMBIN_MAX_N {
@@ -170,9 +158,9 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn combin_matches_live_excel_daz_boundary() {
-        assert_eq!(combin_kernel(-f64::from_bits(1), 0.25), Ok(1.0));
-        assert_eq!(combin_kernel(1.25, -f64::from_bits(1)), Ok(1.0));
+    fn combin_checks_the_sign_before_truncating() {
+        assert_eq!(combin_kernel(-f64::from_bits(1), 0.25), Err(WorksheetErrorCode::Num));
+        assert_eq!(combin_kernel(1.25, -f64::from_bits(1)), Err(WorksheetErrorCode::Num));
         assert_eq!(
             combin_kernel(-f64::MIN_POSITIVE, 0.25),
             Err(WorksheetErrorCode::Num)

@@ -163,13 +163,8 @@ pub fn gamma_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
 }
 
 pub fn gammaln_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
-    // Published GAMMALN / GAMMALN.PRECISE surface. The full positive numeric
-    // graph remains under W109 identification; this admission boundary is
-    // independently pinned. Current-reference Excel rejects every positive
-    // binary64 subnormal with #NUM! while admitting `f64::MIN_POSITIVE`; the
-    // same guard also retains the non-positive domain. GAMMA and the shared
-    // internal lgamma are unaffected.
-    if !x.is_finite() || x < f64::MIN_POSITIVE {
+    // The positive argument can be a computed subnormal in Excel (dc-0nrwp).
+    if !x.is_finite() || x <= 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(crate::ported::excel_numeric::gammaln_excel(x))
@@ -2663,14 +2658,16 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn gammaln_rejects_positive_subnormals_and_admits_min_normal() {
-        // W109 G3-02 current-reference discovery plus separately frozen
-        // answer-blind heldout: 40/40 positive-subnormal rows publish #NUM!
-        // across GAMMALN and GAMMALN.PRECISE. The adjacent min-normal endpoint
-        // is admitted and its exact published value is pinned here.
-        for x in [f64::from_bits(1), f64::from_bits(0x000f_ffff_ffff_ffff)] {
-            assert_eq!(gammaln_kernel(x), Err(WorksheetErrorCode::Num));
-            assert_eq!(gammaln_precise_kernel(x), Err(WorksheetErrorCode::Num));
+    fn gammaln_admits_computed_positive_subnormals() {
+        // Touchstone Excel 16.0.20625.20174 computed-input probes (dc-0nrwp).
+        for (input, output) in [
+            (1, 0x4087_4385_446d_71c3),
+            (0x000f_ffff_ffff_ffff, 0x4086_232b_dd7a_bcd2),
+        ] {
+            let x = f64::from_bits(input);
+            let expected = f64::from_bits(output);
+            assert_bits_eq("gammaln(subnormal)", gammaln_kernel(x).unwrap(), expected);
+            assert_bits_eq("gammaln.precise(subnormal)", gammaln_precise_kernel(x).unwrap(), expected);
         }
 
         let expected = f64::from_bits(0x4086_232b_dd7a_bcd2);
