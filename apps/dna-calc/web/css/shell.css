@@ -143,7 +143,7 @@ html,body{height:100%}
 .dc-find-hit code,.dc-find-hit span{overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}
 .dc-find-hit span{grid-column:1/-1;color:var(--dna-ink-2);font-size:12px}
 .dc-find-hit:disabled{opacity:.6;cursor:default}
-.dc-context-menu{position:fixed;inset:auto;margin:0;width:244px;max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:10px}
+.dc-context-menu{position:fixed;inset:auto;margin:0;width:244px;overflow:auto;box-sizing:border-box;padding:10px}
 .dc-context-menu[open]{display:flex;flex-direction:column;gap:4px}
 .dc-context-menu>strong{padding:4px 6px}
 .dc-context-menu button{text-align:left;min-height:30px;padding:5px 8px;border-color:transparent;background:var(--dna-paper)}

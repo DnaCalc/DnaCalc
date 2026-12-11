@@ -468,6 +468,12 @@ pub fn controls(
         controller.focus_active_skin();
     };
     let addin_commands = addin_commands(Callback::new(move |()| close_menu()));
+    let menu_top = move || {
+        format!(
+            "clamp(8px,{}px,max(8px,calc(100dvh - 450px)))",
+            controller.context_menu.get().map_or(0.0, |menu| menu.y),
+        )
+    };
     let writable = move || permission.get().is_some_and(|p| p.is_ok());
     let unavailable = move || {
         permission
@@ -709,12 +715,8 @@ pub fn controls(
                     controller.context_menu.get().map_or(0.0, |menu| menu.x),
                 )
             }
-            style:top=move || {
-                format!(
-                    "clamp(8px,{}px,max(8px,calc(100dvh - 450px)))",
-                    controller.context_menu.get().map_or(0.0, |menu| menu.y),
-                )
-            }
+            style:top=menu_top
+            style:max-height=move || format!("calc(100dvh - {} - 8px)", menu_top())
             on:keydown=menu_keys
             on:cancel=move |ev: leptos::ev::Event| {
                 ev.prevent_default();
