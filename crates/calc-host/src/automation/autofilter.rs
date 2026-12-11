@@ -298,6 +298,24 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
+    /// Execute the ribbon's Clear command for an active worksheet filter.
+    pub(super) fn execute_sort_clear(&self, lcid: u32) -> Reply {
+        // ExecuteMso returns E_FAIL when its control is unavailable.
+        let disabled = || AutoError::Status(0x8000_4005_u32 as i32);
+        let dispatch = |target: &ObjectRef, name, kind| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, kind).ok_or_else(disabled)?;
+            self.invoke(target, &Call { interface, member, args: Vec::new(), lcid })
+        };
+        let AutoValue::Object(sheet) = dispatch(&self.application(), "ActiveSheet", InvokeKind::Get)? else {
+            return Err(disabled());
+        };
+        if !matches!(dispatch(&sheet, "FilterMode", InvokeKind::Get)?, AutoValue::Bool(true)) {
+            return Err(disabled());
+        }
+        dispatch(&sheet, "ShowAllData", InvokeKind::Method)
+    }
+
     /// Shows every row; an error when the sheet has no criteria applied.
     fn worksheet_show_all_data(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

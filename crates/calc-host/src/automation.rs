@@ -1872,6 +1872,16 @@ impl ObjectModel for WorkbookAutomation {
                 runtime.execute_app(self.actor(), AppCommand::SetFocusCell(!runtime.focus_cell()))?;
                 return Ok(AutoValue::Empty);
             }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.invoke == InvokeKind::Method
+                && member == "ExecuteMso"
+                && call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("SortClear"))
+            {
+                if call.args.len() != 1 {
+                    return Err(geometry::bad_count());
+                }
+                return self.execute_sort_clear(call.lcid);
+            }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }
         if let Some(routed) = self.foreign_call(target, call) {

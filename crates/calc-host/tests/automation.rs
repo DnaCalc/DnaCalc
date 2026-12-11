@@ -19801,6 +19801,17 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
+    let bars = obj(invoke(&model, &model.application(), "CommandBars", vec![]).unwrap());
+    let clear = || invoke_kind(
+        &model, &bars, "ExecuteMso", InvokeKind::Method, vec![t("SortClear")],
+    );
+    filter("A1:B5", vec![AutoValue::I4(2), t(">10")]).unwrap();
+    assert_eq!(hidden(), vec![2]);
+    assert!(matches!(clear(), Ok(AutoValue::Empty)));
+    assert!(hidden().is_empty());
+    assert!(matches!(get("AutoFilterMode"), AutoValue::Bool(true)));
+    assert!(matches!(get("FilterMode"), AutoValue::Bool(false)));
+    assert!(matches!(clear(), Err(AutoError::Status(code)) if code == 0x8000_4005_u32 as i32));
     // Argument errors are 1004; colour filters refuse typed.
     assert!(matches!(
         filter("A1:B5", vec![AutoValue::I4(3), t(">1")]),
