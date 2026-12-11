@@ -278,8 +278,12 @@ fn finish_open(
             active.adopt_shared(session.clone(), true);
         }
         if has_vba_addins {
+            #[cfg(not(windows))]
+            let addin_files = Some(&files);
+            #[cfg(windows)]
+            let addin_files = None;
             for path in cli.addins.iter().filter(|path| vba_path(path)) {
-                vba_addins.load(path, cli.level, &runtime, &functions, false, cli.steps).map_err(fail)?;
+                vba_addins.load(path, addin_files, cli.level, &runtime, &functions, false, cli.steps).map_err(fail)?;
             }
             functions = vba_addins.functions(&functions).map_err(fail)?;
         }

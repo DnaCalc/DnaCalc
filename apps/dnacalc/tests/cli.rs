@@ -770,6 +770,54 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     assert_eq!(report["cells"][3]["value"]["value"], 109.0);
 }
 
+#[cfg(not(windows))]
+#[test]
+fn mounted_vba_addin_supplies_workbook_qualified_functions() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::{CalcMode, CellEdit, HostOptions, HostSession, MemorySource, OpenPolicy, SavePolicy, SkinIntent};
+    use std::sync::Arc;
+
+    let addin = temp("MountedAddin.xlam");
+    let book = temp("MountedAddinConsumer.xlsx");
+    let config = temp("addin-mounts.toml");
+    let dir = Path::new(&book).parent().unwrap();
+    std::fs::write(
+        &config,
+        format!("[[mount]]\nwindows = 'D:\\Models'\nhost = '{}'\nmode = 'read'\n", dir.display()),
+    ).unwrap();
+    let source = calc_doc::source_vba_package(&[SourceModule {
+        name: "LinkFunctions",
+        kind: SourceModuleKind::Standard,
+        source: "Public Function AddFunc(ByVal n As Double) As Double\n AddFunc = 4000 + n\nEnd Function\n",
+    }]).unwrap();
+    std::fs::write(&addin, vba_addin_fixture::as_addin(source)).unwrap();
+
+    let input = include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx");
+    let mut consumer = HostSession::open(
+        Arc::new(MemorySource::new(input.to_vec())), &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() },
+    ).unwrap();
+    let edit = CellEdit::RetargetExternalBook {
+        number: 2,
+        target: r"D:\Models\MountedAddin.xlam".into(),
+    };
+    assert!(consumer.dispatch(SkinIntent::Edit { edits: vec![edit] }).accepted());
+    let mut output = Vec::new();
+    consumer.save(&SavePolicy::default(), &mut output).unwrap();
+    std::fs::write(&book, output).unwrap();
+
+    for level in ["guarded", "unguarded"] {
+        let (report, code, text) = dnacalc(&[
+            "run", &book, "--open", "B6", "B10", "--macro-level", level, "--mounts", &config,
+            "--addin", &addin, "--enter", "B10", "=AddFunc(2)", "--calculate", "--json",
+        ]);
+        assert_eq!(code, 0, "{level}: {text}");
+        assert_eq!(report["cells"][0]["provenance"], "calculated", "{report}");
+        assert_eq!(report["cells"][0]["value"], report["cells"][1]["value"], "{report}");
+        assert_eq!(report["cells"][0]["value"]["value"], 4002.0, "{report}");
+    }
+}
+
 #[test]
 fn run_open_dispatches_a_due_vba_addin_callback() {
     use calc_doc::{SourceModule, SourceModuleKind};
