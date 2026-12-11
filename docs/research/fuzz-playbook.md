@@ -267,3 +267,25 @@ operational specification in [smart-fuzzer.md](../design/smart-fuzzer.md#cluster
     bugs on `ROUND`/`AVERAGE`/`XIRR`/`TEXT`/`VALUE`/`DATEVALUE`, and exposed the `ReferenceRequired`
     / `SPILL!` inline-array harness gap on `COUNTIF`/`SUMIF`/`OFFSET`/`SUBTOTAL`/`CELL`/`INDEX`/`VLOOKUP`
     (tracked under `dc-ztvv.26.11` / `dc-ztvv.26`).
+- **2026-12-11 — Lane `cbn1` (recorded differences of the 2026-12-10 status; Gemini 4 Carbon on high thinking):**
+  - `FORECAST.ETS` family `7,264 -> about 780` recorded differences (`dc-d53zp`, `dc-j9k.839`): an
+    uneven timeline's step is read from a histogram of its intervals (`floor(25 (max - min) / min) + 1`
+    bins, bin index by division), and the season search window stops at `2p - 2` for `p >= 5`. What
+    found it fastest: fine Excel scans of `FORECAST.ETS.STAT(..., 8)` (the step is observable) on
+    3-interval timelines, a Python model scored on every scan, then the Rust port judged against the
+    banks before and after.
+  - Last bits read from stage values: the binomial masses' correction factor is `EXP(dropped)`, not
+    the stored `1 + dropped` (`dc-je54t`); every failing row had `1 + dropped` within `2^-64` of a tie.
+    Print each stage's position inside its ulp for the failing rows and a random control before
+    guessing operation orders.
+  - Smaller kernels, each from recorded rows plus a few thousand fresh Excel rows: `ATAN2` (ATAN's
+    reduced graph of the stored quotient; register sum with `PI` below ratio `2^-10` for `x < 0`),
+    `IMTAN`/`IMCOT` (one double-angle hyperbolic form), `IMSEC` (`IMCSC`'s form), `IMPOWER` (angle
+    overflow, oversized angles), `BESSELK` (x87 root), `GAUSS` (x87 `z`), `IMPRODUCT` (x87 parts).
+  - Carbon: four of six rounds ran out of output tokens on high thinking (it reads and computes by
+    hand); its partial reasoning in the session log still named the step twice (histogram bins,
+    season window). Give it precomputed features, keep files small, and read the session log when
+    the answer is empty.
+  - Trap: a zsh variable holding several arguments is one word (`./tool $args` passes one argument);
+    use `${=args}`. Touchstone was down from 02:59 SAST for over an hour; recorded rows and banks
+    carried the work meanwhile.

@@ -3,9 +3,9 @@
 //! Each referenced type library is in one of three states:
 //! - `Implemented`: supplied by DNA Calc's descriptor or CalcVBA's portable implementation
 //!   (`VBA`, `Excel`, `Office`, `stdole`, `MSForms`, `Scripting`, `VBScript_RegExp_55`).
-//! - `TypesOnly`: a committed or loaded `tools/com-descriptor` `LibraryFile` JSON supplies
-//!   compile-time types, members, and enumerations; creating an instance off Windows raises
-//!   VBA error 429 ("ActiveX component can't create object").
+//! - `TypesOnly`: CalcVBA's catalogue (VBIDE) or a loaded `tools/com-descriptor` `LibraryFile`
+//!   supplies compile-time types, members, and enumerations. Instance creation needs runtime
+//!   support and otherwise raises VBA error 429 ("ActiveX component can't create object").
 //! - `Unknown`: no descriptor is available; independent modules compile and run, and only
 //!   procedures naming its types fail at entry. Every unknown reference stays visible in the
 //!   portability report even when dormant (owner decision 2, 2026-11-28).
@@ -15,6 +15,9 @@ use calcvba_com::{ComInterfaceIid, TypeLibMetadataBlob, TypeLibResolveRequest};
 use calcvba_symbol::portability::TypeLibraryState;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+// Microsoft Visual Basic for Applications Extensibility 5.3.
+const VBIDE_LIBRARY: &str = "0002E157-0000-0000-C000-000000000046";
 
 /// Microsoft Scripting Runtime (`scrrun.dll`).
 pub const SCRIPTING_LIBRARY: &str = "420B2830-E718-11CF-893D-00A0C9054228";
@@ -78,19 +81,20 @@ pub fn is_implemented_library(guid: Option<&str>, name: Option<&str>) -> bool {
 }
 
 /// Whether `guid` or `name` identifies a library supplied by CalcVBA's built-in portable
-/// catalogue (`stdole`, `Scripting`, `VBScript_RegExp_55`).
+/// catalogue (`stdole`, `Scripting`, `VBScript_RegExp_55` and VBIDE metadata).
 pub fn is_portable_catalog_library(guid: Option<&str>, name: Option<&str>) -> bool {
     if let Some(guid) = guid {
         let normalized = normalize_guid(guid);
         return matches!(
             normalized.as_str(),
-            crate::office::STDOLE_LIBRARY | SCRIPTING_LIBRARY | VBSCRIPT_REGEXP_LIBRARY
+            crate::office::STDOLE_LIBRARY | SCRIPTING_LIBRARY | VBSCRIPT_REGEXP_LIBRARY | VBIDE_LIBRARY
         );
     }
     name.is_some_and(|name| {
         name.eq_ignore_ascii_case("stdole")
             || name.eq_ignore_ascii_case("Scripting")
             || name.eq_ignore_ascii_case("VBScript_RegExp_55")
+            || name.eq_ignore_ascii_case("VBIDE")
     })
 }
 
@@ -163,7 +167,7 @@ impl TypeLibraryTable {
         if is_implemented_library(guid, name) {
             return TypeLibraryState::Implemented;
         }
-        if self.find_entry(guid, name).is_some() {
+        if is_portable_catalog_library(guid, name) || self.find_entry(guid, name).is_some() {
             return TypeLibraryState::TypesOnly;
         }
         TypeLibraryState::Unknown
@@ -290,6 +294,11 @@ mod tests {
                 "{name}"
             );
         }
+
+        assert_eq!(
+            table.classify(Some(super::VBIDE_LIBRARY), Some("VBIDE")),
+            TypeLibraryState::TypesOnly,
+        );
 
         // Unloaded corpus libraries stay Unknown so dormant references are never hidden.
         for (name, guid) in CORPUS_TYPES_ONLY_GUIDS {

@@ -11,8 +11,8 @@ use super::boundary::{
     record_excel_window_flips, set_axis_f64,
 };
 use super::cluster::{
-    BankInputKey, DiscrepancyRow, RegionStats, RowOutcome, bank_input_key,
-    bank_reading_separators, build_clusters, cluster_key_for, dna_fault_kind, is_dna_fault, judge_pair,
+    BankInputKey, DiscrepancyRow, RegionStats, RowOutcome, bank_input_key, bank_reading_separators,
+    build_clusters, cluster_key_for, dna_fault_kind, is_dna_fault, judge_pair,
 };
 use super::domain::DomainSpec;
 use super::fractal::{
@@ -27,7 +27,9 @@ use super::steer::{
     CoverageTracker, FuzzCase, evaluate_traced, generate_steered_round, touchstone_bulk_context,
     touchstone_separators,
 };
-use super::{FuzzConfig, FuzzSummary, freeze_predictions_with_invocation, main_round_budget, write_outputs};
+use super::{
+    FuzzConfig, FuzzSummary, freeze_predictions_with_invocation, main_round_budget, write_outputs,
+};
 use calc_verdict::value::{ArrayShape, CalcArray, CalcValue, WorksheetErrorCode};
 use calc_verdict::{Severity, WitnessInvocation, decode_result, encode_result};
 use serde_json::Value;
@@ -100,16 +102,15 @@ impl SweepPolicy {
                 .collect();
             prior_paths.sort();
             for path in prior_paths {
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))?;
+                let bytes =
+                    std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
                 let ws = calc_verdict::WitnessSet::decode(&bytes)
                     .map_err(|e| format!("decode {}: {e}", path.display()))?;
                 for w in &ws.witnesses {
-                    if let Some(seq) = w
-                        .id
-                        .rsplit('-')
-                        .next()
-                        .and_then(|s| s.parse::<usize>().ok())
+                    if let Some(seq) =
+                        w.id.rsplit('-')
+                            .next()
+                            .and_then(|s| s.parse::<usize>().ok())
                     {
                         max_witness_seq = max_witness_seq.max(seq);
                     }
@@ -202,7 +203,8 @@ impl SweepPolicy {
         std::fs::write(&temp, encoded)
             .and_then(|_| std::fs::rename(temp, &path))
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        self.next_witness_id.set(start_id.saturating_add(fresh.len()));
+        self.next_witness_id
+            .set(start_id.saturating_add(fresh.len()));
         self.recorded_files.borrow_mut().push(path);
         self.exported_rows
             .set(self.exported_rows.get().saturating_add(fresh.len()));
@@ -335,7 +337,10 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
             }
             // An array expression with a cell that is not a number: `mRxC` with typed cells.
             let flat: Vec<&Value> = if items[0].is_array() {
-                items.iter().flat_map(|r| r.as_array().into_iter().flatten()).collect()
+                items
+                    .iter()
+                    .flat_map(|r| r.as_array().into_iter().flatten())
+                    .collect()
             } else {
                 items.iter().collect()
             };
@@ -357,9 +362,7 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
             }
             if items[0].is_array() {
                 let rows = items.len();
-                let cols = items[0]
-                    .as_array()
-                    .map_or(0, Vec::len);
+                let cols = items[0].as_array().map_or(0, Vec::len);
                 if cols == 0 {
                     return Err("zero-column array argument".into());
                 }
@@ -397,7 +400,7 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
 }
 
 /// Convert a Touchstone result to a witness or a terminal unread/crashed outcome.
-fn answer_to_encoded(answer: &Answer, placed_spill: bool) -> Result<String, RowOutcome> {
+pub(crate) fn answer_to_encoded(answer: &Answer, placed_spill: bool) -> Result<String, RowOutcome> {
     // In spill mode Touchstone wraps every non-error cell in an Answer::Array (even 1x1).
     // A bare scalar indicates the batch was evaluated on the scalar sheet (anchor-only read),
     // never a valid spill answer.
@@ -426,6 +429,9 @@ fn answer_to_encoded(answer: &Answer, placed_spill: bool) -> Result<String, RowO
         Answer::Crashed { detail } => Err(RowOutcome::Crashed {
             detail: detail.clone(),
         }),
+        Answer::Case(_) => Err(RowOutcome::Unread {
+            reason: "a sheet case answer where a call answer was expected".to_owned(),
+        }),
         // Touchstone wraps an ordinary scalar in a 1x1 matrix in spill mode. Match the
         // witness invocation's existing scalar projection for a single result cell.
         Answer::Array {
@@ -441,7 +447,10 @@ fn answer_to_encoded(answer: &Answer, placed_spill: bool) -> Result<String, RowO
                     decode_result(&encoded).map_err(|reason| RowOutcome::Unread { reason })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let shape = ArrayShape { rows: *rows, cols: *cols };
+            let shape = ArrayShape {
+                rows: *rows,
+                cols: *cols,
+            };
             CalcArray::new(shape, values)
                 .and_then(|array| encode_result(&CalcValue::array(array)))
                 .ok_or_else(|| RowOutcome::Unread {
@@ -568,10 +577,16 @@ pub(crate) fn connect_client(endpoint: Option<&Path>) -> Result<Client, String> 
 }
 
 pub(super) fn invocation_for(cfg: &FuzzConfig) -> WitnessInvocation {
-    cfg.live_invocation.clone().unwrap_or_else(touchstone_bulk_context)
+    cfg.live_invocation
+        .clone()
+        .unwrap_or_else(touchstone_bulk_context)
 }
 
-fn freeze_live_predictions(path: &Path, cfg: &FuzzConfig, cases: &[FuzzCase]) -> Result<String, String> {
+fn freeze_live_predictions(
+    path: &Path,
+    cfg: &FuzzConfig,
+    cases: &[FuzzCase],
+) -> Result<String, String> {
     freeze_predictions_with_invocation(path, &cfg.function, cases, cfg.live_invocation.as_ref())
 }
 
@@ -579,7 +594,11 @@ pub(super) fn active_touchstone_invocation(
     client: &Client,
     priority: Priority,
 ) -> Result<Option<WitnessInvocation>, String> {
-    if !client.environments().values().any(|env| touchstone_separators(env).is_some()) {
+    if !client
+        .environments()
+        .values()
+        .any(|env| touchstone_separators(env).is_some())
+    {
         return Ok(None);
     }
 
@@ -587,13 +606,17 @@ pub(super) fn active_touchstone_invocation(
     // the settings of a worker that is actually answering at this priority.
     let mut request = Request::new("ABS", vec![vec![Arg::Number(0)]]);
     request.priority = Some(priority);
-    let reply = client.submit(request)
+    let reply = client
+        .submit(request)
         .and_then(|handle| handle.wait_timeout(SWEEP_WAIT))
         .map_err(|error| format!("Touchstone separator probe failed: {error}"))?;
-    let env = reply.env_by_row.first()
+    let env = reply
+        .env_by_row
+        .first()
         .and_then(Option::as_ref)
         .and_then(|env_id| reply.envs.get(env_id));
-    let (decimal, thousands) = env.and_then(touchstone_separators)
+    let (decimal, thousands) = env
+        .and_then(touchstone_separators)
         .ok_or("Touchstone separator probe returned no attested numeric separators")?;
     Ok(Some(WitnessInvocation {
         decimal_separator: Some(decimal.to_owned()),
@@ -731,10 +754,7 @@ fn drain_one_chunk(
         let fallback_env = reply.env_id.unwrap_or_else(|| "unknown".to_owned());
         let inputs = reply.inputs.as_deref();
         for (pos, &case_idx) in chunk.indices.iter().enumerate() {
-            let answer_env = reply
-                .env_by_row
-                .get(pos)
-                .and_then(Option::as_ref);
+            let answer_env = reply.env_by_row.get(pos).and_then(Option::as_ref);
             let env_id = answer_env.cloned().unwrap_or_else(|| fallback_env.clone());
             let Some(answer) = reply.rows.get(pos) else {
                 judged[case_idx] = JudgedRow {
@@ -779,10 +799,14 @@ fn drain_one_chunk(
             }
             if let Some(cfg) = config {
                 let predicted = cfg.live_invocation.as_ref().and_then(|invocation| {
-                    invocation.decimal_separator.as_deref()
+                    invocation
+                        .decimal_separator
+                        .as_deref()
                         .zip(invocation.thousands_separator.as_deref())
                 });
-                let observed = answer_env.and_then(|id| envs.get(id)).and_then(touchstone_separators);
+                let observed = answer_env
+                    .and_then(|id| envs.get(id))
+                    .and_then(touchstone_separators);
                 if observed != predicted {
                     judged[case_idx] = JudgedRow {
                         outcome: RowOutcome::Unread {
@@ -880,7 +904,10 @@ fn ask_bulk_and_interactive(
     let has_range = bulk_sendable
         .iter()
         .chain(inter_sendable.iter())
-        .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. })));
+        .any(|(_, row)| {
+            row.iter()
+                .any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. }))
+        });
     let sweep = config.is_some_and(|cfg| cfg.sweep.is_some());
     // Touchstone's `rRxC` path (`EvaluateSpecial`) runs one call at a time; in sweep mode, keep
     // range chunks short and serial so queued requests never hit the 12s sweep-deferral timeout.
@@ -1002,9 +1029,10 @@ pub(crate) fn ask_single_priority(
     // Excel enters and reads a spill anchor per call. Keep these requests as small as
     // range calls so a sweep can return the worker to foreground work promptly.
     let per_call_sheet_work = requests_spill(function)
-        || sendable
-            .iter()
-            .any(|(_, row)| row.iter().any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. })));
+        || sendable.iter().any(|(_, row)| {
+            row.iter()
+                .any(|arg| matches!(arg, Arg::Range { .. } | Arg::ArrayExpr { .. }))
+        });
     if config.is_some_and(|cfg| cfg.sweep.is_some()) && per_call_sheet_work {
         batch_size = batch_size.clamp(1, 8);
         in_flight = 1;
@@ -1091,10 +1119,14 @@ pub(crate) fn row_lifts(function: &str, row: &[Arg]) -> bool {
     };
     row.iter().enumerate().any(|(col, arg)| {
         let origin = match arg {
-            Arg::Array { rows, cols, .. } | Arg::ArrayExpr { rows, cols, .. } if rows * cols > 1 => {
+            Arg::Array { rows, cols, .. } | Arg::ArrayExpr { rows, cols, .. }
+                if rows * cols > 1 =>
+            {
                 calc_catalogue::LiftingOrigin::Array
             }
-            Arg::Range { rows, cols, .. } if rows * cols > 1 => calc_catalogue::LiftingOrigin::Range,
+            Arg::Range { rows, cols, .. } if rows * cols > 1 => {
+                calc_catalogue::LiftingOrigin::Range
+            }
             _ => return false,
         };
         matches!(
@@ -1463,7 +1495,9 @@ fn bisect_shifted_frontiers_excel(
     }
     if !bracket_cases.is_empty() {
         *total_generated += bracket_cases.len();
-        let pred_path = cfg.out_dir.join(format!("bisect-{round:02}-bracket-predictions.jsonl"));
+        let pred_path = cfg
+            .out_dir
+            .join(format!("bisect-{round:02}-bracket-predictions.jsonl"));
         pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &bracket_cases)?);
         let agg = ask_single_priority(
             client,
@@ -1585,7 +1619,9 @@ fn bisect_shifted_frontiers_excel(
         }
         if !step_cases.is_empty() {
             *total_generated += step_cases.len();
-            let pred_path = cfg.out_dir.join(format!("bisect-{round:02}-step{step}-predictions.jsonl"));
+            let pred_path = cfg
+                .out_dir
+                .join(format!("bisect-{round:02}-step{step}-predictions.jsonl"));
             pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &step_cases)?);
             let agg = ask_single_priority(
                 client,
@@ -1904,9 +1940,9 @@ pub fn fractal_refine_coarse_discrepancies_excel(
     }
     if !probe_cases.is_empty() {
         *total_generated += probe_cases.len();
-        let pred_path = cfg
-            .out_dir
-            .join(format!("fractal-coarse-{round:02}-bracket-predictions.jsonl"));
+        let pred_path = cfg.out_dir.join(format!(
+            "fractal-coarse-{round:02}-bracket-predictions.jsonl"
+        ));
         pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &probe_cases)?);
         let agg = ask_single_priority(
             client,
@@ -2024,9 +2060,9 @@ pub fn fractal_refine_coarse_discrepancies_excel(
         }
         if !step_cases.is_empty() {
             *total_generated += step_cases.len();
-            let pred_path = cfg
-                .out_dir
-                .join(format!("fractal-coarse-{round:02}-step{step}-predictions.jsonl"));
+            let pred_path = cfg.out_dir.join(format!(
+                "fractal-coarse-{round:02}-step{step}-predictions.jsonl"
+            ));
             pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &step_cases)?);
             let agg = ask_single_priority(
                 client,
@@ -2076,10 +2112,7 @@ pub fn fractal_refine_coarse_discrepancies_excel(
             let (dna_hi, _, _) = evaluate_traced(&cfg.function, &args_hi, &ctx);
             pts_by_ai.insert(
                 ai,
-                vec![
-                    (*lo_b, lo_o.clone(), dna_lo),
-                    (*hi_b, hi_o.clone(), dna_hi),
-                ],
+                vec![(*lo_b, lo_o.clone(), dna_lo), (*hi_b, hi_o.clone(), dna_hi)],
             );
         }
         for (ai, bits, key, dna_pred) in step_refs {
@@ -2143,7 +2176,11 @@ pub fn fractal_refine_coarse_discrepancies_excel(
         let kind = if matched_dna_flip {
             format!("{}<->{}", predicate_tag(&lo_o), predicate_tag(&hi_o))
         } else if pred_flip {
-            format!("excel_only:{}<->{}", predicate_tag(&lo_o), predicate_tag(&hi_o))
+            format!(
+                "excel_only:{}<->{}",
+                predicate_tag(&lo_o),
+                predicate_tag(&hi_o)
+            )
         } else {
             "discrepancy_onset".to_owned()
         };
@@ -2173,7 +2210,9 @@ pub fn fractal_refine_coarse_discrepancies_excel(
             excel_hi_outcome: Some(hi_o),
             shifted_ulps,
             depth: 0,
-            scale: super::fractal::FractalScale::CoarseDiscrepancy.as_str().to_owned(),
+            scale: super::fractal::FractalScale::CoarseDiscrepancy
+                .as_str()
+                .to_owned(),
             transition_kind,
             parent_id: None,
         };
@@ -2211,8 +2250,7 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
         None => hints::load_default_hints()?,
     };
     let spec = DomainSpec::for_function_with_hints(&cfg.function, &hints_bank)?;
-    std::fs::create_dir_all(&cfg.out_dir)
-        .map_err(|e| format!("{}: {e}", cfg.out_dir.display()))?;
+    std::fs::create_dir_all(&cfg.out_dir).map_err(|e| format!("{}: {e}", cfg.out_dir.display()))?;
     if cfg.sweep.is_some()
         && let Some(reason) = spec.merged.sweep_static_skip_reason()
     {
@@ -2257,7 +2295,11 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
     if cfg.sweep.is_some() {
         client.require_sweep().map_err(|e| e.to_string())?;
     }
-    let priority = if cfg.sweep.is_some() { Priority::Sweep } else { Priority::Bulk };
+    let priority = if cfg.sweep.is_some() {
+        Priority::Sweep
+    } else {
+        Priority::Bulk
+    };
     let mut live_cfg = cfg.clone();
     live_cfg.live_invocation = active_touchstone_invocation(&client, priority)?;
     let cfg = &live_cfg;
@@ -2325,7 +2367,9 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
         total_generated += bulk_batch.len();
 
         // Freeze bulk predictions BEFORE sending to Touchstone.
-        let pred_path = cfg.out_dir.join(format!("round-{round:02}-predictions.jsonl"));
+        let pred_path = cfg
+            .out_dir
+            .join(format!("round-{round:02}-predictions.jsonl"));
         pred_hashes.push(freeze_live_predictions(&pred_path, cfg, &bulk_batch)?);
 
         // Prepare interactive boundary window probes for any frontiers discovered after earlier rounds
@@ -2687,38 +2731,54 @@ mod tests {
         let out = std::env::temp_dir().join(format!("dnacalc-fuzz-separators-{port}"));
         std::fs::create_dir_all(&out).unwrap();
         let endpoint = out.join("endpoint.json");
-        std::fs::write(&endpoint, json!({"host":"127.0.0.1", "port":port}).to_string()).unwrap();
+        std::fs::write(
+            &endpoint,
+            json!({"host":"127.0.0.1", "port":port}).to_string(),
+        )
+        .unwrap();
 
         let broker = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             assert_eq!(read_frame(&mut stream).unwrap().0, b'H');
-            write_frame(&mut stream, b'H', &json!({
-                "v":"touchstone/1", "server":"mixed-separators",
-                "envs":{
-                    "old":{"decimal_separator":".", "thousands_separator":"\u{a0}"},
-                    "active":{"decimal_separator":".", "thousands_separator":","}
-                }
-            }));
+            write_frame(
+                &mut stream,
+                b'H',
+                &json!({
+                    "v":"touchstone/1", "server":"mixed-separators",
+                    "envs":{
+                        "old":{"decimal_separator":".", "thousands_separator":"\u{a0}"},
+                        "active":{"decimal_separator":".", "thousands_separator":","}
+                    }
+                }),
+            );
             let (kind, probe) = read_frame(&mut stream).unwrap();
             assert_eq!(kind, b'S');
             assert_eq!(probe["groups"][0]["f"], "ABS");
-            write_frame(&mut stream, b'A', &json!({
-                "id":probe["id"], "seq":0, "env":"active", "w":"w1",
-                "g":[{"ty":"n", "v":["0000000000000000"], "o":0}]
-            }));
+            write_frame(
+                &mut stream,
+                b'A',
+                &json!({
+                    "id":probe["id"], "seq":0, "env":"active", "w":"w1",
+                    "g":[{"ty":"n", "v":["0000000000000000"], "o":0}]
+                }),
+            );
             write_frame(&mut stream, b'D', &json!({"id":probe["id"], "calls":1}));
 
             let (kind, batch) = read_frame(&mut stream).unwrap();
             assert_eq!(kind, b'S');
             assert_eq!(batch["groups"][0]["f"], "TEXT");
             for (position, env) in ["active", "old"].into_iter().enumerate() {
-                write_frame(&mut stream, b'A', &json!({
-                    "id":batch["id"], "seq":0, "env":env, "w":"w1",
-                    "g":[{
-                        "ty":"t", "v":["121,235"], "o":position,
-                        "ity":"nt", "iv":["40934a0000000000", "12,0"]
-                    }]
-                }));
+                write_frame(
+                    &mut stream,
+                    b'A',
+                    &json!({
+                        "id":batch["id"], "seq":0, "env":env, "w":"w1",
+                        "g":[{
+                            "ty":"t", "v":["121,235"], "o":position,
+                            "ity":"nt", "iv":["40934a0000000000", "12,0"]
+                        }]
+                    }),
+                );
             }
             write_frame(&mut stream, b'D', &json!({"id":batch["id"], "calls":2}));
         });
@@ -2727,22 +2787,41 @@ mod tests {
         let mut cfg = FuzzConfig::default_for("TEXT");
         cfg.live_invocation = active_touchstone_invocation(&client, Priority::Bulk).unwrap();
         let args = vec![hex_f64(1234.5), json!("12,0")];
-        let (prediction, trace, outcome_class) = evaluate_traced("TEXT", &args, &invocation_for(&cfg));
+        let (prediction, trace, outcome_class) =
+            evaluate_traced("TEXT", &args, &invocation_for(&cfg));
         assert_eq!(prediction, "text:121,235");
         let case = FuzzCase {
-            id:"one".into(), region:"separator-comparison".into(), round:0, args, prediction, trace, outcome_class,
+            id: "one".into(),
+            region: "separator-comparison".into(),
+            round: 0,
+            args,
+            prediction,
+            trace,
+            outcome_class,
         };
-        let cases = [case.clone(), FuzzCase { id:"two".into(), ..case }];
+        let cases = [
+            case.clone(),
+            FuzzCase {
+                id: "two".into(),
+                ..case
+            },
+        ];
         let path = out.join("predictions.jsonl");
         freeze_live_predictions(&path, &cfg, &cases).unwrap();
         let frozen = std::fs::read_to_string(path).unwrap();
         let row: Value = serde_json::from_str(frozen.lines().next().unwrap()).unwrap();
         assert_eq!(row["invocation"]["thousands_separator"], ",");
-        let result = ask_single_priority(&client, "TEXT", &cases, 2, 1, Priority::Bulk, Some(&cfg)).unwrap();
-        assert!(matches!(result.rows[0].outcome, RowOutcome::Matched), "{:?}", result.rows);
+        let result =
+            ask_single_priority(&client, "TEXT", &cases, 2, 1, Priority::Bulk, Some(&cfg)).unwrap();
+        assert!(
+            matches!(result.rows[0].outcome, RowOutcome::Matched),
+            "{:?}",
+            result.rows
+        );
         assert!(
             matches!(&result.rows[1].outcome, RowOutcome::Unread { reason } if reason.contains("separators changed")),
-            "{:?}", result.rows,
+            "{:?}",
+            result.rows,
         );
         assert!(result.rows[1].excel_encoded.is_none());
         broker.join().unwrap();
@@ -2754,11 +2833,19 @@ mod tests {
         let args = [json!([hex_f64(1.0), hex_f64(2.0)])];
         assert!(matches!(
             json_arg_to_touchstone(&args[0]).unwrap(),
-            Arg::Array { rows: 1, cols: 2, .. }
+            Arg::Array {
+                rows: 1,
+                cols: 2,
+                ..
+            }
         ));
         assert!(matches!(
             json_arg_to_touchstone(&json!({"range": args[0]})).unwrap(),
-            Arg::Range { rows: 1, cols: 2, .. }
+            Arg::Range {
+                rows: 1,
+                cols: 2,
+                ..
+            }
         ));
         let (prediction, _, _) = evaluate_traced("TRANSPOSE", &args, &touchstone_bulk_context());
         let excel_spill = |rows, cols, second| Answer::Array {
@@ -2770,9 +2857,13 @@ mod tests {
         assert_eq!(judge_pair(&expected, &prediction).0, Severity::Exact);
 
         let wrong_shape = answer_to_encoded(&excel_spill(1, 2, 2.0_f64.to_bits()), true).unwrap();
-        assert_eq!(judge_pair(&wrong_shape, &prediction).0, Severity::Structural);
+        assert_eq!(
+            judge_pair(&wrong_shape, &prediction).0,
+            Severity::Structural
+        );
 
-        let wrong_cell = answer_to_encoded(&excel_spill(2, 1, 2.0_f64.to_bits() + 1), true).unwrap();
+        let wrong_cell =
+            answer_to_encoded(&excel_spill(2, 1, 2.0_f64.to_bits() + 1), true).unwrap();
         assert_ne!(judge_pair(&wrong_cell, &prediction).0, Severity::Exact);
 
         let spill_error = Answer::Error("#SPILL!".to_owned());
@@ -2815,10 +2906,7 @@ mod tests {
             cols: 1,
             cells: vec![Answer::Number(1.0_f64.to_bits())],
         };
-        assert_eq!(
-            answer_to_encoded(&one_by_one, true).unwrap(),
-            hex_f64(1.0)
-        );
+        assert_eq!(answer_to_encoded(&one_by_one, true).unwrap(), hex_f64(1.0));
     }
 
     #[test]
@@ -2847,10 +2935,17 @@ mod tests {
         let excel = Answer::Array {
             rows: 1,
             cols: 2,
-            cells: vec![Answer::Number(0.0_f64.to_bits()), Answer::Number(4.0_f64.to_bits())],
+            cells: vec![
+                Answer::Number(0.0_f64.to_bits()),
+                Answer::Number(4.0_f64.to_bits()),
+            ],
         };
         let expected = answer_to_encoded(&excel, true).unwrap();
-        assert_eq!(judge_pair(&expected, &prediction).0, Severity::Exact, "{prediction}");
+        assert_eq!(
+            judge_pair(&expected, &prediction).0,
+            Severity::Exact,
+            "{prediction}"
+        );
     }
 
     fn read_frame(stream: &mut TcpStream) -> Option<(u8, Value)> {
@@ -2927,7 +3022,9 @@ mod tests {
                 }
                 b'S' => {
                     if stall {
-                        stream.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(15)))
+                            .unwrap();
                         while read_frame(&mut stream).is_some() {}
                         return;
                     }
@@ -2946,7 +3043,8 @@ mod tests {
                     for g in body["groups"].as_array().unwrap() {
                         let tokens: Vec<&str> = g["k"].as_str().unwrap().split(',').collect();
                         let tok_width = |tok: &str| -> usize {
-                            if let Some(rest) = tok.strip_prefix('a').or_else(|| tok.strip_prefix('r'))
+                            if let Some(rest) =
+                                tok.strip_prefix('a').or_else(|| tok.strip_prefix('r'))
                                 && let Some((rs, cs)) = rest.split_once('x')
                             {
                                 return rs.parse::<usize>().unwrap() * cs.parse::<usize>().unwrap();
@@ -3151,19 +3249,36 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let out = tmp.join("out");
         let endpoint = tmp.join("endpoint.json");
-        std::fs::write(&endpoint, json!({"host": "127.0.0.1", "port": port}).to_string()).unwrap();
+        std::fs::write(
+            &endpoint,
+            json!({"host": "127.0.0.1", "port": port}).to_string(),
+        )
+        .unwrap();
         let order = tmp.join("order.tsv");
-        std::fs::write(&order, "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n").unwrap();
+        std::fs::write(
+            &order,
+            "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n",
+        )
+        .unwrap();
         let broker = std::thread::spawn(move || {
             for _ in 0..3 {
                 serve_fake_fuzz_broker_with(&listener, true, None, true);
             }
         });
         let command = [
-            "sweep", "--runs", "1", "--order", order.to_str().unwrap(), "--out",
-            out.to_str().unwrap(), "--endpoint", endpoint.to_str().unwrap(),
-            "--function-timeout-seconds", "2",
-        ].map(str::to_owned);
+            "sweep",
+            "--runs",
+            "1",
+            "--order",
+            order.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--endpoint",
+            endpoint.to_str().unwrap(),
+            "--function-timeout-seconds",
+            "2",
+        ]
+        .map(str::to_owned);
         assert_eq!(super::super::run(&command), std::process::ExitCode::SUCCESS);
         broker.join().unwrap();
 
@@ -3178,7 +3293,11 @@ mod tests {
             assert_eq!(fault["harness_fault"], "FunctionDeadline");
             assert_eq!(fault["case"]["function"], "ABS");
             assert_eq!(fault["case"]["phase"], "excel");
-            assert!(fault["case"]["args"].as_array().is_some_and(|args| !args.is_empty()));
+            assert!(
+                fault["case"]["args"]
+                    .as_array()
+                    .is_some_and(|args| !args.is_empty())
+            );
         }
         std::fs::remove_dir_all(tmp).unwrap();
     }
@@ -3192,9 +3311,17 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let out = tmp.join("out");
         let endpoint = tmp.join("endpoint.json");
-        std::fs::write(&endpoint, json!({"host": "127.0.0.1", "port": port}).to_string()).unwrap();
+        std::fs::write(
+            &endpoint,
+            json!({"host": "127.0.0.1", "port": port}).to_string(),
+        )
+        .unwrap();
         let order = tmp.join("order.tsv");
-        std::fs::write(&order, "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n").unwrap();
+        std::fs::write(
+            &order,
+            "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n",
+        )
+        .unwrap();
         let broker = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut seen = 0usize;
@@ -3232,16 +3359,30 @@ mod tests {
             }
         });
         let command = [
-            "sweep", "--runs", "1", "--order", order.to_str().unwrap(), "--out",
-            out.to_str().unwrap(), "--endpoint", endpoint.to_str().unwrap(),
-        ].map(str::to_owned);
+            "sweep",
+            "--runs",
+            "1",
+            "--order",
+            order.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--endpoint",
+            endpoint.to_str().unwrap(),
+        ]
+        .map(str::to_owned);
         let exit = super::super::run(&command);
         let _ = broker.join();
-        assert_eq!(exit, std::process::ExitCode::SUCCESS, "excel-deadline and excel-deadline-budget must be terminal unread, not fatal sweep errors");
+        assert_eq!(
+            exit,
+            std::process::ExitCode::SUCCESS,
+            "excel-deadline and excel-deadline-budget must be terminal unread, not fatal sweep errors"
+        );
         let run = out.join("00000001");
         assert!(run.join("done.json").is_file());
         assert!(!run.join("gave_up.json").exists());
-        let summary: Value = serde_json::from_slice(&std::fs::read(run.join("00000001/summary.json")).unwrap()).unwrap();
+        let summary: Value =
+            serde_json::from_slice(&std::fs::read(run.join("00000001/summary.json")).unwrap())
+                .unwrap();
         assert!(summary["total_unread"].as_u64().unwrap() > 0, "{summary}");
         assert_eq!(summary["total_crashed"].as_u64().unwrap(), 0, "{summary}");
         let _ = std::fs::remove_dir_all(tmp);
@@ -3256,9 +3397,17 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let out = tmp.join("out");
         let endpoint = tmp.join("endpoint.json");
-        std::fs::write(&endpoint, json!({"host": "127.0.0.1", "port": port}).to_string()).unwrap();
+        std::fs::write(
+            &endpoint,
+            json!({"host": "127.0.0.1", "port": port}).to_string(),
+        )
+        .unwrap();
         let order = tmp.join("order.tsv");
-        std::fs::write(&order, "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n").unwrap();
+        std::fs::write(
+            &order,
+            "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n",
+        )
+        .unwrap();
         let broker = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut marked_crash = false;
@@ -3334,19 +3483,37 @@ mod tests {
             }
         });
         let command = [
-            "sweep", "--runs", "1", "--order", order.to_str().unwrap(), "--out",
-            out.to_str().unwrap(), "--endpoint", endpoint.to_str().unwrap(),
-        ].map(str::to_owned);
+            "sweep",
+            "--runs",
+            "1",
+            "--order",
+            order.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--endpoint",
+            endpoint.to_str().unwrap(),
+        ]
+        .map(str::to_owned);
         let exit = super::super::run(&command);
         let _ = broker.join();
         assert_eq!(exit, std::process::ExitCode::SUCCESS);
         let run = out.join("00000001");
         assert!(run.join("done.json").is_file());
-        let summary: Value = serde_json::from_slice(&std::fs::read(run.join("00000001/summary.json")).unwrap()).unwrap();
+        let summary: Value =
+            serde_json::from_slice(&std::fs::read(run.join("00000001/summary.json")).unwrap())
+                .unwrap();
         let asked = summary["total_asked"].as_u64().unwrap();
         assert!(asked >= 2, "{summary}");
-        assert_eq!(summary["total_crashed"].as_u64().unwrap(), 1, "only the single excel-crashed row should count as crashed, not excel-deadline rows: {summary}");
-        assert_eq!(summary["total_unread"].as_u64().unwrap(), asked - 1, "single-call excel-deadline rows must score as unread: {summary}");
+        assert_eq!(
+            summary["total_crashed"].as_u64().unwrap(),
+            1,
+            "only the single excel-crashed row should count as crashed, not excel-deadline rows: {summary}"
+        );
+        assert_eq!(
+            summary["total_unread"].as_u64().unwrap(),
+            asked - 1,
+            "single-call excel-deadline rows must score as unread: {summary}"
+        );
         let _ = std::fs::remove_dir_all(tmp);
     }
 
@@ -3367,7 +3534,11 @@ mod tests {
     /// submitted, keeps the attempt's `active-case.json` corrupt until the sweep removes it. Frames
     /// are assembled from whatever bytes have arrived, so a slow peer cannot split one, and a
     /// write to a closed peer is not an error.
-    fn corrupt_active_case_after_submit(mut stream: TcpStream, run: &Path, stop: &std::sync::atomic::AtomicBool) {
+    fn corrupt_active_case_after_submit(
+        mut stream: TcpStream,
+        run: &Path,
+        stop: &std::sync::atomic::AtomicBool,
+    ) {
         use std::sync::atomic::Ordering;
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_millis(20)));
@@ -3385,7 +3556,8 @@ mod tests {
                 thread::sleep(Duration::from_millis(20));
             }
             while buffer.len() >= 5 {
-                let size = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]) as usize;
+                let size =
+                    u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]) as usize;
                 if size == 0 || buffer.len() < 4 + size {
                     break;
                 }
@@ -3410,7 +3582,11 @@ mod tests {
             if let Some(active) = &active {
                 // Opening without create: the sweep removes the file after its interruption
                 // snapshot, and this connection is done then.
-                let Ok(mut file) = std::fs::OpenOptions::new().write(true).truncate(true).open(active) else {
+                let Ok(mut file) = std::fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(active)
+                else {
                     return;
                 };
                 let _ = file.write_all(b"{corrupt-truncated");
@@ -3435,9 +3611,17 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let out = tmp.join("out");
         let endpoint = tmp.join("endpoint.json");
-        std::fs::write(&endpoint, json!({"host": "127.0.0.1", "port": port}).to_string()).unwrap();
+        std::fs::write(
+            &endpoint,
+            json!({"host": "127.0.0.1", "port": port}).to_string(),
+        )
+        .unwrap();
         let order = tmp.join("order.tsv");
-        std::fs::write(&order, "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n").unwrap();
+        std::fs::write(
+            &order,
+            "rank\tfunction\tpriority_score\tbank_class\n1\tABS\t10.0\texact\n",
+        )
+        .unwrap();
         let run_dir = out.join("00000001");
         let stop = Arc::new(AtomicBool::new(false));
         let broker_stop = Arc::clone(&stop);
@@ -3448,7 +3632,9 @@ mod tests {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let (run, stop) = (run_dir.clone(), Arc::clone(&broker_stop));
-                        connections.push(thread::spawn(move || corrupt_active_case_after_submit(stream, &run, &stop)));
+                        connections.push(thread::spawn(move || {
+                            corrupt_active_case_after_submit(stream, &run, &stop)
+                        }));
                     }
                     Err(_) => thread::sleep(Duration::from_millis(20)),
                 }
@@ -3458,14 +3644,27 @@ mod tests {
             }
         });
         let command = [
-            "sweep", "--runs", "1", "--order", order.to_str().unwrap(), "--out",
-            out.to_str().unwrap(), "--endpoint", endpoint.to_str().unwrap(),
-            "--function-timeout-seconds", "4",
-        ].map(str::to_owned);
+            "sweep",
+            "--runs",
+            "1",
+            "--order",
+            order.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--endpoint",
+            endpoint.to_str().unwrap(),
+            "--function-timeout-seconds",
+            "4",
+        ]
+        .map(str::to_owned);
         let exit = super::super::run(&command);
         stop.store(true, Ordering::Relaxed);
         broker.join().unwrap();
-        assert_eq!(exit, std::process::ExitCode::SUCCESS, "corrupt active-case.json must not skip interrupted.json or loop retries");
+        assert_eq!(
+            exit,
+            std::process::ExitCode::SUCCESS,
+            "corrupt active-case.json must not skip interrupted.json or loop retries"
+        );
         let run = out.join("00000001");
         assert!(run.join("gave_up.json").is_file());
         for attempt in 1..=3 {
@@ -3481,7 +3680,16 @@ mod tests {
 
     #[test]
     fn requests_spill_covers_array_functions_and_lifted_scalar_chunks() {
-        for name in ["RANDARRAY", "TEXTSPLIT", "MMULT", "MINVERSE", "MUNIT", "TRANSPOSE", "TRIMRANGE", "SEQUENCE"] {
+        for name in [
+            "RANDARRAY",
+            "TEXTSPLIT",
+            "MMULT",
+            "MINVERSE",
+            "MUNIT",
+            "TRANSPOSE",
+            "TRIMRANGE",
+            "SEQUENCE",
+        ] {
             assert!(requests_spill(name), "{name} must request spill mode");
         }
         let scalar = vec![vec![Arg::Number(1.0_f64.to_bits())]];
@@ -3689,11 +3897,8 @@ mod tests {
             "scheduler recipe.json must record bank_rows_path"
         );
 
-        let audit = super::super::storage::verify_sweep_storage_policy(
-            &run.join("00000002"),
-            None,
-        )
-        .expect("verify_sweep_storage_policy");
+        let audit = super::super::storage::verify_sweep_storage_policy(&run.join("00000002"), None)
+            .expect("verify_sweep_storage_policy");
         assert!(audit.ok, "storage audit violations: {:?}", audit.violations);
         assert_eq!(audit.discrepancy_rows, expected_mismatched);
         assert_eq!(audit.matching_rows_in_bank, 0);
@@ -3740,18 +3945,33 @@ mod tests {
         assert!(summary.total_asked >= 250, "asked={}", summary.total_asked);
         assert_eq!(summary.total_unread, 0);
         assert_eq!(summary.total_crashed, 0);
-        assert!(summary.total_mismatched > 0, "expected injected 2-ULP mismatches");
-        assert!(summary.total_matched > 0, "expected matched end-of-period rows");
+        assert!(
+            summary.total_mismatched > 0,
+            "expected injected 2-ULP mismatches"
+        );
+        assert!(
+            summary.total_matched > 0,
+            "expected matched end-of-period rows"
+        );
         assert!(!summary.clusters.is_empty(), "expected non-empty clusters");
-        assert!(summary.worker_calls.contains_key("w1"), "expected bulk worker w1");
-        assert!(summary.worker_calls.contains_key("w3"), "expected interactive worker w3");
+        assert!(
+            summary.worker_calls.contains_key("w1"),
+            "expected bulk worker w1"
+        );
+        assert!(
+            summary.worker_calls.contains_key("w3"),
+            "expected interactive worker w3"
+        );
         assert!(!summary.predictions_sha256.is_empty());
 
         // Bank rows must decode via WitnessSet and contain ONLY discrepancies!
         let bank_bytes = std::fs::read(&bank_path).expect("bank-rows written");
         let bank = WitnessSet::decode(&bank_bytes).expect("valid WitnessSet");
         assert_eq!(bank.witnesses.len(), summary.total_mismatched);
-        assert!(!bank.readings.is_empty(), "expected reading provenance records");
+        assert!(
+            !bank.readings.is_empty(),
+            "expected reading provenance records"
+        );
         for r in &bank.readings {
             assert_eq!(
                 r.excel_build.as_deref(),
@@ -3791,12 +4011,14 @@ mod tests {
 
         // Storage policy audit (dc-ztvv.26.7): recipe.json must record seed, generator version,
         // CalcFunc commit, Excel build, CPU, counts, and pass discrepancies-only / no-matching-readings audit.
-        let audit = crate::fuzz::storage::verify_sweep_storage_policy(
-            &cfg.out_dir,
-            Some(&bank_path),
-        )
-        .expect("storage audit");
-        assert!(audit.ok, "storage policy violations: {:?}", audit.violations);
+        let audit =
+            crate::fuzz::storage::verify_sweep_storage_policy(&cfg.out_dir, Some(&bank_path))
+                .expect("storage audit");
+        assert!(
+            audit.ok,
+            "storage policy violations: {:?}",
+            audit.violations
+        );
         assert_eq!(audit.discrepancy_rows, summary.total_mismatched);
         assert_eq!(audit.matching_rows_in_bank, 0);
         let recipe: crate::fuzz::storage::SweepRecipe = serde_json::from_str(
@@ -3813,10 +4035,17 @@ mod tests {
         // strictly discrepancies-only!
         let tex_path = cfg.out_dir.join("textures.json");
         assert!(tex_path.is_file(), "expected textures.json from live run");
-        let tex_cat = crate::fuzz::texture::read_texture_catalogue(&tex_path).expect("read textures");
-        assert!(!tex_cat.entries.is_empty(), "expected non-empty texture catalogue");
+        let tex_cat =
+            crate::fuzz::texture::read_texture_catalogue(&tex_path).expect("read textures");
         assert!(
-            tex_cat.entries.iter().any(|e| e.matched_excel == Some(true)),
+            !tex_cat.entries.is_empty(),
+            "expected non-empty texture catalogue"
+        );
+        assert!(
+            tex_cat
+                .entries
+                .iter()
+                .any(|e| e.matched_excel == Some(true)),
             "expected matching interesting texture cases to be retained in textures.json"
         );
         let tex_val = crate::fuzz::texture::validate_texture_catalogue_file(&tex_path)
@@ -3845,7 +4074,8 @@ mod tests {
         let hi_val = step_ulps(anchor, 1, true).unwrap();
         let hi_hex = format!("{:016x}", hi_val.to_bits());
         let pv_unread_hex = format!("{:016x}", 2000.0_f64.to_bits());
-        let asked_pairs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+        let asked_pairs =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
         let asked_pairs_srv = asked_pairs.clone();
 
         let _server = thread::spawn(move || {
@@ -3880,18 +4110,25 @@ mod tests {
                                     ity.push('n');
                                     // Corrupt echo on frontier 1's `hi_val` to force RowOutcome::Unread!
                                     if pv_hex == pv_unread_hex && g_hex == hi_hex && c == 5 {
-                                        iv.push(Value::String(format!("{:016x}", anchor.to_bits())));
+                                        iv.push(Value::String(format!(
+                                            "{:016x}",
+                                            anchor.to_bits()
+                                        )));
                                     } else {
                                         iv.push(flat[r * width + c].clone());
                                     }
                                 }
-                                let g_val = f64::from_bits(u64::from_str_radix(&g_hex, 16).unwrap());
+                                let g_val =
+                                    f64::from_bits(u64::from_str_radix(&g_hex, 16).unwrap());
                                 if g_val <= anchor {
                                     ty.push('e');
                                     out_v.push(Value::String("#VALUE!".to_owned()));
                                 } else {
                                     ty.push('n');
-                                    out_v.push(Value::String(format!("{:016x}", 0.05_f64.to_bits())));
+                                    out_v.push(Value::String(format!(
+                                        "{:016x}",
+                                        0.05_f64.to_bits()
+                                    )));
                                 }
                             }
                             let mut g_out = json!({"ty": ty, "v": out_v, "ity": ity, "iv": iv});
@@ -3992,14 +4229,8 @@ mod tests {
         excel_answers.insert(pre_key, "error:Value".to_owned());
 
         let mut next_id = 0usize;
-        let expanded = expand_frontier_windows_with_refs(
-            &frontiers,
-            2,
-            &ctx,
-            &mut seen_keys,
-            1,
-            &mut next_id,
-        );
+        let expanded =
+            expand_frontier_windows_with_refs(&frontiers, 2, &ctx, &mut seen_keys, 1, &mut next_id);
         let cases: Vec<FuzzCase> = expanded.cases.into_iter().map(|(_, c)| c).collect();
         let agg = ask_single_priority(
             &client,
@@ -4101,12 +4332,13 @@ mod tests {
         let live_summary = execute_live_run(&live_cfg).expect("live run");
 
         assert_eq!(
-            dry_summary.predictions_sha256[0],
-            live_summary.predictions_sha256[0],
+            dry_summary.predictions_sha256[0], live_summary.predictions_sha256[0],
             "dry-run and live-run must generate bit-identical Round 0 predictions for identical config"
         );
-        let dry_r0 = std::fs::read_to_string(dry_cfg.out_dir.join("round-00-predictions.jsonl")).unwrap();
-        let live_r0 = std::fs::read_to_string(live_cfg.out_dir.join("round-00-predictions.jsonl")).unwrap();
+        let dry_r0 =
+            std::fs::read_to_string(dry_cfg.out_dir.join("round-00-predictions.jsonl")).unwrap();
+        let live_r0 =
+            std::fs::read_to_string(live_cfg.out_dir.join("round-00-predictions.jsonl")).unwrap();
         assert_eq!(dry_r0.lines().count(), live_r0.lines().count());
         assert_eq!(dry_r0, live_r0);
         let _ = std::fs::remove_dir_all(&tmp);
@@ -4161,7 +4393,10 @@ mod tests {
                                     out_v.push(Value::String("#VALUE!".to_owned()));
                                 } else {
                                     ty.push('n');
-                                    out_v.push(Value::String(format!("{:016x}", 0.05_f64.to_bits())));
+                                    out_v.push(Value::String(format!(
+                                        "{:016x}",
+                                        0.05_f64.to_bits()
+                                    )));
                                 }
                             }
                             let mut g_out = json!({"ty": ty, "v": out_v, "ity": ity, "iv": iv});
@@ -4230,8 +4465,16 @@ mod tests {
         let mut discs = Vec::new();
         let mut dparents = Vec::new();
         let mut fseeds = Vec::new();
-        let (mut next_id, mut generated, mut asked, mut matched, mut mismatched, mut harness_fault, mut unread, mut crashed) =
-            (0, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut next_id,
+            mut generated,
+            mut asked,
+            mut matched,
+            mut mismatched,
+            mut harness_fault,
+            mut unread,
+            mut crashed,
+        ) = (0, 0, 0, 0, 0, 0, 0, 0);
         let mut harness_faults: BTreeMap<String, usize> = BTreeMap::new();
         let mut excel_s = 0.0;
 
@@ -4337,7 +4580,10 @@ mod tests {
                                     || g_val > close_cut;
                                 if is_num {
                                     ty.push('n');
-                                    out_v.push(Value::String(format!("{:016x}", 0.05_f64.to_bits())));
+                                    out_v.push(Value::String(format!(
+                                        "{:016x}",
+                                        0.05_f64.to_bits()
+                                    )));
                                 } else {
                                     ty.push('e');
                                     out_v.push(Value::String("#VALUE!".to_owned()));
@@ -4427,8 +4673,16 @@ mod tests {
         let mut discs = Vec::new();
         let mut dparents = Vec::new();
         let mut fseeds = Vec::new();
-        let (mut next_id, mut generated, mut asked, mut matched, mut mismatched, mut harness_fault, mut unread, mut crashed) =
-            (0, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut next_id,
+            mut generated,
+            mut asked,
+            mut matched,
+            mut mismatched,
+            mut harness_fault,
+            mut unread,
+            mut crashed,
+        ) = (0, 0, 0, 0, 0, 0, 0, 0);
         let mut harness_faults: BTreeMap<String, usize> = BTreeMap::new();
         let mut excel_s = 0.0;
 
@@ -4596,7 +4850,8 @@ mod tests {
                                     iv.push(Value::String(h.to_owned()));
                                 }
                                 let rate = f64::from_bits(
-                                    u64::from_str_radix(flat[r * width].as_str().unwrap(), 16).unwrap(),
+                                    u64::from_str_radix(flat[r * width].as_str().unwrap(), 16)
+                                        .unwrap(),
                                 );
                                 if rate > secret_cut {
                                     ty.push('e');
@@ -4726,7 +4981,10 @@ mod tests {
         )
         .expect("coarse fractal refinement succeeded");
 
-        assert!(added >= 1, "expected Excel-only coarse discrepancy boundary to be pinpointed");
+        assert!(
+            added >= 1,
+            "expected Excel-only coarse discrepancy boundary to be pinpointed"
+        );
         let f = frontiers
             .iter()
             .find(|f| f.axis == 0 && f.scale == "coarse_discrepancy")
@@ -4829,7 +5087,10 @@ mod tests {
         assert_eq!(off.total_matched, 0);
         assert_eq!(off.total_harness_fault, off.total_asked);
         assert!(off.clusters.is_empty());
-        assert!(off.worker_calls.is_empty(), "skipped OFFSET must spend 0 Excel calls");
+        assert!(
+            off.worker_calls.is_empty(),
+            "skipped OFFSET must spend 0 Excel calls"
+        );
         assert!(!tmp.join("offset-bank.json").exists());
 
         broker.join().unwrap();
@@ -4889,7 +5150,10 @@ mod tests {
                                     out_v.push(Value::String("#VALUE!".to_owned()));
                                 } else {
                                     ty.push('n');
-                                    out_v.push(Value::String(format!("{:016x}", 0.05_f64.to_bits())));
+                                    out_v.push(Value::String(format!(
+                                        "{:016x}",
+                                        0.05_f64.to_bits()
+                                    )));
                                 }
                             }
                             let mut g_out = json!({"ty": ty, "v": out_v, "ity": ity, "iv": iv});
@@ -5007,8 +5271,16 @@ mod tests {
         let mut discs = Vec::new();
         let mut dparents = Vec::new();
         let mut fseeds = Vec::new();
-        let (mut next_id, mut generated, mut asked, mut matched, mut mismatched, mut harness_fault, mut unread, mut crashed) =
-            (0, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut next_id,
+            mut generated,
+            mut asked,
+            mut matched,
+            mut mismatched,
+            mut harness_fault,
+            mut unread,
+            mut crashed,
+        ) = (0, 0, 0, 0, 0, 0, 0, 0);
         let mut harness_faults: BTreeMap<String, usize> = BTreeMap::new();
         let mut excel_s = 0.0;
 
@@ -5053,8 +5325,16 @@ mod tests {
         assert_eq!(asked, 0);
         assert_eq!(generated, 0);
         for f in &frontiers {
-            assert_eq!(f.excel_lo_bits, None, "frontier {} must remain unshifted", f.id);
-            assert_eq!(f.shifted_ulps, None, "frontier {} must not log bogus shift", f.id);
+            assert_eq!(
+                f.excel_lo_bits, None,
+                "frontier {} must remain unshifted",
+                f.id
+            );
+            assert_eq!(
+                f.shifted_ulps, None,
+                "frontier {} must not log bogus shift",
+                f.id
+            );
         }
     }
 
@@ -5105,7 +5385,8 @@ mod tests {
                                     args_json.push(Value::String(format!("0x{h}")));
                                 }
                                 let guess = f64::from_bits(
-                                    u64::from_str_radix(flat[r * width + 5].as_str().unwrap(), 16).unwrap(),
+                                    u64::from_str_radix(flat[r * width + 5].as_str().unwrap(), 16)
+                                        .unwrap(),
                                 );
                                 if guess > secret_cut {
                                     ty.push('e');
@@ -5190,8 +5471,16 @@ mod tests {
         let mut known = HashSet::new();
         let mut dparents = Vec::new();
         let mut fseeds = Vec::new();
-        let (mut next_id, mut generated, mut asked, mut matched, mut mismatched, mut harness_fault, mut unread, mut crashed) =
-            (1, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut next_id,
+            mut generated,
+            mut asked,
+            mut matched,
+            mut mismatched,
+            mut harness_fault,
+            mut unread,
+            mut crashed,
+        ) = (1, 0, 0, 0, 0, 0, 0, 0);
         let mut harness_faults: BTreeMap<String, usize> = BTreeMap::new();
         let mut excel_s = 0.0;
 
@@ -5227,7 +5516,10 @@ mod tests {
         )
         .expect("coarse escalation succeeded");
 
-        assert!(added >= 1, "expected coarse escalation to probe axis 5 (guess)");
+        assert!(
+            added >= 1,
+            "expected coarse escalation to probe axis 5 (guess)"
+        );
         let f = frontiers
             .iter()
             .find(|f| f.axis == 5 && f.scale == "coarse_discrepancy")
@@ -5243,9 +5535,18 @@ mod tests {
         );
         assert_eq!(f.transition_kind, "excel_only_predicate_flip");
         let j = f.to_json();
-        assert!(j["dna_lo_bits"].is_null(), "Excel-only frontier JSON must not fabricate dna_lo_bits: {j}");
-        assert!(j["dna_hi_bits"].is_null(), "Excel-only frontier JSON must not fabricate dna_hi_bits: {j}");
-        assert!(j["shifted_ulps"].is_null(), "Excel-only frontier JSON must have shifted_ulps=null: {j}");
+        assert!(
+            j["dna_lo_bits"].is_null(),
+            "Excel-only frontier JSON must not fabricate dna_lo_bits: {j}"
+        );
+        assert!(
+            j["dna_hi_bits"].is_null(),
+            "Excel-only frontier JSON must not fabricate dna_hi_bits: {j}"
+        );
+        assert!(
+            j["shifted_ulps"].is_null(),
+            "Excel-only frontier JSON must have shifted_ulps=null: {j}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -5352,7 +5653,9 @@ mod tests {
         standalone_cfg.out_dir = tmp.join("offset-standalone");
         let standalone_summary = execute_live_run(&standalone_cfg).expect("OFFSET standalone run");
         assert!(
-            standalone_summary.stop_reason.starts_with("skipped:dna-fault:"),
+            standalone_summary
+                .stop_reason
+                .starts_with("skipped:dna-fault:"),
             "expected standalone skipped:dna-fault:*, got {}",
             standalone_summary.stop_reason
         );
@@ -5365,7 +5668,10 @@ mod tests {
         let mut partial_cfg = cfg.clone();
         partial_cfg.hints_dir = None;
         partial_cfg.out_dir = tmp.join("offset-partial");
-        partial_cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/OFFSET-p")));
+        partial_cfg.sweep = Some(SweepPolicy::new(
+            tmp.join("PAUSE"),
+            tmp.join("bank/OFFSET-p"),
+        ));
         let partial_summary = execute_live_run(&partial_cfg).expect("OFFSET partial run");
         assert!(
             partial_summary.total_matched > 0 && partial_summary.total_harness_fault > 0,
@@ -5448,7 +5754,8 @@ mod tests {
                                         json!({"range": [[format!("0x{h}")]]}),
                                         Value::String(crit.to_owned()),
                                     ];
-                                    let (dna, _, _) = evaluate_traced("AVERAGEIF", &args_json, &ctx);
+                                    let (dna, _, _) =
+                                        evaluate_traced("AVERAGEIF", &args_json, &ctx);
                                     if let Some(hex) = dna.strip_prefix("0x") {
                                         ty.push('n');
                                         out_v.push(Value::String(hex.to_owned()));
@@ -5565,7 +5872,10 @@ mod tests {
         )
         .expect("coarse escalation on CellRange succeeded");
 
-        assert!(added >= 1, "expected coarse escalation to probe CellRange cell (0,0)");
+        assert!(
+            added >= 1,
+            "expected coarse escalation to probe CellRange cell (0,0)"
+        );
         let f = frontiers
             .iter()
             .find(|f| f.axis == 0 && f.axis_cell == Some((0, 0)) && f.scale == "coarse_discrepancy")
@@ -5608,7 +5918,9 @@ mod tests {
                     ),
                     b'S' => {
                         query_count_srv.fetch_add(1, Ordering::SeqCst);
-                        panic!("DNA-side fault:* predicate_flip frontier must never submit to Excel");
+                        panic!(
+                            "DNA-side fault:* predicate_flip frontier must never submit to Excel"
+                        );
                     }
                     _ => {}
                 }
@@ -5797,7 +6109,9 @@ mod tests {
                                     let (dna, _, _) = evaluate_traced("SUM", &args_json, &ctx);
                                     ty.push('n');
                                     out_v.push(Value::String(
-                                        dna.strip_prefix("0x").unwrap_or("0000000000000000").to_owned(),
+                                        dna.strip_prefix("0x")
+                                            .unwrap_or("0000000000000000")
+                                            .to_owned(),
                                     ));
                                 }
                             }
@@ -6060,7 +6374,10 @@ mod tests {
         )
         .expect("IRR cell (1,0) escalation");
         assert!(
-            added_b >= 1 && frontiers_b.iter().any(|f| f.axis == 0 && f.axis_cell == Some((1, 0))),
+            added_b >= 1
+                && frontiers_b
+                    .iter()
+                    .any(|f| f.axis == 0 && f.axis_cell == Some((1, 0))),
             "coarse escalation must probe ArrayNumeric cell (1, 0), got frontiers: {frontiers_b:?}"
         );
 
@@ -6069,10 +6386,8 @@ mod tests {
 
     #[test]
     fn sweep_resume_assigns_unique_witness_ids_across_chunks() {
-        let tmp = std::env::temp_dir().join(format!(
-            "dnacalc-fuzz-chunk-ids-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("dnacalc-fuzz-chunk-ids-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let out_dir = tmp.join("out");
         let bank_dir = tmp.join("bank-rows");
@@ -6104,7 +6419,8 @@ mod tests {
 
         // Attempt 1 writes chunk 0000 and chunk 0001.
         let p1 = SweepPolicy::for_attempt(tmp.join("PAUSE"), &bank_dir, "ABS", 42, 1).unwrap();
-        p1.record(&cfg, &envs, &[make_row(1.0), make_row(2.0)]).unwrap();
+        p1.record(&cfg, &envs, &[make_row(1.0), make_row(2.0)])
+            .unwrap();
         p1.record(&cfg, &envs, &[make_row(3.0)]).unwrap();
 
         // Attempt 2 resumes and writes chunk 0000 for attempt 2.
@@ -6219,7 +6535,8 @@ mod tests {
                             }
                             let mut answers = Vec::new();
                             for g in groups {
-                                let tokens: Vec<&str> = g["k"].as_str().unwrap().split(',').collect();
+                                let tokens: Vec<&str> =
+                                    g["k"].as_str().unwrap().split(',').collect();
                                 let n = g["n"].as_u64().unwrap() as usize;
                                 let flat = g["v"].as_array().unwrap();
                                 let mut ty = String::with_capacity(n);
@@ -6271,7 +6588,9 @@ mod tests {
                                     } else if let Some(err) = dna.strip_prefix("error:") {
                                         ty.push('e');
                                         out_v.push(Value::String(
-                                            error_variant_to_excel(err).unwrap_or("#VALUE!").to_owned(),
+                                            error_variant_to_excel(err)
+                                                .unwrap_or("#VALUE!")
+                                                .to_owned(),
                                         ));
                                     } else {
                                         ty.push('e');
@@ -6322,14 +6641,23 @@ mod tests {
         assert_eq!(abs_failures.load(Ordering::Relaxed), 3);
 
         let run1 = out.join("00000001");
-        assert!(run1.join("gave_up.json").is_file(), "00000001 must record gave_up.json");
-        assert!(!run1.join("done.json").exists(), "given-up run must not write done.json");
+        assert!(
+            run1.join("gave_up.json").is_file(),
+            "00000001 must record gave_up.json"
+        );
+        assert!(
+            !run1.join("done.json").exists(),
+            "given-up run must not write done.json"
+        );
         let gave_up = read_json(&run1.join("gave_up.json"));
         assert_eq!(gave_up["function"], "ABS");
         assert_eq!(gave_up["attempts"], 3);
         assert_eq!(gave_up["consecutive_give_ups"], 1);
         let retry_after = gave_up["retry_after_sequence"].as_u64().unwrap();
-        assert!(retry_after >= 5, "expected backoff retry_after_sequence >= 5, got {retry_after}");
+        assert!(
+            retry_after >= 5,
+            "expected backoff retry_after_sequence >= 5, got {retry_after}"
+        );
         assert!(
             gave_up["reason"]
                 .as_str()
@@ -6339,11 +6667,15 @@ mod tests {
         );
 
         let run2 = out.join("00000002");
-        assert!(run2.join("done.json").is_file(), "scheduler must move on to INT on 00000002");
+        assert!(
+            run2.join("done.json").is_file(),
+            "scheduler must move on to INT on 00000002"
+        );
         assert_eq!(read_json(&run2.join("recipe.json"))["function"], "INT");
 
         // Coverage table after pass 1 must record ABS's give-up reason (with 0 cases swept) and INT's sweep.
-        let cov_after_1 = super::super::coverage::collect_from_records(&[out.clone()], None).unwrap();
+        let cov_after_1 =
+            super::super::coverage::collect_from_records(&[out.clone()], None).unwrap();
         let abs_cov_1 = cov_after_1
             .iter()
             .find(|r| r.function == "ABS")
@@ -6374,7 +6706,10 @@ mod tests {
             endpoint.to_str().unwrap(),
         ]
         .map(str::to_owned);
-        assert_eq!(super::super::run(&cmd_more), std::process::ExitCode::SUCCESS);
+        assert_eq!(
+            super::super::run(&cmd_more),
+            std::process::ExitCode::SUCCESS
+        );
         for seq in 2..retry_after {
             let rec = read_json(&out.join(format!("{seq:08}/recipe.json")));
             assert_eq!(
@@ -6388,7 +6723,10 @@ mod tests {
             "ABS",
             "ABS must be retried once sequence reaches retry_after_sequence ({retry_after})"
         );
-        assert!(retry_run.join("done.json").is_file(), "retried ABS must complete cleanly");
+        assert!(
+            retry_run.join("done.json").is_file(),
+            "retried ABS must complete cleanly"
+        );
 
         stop.store(true, Ordering::Relaxed);
         broker.join().unwrap();
@@ -6397,10 +6735,8 @@ mod tests {
 
     #[test]
     fn sweep_skips_workbook_context_function_without_contacting_broker() {
-        let tmp = std::env::temp_dir().join(format!(
-            "dnacalc-fuzz-context-skip-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("dnacalc-fuzz-context-skip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let out = tmp.join("out");

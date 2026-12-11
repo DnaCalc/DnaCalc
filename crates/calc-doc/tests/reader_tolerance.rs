@@ -83,6 +83,7 @@ fn reader_tolerance__an_empty_rid_is_an_empty_sheet_that_keeps_its_state() {
         assert_eq!(names(&loaded), ["One", "Two"]);
         assert_eq!(loaded.model().sheets()[1].visibility(), visibility);
         assert_eq!(loaded.sheets()[1].preserved_kind(), Some("sheet without a part"));
+        assert!(loaded.vba_document_names().unwrap().is_empty());
         assert_eq!(cells(&loaded, "One"), 2);
         assert_eq!(cells(&loaded, "Two"), 0);
         assert_eq!(

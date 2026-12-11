@@ -1427,9 +1427,8 @@ impl LoadedWorkbook {
             names.push((name, None));
         }
         for sheet in self.sheets.iter() {
-            // A worksheet the load read gives the code name it found there; only a sheet it did
-            // not read (preserved, partless) is read here (dc-pun36: reading every sheet part
-            // again in full took 10-23 s on each of three 44-48 MB workbooks, debug build).
+            // Read only the preserved parts the loader skipped, such as chart sheets.
+            // Reopening every sheet part added 10–23 seconds on 44–48 MB workbooks (dc-pun36).
             let name = match &sheet.code_name {
                 Some(name) => name.clone(),
                 None => self.code_name_in(sheet.part().name(), "sheetPr")?,
