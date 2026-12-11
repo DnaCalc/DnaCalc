@@ -225,6 +225,7 @@ html,body{height:100%}
 @media(max-width:700px){.dc-file-body{position:fixed;left:12px;right:12px;top:90px;width:auto;max-height:65vh}}
 
 .dc-addin-ribbon{flex-shrink:0;padding:4px 8px;border-bottom:1px solid var(--dna-line);background:var(--dna-paper-2)}
+.dc-addin-quick-access{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px}
 .dc-addin-ribbon nav,.dc-addin-ribbon-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
 .dc-addin-ribbon nav button[aria-pressed=true]{border-bottom:2px solid currentColor;font-weight:600}
 .dc-addin-ribbon-groups fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:3px 6px 6px;border:1px solid var(--dna-line)}

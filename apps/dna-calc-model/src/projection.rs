@@ -1530,6 +1530,9 @@ pub struct AddinList {
     /// Tabs and groups contributed by the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ribbon: Vec<AddinRibbonTab>,
+    /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quick_access: Vec<AddinRibbonGroup>,
 }
 
 /// A tab contributed by an Excel add-in.

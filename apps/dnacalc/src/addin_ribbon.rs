@@ -49,6 +49,25 @@ pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab
         .collect()
 }
 
+pub(crate) fn quick_access(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonGroup> {
+    let source = AddinRibbonSource::Workbook { path: addin.to_owned() };
+    document.root.children_of(RibbonKind::Ribbon)
+        .filter(|ribbon| shown(ribbon))
+        .flat_map(|ribbon| ribbon.children_of(RibbonKind::QuickAccessToolbar))
+        .filter(|toolbar| shown(toolbar))
+        .flat_map(|toolbar| toolbar.children.iter())
+        .filter(|group| shown(group))
+        .filter_map(|group| {
+            let controls = controls(group);
+            (!controls.is_empty()).then(|| AddinRibbonGroup {
+                source: source.clone(),
+                label: String::new(),
+                controls,
+            })
+        })
+        .collect()
+}
+
 fn built_in_label(id: &str) -> Option<&'static str> {
     Some(match id {
         "TabHome" => "Home",
