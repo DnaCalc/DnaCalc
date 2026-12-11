@@ -252,6 +252,7 @@ pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure>
         msgbox_default_button,
         msgbox_handler: None,
         inputbox,
+        inputbox_handler: None,
         file_open,
         file_save,
         userform_close,

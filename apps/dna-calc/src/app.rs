@@ -1728,6 +1728,7 @@ pub fn app_with_transport(
             {crate::names::controls(controller)}
             {crate::format::diagnostic(controller)}
             {crate::macros::message_box(controller)}
+            {crate::macros::input_box(controller)}
             {crate::printing::vba_print_dialog(controller)}
             <dialog
                 class="dc-replace"

@@ -185,6 +185,7 @@ pub struct Controller {
     personal_template: StoredValue<Option<String>>,
     save_download: StoredValue<Option<(u64, u64, SaveDownload)>, LocalStorage>,
     pub(crate) msgbox: RwSignal<Option<wire::VbaMsgBox>>,
+    pub(crate) inputbox: RwSignal<Option<wire::VbaInputBox>>,
     pub(crate) vba_print: RwSignal<Option<std::sync::Arc<wire::VbaPrint>>>,
     deferred_version: ModelField<u64>,
     replaying: ModelField<bool>,
@@ -487,6 +488,7 @@ impl Controller {
             personal_template: StoredValue::new(None),
             save_download: StoredValue::new_local(None),
             msgbox: RwSignal::new(None),
+            inputbox: RwSignal::new(None),
             vba_print: RwSignal::new(None),
             deferred_version: Field::new(
                 model,
@@ -917,6 +919,10 @@ impl Controller {
             self.msgbox.set(Some(prompt));
             return;
         }
+        if let Event::VbaInputBox(prompt) = event {
+            self.inputbox.set(Some(prompt));
+            return;
+        }
         if let Event::VbaPrint(job) = event {
             self.vba_print.set(Some(job.into()));
             return;
@@ -1219,6 +1225,7 @@ impl Controller {
             | Event::MousePointerChanged(_)
             | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
+            | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
@@ -1247,6 +1254,7 @@ impl Controller {
             | Event::MousePointerChanged(_)
             | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
+            | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")

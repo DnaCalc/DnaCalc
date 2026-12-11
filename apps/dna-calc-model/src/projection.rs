@@ -1303,6 +1303,8 @@ pub enum Request {
     ClearFileDialogAnswers,
     /// Return the button picked in a native worker's modal VBA message box.
     AnswerVbaMsgBox { id: u64, button: i32 },
+    /// Return the text entered in a native worker's VBA input box, or `None` for Cancel.
+    AnswerVbaInputBox { id: u64, text: Option<String> },
     /// Complete synchronous VBA PrintOut or PrintPreview on the native serve connection.
     AnswerVbaPrint { id: u64, result: Result<(), String> },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
@@ -1420,6 +1422,14 @@ pub struct VbaMsgBox {
     pub prompt: String,
     pub buttons: Vec<i32>,
     pub default_button: Option<i32>,
+}
+
+/// A VBA input box awaiting the page's text or cancellation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaInputBox {
+    pub id: u64,
+    pub prompt: String,
+    pub default_text: String,
 }
 
 /// One prepared worksheet the browser presents while its VBA caller waits.
@@ -2243,6 +2253,8 @@ pub enum Reply {
     VbaRun(VbaRunOutcome),
     /// The socket delivered the selected button to the waiting invocation.
     VbaMsgBoxAnswered,
+    /// The socket delivered the input box answer to the waiting invocation.
+    VbaInputBoxAnswered,
     VbaPrintAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
@@ -2478,6 +2490,7 @@ impl Cell {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
+    VbaInputBox(VbaInputBox),
     VbaPrint(Box<VbaPrint>),
     /// Automation changed which open workbook this page is showing.
     WorkbookPresented(Box<Outcome>),

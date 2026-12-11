@@ -697,9 +697,15 @@ impl UiInteractionHal for SpreadsheetHost {
     }
 
     fn input_box_variant(&self, prompt: Variant, default: Variant) -> HalResult<Variant> {
-        match crate::dialog::inputbox(&prompt) {
-            Some(answer) => Ok(answer),
-            None => self.base.ui().input_box_variant(prompt, default),
+        match crate::dialog::inputbox(&prompt, &default) {
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => self.base.ui().input_box_variant(prompt, default),
+            Err(reason) => Err(HalError::adapter_fault(
+                self.profile(),
+                CapabilityId::UiInteraction,
+                "input_box",
+                reason,
+            )),
         }
     }
 

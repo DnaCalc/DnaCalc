@@ -1669,10 +1669,12 @@ impl Server {
                 Request::ClearFileDialogAnswers => {
                     self.dialog_answers.file_open.clear();
                     self.dialog_answers.file_save.clear();
-                    self.has_dialog_answers = self.dialog_answers.msgbox_handler.is_some();
+                    self.has_dialog_answers = self.dialog_answers.msgbox_handler.is_some()
+                        || self.dialog_answers.inputbox_handler.is_some();
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::AnswerVbaMsgBox { .. } => Err("No page message box is waiting".into()),
+                Request::AnswerVbaInputBox { .. } => Err("No page input box is waiting".into()),
                 Request::AnswerVbaPrint { .. } => Err("No VBA print request is waiting".into()),
                 Request::TakeMountWrites => {
                     let writes = self.browser_fs.take_mount_writes();
@@ -1698,7 +1700,9 @@ impl Server {
                         _ => ("{F12}", Reply::F12Handled),
                     };
                     let files = self.browser_fs.file_session();
-                    let result = files.with(|| self.book.press_shortcut(&self.runtime, key));
+                    let (result, _) = self.dialog_answers.capture(|| {
+                        files.with(|| self.book.press_shortcut(&self.runtime, key))
+                    });
                     self.collect();
                     result.map(reply)
                 }
@@ -2305,6 +2309,12 @@ impl Server {
     /// Presents message boxes through the native workbook channel while an invocation waits.
     pub fn set_msgbox_handler(&mut self, handler: std::sync::Arc<calc_host_vba::MsgBoxHandler>) {
         self.dialog_answers.msgbox_handler = Some(handler);
+        self.has_dialog_answers = true;
+    }
+
+    /// Presents input boxes through the native workbook channel while an invocation waits.
+    pub fn set_inputbox_handler(&mut self, handler: std::sync::Arc<calc_host_vba::InputBoxHandler>) {
+        self.dialog_answers.inputbox_handler = Some(handler);
         self.has_dialog_answers = true;
     }
 
@@ -4523,6 +4533,7 @@ impl Server {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaMsgBox(_)
+            | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
             | Event::VbaPrint(_)
             | Event::ShortcutsChanged(_)
@@ -7860,6 +7871,7 @@ mod tile_tests {
                 | Event::MousePointerChanged(_)
                 | Event::FocusCellChanged(_)
                 | Event::VbaMsgBox(_)
+                | Event::VbaInputBox(_)
                 | Event::WorkbookPresented(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")

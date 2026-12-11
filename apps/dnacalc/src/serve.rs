@@ -536,6 +536,7 @@ struct PendingDialog {
 
 enum BrowserAnswer {
     MsgBox { buttons: Vec<i32>, send: mpsc::Sender<i32> },
+    InputBox(mpsc::Sender<String>),
     Print(mpsc::Sender<Result<(), String>>),
 }
 
@@ -564,6 +565,22 @@ fn msgbox_handler(channel: u32, epoch: u64, out: mpsc::Sender<Out>) -> Arc<calc_
             },
         })
         .ok()?;
+        replies.recv().ok()
+    })
+}
+
+fn inputbox_handler(channel: u32, epoch: u64, out: mpsc::Sender<Out>) -> Arc<calc_host_vba::InputBoxHandler> {
+    Arc::new(move |prompt, default_text| {
+        let id = next_vba_dialog()?;
+        let (answer, replies) = mpsc::channel();
+        out.send(Out::VbaDialog {
+            event: Box::new(Event::VbaInputBox(wire::VbaInputBox {
+                id,
+                prompt: prompt.into(),
+                default_text: default_text.into(),
+            })),
+            pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::InputBox(answer) },
+        }).ok()?;
         replies.recv().ok()
     })
 }
@@ -825,6 +842,7 @@ impl Owner {
             if let (Some(epoch), Some(conn)) = (modal_epoch, self.conns.get(&id)) {
                 server.set_msgbox_handler(msgbox_handler(channel, epoch, conn.out.clone()));
                 if text == VBA_DIALOGS_HELLO {
+                    server.set_inputbox_handler(inputbox_handler(channel, epoch, conn.out.clone()));
                     let out = conn.out.clone();
                     server.set_print_output(move |document, preview| {
                         present_print(channel, epoch, &out, |id| wire::VbaPrint { id, document, preview })
@@ -1436,7 +1454,10 @@ fn answer_vba_dialog(
     control: &str,
     pending: &mut Option<PendingDialog>,
 ) -> Result<bool, String> {
-    if !control.contains("\"AnswerVbaMsgBox\"") && !control.contains("\"AnswerVbaPrint\"") {
+    if !control.contains("\"AnswerVbaMsgBox\"")
+        && !control.contains("\"AnswerVbaInputBox\"")
+        && !control.contains("\"AnswerVbaPrint\"")
+    {
         return Ok(false);
     }
     let Ok(wire::ToServer { id, request }) = wire::decode(control) else {
@@ -1452,6 +1473,15 @@ fn answer_vba_dialog(
                 answer: BrowserAnswer::MsgBox { send, .. }, ..
             }) if send.send(button).is_ok());
             (delivered.then_some(wire::Reply::VbaMsgBoxAnswered), "That VBA message box is not waiting for this button")
+        }
+        wire::Request::AnswerVbaInputBox { id, text } => {
+            let valid = exchange.is_some_and(|exchange| {
+                exchange.id == id && matches!(exchange.answer, BrowserAnswer::InputBox(_))
+            });
+            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
+                answer: BrowserAnswer::InputBox(send), ..
+            }) if send.send(text.unwrap_or_default()).is_ok());
+            (delivered.then_some(wire::Reply::VbaInputBoxAnswered), "That VBA input box is not waiting for this answer")
         }
         wire::Request::AnswerVbaPrint { id, result } => {
             let valid = exchange.is_some_and(|exchange| {
@@ -1744,6 +1774,80 @@ End Function
             receive(&mut socket, 0, 4) else { panic!("the VBA call did not resume") };
         assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("106".into()) });
         assert_eq!(report.dialogs[0].answer.as_deref(), Some("6"));
+
+        socket.close(None).unwrap();
+        thread.join().unwrap();
+    }
+
+    /// Native-only: uses a real loopback socket and an authored macro workbook.
+    #[test]
+    fn serve_shortcut_inputbox_accepts_text_and_cancel_in_the_same_call() {
+        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Probe",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: r#"
+Public Sub Auto_Open()
+    Application.OnKey "^+u", "Ask"
+End Sub
+
+Public Sub Ask()
+    Range("A1").Value2 = Range("A1").Value2 + 1
+    Dim first As String, second As String
+    first = InputBox("Name the color", , "Blue")
+    second = InputBox("Name a second color", , "Green")
+    Range("B1").Value2 = first & "|" & second
+End Sub
+
+Public Function ReadResult() As String
+    ReadResult = CStr(Range("A1").Value2) & "|" & Range("B1").Value2
+End Function
+"#,
+        }]).unwrap();
+        let (mut socket, thread, summary) = guarded_vba_socket("InputBox.xlsm", &workbook, VBA_DIALOGS_HELLO);
+        send_vba_test(&mut socket, 4, vba_test_command(&summary, 3, wire::Request::PressShortcut {
+            key: "^+u".into(),
+        }), None);
+
+        for (request, expected_prompt, default, answer) in [
+            (5, "Name the color", "Blue", Some("Purple\r\nOlive")),
+            (7, "Name a second color", "Green", None),
+        ] {
+            let prompt = loop {
+                let Message::Text(text) = socket.read().unwrap() else { continue };
+                match wire::decode::<FromServer>(&text) {
+                    Ok(FromServer::Event(Event::VbaInputBox(prompt))) => break prompt,
+                    Ok(FromServer::Reply { id: 4, reply }) => {
+                        panic!("the invocation completed before the browser got its InputBox: {reply:?}");
+                    }
+                    Ok(FromServer::Failed { id: Some(4), message }) => panic!("the shortcut failed: {message}"),
+                    _ => {}
+                }
+            };
+            assert_eq!(prompt.prompt, expected_prompt);
+            assert_eq!(prompt.default_text, default);
+            send_vba_test(&mut socket, request, wire::Request::AnswerVbaInputBox {
+                id: prompt.id + 1,
+                text: Some("wrong prompt".into()),
+            }, None);
+            assert!(matches!(receive(&mut socket, 0, request), FromServer::Failed { .. }));
+            send_vba_test(&mut socket, request + 1, wire::Request::AnswerVbaInputBox {
+                id: prompt.id,
+                text: answer.map(String::from),
+            }, None);
+            assert!(matches!(receive(&mut socket, 0, request + 1),
+                FromServer::Reply { reply: wire::Reply::VbaInputBoxAnswered, .. }));
+        }
+        assert!(matches!(receive(&mut socket, 0, 4),
+            FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }));
+        send_vba_test(&mut socket, 9, wire::Request::Summary, None);
+        let FromServer::Reply { reply: wire::Reply::Summary(summary), .. } =
+            receive(&mut socket, 0, 9) else { panic!("no updated workbook summary") };
+        send_vba_test(&mut socket, 10, vba_test_command(&summary, 4, wire::Request::RunVbaProcedure {
+            procedure: "Probe.ReadResult".into(),
+        }), None);
+        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
+            receive(&mut socket, 0, 10) else { panic!("no VBA readback") };
+        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("1|Purple|".into()) });
 
         socket.close(None).unwrap();
         thread.join().unwrap();
