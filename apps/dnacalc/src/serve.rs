@@ -1935,7 +1935,10 @@ End Function
                 let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
                 let ribbon = calc_host::value::CellKey::new(sheet, 1, 3).unwrap();
                 let clock = calc_host::value::CellKey::new(sheet, 6, 4).unwrap();
-                let cells = crate::session::project(session, vec![at, check, install, ribbon, clock]);
+                let activate = calc_host::value::CellKey::new(sheet, 1, 5).unwrap();
+                let window_activate = calc_host::value::CellKey::new(sheet, 2, 5).unwrap();
+                let auto_open = calc_host::value::CellKey::new(sheet, 3, 5).unwrap();
+                let cells = crate::session::project(session, vec![at, check, install, ribbon, clock, activate, window_activate, auto_open]);
                 let output = crate::session::cell_json(session, &cells[0]);
                 if loaded {
                     let value = output["value"]["value"].as_str().unwrap();
@@ -1951,6 +1954,10 @@ End Function
                     let wall_time = crate::session::cell_json(session, &cells[4]);
                     let serial = wall_time["value"]["value"].as_f64().unwrap();
                     assert!((serial - crate::session::clock_now()).abs() < 1.0, "{wall_time}");
+                    for inactive in &cells[5..7] {
+                        assert!(crate::session::cell_json(session, inactive)["value"]["value"].is_null());
+                    }
+                    assert_eq!(crate::session::cell_json(session, &cells[7])["value"]["value"], "Auto_Open");
                 } else {
                     assert_eq!(output["value"]["value"], "Name", "{output}");
                 }

@@ -1008,18 +1008,19 @@ impl WorkbookEventHandler for WorkbookEvents {
                     source.open_model(self.max_steps)
                 })?;
             self.sync_current_directory(session);
-            // The opened book becomes the active one: Excel goes on with Workbook_Activate, then
-            // Workbook_WindowActivate (mvr1 finding 6).
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.plain_model("Activate", self.max_steps)
-                })?;
-            self.automation.context_changed(session);
-            let window = self.automation.active_window_object().map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.sheet_event_object("WindowActivate", window, self.max_steps)
-                })?;
+            // An ordinary workbook becomes active on open. An installed file add-in stays hidden.
+            if session.host().loaded().spreadsheet_format() != calc_host::SpreadsheetFormat::Xlam {
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.plain_model("Activate", self.max_steps)
+                    })?;
+                self.automation.context_changed(session);
+                let window = self.automation.active_window_object().map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.sheet_event_object("WindowActivate", window, self.max_steps)
+                    })?;
+            }
         }
         // Auto_Open runs when a person opens the book, after Workbook_Open; not when VBA opens it.
         if !self.opened_by_program.get() {
