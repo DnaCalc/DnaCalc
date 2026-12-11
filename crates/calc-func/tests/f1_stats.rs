@@ -2506,6 +2506,13 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     };
     // A bin's start: 73 bins from 26 to 101, the longest interval rounding into the last one.
     exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
+    // The same timeline times 2^-40 (a recorded row): the bin's intervals lie within 3e-7 of each
+    // other, and the step is the earlier of them.
+    let tiny = call(
+        "FORECAST.ETS.STAT",
+        vec![y.clone(), col(&[0.0, 2.3646862246096134e-11, 1.1459633242338896e-10, 2.064552973024547e-10]), n(8.0)],
+    );
+    exact(tiny, 100.0 * 2.0_f64.powi(-40));
     // The middle interval, a strict majority within 10% above its bin's start.
     exact(step([15.0, 209.0, 218.0]), 209.0);
     // The longest interval beyond that 10% still counts when its bin index rounds into the

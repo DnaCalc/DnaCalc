@@ -196,8 +196,16 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     // A filled bin answers with its earliest interval in timeline order (close spellings of one
     // interval differ in their last bits).
     let earliest = |members: &[f64]| members[0];
-    // 1. A bin holding a strict majority: its start.
+    // 1. A bin holding a strict majority: its start, or its earliest interval when its intervals
+    //    lie within the closeness band's absolute 3e-7 of each other (lane cbn1: (26, 100, 101) is
+    //    the bin start 7298/73 but times 2^-40 or 2^-30 it is the earlier of 100 and 101, 6
+    //    recorded rows on shifted, negative and scaled timelines).
     if let Some(bin) = filled.iter().find(|bin| 2 * bin.1.len() > count) {
+        let lo = bin.1.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = bin.1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if hi - lo <= 3e-7 {
+            return Ok(bin.1[0]);
+        }
         return Ok(start(bin.0));
     }
     // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
