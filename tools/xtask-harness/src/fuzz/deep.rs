@@ -708,6 +708,38 @@ fn probe(client: &Client) -> Result<Option<calc_verdict::WitnessInvocation>, Str
     Err(last)
 }
 
+/// The probe's answer, reused for 15 minutes from `<out>/probe-cache.json`: a visit's own heavy
+/// requests (sheet cases) can keep the next visit's probe waiting past its four tries.
+fn cached_probe(
+    client: &Client,
+    out_dir: &std::path::Path,
+) -> Result<Option<calc_verdict::WitnessInvocation>, String> {
+    let path = out_dir.join("probe-cache.json");
+    let fresh = fs::metadata(&path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < 900);
+    if fresh
+        && let Some(cached) = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    {
+        if cached.is_null() {
+            return Ok(None);
+        }
+        if let Ok(invocation) = calc_verdict::WitnessInvocation::decode(&cached, "probe-cache") {
+            return Ok(Some(invocation));
+        }
+    }
+    let invocation = probe(client)?;
+    let value = invocation
+        .as_ref()
+        .map_or(Value::Null, calc_verdict::WitnessInvocation::to_json);
+    let _ = fs::write(&path, value.to_string());
+    Ok(invocation)
+}
+
 fn prepare(opts: &Options) -> Result<Prepared, String> {
     if let Some(reason) = deep_skip_reason(&opts.function) {
         return Err(format!("skipped:{reason}"));
@@ -724,7 +756,8 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     let client =
         connect_client(opts.endpoint.as_deref()).map_err(|e| format!("error:connect {e}"))?;
     let mut cfg = FuzzConfig::default_for(&opts.function);
-    cfg.live_invocation = probe(&client).map_err(|e| format!("error:probe {e}"))?;
+    cfg.live_invocation =
+        cached_probe(&client, &opts.out_dir).map_err(|e| format!("error:probe {e}"))?;
     Ok((spec, client, cfg))
 }
 
