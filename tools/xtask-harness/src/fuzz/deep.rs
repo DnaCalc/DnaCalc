@@ -680,7 +680,8 @@ fn run_cases(
                 if counts.held_examples.len() < 3 {
                     counts.held_examples.push(Value::Array(case.args.clone()));
                 }
-            } else if seconds > SLOW_CASE_SECONDS {
+            } else if seconds > SLOW_CASE_SECONDS && !sheet_work(&case.args) {
+                // A shaped row is already asked in a small request; only scalar rows go alone.
                 slow.push(case);
             } else if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
                 counts.refused += 1;
@@ -838,11 +839,18 @@ struct Lane {
     seconds: f64,
 }
 
+/// Shaped requests: Excel writes every cell of every call (about 100 ms a call for ranges of 30
+/// cells), and the worker kills a batch past about 5 s plus the broker's estimate for the
+/// function. A VLOOKUP request of 61 shaped calls was killed; they start at 8 and stay small.
+const SHAPED_FIRST: usize = 8;
+const SHAPED_MAX: usize = 64;
+const SHAPED_TARGET_SECONDS: f64 = 1.5;
+
 impl Lane {
     fn new(shaped: bool, max_request: usize) -> Self {
         Self {
             shaped,
-            size: RAMP[0].min(max_request),
+            size: if shaped { SHAPED_FIRST } else { RAMP[0] }.min(max_request),
             step: 0,
             per_call: 0.0,
             seconds: 0.0,
@@ -862,6 +870,14 @@ impl Lane {
     fn grow(&mut self, per_call: f64, max_request: usize) {
         self.per_call = per_call;
         self.step += 1;
+        if self.shaped {
+            let mut next = self.size.saturating_mul(2).min(SHAPED_MAX).min(max_request);
+            while next > 1 && per_call * next as f64 > SHAPED_TARGET_SECONDS {
+                next /= 2;
+            }
+            self.size = next.max(1);
+            return;
+        }
         let mut next = if self.step < RAMP.len() {
             RAMP[self.step]
         } else {
@@ -875,12 +891,16 @@ impl Lane {
     }
 }
 
-/// Whether Excel answers this row one call at a time (a range or an array expression).
+/// Whether a row is slow for Excel: a range or an array expression (answered one call at a
+/// time), or a numeric array (written as cells per call). A VLOOKUP request of 30,343 rows with
+/// array tables counted as scalar ran past the client's 300 s timeout.
 fn sheet_work(args: &[Value]) -> bool {
     args.iter().any(|arg| {
         matches!(
             super::oracle::json_arg_to_touchstone(arg),
-            Ok(touchstone_client::Arg::Range { .. } | touchstone_client::Arg::ArrayExpr { .. })
+            Ok(touchstone_client::Arg::Range { .. }
+                | touchstone_client::Arg::ArrayExpr { .. }
+                | touchstone_client::Arg::Array { .. })
         )
     })
 }

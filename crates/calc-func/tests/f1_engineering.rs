@@ -765,6 +765,35 @@ fn complex_tangent_and_cotangent_saturate_at_asymmetric_imaginary_limits() {
     }
 }
 
+/// An IMPOWER angle that overflows binary64 is "0" for a negative exponent and #NUM! for a
+/// positive one, whatever the modulus (dc-3gtyc, Excel 16.0.20625 through Touchstone, lane cbn1;
+/// the sweep rows were -0.49 .. -0.5 to the power -DBL_MAX).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_overflowing_angle_decides_before_the_magnitude() {
+    let max = f64::MAX;
+    for base in ["-0.49", "-0.5", "-0.49+0.1i", "-2"] {
+        text(call("IMPOWER", vec![t(base), n(-max)]), "0");
+        text(call("IMPOWER", vec![t(base), n(-1e308)]), "0");
+        error(call("IMPOWER", vec![t(base), n(max)]), Num);
+    }
+    // Finite angles leave it to the magnitude: an infinite power is #NUM!, a vanishing one "0".
+    error(call("IMPOWER", vec![t("-0.49"), n(-1e300)]), Num);
+    error(call("IMPOWER", vec![t("0.5i"), n(-1e308)]), Num);
+    text(call("IMPOWER", vec![t("0.5i"), n(-max)]), "0");
+    text(call("IMPOWER", vec![t("-0.49"), n(1e300)]), "0");
+    // Above 2^27 - 1 the angle is not reduced: both parts are the magnitude times DBL_MAX.
+    text(
+        call("IMPOWER", vec![t("-0.99999999"), n(1e8)]),
+        "6.61334340120036E+307+6.61334340120036E+307i",
+    );
+    text(
+        call("IMPOWER", vec![t("-1.00000001"), n(-2e8)]),
+        "2.43291317108585E+307+2.43291317108585E+307i",
+    );
+    error(call("IMPOWER", vec![t("-1"), n(1e8)]), Num);
+}
+
 /// Excel 20527 Value2 controls and independent literal and complex-zero controls.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
