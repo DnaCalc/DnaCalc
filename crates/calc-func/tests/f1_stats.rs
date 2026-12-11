@@ -2490,6 +2490,35 @@ fn ets_decimal_timeline_rounded_steps_match_excel() {
     );
 }
 
+/// The step of an uneven timeline comes from a histogram of its intervals (dc-d53zp, Excel
+/// 16.0.20625 through Touchstone, lane cbn1): intervals (a, b, c) in timeline order. Recorded and
+/// fresh rows the earlier rule refused or answered differently.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
+    let y = col(&[1.0, 3.0, 2.0, 5.0]);
+    let step = |gaps: [f64; 3]| {
+        let mut t = vec![0.0];
+        for g in gaps {
+            t.push(t[t.len() - 1] + g);
+        }
+        call("FORECAST.ETS.STAT", vec![y.clone(), col(&t), n(8.0)])
+    };
+    // A bin's start: 73 bins from 26 to 101, the longest interval rounding into the last one.
+    exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
+    // The middle interval, a strict majority within 10% above its bin's start.
+    exact(step([15.0, 209.0, 218.0]), 209.0);
+    // Every interval within 10% of the second bin's start: that bin's interval.
+    exact(step([100.0, 105.0, 112.0]), 105.0);
+    exact(step([0.5, 100.0, 102.5]), 100.0);
+    // Bins of width 16/5 from 100: the start of the third, 106.4, holds every interval to 10%.
+    exact(step([100.0, 105.0, 116.0]), 106.4);
+    // The first interval decides when it is the shortest.
+    exact(step([90.0, 100.0, 107.0]), 90.0);
+    error(step([100.0, 90.0, 107.0]), Num);
+    error(step([90.0, 100.0, 112.0]), Num);
+}
+
 /// Touchstone Excel 16.0.20625.20174, dc-j9k.838. Measurements within the
 /// last fitted period share the earliest timestamp of that period.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

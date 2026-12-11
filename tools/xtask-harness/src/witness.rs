@@ -2479,11 +2479,25 @@ pub(crate) fn calculate_with_context(
 /// calc-func alone cannot), and the reading was asked in Touchstone's bulk layout, whose special
 /// path [`crate::cell_context::special_single`] rebuilds.
 fn host_lifted(
+    function: &str,
     direct: &str,
     args: &[Value],
     context: Option<&calc_verdict::WitnessInvocation>,
 ) -> bool {
-    matches!(direct, "fault:ReferenceArgument" | "fault:ReferenceRequired")
+    // A kernel that refuses an array at a parameter the catalogue lifts is refusing calc-fml's
+    // work too: SORTBY's sort orders, which the evaluator lifts with Excel's first-result rule
+    // (lane fxc1, 2026-12-11: the host route matched Excel 16.0.20625's spill on 146 of 146
+    // lifted SORTBY formulas, the 139 fnb bank rows that have no blank among them included).
+    let refused = match direct {
+        "fault:ReferenceArgument" | "fault:ReferenceRequired" => true,
+        "fault:NotImplemented" => args
+            .iter()
+            .map(crate::fuzz::oracle::json_arg_to_touchstone)
+            .collect::<Result<Vec<_>, _>>()
+            .is_ok_and(|sent| crate::fuzz::oracle::row_lifts(function, &sent)),
+        _ => false,
+    };
+    refused
         && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-bulk"))
         && args.iter().any(|a| a.get("range").is_some() || a.is_array())
 }
@@ -2520,7 +2534,7 @@ fn calculate_with_route(
             )
         } else {
             let direct = witness_call::calculate(function, args, index, context, apply);
-            if apply && host_lifted(&direct, args, context) {
+            if apply && host_lifted(function, &direct, args, context) {
                 return (crate::cell_context::special_single(function, args, index, context), true);
             }
             direct
@@ -6357,6 +6371,39 @@ mod tests {
                 "ADDRESS",
                 json!(["0x41242e8c00000000", {"range": [row]}, {"range": [row]}, {"range": [row]}, {"range": [["0x40c4c68000000000"]]}]),
             ),
+        );
+    }
+
+    /// Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): SORTBY lifts over an array of sort
+    /// orders, the first successful position giving its sorted array's first value and later
+    /// ones a blank (one pair) or #VALUE! (more pairs). calc-func's kernel refuses the array
+    /// (NotImplemented); calc-fml lifts it, so the judge answers through the host route.
+    #[test]
+    fn the_judge_answers_a_lifted_sortby_order_through_the_host_route() {
+        let context = calc_verdict::WitnessInvocation {
+            input_transport: Some("cell_value2_bulk".into()),
+            cell_layout: Some("touchstone/1-bulk".into()),
+            compatibility_version: Some("2".into()),
+            date_system: Some("1900".into()),
+            decimal_separator: Some(".".into()),
+            thousands_separator: Some("\u{a0}".into()),
+            locale: Some("en-ZA".into()),
+            ..Default::default()
+        };
+        let judge_row = |args: Value| {
+            calculate_with_context("SORTBY", args.as_array().unwrap(), None, Some(&context), true)
+        };
+        let column = |values: &[&str]| json!(values.iter().map(|v| json!([v])).collect::<Vec<_>>());
+        let array = column(&["0x4008000000000000", "0x3ff0000000000000", "0x4000000000000000"]);
+        let by = column(&["0x403e000000000000", "0x4024000000000000", "0x4034000000000000"]);
+        let one = "0x3ff0000000000000";
+        assert_eq!(
+            judge_row(json!([array, by, column(&[one, one])])),
+            r#"array:{"array":{"rows":2,"columns":1,"cells":[{"number":"3ff0000000000000"},{"number":"0000000000000000"}]}}"#
+        );
+        assert_eq!(
+            judge_row(json!([array, by, column(&["0x4000000000000000", one, one])])),
+            r#"array:{"array":{"rows":3,"columns":1,"cells":[{"error":"value"},{"number":"3ff0000000000000"},{"number":"0000000000000000"}]}}"#
         );
     }
 

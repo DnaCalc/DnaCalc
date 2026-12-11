@@ -95,6 +95,15 @@ fn close_intervals(a: f64, b: f64) -> bool {
     difference <= 3e-7 && difference <= a.min(b) * 1e-9
 }
 
+/// Intervals the step selection counts as one: within 3e-7 and below 1% of the shorter
+/// (dc-d53zp, Excel 16.0.20625, lane cbn1: four intervals (s, s(1 + r), s(1 - r), s) are one at
+/// s = 1 up to r = 3e-7, at s = 100 up to r = 1e-9 and at s = 1e-9 up to r = 1e-3; the recorded
+/// rows bisected the relative bound at 1%).
+fn same_interval(a: f64, b: f64) -> bool {
+    let difference = (a - b).abs();
+    difference <= 3e-7 && difference < a.min(b) * 0.01
+}
+
 fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -112,7 +121,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         let representative = sorted[start].1;
         let mut first = sorted[start].0;
         let mut end = start + 1;
-        while end < sorted.len() && close_intervals(representative, sorted[end].1) {
+        while end < sorted.len() && same_interval(representative, sorted[end].1) {
             first = first.min(sorted[end].0);
             end += 1;
         }
@@ -125,39 +134,120 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         }
         start = end;
     }
-    if !tied && best.0 >= intervals.len().div_ceil(2) {
+    // A strict majority of one interval (close spellings counted together) is the step.
+    let count = intervals.len();
+    if !tied && 2 * best.0 > count {
         return Ok(intervals[best.1]);
     }
-    if tied && intervals.iter().all(|&d| {
-        let ratio = d / minimum;
-        ratio.is_finite() && ratio.fract() == 0.0
-    }) {
+    // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
+    // #NUM! (timelines 1, 2, 4, 5, 7, 9, 10 and 1, 2, 4, 5, 7, 8, ...: SEASONALITY bank rows).
+    // Single intervals that tie at one each go on to the histogram ((0.5, 100, 102.5) is 100).
+    if tied
+        && best.0 >= 2
+        && intervals.iter().all(|&d| {
+            let ratio = d / minimum;
+            ratio.is_finite() && ratio.fract() == 0.0
+        })
+    {
         return fail(WorksheetErrorCode::Num);
     }
-    // At a close tie, Excel retains the earliest representative of the
-    // shortest interval group while every interval is below 112% of it
-    // (Touchstone 16.0.20625.20142, five adjacent boundaries, dc-j9k.96).
-    let first_minimum = intervals.iter().copied()
-        .find(|&interval| close_intervals(interval, minimum))
+    // Otherwise a histogram of the intervals decides (dc-d53zp, Excel 16.0.20625 through
+    // Touchstone, lane cbn1 with two Gemini 4 Carbon rounds): `bins` equal bins from the
+    // shortest interval, `bins = floor(25 (max - min) / min) + 1`, interval `d` in bin
+    // `floor((d - min) / width)` when that is below `bins` (so the longest is outside unless the
+    // division rounds it in). Bin `k` starts at `min + k width`. Measured on FORECAST.ETS.STAT(8):
+    // 48,335 of 48,400 timelines with intervals (a, 100, c), 401/401 and 401/401 on two fine
+    // scans, 240/240 on every order of {90, 100, x}, and 2,760 of 2,780 recorded rows that the
+    // earlier rule had all wrong.
+    let first_minimum = intervals
+        .iter()
+        .copied()
+        .find(|&interval| same_interval(interval, minimum))
         .unwrap_or(minimum);
-    if intervals.iter().all(|&interval| interval < first_minimum * 1.12) {
+    let maximum = sorted[sorted.len() - 1].1;
+    let bins = (25.0 * (maximum - minimum) / minimum).floor() + 1.0;
+    // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins.
+    if bins <= 3.0 {
         return Ok(first_minimum);
     }
-    // Two intervals beyond that band are #NUM!, near a multiple of the shorter one or not
-    // (Excel 16.0.20625.20174, dc-j9k.827/.835: [0, 1, 1 + r] for r = 1.12 to 4.0 and
-    // [0, r, r + 1] for r = 1.12 to 3.96, 222 timelines). Longer timelines stay dc-d53zp's.
-    if intervals.len() == 2 {
+    // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
+    if count == 2 {
         return fail(WorksheetErrorCode::Num);
     }
-    // Calendar-shaped gaps without a dominant interval retain the shortest
-    // step when all gaps are close to its multiples.
+    let width = (maximum - minimum) / bins;
+    if !bins.is_finite() || !(width > 0.0) {
+        return Err(unfinished(site));
+    }
+    let start = |k: f64| minimum + k * width;
+    let mut filled: Vec<(f64, Vec<f64>)> = Vec::new();
+    for &interval in intervals {
+        let k = ((interval - minimum) / width).floor();
+        if k < bins {
+            match filled.iter_mut().find(|bin| bin.0 == k) {
+                Some(bin) => bin.1.push(interval),
+                None => filled.push((k, vec![interval])),
+            }
+        }
+    }
+    filled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let smallest = |members: &[f64]| members.iter().copied().fold(f64::INFINITY, f64::min);
+    // 1. A bin holding a strict majority: its start.
+    if let Some(bin) = filled.iter().find(|bin| 2 * bin.1.len() > count) {
+        return Ok(start(bin.0));
+    }
+    // 2. Every interval within 10% of a bin's start: the smallest interval of the first such
+    //    filled bin, else the start of the first such empty bin. Only the first few bins can
+    //    qualify (the shortest interval must reach 90% of the start).
+    let within = |x: f64| intervals.iter().all(|&d| d >= 0.9 * x && d <= 1.1 * x);
+    if let Some(bin) = filled.iter().find(|bin| within(start(bin.0))) {
+        return Ok(smallest(&bin.1));
+    }
+    let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
+    let mut k = 0.0;
+    while k <= last && k < bins {
+        if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
+            return Ok(start(k));
+        }
+        k += 1.0;
+    }
+    // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority.
+    let mut forward = (0, None);
+    for bin in &filled {
+        let x = start(bin.0);
+        let held = intervals.iter().filter(|&&d| d >= x && d <= 1.1 * x).count();
+        if held > forward.0 {
+            forward = (held, Some(bin));
+        }
+    }
+    if let (held, Some(bin)) = forward
+        && 2 * held > count
+    {
+        return Ok(smallest(&bin.1));
+    }
+    // 4. The first interval, when it is the shortest and a strict majority lies both below 112%
+    //    of it and below the fourth bin's start: the one place the order of the timeline enters.
+    let first = intervals[0];
+    if same_interval(first, minimum) {
+        let fourth = minimum + 3.0 * width;
+        let held = intervals
+            .iter()
+            .filter(|&&d| d < 1.12 * first && d < fourth)
+            .count();
+        if 2 * held > count {
+            return Ok(first);
+        }
+    }
+    // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
     if intervals.iter().all(|&d| {
         let periods = (d / minimum).round();
-        periods.is_finite() && d <= (periods * minimum) * 1.1 && d >= (periods * minimum) * 0.9
+        periods.is_finite()
+            && periods >= 1.0
+            && d <= (periods * minimum) * 1.1
+            && d >= (periods * minimum) * 0.9
     }) {
         return Ok(minimum);
     }
-    Err(unfinished(site))
+    fail(WorksheetErrorCode::Num)
 }
 
 fn prepare(

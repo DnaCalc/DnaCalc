@@ -15,6 +15,7 @@ pub fn percentrank(
     if values.is_empty() {
         return Err(WorksheetErrorCode::NA);
     }
+    let given = values.to_vec();
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let first = values[0];
     let last = values[values.len() - 1];
@@ -39,7 +40,28 @@ pub fn percentrank(
     // (count of strictly smaller elements), while interpolation between distinct neighbors takes
     // the last occurrence of the lower neighbor and the first occurrence of the upper neighbor.
     let pos = values.partition_point(|&v| v < x);
-    let base = if pos < values.len() && values[pos] == x {
+    let exact = pos < values.len() && values[pos] == x;
+    // Distances that leave binary64 (Excel 16.0.20625, lane fxd1 2026-12-11: 5,460 of 5,460
+    // rows of the three names over values near +-DBL_MAX, and 216 of 216 permutations): an
+    // exact hit is #NUM! when x - min or max - x overflows; between two values, max - x
+    // overflowing is #DIV/0!, and x - min overflowing is #DIV/0! when the lower neighbour less
+    // the first value (in the given order) whose distance below x overflows also overflows, and
+    // #NUM! otherwise. The answer depends on the order of the values there.
+    if exact {
+        if (x - first).is_infinite() || (last - x).is_infinite() {
+            return Err(WorksheetErrorCode::Num);
+        }
+    } else if pos > 0 && pos < values.len() {
+        if (last - x).is_infinite() {
+            return Err(WorksheetErrorCode::Div0);
+        }
+        if (x - first).is_infinite() {
+            let lower_x = values[pos - 1];
+            let far = given.iter().copied().find(|&a| a < x && (x - a).is_infinite()).unwrap_or(first);
+            return Err(if (lower_x - far).is_infinite() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
+        }
+    }
+    let base = if exact {
         exact_rank(pos, values.len(), mode)
     } else {
         if pos == 0 || pos >= values.len() {
@@ -200,6 +222,27 @@ mod tests {
             let mut v: Vec<f64> = values.iter().map(|bits| b(*bits)).collect();
             assert_eq!(percentrank(&mut v, b(x), places, mode).map(f64::to_bits), Ok(excel), "{values:x?}");
         }
+    }
+
+    /// Excel 16.0.20625 (fuzz seed 1211032, 648 rows; lane fxd1 grids 2026-12-11): distances
+    /// beyond binary64 between x and the extreme values.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn percentrank_overflowing_distances_are_errors_in_the_given_order() {
+        use WorksheetErrorCode::{Div0, Num};
+        let m = f64::MAX;
+        let mode = PercentRankMode::Inclusive;
+        let rank = |v: &[f64], x: f64| percentrank(&mut v.to_vec(), x, 3, mode);
+        assert_eq!(rank(&[-536870912.0, 1e-100, 1e-7, 1e300, -10.0, -m], 1e300), Err(Num));
+        assert_eq!(rank(&[-536870912.0, 1e-100, 1e-7, 1e300, -10.0, -m], 5e299), Err(Num));
+        assert_eq!(rank(&[-m, -10.0, 1e-7, 1e300], -m), Err(Num));
+        assert_eq!(rank(&[-m, -10.0, 1e-7, 1e300], -10.0).map(f64::to_bits), Ok(0x3fd5_4fdf_3b64_5a1d));
+        assert_eq!(rank(&[-1e308, 0.0, m], -9e307), Err(Div0));
+        assert_eq!(rank(&[-m, 0.0, 1e308], 9e307), Err(Num));
+        assert_eq!(rank(&[-m, 5e307, 1e308], 7.5e307), Err(Div0));
+        assert_eq!(rank(&[-1e308, -5e307, 1e308, m], 1.399e308), Err(Div0));
+        assert_eq!(rank(&[-5e307, -1e308, 1e308, m], 1.399e308), Err(Num));
+        assert_eq!(rank(&[-m, 1e300], -m / 2.0), Err(Div0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
