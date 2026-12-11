@@ -221,11 +221,22 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         k += 1.0;
     }
     // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority:
-    //    its earliest interval.
+    //    its earliest interval. The longest interval also counts beyond the 10% when the division
+    //    rounds it into the histogram (its bin index below `bins`) and the window's end falls in
+    //    or past its bin (lane cbn1: (98.4, 30, 90) is 90, (109.6, 20, 100) is 100, 30 recorded
+    //    rows; on the (a, 100, c) grid 7 such timelines are 100 in Excel and all 454 whose longest
+    //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained).
     let mut forward = (0, None);
     for bin in &filled {
         let x = start(bin.0);
-        let held = intervals.iter().filter(|&&d| d >= x && d <= 1.1 * x).count();
+        let last_bin = ((1.1 * x - minimum) / width).floor();
+        let held = intervals
+            .iter()
+            .filter(|&&d| {
+                let k = ((d - minimum) / width).floor();
+                d >= x && (d <= 1.1 * x || (d == maximum && k < bins && k <= last_bin))
+            })
+            .count();
         if held > forward.0 {
             forward = (held, Some(bin));
         }
