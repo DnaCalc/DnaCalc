@@ -1,4 +1,5 @@
 use crate::ported::chi_f_t_family::chisq_dist_rt_kernel;
+use crate::ported::excel_numeric::excel_sqrt_staged;
 use crate::ported::special_math_common::bratio;
 use crate::value::WorksheetErrorCode;
 
@@ -126,7 +127,7 @@ pub(crate) fn t_test_paired_kernel(
     let cov = cross / (n - 1.0);
     let var = ((sample_variance(&xs)? - 2.0 * cov) + sample_variance(&ys)?).max(0.0);
     let mean = mx - my;
-    let se = (var / n).sqrt();
+    let se = excel_sqrt_staged(var / n);
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -147,7 +148,7 @@ pub(crate) fn t_test_equal_variance_kernel(
     let var2 = sample_variance(array2)?;
     let df = (array1.len() + array2.len() - 2) as f64;
     let pooled = (((array1.len() - 1) as f64) * var1 + ((array2.len() - 1) as f64) * var2) / df;
-    let se = (pooled * (1.0 / array1.len() as f64 + 1.0 / array2.len() as f64)).sqrt();
+    let se = excel_sqrt_staged(pooled * (1.0 / array1.len() as f64 + 1.0 / array2.len() as f64));
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -168,7 +169,7 @@ pub(crate) fn t_test_unequal_variance_kernel(
     let var2 = sample_variance(array2)?;
     let term1 = var1 / array1.len() as f64;
     let term2 = var2 / array2.len() as f64;
-    let se = (term1 + term2).sqrt();
+    let se = excel_sqrt_staged(term1 + term2);
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }

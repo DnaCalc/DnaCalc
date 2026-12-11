@@ -1,4 +1,5 @@
 use crate::ported::excel_numeric::crt_pow;
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
 pub fn sqrtpi_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
@@ -17,7 +18,8 @@ pub fn sqrtpi_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     // Verified live Excel 16.0 build 20026 (.tmp/sqrtpi-broad-oracle.ps1 + sqrtpi-boundary-
     // oracle.ps1): 30/30 sampled inputs, the runtime's `pow` == Excel; `sqrt` missed the 2
     // near-overflow points. Resolves oxf-quxx. [`crt_pow`] is that `pow` on every target (dc-sbo).
-    let product = n * std::f64::consts::PI;
+    // Computed subnormal inputs can leave the stored product subnormal (dc-hlpbw).
+    let product = excel_underflow_to_zero(n * std::f64::consts::PI);
     if !product.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
