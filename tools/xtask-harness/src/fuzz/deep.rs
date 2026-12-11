@@ -34,7 +34,7 @@ use touchstone_client::{Client, Priority};
 
 const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
 [--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
-[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <family> | --sheet] [--dry]";
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <family> | --sheet] [--dry | --list]";
 
 /// Excel requests never carry more calls than this (the plan's measured bulk request).
 const MAX_REQUEST: usize = 62_500;
@@ -115,6 +115,9 @@ struct Options {
     recipe: Option<(PathBuf, String)>,
     /// Evaluate ours only, no Excel: print the time distribution and the slowest cases.
     dry: bool,
+    /// With `--dry`: print the drawn cases' arguments, one JSON line each, without evaluating
+    /// them (to find the case that hangs a visit).
+    list: bool,
     /// Designed range and array cases (`deep_shapes.rs`) instead of the domain generators.
     shapes: Option<String>,
     /// Sheet cases (`deep_sheets.rs`, dc-hxemv): probes over one laid-out sheet per visit.
@@ -139,6 +142,7 @@ impl Options {
             rev: "unknown".to_owned(),
             recipe: None,
             dry: false,
+            list: false,
             shapes: None,
             sheet: false,
         };
@@ -148,6 +152,11 @@ impl Options {
         while let Some(flag) = it.next() {
             if flag == "--dry" {
                 opts.dry = true;
+                continue;
+            }
+            if flag == "--list" {
+                opts.dry = true;
+                opts.list = true;
                 continue;
             }
             if flag == "--sheet" {
@@ -425,34 +434,135 @@ impl Source<'_> {
     }
 }
 
+/// Our engine's limit for one case (dc-4pn60: one slow case costs one case). A case past it is
+/// our refusal (`fault:Timeout`); the thread computing it is left behind, and the visit ends
+/// after the current request, since that thread keeps a core busy until the process exits.
+/// MUNIT, the slowest honest case measured in a debug build, takes about 30 s.
+const OURS_CASE_SECONDS: f64 = 60.0;
+
+/// The work list of [`evaluate_ours`], shared with its worker threads.
+struct OursWork {
+    function: String,
+    context: calc_verdict::WitnessInvocation,
+    args: Vec<Vec<Value>>,
+    state: std::sync::Mutex<OursState>,
+    done: std::sync::Condvar,
+}
+
+struct OursState {
+    next: usize,
+    finished: usize,
+    results: Vec<Option<(String, f64)>>,
+    /// Per worker: the case it is on and when it started it.
+    current: Vec<Option<(usize, Instant)>>,
+    abandoned: Vec<bool>,
+}
+
+fn ours_worker(work: std::sync::Arc<OursWork>, worker: usize) {
+    loop {
+        let index = {
+            let mut state = work.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.abandoned[worker] || state.next >= work.args.len() {
+                return;
+            }
+            let index = state.next;
+            state.next += 1;
+            state.current[worker] = Some((index, Instant::now()));
+            index
+        };
+        let started = Instant::now();
+        let prediction = crate::witness::calculate_with_context(
+            &work.function,
+            &work.args[index],
+            None,
+            Some(&work.context),
+            true,
+        );
+        let seconds = started.elapsed().as_secs_f64();
+        let mut state = work.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.abandoned[worker] {
+            return;
+        }
+        state.results[index] = Some((prediction, seconds));
+        state.current[worker] = None;
+        state.finished += 1;
+        if state.finished == work.args.len() {
+            work.done.notify_all();
+        }
+    }
+}
+
 /// Our answers for a chunk, on `threads` threads, through the witness route the fuzzer judges.
-/// Returns the seconds our engine took for each case.
+/// Returns the seconds our engine took for each case, and whether a case passed
+/// [`OURS_CASE_SECONDS`] (its prediction is then `fault:Timeout`).
 fn evaluate_ours(
     function: &str,
     cases: &mut [FuzzCase],
     context: &calc_verdict::WitnessInvocation,
     threads: usize,
-) -> Vec<f64> {
-    let per = cases.len().div_ceil(threads.max(1)).max(1);
-    let mut seconds = vec![0.0; cases.len()];
-    std::thread::scope(|scope| {
-        for (slice, times) in cases.chunks_mut(per).zip(seconds.chunks_mut(per)) {
-            scope.spawn(move || {
-                for (case, time) in slice.iter_mut().zip(times) {
-                    let started = Instant::now();
-                    case.prediction = crate::witness::calculate_with_context(
-                        function,
-                        &case.args,
-                        None,
-                        Some(context),
-                        true,
-                    );
-                    *time = started.elapsed().as_secs_f64();
-                }
-            });
-        }
+) -> (Vec<f64>, bool) {
+    use std::sync::{Arc, Condvar, Mutex, PoisonError};
+    if cases.is_empty() {
+        return (Vec::new(), false);
+    }
+    let threads = threads.max(1).min(cases.len());
+    let work = Arc::new(OursWork {
+        function: function.to_owned(),
+        context: context.clone(),
+        args: cases.iter().map(|case| case.args.clone()).collect(),
+        state: Mutex::new(OursState {
+            next: 0,
+            finished: 0,
+            results: vec![None; cases.len()],
+            current: vec![None; threads],
+            abandoned: vec![false; threads],
+        }),
+        done: Condvar::new(),
     });
-    seconds
+    for worker in 0..threads {
+        let work = Arc::clone(&work);
+        std::thread::spawn(move || ours_worker(work, worker));
+    }
+    let mut timed_out = false;
+    let mut state = work.state.lock().unwrap_or_else(PoisonError::into_inner);
+    while state.finished < cases.len() {
+        state = work
+            .done
+            .wait_timeout(state, std::time::Duration::from_millis(200))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        let mut replacements = Vec::new();
+        for worker in 0..state.current.len() {
+            let Some((index, started)) = state.current[worker] else {
+                continue;
+            };
+            let seconds = started.elapsed().as_secs_f64();
+            if state.abandoned[worker] || seconds < OURS_CASE_SECONDS {
+                continue;
+            }
+            state.abandoned[worker] = true;
+            state.current[worker] = None;
+            state.results[index] = Some(("fault:Timeout".to_owned(), seconds));
+            state.finished += 1;
+            timed_out = true;
+            replacements.push(state.current.len() + replacements.len());
+        }
+        for worker in replacements {
+            state.current.push(None);
+            state.abandoned.push(false);
+            let work = Arc::clone(&work);
+            std::thread::spawn(move || ours_worker(work, worker));
+        }
+    }
+    let results = std::mem::take(&mut state.results);
+    drop(state);
+    let mut seconds = Vec::with_capacity(cases.len());
+    for (case, result) in cases.iter_mut().zip(results) {
+        let (prediction, time) = result.unwrap_or_else(|| ("fault:WitnessWorker".to_owned(), 0.0));
+        case.prediction = prediction;
+        seconds.push(time);
+    }
+    (seconds, timed_out)
 }
 
 fn excel_builds(envs: &BTreeMap<String, Value>) -> String {
@@ -667,13 +777,35 @@ fn dry(opts: &Options) -> Result<(), String> {
         ..super::steer::touchstone_bulk_context()
     };
     let mut source = Source::new(opts, &spec)?;
+    // The same draws a live visit with this `--skip` makes, discarded unevaluated.
+    if !matches!(source, Source::Recipe(_)) {
+        let mut skipped = 0usize;
+        while skipped < opts.skip {
+            let drawn = source.draw(&opts.function, (opts.skip - skipped).min(MAX_REQUEST))?.len();
+            if drawn == 0 {
+                break;
+            }
+            skipped += drawn;
+        }
+    }
     let mut times: Vec<(f64, Vec<Value>, String)> = Vec::new();
-    while times.len() < opts.cases {
-        let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(MAX_REQUEST))?;
+    // Each case past OURS_CASE_SECONDS leaves a busy thread behind: stop after a few.
+    let mut timeouts = 0usize;
+    while times.len() < opts.cases && timeouts < 4 {
+        let chunk = if opts.list { MAX_REQUEST } else { 2_000 };
+        let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(chunk))?;
         if cases.is_empty() {
             break;
         }
-        let seconds = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        if opts.list {
+            for (i, case) in cases.iter().enumerate() {
+                println!("{}", json!({"index": opts.skip + times.len() + i, "args": case.args}));
+            }
+            times.extend(cases.into_iter().map(|c| (0.0, c.args, c.prediction)));
+            continue;
+        }
+        let (seconds, timed_out) = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        timeouts += usize::from(timed_out);
         times.extend(
             seconds
                 .into_iter()
@@ -690,10 +822,11 @@ fn dry(opts: &Options) -> Result<(), String> {
     };
     let refused = times.iter().filter(|t| t.2.starts_with("fault:")).count();
     println!(
-        "{} dry: {} cases, refused {}, ms max {:.2} p0.1% {:.2} p1% {:.2} p10% {:.3} median {:.4}, over 50 ms {}",
+        "{} dry: {} cases, refused {} (timeouts {}), ms max {:.2} p0.1% {:.2} p1% {:.2} p10% {:.3} median {:.4}, over 50 ms {}",
         opts.function,
         times.len(),
         refused,
+        times.iter().filter(|t| t.2 == "fault:Timeout").count(),
         at(0.0),
         at(0.001),
         at(0.01),
@@ -852,7 +985,8 @@ fn run_cases(
             return "generator-exhausted".to_owned();
         }
         counts.generated += cases.len();
-        let ours = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        let (ours, ours_timed_out) =
+            evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
         counts.ours_seconds += ours_started.elapsed().as_secs_f64();
         let mut sendable = Vec::with_capacity(cases.len());
         let mut slow = Vec::new();
@@ -990,6 +1124,10 @@ fn run_cases(
                 }
                 lane.grow(seconds / asked_now.max(1) as f64, opts.max_request);
             }
+        }
+        if ours_timed_out {
+            // The thread left on the case keeps a core busy until this process ends.
+            return format!("ours-timeout:{OURS_CASE_SECONDS} s");
         }
         if counts.excel_seconds >= budget {
             return "excel-seconds".to_owned();
@@ -1746,6 +1884,21 @@ mod tests {
         assert_eq!(opts.cases, 1000);
         assert_eq!(opts.max_request, MAX_REQUEST);
         assert!(Options::parse(&[]).is_err());
+    }
+
+    #[test]
+    fn ours_answers_every_case_in_order_on_more_threads_than_cases() {
+        let spec = DomainSpec::for_function("ABS").expect("spec");
+        let mut cases = Drawer::new(&spec, 3).draw(5);
+        let context = super::super::steer::touchstone_bulk_context();
+        let (seconds, timed_out) = evaluate_ours("ABS", &mut cases, &context, 8);
+        assert!(!timed_out);
+        assert_eq!(seconds.len(), cases.len());
+        for case in &cases {
+            let alone = crate::witness::calculate_with_context("ABS", &case.args, None, Some(&context), true);
+            assert_eq!(case.prediction, alone);
+        }
+        assert_eq!(evaluate_ours("ABS", &mut [], &context, 4).0.len(), 0);
     }
 
     #[test]
