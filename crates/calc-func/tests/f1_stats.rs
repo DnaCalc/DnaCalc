@@ -1432,6 +1432,21 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625 (fzx1's second-pass rows, dc-d53zp, lane cbn1): each time is counted in steps
+/// from the first time of the slot before it, and times in the first slot move its anchor. At times
+/// 0, 100, 149, 253 (step 100) the slots are 0, 1, 1, 3 (253 is 1.53 steps after 100), at 0, 49, 153,
+/// 253 they are 0, 0, 1, 2 (153 is 1.04 steps after 49). RMSE (statistic 7) of [1, 10, 100, 1000].
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_counts_steps_from_the_slot_anchor() {
+    let values = [1.0, 10.0, 100.0, 1000.0];
+    let one = calc_func::value::CalcValue::number(1.0);
+    for (timeline, expected) in [([0.0, 100.0, 149.0, 253.0], 0x4063_f594_7a34_bfef_u64), ([0.0, 49.0, 153.0, 253.0], 0x406d_a2cb_0cf1_b5e8)] {
+        let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(7.0), one.clone(), one.clone(), one.clone()];
+        exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
+    }
+}
+
 /// Excel 16.0.20625 (fzx1's recorded rows, dc-j9k.838/.839): a timeline gap of more than a million
 /// steps (intervals of 8e-7 beside 130,889; 0.013 beside 12,978) leaves most of the grid missing, so
 /// the missing-point rule answers #NUM!. We used to refuse these.

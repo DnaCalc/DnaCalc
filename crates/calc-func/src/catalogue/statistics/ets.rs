@@ -306,8 +306,13 @@ fn prepare(
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
+    // Each time is counted in steps from the first time of the slot before it, not from the time
+    // just before it; times that fall in the first slot move its anchor along (Excel 16.0.20625,
+    // fzx1's second-pass rows, lane cbn1: [1, 10, 100, 1000] at times 0, 100, 149, 253 fits slots
+    // 0, 1, 1, 3 on all 12 statistics that differed, and at 0, 49, 153, 253 slots 0, 0, 1, 2).
+    let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
-        let raw_gap = diff / step;
+        let raw_gap = (times[i + 1] - anchor) / step;
         let rounded = raw_gap.round();
         if !rounded.is_finite() {
             return Err(unfinished(site));
@@ -330,6 +335,9 @@ fn prepare(
             rounded
         } as usize;
         let position = positions[i].checked_add(gap).ok_or_else(|| unfinished(site))?;
+        if gap > 0 || position == 0 {
+            anchor = times[i + 1];
+        }
         positions.push(position);
     }
     let last_position = *positions.last().unwrap();
