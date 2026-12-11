@@ -143,15 +143,22 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
 /// `exp(start - terms...)` with one correction: the difference is stored after every subtraction,
 /// what those binary64 stores dropped is accumulated as the exact sum of the terms less the stored
 /// difference (`exact_sum`, matching [`excel_exp_running_over`], dc-og4eb and dc-7me49), and the
-/// exponential is the public EXP of the last stored difference times the stored `1 + dropped`.
-/// BINOM.DIST's normalizer and beta density above 1 (`BETAINV` cb3 $[662]).
+/// exponential is the public EXP of the last stored difference times the stored EXP of what was
+/// dropped. BINOM.DIST's normalizer, NEGBINOM.DIST's mass and beta density above 1 (`BETAINV` cb3
+/// $[662]).
+///
+/// The correction is EXP's chain, not the stored `1 + dropped` (dc-je54t, Excel 16.0.20625 through
+/// Touchstone, lane cbn1 with a Gemini 4 Carbon round): the two differ only where `1 + dropped` in
+/// the 64-bit register is within a unit of a binary64 tie, where F2XM1's `dropped^2/2` breaks it.
+/// The fuzzer's 27 BINOM.DIST and 15 NEGBINOM.DIST masses 1 or 2 ulp off all sit there and all
+/// match now; 60,000 random and 40,000 at-the-mean masses keep matching.
 pub(crate) fn excel_exp_running(start: f64, terms: &[f64]) -> f64 {
     exp_running::<Native>(start, terms)
 }
 
 fn exp_running<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     F::store(
         &F::mul(&load(exp_with::<F>(stored, CW)), &load(factor), CW),
         CW,
@@ -220,9 +227,8 @@ fn exact_sum(values: &[f64]) -> f64 {
 }
 
 /// The LOGNORM.DIST density's exponential. Its running sum stores after each addition.
-/// The correction uses the exact sum less the stored sum, with the positive sign Excel
-/// uses despite negating the stored sum for EXP. Touchstone probes at small squared deviations
-/// distinguish this residual from the one obtained by keeping a running x87 sum (dc-j9k.680).
+/// Excel exponentiates the exact sum less the stored sum before combining it with the
+/// exponential of the negated stored sum (dc-j9k.680, dc-sznxy).
 pub(crate) fn excel_exp_of_sum(start: f64, terms: &[f64; 3]) -> f64 {
     exp_of_sum::<Native>(start, terms)
 }
@@ -234,7 +240,7 @@ fn exp_of_sum<F: Fpu>(start: f64, terms: &[f64; 3]) -> f64 {
     }
     let [log_sigma, ln_sqrt_2pi, log_x] = *terms;
     let dropped = exact_sum(&[start, log_sigma, ln_sqrt_2pi, log_x, -stored]);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     F::store(
         &F::mul(&load(exp_with::<F>(-stored, CW)), &load(factor), CW),
         CW,
@@ -901,7 +907,7 @@ mod tests {
     use super::super::soft87::ext_pi;
     use super::super::{
         Counting, Four, FourCall, Soft, SoftAmd, SoftIntel, SoftTwin, atan_reduced_with,
-        atan_with, atan2_with, backend_name, cos_with, sin_with, take_counts, take_four_calls,
+        atan_with, atan_plus_with, backend_name, cos_with, sin_with, take_counts, take_four_calls,
         tan_with,
     };
     use super::*;
@@ -1072,7 +1078,8 @@ mod tests {
                 "POWER({base:e}, {exponent:e}): {calls:?}"
             );
 
-            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2: FPATAN(y / x, 1).
+            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2's register sum:
+            // FPATAN(stored y / x, 1).
             let x = a.signed(-40, 40);
             atan_with::<C>(x);
             let call = only(take_four_calls(), Four::Fpatan);
@@ -1084,11 +1091,10 @@ mod tests {
             } else {
                 assert_eq!((call.st1, call.st0), (Some(load(x)), one));
             }
-            let (y, x) = (a.signed(-40, 40), a.signed(-40, 40));
-            atan2_with::<C>(y, x);
+            let ratio = a.signed(-40, 40);
+            atan_plus_with::<C>(ratio, std::f64::consts::PI);
             let call = only(take_four_calls(), Four::Fpatan);
-            assert_eq!(call.st1, Some(C::div(&load(y), &load(x), CW)));
-            assert_eq!(call.st0, one);
+            assert_eq!((call.st1, call.st0), (Some(load(ratio)), one));
             let _ = take_four_calls();
 
             // SIN, COS, TAN: FPTAN of the FPREM1 remainder, at most pi/4 in magnitude.

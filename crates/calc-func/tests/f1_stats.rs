@@ -4190,6 +4190,23 @@ fn variances() {
     exact(call("VARPA", vec![measured]), 1.0);
 }
 
+/// Touchstone Excel 16.0.20625.20174 (dc-ji5zf) flushes a stored subnormal
+/// variance, and a raw-moment overflow is #NUM! even for equal inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn variance_and_standard_deviation_handle_small_and_overflowing_moments() {
+    let tiny = f64::from_bits(0x1eb6_7e9c_127b_6e74);
+    let large = f64::from_bits(0x5fe0_0000_0000_0000);
+    for name in ["STDEV.S", "STDEVP", "STDEVA", "VAR.S", "VARP", "VARA"] {
+        exact(call(name, vec![n(tiny), n(-tiny)]), 0.0);
+        error(call(name, vec![n(large), n(large)]), Num);
+    }
+    // Both centered squares are subnormal, even though their sum is normal.
+    let a = n(f64::from_bits(0x202a_d0cc_3374_4e4b));
+    let b = n(f64::from_bits(0x2030_c27f_a028_b0ef));
+    exact(call("VAR.S", vec![a, b]), 0.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn variance_uses_raw_moments_and_stores_pc64_steps() {
@@ -5922,9 +5939,8 @@ fn kurt_stores_the_leading_coefficient_before_the_fourth_moment() {
 
 /// A computed subnormal reaches the measured policies of these functions (Excel 16.0.20625.20142,
 /// na5 rounding1 and sweep1): ROUNDUP, ROUNDDOWN and TRUNC return it, ROUND keeps the positive
-/// least subnormal and gives +0 for the negative one. GAMMALN of a negative subnormal is #NUM!; a
-/// positive one gives -ln x there, which the kernel does not yet produce, so it stays a refusal
-/// (dc-0nrwp). (The recorded bank rows these replace wrote the subnormal to a cell, which holds +0.)
+/// least subnormal and gives +0 for the negative one. GAMMALN gives -ln x for positive computed
+/// subnormals and #NUM! for negative ones (dc-0nrwp, fresh exact Excel 16.0.20625.20174).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
@@ -5938,6 +5954,11 @@ fn rounding_and_log_gamma_handle_recorded_subnormal_inputs() {
     for bits in [0x8000_0000_0000_0001, 0x800f_ffff_ffff_ffff] {
         for function in ["GAMMALN", "GAMMALN.PRECISE"] {
             error(call(function, vec![n(f64::from_bits(bits))]), Num);
+        }
+    }
+    for (bits, expected) in [(1, 0x4087_4385_446d_71c3), (0x000f_ffff_ffff_ffff, 0x4086_232b_dd7a_bcd2)] {
+        for function in ["GAMMALN", "GAMMALN.PRECISE"] {
+            exact(call(function, vec![n(f64::from_bits(bits))]), f64::from_bits(expected));
         }
     }
 }
@@ -9831,6 +9852,37 @@ fn dc_j9k_587_lognorm_density_num_vs_div0_and_half_square_overflow() {
     let ln_x = 1e-300_f64.ln();
     error(pdf(1e-300, ln_x - 2.48e-10, 1e-10), Num);
     assert!(number(pdf(1e-300, ln_x - 2.50e-10, 1e-10)).is_finite());
+    // Touchstone Excel 16.0.20625.20174, seed 612001279420261283. The
+    // exponential of the sum's residual can overflow before publication.
+    let large_x = b(0x7fda_943a_d5b9_20b8);
+    error(pdf(large_x, -1e10, 1.0), Num);
+    exact(pdf(large_x, -1e10, 3.0), 0.0);
+    exact(pdf(large_x, 0.0, 1.0), 0.0);
+    exact(pdf(b(0x7fe9_8845_33d4_3651), -1e10, 0.5), 0.0);
+}
+
+/// Excel 16.0.20625.20174 (dc-0nrwp, dc-hlpbw) distinguishes the two
+/// adjacent computed subnormals around the lognormal argument floor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lognormal_subnormal_argument_floor_and_division() {
+    let below = f64::from_bits(0x0000_ffff_ffff_ffff);
+    let floor = f64::from_bits(0x0001_0000_0000_0000);
+    for (name, flags) in [("LOGNORM.DIST", vec![b(true)]), ("LOGNORMDIST", vec![])] {
+        let cdf = |x, sigma| {
+            let mut args = vec![n(x), n(3.5), n(sigma)];
+            args.extend(flags.iter().cloned());
+            call(name, args)
+        };
+        error(cdf(below, 1.2), Num);
+        exact(cdf(floor, 1.2), 0.0);
+        error(cdf(4.0, below), Num);
+        error(cdf(4.0, floor), Div0);
+    }
+    let pdf = |x, sigma| call("LOGNORM.DIST", vec![n(x), n(0.0), n(sigma), b(false)]);
+    exact(pdf(floor, 1e100), f64::from_bits(0x6b36_5695_b56f_c986));
+    error(pdf(1e-300, floor), Num);
+    error(pdf(1e150, floor), Div0);
 }
 
 /// Excel 16.0 b20625 (Touchstone, dc-j9k.571 and dc-j9k.572): BETA.DIST PDF and CDF (bfrac arm)
@@ -10400,6 +10452,23 @@ fn chisq_test_stores_the_squared_deviation_quotient_through_x87() {
             ]),
             f64::from_bits(0x36bf_7bd8_bb31_e295),
         );
+    }
+}
+
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11): the difference, the square and the running sum are x87
+/// operations each stored, like the quotient. Fuzz row fxd1-CHISQ.TEST seed 1211021 (900 ulp with a
+/// binary64 difference and square) and a row built so that only the sum's double rounding decides.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chisq_test_forms_every_step_on_the_x87() {
+    let b = f64::from_bits;
+    let fuzz_observed = [0xc07a_ced1_7155_c44c, 0xc05b_cf40_9ce4_d1d0, 0xc078_b68e_8fbb_f752].map(b);
+    let fuzz_expected = [0xc089_04da_841b_d34c, 0xc067_22c8_2629_997c, 0x4080_16f6_777d_dd4a].map(b);
+    let tie_observed = [0x3f70_0003_0000_2000, 0x3ea7_9d68_0000_0000].map(b);
+    let tie_expected = [0x3f70_0002_0000_0000, 0x3d10_0000_0000_0000].map(b);
+    for function in ["CHISQ.TEST", "CHITEST"] {
+        exact(call(function, vec![col(&fuzz_observed), col(&fuzz_expected)]), b(0x007c_3c00_873e_0f08));
+        exact(call(function, vec![col(&tie_observed), col(&tie_expected)]), b(0x3e2e_875e_2c28_9f17));
     }
 }
 
@@ -11321,6 +11390,44 @@ fn forecast_ets_two_unequal_intervals_are_num() {
             ],
         ),
         Num,
+    );
+}
+
+/// Touchstone Excel 16.0.20625.20174 (dc-gsqva) uses staged square roots
+/// in the three T.TEST standard errors and in Z.TEST's sample count.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hypothesis_tests_store_square_roots_from_x87() {
+    let decode = |values: [u64; 5]| values.map(f64::from_bits);
+    for (kind, left, right, expected) in [
+        (
+            1.0,
+            [0x3fff_8614_4481_9a88, 0x3ff8_8b4c_9161_a674, 0x3ffe_3956_e47a_b533, 0x3fe0_01a2_3c99_bff7, 0x3ff1_ff7d_6003_3a27],
+            [0xbfc6_1712_91d0_6c9c, 0xbff9_8650_361d_8f90, 0xbfcc_6784_1c58_6149, 0xbfdf_899c_bfe2_1aac, 0xbfc3_7313_3695_b05e],
+            0x3f7b_cf20_92ef_26ef,
+        ),
+        (
+            2.0,
+            [0x4001_35d9_549e_9655, 0x4006_a2ac_9533_43bc, 0x4008_04bd_5fd0_16e2, 0x4004_6b95_0281_82ba, 0x4009_afbc_343c_e30c],
+            [0xbfd6_544c_1369_0902, 0xbfe6_70b0_a0f6_1cd2, 0xc000_fcd8_dd36_5823, 0x3fe8_468d_4f67_47c4, 0xbff0_e7d6_6658_fc0c],
+            0x3f21_84a7_b2ba_988f,
+        ),
+        (
+            3.0,
+            [0x3ffb_13ad_890b_1e22, 0xc000_62b0_20d7_5c7e, 0x4012_5d1d_157a_8908, 0x3fda_86b1_5ff2_9329, 0xbff8_ec1e_68f9_85ad],
+            [0xbfeb_9e21_8376_9b24, 0xbfc7_7d0f_04b8_fdfe, 0xc005_21a2_7119_c00f, 0x3fb1_a698_2921_4c90, 0xbfe1_3775_bf32_0d9f],
+            0x3fd3_e341_8a89_7ea1,
+        ),
+    ] {
+        exact(
+            call("T.TEST", vec![col(&decode(left)), col(&decode(right)), n(2.0), n(kind)]),
+            f64::from_bits(expected),
+        );
+    }
+    let sample: Vec<_> = (1..=2435).map(f64::from).collect();
+    exact(
+        call("Z.TEST", vec![col(&sample), n(f64::from_bits(0x4093_0403_bedb_3d81)), n(f64::from_bits(0x404f_f743_3c2a_1936))]),
+        f64::from_bits(0x3fcc_47b7_fdcd_8bb3),
     );
 }
 

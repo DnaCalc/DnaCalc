@@ -849,6 +849,37 @@ mod tests {
         }
     }
 
+    /// The masses' correction factor is EXP of what the stored exponent dropped, not the stored
+    /// `1 + dropped` (dc-je54t, Excel 16.0.20625 through Touchstone, lane cbn1, 2026-12-11). The
+    /// smart fuzzer's rows at large counts near the mean, each 1 or 2 ulp off before: all 27
+    /// BINOM.DIST and 15 NEGBINOM.DIST masses now match. Fresh masses: 40,000 random and 20,000 at
+    /// the mean for each function, all matching both before and after but 3 and 2 at the mean before.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn large_count_masses_take_exp_of_the_dropped_part() {
+        for &(k, n, p, expected) in &[
+            (162619.0, 423209.0, 0x3fd897b8a54f00c4_u64, 0x3f54a794f3d87fcf_u64),
+            (1956511.0, 1989666.0, 0x3fef77838543b8f4, 0x3f6217856217b88d),
+            (4418295.0, 36506013.0, 0x3fbefbd42f0fcfb8, 0x3f2a87e09183f66a),
+            (6861719.0, 105976373.0, 0x3fb0934d0879d8f0, 0x3f24a432a9ec0ff6),
+            (805046535.0, 1416966956.0, 0x3fe22e44093f645b, 0x3ef66f6a3f49ed43),
+            (1654742744.0, 2076267084.0, 0x3fe980dba096d6de, 0x3ef6d2b62d0583db),
+        ] {
+            let got = binom_dist_kernel(k, n, f64::from_bits(p), false).unwrap().to_bits();
+            assert_eq!(got, expected, "BINOM.DIST({k}, {n}, {p:#018x}, FALSE): got {got:#018x}");
+        }
+        for &(f, s, p, expected) in &[
+            (33145.0, 795.0, 0x3f97f15331249f80_u64, 0x3f35f29dfcefa377_u64),
+            (85522.0, 25516.0, 0x3fcd6a622af5ded4, 0x3f456d57f591a923),
+            (1353206.0, 573561.0, 0x3fd30d1bfb4c0db6, 0x3f28859e96ec64c9),
+            (24691809.0, 9421924.0, 0x3fd1ad1f1bbd9dbe, 0x3f061f06ed31dde6),
+            (58640730.0, 9677767.0, 0x3fc221ce02b3f630, 0x3ef48f6d59cea716),
+        ] {
+            let got = negbinom_dist_kernel(f, s, f64::from_bits(p), false).unwrap().to_bits();
+            assert_eq!(got, expected, "NEGBINOM.DIST({f}, {s}, {p:#018x}, FALSE): got {got:#018x}");
+        }
+    }
+
     /// Excel 16.0.20625.20174 through Touchstone (dc-j9k.821, lane cbn1, 2026-12-11): with no
     /// failures the mass and the cumulative are `EXP(s * LN(p))`, and a product that overflows
     /// binary64 is #NUM!, not the exponential's 0. At p = DBL_MIN the edge is the double at which
