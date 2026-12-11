@@ -26,13 +26,14 @@ pub(crate) fn shift_cell_edits_from(
     prepare_shift(host, area, down, insert, from_after, None)
 }
 
-/// Insert the column's cells together with the caller's table definition edit.
-pub(crate) fn insert_table_column_cells(
+/// Shift a column's cells together with the caller's table definition edit.
+pub(crate) fn shift_table_column_cells(
     host: &HostState,
     area: GridArea,
     table: &calc_doc_model::Table,
+    insert: bool,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_shift(host, area, false, true, false, Some(table))
+    prepare_shift(host, area, false, insert, false, Some(table))
 }
 
 fn prepare_shift(
@@ -127,7 +128,7 @@ fn prepare_shift(
         || model.definitions().arrays_meeting(tail).next().is_some()
         || host.engine.spills().any(|s| intersects(s.area(), tail))
         || model.definitions().unloaded_in(tail).next().is_some()
-        // A table's own filtered rows stay at those coordinates through a column insert.
+        // The table command maintains its own filtered rows through a horizontal shift.
         || model
             .definitions()
             .hidden_rows(area.sheet(), tail.first().row(), tail.last().row())

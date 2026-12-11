@@ -1496,8 +1496,8 @@ pub(crate) fn cell_shift_beside_pivots(
         if !overlaps(source, tail) {
             continue;
         }
-        // A pivot bound to the edited table picks up inserted columns on refresh (m7
-        // tbl-col-add-pos1 and tbl-col-add-pos3). Its saved source name stays the same.
+        // A pivot bound to the edited table picks up changed columns on refresh (m5
+        // tbl-del-listcolumn-used and m7 tbl-col-add-pos1). Its source name stays the same.
         if edited_source.is_some_and(|table| {
             cache.source_name.as_deref().is_some_and(|name| {
                 table.name.eq_ignore_ascii_case(name) || table.display_name.eq_ignore_ascii_case(name)

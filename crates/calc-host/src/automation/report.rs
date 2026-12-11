@@ -97,6 +97,7 @@ impl WorkbookAutomation {
         on("ListColumns", "Item", Get, Self::columns_item);
         on("ListColumns", "_Default", Get, Self::columns_item);
         on("ListColumn", "DataBodyRange", Get, Self::column_body);
+        on("ListColumn", "Delete", Method, Self::column_delete);
         on("ListColumn", "Name", Get, Self::column_name);
         on("ListColumn", "Name", Put, Self::column_put_name);
         on("ListRows", "Count", Get, Self::rows_count);
@@ -1099,6 +1100,31 @@ impl WorkbookAutomation {
         self.table_area_reply(target, |table| {
             let column = table.area.first().column() + index;
             Self::data_body_area(table, column, column)
+        })
+    }
+    fn column_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, sheet, ReportItem::ListColumn(part, index)) = Self::report_key(target)? else {
+            return Err(geometry::type_mismatch());
+        };
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            if index as usize >= table.columns.len() {
+                return Err(AutoError::excel(424, "Object required"));
+            }
+            if table.columns.len() == 1 {
+                return Err(AutoError::not_modelled("ListColumn.Delete of the only column", "dc-7f3k6"));
+            }
+            let column = table.area.first().column() + index;
+            let cells = GridArea::new(
+                CellKey::new(sheet, table.area.first().row(), column).unwrap(),
+                CellKey::new(sheet, table.area.last().row(), column).unwrap(),
+            ).unwrap();
+            Ok(WorkbookCommand::Table {
+                revision: session.host().revision().get(),
+                change: TableChange::DeleteColumn { part: part.clone(), cells },
+            })
         })
     }
     fn column_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
