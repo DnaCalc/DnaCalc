@@ -96,6 +96,9 @@ pub fn workbook() -> Vec<u8> {
                      Public Sub MarkSavedToolbarControl(ByVal control As Office.IRibbonControl)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C7\").Value2 = control.Id & \":\" & control.Tag\n\
                      End Sub\n\
+                     Public Sub MarkWorksheetMenu(ByVal control As Office.IRibbonControl)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C8\").Value2 = control.Id & \":\" & control.Tag\n\
+                     End Sub\n\
                      Public Sub InitializeOlderRibbon(ByVal ribbon As Object)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 103\n\
                      End Sub\n",
@@ -117,6 +120,20 @@ pub fn workbook() -> Vec<u8> {
               <button id="hidden" label="Hidden" onAction="MarkRibbon"/>
             </group>
           </tab></tabs></ribbon>
+          <contextMenus>
+            <contextMenu idMso="ContextMenuCell">
+              <menuSeparator id="cellSeparator"/>
+              <button id="markCell" label="Mark cell" tag="cell" onAction="MarkWorksheetMenu"/>
+              <button id="hiddenCell" visible="false" onAction="MarkWorksheetMenu"/>
+              <button id="disabledCell" enabled="false" onAction="MarkWorksheetMenu"/>
+            </contextMenu>
+            <contextMenu idMso="ContextMenuColumn">
+              <button id="markColumn" label="Mark column" onAction="MarkWorksheetMenu"/>
+            </contextMenu>
+            <contextMenu idMso="ContextMenuListRange">
+              <button id="markTable" label="Mark table cell" onAction="MarkWorksheetMenu"/>
+            </contextMenu>
+          </contextMenus>
         </customUI>"#),
         saved_toolbar: Some(br#"<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui"
             xmlns:w="PageFunctions.xlam">

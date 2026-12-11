@@ -864,7 +864,7 @@ pub fn app_with_transport(
         }
     };
 
-    let (addin_menu, addin_ribbon) = crate::addins::controls(controller);
+    let (addin_menu, addin_ribbon, addin_worksheet_commands) = crate::addins::controls(controller);
     view! {
         <div
             class="dc-app"
@@ -1721,7 +1721,7 @@ pub fn app_with_transport(
                 }}
             </footer>
             {crate::review::controls(controller)}
-            {crate::commands::controls(controller)}
+            {crate::commands::controls(controller, addin_worksheet_commands)}
             {crate::format::controls(controller)}
             {crate::page_setup::controls(controller)}
             {crate::printing::controls(controller)}

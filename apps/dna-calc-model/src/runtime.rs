@@ -305,6 +305,14 @@ impl ReviewDraft {
     }
 }
 
+/// A worksheet shortcut menu opened at a viewport position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorksheetMenu {
+    pub x: f64,
+    pub y: f64,
+    pub target: Option<wire::WorksheetMenuTarget>,
+}
+
 pub struct RuntimeState {
     review_sequence: u64,
     pub font_revision: u64,
@@ -318,7 +326,7 @@ pub struct RuntimeState {
     pub calculation_frontier: u64,
     pub selection_focus: Option<crate::FocusTicket>,
     pub callback_focus: Option<crate::FocusTicket>,
-    pub context_menu: Option<(f64, f64)>,
+    pub context_menu: Option<WorksheetMenu>,
     pub review_open: bool,
     pub review_edit: Option<ReviewDraft>,
     pub validation_decision: Option<wire::ValidationDecision>,

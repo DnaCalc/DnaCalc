@@ -2,6 +2,7 @@
 use calc_host_vba::{RibbonDocument, RibbonElement, RibbonKind};
 use dna_calc_protocol::{
     AddinRibbonContext, AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonSource, AddinRibbonTab,
+    AddinWorksheetMenu, WorksheetMenuTarget,
 };
 
 pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab> {
@@ -63,6 +64,30 @@ pub(crate) fn quick_access(addin: &str, document: &RibbonDocument) -> Vec<AddinR
                 source: source.clone(),
                 label: String::new(),
                 controls,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn worksheet_menus(addin: &str, document: &RibbonDocument) -> Vec<AddinWorksheetMenu> {
+    document.root.children_of(RibbonKind::ContextMenus)
+        .flat_map(|menus| menus.children_of(RibbonKind::ContextMenu))
+        .filter(|menu| shown(menu))
+        .filter_map(|menu| {
+            let target = match menu.attribute("idMso")? {
+                "ContextMenuCell" => WorksheetMenuTarget::Cell,
+                "ContextMenuColumn" => WorksheetMenuTarget::Column,
+                "ContextMenuListRange" => WorksheetMenuTarget::ListRange,
+                _ => return None,
+            };
+            let controls = controls(menu);
+            (!controls.is_empty()).then(|| AddinWorksheetMenu {
+                target,
+                group: AddinRibbonGroup {
+                    source: AddinRibbonSource::Workbook { path: addin.to_owned() },
+                    label: String::new(),
+                    controls,
+                },
             })
         })
         .collect()

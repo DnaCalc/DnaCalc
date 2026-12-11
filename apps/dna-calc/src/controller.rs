@@ -25,7 +25,7 @@
 //! `src/dnacalc-skin-leptos/src/state_handles.rs` (shared state behind one handle), onto calc-host's
 //! session.
 
-use dna_calc_model::Target;
+use dna_calc_model::{Target, WorksheetMenu};
 use crate::workbook_command::{WorkbookCommand, area_target, cell_target, target_cell};
 use crate::model_adapter::{Field, ModelField};
 use crate::port;
@@ -112,7 +112,7 @@ pub struct Controller {
     input_surfaces: StoredValue<input_adapter::Surfaces, LocalStorage>,
     pub active_skin: ModelField<Option<String>>,
     pub find_open: ModelField<Option<FindMode>>,
-    pub context_menu: ModelField<Option<(f64, f64)>>,
+    pub context_menu: ModelField<Option<WorksheetMenu>>,
     pub review_open: ModelField<bool>,
     pub(crate) shortcuts: RwSignal<Vec<String>>,
     custom_undo_label: RwSignal<Option<String>>,
@@ -843,6 +843,19 @@ impl Controller {
     pub(crate) fn table_view(&self) -> Option<wire::TableView> {
         let at = self.active_key()?;
         self.with_active_geometry(at, |geometry| Self::table_containing(geometry, at).cloned())?
+    }
+
+    pub(crate) fn cell_menu_target(&self, at: CellKey) -> Option<wire::WorksheetMenuTarget> {
+        use wire::WorksheetMenuTarget::{Cell, ListRange};
+        self.with_active_geometry(at, |geometry| {
+            let Some(table) = Self::table_containing(geometry, at) else {
+                return Some(Cell);
+            };
+            let area = table.area.area()?;
+            let header = table.headers && at.row() == area.first().row();
+            let total = table.totals && at.row() == area.last().row();
+            (!header && !total).then_some(ListRange)
+        }).unwrap_or(Some(Cell))
     }
 
     fn table_containing(geometry: &wire::Geometry, at: CellKey) -> Option<&wire::TableView> {

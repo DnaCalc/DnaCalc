@@ -6,7 +6,9 @@ use crate::{
 };
 use leptos::prelude::*;
 
-pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView) {
+pub(crate) fn controls(
+    controller: Controller,
+) -> (impl IntoView, impl IntoView, impl FnOnce(Callback<()>) -> AnyView) {
     let list = RwSignal::new(AddinList::default());
     let status = RwSignal::new(String::new());
     let path = RwSignal::new(String::new());
@@ -61,7 +63,7 @@ pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView)
     let vba_path = move || path.with(|path| is_vba_path(path.trim().trim_matches('"')));
     let file_picker = crate::app::native_file_picker();
     let ribbon_error = RwSignal::new(String::new());
-    let run_ribbon = move |request| {
+    let run_ribbon = move |request, from_worksheet: bool| {
         if busy.get_untracked() {
             return;
         }
@@ -74,6 +76,7 @@ pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView)
             busy.set(false);
             match reply {
                 Ok(Reply::Addins(next)) => list.set(next),
+                Err(message) if from_worksheet => controller.say(message, true),
                 Ok(other) => ribbon_error.set(format!("Unexpected answer: {other:?}")),
                 Err(message) => ribbon_error.set(message),
             }
@@ -207,8 +210,16 @@ pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView)
         </details>
     };
     let in_table = Memo::new(move |_| controller.table_view().is_some());
-    let ribbon = crate::addin_ribbon::controls(controller, list, ribbon_error, in_table, run_ribbon);
-    (menu, ribbon)
+    let ribbon = crate::addin_ribbon::controls(controller, list, ribbon_error, in_table, move |request| {
+        run_ribbon(request, false);
+    });
+    let worksheet_commands = move |close: Callback<()>| {
+        crate::addin_ribbon::worksheet_controls(controller, list, move |request| {
+            close.run(());
+            run_ribbon(request, true);
+        })
+    };
+    (menu, ribbon, worksheet_commands)
 }
 
 fn is_vba_path(path: &str) -> bool {

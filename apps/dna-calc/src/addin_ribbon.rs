@@ -7,6 +7,13 @@ use leptos::prelude::*;
 use crate::controller::Controller;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Ribbon,
+    Popup(u64),
+    WorksheetMenu,
+}
+
 pub(crate) fn controls(
     controller: Controller,
     list: RwSignal<AddinList>,
@@ -52,7 +59,7 @@ pub(crate) fn controls(
                     <div class="dc-addin-quick-access" data-dnacalc="addin-quick-access"
                         role="toolbar" aria-label="Quick Access Toolbar">
                         {controls.into_iter().flat_map(|group| {
-                            group.controls.into_iter().map(move |control| control_view(controller, &group.source, control, None, run))
+                            group.controls.into_iter().map(move |control| control_view(controller, &group.source, control, Placement::Ribbon, run))
                         }).collect_view()}
                     </div>
                 })
@@ -79,7 +86,7 @@ pub(crate) fn controls(
                 }).map(|tab| {
                     tab.groups.into_iter().map(|group| {
                         let buttons = group.controls.into_iter().map(|control| {
-                            control_view(controller, &group.source, control, None, run)
+                            control_view(controller, &group.source, control, Placement::Ribbon, run)
                         }).collect_view();
                         view! {
                             <fieldset data-dnacalc="addin-ribbon-group">
@@ -109,7 +116,7 @@ pub(crate) fn controls(
                     style:left=format!("clamp(0px, {x}px, max(0px, 100vw - 18rem))")
                     style:top=format!("clamp(0px, {}px, max(0px, 100vh - 12rem))", y.saturating_add(1))>
                     {popup.controls.into_iter().map(|control| {
-                        control_view(controller, &AddinRibbonSource::CommandBars, control, Some(token), run)
+                        control_view(controller, &AddinRibbonSource::CommandBars, control, Placement::Popup(token), run)
                     }).collect_view()}
                 </div>
             }
@@ -117,11 +124,32 @@ pub(crate) fn controls(
     }
 }
 
+pub(crate) fn worksheet_controls(
+    controller: Controller,
+    list: RwSignal<AddinList>,
+    run: impl Fn(Request) + Copy + Send + Sync + 'static,
+) -> AnyView {
+    (move || {
+        let target = controller.context_menu.get().and_then(|menu| menu.target);
+        let groups = list.with(|list| {
+            list.worksheet_menus.iter()
+                .filter(|menu| Some(menu.target) == target)
+                .map(|menu| menu.group.clone())
+                .collect::<Vec<_>>()
+        });
+        groups.into_iter().flat_map(|group| {
+            group.controls.into_iter().map(move |control| {
+                control_view(controller, &group.source, control, Placement::WorksheetMenu, run)
+            })
+        }).collect_view()
+    }).into_any()
+}
+
 fn control_view(
     controller: Controller,
     source: &AddinRibbonSource,
     control: AddinRibbonControl,
-    opening: Option<u64>,
+    placement: Placement,
     run: impl Fn(Request) + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let AddinRibbonControl {
@@ -138,6 +166,7 @@ fn control_view(
     } = control;
     let button = source.clone();
     let control_id = id.clone();
+    let menu_item = matches!(placement, Placement::WorksheetMenu).then_some("menuitem");
     let act = move |action| {
         let request = match &button {
             AddinRibbonSource::Workbook { path } => Request::AddinRibbonAction {
@@ -149,6 +178,10 @@ fn control_view(
                 let Ok(token) = control_id.parse() else {
                     return;
                 };
+                let opening = match placement {
+                    Placement::Popup(token) => Some(token),
+                    Placement::Ribbon | Placement::WorksheetMenu => None,
+                };
                 Request::PressCommandBar { token, opening }
             }
         };
@@ -156,7 +189,7 @@ fn control_view(
     };
     match kind {
         AddinRibbonKind::Button => view! {
-            <button type="button" disabled=!enabled title=screentip
+            <button type="button" disabled=!enabled title=screentip role=menu_item
                 data-dnacalc="addin-ribbon-button" data-control=id
                 on:click=move |_| act(AddinRibbonAction::Click)>
                 {label}
@@ -184,10 +217,10 @@ fn control_view(
             </label>
         }.into_any(),
         AddinRibbonKind::Menu => {
-            let commands = children.into_iter().map(|child| control_view(controller, source, child, opening, run)).collect_view();
+            let commands = children.into_iter().map(|child| control_view(controller, source, child, placement, run)).collect_view();
             view! {
                 <details title=screentip data-dnacalc="addin-ribbon-menu" data-control=id>
-                    <summary aria-disabled=!enabled on:click=move |event| {
+                    <summary role=menu_item aria-disabled=!enabled on:click=move |event| {
                         if !enabled {
                             event.prevent_default();
                         }

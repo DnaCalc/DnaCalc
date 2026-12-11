@@ -48,6 +48,7 @@ use crate::skin::{Skin, SkinContext, SkinId};
 use crate::style::{css, styled};
 use crate::wire;
 use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
+use dna_calc_model::WorksheetMenu;
 use geometry::{GridMetrics, HitTarget, Viewport, cell_rect, visible_col_range, visible_row_range};
 use leptos::prelude::*;
 use panes::Panes;
@@ -1138,9 +1139,11 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 );
                 if let Some(layer) = layer.get_untracked() {
                     let rect = layer.get_bounding_client_rect();
-                    controller
-                        .context_menu
-                        .set(Some((rect.left() + cell.x, rect.top() + cell.y + cell.h)));
+                    controller.context_menu.set(Some(WorksheetMenu {
+                        x: rect.left() + cell.x,
+                        y: rect.top() + cell.y + cell.h,
+                        target: controller.active_key_untracked().and_then(|at| controller.cell_menu_target(at)),
+                    }));
                 }
             });
             return;
@@ -1406,26 +1409,27 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 controller.focus_editor();
                 return;
             }
-            if let Some(HitTarget::Cell { row, col }) = hit {
-                if let Some(sheet) = controller.sheet.get_untracked()
-                    && let Ok(at) = CellKey::new(sheet, row, col)
-                    && !controller
-                        .areas
-                        .with_untracked(|areas| areas.iter().any(|a| a.contains(at)))
-                {
-                    controller.select(row, col);
+            let target = match hit {
+                Some(HitTarget::Cell { row, col }) => {
+                    let Some(at) = controller.sheet.get_untracked().and_then(|sheet| CellKey::new(sheet, row, col).ok()) else {
+                        return;
+                    };
+                    if !controller.areas.with_untracked(|areas| areas.iter().any(|area| area.contains(at))) {
+                        controller.select(row, col);
+                    }
+                    controller.cell_menu_target(at)
                 }
-            }
-            match hit {
-                Some(
-                    hit @ (HitTarget::ColumnHeader { .. }
-                    | HitTarget::RowHeader { .. }
-                    | HitTarget::Corner),
-                ) => press(hit, false, false),
+                Some(hit @ HitTarget::ColumnHeader { .. }) => {
+                    press(hit, false, false);
+                    Some(wire::WorksheetMenuTarget::Column)
+                }
+                Some(hit @ (HitTarget::RowHeader { .. } | HitTarget::Corner)) => {
+                    press(hit, false, false);
+                    None
+                }
                 None | Some(HitTarget::Outside) => return,
-                _ => {}
-            }
-            controller.context_menu.set(Some((x, y)));
+            };
+            controller.context_menu.set(Some(WorksheetMenu { x, y, target }));
         });
     };
     // Hit only the existing selection's border; its rectangles come from the common pane map.

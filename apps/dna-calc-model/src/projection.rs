@@ -1541,9 +1541,27 @@ pub struct AddinList {
     /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quick_access: Vec<AddinRibbonGroup>,
+    /// RibbonX contributions to worksheet shortcut menus from loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worksheet_menus: Vec<AddinWorksheetMenu>,
     /// The shortcut menu opened by a loaded workbook add-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_bar_popup: Option<CommandBarPopup>,
+}
+
+/// A workbook's RibbonX contribution to a worksheet shortcut menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinWorksheetMenu {
+    pub target: WorksheetMenuTarget,
+    pub group: AddinRibbonGroup,
+}
+
+/// The worksheet surface for a RibbonX shortcut menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorksheetMenuTarget {
+    Cell,
+    Column,
+    ListRange,
 }
 
 /// A displayed shortcut menu opened by VBA.

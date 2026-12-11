@@ -2035,6 +2035,18 @@ End Function
                     }).0
                 };
                 use wire::AddinRibbonAction::{Click, Text, Toggle};
+                use wire::WorksheetMenuTarget::{Cell, Column, ListRange};
+                assert_eq!(list.worksheet_menus.iter().map(|menu| menu.target).collect::<Vec<_>>(), [Cell, Column, ListRange]);
+                let context_controls = &list.worksheet_menus[0].group.controls;
+                assert_eq!(context_controls.iter().map(|control| control.id.as_str()).collect::<Vec<_>>(),
+                    ["cellSeparator", "markCell", "disabledCell"]);
+                assert_eq!(context_controls[0].kind, wire::AddinRibbonKind::Separator);
+                assert!(context_controls[1].enabled);
+                assert!(!context_controls[2].enabled);
+                let clicked = ribbon(&mut owner, 21, "markCell", Click);
+                assert!(matches!(clicked, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{clicked:?}");
+                let disabled = ribbon(&mut owner, 22, "disabledCell", Click);
+                assert!(matches!(disabled, FromServer::Failed { message, .. } if message.contains("unavailable")));
                 assert_eq!(list.quick_access[0].controls[0].label, "Saved macro");
                 let invalid = ribbon(&mut owner, 18, "badSignature", Click);
                 assert!(matches!(invalid, FromServer::Failed { ref message, .. }
@@ -2076,7 +2088,8 @@ End Function
                         (3, serde_json::json!(true)), (4, serde_json::json!("Two")),
                         (5, serde_json::json!(111.0)),
                         (6, serde_json::json!(117.0)),
-                        (7, serde_json::json!("saveControl:toolbar"))]
+                        (7, serde_json::json!("saveControl:toolbar")),
+                        (8, serde_json::json!("markCell:cell"))]
                     {
                         let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
                         let cells = crate::session::project(session, vec![at]);
@@ -2087,6 +2100,7 @@ End Function
             } else {
                 assert!(list.ribbon.is_empty());
                 assert!(list.quick_access.is_empty());
+                assert!(list.worksheet_menus.is_empty());
                 let token = legacy_token.take().unwrap();
                 let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token, opening: None });
                 assert!(matches!(reply, FromServer::Failed { .. }), "{reply:?}");

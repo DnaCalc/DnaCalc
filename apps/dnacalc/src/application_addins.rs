@@ -152,6 +152,7 @@ impl VbaAddins {
             if let Some((ribbon, errors)) = entry.addin.ribbon_snapshot() {
                 loaded.notes.extend(errors);
                 list.quick_access.extend(crate::addin_ribbon::quick_access(&loaded.path, &ribbon));
+                list.worksheet_menus.extend(crate::addin_ribbon::worksheet_menus(&loaded.path, &ribbon));
                 for tab in crate::addin_ribbon::tabs(&loaded.path, &ribbon) {
                     merge_ribbon_tab(&mut list.ribbon, tab);
                 }
