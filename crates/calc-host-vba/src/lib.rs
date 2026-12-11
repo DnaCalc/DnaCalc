@@ -16,6 +16,7 @@ use std::{
 };
 
 mod addin;
+mod application_events;
 mod ribbon;
 mod forms;
 mod trust;
@@ -31,6 +32,7 @@ pub struct WorkbookEvents {
     sheets: BTreeMap<SheetId, EventSource>,
     module_kinds: BTreeMap<String, ModuleKind>,
     book: Option<EventSource>,
+    application_events: Option<EventSource>,
     max_steps: u64,
     file_project: bool,
     automatic_events: bool,
@@ -694,7 +696,13 @@ impl WorkbookEvents {
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));
         session.set_user_functions(functions);
-        session.set_workbook_event_handler(Some(self));
+        session.set_workbook_event_handler(Some(self.clone()));
+        if self.application_events.is_some()
+            && let Ok(workbook) = self.automation.workbook_identity()
+        {
+            let observer: Rc<dyn calc_host::automation::ApplicationEventObserver> = self.clone();
+            self.automation.runtime().register_application_event_observer(workbook, session, Rc::downgrade(&observer));
+        }
     }
 }
 
@@ -945,10 +953,12 @@ fn prepare_project(
         ),
     };
     let project = loaded?;
+    let application_events = automatic_events.then(|| project.application_events()).transpose()?;
     let audit = _policy.as_ref().and_then(|_| calc_vba::policy::current_audit());
     let mut owner = WorkbookEvents {
         project,
         automation: automation.clone(),
+        application_events,
         sheets: BTreeMap::new(),
         module_kinds: modules.iter()
             .map(|module| (module.name.to_ascii_lowercase(), module.kind))

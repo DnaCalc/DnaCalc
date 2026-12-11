@@ -174,6 +174,22 @@ pub struct EventSource {
 }
 
 impl EventSource {
+    pub(crate) fn application(model_id: u64, model: Rc<dyn ObjectModel>) -> Result<Self, String> {
+        let source = Self::for_object(model.clone(), model.application())?;
+        projection::register_application_events(model_id, &source.hub);
+        Ok(source)
+    }
+
+    /// Does this project currently have a callback for the event?
+    pub fn has_callbacks(&self, name: &str) -> bool {
+        self.hub.has_callbacks(name)
+    }
+
+    /// Deliver the application notification about a workbook that has opened.
+    pub fn workbook_open_object(&self, workbook: ObjectRef, max_steps: u64) -> Result<(), String> {
+        self.sheet_event_object("WorkbookOpen", workbook, max_steps)
+    }
+
     pub fn worksheet(name: &str) -> Self {
         Self::new_standalone("Worksheet", name)
     }

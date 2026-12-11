@@ -241,7 +241,8 @@ fn finish_open(
             addins.functions().clone()
         };
         let mut vba_addins = VbaAddins::default();
-        if cli.addins.iter().any(|path| vba_path(path)) {
+        let has_vba_addins = cli.addins.iter().any(|path| vba_path(path));
+        if has_vba_addins {
             let active = match &project {
                 Some(project) => project.clone(),
                 None => calc_host_vba::prepare_plain_workbook(
@@ -257,9 +258,11 @@ fn finish_open(
         let mut held = session.borrow_mut();
         if let Some(project) = &project {
             project.clone().install_with_registry(&mut held, functions);
-            held.notify_workbook_open();
         } else if functions.names().next().is_some() {
             held.set_user_functions(functions);
+        }
+        if project.is_some() || has_vba_addins {
+            held.notify_workbook_open();
         }
         Ok::<_, Failure>((macros, project, vba_addins))
     };

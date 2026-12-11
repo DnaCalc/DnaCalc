@@ -613,6 +613,11 @@ impl WorkbookAutomation {
             events,
         })
     }
+
+    /// Forward this workbook's ordinary session events to the application's VBA subscribers.
+    pub fn application_event_source(self: &Rc<Self>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(ApplicationEventSource(self.clone()))
+    }
     /// Lend `session` synchronously for a VBA document event callback. When
     /// `strict_file_provenance` is true (file projects, dc-snz.15), reading a cached
     /// or uncertified cell refuses explicitly so VBA `On Error` cannot hide it.
@@ -1996,6 +2001,78 @@ impl WorkbookAutomation {
         let runtime = self.runtime();
         let mut records = runtime.book_state.borrow_mut();
         use_state(records.entry(workbook).or_default())
+    }
+}
+
+/// Application events forwarded from the workbook that produced them.
+#[derive(Clone, Copy)]
+pub enum ApplicationEvent<'a> {
+    /// An existing workbook opened.
+    WorkbookOpen,
+    /// The user or a macro selected new areas on a worksheet.
+    SheetSelectionChange { sheet: SheetId, target: &'a [GridArea] },
+}
+
+/// A workbook project that owns subscriptions to its application's events.
+pub trait ApplicationEventObserver {
+    /// Run a subscriber while the workbook that produced the event is available for a loan.
+    fn deliver(
+        &self,
+        origin: &Rc<WorkbookAutomation>,
+        session: &mut HostSession,
+        event: ApplicationEvent<'_>,
+    ) -> Result<(), String>;
+}
+
+impl HostRuntime {
+    /// Register the current project's event receiver for a workbook without extending its lifetime.
+    pub fn register_application_event_observer(
+        &self,
+        workbook: u64,
+        session: &HostSession,
+        observer: std::rc::Weak<dyn ApplicationEventObserver>,
+    ) {
+        let registration = session.workbook_event_handler_registration();
+        self.application_event_observers.borrow_mut().insert(workbook, ApplicationObserverRegistration { registration, observer });
+    }
+}
+
+struct ApplicationObserverRegistration {
+    registration: std::rc::Weak<()>,
+    observer: std::rc::Weak<dyn ApplicationEventObserver>,
+}
+
+struct ApplicationEventSource(Rc<WorkbookAutomation>);
+
+impl ApplicationEventSource {
+    fn deliver(&self, session: &mut HostSession, event: ApplicationEvent<'_>) -> Result<(), String> {
+        let runtime = self.0.runtime();
+        let recipients: Vec<_> = runtime.application_event_observers.borrow().keys().copied().collect();
+        let mut failure = None;
+        for workbook in recipients {
+            if !session.workbook_events_enabled() {
+                break;
+            }
+            let observer = runtime.application_event_observers.borrow().get(&workbook)
+                .filter(|entry| entry.registration.strong_count() > 0)
+                .and_then(|entry| entry.observer.upgrade());
+            if let Some(observer) = observer
+                && let Err(reason) = observer.deliver(&self.0, session, event)
+            {
+                failure.get_or_insert(reason);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+
+impl WorkbookEventObserver for ApplicationEventSource {
+    fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::WorkbookOpen)
+    }
+
+    fn selection_changed(&self, session: &mut HostSession, sheet: SheetId, target: &[GridArea]) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::SheetSelectionChange { sheet, target })
     }
 }
 

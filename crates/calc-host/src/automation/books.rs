@@ -143,6 +143,8 @@ pub struct HostRuntime {
     scopes: RefCell<Vec<ScopeSet>>,
     /// The change feed's subscribers (HOST_LAYERS 5.6).
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
+    pub(super) application_event_observers:
+        RefCell<std::collections::BTreeMap<u64, super::ApplicationObserverRegistration>>,
 }
 
 impl HostRuntime {
@@ -170,6 +172,7 @@ impl HostRuntime {
             book_state: Default::default(),
             scopes: Default::default(),
             feed: Default::default(),
+            application_event_observers: Default::default(),
         }
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
@@ -281,6 +284,7 @@ impl HostRuntime {
 
     /// Remove a workbook from the application and release its session after the owner closes it.
     pub fn detach_workbook(&self, id: u64) {
+        self.application_event_observers.borrow_mut().remove(&id);
         if self.is_addin(id) {
             let mut bindings = self.app.shortcut_bindings.borrow_mut();
             let before = bindings.len();

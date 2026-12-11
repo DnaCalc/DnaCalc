@@ -344,6 +344,126 @@ fn grant() -> calc_host_vba::ProjectGrant {
     calc_host_vba::ProjectGrant::person_enabled(calc_host_vba::FileOrigin::Local).unwrap()
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_event_subscription_from_an_installed_addin() {
+    use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
+    use calc_host::{Selection, automation::HostRuntime, value::{CellKey, GridArea}};
+    use std::{cell::RefCell, rc::Rc};
+
+    let bytes = calc_doc::source_vba_package(&[
+        SourceModule {
+            name: "Listener",
+            kind: SourceModuleKind::Class,
+            source: r#"
+Public WithEvents App As Excel.Application
+
+Private Sub App_WorkbookOpen(ByVal Book As Excel.Workbook)
+    If Book.IsAddin Then Exit Sub
+    Book.Worksheets(1).Range("B2").Value2 = ThisWorkbook.Name
+End Sub
+
+Private Sub App_SheetSelectionChange(ByVal Sheet As Object, ByVal Target As Excel.Range)
+    Sheet.Range("B3").Value2 = Target.Address(False, False)
+    Sheet.Range("B4").Value2 = Sheet.Range("B4").Value2 + 1
+    If Target.Row = 3 Then Set App = Sheet.Application
+    If Target.Row = 7 Then Set App = Nothing
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: r#"
+Private Watcher As Listener
+
+Private Sub Workbook_Open()
+    Set Watcher = New Listener
+    Set Watcher.App = Application
+End Sub
+"#,
+        },
+    ]).unwrap();
+    let source = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).unwrap();
+    let policy = SavePolicy { format: SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam), ..Default::default() };
+    let mut addin_bytes = Vec::new();
+    calc_doc::write(calc_doc::prepare_save(&source.snapshot(), &policy).unwrap(), &mut addin_bytes).unwrap();
+
+    let runtime = HostRuntime::new();
+    let install = || {
+        let addin = calc_host_vba::VbaAddin::prepare(
+            &runtime, "Observer.xlam", "Observer.xlam", addin_bytes.clone(), &grant(), 100_000,
+        ).unwrap();
+        assert_eq!(addin.install(true), Vec::<String>::new());
+        addin
+    };
+    let addin = install();
+
+    let workbook = Rc::new(RefCell::new(opened(&calc_host::blank_package(), "Target.xlsx")));
+    let workbook_id = runtime.adopt(workbook.clone());
+    let placement = calc_host_vba::Placement::in_runtime(&runtime, workbook_id);
+    let owner = calc_host_vba::prepare_plain_workbook(&placement, workbook.borrow().host(), "Target.xlsx", 100_000, None).unwrap();
+    owner.adopt_shared(workbook.clone(), true);
+    let read = |row| {
+        let session = workbook.borrow();
+        let at = CellKey::new(session.host().sheets()[0].id(), row, 2).unwrap();
+        let page = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+        match page.cells()[0].value() {
+            calc_host::ProjectedValue::Literal(value) => value.clone(),
+            calc_host::ProjectedValue::Empty => calc_value::CalcValue::empty(),
+            other => panic!("expected a written value or an empty cell at {at:?}: {other:?}"),
+        }
+    };
+    let select = |row| {
+        let mut session = workbook.borrow_mut();
+        let at = CellKey::new(session.host().sheets()[0].id(), row, 3).unwrap();
+        assert!(session.dispatch(SkinIntent::Select(Selection { active: Some(at), areas: vec![GridArea::cell(at)] })).accepted());
+        assert!(session.workbook_event_failures().failures.is_empty(), "{:?}", session.workbook_event_failures());
+    };
+    workbook.borrow_mut().notify_workbook_open();
+    assert_eq!(read(2).as_text().unwrap().to_string_lossy(), "Observer.xlam");
+    select(3);
+    assert_eq!(read(3).as_text().unwrap().to_string_lossy(), "C3");
+    assert_eq!(read(4).as_number(), Some(1.));
+
+    workbook.borrow_mut().set_workbook_events_enabled(false);
+    select(4);
+    assert_eq!(read(4).as_number(), Some(1.));
+    workbook.borrow_mut().set_workbook_events_enabled(true);
+    select(5);
+    assert_eq!(read(4).as_number(), Some(2.));
+
+    select(7);
+    assert_eq!(read(4).as_number(), Some(3.));
+    select(8);
+    assert_eq!(read(4).as_number(), Some(3.));
+    addin.uninstall().unwrap();
+    drop(addin);
+
+    let addin = install();
+    select(6);
+    assert_eq!(read(4).as_number(), Some(4.));
+    addin.uninstall().unwrap();
+    drop(addin);
+    select(9);
+    assert_eq!(read(4).as_number(), Some(4.));
+
+    let subscriber = Rc::new(RefCell::new(opened(&bytes, "Subscriber.xlsm")));
+    let subscriber_id = runtime.adopt(subscriber.clone());
+    let placement = calc_host_vba::Placement::in_runtime(&runtime, subscriber_id);
+    let project = calc_host_vba::prepare_file_project(
+        &placement, &grant(), subscriber.borrow().host(), "Subscriber.xlsm", 100_000, None,
+    ).unwrap().unwrap();
+    project.clone().install(&mut subscriber.borrow_mut());
+    project.adopt_shared(subscriber.clone(), true);
+    subscriber.borrow_mut().notify_workbook_open();
+    select(10);
+    assert_eq!(read(4).as_number(), Some(5.));
+    subscriber.borrow_mut().set_workbook_event_handler(None);
+    select(11);
+    assert_eq!(read(4).as_number(), Some(5.));
+}
+
 fn backends() -> Vec<calc_vba::Backend> {
     let mut backends = vec![calc_vba::Backend::Interpreter];
     #[cfg(not(target_arch = "wasm32"))]

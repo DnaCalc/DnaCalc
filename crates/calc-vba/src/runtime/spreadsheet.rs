@@ -328,6 +328,11 @@ fn typed_fault_to_hal(err: calcvba_host_api::TypedFault) -> HalError {
 pub(crate) const TYPED_RANGE_IID: calcvba_host_api::InterfaceId = descriptor::TYPED_RANGE_IID;
 
 impl SpreadsheetHost {
+    pub(super) fn application_events(&self) -> Result<crate::events::EventSource, String> {
+        let model = self.model().map_err(|error| error.to_string())?;
+        crate::events::EventSource::application(self.model_id, model)
+    }
+
     pub(crate) fn typed_range(self: &Arc<Self>, range: Range) -> calcvba_host_api::HostObject {
         let host = self.clone();
         calcvba_host_api::HostObject::new(

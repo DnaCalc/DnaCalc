@@ -364,8 +364,10 @@ pub(crate) struct WorkbookEventState {
     // Retained values may outlive a drain of the observation report.
     observation_tags: std::cell::RefCell<ObservationTags>,
     owner: Option<Rc<dyn WorkbookEventHandler>>,
+    owner_registration: Option<Rc<()>>,
     observers: BTreeMap<WorkbookEventObserverId, Rc<dyn WorkbookEventObserver>>,
     application_observer: Option<WorkbookEventObserverId>,
+    vba_application_observer: Option<WorkbookEventObserverId>,
     next_observer: u64,
     /// `Application.EnableEvents`: the runtime's cell once the session joins one; one value for every workbook.
     enabled: std::cell::RefCell<Rc<Cell<bool>>>,
@@ -390,8 +392,10 @@ impl Default for WorkbookEventState {
             observations: Default::default(),
             observation_tags: Default::default(),
             owner: None,
+            owner_registration: None,
             observers: BTreeMap::new(),
             application_observer: None,
+            vba_application_observer: None,
             next_observer: 1,
             enabled: std::cell::RefCell::new(Rc::new(Cell::new(true))),
             identity: Rc::new(()),
@@ -436,8 +440,13 @@ impl HostSession {
     }
     /// Replace or clear the owning handler and refresh the workbook context.
     pub fn set_workbook_event_handler(&mut self, owner: Option<Rc<dyn WorkbookEventHandler>>) {
+        self.workbook_events.owner_registration = owner.as_ref().map(|_| Rc::new(()));
         self.workbook_events.owner = owner;
         self.notify_workbook_context();
+    }
+
+    pub(crate) fn workbook_event_handler_registration(&self) -> std::rc::Weak<()> {
+        self.workbook_events.owner_registration.as_ref().map(Rc::downgrade).unwrap_or_default()
     }
     /// Set the session-wide event delivery switch used by the owner and observers.
     pub fn set_workbook_events_enabled(&mut self, enabled: bool) {
@@ -471,6 +480,13 @@ impl HostSession {
         }
         self.workbook_events.application_observer =
             observer.map(|observer| self.add_workbook_event_observer(observer));
+    }
+    /// Set the observer that forwards events from this workbook to installed VBA projects.
+    pub fn set_vba_application_event_observer(&mut self, observer: Rc<dyn WorkbookEventObserver>) {
+        if let Some(previous) = self.workbook_events.vba_application_observer.take() {
+            self.remove_workbook_event_observer(previous);
+        }
+        self.workbook_events.vba_application_observer = Some(self.add_workbook_event_observer(observer));
     }
     /// Register an independent observer and immediately deliver its current context.
     ///

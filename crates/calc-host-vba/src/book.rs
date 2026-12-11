@@ -179,6 +179,7 @@ impl WorkbookEvents {
     ) {
         let runner = Rc::new(OwnedBook { events: self.clone(), session: session.clone(), saver });
         self.automation.register_owned(runner, activate);
+        session.borrow_mut().set_vba_application_event_observer(self.automation.application_event_source());
         if let Ok(id) = self.automation.workbook_identity() {
             self.automation.runtime().bind_session(id, session);
         }
@@ -235,6 +236,7 @@ impl Factory {
         bytes: Vec<u8>,
         grant: Option<&ProjectGrant>,
         read_only: bool,
+        opening_file: bool,
     ) -> Result<u64, AutoError> {
         let fail = |what: String| AutoError::excel(1004, what);
         let mut session = HostSession::open(
@@ -276,17 +278,12 @@ impl Factory {
         };
         debug_assert_eq!(events.automation.workbook_identity()?, id);
         calc_host::automation::set_book_read_only(id, read_only);
-        let runner = Rc::new(OwnedBook {
-            events: events.clone(),
-            session: session.clone(),
-            saver: self.options.saver.clone(),
-        });
-        events.automation.register_owned(runner.clone(), true);
+        events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
         // VBA opened this book: Excel runs no Auto_Open (Workbook.RunAutoMacros).
         events.opened_by_program.set(true);
-        // EnableEvents is off in the opener: Excel raises no Workbook_Open (the switch itself is per book here).
-        if has_file_project && calc_host::automation::opener_events_enabled() {
-            runner.session.borrow_mut().notify_workbook_open();
+        // The application announces an opened file even when that file has no VBA project.
+        if (has_file_project || opening_file) && calc_host::automation::opener_events_enabled() {
+            session.borrow_mut().notify_workbook_open();
         }
         Ok(id)
     }
@@ -322,7 +319,7 @@ impl BookFactory for Factory {
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.blank.get() + 1;
         self.blank.set(n);
-        self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false)
+        self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, false)
     }
     fn add_from(&self, path: &str) -> Result<u64, AutoError> {
         let bytes = self.read(path)?;
@@ -338,7 +335,7 @@ impl BookFactory for Factory {
         };
         let name = format!("{stem}{count}");
         // ww21 Workbooks.Add.Template: a workbook made from Data.xlsx is named Data1 (empty Path).
-        let made = self.create(&name, bytes, self.options.grant.as_ref(), false);
+        let made = self.create(&name, bytes, self.options.grant.as_ref(), false, false);
         if made.is_err() {
             if let Some(now) = self.stems.borrow_mut().get_mut(&key) {
                 if *now == count {
@@ -351,7 +348,7 @@ impl BookFactory for Factory {
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError> {
         let n = self.blank.get() + 1;
         self.blank.set(n);
-        self.create(&format!("Book{n}"), bytes, None, false)
+        self.create(&format!("Book{n}"), bytes, None, false, false)
     }
     fn open(&self, path: &str) -> Result<u64, AutoError> {
         self.open_with_options(path, false, None)
@@ -370,7 +367,7 @@ impl BookFactory for Factory {
             ));
         }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
-        self.create(path, bytes, self.options.grant.as_ref(), read_only)
+        self.create(path, bytes, self.options.grant.as_ref(), read_only, true)
     }
 }
 

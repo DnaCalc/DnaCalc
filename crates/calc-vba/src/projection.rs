@@ -43,8 +43,13 @@ const DISP_E_BADPARAMCOUNT: i32 = 0x8002_000Eu32 as i32;
 
 // Per-thread registry of active session `ObjectModel`s, keyed by an opaque `u64`
 // id held by `SpreadsheetHost` (which must be `Send + Sync` for `HostServices`).
+struct ModelRegistration {
+    model: Rc<dyn ObjectModel>,
+    application_events: Weak<EventHub>,
+}
+
 thread_local! {
-    static SESSION_MODELS: RefCell<HashMap<u64, Rc<dyn ObjectModel>>> = RefCell::new(HashMap::new());
+    static SESSION_MODELS: RefCell<HashMap<u64, ModelRegistration>> = RefCell::new(HashMap::new());
 }
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
@@ -54,16 +59,14 @@ pub(crate) fn register_model(model: Rc<dyn ObjectModel>) -> u64 {
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .expect("VBA object-model id exhausted");
     SESSION_MODELS.with(|map| {
-        map.borrow_mut().insert(id, model);
+        map.borrow_mut().insert(id, ModelRegistration { model, application_events: Weak::new() });
     });
     id
 }
 
 pub(crate) fn unregister_model(id: u64) {
     if id != 0 {
-        SESSION_MODELS.with(|map| {
-            map.borrow_mut().remove(&id);
-        });
+        SESSION_MODELS.with(|map| { map.borrow_mut().remove(&id); });
     }
 }
 
@@ -71,10 +74,10 @@ pub(crate) fn get_model(id: u64) -> Option<Rc<dyn ObjectModel>> {
     if id == 0 {
         return None;
     }
-    SESSION_MODELS.with(|map| map.borrow().get(&id).cloned())
+    SESSION_MODELS.with(|map| map.borrow().get(&id).map(|entry| entry.model.clone()))
 }
 
-/// Active event subscriptions for a document object (`Worksheet` or `Workbook`).
+/// Active event subscriptions for a projected event source.
 pub(crate) struct EventHub {
     pub(crate) interface: InterfaceId,
     next: Cell<u64>,
@@ -104,9 +107,21 @@ impl EventHub {
             .collect()
     }
 
+    pub(crate) fn has_callbacks(&self, name: &str) -> bool {
+        self.callbacks.borrow().values().any(|(descriptor, _)| descriptor.name.eq_ignore_ascii_case(name))
+    }
+
     pub(crate) fn callback(&self, id: u64) -> Option<EventCallback> {
         self.callbacks.borrow().get(&id).map(|(_, cb)| cb.clone())
     }
+}
+
+pub(crate) fn register_application_events(id: u64, hub: &Rc<EventHub>) {
+    SESSION_MODELS.with(|map| {
+        if let Some(entry) = map.borrow_mut().get_mut(&id) {
+            entry.application_events = Rc::downgrade(hub);
+        }
+    });
 }
 
 struct Subscription {
@@ -149,6 +164,14 @@ pub(crate) fn wrap_object(
     hub: Option<Rc<EventHub>>,
 ) -> HostObject {
     let iid = descriptor::interface_iid_bytes(object.interface);
+    let hub = hub.or_else(|| {
+        if Some(object.interface) != descriptor::interface_id_by_name("Application") {
+            return None;
+        }
+        SESSION_MODELS.with(|map| map.borrow().values().find_map(|entry| {
+            if Rc::ptr_eq(&entry.model, &model) { entry.application_events.upgrade() } else { None }
+        }))
+    });
     let inner = Rc::new_cyclic(|weak| ModelObject {
         self_weak: weak.clone(),
         model,
@@ -1061,7 +1084,11 @@ impl HostObjectServices for ModelObject {
         descriptor: &EventDescriptor,
         callback: EventCallback,
     ) -> Result<EventSubscription, i32> {
-        let Some(hub) = &self.hub else {
+        let application = Some(self.object.interface) == descriptor::interface_id_by_name("Application");
+        let hub = self.hub.as_ref().filter(|_| {
+            !application || !crate::runtime::spreadsheet::worksheet_function_call_active()
+        });
+        let Some(hub) = hub else {
             let err = AutoError::not_modelled(
                 "spreadsheet WithEvents subscriptions are not modelled",
                 "dc-hsa5.12",
@@ -1073,25 +1100,22 @@ impl HostObjectServices for ModelObject {
         };
         let d = Descriptor::get();
         let iface_name = &d.ty(hub.interface).name;
-        let doc_events_iid = descriptor::interface_iid_bytes(
-            d.id("DocEvents").expect("DocEvents in descriptor"),
-        );
-        let book_events_iid = descriptor::interface_iid_bytes(
-            d.id("WorkbookEvents").expect("WorkbookEvents in descriptor"),
-        );
-
-        let host_type = match iface_name.as_str() {
-            "_Worksheet" => "Worksheet",
-            "_Workbook" => "Workbook",
-            _ => "",
+        if application
+            && !["WorkbookOpen", "SheetSelectionChange"].iter().any(|name| descriptor.name.eq_ignore_ascii_case(name))
+        {
+            let err = AutoError::not_modelled(format!("AppEvents.{}", descriptor.name), "dc-p89s2");
+            crate::events::record_event_refusal(err.description());
+            return Err(438);
+        }
+        let (host_type, event_interface) = match iface_name.as_str() {
+            "_Worksheet" => ("Worksheet", "DocEvents"),
+            "_Workbook" => ("Workbook", "WorkbookEvents"),
+            "_Application" => ("Application", "AppEvents"),
+            _ => return Err(459),
         };
-        let expected_events = if host_type == "Worksheet" {
-            doc_events_iid
-        } else {
-            book_events_iid
-        };
+        let expected_events = descriptor::interface_iid_bytes(d.id(event_interface).expect("event interface in descriptor"));
         let valid = descriptor.interface == expected_events
-            && descriptor::document_event(d, host_type, &descriptor.name).is_some_and(
+            && descriptor::event_for_object(d, host_type, &descriptor.name).is_some_and(
                 |(member, shape)| {
                     member.dispid == descriptor.dispatch_id
                         && shape.len() == descriptor.parameters.len()

@@ -1222,7 +1222,11 @@ impl Server {
                             }
                             let elapsed = crate::services::now_ms() - started;
                             let calculated = book.calculated_on_open();
+                            let addins_attached = self.addin_scope.is_some();
                             self.install(book);
+                            if addins_attached {
+                                self.focus_for_addins(calc_vba::DEFAULT_STEP_BUDGET)?;
+                            }
                             self.run_macros_on_open();
                             self.book.notify_workbook_open();
                             Ok(Reply::Done {

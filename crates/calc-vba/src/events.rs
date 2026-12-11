@@ -61,6 +61,10 @@ impl LoadedProject {
         calcvba_host_api::Session::attach_document(&*self.session, module, source.object())
             .map_err(|e| format!("automatic document attachment ({module}, dc-hsa5.12): {e}"))
     }
+    /// Enable Application.WithEvents on the owning spreadsheet projection.
+    pub fn application_events(&self) -> Result<EventSource, String> {
+        self.session.application_events()
+    }
     /// Attach the UserForm container to its predeclared document instance.
     pub fn attach_form(
         &self,
