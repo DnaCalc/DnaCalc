@@ -15,6 +15,7 @@ pub mod cluster;
 pub mod coverage;
 mod deep;
 mod deep_shapes;
+mod deep_sheets;
 pub mod domain;
 pub mod fractal;
 pub mod hints;

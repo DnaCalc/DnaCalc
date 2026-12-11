@@ -99,6 +99,21 @@ pub enum Arg {
         cols: usize,
         cells: Vec<RangeCell>,
     },
+    /// A sheet case (`L`, function `_CASE`; PROTOCOL.md): a small workbook laid out once per batch
+    /// and the probe formulas asked in it, `{"sheets": [...], "names": {...}, "probes": [...]}`.
+    SheetCase(Value),
+}
+
+/// The answer to one probe of a sheet case.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ProbeAnswer {
+    /// The probe cell's value, and the whole spill range when the probe spilled.
+    Value {
+        value: Answer,
+        spill: Option<Answer>,
+    },
+    /// Excel refused the probe formula (Formula2 raised), with the worker's message.
+    Refused(String),
 }
 
 impl Arg {
@@ -120,6 +135,7 @@ impl Arg {
             Arg::Array { rows, cols, .. } => format!("a{rows}x{cols}"),
             Arg::Range { rows, cols, .. } => format!("r{rows}x{cols}"),
             Arg::ArrayExpr { rows, cols, .. } => format!("m{rows}x{cols}"),
+            Arg::SheetCase(_) => "L".into(),
         }
     }
     fn push_values(&self, out: &mut Vec<Value>) {
@@ -135,6 +151,7 @@ impl Arg {
             Arg::Range { cells, .. } | Arg::ArrayExpr { cells, .. } => {
                 out.extend(cells.iter().map(RangeCell::to_wire_json));
             }
+            Arg::SheetCase(case) => out.push(case.clone()),
         }
     }
     fn width(&self) -> usize {
@@ -169,6 +186,8 @@ pub enum Answer {
     Unread {
         reason: String,
     },
+    /// A sheet case's probes, in the order asked (`c`).
+    Case(Vec<ProbeAnswer>),
 }
 
 impl Answer {
@@ -601,6 +620,43 @@ fn answer_from(letter: char, value: &Value) -> Answer {
                 .collect();
             Answer::Array { rows, cols, cells }
         }
+        'c' => Answer::Case(
+            value["probes"]
+                .as_array()
+                .map(|probes| {
+                    probes
+                        .iter()
+                        .map(|probe| {
+                            if let Some(message) = probe.get("refused") {
+                                return ProbeAnswer::Refused(
+                                    message.as_str().unwrap_or("refused").to_owned(),
+                                );
+                            }
+                            let letter = probe["ty"].as_str().and_then(|t| t.chars().next());
+                            let value = letter.map_or_else(
+                                || Answer::Unread {
+                                    reason: "probe without a type".into(),
+                                },
+                                |l| answer_from(l, &probe["v"]),
+                            );
+                            let spill = match probe.get("spill") {
+                                Some(spill) if spill.get("unread").is_some() => {
+                                    Some(Answer::Unread {
+                                        reason: spill["unread"]
+                                            .as_str()
+                                            .unwrap_or("spill unread")
+                                            .to_owned(),
+                                    })
+                                }
+                                Some(spill) if spill.is_object() => Some(answer_from('m', spill)),
+                                _ => None,
+                            };
+                            ProbeAnswer::Value { value, spill }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        ),
         'x' => {
             let reason = value
                 .get("reason")
@@ -792,10 +848,7 @@ impl Shared {
                 .enumerate()
                 .map(|(index, answer)| {
                     if slot.sweep
-                        && !matches!(
-                            answer,
-                            Some(Answer::Crashed { .. } | Answer::Unread { .. })
-                        )
+                        && !matches!(answer, Some(Answer::Crashed { .. } | Answer::Unread { .. }))
                         && slot
                             .inputs
                             .as_ref()
@@ -1274,7 +1327,8 @@ mod tests {
 
     #[test]
     fn a_lone_surrogate_in_a_text_answer_is_unread_not_a_lost_connection() {
-        let body = br#"{"id":"x","t":["t","t","m"],"v":["\ud800","ok\ud83d\ude00","x"],"s":"a\\ud800"}"#;
+        let body =
+            br#"{"id":"x","t":["t","t","m"],"v":["\ud800","ok\ud83d\ude00","x"],"s":"a\\ud800"}"#;
         let mut buffer = ((body.len() + 1) as u32).to_be_bytes().to_vec();
         buffer.push(b'r');
         buffer.extend_from_slice(body);
@@ -1407,9 +1461,50 @@ mod tests {
             json!({"type": "number", "bits": "3ff0000000000000"})
         );
         assert_eq!(groups[0].values[1], json!({"type": "text", "value": "hi"}));
-        assert_eq!(groups[0].values[2], json!({"type": "boolean", "value": true}));
+        assert_eq!(
+            groups[0].values[2],
+            json!({"type": "boolean", "value": true})
+        );
         assert_eq!(groups[0].values[3], json!({"type": "blank"}));
         assert_eq!(groups[0].values[4], json!(">0"));
+    }
+
+    #[test]
+    fn sheet_cases_encode_as_one_l_token_and_their_probes_decode() {
+        let case = json!({"sheets": [{"name": "Sheet1", "cells": {"A1": {"type": "number", "bits": "3ff0000000000000"}}}],
+                          "names": {}, "probes": [{"at": "Sheet1!B1", "formula": "=A1*2"}]});
+        let request = Request::new("_CASE", vec![vec![Arg::SheetCase(case.clone())]]);
+        let groups = group_rows(&request);
+        assert_eq!(groups[0].key, "L");
+        assert_eq!(groups[0].values, vec![case]);
+        let answer = answer_from(
+            'c',
+            &json!({"probes": [{"ty": "n", "v": "4000000000000000"},
+                               {"ty": "n", "v": "3ff0000000000000", "spill": {"r": 2, "c": 1, "ty": "nn", "v": ["3ff0000000000000", "4000000000000000"]}},
+                               {"refused": "formula"}]}),
+        );
+        let Answer::Case(probes) = answer else {
+            panic!("not a case")
+        };
+        assert_eq!(
+            probes[0],
+            ProbeAnswer::Value {
+                value: Answer::Number(0x4000000000000000),
+                spill: None
+            }
+        );
+        assert!(matches!(
+            &probes[1],
+            ProbeAnswer::Value {
+                spill: Some(Answer::Array {
+                    rows: 2,
+                    cols: 1,
+                    ..
+                }),
+                ..
+            }
+        ));
+        assert_eq!(probes[2], ProbeAnswer::Refused("formula".into()));
     }
 
     #[test]
