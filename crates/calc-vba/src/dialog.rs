@@ -11,6 +11,9 @@ use std::{
 /// Presents a prompt and returns one of its VBA button results, or no answer if the page closes.
 pub type MsgBoxHandler = dyn Fn(&str, &[i32], Option<i32>) -> Option<i32> + Send + Sync;
 
+/// Presents a prompt and its default. Cancel returns empty text, and a closed page returns `None`.
+pub type InputBoxHandler = dyn Fn(&str, &str) -> Option<String> + Send + Sync;
+
 /// Exact prompt or title text and the response the operator supplies for each dialog.
 #[derive(Clone, Default)]
 pub struct DialogAnswers {
@@ -22,6 +25,8 @@ pub struct DialogAnswers {
     pub msgbox_handler: Option<Arc<MsgBoxHandler>>,
     /// Text response by `InputBox` prompt.
     pub inputbox: BTreeMap<String, String>,
+    /// Ask an interactive host when an `InputBox` has no scripted response.
+    pub inputbox_handler: Option<Arc<InputBoxHandler>>,
     /// File path (or `None` for Cancel) by `Application.GetOpenFilename` title (`""` when omitted).
     pub file_open: BTreeMap<String, Option<String>>,
     /// File path (or `None` for Cancel) by `Application.GetSaveAsFilename` title (`""` when omitted).
@@ -107,14 +112,41 @@ pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Result<Option<Variant
     }
 }
 
-pub(crate) fn inputbox(prompt: &Variant) -> Option<Variant> {
-    answer("InputBox", prompt, |answers, prompt| {
-        answers
-            .inputbox
-            .get(prompt)
-            .cloned()
-            .map(DialogAnswer::Text)
-    })
+pub(crate) fn inputbox(prompt: &Variant, default: &Variant) -> Result<Option<Variant>, &'static str> {
+    let mut unanswered = false;
+    let reply = answer("InputBox", prompt, |answers, prompt| {
+        if let Some(text) = answers.inputbox.get(prompt) {
+            return Some(DialogAnswer::Text(text.clone()));
+        }
+        let handler = answers.inputbox_handler.as_ref()?;
+        let default = text_argument(default).unwrap_or_default();
+        let text = handler(prompt, inputbox_line(&default, 255));
+        unanswered = text.is_none();
+        text.map(|text| DialogAnswer::Text(inputbox_line(&text, 254).to_owned()))
+    });
+    if unanswered {
+        Err("The browser did not answer the VBA input box")
+    } else {
+        Ok(reply)
+    }
+}
+
+/// VBA's single-line input field and result limit (Microsoft Learn, InputBox function).
+fn inputbox_line(text: &str, max_units: usize) -> &str {
+    let mut units = 0;
+    for (offset, ch) in text.char_indices() {
+        units += ch.len_utf16();
+        if matches!(ch, '\r' | '\n') || units > max_units {
+            return &text[..offset];
+        }
+    }
+    text
+}
+
+fn text_argument(value: &Variant) -> Option<String> {
+    super::runtime::coerce_argument(value.clone(), &OxTy::Str)
+        .ok()
+        .and_then(|value| value.as_bstr().map(|text| text.to_string()))
 }
 
 pub(crate) fn userform_close(name: &str) -> bool {
@@ -141,9 +173,7 @@ fn answer(
         return None;
     }
     ACTIVE.with(|(answers, attempts)| {
-        let prompt = super::runtime::coerce_argument(prompt.clone(), &OxTy::Str)
-            .ok()
-            .and_then(|value| value.as_bstr().map(|text| text.to_string()));
+        let prompt = text_argument(prompt);
         let answer = prompt.as_deref().and_then(|text| lookup(answers, text));
         let result = match &answer {
             Some(DialogAnswer::Button(value) | DialogAnswer::DefaultButton(value)) => {

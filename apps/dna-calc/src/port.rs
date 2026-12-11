@@ -217,7 +217,9 @@ pub fn call(
         );
         // A modal reply releases an occupied native owner. Give it a slot even while recovery
         // controls and ordinary requests are waiting for that owner.
-        let modal_reply = matches!(&request, Request::AnswerVbaMsgBox { .. } | Request::AnswerVbaPrint { .. });
+        let modal_reply = matches!(&request,
+            Request::AnswerVbaMsgBox { .. } | Request::AnswerVbaInputBox { .. } | Request::AnswerVbaPrint { .. }
+        );
         let limit = wire::MAX_PENDING_REQUESTS
             - if modal_reply {
                 0
