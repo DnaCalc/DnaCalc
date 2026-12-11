@@ -223,11 +223,12 @@ pub const FRAC_1_SQRT_2_BITS: u64 = 0x3fe6a09e667f3bcd;
 /// stored-z route; the successor double is the ordinary G-F3 wrapper.
 pub const GAUSS_TINY_MAX_BITS: u64 = 0x3cd203af9ee75616;
 
-/// Native-multiply stored-z route for the distinct tiny GAUSS branch.
-/// W111 independently distinguishes the ordinary normal-CDF wrapper's staged
-/// RN64 multiply followed by a binary64 store; that wrapper does not call this.
+/// The stored `z = |x| / sqrt(2)` of the tiny GAUSS branch: the x87 product, rounded to 64 bits
+/// and then stored, as the normal-CDF wrapper forms its own `z` (dc-j9k.6, lane cbn1:
+/// GAUSS(-3.896451098713304e-240) is 0x8e24baf5ad9fc019 that way and one ulp lower with the
+/// binary64 product; the 3,158 tiny GAUSS bank rows match either way).
 pub fn stored_normal_z(x: f64) -> f64 {
-    x.abs() * f64::from_bits(FRAC_1_SQRT_2_BITS)
+    crate::ported::excel_numeric::excel_x87_mul(x.abs(), f64::from_bits(FRAC_1_SQRT_2_BITS))
 }
 
 #[cfg(test)]
