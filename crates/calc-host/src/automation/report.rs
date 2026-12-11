@@ -66,6 +66,7 @@ impl WorkbookAutomation {
         );
         on("Worksheet", "Shapes", Get, Self::sheet_shapes);
         // Tables.
+        on("Range", "ListObject", Get, Self::range_list_object);
         on("ListObjects", "Count", Get, Self::tables_count);
         on("ListObjects", "Item", Get, Self::tables_item);
         on("ListObjects", "_Default", Get, Self::tables_item);
@@ -557,6 +558,33 @@ impl WorkbookAutomation {
     }
 
     // --- tables --------------------------------------------------------------------------------
+
+    fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_range(target, |_, meta, range, view| {
+            let [area] = range.areas() else {
+                return Err(AutoError::not_modelled("Range.ListObject for multiple areas", "dc-5wcnb"));
+            };
+            if view != RangeAxis::Cells || area.first() != area.last() {
+                return Err(AutoError::not_modelled("Range.ListObject for multiple cells", "dc-5wcnb"));
+            }
+            let at = area.first();
+            let table = meta
+                .model
+                .definitions()
+                .tables()
+                .iter()
+                .find(|table| table.area.contains(at));
+            Ok(table.map_or(AutoValue::Empty, |table| {
+                report(
+                    meta.workbook,
+                    at.sheet(),
+                    "ListObject",
+                    ReportItem::ListObject(table.part.clone()),
+                )
+            }))
+        })
+    }
 
     fn tables_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Table> {
         session
