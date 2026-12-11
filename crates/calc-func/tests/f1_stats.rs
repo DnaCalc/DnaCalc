@@ -2756,6 +2756,28 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// A timeline given out of order is slotted in the order given, each time counted from the nearest
+/// time that opened a slot before it (Excel 16.0.20625 through Touchstone, lane cbn1: times given as
+/// -392.11, -216.20, 399.48, -20.85 with step 175.91 put 399.48 2e-11 more than 3.5 steps past
+/// -216.20, so slot 5 and two of six slots missing: #NUM!; 5e-13 short of 3.5 steps it is slot 4 and
+/// SMAPE answers. Sorted, both count 399.48 from -20.85 and answer; 153 re-asked fuzz rows split there).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_is_slotted_in_the_order_given() {
+    let w = f64::from_bits;
+    let smape = |first: u64, second: u64| {
+        call("FORECAST.ETS.STAT", vec![
+            col(&[10.0, 12.0, 14.0, 16.0]),
+            col(&[w(first), w(second), w(0x4078f7b2f241e2a6), w(0xc034d9488246cc60)]),
+            n(5.0),
+            n(0.0),
+            n(1.0),
+        ])
+    };
+    error(smape(0xc07881c660b847b2, 0xc06b0673473aafeb), Num);
+    exact(smape(0xc07882c4e8fa6825, 0xc06b07ff37a11e4e), w(0x3fb913b8e4763672));
+}
+
 /// An empty histogram bin's start is the step only when its window holds three or more filled bins:
 /// times -417.27, 70.17, 316.83, 473.07, 690.87, 913.37 reach the most (three intervals) only in the
 /// windows of empty bins 11 to 13, through bin 10 holding two of them and bin 14 one, and Excel's

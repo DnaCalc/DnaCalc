@@ -401,6 +401,7 @@ fn prepare(
         return fail(WorksheetErrorCode::Div0);
     }
     let ordered = t.windows(2).all(|p| p[0] <= p[1]);
+    let given = if ordered { Vec::new() } else { t.clone() };
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
@@ -452,6 +453,9 @@ fn prepare(
             anchor = times[i + 1];
         }
         positions.push(position);
+    }
+    if !ordered {
+        positions = given_order_positions(site, &given, &times, step)?;
     }
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
@@ -563,6 +567,64 @@ fn prepare(
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
+}
+
+/// The slots of a timeline given out of order: its distinct times are placed in the order given,
+/// each counted in steps from the nearest time that opened a slot before it (the first time given
+/// opens slot 0), exact halves to even; then the lowest slot is moved to 0. On a sorted timeline this
+/// is the walk in `prepare`. Measured (Excel 16.0.20625 through Touchstone, lane cbn1): times given as
+/// -392.11, -216.20, 399.48, -20.85 count 399.48 from -216.20 (2e-11 past 3.5 steps: slot 5, two of
+/// six slots missing, #NUM!) where the sorted walk counts it from -20.85; 6,000 re-asked fuzz rows
+/// +75/-1 (the loss, -4.5, 2, 1, 4, ..., 12, puts 2 exactly 6.5 steps after -4.5 and Excel rounds that
+/// half up), the recorded rows and the full witness bank unchanged. Slots that would not rise with
+/// the times are unmeasured and refused.
+fn given_order_positions(
+    site: &Site<'_>,
+    given: &[f64],
+    times: &[f64],
+    step: f64,
+) -> Step<Vec<usize>> {
+    use std::collections::{BTreeMap, HashMap};
+    // f64 keys in numeric order (finite times only reach here).
+    let key = |x: f64| {
+        let bits = x.to_bits();
+        if bits >> 63 == 1 { !bits } else { bits | (1 << 63) }
+    };
+    let mut openers: BTreeMap<u64, (f64, i64)> = BTreeMap::new();
+    let mut slots: HashMap<u64, i64> = HashMap::new();
+    let mut opened: HashMap<i64, ()> = HashMap::new();
+    for &time in given {
+        let k = key(time);
+        if slots.contains_key(&k) {
+            continue;
+        }
+        let below = openers.range(..=k).next_back().map(|(_, v)| *v);
+        let above = openers.range(k..).next().map(|(_, v)| *v);
+        let nearest = match (below, above) {
+            (Some(b), Some(a)) => Some(if (a.0 - time).abs() < (time - b.0).abs() { a } else { b }),
+            (b, a) => b.or(a),
+        };
+        let slot = match nearest {
+            None => 0,
+            Some((from, from_slot)) => {
+                let steps = ((time - from) / step).round_ties_even();
+                if !steps.is_finite() || steps.abs() > 1_000_000.0 {
+                    return Err(unfinished(site));
+                }
+                from_slot + steps as i64
+            }
+        };
+        if opened.insert(slot, ()).is_none() {
+            openers.insert(k, (time, slot));
+        }
+        slots.insert(k, slot);
+    }
+    let lowest = slots.values().copied().min().unwrap_or(0);
+    let positions: Vec<usize> = times.iter().map(|&time| (slots[&key(time)] - lowest) as usize).collect();
+    if positions.windows(2).any(|pair| pair[0] > pair[1]) {
+        return Err(unfinished(site));
+    }
+    Ok(positions)
 }
 
 /// Sufficient exact-arithmetic region for the initial ordinary least-squares
