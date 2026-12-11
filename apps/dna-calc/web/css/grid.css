@@ -23,6 +23,8 @@
 .dc-selection{position:absolute;box-sizing:border-box;border:2px solid var(--dc-selection);pointer-events:none}
 .dc-selection-shade{position:absolute;background:rgb(0 0 0 / .22);pointer-events:none}
 .dc-active{position:absolute;box-sizing:border-box;border:2px solid var(--dc-selection);pointer-events:none}
+.dc-focus-cell-band{position:absolute;background:color-mix(in srgb,var(--dna-accent) 24%,transparent);pointer-events:none}
+.dc-active.dc-focus-cell-active{border-width:3px}
 .dc-spill-outline{position:absolute;box-sizing:border-box;border:2px solid var(--dna-accent-ink);pointer-events:none}
 .dc-spill-outline[data-state=blocked]{border-style:dashed;border-color:var(--dna-red-ink)}
 .dc-copy-outline,.dc-fill-preview{position:absolute;box-sizing:border-box;border:2px dashed var(--dna-accent);pointer-events:none}

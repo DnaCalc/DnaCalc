@@ -47,7 +47,7 @@ use crate::controller::{Controller, EditOrigin, grid::GridController};
 use crate::skin::{Skin, SkinContext, SkinId};
 use crate::style::{css, styled};
 use crate::wire;
-use calc_value::{CellKey, GridArea};
+use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
 use geometry::{GridMetrics, HitTarget, Viewport, cell_rect, visible_col_range, visible_row_range};
 use leptos::prelude::*;
 use panes::Panes;
@@ -2286,6 +2286,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             .collect_view()
     };
     let active_view = move || {
+        let focused = controller.focus_cell.get() && ctx.active.get() == ctx.index;
         let (row, col) = controller.active.get();
         let merged = published_geometry.get().and_then(|g| {
             controller
@@ -2304,6 +2305,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
         rects.into_iter().map(|rect|{let rect=decoration::selection_rect(rect);view! {
             <div
                 class="dc-active"
+                class:dc-focus-cell-active=focused
                 data-dnacalc="active-cell"
                 use:css=format!(
                     "{}{}",
@@ -2318,6 +2320,30 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 )
             ></div>
         }}).collect_view()
+    };
+    let focus_bands = move || {
+        if !controller.focus_cell.get() || ctx.active.get() != ctx.index {
+            return None;
+        }
+        let active = controller.active_key()?;
+        let (sheet, row, col) = (active.sheet(), active.row(), active.column());
+        let metrics = metrics.get();
+        let viewport = viewport.get();
+        let panes = panes.get();
+        Some([
+            ("row", row, (row, 1), (row, MAX_COLUMNS)),
+            ("column", col, (1, col), (MAX_ROWS, col)),
+        ].into_iter().filter_map(|(axis, index, first, last)| {
+            let first = CellKey::new(sheet, first.0, first.1).ok()?;
+            let last = CellKey::new(sheet, last.0, last.1).ok()?;
+            let area = GridArea::new(first, last).ok()?;
+            Some(panes.area_rects(area, &metrics, &viewport).into_iter().map(move |rect| {
+                view! {
+                    <div class="dc-focus-cell-band" data-dnacalc="focus-cell-band"
+                        data-axis=axis data-index=index aria-hidden="true" use:css=rect_style(&rect)></div>
+                }
+            }).collect_view())
+        }).collect_view())
     };
     let filter_open = controller.tool_field(|s| &s.filter.open, |s| &mut s.filter.open);
     let filter_headers =
@@ -3760,6 +3786,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                         {controls_view}
                         {markers_view}
                         {number_as_text_markers}
+                        {focus_bands}
                         {invalid_view}
                         {selection_view}
                         {spill_outline}

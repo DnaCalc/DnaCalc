@@ -1094,6 +1094,8 @@ pub enum Request {
         patch: crate::format::FormatPatch,
     },
     Summary,
+    /// Set worksheet Focus Cell highlighting for the application.
+    SetFocusCell { enabled: bool },
     Command(CommandEnvelope),
     Find(FindOptions),
     GoToSpecial {
@@ -2138,6 +2140,7 @@ pub enum Reply {
     FormatSelection(Result<crate::format::FormatSelection, String>),
     FormatPreview(Result<Cell, String>),
     Summary(Summary),
+    FocusCellSet,
     Found(Result<Found, String>),
     SpecialCells(Result<Vec<Area>, String>),
     SelectionStats(Result<SelectionStats, String>),
@@ -2463,6 +2466,8 @@ pub enum Event {
     ReferenceStyleChanged { r1c1: bool },
     /// The mouse pointer requested by VBA, as an XlMousePointer value.
     MousePointerChanged(i32),
+    /// Whether the worksheet highlights the active cell's row and column.
+    FocusCellChanged(bool),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

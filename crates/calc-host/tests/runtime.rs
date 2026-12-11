@@ -877,6 +877,51 @@ fn application_reference_style_is_shared_within_one_runtime() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn office_focus_cell_tracks_the_application_toggle() {
+    use calc_host::automation::{AppCommand, RuntimeEvent};
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+    let command = |model: &WorkbookAutomation, name, control| {
+        let AutoValue::Object(bars) = get(model, "CommandBars") else {
+            panic!("Application.CommandBars did not return an object");
+        };
+        model.invoke(&bars, &Call {
+            interface: bars.interface,
+            member: Descriptor::get().member(bars.interface, name, InvokeKind::Method).unwrap(),
+            args: vec![AutoValue::text(control)],
+            lcid: 0,
+        })
+    };
+    let pressed = |model: &WorkbookAutomation| {
+        let AutoValue::Bool(pressed) = command(model, "GetPressedMso", "FocusActiveCell").unwrap() else {
+            panic!("GetPressedMso did not return a Boolean");
+        };
+        pressed
+    };
+
+    assert!(!pressed(&first));
+    assert!(matches!(command(&first, "ExecuteMso", "FocusActiveCell"), Ok(AutoValue::Empty)));
+    assert!(pressed(&second));
+    assert!(!pressed(&isolated));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::FocusCell(true)));
+    assert!(command(&second, "ExecuteMso", "NotAFocusCellCommand").is_err());
+    assert!(pressed(&first));
+    command(&second, "ExecuteMso", "FocusActiveCell").unwrap();
+    assert!(!pressed(&first));
+    runtime.execute_app(Actor::User, AppCommand::SetFocusCell(true)).unwrap();
+    assert!(pressed(&first));
+    assert!(!pressed(&isolated));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn application_cursor_keeps_its_pointer_until_changed() {
     let drops = Rc::new(Cell::new(0));
     let runtime = HostRuntime::new();

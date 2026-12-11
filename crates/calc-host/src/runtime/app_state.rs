@@ -60,6 +60,8 @@ pub(crate) struct AppState {
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
     pub reference_style: Cell<ReferenceStyle>,
     pub mouse_pointer: Cell<MousePointer>,
+    /// Whether the worksheet highlights the active cell's row and column.
+    pub focus_cell: Cell<bool>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
@@ -89,6 +91,7 @@ impl Default for AppState {
             caption: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),
+            focus_cell: Cell::new(false),
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),

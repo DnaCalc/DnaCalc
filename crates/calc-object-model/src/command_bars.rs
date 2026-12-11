@@ -357,6 +357,11 @@ impl Default for CommandBars {
 }
 
 impl CommandBars {
+    /// Whether `target` is the application's CommandBars collection itself.
+    pub fn is_collection(target: &ObjectRef) -> bool {
+        target.key == ObjectKey::Host(BAR_LIST) && target.interface == Kind::Bars.interface()
+    }
+
     /// Whether this call addresses the application's command bars.
     pub fn handles(target: &ObjectRef, call: &Call<'_>) -> bool {
         (target.key == ObjectKey::Application

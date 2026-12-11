@@ -39,6 +39,8 @@ pub enum AppCommand {
     SetReferenceStyle(ReferenceStyle),
     /// `Application.Cursor`.
     SetMousePointer(MousePointer),
+    /// Set worksheet Focus Cell highlighting.
+    SetFocusCell(bool),
     /// `Application.ScreenUpdating`.
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
@@ -125,6 +127,8 @@ pub enum RuntimeEvent {
     ReferenceStyle(ReferenceStyle),
     /// The application mouse pointer changed.
     MousePointer(MousePointer),
+    /// Worksheet Focus Cell highlighting changed.
+    FocusCell(bool),
     /// `ScreenUpdating` changed.
     ScreenUpdating(bool),
     /// `DisplayAlerts` changed.
@@ -147,6 +151,7 @@ impl RuntimeEvent {
         matches!(
             self,
             RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. } | RuntimeEvent::ReferenceStyle(_)
+                | RuntimeEvent::FocusCell(_)
         )
     }
 }
@@ -249,6 +254,11 @@ impl HostRuntime {
         self.app.mouse_pointer.get()
     }
 
+    /// Whether worksheet Focus Cell highlighting is enabled for this application.
+    pub fn focus_cell(&self) -> bool {
+        self.app.focus_cell.get()
+    }
+
     /// Run an application command as `actor`: change the state once and publish it on the feed. A command that
     /// changes nothing publishes nothing.
     pub fn execute_app(&self, actor: Actor, command: AppCommand) -> Result<(), AutoError> {
@@ -278,6 +288,8 @@ impl HostRuntime {
                 (self.app.mouse_pointer.replace(pointer) != pointer)
                     .then_some(RuntimeEvent::MousePointer(pointer))
             }
+            AppCommand::SetFocusCell(enabled) => (self.app.focus_cell.replace(enabled) != enabled)
+                .then_some(RuntimeEvent::FocusCell(enabled)),
             AppCommand::SetScreenUpdating(enabled) => (self.app.screen_updating.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),
             AppCommand::SetDisplayAlerts(enabled) => (self.app.display_alerts.replace(enabled) != enabled)

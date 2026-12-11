@@ -311,6 +311,8 @@ pub struct RuntimeState {
     pub r1c1_references: bool,
     /// The application mouse pointer, as an XlMousePointer value.
     pub mouse_pointer: i32,
+    /// Whether the worksheet highlights the active cell's row and column.
+    pub focus_cell: bool,
     pub tools: ToolState,
     pub active_calculation: Option<(u64, u64)>,
     pub calculation_frontier: u64,
@@ -411,6 +413,7 @@ impl Default for RuntimeState {
             font_revision: 0,
             r1c1_references: false,
             mouse_pointer: -4143,
+            focus_cell: false,
             tools: ToolState::default(),
             active_calculation: None,
             calculation_frontier: 0,

@@ -156,6 +156,7 @@ pub struct Controller {
     pub status: ModelField<Status>,
     pub r1c1_references: ModelField<bool>,
     pub mouse_pointer: ModelField<i32>,
+    pub focus_cell: ModelField<bool>,
     /// Where an edit is in progress, if one is.
     pub editing: ModelField<Option<EditOrigin>>,
     /// The text being edited, or the active cell's input when nothing is.
@@ -424,6 +425,11 @@ impl Controller {
                 model,
                 |m| &m.runtime.mouse_pointer,
                 |m| &mut m.runtime.mouse_pointer,
+            ),
+            focus_cell: Field::new(
+                model,
+                |m| &m.runtime.focus_cell,
+                |m| &mut m.runtime.focus_cell,
             ),
             editing: Field::new(model, |m| &m.edit.surface, |m| &mut m.edit.surface),
             edit_text,
@@ -914,6 +920,10 @@ impl Controller {
             self.mouse_pointer.set(pointer);
             return;
         }
+        if let Event::FocusCellChanged(enabled) = event {
+            self.focus_cell.set(enabled);
+            return;
+        }
         if let Event::CustomUndoChanged(label) = event {
             self.custom_undo_label.set(label);
             return;
@@ -1185,6 +1195,7 @@ impl Controller {
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
             | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
@@ -1211,6 +1222,7 @@ impl Controller {
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
             | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")

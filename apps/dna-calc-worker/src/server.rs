@@ -102,6 +102,7 @@ pub struct Server {
     caption: Option<String>,
     r1c1_references: bool,
     mouse_pointer: calc_host::automation::MousePointer,
+    focus_cell: bool,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -519,6 +520,7 @@ impl Server {
             caption: None,
             r1c1_references: false,
             mouse_pointer: Default::default(),
+            focus_cell: false,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -588,6 +590,7 @@ impl Server {
             || self.caption != self.runtime.custom_caption()
             || self.r1c1_references != self.runtime.r1c1_references()
             || self.mouse_pointer != self.runtime.mouse_pointer()
+            || self.focus_cell != self.runtime.focus_cell()
             || self.custom_undo_label != self.registered_undo_label()
     }
 
@@ -1064,6 +1067,12 @@ impl Server {
                     },
                 )),
                 Request::Summary => Ok(Reply::Summary(self.summary())),
+                Request::SetFocusCell { enabled } => {
+                    use calc_host::automation::{Actor, AppCommand};
+                    self.runtime.execute_app(Actor::User, AppCommand::SetFocusCell(enabled))
+                        .map_err(|why| why.description())?;
+                    Ok(Reply::FocusCellSet)
+                }
                 Request::Command(_) => Err("Nested command envelope".into()),
                 Request::Find(options) => {
                     Ok(Reply::Found(crate::search::find(&self.book, &options)))
@@ -4431,6 +4440,7 @@ impl Server {
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
             | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4769,6 +4779,11 @@ impl Server {
         if self.mouse_pointer != pointer {
             self.mouse_pointer = pointer;
             self.events.push(Event::MousePointerChanged(pointer as i32));
+        }
+        let focus_cell = self.runtime.focus_cell();
+        if self.focus_cell != focus_cell {
+            self.focus_cell = focus_cell;
+            self.events.push(Event::FocusCellChanged(focus_cell));
         }
         let custom_undo_label = self.registered_undo_label();
         if custom_undo_label != self.custom_undo_label {
@@ -7759,6 +7774,7 @@ mod tile_tests {
                 | Event::CaptionChanged(_)
                 | Event::ReferenceStyleChanged { .. }
                 | Event::MousePointerChanged(_)
+                | Event::FocusCellChanged(_)
                 | Event::VbaMsgBox(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")

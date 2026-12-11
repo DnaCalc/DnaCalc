@@ -1058,6 +1058,17 @@ pub fn app_with_transport(
                     <summary data-dnacalc="settings-toggle">"Settings & diagnostics"</summary>
                     <div class="dc-settings-body">
                         <h2>"Display and calculation"</h2>
+                        <button
+                            type="button"
+                            data-dnacalc="focus-cell-toggle"
+                            aria-pressed=move || controller.focus_cell.get().to_string()
+                            on:click=move |_| controller.ask(
+                                wire::Request::SetFocusCell { enabled: !controller.focus_cell.get_untracked() },
+                                |_| {},
+                            )
+                        >
+                            "Focus Cell"
+                        </button>
                         <label class="dc-setting-label">
                             "Theme"
                             <select

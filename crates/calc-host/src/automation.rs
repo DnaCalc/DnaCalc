@@ -1856,7 +1856,23 @@ impl ObjectModel for WorkbookAutomation {
                 return refusal;
             }
             let workbook = self.workbook_identity()?;
-            return self.runtime().command_bars.invoke(self.application(), target, call, Some(workbook));
+            let runtime = self.runtime();
+            let member = call.member.name.as_str();
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.invoke == InvokeKind::Method
+                && matches!(member, "GetPressedMso" | "ExecuteMso")
+                && call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("FocusActiveCell"))
+            {
+                if call.args.len() != 1 {
+                    return Err(geometry::bad_count());
+                }
+                if member == "GetPressedMso" {
+                    return Ok(AutoValue::Bool(runtime.focus_cell()));
+                }
+                runtime.execute_app(self.actor(), AppCommand::SetFocusCell(!runtime.focus_cell()))?;
+                return Ok(AutoValue::Empty);
+            }
+            return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
