@@ -90,6 +90,8 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_status_bar,
         );
+        handlers.on("Application", "Caption", InvokeKind::Get, Self::get_caption);
+        handlers.on("Application", "Caption", InvokeKind::Put, Self::put_caption);
         handlers.on("Application", "Build", InvokeKind::Get, Self::get_build);
         handlers.on(
             "Application",
@@ -718,6 +720,29 @@ impl WorkbookAutomation {
             };
             Ok(SessionCommand::SetCalcMode(mode))
         })
+    }
+
+    fn get_caption(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let runtime = self.runtime();
+        let caption = runtime.app.caption.borrow();
+        Ok(caption.as_ref().map_or_else(
+            || AutoValue::text("Microsoft Excel"),
+            |caption| AutoValue::Text(caption.clone()),
+        ))
+    }
+
+    fn put_caption(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let caption = match call.arg(0) {
+            AutoValue::Empty => None,
+            AutoValue::Text(text) => Some(text.clone()),
+            _ => return Err(geometry::type_mismatch()),
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetCaption(caption))?;
+        Ok(AutoValue::Empty)
     }
 
     /// The text in the status bar, or False when Excel's own status shows.

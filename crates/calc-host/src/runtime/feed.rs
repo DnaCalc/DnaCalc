@@ -17,6 +17,8 @@ use std::collections::VecDeque;
 pub enum AppCommand {
     /// `Application.StatusBar`: text, or `None` for the default status.
     SetStatusBar(Option<String>),
+    /// `Application.Caption`: text, or `None` to restore the default.
+    SetCaption(Option<calc_value::ExcelText>),
     /// `Application.ScreenUpdating`.
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
@@ -97,6 +99,8 @@ pub struct MarkedArea {
 pub enum RuntimeEvent {
     /// The status bar text, or `None` for the default status.
     StatusBar(Option<String>),
+    /// The main window's custom title, or `None` after restoring its default.
+    Caption(Option<calc_value::ExcelText>),
     /// `ScreenUpdating` changed.
     ScreenUpdating(bool),
     /// `DisplayAlerts` changed.
@@ -203,6 +207,11 @@ impl HostRuntime {
         }
     }
 
+    /// The title to project on the face when VBA has overridden its default.
+    pub fn custom_caption(&self) -> Option<String> {
+        self.app.caption.borrow().as_ref().map(calc_value::ExcelText::to_string_lossy)
+    }
+
     /// Run an application command as `actor`: change the state once and publish it on the feed. A command that
     /// changes nothing publishes nothing.
     pub fn execute_app(&self, actor: Actor, command: AppCommand) -> Result<(), AutoError> {
@@ -213,6 +222,16 @@ impl HostRuntime {
                     *self.app.status_bar.borrow_mut() = text.clone();
                     RuntimeEvent::StatusBar(text)
                 })
+            }
+            AppCommand::SetCaption(caption) => {
+                let caption = caption.filter(|text| !text.utf16_code_units().is_empty());
+                let mut current = self.app.caption.borrow_mut();
+                if *current == caption {
+                    None
+                } else {
+                    *current = caption.clone();
+                    Some(RuntimeEvent::Caption(caption))
+                }
             }
             AppCommand::SetScreenUpdating(enabled) => (self.app.screen_updating.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),

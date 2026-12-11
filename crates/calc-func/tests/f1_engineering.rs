@@ -2013,6 +2013,22 @@ fn bessel_k_original_answer_uses_stored_pc64() {
     );
 }
 
+/// K0 and K1 above 2 store the x87 root, then form the scale and the product in the registers, as
+/// I1 does (dc-gsqva, lane cbn1): recorded rows one ulp off with the binary64 root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bessel_k_large_arguments_take_the_x87_root() {
+    for (x, order, expected) in [
+        (0x400fffffffffffff_u64, 1.0, 0x3f8990f2dbb6e3c7_u64),
+        (0x4010000000000003, 2.0, 0x3f91d1ade67408c5),
+        (0x404fffffffffffff, 0.0, 0x39ffca0fd6fe500e),
+        (0x402ffffffffffff3, 1.0, 0x3e635da3815f88df),
+        (0x403000000000000f, 1.0, 0x3e635da3815f8731),
+    ] {
+        exact(call("BESSELK", vec![n(f64::from_bits(x)), n(order)]), f64::from_bits(expected));
+    }
+}
+
 /// Original Excel20228 held-out Bessel bank and R16 Value2 captures.
 /// R27 retains the complete remaining mismatch lists in its research evidence.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

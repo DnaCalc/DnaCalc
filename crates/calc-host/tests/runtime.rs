@@ -803,6 +803,36 @@ fn status_bar_and_marked_copy_reach_every_subscriber_through_the_runtime_feed() 
     ));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn addin_compatibility_the_application_caption_is_shared_within_one_runtime() {
+    use calc_host::automation::RuntimeEvent;
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert_eq!(get(&first, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    put(&first, "Caption", AutoValue::text("Caption witness"));
+    assert_eq!(get(&second, "Caption").as_text().as_deref(), Some("Caption witness"));
+    assert_eq!(get(&isolated, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    let events = feed.next_batch();
+    assert!(matches!(events.as_slice(), [event]
+        if matches!(&event.event, RuntimeEvent::Caption(Some(text)) if text.to_string_lossy() == "Caption witness")
+    ));
+    put(&second, "Caption", AutoValue::text("Caption witness"));
+    assert!(feed.next_batch().is_empty());
+    put(&second, "Caption", AutoValue::text(""));
+    assert_eq!(get(&first, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    assert!(matches!(feed.next_batch().as_slice(),
+        [event] if event.event == RuntimeEvent::Caption(None)
+    ));
+}
+
 /// dc-nddci (HOST_LAYERS 5.8, review F4): the session resets ScreenUpdating itself when a macro's checkpoint is
 /// restored (`HostSession::set_screen_updating`); the feed still tells every subscriber, once, after the marks
 /// it withheld.

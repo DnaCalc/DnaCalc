@@ -865,6 +865,15 @@ impl Controller {
             self.shortcuts.set(keys);
             return;
         }
+        if let Event::CaptionChanged(caption) = event {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                document.set_title(caption.as_deref().unwrap_or("DNA Calc"));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = caption;
+            return;
+        }
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
         // That VBA went on holds whatever workbook it names.
         if let Event::VbaStopped {
@@ -1128,6 +1137,7 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CaptionChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
@@ -1150,6 +1160,7 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CaptionChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")

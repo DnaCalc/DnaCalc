@@ -12,6 +12,10 @@ use serde_json::{Value, json};
 /// The families and the functions each one builds cases for.
 pub const FAMILIES: &[(&str, &[&str])] = &[
     (
+        "typed-text",
+        &["VALUE", "DATEVALUE", "TIMEVALUE", "NUMBERVALUE"],
+    ),
+    (
         "aggregate",
         &[
             "SUM",
@@ -466,9 +470,97 @@ fn criteria(function: &str, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// Numbers, dates and times as people type them, with the separators of this Excel (decimal ".",
+/// thousands " ") and of others, signs, brackets, currency, percent, exponents, spaces, and the
+/// partial and two-digit forms where the reading rules bite (VALUE "0-1" read as a date, dc-u0jfl).
+fn typed_number_text(rng: &mut Rng) -> String {
+    let int = rng.gen_i64_inclusive(0, 99_999);
+    let frac = rng.gen_range(1000);
+    let core = match rng.gen_range(8) {
+        0 => format!("{int}"),
+        1 => format!("{int}.{frac}"),
+        2 => format!("{},{:03}.{}", int / 1000, int % 1000, frac % 100),
+        3 => format!("{} {:03}", int / 1000, int % 1000),
+        4 => format!("{int},{frac}"),
+        5 => format!(".{frac}"),
+        6 => format!("{}e{}", int % 100, rng.gen_i64_inclusive(-5, 5)),
+        _ => format!("{int}.{frac:03}"),
+    };
+    let wrapped = match rng.gen_range(12) {
+        0 => format!("-{core}"),
+        1 => format!("+{core}"),
+        2 => format!("({core})"),
+        3 => format!("{core}%"),
+        4 => format!("${core}"),
+        5 => format!(" {core} "),
+        6 => format!("{core}-"),
+        7 => format!("R{core}"),
+        _ => core,
+    };
+    wrapped
+}
+
+fn typed_date_text(rng: &mut Rng) -> String {
+    let d = rng.gen_i64_inclusive(0, 32);
+    let m = rng.gen_i64_inclusive(0, 13);
+    let y = *rng.pick(&[
+        0, 1, 9, 29, 30, 49, 50, 99, 100, 1899, 1900, 1904, 1999, 2000, 2024, 9999, 10000,
+    ]);
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mon = months[rng.gen_range(12)];
+    let sep = *rng.pick(&["/", "-", " ", "."]);
+    match rng.gen_range(10) {
+        0 => format!("{y}{sep}{m}{sep}{d}"),
+        1 => format!("{d}{sep}{m}{sep}{y}"),
+        2 => format!("{m}{sep}{d}{sep}{y}"),
+        3 => format!("{d} {mon} {y}"),
+        4 => format!("{mon} {d}, {y}"),
+        5 => format!("{d}-{mon}"),
+        6 => format!("{mon}-{y}"),
+        7 => format!("{y}{sep}{m}"),
+        8 => format!("{m}{sep}{y}"),
+        _ => format!("{y}-{m:02}-{d:02}"),
+    }
+}
+
+fn typed_time_text(rng: &mut Rng) -> String {
+    let h = rng.gen_i64_inclusive(0, 25);
+    let m = rng.gen_i64_inclusive(0, 61);
+    let s = rng.gen_i64_inclusive(0, 61);
+    let ampm = *rng.pick(&["", " AM", " PM", " am", "pm", " a", " p", "A"]);
+    match rng.gen_range(6) {
+        0 => format!("{h}:{m:02}{ampm}"),
+        1 => format!("{h}:{m:02}:{s:02}{ampm}"),
+        2 => format!("{h}:{m:02}:{s:02}.{}", rng.gen_range(1000)),
+        3 => format!("{h}{ampm}"),
+        4 => format!("{m}:{s:02}.{}", rng.gen_range(100)),
+        _ => format!("{h}:{m}"),
+    }
+}
+
+fn typed_text(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let text = match rng.gen_range(10) {
+        0..=3 => typed_number_text(rng),
+        4..=6 => typed_date_text(rng),
+        7 | 8 => typed_time_text(rng),
+        _ => format!("{} {}", typed_date_text(rng), typed_time_text(rng)),
+    };
+    let mut args = vec![json!(text)];
+    if function == "NUMBERVALUE" && rng.chance(0.7) {
+        args.push(json!(rng.pick(&[".", ",", " "]).to_string()));
+        if rng.chance(0.6) {
+            args.push(json!(rng.pick(&[",", ".", " ", "'"]).to_string()));
+        }
+    }
+    args
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
     match family {
+        "typed-text" => typed_text(function, rng),
         "lookup" => lookup(function, rng),
         "criteria" => criteria(function, rng),
         _ => aggregate(function, rng),

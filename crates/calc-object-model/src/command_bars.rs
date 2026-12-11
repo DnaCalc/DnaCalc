@@ -9,6 +9,7 @@ use std::{cell::RefCell, collections::BTreeMap};
 type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
 const BUILTIN_WORKSHEET_BAR: u64 = 2;
+const CUSTOM_CONTROL_ID: i32 = 1;
 const BAD_INDEX: i32 = 0x8002_000b_u32 as i32;
 const BAD_ARGUMENT: i32 = 0x8007_0057_u32 as i32;
 
@@ -29,6 +30,14 @@ impl Kind {
             Self::Controls => "CommandBarControls",
             Self::Popup => "CommandBarPopup",
             Self::Button => "_CommandBarButton",
+        }
+    }
+
+    fn control_type(self) -> Option<i32> {
+        match self {
+            Self::Button => Some(1),
+            Self::Popup => Some(10),
+            _ => None,
         }
     }
 
@@ -179,6 +188,41 @@ impl State {
         Ok(())
     }
 
+    fn find_control(&self, root: u64, call: &Call<'_>) -> Reply {
+        let control_type = (!missing(call.arg(0))).then(|| integer(call.arg(0))).transpose()?;
+        let control_id = (!missing(call.arg(1))).then(|| integer(call.arg(1))).transpose()?;
+        let tag = (!missing(call.arg(2))).then(|| string(call.arg(2))).transpose()?;
+        let visible = !missing(call.arg(3)) && crate::geometry::boolean(call.arg(3))?;
+        let all_bars = self.entries[&root].kind == Kind::Bars;
+        let recursive = all_bars || (!missing(call.arg(4)) && crate::geometry::boolean(call.arg(4))?);
+        if control_id.is_some_and(|id| id != CUSTOM_CONTROL_ID) {
+            return Ok(AutoValue::Empty);
+        }
+
+        let mut pending = if all_bars {
+            self.entries[&root].children.iter().rev().copied().collect()
+        } else {
+            vec![root]
+        };
+        while let Some(token) = pending.pop() {
+            let entry = &self.entries[&token];
+            if visible && !entry.visible {
+                continue;
+            }
+            if entry.kind.control_type().is_some_and(|kind| control_type.is_none_or(|wanted| wanted == kind))
+                && tag.as_ref().is_none_or(|wanted| wanted == &entry.tag)
+            {
+                return Ok(AutoValue::Object(self.object(token)?));
+            }
+            if (entry.kind == Kind::Bar || recursive)
+                && let Some(controls) = entry.controls
+            {
+                pending.extend(self.entries[&controls].children.iter().rev().copied());
+            }
+        }
+        Ok(AutoValue::Empty)
+    }
+
     fn visible_children(&self, token: u64) -> Vec<MenuItem> {
         let parent = &self.entries[&token];
         parent.controls.map_or_else(Vec::new, |controls| {
@@ -306,6 +350,7 @@ impl CommandBars {
             (Bars | Controls, "Item", Get | Method) => Ok(AutoValue::Object(
                 state.object(state.entry_at(token, call.arg(0))?)?,
             )),
+            (Bars | Bar, "FindControl", Method) => state.find_control(token, call),
             (Bar | Popup, "Controls", Get) => {
                 let controls = state.controls(token)?;
                 Ok(AutoValue::Object(state.object(controls)?))
@@ -328,7 +373,7 @@ impl CommandBars {
                     10 => Popup,
                     _ => return Err(unmodelled(call)),
                 };
-                if (!missing(call.arg(1)) && integer(call.arg(1))? != 1)
+                if (!missing(call.arg(1)) && integer(call.arg(1))? != CUSTOM_CONTROL_ID)
                     || !missing(call.arg(2))
                     || (!missing(call.arg(4)) && !crate::geometry::boolean(call.arg(4))?)
                 {
@@ -460,4 +505,54 @@ fn missing(value: &AutoValue) -> bool {
 
 fn unmodelled(call: &Call<'_>) -> AutoError {
     AutoError::not_modelled(call.label(), "dc-gvj4p")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use InvokeKind::{Get, Method, Put};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn addin_compatibility_find_control_keeps_order_and_filters_tag_type_and_visibility() {
+        let bars = CommandBars::default();
+        let application = ObjectRef::new(
+            Descriptor::get().id("_Application").unwrap(),
+            ObjectKey::Application,
+        );
+        let invoke = |target: &ObjectRef, name, kind, args| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, kind).unwrap();
+            let call = Call { interface, member, args, lcid: 0 };
+            bars.invoke(application.clone(), target, &call, Some(1)).unwrap()
+        };
+        let object = |reply| {
+            let AutoValue::Object(object) = reply else { panic!("{reply:?}") };
+            object
+        };
+        let list = object(invoke(&application, "CommandBars", Get, vec![]));
+        let bar = object(invoke(&list, "Add", Method, vec![AutoValue::text("Test toolbar")]));
+        let controls = object(invoke(&bar, "Controls", Get, vec![]));
+        let popup = object(invoke(&controls, "Add", Method, vec![AutoValue::I4(10)]));
+        let submenu = object(invoke(&popup, "Controls", Get, vec![]));
+        let nested = object(invoke(&submenu, "Add", Method, vec![AutoValue::I4(1)]));
+        let top_level = object(invoke(&controls, "Add", Method, vec![AutoValue::I4(1)]));
+        for button in [&top_level, &nested] {
+            invoke(button, "Tag", Put, vec![AutoValue::text("macro")]);
+        }
+        let query = || vec![AutoValue::I4(1), AutoValue::I4(1), AutoValue::text("macro")];
+        assert_eq!(object(invoke(&bar, "FindControl", Method, query())), top_level);
+        let mut recursive = query();
+        recursive.extend([AutoValue::Bool(false), AutoValue::Bool(true)]);
+        assert_eq!(object(invoke(&bar, "FindControl", Method, recursive)), nested);
+        let mut visible = query();
+        visible.push(AutoValue::Bool(true));
+        assert!(matches!(invoke(&list, "FindControl", Method, visible.clone()), AutoValue::Empty));
+        invoke(&bar, "Visible", Put, vec![AutoValue::Bool(true)]);
+        invoke(&popup, "Visible", Put, vec![AutoValue::Bool(false)]);
+        assert_eq!(object(invoke(&list, "FindControl", Method, visible)), top_level);
+        let mut no_match = query();
+        no_match[1] = AutoValue::I4(3);
+        assert!(matches!(invoke(&bar, "FindControl", Method, no_match), AutoValue::Empty));
+    }
 }

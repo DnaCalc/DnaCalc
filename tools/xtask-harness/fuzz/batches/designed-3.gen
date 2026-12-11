@@ -58,13 +58,13 @@ batch lesson/annuity-ln1p-third
   space  r0 * r * n * t
 
 batch lesson/annuity-tiny-pv-huge-n
-  claim  exhaustive: dc-2bc6w (CUMPRINC/CUMIPMT with pv near 1e-300 and nper 1e15) for PMT, IPMT, PPMT, FV and PV: pv within 2 doubles of 1e-300, 1e-308 and DBL_MIN, nper 10^0..10^15, typed rates
+  claim  exhaustive: dc-2bc6w (CUMPRINC/CUMIPMT with pv near 1e-300 and nper 1e15) for PMT, IPMT, PPMT, FV and PV: pv within 2 doubles of 1e-300, 3e-308 and DBL_MIN, nper 10^0..10^15, typed rates
   call   PMT(r, n, pv, 0, 0)
   call   IPMT(r, 1, n, pv, 0, 0)
   call   PPMT(r, 1, n, pv, 0, 0)
   call   FV(r, n, 0, pv, 0)
   call   PV(r, n, 0, pv, 0)
-  c    = list 1e-300 1e-308 0x0010000000000000 -1e-300
+  c    = list 1e-300 3e-308 0x0010000000000000 -1e-300
   pv   = around c -2..2
   n    = pow10 0..15 x 1 3
   r    = list 0.0001 0.001 0.01 0.05 0.1 0.5

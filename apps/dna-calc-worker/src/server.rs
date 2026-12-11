@@ -98,6 +98,7 @@ pub struct Server {
     runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
     addin_scope: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
     shortcut_generation: u64,
+    caption: Option<String>,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -511,6 +512,7 @@ impl Server {
             runtime,
             addin_scope: None,
             shortcut_generation: 0,
+            caption: None,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -575,7 +577,11 @@ impl Server {
                 && self.book.has_pending_calculation()
     }
 
-    pub fn has_shortcut_updates(&self) -> bool {
+    pub fn has_application_updates(&self) -> bool {
+        self.has_shortcut_updates() || self.caption != self.runtime.custom_caption()
+    }
+
+    fn has_shortcut_updates(&self) -> bool {
         self.shortcut_generation != self.runtime.shortcut_generation()
     }
     pub fn advance_calculation(&mut self) -> calc_host::HostProgress {
@@ -4389,6 +4395,7 @@ impl Server {
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_)
             | Event::ShortcutsChanged(_)
+            | Event::CaptionChanged(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4712,6 +4719,11 @@ impl Server {
         if self.has_shortcut_updates() {
             self.shortcut_generation = self.runtime.shortcut_generation();
             self.events.push(Event::ShortcutsChanged(self.runtime.shortcuts()));
+        }
+        let caption = self.runtime.custom_caption();
+        if self.caption != caption {
+            self.caption = caption.clone();
+            self.events.push(Event::CaptionChanged(caption));
         }
         let written = self.book.take_macro_output_files();
         if !written.is_empty() {
@@ -7692,6 +7704,7 @@ mod tile_tests {
                 | Event::WorkbookEventFailed { .. }
                 | Event::VbaStopped { .. }
                 | Event::ShortcutsChanged(_)
+                | Event::CaptionChanged(_)
                 | Event::VbaMsgBox(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")
