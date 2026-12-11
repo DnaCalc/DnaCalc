@@ -2019,9 +2019,13 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     if y.len() < start {
         let n = y.len();
         let mut tau = 0.0;
+        // A phase with one observation (a seasonality above half the history) adds slope 0
+        // (lane cbn1: seasonality 7 on twelve points, re-asked fuzz rows).
         for q in 0..p {
             let phase: Vec<f64> = (q..n).step_by(p).map(|i| y[i]).collect();
-            tau += regression_slope(&phase);
+            if phase.len() > 1 {
+                tau += regression_slope(&phase);
+            }
         }
         tau /= p as f64;
         tau /= p as f64;
@@ -2161,6 +2165,22 @@ fn seasonal_general(
     }
 }
 
+/// Whether an explicit seasonality `season` (at least 2) is fitted seasonally on `n` prepared
+/// points: up to half the history, and above that from 12/7 of a cycle on; at 5/3 of a cycle or
+/// less (and so at or beyond one cycle) the nonseasonal model fits. Measured (Excel 16.0.20625
+/// through Touchstone, lane cbn1, re-asked fuzz rows): seasonality 7 on 12 and 13 points is
+/// seasonal; 3 and 4 on 5, 7 on 11, 8 on 12 and 11 on 17 points are not. Between 5/3 and 12/7 of
+/// a cycle it is unmeasured (`None`).
+fn explicit_period_is_seasonal(n: usize, season: f64) -> Option<bool> {
+    if season <= (n / 2) as f64 || 7.0 * n as f64 >= 12.0 * season {
+        Some(true)
+    } else if 3.0 * n as f64 <= 5.0 * season {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Route a history the measured paths refused: the automatic or explicit
 /// period, then the seasonal or nonseasonal general fit.
 fn general(
@@ -2176,10 +2196,12 @@ fn general(
         0
     } else if season == 1.0 {
         detect_period(y)
-    } else if season > (y.len() / 2) as f64 {
-        0
     } else {
-        season as usize
+        match explicit_period_is_seasonal(y.len(), season) {
+            Some(true) => season as usize,
+            Some(false) => 0,
+            None => return Err(unfinished(site)),
+        }
     };
     if period >= 2 {
         seasonal_general(site, y, period, output, statistic, horizon, confidence)
@@ -2577,8 +2599,12 @@ fn evaluate_measured(
     // Measured (dc-6332.5): every prepared history of four or fewer points is
     // fitted nonseasonally, whether the period is automatic, explicit two or zero.
     let short_history = series.values.len() <= 4;
-    let nonseasonal_mode =
-        season == 0.0 || short_history || season > (series.values.len() / 2) as f64;
+    let explicit = (season > 1.0 && !short_history)
+        .then(|| explicit_period_is_seasonal(series.values.len(), season));
+    if explicit == Some(None) {
+        return Err(unfinished(site));
+    }
+    let nonseasonal_mode = season == 0.0 || short_history || explicit == Some(Some(false));
     // The five-point curvature detector above identifies no seasonality for
     // these directly observed histories. The existing nonseasonal forecast
     // agrees with independent Excel controls for exact-scaled histories and
@@ -2634,7 +2660,7 @@ fn evaluate_measured(
     if output == Output::Seasonality {
         return site.number(0.0);
     }
-    // An explicit period longer than half the data uses the nonseasonal model.
+    // An explicit period of 3/5 of the data or longer uses the nonseasonal model.
     match output {
         Output::Forecast => {
             let product = horizon * trend;

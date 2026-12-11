@@ -2756,6 +2756,26 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// An explicit seasonality above half the history is fitted seasonally from 12/7 of a cycle on and
+/// nonseasonally up to 5/3 (Excel 16.0.20625 through Touchstone, lane cbn1: seasonality 7 on twelve
+/// slots is seasonal, on eleven - times 1.5 and 2 sharing a slot - it is not; a phase with one
+/// observation adds slope 0 to the extension's mean slope). Re-asked fuzz rows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_explicit_seasonality_above_half_the_history() {
+    let w = f64::from_bits;
+    let values = col(&[100.0, 120.0, 110.0, 130.0, 105.0, 125.0, 115.0, 135.0, 110.0, 130.0, 120.0, 140.0]);
+    let forecast = |first: f64, second: f64| {
+        let mut times = vec![first, second];
+        times.extend((3..=12).map(f64::from));
+        call("FORECAST.ETS", vec![
+            n(w(0x404556ac43bb407f)), values.clone(), col(&times), n(7.0), n(0.0), n(6.0),
+        ])
+    };
+    exact(forecast(1.0, w(0x3ffe666666666666)), w(0x40671604363cd08f));
+    exact(forecast(w(0x3ff8000000000094), 2.0), w(0x406984c1c3b287e2));
+}
+
 /// Three intervals whose first is the shortest: the first is the step when the last also lies
 /// below the fourth histogram bin's start (Excel 16.0.20625 through Touchstone, lane cbn1: times
 /// 1, 2, 4, 5.1153833 have step 1, and #NUM! once 5.115384616 puts the last interval in the fourth
