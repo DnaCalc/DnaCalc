@@ -479,6 +479,10 @@ fn complex_text_uses_directed_fifteen_x87_including_binade4_and_slivers() {
         (0x219f_f787_85c9_2417, "1.00000646001945E-146"),
         (0x034f_ef0f_31cd_bac7, "1.00001192003583E-292"),
         (0x034f_f04c_a142_9bce, "1.00016360049087E-292"),
+        // The published 16-digit value is read by the shared Q0.64 reader (lane cbn1 after a
+        // Gemini 4 Carbon round): recorded rows where the 64-bit chain rounded up.
+        (0x034f_fb13_4f69_8bc3, "1.00148178337314E-292"),
+        (0x219f_fda6_6804_cb9d, "1.00075438659164E-146"),
         // Exact binary64 half-way ties round half up (unlike Q0.64 number_text).
         (0x3ff0_0020_0000_0000, "1.00003051757813"),
         (0x3ff0_0060_0000_0000, "1.00009155273438"),

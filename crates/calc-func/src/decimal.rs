@@ -475,7 +475,8 @@ impl ExactDecimal {
     /// `10^14`, and round to an integer with a half up. In the rare sliver where `e_est < e`
     /// (`k = -485` and `k = -970` with `|x| >= 10^-146` or `10^-292`), `V >= 10^15` rounds to a
     /// 16-digit integer `M`, publishes `M * 10^-s1` via the nibble chain to binary64 `y`, and
-    /// re-scales `y` by `s1 - 1` (150/150 at `k = -485`).
+    /// reads `y` with the shared Q0.64 reader (150/150 at `k = -485`; lane cbn1: 3,251 of 3,251
+    /// fresh sliver answers at both exponents, where re-scaling `y` by `s1 - 1` gave 3,249).
     pub(crate) fn fifteen_x87(x: f64, ties_up: bool) -> Option<ExactDecimal> {
         if !ties_up {
             return Some(crate::number_text::decimal(x));
@@ -637,7 +638,7 @@ fn mul_ten_64(kept: u128, power: i32) -> (u128, i32) {
 /// `floor(k / 3.3219)`, scale `|x|` by `14 - e_est` via the low-nibble-first 64-bit chain,
 /// multiply by 10 while below `10^14`, and if the scaled value reaches `10^15` (the `0.1%` sliver
 /// at `k = -485, -970`) round to 16 digits, publish back to binary64 via the nibble chain and
-/// re-scale by `shift - 1`.
+/// read that binary64 with the shared Q0.64 reader ([`crate::number_text::decimal`]).
 fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> ExactDecimal {
     const TEN_14: u128 = 100_000_000_000_000;
     const TEN_15: u128 = 1_000_000_000_000_000;
@@ -660,22 +661,13 @@ fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> ExactDe
             && published.is_finite()
             && published != 0.0
         {
-            let bits = published.to_bits();
-            let biased = i32::try_from((bits >> 52) & 0x7FF).expect("an 11-bit exponent");
-            let frac = bits & ((1u64 << 52) - 1);
-            let (m2, e2) = if biased == 0 {
-                (frac, -1074)
-            } else {
-                (frac | (1u64 << 52), biased - 1075)
-            };
-            shift -= 1;
-            let (k2, p2) = nibble_chain(m2, e2, shift);
-            return ExactDecimal {
-                negative,
-                coefficient: round_64_to_natural(k2, p2, false),
-                exponent: -shift,
-            }
-            .normalized();
+            // The published value is read by the shared Q0.64 reader, not the 64-bit chain
+            // (lane cbn1 after a Gemini 4 Carbon round: 3,251 of 3,251 fresh sliver answers
+            // against 3,249, the two where the chain's re-scale ended 1 and 5 units of the 64-bit
+            // last place above the half).
+            let mut read = crate::number_text::decimal(published);
+            read.negative = negative;
+            return read.normalized();
         }
     }
     ExactDecimal {
