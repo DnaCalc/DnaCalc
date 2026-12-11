@@ -2485,6 +2485,15 @@ impl HostFacts for WorkbookReader<'_> {
         crate::pivot::data_cell(definitions.pivots(), data_field, reference, fields)
     }
 
+    fn pivot_table_at(&mut self, areas: &[GridArea]) -> Option<bool> {
+        let pivots = self.view.inputs.definitions().pivots();
+        Some(
+            pivots
+                .tables()
+                .any(|table| areas.iter().any(|area| area.intersection(table.area).is_some())),
+        )
+    }
+
     fn caller(&mut self) -> Option<CellKey> {
         None
     }

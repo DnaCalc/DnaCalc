@@ -2168,6 +2168,133 @@ End Sub
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    /// Native-only: runs an authored add-in through the serve owner and workbook command carrier.
+    #[test]
+    fn addin_compatibility_serve_runs_and_revokes_a_workbook_addins_undo_macro() {
+        use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+        let modules = [
+            SourceModule {
+                name: "ThisWorkbook",
+                kind: SourceModuleKind::Workbook,
+                source: r#"
+Private Sub Workbook_Open()
+    Application.OnKey "^+u", "MakeChange"
+    Application.OnKey "^+g", "RegisterThenEdit"
+End Sub
+"#,
+            },
+            SourceModule {
+                name: "UndoWitness",
+                kind: SourceModuleKind::Standard,
+                source: r#"
+Private UndoCalls As Long
+
+Public Sub MakeChange()
+    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = "Changed by add-in"
+    Application.OnUndo "Replaced command", "MakeChange"
+    Application.OnUndo "Undo witness change", "'" & ThisWorkbook.Name & "'!UndoChange"
+End Sub
+
+Public Sub UndoChange()
+    UndoCalls = UndoCalls + 1
+    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = UndoCalls
+    Application.OnUndo "Ignored during Undo", "UndoChange"
+End Sub
+
+Public Sub RegisterThenEdit()
+    Application.OnUndo "Removed by edit", "UndoChange"
+    ActiveWorkbook.Worksheets(1).Range("D6").Value2 = "VBA wrote after OnUndo"
+End Sub
+"#,
+            },
+        ];
+        let directory = std::env::temp_dir().join(format!("dnacalc-undo-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let package = directory.join("Undo Witness.xlam");
+        let bytes = crate::vba_addin_fixture::as_addin(source_vba_package(&modules).unwrap());
+        std::fs::write(&package, bytes).unwrap();
+        let path = package.to_str().unwrap();
+        let level = MacroSecurity::Guarded;
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let (out, replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, "hello", None).unwrap();
+        owner.active = Some((1, 0));
+        owner.addin_command(1, 0, AddinCommand::LoadVba(path, level)).unwrap();
+        let command = |owner: &mut Owner, id, request| {
+            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
+            let request = server.envelope(request);
+            owner.text(1, &wire::encode(&wire::ToServer { id, request }), None).unwrap();
+            replies.try_iter().filter_map(|message| {
+                let Out::Post(0, text, None) = message else { return None };
+                wire::decode::<FromServer>(&text).ok()
+            }).collect::<Vec<_>>()
+        };
+        let cell = |owner: &mut Owner, row| {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+            entry.with_workbook(&owner.runtime, |_, session| {
+                let sheet = session.host().sheets()[0].id();
+                let at = calc_host::value::CellKey::new(sheet, row, 4).unwrap();
+                let cells = crate::session::project(session, vec![at]);
+                crate::session::cell_json(session, &cells[0])["value"]["value"].clone()
+            }).unwrap()
+        };
+        let key = || wire::Request::PressShortcut { key: "^+u".into() };
+        let undo = || wire::Request::Intent(wire::Intent::Undo);
+        let registered = |messages: &[FromServer], expected: Option<&str>| {
+            assert!(messages.iter().any(|message| matches!(message,
+                FromServer::Event(wire::Event::CustomUndoChanged(label))
+                    if label.as_deref() == expected
+            )), "{messages:?}");
+        };
+        let edit = |owner: &Owner, row, text: &str| {
+            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
+            let sheet = server.book().host().sheets()[0].id();
+            wire::Request::Intent(wire::Intent::EnterCell {
+                at: wire::Key::of(calc_host::value::CellKey::new(sheet, row, 4).unwrap()),
+                text: text.into(),
+            })
+        };
+        let request = edit(&owner, 4, "Earlier typing");
+        command(&mut owner, 1, request);
+        let messages = command(&mut owner, 2, key());
+        registered(&messages, Some("Undo witness change"));
+        let request = edit(&owner, 5, "Later typing");
+        let messages = command(&mut owner, 3, request);
+        registered(&messages, None);
+        let messages = command(&mut owner, 4, undo());
+        registered(&messages, Some("Undo witness change"));
+        assert!(cell(&mut owner, 5).is_null());
+        assert!(cell(&mut owner, 3).is_null(), "ordinary Undo left the custom command pending");
+        let messages = command(&mut owner, 5, undo());
+        registered(&messages, None);
+        assert_eq!(cell(&mut owner, 3), 1.0);
+        command(&mut owner, 6, undo());
+        assert_eq!(cell(&mut owner, 3), 1.0, "Undo ran the custom command once");
+        assert_eq!(cell(&mut owner, 4), "Earlier typing");
+
+        command(&mut owner, 7, key());
+        let messages = command(&mut owner, 8, wire::Request::PressShortcut { key: "^+g".into() });
+        registered(&messages, None);
+        command(&mut owner, 9, undo());
+        assert_eq!(cell(&mut owner, 6), "VBA wrote after OnUndo");
+
+        command(&mut owner, 10, key());
+        owner.addin_command(1, 0, AddinCommand::Unload(path)).unwrap();
+        command(&mut owner, 11, undo());
+        assert_eq!(cell(&mut owner, 3), 1.0, "unloaded callback did not run");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     /// Native-only: uses the serve owner and a local Office.js test manifest.
     #[test]
     fn the_workbook_shows_the_serve_macro_level_option() {

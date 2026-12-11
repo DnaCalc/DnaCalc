@@ -166,6 +166,9 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let metadata = self.metadata()?;
             self.validate(target, &metadata)?;
+            if self.runtime().app.custom_undo.borrow_mut().take().is_some() {
+                return Ok(AutoValue::Empty);
+            }
             let edits = match session.take_worksheet_change_undo() {
                 UndoChange::Restore(edits) => edits,
                 UndoChange::Unavailable => {
@@ -192,10 +195,22 @@ impl WorkbookAutomation {
 
     pub(super) fn with_write(&self, mut call: impl FnMut(&mut HostSession) -> Reply) -> Reply {
         // Every edit inside is a program's: protection's UserInterfaceOnly lets it through (dc-l74t0).
+        let runtime = self.runtime();
         let mut call = move |session: &mut HostSession| {
+            let registered = runtime.app.custom_undo_id();
+            let from_undo = runtime.app.invoking_undo.get();
+            let before = (registered.is_some() || from_undo).then(|| session.host().skin_stamp());
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
             let reply = call(session);
             session.host.editor = previous;
+            if let Some(before) = before {
+                let after = session.host().skin_stamp();
+                if (before.model != after.model || before.view != after.view)
+                    && (from_undo || runtime.app.take_undo_if_current(registered))
+                {
+                    session.discard_undo_history();
+                }
+            }
             reply
         };
         if let Some(reply) = self.host.with_invocation(&mut |_| {

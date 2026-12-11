@@ -464,6 +464,17 @@ fn one_line(text: &str) -> String {
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
+    if let [flag, dir] = raw {
+        if flag == "--rejudge" {
+            return match rejudge(std::path::Path::new(dir)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("xtask fuzz deep --rejudge: {error}");
+                    ExitCode::from(1)
+                }
+            };
+        }
+    }
     let opts = match Options::parse(raw) {
         Ok(opts) => opts,
         Err(error) => {
@@ -529,6 +540,50 @@ fn visit(opts: &Options) -> Result<(), String> {
 }
 
 type Prepared = (DomainSpec, Client, FuzzConfig);
+
+/// `--rejudge <dir>`: every bank row a deep visit kept (Excel's answer confirmed alone), judged
+/// again against the current engine with the reading's settings, no Excel. One line per function:
+/// rows, rows that still differ, rows that now match. The "after" of a fix, on the same rows.
+fn rejudge(dir: &std::path::Path) -> Result<(), String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    paths.sort();
+    let mut per: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for path in &paths {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let set = calc_verdict::WitnessSet::decode(&bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let entry = per.entry(set.function.clone()).or_default();
+        for row in &set.witnesses {
+            let invocation = set
+                .readings
+                .iter()
+                .find(|reading| reading.id == row.reading)
+                .and_then(|reading| reading.invocation.clone())
+                .unwrap_or_else(super::steer::touchstone_bulk_context);
+            let ours = crate::witness::calculate_with_context(
+                &set.function,
+                &row.args,
+                row.result_index,
+                Some(&invocation),
+                true,
+            );
+            entry.0 += 1;
+            if super::cluster::judge_pair(&row.expected, &ours).0 != calc_verdict::Severity::Exact {
+                entry.1 += 1;
+            }
+        }
+    }
+    println!("function\trows\tstill_differ\tnow_match");
+    for (function, (rows, differ)) in per {
+        println!("{function}\t{rows}\t{differ}\t{}", rows - differ);
+    }
+    Ok(())
+}
 
 /// `--dry`: our engine's time per case over the visit's cases, without Excel (dc-4pn60: which
 /// inputs are slow). Prints the distribution and the 20 slowest cases as JSON lines.

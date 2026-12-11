@@ -2418,6 +2418,8 @@ pub enum Event {
     VbaPrint(Box<VbaPrint>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
+    /// The registered VBA label for this workbook's Undo command, or the default label.
+    CustomUndoChanged(Option<String>),
     /// The title VBA assigned to the application, if it assigned one.
     CaptionChanged(Option<String>),
     WorkbookEventFailed {

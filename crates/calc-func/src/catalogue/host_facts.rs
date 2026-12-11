@@ -527,8 +527,18 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     if a.len() % 2 != 0 {
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     }
-    if matches!(a[0].core_ref(), CoreRef::Reference(_)) {
-        return Err(Exit::Error(WorksheetErrorCode::NA));
+    // A reference first is the legacy order (pivot table, name): #REF! when it touches no pivot
+    // table, else #N/A (Excel 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and
+    // (B2,B1) are #REF! in a workbook with no pivot table, lxb1 2026-12-08; the M3 oracle's
+    // (PvOne!$B$3,PvOne!$A$3), (PvOne!$A$3,"[Region].[East]") and
+    // (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    if let CoreRef::Reference(first) = a[0].core_ref() {
+        let has_pivot = sv.host().and_then(|host| host.pivot_table_at(first.areas()));
+        return Err(Exit::Error(if has_pivot == Some(false) {
+            WorksheetErrorCode::Ref
+        } else {
+            WorksheetErrorCode::NA
+        }));
     }
     let name = String::from_utf16(text_arg(site, a, 0)?.utf16_code_units())
         .map_err(|_| site.not_modelled(Some(0)))?;
@@ -583,4 +593,85 @@ ported_shared_family! {
     // is read back with @ before the array, as is a range at the same place;
     // ROWS(A1:A3*1) lifts the range instead.
     9 fieldvalue_fn |s, a, sv| { fieldvalue(s, a) }
+}
+
+#[cfg(test)]
+mod getpivotdata_tests {
+    use crate::call::{HostFacts, PreparedArguments};
+    use crate::value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, NumericMode, ReferenceLike, SheetId, WorksheetErrorCode};
+    use crate::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    /// A workbook that has a pivot table or none.
+    struct Host(bool);
+
+    impl HostFacts for Host {
+        fn pivot_data_cell(&mut self, _: &str, _: &[GridArea], _: &[(String, CalcValue)]) -> crate::PivotLookup {
+            crate::PivotLookup::Error(WorksheetErrorCode::Ref)
+        }
+        fn pivot_table_at(&mut self, _: &[GridArea]) -> Option<bool> {
+            Some(self.0)
+        }
+        fn is_external_sheet(&mut self, _: SheetId) -> bool {
+            false
+        }
+        fn sheet_named(&mut self, _: &str) -> Option<SheetId> {
+            None
+        }
+        fn sheet_name(&mut self, _: SheetId) -> Option<String> {
+            None
+        }
+        fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn crate::WorkbookFacts>> {
+            None
+        }
+        fn caller(&mut self) -> Option<CellKey> {
+            None
+        }
+        fn is_formula(&mut self, _: CellKey) -> Option<bool> {
+            None
+        }
+        fn formula_text(&mut self, _: CellKey) -> Option<Option<String>> {
+            None
+        }
+        fn sheet_index(&mut self, _: SheetId) -> Option<u32> {
+            None
+        }
+        fn sheet_count(&mut self) -> Option<u32> {
+            None
+        }
+    }
+
+    struct Given(Vec<CalcValue>);
+
+    impl PreparedArguments for Given {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    /// Excel 16.0.20625 (lxb1 2026-12-08, Touchstone sheet cases; the M3 pivot oracle): a reference
+    /// first is #REF! in a workbook with no pivot table there and #N/A at a pivot table.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn getpivotdata_with_a_reference_first_is_ref_without_a_pivot_table() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let area = |r1, c1, r2, c2| {
+            CalcValue::reference(ReferenceLike::area(
+                GridArea::new(CellKey::new(sheet, r1, c1).unwrap(), CellKey::new(sheet, r2, c2).unwrap()).unwrap(),
+            ))
+        };
+        let sales = CalcValue::text(ExcelText::from_interop_assignment("Sales"));
+        let call = |pivot: bool, args: Vec<CalcValue>| {
+            let mode = NumericMode::Fast;
+            let mut host = Host(pivot);
+            let target = catalogue().resolve_surface(Notation::Call, "GETPIVOTDATA").unwrap();
+            invoke(target, &mut Given(args), &mut EvalServices::new(&mode).with_host(&mut host), &mut FunctionCallScratch::new())
+        };
+        let error = |code| Ok(CalcValue::error(code));
+        assert_eq!(call(false, vec![area(1, 1, 2, 2), sales.clone()]), error(WorksheetErrorCode::Ref));
+        assert_eq!(call(false, vec![area(2, 2, 2, 2), area(1, 2, 1, 2)]), error(WorksheetErrorCode::Ref));
+        assert_eq!(call(true, vec![area(3, 1, 3, 1), sales]), error(WorksheetErrorCode::NA));
+    }
 }

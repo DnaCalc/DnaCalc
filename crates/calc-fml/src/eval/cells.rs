@@ -377,6 +377,20 @@ impl HostFacts for ReaderHost<'_, '_> {
         value
     }
 
+    fn pivot_table_at(&mut self, areas: &[GridArea]) -> Option<bool> {
+        self.fact(
+            crate::FactSubject::Workbook,
+            crate::ReadPurpose::SheetMetadata,
+            crate::ObservableFacets::SheetMetadata,
+            crate::FactInvalidation::OnChange,
+        );
+        self.shared
+            .host
+            .borrow_mut()
+            .as_deref_mut()
+            .and_then(|host| host.pivot_table_at(areas))
+    }
+
     fn caller(&mut self) -> Option<CellKey> {
         if self.shared.caller.is_none() {
             self.shared.refusal.set(Some(ReadRefusal::RequiresWorkbook));

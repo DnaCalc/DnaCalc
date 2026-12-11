@@ -113,6 +113,7 @@ pub struct Controller {
     pub context_menu: ModelField<Option<(f64, f64)>>,
     pub review_open: ModelField<bool>,
     pub(crate) shortcuts: RwSignal<Vec<String>>,
+    custom_undo_label: RwSignal<Option<String>>,
     pub validation_decision: ModelField<Option<wire::ValidationDecision>>,
     validation_callback: StoredValue<Option<ValidationCallback>, LocalStorage>,
     validation_outcome: ModelField<Option<Outcome>>,
@@ -300,6 +301,7 @@ impl Controller {
             input_surfaces: StoredValue::new_local(input_adapter::Surfaces::default()),
             active_skin: Field::new(model, |m| &m.active_skin, |m| &mut m.active_skin),
             shortcuts: RwSignal::new(Vec::new()),
+            custom_undo_label: RwSignal::new(None),
             find_open: Field::new(model, |m| &m.find, |m| &mut m.find),
             context_menu: Field::new(
                 model,
@@ -874,6 +876,10 @@ impl Controller {
             let _ = caption;
             return;
         }
+        if let Event::CustomUndoChanged(label) = event {
+            self.custom_undo_label.set(label);
+            return;
+        }
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
         // That VBA went on holds whatever workbook it names.
         if let Event::VbaStopped {
@@ -1137,6 +1143,7 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
@@ -1160,6 +1167,7 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
@@ -1337,6 +1345,10 @@ impl Controller {
         self.focus_active_skin();
     }
 
+    pub fn undo_label(&self) -> String {
+        self.custom_undo_label.get().unwrap_or_else(|| "Undo".into())
+    }
+
     pub fn history_available(&self, redo: bool) -> bool {
         if self.assist.readonly.get() {
             return false;
@@ -1348,7 +1360,7 @@ impl Controller {
                 if redo {
                     summary.redo > 0
                 } else {
-                    summary.undo > 0
+                    summary.undo > 0 || self.custom_undo_label.get().is_some()
                 }
             })
         }
