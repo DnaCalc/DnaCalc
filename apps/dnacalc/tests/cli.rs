@@ -771,6 +771,60 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
 }
 
 #[test]
+fn run_open_dispatches_a_due_vba_addin_callback() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let bytes = calc_doc::source_vba_package(&[
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: r#"
+Private Sub Workbook_Open()
+    Dim prefix As String
+    prefix = "'" & ThisWorkbook.Name & "'!"
+    Application.OnTime Now - (2 / 86400), prefix & "MarkDue"
+    Application.OnTime Now + (1 / 24), prefix & "MarkFuture"
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "TimerCommands",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub MarkDue()
+    With ActiveWorkbook.Worksheets(1).Range("A1")
+        .Value2 = .Value2 + 1
+    End With
+End Sub
+
+Public Sub MarkFuture()
+    ActiveWorkbook.Worksheets(1).Range("A2").Value2 = "future timer ran"
+End Sub
+"#,
+        },
+    ])
+    .unwrap();
+    let addin = temp("TimerCommands.xlam");
+    let book = temp("TimerConsumer.xlsx");
+    std::fs::write(&addin, vba_addin_fixture::as_addin(bytes)).unwrap();
+    std::fs::write(&book, calc_doc::blank_package()).unwrap();
+
+    for level in ["guarded", "unguarded"] {
+        let (report, code, text) = dnacalc(&[
+            "run", &book, "--open", "A1", "A2", "A3", "--addin", &addin, "--macro-level", level,
+            "--enter", "A3", "=A1+1", "--calculate", "--json",
+        ]);
+        assert_eq!(code, 0, "{level}: {text}");
+        assert_eq!(report["addins"][0]["notes"], serde_json::json!([]));
+        assert_eq!(report["event_failures"], serde_json::json!([]));
+        assert_eq!(report["cells"][0]["value"]["value"], 1.0, "{report}");
+        assert_eq!(report["cells"][1]["provenance"], "empty", "{report}");
+        assert_eq!(report["cells"][2]["value"]["value"], 2.0, "{report}");
+        assert_eq!(report["cells"][2]["provenance"], "calculated", "{report}");
+    }
+}
+
+#[test]
 fn run_open_reports_private_handler_effects_and_failures() {
     use calc_doc::{SourceModule, SourceModuleKind};
 
