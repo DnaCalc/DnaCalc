@@ -2532,6 +2532,32 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
 }
 
+/// From period five on, the autocorrelation peak's window stops two lags short of the doubled
+/// period (dc-j9k.839, lane cbn1): fourteen-point series whose periodogram peaks at frequency 3
+/// are period 4 in Excel, where the window to lag 9 made them 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_period_five_window_stops_before_the_doubled_period() {
+    let times: Vec<_> = (1..=14).map(f64::from).collect();
+    for values in [
+        [
+            0x3fb291094d342a5c_u64, 0x3fe534c0b8ac899a, 0x3fada449d1325a50, 0x3fb59286f8e93ee0,
+            0x3ffa27d47829524b, 0x3ffbf4bb16d38ce4, 0x3fdf3adf27198068, 0x3fc8ae3592f010a8,
+            0x4001dd8fd2dcac35, 0x4004027450d5a771, 0x400969e6e15fbc24, 0x3ff261f795dda9d0,
+            0x400758475225f7a6, 0x400df8ccc6eed09a,
+        ],
+        [
+            0x3fc05114f2ff846c, 0xbfd0cfe7d7bf799a, 0x3fe158ee96200d8f, 0x3fe6e748ba7c71be,
+            0xbfe44fa8f052a496, 0xbfe1830fc740b360, 0x3fed2f5d39400c9a, 0x3ff683d2e73b9785,
+            0xbfdbb94b63b22e75, 0xbfe009d143569dc4, 0xbfef41351f188a2a, 0x3ff4046ed088bc98,
+            0xbfd45bd42ac956c8, 0xbfee49998221a8ca,
+        ],
+    ] {
+        let values: Vec<f64> = values.iter().map(|&bits| f64::from_bits(bits)).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]), 4.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20174, dc-j9k.838. Measurements within the
 /// last fitted period share the earliest timestamp of that period.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

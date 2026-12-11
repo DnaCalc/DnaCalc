@@ -1535,7 +1535,12 @@ fn detect_period(y: &[f64]) -> usize {
         let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
         let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
         let b = ((1.0 / (inv_p - inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        let (left, right) = (a.max(1), (b + 2).min(n - 1));
+        let left = a.max(1);
+        // From period five on, the window for the autocorrelation peak stops two lags short of
+        // the doubled period (dc-j9k.839, lane cbn1 after a Gemini 4 Carbon round on 3,556
+        // fourteen-point series: n = 14 with the peak at frequency 3 had right = 9, Excel reads
+        // the window to 8 and answers 4 where we answered 5; SEASONALITY bank +701/-0).
+        let right = if p_bin >= 5 { (b + 2).min(n - 1).min(2 * p_bin - 2) } else { (b + 2).min(n - 1) };
         if p_bin == 4 {
             period_four_right = Some(right);
         }
