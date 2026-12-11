@@ -34,7 +34,7 @@ use touchstone_client::{Client, Priority};
 
 const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
 [--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
-[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <aggregate|lookup|criteria>] [--dry]";
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <family> | --sheet] [--dry]";
 
 /// Excel requests never carry more calls than this (the plan's measured bulk request).
 const MAX_REQUEST: usize = 62_500;
@@ -117,6 +117,8 @@ struct Options {
     dry: bool,
     /// Designed range and array cases (`deep_shapes.rs`) instead of the domain generators.
     shapes: Option<String>,
+    /// Sheet cases (`deep_sheets.rs`, dc-hxemv): probes over one laid-out sheet per visit.
+    sheet: bool,
 }
 
 impl Options {
@@ -138,6 +140,7 @@ impl Options {
             recipe: None,
             dry: false,
             shapes: None,
+            sheet: false,
         };
         let mut recipe_file = None;
         let mut batch = None;
@@ -145,6 +148,10 @@ impl Options {
         while let Some(flag) = it.next() {
             if flag == "--dry" {
                 opts.dry = true;
+                continue;
+            }
+            if flag == "--sheet" {
+                opts.sheet = true;
                 continue;
             }
             let value = it
@@ -190,6 +197,7 @@ impl Options {
         match (&self.recipe, &self.shapes) {
             (Some((_, batch)), _) => batch.clone(),
             (None, Some(family)) => format!("shapes/{family}/{}", self.seed),
+            (None, None) if self.sheet => format!("sheet/{}", self.seed),
             (None, None) => self.seed.to_string(),
         }
     }
@@ -503,6 +511,10 @@ fn visit(opts: &Options) -> Result<(), String> {
     let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
     let (stop, confirmed_rows) = match prepare(opts) {
         Err(reason) => (reason, Vec::new()),
+        Ok((_, client, cfg)) if opts.sheet => (
+            run_sheets(opts, &client, &cfg, &mut counts, &mut envs),
+            Vec::new(),
+        ),
         Ok((spec, client, cfg)) => {
             let stop = run_cases(
                 opts,
@@ -588,6 +600,47 @@ fn rejudge(dir: &std::path::Path) -> Result<(), String> {
 /// `--dry`: our engine's time per case over the visit's cases, without Excel (dc-4pn60: which
 /// inputs are slow). Prints the distribution and the 20 slowest cases as JSON lines.
 fn dry(opts: &Options) -> Result<(), String> {
+    if opts.sheet {
+        // Our side of a sheet visit: one layout, cases of 256 probes, time and verdict forms.
+        let mut rng = Rng::from_seed_and_tag(
+            opts.seed,
+            &format!("deep-sheet|{}|{}", opts.function, opts.skip),
+        );
+        let lay = super::deep_sheets::layout(&mut rng);
+        let locale = calc_host::FormatProfile::for_culture("en-ZA")
+            .and_then(|p| p.with_separators(".", " "));
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        let started = Instant::now();
+        let mut probes = 0usize;
+        while probes < opts.cases {
+            let (_, ours, formulas) = super::deep_sheets::case(
+                &opts.function,
+                &lay,
+                super::deep_sheets::PROBES_PER_CASE,
+                &mut rng,
+            );
+            let answers = crate::cell_context::evaluate_probes(&ours, locale.clone(), None)?;
+            probes += formulas.len();
+            for answer in answers {
+                let value = answer["value"].as_str().unwrap_or("");
+                let kind = value.split(':').next().unwrap_or("").to_owned();
+                let kind = if value.starts_with("0x") {
+                    "number".to_owned()
+                } else {
+                    kind
+                };
+                *kinds.entry(kind).or_default() += 1;
+            }
+        }
+        println!(
+            "{} sheet dry: {} probes in {:.1} s, {:?}",
+            opts.function,
+            probes,
+            started.elapsed().as_secs_f64(),
+            kinds
+        );
+        return Ok(());
+    }
     let hints = super::hints::load_default_hints()?;
     let spec = DomainSpec::for_function_with_hints(&opts.function, &hints)?;
     // The live workers' settings (Application.International and the user culture), so typed
@@ -996,6 +1049,360 @@ fn keep_failed_request(opts: &Options, batch: &[FuzzCase], error: &str) {
             path.display()
         );
     }
+}
+
+/// One probe's verdict: Excel's answer in the result encoding (spill appended), ours likewise.
+enum ProbeVerdict {
+    Match,
+    Differ { excel: String, ours: String },
+    OursRefused(String),
+    Unread(String),
+}
+
+fn sheet_form(form: &str) -> String {
+    if form == "blank" {
+        "empty".to_owned()
+    } else {
+        form.to_owned()
+    }
+}
+
+fn spill_forms(spill: &Value) -> Option<Vec<Vec<String>>> {
+    spill.as_array().map(|rows| {
+        rows.iter()
+            .map(|row| {
+                row.as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|cell| sheet_form(cell.as_str().unwrap_or("")))
+                    .collect()
+            })
+            .collect()
+    })
+}
+
+fn excel_spill_forms(spill: &touchstone_client::Answer) -> Result<Vec<Vec<String>>, String> {
+    match spill {
+        touchstone_client::Answer::Array { rows, cols, cells } if cells.len() == rows * cols => {
+            let forms = cells
+                .iter()
+                .map(|cell| {
+                    super::oracle::answer_to_encoded(cell, false)
+                        .map_err(|_| "spill cell unread".to_owned())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(forms
+                .chunks((*cols).max(1))
+                .map(<[String]>::to_vec)
+                .collect())
+        }
+        touchstone_client::Answer::Unread { reason } => Err(reason.clone()),
+        _ => Err("spill is not a matrix".to_owned()),
+    }
+}
+
+fn probe_verdict(excel: &touchstone_client::ProbeAnswer, ours: &Value) -> ProbeVerdict {
+    let ours_value = sheet_form(ours["value"].as_str().unwrap_or("fault:no value"));
+    if ours_value.starts_with("fault:") {
+        return ProbeVerdict::OursRefused(ours_value);
+    }
+    let ours_spill = spill_forms(&ours["spill"]);
+    let (excel_value, excel_spill) = match excel {
+        touchstone_client::ProbeAnswer::Refused(_) => ("entry:refused".to_owned(), None),
+        touchstone_client::ProbeAnswer::Value { value, spill } => {
+            let value = match super::oracle::answer_to_encoded(value, false) {
+                Ok(value) => value,
+                Err(RowOutcome::Unread { reason }) => return ProbeVerdict::Unread(reason),
+                Err(_) => return ProbeVerdict::Unread("probe answer unread".to_owned()),
+            };
+            let spill = match spill {
+                Some(spill) => match excel_spill_forms(spill) {
+                    Ok(forms) if forms.len() > 1 || forms.first().is_some_and(|r| r.len() > 1) => {
+                        Some(forms)
+                    }
+                    Ok(_) => None,
+                    Err(reason) => return ProbeVerdict::Unread(reason),
+                },
+                None => None,
+            };
+            (value, spill)
+        }
+    };
+    let anchor_same =
+        super::cluster::judge_pair(&excel_value, &ours_value).0 == calc_verdict::Severity::Exact;
+    if anchor_same && excel_spill == ours_spill {
+        return ProbeVerdict::Match;
+    }
+    let show = |value: &str, spill: &Option<Vec<Vec<String>>>| match spill {
+        Some(rows) => format!("{value} spill {}", json!(rows)),
+        None => value.to_owned(),
+    };
+    ProbeVerdict::Differ {
+        excel: show(&excel_value, &excel_spill),
+        ours: show(&ours_value, &ours_spill),
+    }
+}
+
+/// A sheet-case visit (dc-hxemv): one layout, cases of `PROBES_PER_CASE` probes of the visit's
+/// function, Excel asked a few cases a request (cases of one layout together, so the worker
+/// builds it once), every differing probe asked again alone in its own case before it counts.
+fn run_sheets(
+    opts: &Options,
+    client: &Client,
+    cfg: &FuzzConfig,
+    counts: &mut Counts,
+    envs: &mut BTreeMap<String, Value>,
+) -> String {
+    use super::deep_sheets as sheets;
+    if !sheets::FUNCTIONS.contains(&opts.function.as_str()) {
+        return format!(
+            "error:recipe sheet cases have no probes for {}",
+            opts.function
+        );
+    }
+    let context = super::oracle::invocation_for(cfg);
+    let locale =
+        calc_host::FormatProfile::for_culture(context.locale.as_deref().unwrap_or("en-US"))
+            .and_then(|profile| {
+                profile.with_separators(
+                    context.decimal_separator.as_deref().unwrap_or("."),
+                    context.thousands_separator.as_deref().unwrap_or(","),
+                )
+            });
+    let mut rng = Rng::from_seed_and_tag(
+        opts.seed,
+        &format!("deep-sheet|{}|{}", opts.function, opts.skip),
+    );
+    let lay = sheets::layout(&mut rng);
+    let budget = (opts.excel_seconds - CONFIRM_RESERVE_SECONDS).max(opts.excel_seconds * 0.5);
+    let wall = Instant::now();
+    // Cases per request: two to start (a few seconds of Excel), at most 12.
+    let mut per_request = 2usize;
+    let mut differing: Vec<(String, String, String)> = Vec::new();
+    let mut stop = String::new();
+    while stop.is_empty() {
+        if counts.generated >= opts.cases {
+            stop = "cases-reached".to_owned();
+            break;
+        }
+        if wall.elapsed().as_secs_f64() >= opts.wall_seconds {
+            stop = "wall-seconds".to_owned();
+            break;
+        }
+        let ours_started = Instant::now();
+        let built: Vec<(Value, Value, Vec<String>)> = (0..per_request)
+            .map(|_| sheets::case(&opts.function, &lay, sheets::PROBES_PER_CASE, &mut rng))
+            .collect();
+        // Each case is its own workbook: evaluated on up to `threads` threads at once.
+        let results: Vec<Result<Vec<Value>, String>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = built
+                .chunks(built.len().div_ceil(opts.threads.max(1)).max(1))
+                .map(|chunk| {
+                    let locale = locale.clone();
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|(_, ours_case, _)| {
+                                crate::cell_context::evaluate_probes(
+                                    ours_case,
+                                    locale.clone(),
+                                    None,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|_| vec![Err("our evaluation panicked".to_owned())])
+                })
+                .collect()
+        });
+        let mut excel_cases = Vec::new();
+        let mut ours_answers = Vec::new();
+        let mut formulas_all = Vec::new();
+        for ((excel_case, _, formulas), result) in built.into_iter().zip(results) {
+            counts.generated += formulas.len();
+            match result {
+                Ok(answers) => {
+                    excel_cases.push(excel_case);
+                    ours_answers.push(answers);
+                    formulas_all.push(formulas);
+                }
+                Err(error) => {
+                    // Our host refused the layout: every probe is ours to answer.
+                    counts.refused += formulas.len();
+                    counts
+                        .slow_note
+                        .get_or_insert(format!("layout refused by ours: {}", one_line(&error)));
+                }
+            }
+        }
+        counts.ours_seconds += ours_started.elapsed().as_secs_f64();
+        if excel_cases.is_empty() {
+            continue;
+        }
+        let probes: usize = formulas_all.iter().map(Vec::len).sum();
+        let mut request = touchstone_client::Request::new(
+            "_CASE",
+            excel_cases
+                .iter()
+                .map(|case| vec![touchstone_client::Arg::SheetCase(case.clone())])
+                .collect(),
+        );
+        request.priority = Some(Priority::Bulk);
+        let asked_started = Instant::now();
+        let reply = client
+            .submit(request)
+            .and_then(|handle| handle.wait_timeout(std::time::Duration::from_secs(300)));
+        let seconds = asked_started.elapsed().as_secs_f64();
+        counts.excel_seconds += seconds;
+        counts.requests += 1;
+        counts.asked += probes;
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(error) => {
+                counts.unread += probes;
+                let error = error.to_string();
+                let kind = if error.contains("deadline") {
+                    "deadline"
+                } else {
+                    "excel-error"
+                };
+                stop = format!("{kind}:{} at {} cases", one_line(&error), excel_cases.len());
+                break;
+            }
+        };
+        for (env_id, env) in reply.envs {
+            envs.entry(env_id).or_insert(env);
+        }
+        for (case_index, answer) in reply.rows.iter().enumerate() {
+            let formulas = &formulas_all[case_index];
+            let ours = &ours_answers[case_index];
+            let touchstone_client::Answer::Case(probes) = answer else {
+                counts.unread += formulas.len();
+                let reason = match answer {
+                    touchstone_client::Answer::Unread { reason } => reason.clone(),
+                    other => format!("{other:?}").chars().take(120).collect(),
+                };
+                counts
+                    .unread_reasons
+                    .entry(one_line(&reason))
+                    .or_default()
+                    .0 += formulas.len();
+                continue;
+            };
+            for (i, formula) in formulas.iter().enumerate() {
+                let Some(excel) = probes.get(i) else {
+                    counts.unread += 1;
+                    continue;
+                };
+                match probe_verdict(excel, &ours[i]) {
+                    ProbeVerdict::Match => counts.compared += 1,
+                    ProbeVerdict::Differ { excel, ours } => {
+                        counts.compared += 1;
+                        counts.differed += 1;
+                        differing.push((formula.clone(), excel, ours));
+                    }
+                    ProbeVerdict::OursRefused(fault) => {
+                        counts.refused += 1;
+                        let _ = fault;
+                    }
+                    ProbeVerdict::Unread(reason) => {
+                        counts.unread += 1;
+                        counts
+                            .unread_reasons
+                            .entry(one_line(&reason))
+                            .or_default()
+                            .0 += 1;
+                    }
+                }
+            }
+        }
+        // Cases per request: double while the measured time predicts the next stays short.
+        let per_case = seconds / excel_cases.len().max(1) as f64;
+        if per_case * (per_request * 2) as f64 <= TARGET_REQUEST_SECONDS && per_request < 12 {
+            per_request = (per_request * 2).min(12);
+        } else if per_case * per_request as f64 > TARGET_REQUEST_SECONDS && per_request > 1 {
+            per_request /= 2;
+        }
+        if counts.excel_seconds >= budget {
+            stop = "excel-seconds".to_owned();
+        }
+    }
+    // Every differing probe asked again alone, in its own case over the same layout: at most four
+    // a function and 64 a visit, counted when the single answer equals the bulk one.
+    let mut confirmed = Vec::new();
+    let mut seen = BTreeMap::<String, usize>::new();
+    let chosen: Vec<&(String, String, String)> = differing
+        .iter()
+        .filter(|(_, excel, ours)| {
+            let kind = format!(
+                "{}|{}",
+                excel.split(':').next().unwrap_or(""),
+                ours.split(':').next().unwrap_or("")
+            );
+            let n = seen.entry(kind).or_default();
+            *n += 1;
+            *n <= CONFIRM_PER_CLUSTER
+        })
+        .take(64)
+        .collect();
+    for (formula, bulk_excel, bulk_ours) in chosen {
+        let (excel_case, ours_case) = sheets::single(&lay, formula);
+        let mut request = touchstone_client::Request::new(
+            "_CASE",
+            vec![vec![touchstone_client::Arg::SheetCase(excel_case)]],
+        );
+        request.priority = Some(Priority::Bulk);
+        let started = Instant::now();
+        let reply = client
+            .submit(request)
+            .and_then(|handle| handle.wait_timeout(std::time::Duration::from_secs(120)));
+        counts.excel_seconds += started.elapsed().as_secs_f64();
+        counts.requests += 1;
+        let Ok(reply) = reply else { continue };
+        let Some(touchstone_client::Answer::Case(probes)) = reply.rows.first() else {
+            continue;
+        };
+        let ours = crate::cell_context::evaluate_probes(&ours_case, locale.clone(), None);
+        let (Some(excel), Ok(ours)) = (probes.first(), ours) else {
+            continue;
+        };
+        match probe_verdict(excel, &ours[0]) {
+            ProbeVerdict::Differ { excel, ours } if &excel == bulk_excel => {
+                counts.confirmed += 1;
+                confirmed.push(json!({"formula": formula, "excel": excel, "ours": ours, "bulk_ours": bulk_ours}));
+            }
+            ProbeVerdict::Match | ProbeVerdict::Differ { .. } => counts.unstable += 1,
+            _ => {}
+        }
+    }
+    if !differing.is_empty() {
+        let dir = opts.out_dir.join("sheet-diffs");
+        let label = format!("{}-{}-{}", opts.function, opts.seed, opts.skip);
+        let doc = json!({
+            "function": opts.function, "seed": opts.seed, "skip": opts.skip, "rev": opts.rev,
+            "time": utc_timestamp_now(), "confirmed": confirmed,
+            "differing": differing.iter().take(200).map(|(f, e, o)| json!({"formula": f, "excel": e, "ours": o})).collect::<Vec<_>>(),
+            "differing_total": differing.len(),
+            "layout": lay.touchstone_sheets(),
+        });
+        let written = fs::create_dir_all(&dir).and_then(|()| {
+            fs::write(
+                dir.join(format!("{label}.json")),
+                serde_json::to_string(&doc).unwrap_or_default() + "\n",
+            )
+        });
+        if let Err(error) = written {
+            eprintln!("fuzz deep --sheet: cannot keep the differences: {error}");
+        }
+    }
+    stop
 }
 
 fn tally(
