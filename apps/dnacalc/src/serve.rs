@@ -718,8 +718,14 @@ impl Owner {
     }
 
     fn open_skin(&mut self) -> Result<Entry, String> {
-        let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
-            .map_err(|err| format!("{err:?}"))?;
+        // As the old page's channels and the program's Classic: en-US regional settings, and the
+        // runner's clock for NOW and TODAY (dc-56dmz).
+        let (skin, book) = calc_skin_host::WireSession::open_blank_in_with(
+            self.runtime.clone(),
+            dna_calc_worker::workbook::host_options(),
+        )
+        .map_err(|err| format!("{err:?}"))?;
+        skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
         let functions = self.vba.functions(self.addins.functions())?;
         if functions.names().next().is_some() {
             skin.host().set_external_functions(functions);
@@ -2683,6 +2689,45 @@ End Sub
                 cells[0].value(),
                 calc_host::ProjectedValue::Calculated { value, .. } if value.as_number() == Some(42.0)
             ), "{:?}", cells[0].value());
+        });
+    }
+
+    /// Classic's workbook in serve formats and parses with en-US settings and tells the time, as
+    /// the program's Classic and the old page's channels do (dc-56dmz).
+    #[test]
+    fn dc_56dmz_serve_classic_has_regional_settings_and_a_clock() {
+        let level = MacroSecurity::Guarded;
+        let mut owner = Owner {
+            vba: VbaAddins::default(),
+            runtime: calc_host::automation::HostRuntime::new(),
+            conns: BTreeMap::new(),
+            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+            level,
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
+            panic!("expected a skin channel");
+        };
+        skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let cell = |row| calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+            for (row, text) in [(1, "=TEXT(1234.5,\"#,##0.00\")"), (2, "=VALUE(\"1,234.5\")"), (3, "=NOW()")] {
+                let edit = session.dispatch(calc_host::SkinIntent::EnterCell { at: cell(row), text: text.into() });
+                assert!(edit.accepted(), "{text}: {edit:?}");
+            }
+            crate::session::recalculate(session).map_err(|error| error.message).unwrap();
+            let cells = crate::session::project(session, vec![cell(1), cell(2), cell(3)]);
+            let value = |index: usize| match cells[index].value() {
+                calc_host::ProjectedValue::Calculated { value, .. } => value.clone(),
+                other => panic!("row {}: {other:?}", index + 1),
+            };
+            assert_eq!(value(0).as_text().map(|text| text.to_string_lossy()).as_deref(), Some("1,234.50"));
+            assert_eq!(value(1).as_number(), Some(1234.5));
+            let now = value(2).as_number().expect("NOW is a number");
+            let runner = crate::session::clock_now();
+            assert!((now - runner).abs() < 1.0, "NOW {now} against the runner's clock {runner}");
         });
     }
 
