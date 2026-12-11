@@ -562,6 +562,13 @@ better program to protect a count.
     roots, to a Horner tail of N or D reached all 169,674 rows in a few thousand steps, and three
     seeds agreed to an ulp except where the data leave a coefficient free (D5 over 52 ulp: take the
     middle). Moves shaped like the error converge where coordinate moves stall (`poly.c`).
+87. **Feed every reduction a sum whose last addition cancels.** SUM and AVERAGE set a final
+    addition to 0 when its result is 50 binary exponents below the left operand (`adjust_final_sum`).
+    Which other functions do that is a per-function fact: random data almost never shows it. Seven
+    values ending `2^53 - 1, -2^53` showed Z.TEST, ZTEST and DEVSQ centre on AVERAGE's adjusted
+    mean (fuzz 3,535 and 3,315 Z rows; DEVSQ 4 of 1,500 cancellation-rich rows), while TRIMMEAN keeps
+    the residual (21 of 1,500, where lane fxd1 had copied AVERAGE without such a row) and VAR, STDEV,
+    AVEDEV, SKEW, KURT and T.TEST matched either way on those samples (dc-tj4vd, lane fxd1).
 
 ## Traps we fell into
 
