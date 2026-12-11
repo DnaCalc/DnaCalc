@@ -2756,6 +2756,28 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// The interval a filled histogram bin answers must itself hold the most: the bins whose starts lie
+/// within 10% of the interval, not of its bin's start (Gemini 4 Carbon round c-win1; Excel 16.0.20625
+/// through Touchstone, lane cbn1). Times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 put the
+/// interval 144.94 in bin 10, whose start holds three bins but the interval only two: no step, so
+/// #NUM!. 6e-13 later the interval rounds into bin 11 and the empty bin 9's start answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_filled_bin_interval_must_hold_the_most_itself() {
+    let w = f64::from_bits;
+    let forecast = |third: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(0x403364cf4cea3979)),
+            col(&[w(0xc079999bea4cecc2), w(0xc03cbfceef250ca0), w(0x40703b8451067dfe), w(0x40636a2bd6d74db8), w(0x407bc99f0061909e)]),
+            col(&[w(0xc05444865b28d990), w(0x4068adf2a31a1eb0), w(third), w(0x40483f76ac188d50), w(0xc0746eee88bcbccc)]),
+            n(10.0),
+            n(0.0),
+        ])
+    };
+    error(forecast(0xc06c404d1105b881), Num);
+    exact(forecast(0xc06c404d1105b959), w(0x40514c62f1e98e33));
+}
+
 /// A target within a thousandth of a step below a timestamp snaps to it, the distance measured
 /// exactly: horizon -0.00099999999999998 is 0.00099999999999998 below the last timestamp, though
 /// 1 - (h - floor(h)) rounds to 0.0010000000000000009 (Excel 16.0.20625 through Touchstone, lane
