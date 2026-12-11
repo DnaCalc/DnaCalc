@@ -302,7 +302,7 @@ fn dc_h9u__a_groupby_cell_holds_its_lambdas_array() {
 }
 
 // Excel 16.0.20527 through COM, recorded in dc-h9u on 2026-10-30.
-fn check_groupby_cell(formula: String, expected: &[(u32, u32, &str)]) {
+fn check_groupby_cell(formula: String, form: Option<FormulaForm>, expected: &[(u32, u32, &str)]) {
     let source = Arc::new(MemorySource::new(calc_host::blank_package()));
     let mut session = HostSession::open(
         source,
@@ -315,22 +315,16 @@ fn check_groupby_cell(formula: String, expected: &[(u32, u32, &str)]) {
     .expect("a new workbook opens");
     let sheet = session.host().sheets()[0].id();
     let at = |row, column| CellKey::new(sheet, row, column).expect("a cell");
-    let input = FormulaText::with_form(
-        ExcelText::from_interop_assignment(&formula),
-        FormulaForm::Dynamic,
-    )
-    .expect("a Formula2 entry");
-    assert!(
-        session
-            .dispatch(SkinIntent::Edit {
-                edits: vec![CellEdit::Set {
-                    at: at(1, 1),
-                    input: CellInput::Formula(input),
-                }],
-            })
-            .accepted(),
-        "={formula}"
-    );
+    let intent = if let Some(form) = form {
+        let input = FormulaText::with_form(ExcelText::from_interop_assignment(&formula), form)
+            .expect("formula text");
+        SkinIntent::Edit {
+            edits: vec![CellEdit::Set { at: at(1, 1), input: CellInput::Formula(input) }],
+        }
+    } else {
+        SkinIntent::EnterCell { at: at(1, 1), text: format!("={formula}") }
+    };
+    assert!(session.dispatch(intent).accepted(), "={formula}");
     for &(row, column, value) in expected {
         assert_eq!(
             shown(&session, at(row, column)),
@@ -343,13 +337,13 @@ fn check_groupby_cell(formula: String, expected: &[(u32, u32, &str)]) {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_h9u__n_of_a_boxed_group_is_value_error() {
-    check_groupby_cell(format!("N(INDEX({G},1,2))"), &[(1, 1, "Value")]);
+    check_groupby_cell(format!("N(INDEX({G},1,2))"), Some(FormulaForm::Dynamic), &[(1, 1, "Value")]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_h9u__index_of_a_group_column_keeps_the_array_in_its_cell() {
-    check_groupby_cell(format!("INDEX(INDEX({G},0,2),1)"), &[(1, 1, "Value")]);
+    check_groupby_cell(format!("INDEX(INDEX({G},0,2),1)"), Some(FormulaForm::Dynamic), &[(1, 1, "Value")]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -357,6 +351,7 @@ fn dc_h9u__index_of_a_group_column_keeps_the_array_in_its_cell() {
 fn dc_h9u__index_of_a_computed_group_spills() {
     check_groupby_cell(
         format!("INDEX({},1,2)", G.replace("LAMBDA(x,x)", "LAMBDA(x,x+0)")),
+        Some(FormulaForm::Dynamic),
         &[(1, 1, "1"), (2, 1, "3")],
     );
     check_groupby_cell(
@@ -364,6 +359,7 @@ fn dc_h9u__index_of_a_computed_group_spills() {
             "INDEX({},1,2)",
             G.replace("LAMBDA(x,x)", "LAMBDA(x,TRANSPOSE(x))")
         ),
+        Some(FormulaForm::Dynamic),
         &[(1, 1, "1"), (1, 2, "3")],
     );
     check_groupby_cell(
@@ -371,6 +367,20 @@ fn dc_h9u__index_of_a_computed_group_spills() {
             "INDEX({},1,2)",
             G.replace("LAMBDA(x,x)", "LAMBDA(x,FILTER(x,x>0))")
         ),
+        Some(FormulaForm::Dynamic),
         &[(1, 1, "1"), (2, 1, "3")],
     );
+}
+
+/// Excel 16.0.20625 keeps array evaluation when INDEX selects a computed group cell (dc-h9u.2).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h9u_2__worksheet_index_preserves_group_cell_arrays() {
+    let grouped = G.replace("LAMBDA(x,x)", "LAMBDA(x,x+0)");
+    let fallback = G.replace("LAMBDA(x,x)", "LAMBDA(x,FILTER(x,x<0,{7,8}))");
+    let pivot = r#"PIVOTBY({"a";"b";"a"},{"p";"p";"p"},{1;2;3},LAMBDA(x,x+0),0,0,,0)"#;
+    check_groupby_cell(format!("LET(g,{grouped},INDEX(g,1,2))"), None, &[(1, 1, "1"), (2, 1, "3")]);
+    check_groupby_cell(format!("N(INDEX({pivot},2,2))"), None, &[(1, 1, "1"), (2, 1, "3")]);
+    check_groupby_cell(format!("SUM(INDEX({grouped},1,2))"), None, &[(1, 1, "4")]);
+    check_groupby_cell(format!("INDEX({fallback},1,2)"), None, &[(1, 1, "7"), (1, 2, "8")]);
 }
