@@ -281,9 +281,11 @@ fn mean(
             Ok(())
         })
     });
-    // A count is below 2^53, so it converts to binary64 exactly.
+    // A count is below 2^53, so it converts to binary64 exactly. Excel stores a subnormal
+    // quotient as +0: AVERAGE({-1, 1, 2 DBL_MIN}) is 0 (Excel 16.0.20625, lane fxd1).
     Site::finish(read.and_then(|()| {
-        site.number(site.divide(crate::adjust_final_sum(last_left, total), counted as f64)?)
+        let mean = site.divide(crate::adjust_final_sum(last_left, total), counted as f64)?;
+        site.number(if mean.is_subnormal() { 0.0 } else { mean })
     }))
 }
 
