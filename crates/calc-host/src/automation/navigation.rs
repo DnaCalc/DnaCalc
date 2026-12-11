@@ -83,6 +83,7 @@ impl WorkbookAutomation {
         handlers.on("Names", "Item", InvokeKind::Method, Self::names_item);
         handlers.on("Names", "_Default", InvokeKind::Method, Self::names_item);
         handlers.on("Name", "Name", InvokeKind::Get, Self::name_text);
+        handlers.on("Name", "Delete", InvokeKind::Method, Self::name_delete);
         handlers.on("Name", "Visible", InvokeKind::Get, Self::name_visible);
         handlers.on("Name", "Visible", InvokeKind::Put, Self::put_name_visible);
         handlers.on("Name", "RefersTo", InvokeKind::Get, Self::name_formula);
@@ -677,6 +678,26 @@ impl WorkbookAutomation {
             Ok(AutoValue::text(&Self::name_display(meta, definition)))
         })
     }
+
+    fn name_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.mutate_with_owner(target, call, "dc-hv1sx", |session, _| {
+            let ObjectKey::Name { id, .. } = target.key else {
+                return Err(geometry::type_mismatch());
+            };
+            let names = session.host().model().definitions().name_table();
+            let node = names.get(id).ok_or_else(|| AutoError::excel(1004, ""))?;
+            let definition = node.definition();
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::Name(crate::NameEdit {
+                id: Some(id),
+                version: Some(node.binding_version()),
+                scope: definition.scope,
+                name: definition.name.clone(),
+                formula: None,
+            })))
+        })
+    }
+
     fn name_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |_, _, definition| {
             Ok(AutoValue::Bool(!definition.hidden))
