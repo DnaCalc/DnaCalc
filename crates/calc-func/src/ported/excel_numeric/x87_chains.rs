@@ -631,7 +631,11 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let sa = load(stirling_error(a));
     let sb = load(stirling_error(b));
     let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
-    let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
+    // One statement: Excel adds the two corrections in the register and stores only the difference
+    // (Excel 16.0.20625 through Touchstone, lane cbn1: NEGBINOM.DIST(144516, 133366, p, TRUE) at 13
+    // probabilities beside 0.48000465705034710, where the stored sum left u = EXP(-bc) one unit high
+    // and four answers 1 ulp low; 325 of 325 neighbouring (f, s, p) rows after, 321 before).
+    let bc = st(F::sub(&F::add(&sa, &sb, CW), &sab, CW));
     let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
     // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2 / dc-7me49): the right-associated pre-E0 product
     // `raw = st(t * st(u * summ))` flushes to 0.0 when `< DBL_MIN`, then multiplies by `E0`.

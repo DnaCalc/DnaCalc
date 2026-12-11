@@ -928,6 +928,24 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 through Touchstone (lane cbn1, run 3 probes2/negbinom.json): the cumulative at
+    /// f = 144516, s = 133366 near p = 0.48 goes through basym, whose Stirling corrections Excel adds in
+    /// the register before subtracting the third; storing the first sum left four of thirteen
+    /// probabilities 1 ulp low (the recorded row is the second).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn negbinom_cumulative_basym_adds_the_stirling_corrections_in_the_register() {
+        for &(p, expected) in &[
+            (0x3fdeb86573fd5f33_u64, 0x3fe0ed65cb5c51fe_u64),
+            (0x3fdeb86573fd5f38, 0x3fe0ed65cb5c56a3),
+            (0x3fdeb86573fd5f39, 0x3fe0ed65cb5c56a3),
+            (0x3fdeb86573fd5f3e, 0x3fe0ed65cb5c5b47),
+        ] {
+            let got = negbinom_dist_kernel(144516.0, 133366.0, f64::from_bits(p), true).unwrap().to_bits();
+            assert_eq!(got, expected, "p = {p:#018x}");
+        }
+    }
+
     /// Excel 16.0.20625.20174 through Touchstone (dc-j9k.821; smart fuzzer seed 20261212, cluster C01,
     /// 2,464 rows of Excel #NUM! where we answered 0): the cumulative at shapes beside 2^52 with fewer
     /// than 39 failures. The arm is bup then bgrat (`b0 = f + 1 < 40`, `b0 x0 > 0.7`, no swap while
