@@ -300,7 +300,7 @@ fn isodd(
 /// `apply` to the argument, or to each element of an array argument, giving the array of the
 /// results with each element's error in its place (see the module documentation). An element
 /// whose result is refused refuses the call.
-fn each(
+pub(super) fn each(
     site: &Site<'_>,
     argument: &CalcValue,
     services: &mut EvalServices<'_>,
@@ -499,7 +499,11 @@ fn one_cell(reference: &ReferenceLike) -> Option<GridArea> {
 
 /// The value of the cell `area` names, as the services' cell reader supplies it: the empty value
 /// for a cell it does not visit. The reference is argument 0.
-fn referenced(site: &Site<'_>, area: GridArea, services: &mut EvalServices<'_>) -> Step<CalcValue> {
+pub(super) fn referenced(
+    site: &Site<'_>,
+    area: GridArea,
+    services: &mut EvalServices<'_>,
+) -> Step<CalcValue> {
     let cells = reader(site, services, 0)?;
     let mut value = CalcValue::empty();
     read_reference(
