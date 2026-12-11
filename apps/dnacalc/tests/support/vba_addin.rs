@@ -90,6 +90,12 @@ pub fn workbook() -> Vec<u8> {
                      Public Sub MarkLegacyMenu()\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C5\").Value2 = 111\n\
                      End Sub\n\
+                     Public Sub MarkSavedToolbar()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C6\").Value2 = 117\n\
+                     End Sub\n\
+                     Public Sub MarkSavedToolbarControl(ByVal control As Office.IRibbonControl)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C7\").Value2 = control.Id & \":\" & control.Tag\n\
+                     End Sub\n\
                      Public Sub InitializeOlderRibbon(ByVal ribbon As Object)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 103\n\
                      End Sub\n",
@@ -100,7 +106,10 @@ pub fn workbook() -> Vec<u8> {
           <ribbon><tabs><tab idMso="TabFormulas">
             <group id="Witness" label="Witness">
               <button id="mark" tag="witness" getLabel="LabelRibbon" onAction="MarkRibbon"/>
-              <menu id="more" label="More"><button id="child" tag="menu" label="Run" onAction="MarkRibbon"/></menu>
+              <menu id="more" label="More">
+                <button id="child" tag="menu" label="Run" onAction="MarkRibbon"/>
+                <button id="badSignature" label="Requires Ribbon control" onAction="MarkSavedToolbar"/>
+              </menu>
               <toggleButton id="toggle" label="Toggle" onAction="ToggleRibbon"/>
               <comboBox id="choice" label="Choice" onChange="ChangeRibbonText"><item id="itemTwo" label="Two"/></comboBox>
             </group>
@@ -108,6 +117,13 @@ pub fn workbook() -> Vec<u8> {
               <button id="hidden" label="Hidden" onAction="MarkRibbon"/>
             </group>
           </tab></tabs></ribbon>
+        </customUI>"#),
+        saved_toolbar: Some(br#"<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui"
+            xmlns:w="PageFunctions.xlam">
+          <ribbon><qat><documentControls>
+            <button idQ="w:saveMacro" label="Saved macro" onAction="AddinFunctions.MarkSavedToolbar"/>
+            <button id="saveControl" label="Saved control callback" tag="toolbar" onAction="MarkSavedToolbarControl"/>
+          </documentControls></qat></ribbon>
         </customUI>"#),
     }).unwrap();
     as_addin(bytes)

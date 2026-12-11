@@ -92,6 +92,8 @@ pub struct SourceRibbon<'a> {
     pub office_2007: Option<&'a [u8]>,
     /// Office 2010 customUI (namespace 2009/07).
     pub office_2010: Option<&'a [u8]>,
+    /// A locally saved Quick Access Toolbar Customizations part.
+    pub saved_toolbar: Option<&'a [u8]>,
 }
 
 /// Write a blank VBA workbook containing the caller's RibbonX parts.

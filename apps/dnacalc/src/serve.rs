@@ -2033,6 +2033,14 @@ End Function
                     }).0
                 };
                 use wire::AddinRibbonAction::{Click, Text, Toggle};
+                assert_eq!(list.quick_access[0].controls[0].label, "Saved macro");
+                let invalid = ribbon(&mut owner, 18, "badSignature", Click);
+                assert!(matches!(invalid, FromServer::Failed { ref message, .. }
+                    if message == "Arguments"), "{invalid:?}");
+                for (id, control) in [(19, "w:saveMacro"), (20, "saveControl")] {
+                    let reply = ribbon(&mut owner, id, control, Click);
+                    assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
+                }
                 let hidden = ribbon(&mut owner, 10, "hidden", Click);
                 assert!(matches!(hidden, FromServer::Failed { message, .. }
                     if message.contains("unavailable")));
@@ -2064,7 +2072,9 @@ End Function
                     assert_eq!(output["value"]["value"], 45.0);
                     for (row, value) in [(2, serde_json::json!("child:menu")),
                         (3, serde_json::json!(true)), (4, serde_json::json!("Two")),
-                        (5, serde_json::json!(111.0))]
+                        (5, serde_json::json!(111.0)),
+                        (6, serde_json::json!(117.0)),
+                        (7, serde_json::json!("saveControl:toolbar"))]
                     {
                         let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
                         let cells = crate::session::project(session, vec![at]);
@@ -2074,6 +2084,7 @@ End Function
                 }).unwrap();
             } else {
                 assert!(list.ribbon.is_empty());
+                assert!(list.quick_access.is_empty());
                 let token = legacy_token.take().unwrap();
                 let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token });
                 assert!(matches!(reply, FromServer::Failed { .. }), "{reply:?}");

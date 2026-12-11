@@ -9,7 +9,7 @@ pub(crate) const REL_2006: &str =
     "http://schemas.microsoft.com/office/2006/relationships/ui/extensibility";
 pub(crate) const REL_2007: &str =
     "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility";
-const REL_QUICK_ACCESS: &str =
+pub(crate) const REL_QUICK_ACCESS: &str =
     "http://schemas.microsoft.com/office/2006/relationships/ui/userCustomization";
 
 /// The supported elements of the two Office RibbonX grammars.
@@ -138,6 +138,7 @@ pub struct RibbonElement {
     /// The role of the element.
     pub kind: RibbonKind,
     attributes: Vec<(String, String)>,
+    saved_toolbar: bool,
     /// Children in the order they appear in the XML.
     pub children: Vec<RibbonElement>,
 }
@@ -167,6 +168,11 @@ impl RibbonElement {
             .find_map(|name| self.attribute(name))
     }
 
+    /// Whether the button comes from the workbook's saved toolbar customization.
+    pub fn is_saved_toolbar_button(&self) -> bool {
+        self.saved_toolbar && self.kind == RibbonKind::Button
+    }
+
     /// Whether this tab set belongs to Excel's structured-table selection.
     pub fn is_table_tab_set(&self) -> bool {
         self.kind == RibbonKind::TabSet && self.attribute("idMso") == Some("TabSetTableToolsExcel")
@@ -192,7 +198,7 @@ impl RibbonDocument {
         let Some(relationships) = package.relationships_of(None) else {
             return Ok(None);
         };
-        let read = |kinds: &[&str]| {
+        let read = |kinds: &[&str], saved_toolbar| {
             kinds.iter().find_map(|kind| {
                 relationships
                     .items()
@@ -201,11 +207,11 @@ impl RibbonDocument {
                     .and_then(|rel| rel.resolved.as_deref())
             }).map(|target| {
                 let part = package.read_xml(target).map_err(|why| why.to_string())?;
-                Self::parse(&part)
+                Self::parse_part(&part, saved_toolbar)
             }).transpose()
         };
-        let ribbon = read(&[REL_2007, REL_2006])?;
-        let quick_access = read(&[REL_QUICK_ACCESS]).map(|customization| {
+        let ribbon = read(&[REL_2007, REL_2006], false)?;
+        let quick_access = read(&[REL_QUICK_ACCESS], true).map(|customization| {
             customization.map(|mut document| {
                 document.root.children.retain_mut(|element| {
                     element.children.retain(|child| child.kind == RibbonKind::QuickAccessToolbar);
@@ -227,6 +233,10 @@ impl RibbonDocument {
 
     /// Read the ribbon from a bounded XML part or the XML a COM add-in supplied.
     pub fn parse(part: &XmlPart) -> Result<Self, String> {
+        Self::parse_part(part, false)
+    }
+
+    fn parse_part(part: &XmlPart, saved_toolbar: bool) -> Result<Self, String> {
         let mut reader = part.reader();
         let Some(XmlEvent::Start(root)) = reader.next_event().map_err(|why| why.to_string())?
         else {
@@ -236,12 +246,13 @@ impl RibbonDocument {
             Some(ns @ (RIBBON_2006 | RIBBON_2009)) if root.name.local == "customUI" => ns,
             _ => return Err("expected a customUI document in an Office ribbon namespace".into()),
         };
-        let children = read_children(&mut reader, namespace, RibbonKind::CustomUi)?;
+        let children = read_children(&mut reader, namespace, RibbonKind::CustomUi, saved_toolbar)?;
         reader.next_event().map_err(|why| why.to_string())?;
         Ok(Self {
             root: RibbonElement {
                 kind: RibbonKind::CustomUi,
                 attributes: attributes(root.attributes),
+                saved_toolbar,
                 children,
             },
         })
@@ -260,6 +271,7 @@ fn read_children(
     reader: &mut XmlReader<'_>,
     namespace: &str,
     parent: RibbonKind,
+    saved_toolbar: bool,
 ) -> Result<Vec<RibbonElement>, String> {
     let mut children = Vec::new();
     loop {
@@ -273,7 +285,8 @@ fn read_children(
                     children.push(RibbonElement {
                         kind,
                         attributes: attributes(element.attributes),
-                        children: read_children(reader, namespace, kind)?,
+                        saved_toolbar,
+                        children: read_children(reader, namespace, kind, saved_toolbar)?,
                     });
                 } else {
                     reader.skip_element().map_err(|why| why.to_string())?;
@@ -305,26 +318,14 @@ mod tests {
         let primary = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Initialize"><ribbon><tabs/></ribbon></customUI>"#;
         let source = source_vba_package_with_ribbon(
             &[],
-            SourceRibbon { office_2007: None, office_2010: Some(primary) },
+            SourceRibbon {
+                office_2010: Some(primary),
+                saved_toolbar: Some(xml),
+                ..SourceRibbon::default()
+            },
         ).unwrap();
         let book = open(Arc::new(MemorySource::new(source)), &OpenPolicy::default()).unwrap();
-        let package = book.package();
-        let mut parts: Vec<_> = package.parts().iter().map(|part| {
-            (part.name(), package.read_part(part.name()).unwrap())
-        }).collect();
-        let content_types = package.content_types_xml().unwrap();
-        parts.push((content_types.name(), content_types.bytes().to_vec()));
-        let (_, relationships) = parts.iter_mut().find(|(name, _)| *name == "_rels/.rels").unwrap();
-        *relationships = String::from_utf8(std::mem::take(relationships)).unwrap().replace(
-            "</Relationships>",
-            r#"<Relationship Id="rIdSavedToolbar" Type="http://schemas.microsoft.com/office/2006/relationships/ui/userCustomization" Target="userCustomization/customUI.xml"/></Relationships>"#,
-        ).into_bytes();
-        parts.push(("userCustomization/customUI.xml", xml.to_vec()));
-        let archive = crate::save::new_archive(
-            &parts.iter().map(|(name, bytes)| (*name, bytes.as_slice())).collect::<Vec<_>>(),
-        ).unwrap();
-        let authored = open(Arc::new(MemorySource::new(archive)), &OpenPolicy::default()).unwrap();
-        let document = RibbonDocument::from_package(authored.package()).unwrap().unwrap();
+        let document = RibbonDocument::from_package(book.package()).unwrap().unwrap();
         assert_eq!(document.root.attribute("onLoad"), Some("Initialize"));
         let ribbon = &document.root.children[1];
         let toolbar = &ribbon.children[0];
@@ -354,6 +355,7 @@ mod tests {
                 SourceRibbon {
                     office_2007: Some(old),
                     office_2010,
+                    ..SourceRibbon::default()
                 },
             )
             .unwrap();

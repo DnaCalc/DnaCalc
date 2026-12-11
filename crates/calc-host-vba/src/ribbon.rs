@@ -77,6 +77,7 @@ impl AddinRibbon {
                 &model,
                 self.model.target.clone(),
                 &[],
+                false,
             )?;
         }
         self.initialized.set(true);
@@ -138,7 +139,9 @@ impl AddinRibbon {
             .handle(id)
             .ok_or("The workbook did not issue this ribbon control")?;
         let model: Rc<dyn ObjectModel> = self.model.clone();
-        events.run_ribbon_callback(session, callback, &model, handle, &args)?;
+        events.run_ribbon_callback(
+            session, callback, &model, handle, &args, element.is_saved_toolbar_button(),
+        )?;
         if let Some(value) = new_value {
             self.model.values.borrow_mut().insert(id.to_owned(), value);
         }

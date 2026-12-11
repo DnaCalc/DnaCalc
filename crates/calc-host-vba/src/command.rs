@@ -148,9 +148,14 @@ impl WorkbookEvents {
         model: &Rc<dyn calc_object_model::ObjectModel>,
         target: calc_object_model::ObjectRef,
         arguments: &[ProcedureArg],
+        saved_toolbar: bool,
     ) -> Result<(), String> {
         let entry = self.resolve(callback)?;
         self.automation.with_event_session(session, self.file_project, || {
+            // Excel can assign an ordinary workbook macro to a saved toolbar button.
+            if saved_toolbar && entry.parameters.is_empty() {
+                return self.project.run_procedure(&entry.module, &entry.name, &[], self.max_steps);
+            }
             self.project.run_object_callback(
                 &entry.module, &entry.name, model, target, arguments, self.max_steps,
             )

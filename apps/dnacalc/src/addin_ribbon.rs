@@ -265,6 +265,7 @@ mod tests {
             let source = source_vba_package_with_ribbon(&[], SourceRibbon {
                 office_2007: (!office_2010).then_some(xml.as_bytes()),
                 office_2010: office_2010.then_some(xml.as_bytes()),
+                ..SourceRibbon::default()
             }).unwrap();
             let book = open(Arc::new(MemorySource::new(source)), &OpenPolicy::default()).unwrap();
             let loaded = load(&book, &mut IdAllocator::new()).unwrap();
