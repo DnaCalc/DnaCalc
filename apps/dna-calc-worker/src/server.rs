@@ -1129,6 +1129,18 @@ impl Server {
                     },
                 )),
                 Request::Summary => Ok(Reply::Summary(self.summary())),
+                Request::ReportWindowVisibleRange { workbook, area: visible } => {
+                    if workbook == self.workbook {
+                        let visible = visible.map(area).transpose()?;
+                        if let Some(visible) = visible
+                            && self.book.host().model().sheet_by_id(visible.sheet()).is_none()
+                        {
+                            return Err("The workbook has no such worksheet".into());
+                        }
+                        self.runtime.report_window_visible_range(workbook, 1, visible);
+                    }
+                    Ok(Reply::WindowVisibleRangeReported)
+                }
                 Request::SetFocusCell { enabled } => {
                     use calc_host::automation::{Actor, AppCommand};
                     self.runtime.execute_app(Actor::User, AppCommand::SetFocusCell(enabled))

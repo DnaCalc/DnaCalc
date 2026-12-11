@@ -60,6 +60,7 @@ impl WorkbookAutomation {
         on("Window", "ActiveSheet", Get, Self::window_active_sheet);
         on("Window", "ActiveCell", Get, Self::window_active_cell);
         on("Window", "Selection", Get, Self::window_selection);
+        on("Window", "VisibleRange", Get, Self::window_visible_range);
         on("Window", "SelectedSheets", Get, Self::window_selected_sheets);
         on("Window", "Caption", Get, Self::window_book_member);
         on("Window", "Caption", Put, Self::window_put_caption);
@@ -299,6 +300,32 @@ impl WorkbookAutomation {
     fn window_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.own_selection(target, call)
     }
+
+    fn window_visible_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (window, sheet) = self.window_sheet(target)?;
+        let unavailable = || {
+            AutoError::not_modelled("Window.VisibleRange without a displayed worksheet viewport", REMAINDER)
+        };
+        let area = self.runtime().windows
+            .get(window)
+            .and_then(|record| record.visible_range)
+            .filter(|area| area.sheet() == sheet)
+            .ok_or_else(unavailable)?;
+        self.with_target(target, |access, _| {
+            let Access::Session(session, _) = access else {
+                return Err(unavailable());
+            };
+            let cell = self.window_view_cell(window, session);
+            let view = session.host().sheet_view_with(sheet, &cell).ok_or_else(unavailable)?;
+            if view.frozen.is_some() || view.split.is_some() {
+                return Err(AutoError::not_modelled("Window.VisibleRange with split or frozen panes", REMAINDER));
+            }
+            let reference = ReferenceLike::from_areas(vec![area]).map_err(|_| refused())?;
+            self.acquire(access, &reference, RangeAxis::Cells)
+        })
+    }
+
     /// Caption (the workbook's name), Type (xlWorkbook), WindowNumber (the one window), Visible and Activate.
     fn window_book_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

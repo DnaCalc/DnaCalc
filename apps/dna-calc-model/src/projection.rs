@@ -1094,6 +1094,8 @@ pub enum Request {
         patch: crate::format::FormatPatch,
     },
     Summary,
+    /// The displayed grid cells of the workbook's main window, measured by its page.
+    ReportWindowVisibleRange { workbook: u64, area: Option<Area> },
     /// Set worksheet Focus Cell highlighting for the application.
     SetFocusCell { enabled: bool },
     Command(CommandEnvelope),
@@ -2160,6 +2162,7 @@ pub enum Reply {
     FormatSelection(Result<crate::format::FormatSelection, String>),
     FormatPreview(Result<Cell, String>),
     Summary(Summary),
+    WindowVisibleRangeReported,
     FocusCellSet,
     Found(Result<Found, String>),
     SpecialCells(Result<Vec<Area>, String>),

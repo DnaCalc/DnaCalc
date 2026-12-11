@@ -47,6 +47,11 @@ impl PageMessage {
         })
     }
 
+    /// A geometry observation can update the window without activating its workbook.
+    pub fn reports_window_visible_range(&self) -> bool {
+        matches!(self.message.request, Request::ReportWindowVisibleRange { .. })
+    }
+
     /// Classifies platform services before the native compositor borrows the workbook server.
     pub fn desktop_command(&self, has_startup_file: bool) -> Option<DesktopCommand<'_>> {
         if self.bytes.is_none() {

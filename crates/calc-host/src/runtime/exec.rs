@@ -359,6 +359,14 @@ impl HostRuntime {
         self.windows.active(workbook)
     }
 
+    /// A window's displayed cells as measured by its front end. `None` clears the observation.
+    pub fn report_window_visible_range(&self, workbook: u64, window: u32, area: Option<calc_value::GridArea>) {
+        if self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook)).is_some() {
+            let id = crate::runtime::window_table::WindowId { workbook, number: window };
+            self.windows.update(id, |record| record.visible_range = area);
+        }
+    }
+
     /// Run a view command as `actor`. A workbook the runtime does not hold, or whose session is lent to
     /// running code, is refused (`busy`) and nothing changes.
     pub fn execute_view(&self, actor: Actor, command: ViewCommand) -> Result<(), AutoError> {

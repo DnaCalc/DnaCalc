@@ -866,19 +866,27 @@ impl Owner {
                 let skin = self.open_skin()?;
                 replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
             }
-            if matches!(
-                self.conns.get(&id).and_then(|c| c.channels.get(&channel)),
-                Some(Entry::Skin(..) | Entry::Legacy(_))
-            ) {
-                self.active = Some((id, channel));
-                if let Some(conn) = self.conns.get(&id) {
-                    self.forms.set_outlet(conn.out.clone());
+            let connection = self.conns.get_mut(&id);
+            let outlet = connection.as_ref().map(|conn| conn.out.clone());
+            match connection.and_then(|conn| conn.channels.get_mut(&channel)) {
+                Some(Entry::Skin(skin, _)) => {
+                    self.active = Some((id, channel));
+                    if let Some(outlet) = outlet {
+                        self.forms.set_outlet(outlet);
+                    }
+                    posts.extend(skin.handle_text(control, bytes));
                 }
-            }
-            match self.conns.get_mut(&id).and_then(|c| c.channels.get_mut(&channel)) {
-                Some(Entry::Skin(skin, _)) => posts.extend(skin.handle_text(control, bytes)),
                 Some(Entry::Legacy(server)) => {
                     let message = PageMessage::decode(control, bytes);
+                    if message.as_ref().is_ok_and(PageMessage::reports_window_visible_range) {
+                        let (reply, bytes) = message::answer(server, message);
+                        self.send(id, channel, vec![(reply, bytes)]);
+                        return Ok(());
+                    }
+                    self.active = Some((id, channel));
+                    if let Some(outlet) = outlet {
+                        self.forms.set_outlet(outlet);
+                    }
                     if let Ok(page) = &message
                         && let Some(DesktopCommand::Addin(command)) = page.desktop_command(false)
                     {
