@@ -11393,6 +11393,44 @@ fn forecast_ets_two_unequal_intervals_are_num() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20174 (dc-gsqva) uses staged square roots
+/// in the three T.TEST standard errors and in Z.TEST's sample count.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn hypothesis_tests_store_square_roots_from_x87() {
+    let decode = |values: [u64; 5]| values.map(f64::from_bits);
+    for (kind, left, right, expected) in [
+        (
+            1.0,
+            [0x3fff_8614_4481_9a88, 0x3ff8_8b4c_9161_a674, 0x3ffe_3956_e47a_b533, 0x3fe0_01a2_3c99_bff7, 0x3ff1_ff7d_6003_3a27],
+            [0xbfc6_1712_91d0_6c9c, 0xbff9_8650_361d_8f90, 0xbfcc_6784_1c58_6149, 0xbfdf_899c_bfe2_1aac, 0xbfc3_7313_3695_b05e],
+            0x3f7b_cf20_92ef_26ef,
+        ),
+        (
+            2.0,
+            [0x4001_35d9_549e_9655, 0x4006_a2ac_9533_43bc, 0x4008_04bd_5fd0_16e2, 0x4004_6b95_0281_82ba, 0x4009_afbc_343c_e30c],
+            [0xbfd6_544c_1369_0902, 0xbfe6_70b0_a0f6_1cd2, 0xc000_fcd8_dd36_5823, 0x3fe8_468d_4f67_47c4, 0xbff0_e7d6_6658_fc0c],
+            0x3f21_84a7_b2ba_988f,
+        ),
+        (
+            3.0,
+            [0x3ffb_13ad_890b_1e22, 0xc000_62b0_20d7_5c7e, 0x4012_5d1d_157a_8908, 0x3fda_86b1_5ff2_9329, 0xbff8_ec1e_68f9_85ad],
+            [0xbfeb_9e21_8376_9b24, 0xbfc7_7d0f_04b8_fdfe, 0xc005_21a2_7119_c00f, 0x3fb1_a698_2921_4c90, 0xbfe1_3775_bf32_0d9f],
+            0x3fd3_e341_8a89_7ea1,
+        ),
+    ] {
+        exact(
+            call("T.TEST", vec![col(&decode(left)), col(&decode(right)), n(2.0), n(kind)]),
+            f64::from_bits(expected),
+        );
+    }
+    let sample: Vec<_> = (1..=2435).map(f64::from).collect();
+    exact(
+        call("Z.TEST", vec![col(&sample), n(f64::from_bits(0x4093_0403_bedb_3d81)), n(f64::from_bits(0x404f_f743_3c2a_1936))]),
+        f64::from_bits(0x3fcc_47b7_fdcd_8bb3),
+    );
+}
+
 /// Excel 16.0.20625.20174 through Touchstone (jk1, dc-j9k.830): T.TEST stores each step of its
 /// beta argument from the x87: t^2, df + t^2, z = df / (df + t^2) and the complement 1 - z. The
 /// sweep's row (seed 16180743989583092602) was 10 ulp low with binary64 steps; its 1-3 ulp

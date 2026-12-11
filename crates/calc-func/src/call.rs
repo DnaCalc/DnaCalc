@@ -910,7 +910,7 @@ fn admit_argument(
 ///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
 ///   STANDARDIZE and WEIBULL);
 /// - domain checks and flushed products on the least subnormal (#NUM! in BETA.INV, BINOM.INV,
-///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB, SYD; +0 from SQRTPI);
+///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB and SYD);
 /// - kernel values: ERF's largest subnormal differs in the last bit,
 ///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, SERIESSUM, T.INV and TIME.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
@@ -961,7 +961,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
         ("SERIESSUM", &[(0, Positive)]),
         ("SLN", &[(2, Any)]),
-        ("SQRTPI", &[(0, Positive)]),
         ("STANDARDIZE", &[(2, Positive)]),
         ("SYD", &[(3, Positive)]),
         ("T.INV", &[(0, Positive)]),
