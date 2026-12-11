@@ -183,20 +183,19 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     // oracle's sheet dcj9k_statistics; the sorted sum matched 18), every value between the first
     // and the last kept value inclusive, then subtracts the copies of those two values that
     // belong to the trimmed ends: the low one's, then the high one's. Each step is an x87
-    // operation stored to binary64 with AVERAGE's final cancellation rule, and the division by
-    // the count is on the x87 (Excel 16.0.20625, lane fxd1 2026-12-11: sweep rows of dc-l5o5m;
-    // 2,692 of 2,692 random trimmed rows with repeated values, where skipping one occurrence of
-    // each trimmed value read 2,634).
+    // operation stored to binary64, and the division by the count is on the x87 (Excel
+    // 16.0.20625, lane fxd1 2026-12-11: sweep rows of dc-l5o5m; 2,692 of 2,692 random trimmed rows
+    // with repeated values, where skipping one occurrence of each trimmed value read 2,634).
+    // Unlike AVERAGE, the sum keeps a cancelled last addition: {2^53 - 1, -2^53} at 0 is -0.5
+    // (1,500 cancellation-rich rows; AVERAGE's final adjustment read 1,479).
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     let (low, high) = (sorted[each_side], sorted[sorted.len() - 1 - each_side]);
-    let (mut total, mut last_left) = (0.0, 0.0);
+    let mut total = 0.0;
     for &value in values.iter() {
         if low <= value && value <= high {
-            last_left = total;
             total = excel_x87_add(total, value);
         }
     }
-    let mut total = crate::adjust_final_sum(last_left, total);
     let surplus_low = sorted[..each_side].iter().filter(|&&v| v == low).count();
     let surplus_high = sorted[sorted.len() - each_side..].iter().filter(|&&v| v == high).count();
     for _ in 0..surplus_low {
@@ -231,6 +230,22 @@ mod tests {
         assert_eq!(trimmean_kernel(&mut repeated, 0.5).map(f64::to_bits), Ok(0xc07889ce6050c1cb));
         let mut subnormal = [-1.0, 1.0, 2.0 * f64::MIN_POSITIVE];
         assert_eq!(trimmean_kernel(&mut subnormal, 0.0).map(f64::to_bits), Ok(0));
+    }
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11, Touchstone): TRIMMEAN keeps a cancelled last
+    /// addition, which AVERAGE would set to 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn trimmean_keeps_a_cancelled_last_addition() {
+        let p = 2f64.powi(53);
+        let mut seven = [-1e10, -0.001, 1e-4, 1e-15, 1e10, p - 1.0, -p];
+        assert_eq!(trimmean_kernel(&mut seven, 0.0).map(f64::to_bits), Ok(0xbfc2492492492492));
+        let mut three = [3.0, p - 1.0, -p];
+        assert_eq!(trimmean_kernel(&mut three, 0.0).map(f64::to_bits), Ok(0x3fe5555555555555));
+        let mut pair = [-(p - 1.0), p];
+        assert_eq!(trimmean_kernel(&mut pair, 0.5).map(f64::to_bits), Ok(0x3fe0000000000000));
+        let mut ones = [1.0, 1.0 + 2f64.powi(-50), -1.0, -1.0];
+        assert_eq!(trimmean_kernel(&mut ones, 0.0).map(f64::to_bits), Ok(0x3cb0000000000000));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
