@@ -2756,6 +2756,24 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// An empty histogram bin's start is the step only when its window holds three or more filled bins:
+/// times -417.27, 70.17, 316.83, 473.07, 690.87, 913.37 reach the most (three intervals) only in the
+/// windows of empty bins 11 to 13, through bin 10 holding two of them and bin 14 one, and Excel's
+/// FORECAST.ETS is #NUM! (Touchstone, lane cbn1: 55 re-asked fuzz rows on such timelines).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_empty_bin_start_needs_three_filled_bins() {
+    let w = f64::from_bits;
+    error(
+        call("FORECAST.ETS", vec![
+            n(w(0x40d1450000000000)),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(0xc07a1466c3a2ac1a), w(0x4073cd524e828fd4), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ]),
+        Num,
+    );
+}
+
 /// The interval a filled histogram bin answers must itself hold the most: the bins whose starts lie
 /// within 10% of the interval, not of its bin's start (Gemini 4 Carbon round c-win1; Excel 16.0.20625
 /// through Touchstone, lane cbn1). Times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 put the

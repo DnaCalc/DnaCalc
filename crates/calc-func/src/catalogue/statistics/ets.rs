@@ -112,7 +112,8 @@ fn same_interval(a: f64, b: f64) -> bool {
 /// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
 /// (then the first) answers its earliest interval, else the first empty bin holding it answers its
 /// start, the filled bin's interval only if the bin starts within 10% of the interval itself hold
-/// the most; otherwise #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
+/// the most, the empty bin's start only if its window holds three or more filled bins; otherwise
+/// #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
 /// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
@@ -177,11 +178,19 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
             .sum();
         return (around >= most).then_some(interval);
     }
+    // An empty bin's start answers only when its window holds three or more filled bins, not the
+    // most intervals through a bin holding several (lane cbn1: times -417.27, 70.17, 316.83, 473.07,
+    // 690.87, 913.37 are #NUM! in Excel; 6,000 re-asked fuzz rows +55/-0, every measured step set
+    // unchanged).
     entries
         .iter()
         .copied()
         .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
         .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
+        .filter(|&k| {
+            let x = start(k);
+            filled.iter().filter(|bin| (0.9 * x..=1.1 * x).contains(&start(bin.0))).count() >= 3
+        })
         .map(start)
 }
 
