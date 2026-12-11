@@ -15,6 +15,12 @@ pub fn workbook() -> Vec<u8> {
                        Application.OnKey \"+^H\", \"MarkShortcut\"\n\
                        Application.OnKey \"^+k\", \"MarkShortcut\"\n\
                      End Sub\n\
+                     Private Sub Workbook_Activate()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"E1\").Value2 = \"Activate\"\n\
+                     End Sub\n\
+                     Private Sub Workbook_WindowActivate(ByVal Wn As Window)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"E2\").Value2 = \"WindowActivate\"\n\
+                     End Sub\n\
                      Private Sub Workbook_AddinInstall()\n\
                        ActiveWorkbook.Worksheets(1).Range(\"B2\").Value2 = 43\n\
                      End Sub\n\
@@ -28,6 +34,9 @@ pub fn workbook() -> Vec<u8> {
             source: "Private opened As String\n\
                      Private savedRibbon As Office.IRibbonUI\n\
                      Private ribbonClicks As Long\n\
+                     Public Sub Auto_Open()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"E3\").Value2 = \"Auto_Open\"\n\
+                     End Sub\n\
                      Public Sub RecordWorkbookNames()\n\
                        If ThisWorkbook.IsAddin Then\n\
                          opened = ThisWorkbook.Name & \"|\" & ActiveWorkbook.Name & \"|\" & Workbooks.Count\n\
