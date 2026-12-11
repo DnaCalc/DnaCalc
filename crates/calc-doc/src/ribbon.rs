@@ -144,6 +144,16 @@ pub struct RibbonElement {
 }
 
 impl RibbonElement {
+    /// Create a presentation item returned by an indexed RibbonX callback.
+    pub fn item(id: String, label: String) -> Self {
+        Self {
+            kind: RibbonKind::Item,
+            attributes: vec![("id".into(), id), ("label".into(), label)],
+            saved_toolbar: false,
+            children: Vec::new(),
+        }
+    }
+
     /// A property or a callback name as declared on this element.
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes

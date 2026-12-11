@@ -192,13 +192,14 @@ impl Drop for AddinRibbon {
 }
 
 type GetterValue = Result<Option<String>, String>;
+type GetterKey = (u64, &'static str, Option<usize>);
 
 struct RibbonUi {
     automation: Rc<WorkbookAutomation>,
     target: ObjectRef,
     live: Cell<bool>,
     controls: Vec<(String, String)>,
-    properties: RefCell<BTreeMap<(u64, &'static str), GetterValue>>,
+    properties: RefCell<BTreeMap<GetterKey, GetterValue>>,
     values: RefCell<BTreeMap<String, (&'static str, String)>>,
     revision: Cell<u64>,
 }
@@ -214,7 +215,7 @@ impl RibbonUi {
         self.revision.set(self.revision.get().wrapping_add(1));
         self.properties
             .borrow_mut()
-            .retain(|(control, _), _| token.is_some_and(|token| *control != token));
+            .retain(|(control, _, _), _| token.is_some_and(|token| *control != token));
     }
 }
 
@@ -335,7 +336,7 @@ impl AddinRibbon {
                 let Some(callback) = element.attribute(getter) else {
                     continue;
                 };
-                match self.get_property(events, session, &control, getter, callback) {
+                match self.get_property(events, session, &control, getter, callback, None) {
                     Ok(Some(value)) => element.set_attribute(attribute, value),
                     Ok(None) => {}
                     Err(error) => {
@@ -343,6 +344,13 @@ impl AddinRibbon {
                         element.set_attribute("enabled", "false".into());
                     }
                 }
+            }
+            if matches!(element.kind, RibbonKind::DropDown | RibbonKind::ComboBox)
+                && !matches!(element.attribute("visible"), Some("false" | "0"))
+                && let Err(error) = self.project_items(events, session, element, &control)
+            {
+                errors.push(format!("{id} items: {error}"));
+                element.set_attribute("enabled", "false".into());
             }
         }
         if element
@@ -352,8 +360,43 @@ impl AddinRibbon {
             return;
         }
         for child in &mut element.children {
-            self.project_element(events, session, child, errors);
+            if child.kind != RibbonKind::Item {
+                self.project_element(events, session, child, errors);
+            }
         }
+    }
+
+    fn project_items(
+        &self,
+        events: &WorkbookEvents,
+        session: &mut HostSession,
+        element: &mut RibbonElement,
+        control: &ObjectRef,
+    ) -> Result<(), String> {
+        let Some(callback) = element.attribute("getItemCount") else {
+            return Ok(());
+        };
+        let count = self.get_property(events, session, control, "getItemCount", callback, None)?
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|&value| value <= 1000)
+            .ok_or("getItemCount must return an integer from 0 to 1000")?;
+        let mut items = Vec::with_capacity(count);
+        for index in 0..count {
+            let mut item_property = |name| -> Result<String, String> {
+                let Some(callback) = element.attribute(name) else {
+                    return Ok(String::new());
+                };
+                self.get_property(events, session, control, name, callback, Some(index))
+                    .map(Option::unwrap_or_default)
+                    .map_err(|error| format!("{name}({index}): {error}"))
+            };
+            let id = item_property("getItemID")?;
+            let label = item_property("getItemLabel")?;
+            items.push(RibbonElement::item(id, label));
+        }
+        element.children.retain(|child| child.kind != RibbonKind::Item);
+        element.children.splice(..0, items);
+        Ok(())
     }
 
     fn get_property(
@@ -363,18 +406,20 @@ impl AddinRibbon {
         control: &calc_object_model::ObjectRef,
         name: &'static str,
         callback: &str,
+        index: Option<usize>,
     ) -> Result<Option<String>, String> {
         let ObjectKey::Host(token) = control.key else {
             return Err("The ribbon did not issue this control".into());
         };
-        let key = (token, name);
+        let key = (token, name, index);
         if let Some(value) = self.model.properties.borrow().get(&key).cloned() {
             return value;
         }
         let revision = self.model.revision.get();
         let model: Rc<dyn ObjectModel> = self.model.clone();
+        let argument = index.map(|index| ProcedureArg::Number(index as f64));
         let value = events
-            .run_ribbon_getter(session, callback, &model, control.clone())
+            .run_ribbon_getter(session, callback, &model, control.clone(), argument.as_slice())
             .and_then(|value| match value {
                 ProcedureResult::Empty => Ok(None),
                 ProcedureResult::Text(text) => Ok(Some(text)),

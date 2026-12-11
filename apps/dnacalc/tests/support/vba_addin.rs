@@ -62,6 +62,8 @@ pub fn workbook() -> Vec<u8> {
                        ribbonClicks = ribbonClicks + 1\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C2\").Value2 = control.Id & \":\" & control.Tag\n\
                        savedRibbon.InvalidateControl control.Id\n\
+                       savedRibbon.InvalidateControl \"dynamicChoice\"\n\
+                       savedRibbon.InvalidateControl \"dynamicCombo\"\n\
                      End Sub\n\
                      Public Sub LabelRibbon(ByVal control As Office.IRibbonControl, ByRef label As Variant)\n\
                        label = \"Mark \" & CStr(ribbonClicks)\n\
@@ -71,6 +73,21 @@ pub fn workbook() -> Vec<u8> {
                      End Sub\n\
                      Public Sub ChangeRibbonText(ByVal control As Office.IRibbonControl, ByVal text As String)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C4\").Value2 = text\n\
+                     End Sub\n\
+                     Public Sub ChoiceCount(ByVal control As Office.IRibbonControl, ByRef count As Variant)\n\
+                       count = 2 + ribbonClicks\n\
+                     End Sub\n\
+                     Public Sub ChoiceLabel(ByVal control As Office.IRibbonControl, ByVal index As Long, ByRef label As Variant)\n\
+                       label = \"Item \" & CStr(index + 1)\n\
+                     End Sub\n\
+                     Public Sub ChoiceId(ByVal control As Office.IRibbonControl, ByVal index As Long, ByRef id As Variant)\n\
+                       id = \"choice-\" & CStr(index)\n\
+                     End Sub\n\
+                     Public Sub WhichChoice(ByVal control As Office.IRibbonControl, ByRef selected As Variant)\n\
+                       selected = 1\n\
+                     End Sub\n\
+                     Public Sub MarkChoice(ByVal control As Office.IRibbonControl, ByVal id As String, ByVal index As Long)\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C9\").Value2 = id & \":\" & CStr(index)\n\
                      End Sub\n\
                      Public Sub PlaceLegacyMenu()\n\
                        Dim toolbar As Office.CommandBar\n\
@@ -115,6 +132,10 @@ pub fn workbook() -> Vec<u8> {
               </menu>
               <toggleButton id="toggle" label="Toggle" onAction="ToggleRibbon"/>
               <comboBox id="choice" label="Choice" onChange="ChangeRibbonText"><item id="itemTwo" label="Two"/></comboBox>
+              <dropDown id="dynamicChoice" label="Dynamic choices" getItemCount="ChoiceCount"
+                getItemLabel="ChoiceLabel" getItemID="ChoiceId" getSelectedItemIndex="WhichChoice" onAction="MarkChoice"/>
+              <comboBox id="dynamicCombo" label="Suggestions" getItemCount="ChoiceCount"
+                getItemLabel="ChoiceLabel" onChange="ChangeRibbonText"/>
             </group>
             <group id="Hidden" label="Hidden" visible="false">
               <button id="hidden" label="Hidden" onAction="MarkRibbon"/>
