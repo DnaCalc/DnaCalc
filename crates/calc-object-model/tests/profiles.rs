@@ -167,6 +167,8 @@ fn union_preserves_order_multiplicity_and_first_area_views() {
     let reversed = geometry::union(&[first, second]).unwrap();
     assert_eq!(geometry::count(&reversed, RangeAxis::Rows), 2);
     assert_eq!(geometry::count(&reversed, RangeAxis::Columns), 2);
+    let columns = geometry::item(&reversed, RangeAxis::Columns, &AutoValue::text("b"), &AutoValue::Missing).unwrap();
+    assert_eq!(geometry::address(&columns, Default::default(), None).unwrap(), "$C$2:$C$3");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

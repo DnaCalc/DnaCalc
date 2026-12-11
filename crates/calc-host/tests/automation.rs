@@ -2534,6 +2534,12 @@ fn worksheet_and_range_navigation_use_the_selected_object_and_tracked_geometry()
     let rows = obj(invoke(&model, &other_range, "Rows", vec![]).unwrap());
     let row = obj(invoke(&model, &rows, "Item", vec![AutoValue::I4(2)]).unwrap());
     assert_eq!(text(&model, &row, "Address"), "$B$3:$C$3");
+    let columns = obj(invoke(&model, &other_range, "Columns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::text("b")]).unwrap());
+    assert_eq!(text(&model, &column, "Address"), "$C$2:$C$3");
+    let all_columns = obj(invoke(&model, &other, "Columns", vec![]).unwrap());
+    let span = obj(invoke(&model, &all_columns, "_Default", vec![AutoValue::text("B:D")]).unwrap());
+    assert_eq!(text(&model, &span, "Address"), "$B:$D");
     let cells = obj(invoke(&model, &rows, "Cells", vec![]).unwrap());
     let cell = obj(invoke(&model, &cells, "Item", vec![AutoValue::I4(2)]).unwrap());
     assert_eq!(text(&model, &cell, "Address"), "$C$2");
