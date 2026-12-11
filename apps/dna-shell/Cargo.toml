@@ -16,8 +16,9 @@ serde_json = "=1.0.154"
 calc-skin = { path = "../../crates/calc-skin" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 dna-kit = { path = "../dna-kit" }
-# DomRect: the sheet tab menu's keyboard anchor (dc-s2xup); leptos builds web-sys natively too.
-web-sys = { version = "=0.3.94", features = ["DomRect", "Storage", "Window"] }
+# DomRect: the sheet tab menu's keyboard anchor (dc-s2xup); Clipboard to Navigator: the system
+# clipboard (dc-drsgm). leptos builds web-sys natively too.
+web-sys = { version = "=0.3.94", features = ["Clipboard", "ClipboardEvent", "DataTransfer", "DomRect", "EventTarget", "HtmlDocument", "Navigator", "Storage", "Window"] }
 
 # The session test drives the page core against the real workbook service.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

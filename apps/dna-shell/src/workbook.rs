@@ -20,6 +20,7 @@ mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
 mod studio;
+mod system_clipboard;
 mod view_requests;
 use proposals::Proposals;
 use studio::Studio;
@@ -1010,8 +1011,11 @@ pub fn workbook(
             if let Some(path) = path {
                 tip_path_changed(session, chrome.tips, stage_node, path);
             }
+        } else {
+            system_clipboard::after_key(session);
         }
     };
+    system_clipboard::install(session);
     // A key whose field has just left the page (the cell editor a frame redrew, or the one a
     // committed draft closed, before the stage takes the keys back) reaches only the document
     // body. It is the worksheet's key, as in Excel's window, where nothing typed is lost

@@ -1311,6 +1311,10 @@ Open the download page now?"
         if let Err(why) = web.disable_browser_keys() {
             eprintln!("dna-calc-desktop: {why}");
         }
+        // Paste from the ribbon or a menu reads the clipboard without a prompt, as Excel's does.
+        if let Err(why) = web.allow_clipboard_read("https://dnacalc.app") {
+            eprintln!("dna-calc-desktop: clipboard read: {why}");
+        }
         if o.no_print_ui {
             web.add_script("window.__dnacalcNoPrintUi = true;")?;
         }
