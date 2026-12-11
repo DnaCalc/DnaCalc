@@ -780,6 +780,8 @@ fn dry(opts: &Options) -> Result<(), String> {
         decimal_separator: Some(".".to_owned()),
         thousands_separator: Some(" ".to_owned()),
         locale: Some("en-ZA".to_owned()),
+        // A live visit takes Excel's TODAY(); the dry pass takes today's UTC date.
+        capture_date: Some(utc_timestamp_now()[..10].to_owned()),
         ..super::steer::touchstone_bulk_context()
     };
     let mut source = Source::new(opts, &spec)?;
@@ -849,7 +851,8 @@ fn dry(opts: &Options) -> Result<(), String> {
     for (t, args, ours) in times.iter().take(20) {
         println!(
             "{}",
-            json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours})
+            // An array answer (MUNIT, SEQUENCE) can run to gigabytes: print its start only.
+            json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours.chars().take(200).collect::<String>()})
         );
     }
     // dc-4pn60 (2): a refusal by our engine is our failure. Group them by fault and argument
@@ -882,11 +885,50 @@ fn probe(client: &Client) -> Result<Option<calc_verdict::WitnessInvocation>, Str
     let mut last = String::new();
     for _ in 0..4 {
         match active_touchstone_invocation(client, Priority::Bulk) {
-            Ok(invocation) => return Ok(invocation),
+            Ok(Some(mut invocation)) => {
+                invocation.capture_date = excel_today(client);
+                return Ok(Some(invocation));
+            }
+            Ok(None) => return Ok(None),
             Err(error) => last = error,
         }
     }
     Err(last)
+}
+
+/// Excel's own calendar date, TODAY() asked once at bulk priority: year-less date text such as
+/// "3/4" or "4-22" takes its year from it (dc-4pn60 (2): without it our engine refused VALUE,
+/// DATEVALUE, TIMEVALUE, NUMBERVALUE and the IM functions on such text, 20 to 70 cases in 20,000).
+/// None when Excel does not answer, and such text stays refused.
+fn excel_today(client: &Client) -> Option<String> {
+    let mut request = touchstone_client::Request::new("TODAY", vec![Vec::new()]);
+    request.priority = Some(Priority::Bulk);
+    let reply = client
+        .submit(request)
+        .and_then(|handle| handle.wait_timeout(std::time::Duration::from_secs(60)))
+        .ok()?;
+    let touchstone_client::Answer::Number(bits) = reply.rows.first()? else {
+        return None;
+    };
+    serial_date(f64::from_bits(*bits))
+}
+
+/// `YYYY-MM-DD` of a 1900-system serial after 1900-02-28 (serial 61 is 1900-03-01).
+fn serial_date(serial: f64) -> Option<String> {
+    if !(61.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    // Days since 1970-01-01, then the proleptic Gregorian civil date.
+    let z = serial.floor() as i64 - 25_569 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
 /// The probe's answer, reused for 15 minutes from `<out>/probe-cache.json`: a visit's own heavy
@@ -1917,6 +1959,16 @@ mod tests {
             assert_eq!(case.prediction, alone);
         }
         assert_eq!(evaluate_ours("ABS", &mut [], &context, 4).0.len(), 0);
+    }
+
+    #[test]
+    fn excel_serials_read_as_calendar_dates() {
+        assert_eq!(serial_date(61.0).as_deref(), Some("1900-03-01"));
+        assert_eq!(serial_date(25_569.0).as_deref(), Some("1970-01-01"));
+        assert_eq!(serial_date(46_367.0).as_deref(), Some("2026-12-11"));
+        assert_eq!(serial_date(46_387.75).as_deref(), Some("2026-12-31"));
+        assert_eq!(serial_date(46_388.0).as_deref(), Some("2027-01-01"));
+        assert_eq!(serial_date(60.0), None);
     }
 
     #[test]
