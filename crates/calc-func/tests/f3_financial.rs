@@ -406,6 +406,43 @@ fn rate_retains_last_finite_iterate_at_zero_asymptote() {
     error(call("RATE", vec![n(-9.269189098231718e-6), n(0.0), n(-46.717097843305744), n(-0.00013582248485746642), n(0.0), n(10.0)]), Num);
 }
 
+/// dc-resyx, Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): from these guesses the secant
+/// search grows the rate about 35-fold a step; where its 200th step's quotient overflows with a
+/// finite numerator Excel publishes the rate the search reached (sf2-RATE-03275, guesses 0.5 to 3),
+/// while the same overflow one step earlier (guesses 50, 100) and an overflowing numerator (guess
+/// 5) stay #NUM!. 17 guesses asked, 17 matched.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_publishes_the_rate_where_its_last_step_overflows() {
+    let bits = |h: u64| f64::from_bits(h);
+    let args = |guess: f64| {
+        vec![
+            n(bits(0xbf80_7544_3601_5ff8)),
+            n(bits(0x405f_8861_b82d_b2a4)),
+            n(bits(0x3fed_bc81_c513_aef4)),
+            n(bits(0x405f_8861_bbe6_deec)),
+            n(1.0),
+            n(guess),
+        ]
+    };
+    for (guess, expected) in [
+        (bits(0x3ff3_9ec3_78ce_f7ab), Some(0x7fbe_5b12_809c_1b76_u64)),
+        (0.5, Some(0x7fb6_e86d_41fb_48f9)),
+        (3.0, Some(0x7fc7_c414_4c55_8948)),
+        (0.0, Some(0x7fb1_7a56_132e_f29b)),
+        (-0.5, Some(0x7fa7_0589_3df5_e6c0)),
+        (5.0, None),
+        (50.0, None),
+        (100.0, None),
+    ] {
+        let result = call("RATE", args(guess));
+        match expected {
+            Some(expected) => exact(result, bits(expected)),
+            None => error(result, Num),
+        }
+    }
+}
+
 /// dc-iuwct.11, Excel 16.0.20527 (Touchstone, 2026-11-20). These flows exercise
 /// the balance at +infinity when the secant quotient overflows. With huge negative
 /// periods and guess zero, the rates coincide at 0.001 and the previous rate moves to 0.002.

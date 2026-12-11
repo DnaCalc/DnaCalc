@@ -634,6 +634,11 @@ fn rate_secant(
             (value_before, _) = balance(before)?;
             continue;
         }
+        // Excel 16.0.20625 (dc-resyx, 17 of 17 guesses): an overflowing quotient at the budget's
+        // last step publishes the rate the search reached; one step earlier it is #NUM!.
+        if !quotient.is_finite() && iter == 199 {
+            return Ok(current);
+        }
         let next = excel_x87_sub(current, quotient);
         if !next.is_finite() {
             if tracing {
