@@ -530,6 +530,24 @@ better program to protect a count.
     and "bank +1" is a lottery ticket. Quote the gains and losses of the function's recipe batches
     before and after the change (`batch diff` once GB.2, dc-f6yns, lands), list the lost rows,
     and keep the bank for what it is good at: a named regression the next change must not break.
+81. **Vary an argument the reading should not see.** PERCENTRANK at 17 to 300 significant places
+    published one rank with different 15th digits: the 15 digits are read from `rank * 10^places`
+    (an x87 product, stored), not from the rank. Rank formulas scored against the wrong reading
+    topped at 14,963 of 15,000; with the right one the plain binary64 rank read 15,000 (lane fxd1,
+    dc-97kwk). When a reading's error looks like noise below one ulp, ask the same value under
+    every value of a "cosmetic" argument first.
+82. **Use the oracle's own rounding function to read a hidden double.** Excel's ROUNDDOWN at the
+    same places, given our rank nudged by -3..3 ulps, said which neighbour Excel's PERCENTRANK
+    held on every row (366 rows +1, 94 rows -1). That located the fault (it was not the rank) in
+    one batch of 5,400 questions.
+83. **A duplicate value is a probe of the summation order.** TRIMMEAN with repeated values
+    matched no ordering of the kept values at all (four equal values did not give that value
+    back); the program sums every value between the cuts and subtracts the surplus copies of the
+    cut values (2,692 of 2,692). Feed data with ties to any trimmed, ranked or sorted reduction.
+84. **An answer that depends on the order of the inputs names a one-pass program.** PERCENTRANK's
+    #NUM!/#DIV/0! for distances beyond DBL_MAX changed with the order of two equal-role values
+    (216 of 216 permutations): the first overflowing value met in the given order decides.
+    Permute the inputs of any row whose error class surprises before fitting a rule on sorted data.
 
 ## Traps we fell into
 

@@ -480,6 +480,14 @@ pub fn confidence_norm_kernel(
 mod tests {
     use super::*;
 
+    /// The tiny GAUSS branch forms `z` with the x87 product (dc-j9k.6, Excel 16.0.20625 through
+    /// Touchstone, the sweep's row; one ulp low with the binary64 product).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn gauss_tiny_branch_takes_the_x87_normal_argument() {
+        assert_eq!(identified_gauss(-3.896451098713304e-240).to_bits(), 0x8e24baf5ad9fc019);
+    }
+
     fn assert_bits(actual: f64, expected_bits: u64) {
         assert_eq!(
             actual.to_bits(),
