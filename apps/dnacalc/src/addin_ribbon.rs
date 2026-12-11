@@ -1,6 +1,7 @@
 //! Page projection of the controls in a loaded workbook RibbonX part.
 use calc_host_vba::{RibbonDocument, RibbonElement, RibbonKind};
 use dna_calc_protocol::{
+    AddinFileCommand,
     AddinRibbonContext, AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonSource, AddinRibbonTab,
     AddinWorksheetMenu, WorksheetMenuTarget,
 };
@@ -64,6 +65,25 @@ pub(crate) fn quick_access(addin: &str, document: &RibbonDocument) -> Vec<AddinR
                 source: source.clone(),
                 label: String::new(),
                 controls,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn file_commands(addin: &str, document: &RibbonDocument) -> Vec<AddinFileCommand> {
+    document.root.children_of(RibbonKind::Backstage)
+        .filter(|backstage| shown(backstage))
+        .flat_map(|backstage| backstage.children_of(RibbonKind::Button))
+        .filter(|button| shown(button))
+        .filter_map(|button| {
+            let id = button.id()?;
+            Some(AddinFileCommand {
+                path: addin.to_owned(),
+                id: id.to_owned(),
+                label: label(button),
+                enabled: button.attribute("onAction").is_some()
+                    && !matches!(button.attribute("enabled"), Some("false" | "0")),
+                definitive: matches!(button.attribute("isDefinitive"), Some("true" | "1")),
             })
         })
         .collect()

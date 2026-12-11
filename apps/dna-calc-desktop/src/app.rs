@@ -869,12 +869,7 @@ impl App {
             .map(|(path, functions)| (path, "xlam", functions));
         wire::AddinList {
             native: true,
-            native_load_note: None,
             cancelled,
-            vba_levels: Vec::new(),
-            ribbon: Vec::new(),
-            quick_access: Vec::new(),
-            command_bar_popup: None,
             loaded: xlls
                 .chain(xlams)
                 .map(|(path, kind, functions)| wire::LoadedAddin {
@@ -888,6 +883,7 @@ impl App {
                     functions,
                 })
                 .collect(),
+            ..Default::default()
         }
     }
 

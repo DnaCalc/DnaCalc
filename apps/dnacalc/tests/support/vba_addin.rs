@@ -152,6 +152,12 @@ pub fn workbook() -> Vec<u8> {
               <button id="hidden" label="Hidden" onAction="MarkRibbon"/>
             </group>
           </tab></tabs></ribbon>
+          <backstage>
+            <button id="markFile" label="Mark file" tag="file" onAction="MarkWorksheetMenu"/>
+            <button id="finishFile" label="Finish file command" tag="finish" isDefinitive="true" onAction="MarkWorksheetMenu"/>
+            <button id="disabledFile" label="Disabled file command" enabled="false" onAction="MarkWorksheetMenu"/>
+            <button id="hiddenFile" label="Hidden file command" visible="false" onAction="MarkWorksheetMenu"/>
+          </backstage>
           <contextMenus>
             <contextMenu idMso="ContextMenuCell">
               <menuSeparator id="cellSeparator"/>
