@@ -21970,6 +21970,28 @@ fn dc_xki2a__unprotect_checks_the_legacy_verifier_a_file_holds() {
     check_unprotect_from_file(r#"password="CF7A""#, "123");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbook_protect_structure_reports_the_saved_workbook_flag() {
+    use xls_kit::{Sheet, record, xls};
+
+    for (records, protected) in [
+        (Vec::new(), false),
+        (record(0x0019, &1u16.to_le_bytes()), false), // WINDOWPROTECT
+        (record(0x0012, &1u16.to_le_bytes()), true),  // PROTECT
+    ] {
+        let package = xls(false, &records, &[Sheet::worksheet("Book", Vec::new())]);
+        let (_, model) = setup_session(HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap());
+        let workbook = model.workbook_object().unwrap();
+        let value = invoke(&model, &workbook, "ProtectStructure", vec![]).unwrap();
+        assert!(matches!(value, AutoValue::Bool(actual) if actual == protected), "{value:?}");
+    }
+}
+
 fn check_unprotect_from_file(hash_attributes: &str, password: &str) {
     let blank = blank_package();
     let archive = existing_wire_support::parse_zip(&blank);
