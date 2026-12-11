@@ -17,8 +17,10 @@ pub(super) fn canonical_key(text: &str) -> Option<String> {
         key = &key[1..];
     }
 
+    // Excel treats a bare capital letter as the shifted letter key.
+    let implicit_shift = matches!(key.as_bytes(), [b'A'..=b'Z']);
     let mut chord: String = modifiers.into_iter()
-        .filter_map(|(modifier, present)| present.then_some(modifier))
+        .filter_map(|(modifier, present)| (present || modifier == '+' && implicit_shift).then_some(modifier))
         .collect();
     if key == "~" {
         chord.push_str("{RETURN}");
@@ -67,5 +69,19 @@ fn push_character(chord: &mut String, character: char) {
         chord.push('}');
     } else {
         chord.push(character.to_ascii_lowercase());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn addin_compatibility_uppercase_onkey_letters_add_shift() {
+        assert_eq!(canonical_key("^J").as_deref(), Some("^+j"));
+        assert_eq!(canonical_key("^+J").as_deref(), Some("^+j"));
+        assert_eq!(canonical_key("^j").as_deref(), Some("^j"));
+        assert_eq!(canonical_key("^{F12}").as_deref(), Some("^{F12}"));
     }
 }
