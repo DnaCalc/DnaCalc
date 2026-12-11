@@ -2549,6 +2549,25 @@ fn ets_confint_inside_the_last_interval_is_zero_on_uneven_timelines() {
     exact(call("FORECAST.ETS.CONFINT", vec![n(b(0x404e3ac869254efd)), values, times]), 0.0);
 }
 
+/// An unordered timeline forecasts within one step before its first time as a sorted one does
+/// (lane cbn1, a recorded sweep row: times -24.39, 402.99, 185.14, 418.33 at target -25.69; 205
+/// such rows were refused as unfinished).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
+    let w = f64::from_bits;
+    let values = col(&[
+        w(0xc08e773457d8e6c1), w(0x404bb50e1dba0a20), w(0x4082b3831a756cc0), w(0x408905eeb51d9516),
+    ]);
+    let times = col(&[
+        w(0xc03863e6cdf5ba00), w(0x40792fe3512370d8), w(0x4067249b7064a1f4), w(0x407a253d9a236044),
+    ]);
+    exact(
+        call("FORECAST.ETS", vec![n(w(0xc039affbe8000000)), values, times, b(true)]),
+        w(0xc08f030409074f68),
+    );
+}
+
 /// From period five on, the autocorrelation peak's window stops two lags short of the doubled
 /// period (dc-j9k.839, lane cbn1): fourteen-point series whose periodogram peaks at frequency 3
 /// are period 4 in Excel, where the window to lag 9 made them 5.

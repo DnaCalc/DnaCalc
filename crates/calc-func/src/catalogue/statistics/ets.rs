@@ -2198,15 +2198,14 @@ pub(super) fn evaluate(
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
     if target < series.first {
-        // A reversed input timeline can admit extrapolation before its minimum
-        // where an ascending one returns NUM. Its admission rule is still open.
-        if !series.ordered {
-            return Err(unfinished(site));
-        }
+        // An unordered timeline forecasts within one step before its first time as a sorted one
+        // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33). Further
+        // before it, and for the other outputs, it can admit extrapolation where an ascending one
+        // returns NUM; that admission rule is still open.
         // Touchstone (eng21): within one step before the first timestamp the
         // forecast interpolates towards the backward extrapolation at
         // first - step; at or before that point it is NUM.
-        if output != Output::Forecast {
+        if output != Output::Forecast && series.ordered {
             return fail(WorksheetErrorCode::Num);
         }
         // Excel measures prehistory from the last timestamp ((target - last)/step - first_horizon):
@@ -2214,6 +2213,9 @@ pub(super) fn evaluate(
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
         let first_horizon = -((series.values.len() - 1) as f64);
         let along = (target - series.last) / series.step - first_horizon;
+        if !series.ordered && (output != Output::Forecast || along < -0.999) {
+            return Err(unfinished(site));
+        }
         if along < -0.999 {
             return fail(WorksheetErrorCode::Num);
         }
