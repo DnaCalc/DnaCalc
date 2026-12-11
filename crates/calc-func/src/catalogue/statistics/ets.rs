@@ -473,6 +473,7 @@ fn prepare(
     // Excel measures the forecast horizon from the first timestamp in the last
     // fitted slot (dc-j9k.838). Later timestamps can collapse into that slot.
     let last = times[positions.partition_point(|&position| position < last_position)];
+    let slotted: Vec<(f64, usize)> = times.iter().copied().zip(positions.iter().copied()).collect();
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
     let pairs: Vec<_> = pairs
@@ -535,7 +536,20 @@ fn prepare(
     completed.push(values[0]);
     for (i, pair) in positions.windows(2).enumerate() {
         let gap = pair[1] - pair[0];
+        let anchored = if gap > 1 && completion != 0.0 {
+            completion_origin(&slotted, pair[0], pair[1], step)
+        } else {
+            None
+        };
+        if anchored.is_some() {
+            preparation_exact = false;
+        }
         for j in 1..gap {
+            if let Some(origin) = anchored {
+                let fraction = ((pair[0] + j) as f64 - origin) / (pair[1] as f64 - origin);
+                completed.push(values[i] + (values[i + 1] - values[i]) * fraction);
+                continue;
+            }
             if completion != 0.0 {
                 let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
                     let fraction = exact_ratio(j as f64, gap as f64)?;
@@ -567,6 +581,32 @@ fn prepare(
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
+}
+
+/// Where a run of missing slots is completed from: the real position of the last time before it,
+/// when a later time anchors the grid (dc-d53zp; lane cbn1, from Excel's answers). Of the times
+/// after the first time beyond the run, the one closest to a whole number of steps from the time
+/// before the run (the earliest on ties) anchors when it lies within a tenth of a step of it; the
+/// time before the run then sits `(t - anchor) / step` from the anchor's slot, the time beyond at its
+/// own slot, and each missing slot interpolates linearly between them. Otherwise (`None`) the
+/// missing slots are the plain average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step
+/// 0.999) complete slot 2 at the fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to
+/// the bit); 236 re-asked fuzz timelines each fit exactly one anchor, which this rule picks (the next
+/// time itself must not anchor: 0.092 of a step from the grid it would give 0.522 where Excel
+/// averages; 0.0878 from a later time anchors, 0.188 does not).
+fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<f64> {
+    let previous = slotted.iter().rev().find(|time| time.1 == before)?.0;
+    let next = slotted.iter().position(|time| time.1 == after)?;
+    let mut closest: Option<(f64, f64, usize)> = None;
+    for &(time, slot) in &slotted[next + 1..] {
+        let steps = (time - previous) / step - (slot - before) as f64;
+        let distance = (steps - steps.round()).abs();
+        if closest.is_none_or(|best| distance < best.0) {
+            closest = Some((distance, time, slot));
+        }
+    }
+    let (distance, anchor, slot) = closest?;
+    (distance <= 0.1).then(|| slot as f64 + (previous - anchor) / step)
 }
 
 /// The slots of a timeline given out of order: its distinct times are placed in the order given,

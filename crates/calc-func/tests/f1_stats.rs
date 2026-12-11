@@ -2778,6 +2778,40 @@ fn ets_unordered_timeline_is_slotted_in_the_order_given() {
     exact(smape(0xc07882c4e8fa6825, 0xc06b07ff37a11e4e), w(0x3fb913b8e4763672));
 }
 
+/// A missing slot is completed from the grid of a later time that lies within a tenth of a step of
+/// a whole number of steps from the time before the gap (lane cbn1): times 1, 2, 4.001, 5, 6 (step
+/// 0.999) complete slot 2 at 1002/2001 of the way from 2 to 4.001 (recorded rows, 4.002 and 4.01
+/// alike); times -417.27, 70.17, 315.86, 473.06, 690.87, 913.37 (step 225.74, given out of order)
+/// complete slot 1 from 473.06's grid, where the plain average answers 4% off; with 326.77 for
+/// 315.86 no later time is within a tenth of a step and Excel answers the plain average.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_missing_slot_completes_from_an_anchoring_later_time() {
+    let w = f64::from_bits;
+    let values = || {
+        col(&[w(0x3fea365b7fc34447), w(0x4001275a8a212982), w(0x400a2c3a625cb324), w(0x400f9b00a1dd19ba), w(0x4014570d794d98ef)])
+    };
+    for (third, expected) in [
+        (0x4010010624dd2f1b, 0x40156e3098135c41),
+        (0x4010020c49ba5e35, 0x40156f638bc32e54),
+        (0x40100a3d70a3d70a, 0x4015a3c29e8b8569),
+    ] {
+        exact(
+            call("FORECAST.ETS", vec![n(7.0), values(), col(&[1.0, 2.0, w(third), 5.0, 6.0])]),
+            w(expected),
+        );
+    }
+    let cluster = |target: u64, second: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(target)),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(0xc07a1466c3a2ac1a), w(second), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ])
+    };
+    exact(cluster(0x40cf15cccccccccd, 0x4073bdd3a31b520a), w(0x40c49b63280bb0a5));
+    exact(cluster(0x40d14c8000000000, 0x40746c416bb11594), w(0x40c620dea7c54812));
+}
+
 /// An empty histogram bin's start is the step only when its window holds three or more filled bins:
 /// times -417.27, 70.17, 316.83, 473.07, 690.87, 913.37 reach the most (three intervals) only in the
 /// windows of empty bins 11 to 13, through bin 10 holding two of them and bin 14 one, and Excel's
