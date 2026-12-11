@@ -983,13 +983,9 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
             },
         );
     }
-    // Measured differences whose kernels are not aligned yet stay typed refusals: GAMMALN of a
-    // positive subnormal is -ln x in Excel (owner dc-0nrwp, in the refusal table).
-    for x in [PU, PX] {
-        assert!(
-            eval_formula(&format!("=GAMMALN({x})")).is_err(),
-            "GAMMALN({x}) stays refused"
-        );
+    // Touchstone Excel 16.0.20625 returns -LN(x) for a positive computed subnormal (dc-0nrwp).
+    for (x, expected) in [(PU, 0x4087_4385_446d_71c3), (PX, 0x4086_232b_dd7a_bcd2)] {
+        assert_bits(&format!("=GAMMALN({x})"), expected);
     }
 }
 

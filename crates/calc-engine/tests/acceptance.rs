@@ -2121,6 +2121,7 @@ fn ceng_m1_2__chain_recalculates() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn ceng_m1_2__wrong_cache_not_pass() {
     const CASE: &str = "ceng_m1_2__wrong_cache_not_pass";
+    const REFUSED_SERIES: &str = "SERIESSUM((POWER(2,-1022)*(1+POWER(2,-52))-POWER(2,-1022)),0,1,{1,2})";
     let mut ids: IdAllocator<SheetId> = IdAllocator::new();
     let data = ids.issue().unwrap();
     let calc = ids.issue().unwrap();
@@ -2138,9 +2139,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(1, 1), formula("Data!A1*Data!A2")),
             set(c(2, 1), formula("A1+Data!A1")),
             set(c(3, 1), formula("IF(A2>10,\"big\",\"small\")")),
-            // GAMMALN still refuses a positive computed subnormal at its argument (dc-0nrwp; Excel
-            // gives -ln x). LN, this row's call before, now calculates it (dc-vs2xl.5).
-            set(c(4, 1), formula("GAMMALN(EXP(-745))")),
+            // SERIESSUM still refuses a positive computed subnormal (dc-0nrwp).
+            set(c(4, 1), formula(REFUSED_SERIES)),
             set(c(5, 1), formula("A4+1")),
             // A reference to another workbook (L3 binds 3-D references, which this row held
             // before; external references stay refused).
@@ -2148,11 +2148,11 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(7, 1), unpaired),
             set(c(8, 1), formula("0.1+0.2-0.3")),
             // A formula that reads Data!A1 and Data!A2 and is refused when it runs: Calc!A4's
-            // unmodelled GAMMALN on a subnormal. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
+            // unmodelled SERIESSUM on a subnormal. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
             // before, is one Excel refuses to enter, since COUNTIFS's range takes only a reference
             // (dc-mx3x); XLOOKUP's lookup array and CHISQ.TEST's ranges, before that, were measured
             // by L3 and dc-10y and lift.)
-            set(c(9, 1), formula("Data!A1*Data!A2*0+GAMMALN(EXP(-745))")),
+            set(c(9, 1), formula(&format!("Data!A1*Data!A2*0+{REFUSED_SERIES}"))),
             set(c(1, 3), formula("A2*2")),
         ],
     );
@@ -2173,10 +2173,9 @@ fn ceng_m1_2__wrong_cache_not_pass() {
         c(9, 1),
     ];
 
-    // Calc!A4's cache holds Excel's GAMMALN(EXP(-745)) result (Excel 16.0.20625.20142, na5
-    // sweep1). A correct cache still cannot count as a calculation. The other arithmetic caches
-    // use the values below.
-    let excel_gammaln = f64::from_bits(0x4087_4385_446d_71c3);
+    // na5-sweep1-1120 records Excel's SERIESSUM result, 1 (Excel 16.0.20625.20142).
+    // A correct cache still cannot count as a calculation.
+    let excel_series = 1.0;
     let part = Arc::new(SourcePart::new(
         "xl/worksheets/sheet2.xml".to_owned(),
         0x5EED_CAFE,
@@ -2198,8 +2197,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
         (c(1, 1), cached_number(999.0)),
         (c(2, 1), cached_number(999.0)),
         (c(3, 1), cached_text("wrong")),
-        (c(4, 1), cached_number(excel_gammaln)),
-        (c(5, 1), cached_number(excel_gammaln + 1.0)),
+        (c(4, 1), cached_number(excel_series)),
+        (c(5, 1), cached_number(excel_series + 1.0)),
         (c(6, 1), cached_number(999.0)),
         (c(7, 1), cached_text("wrong")),
         (c(8, 1), cached_number(999.0)),
@@ -2209,8 +2208,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
     let cache_values = [
         CalcValue::number(999.0),
         excel_text("wrong"),
-        CalcValue::number(excel_gammaln),
-        CalcValue::number(excel_gammaln + 1.0),
+        CalcValue::number(excel_series),
+        CalcValue::number(excel_series + 1.0),
     ];
     assert_eq!(
         EngineState::with_file_caches(&root1, [(d(1, 1), cached_number(3.0))]).err(),
@@ -2393,7 +2392,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
     assert!(reads.contains(&read(c(1, 3), cell_area(c(2, 1)), vec![values(&[15.0])])));
     assert!(reads.contains(&read(c(5, 1), cell_area(c(4, 1)), vec![Run::Missing(1)])));
     note!(
-        "{CASE}: 10 formulas opened with FileCached results; 0 counted calculated before the first recalculation, 4 after it (the hand-derived 12, 15, \"big\" and 30), 6 typed refusals with no value (two LN calls with subnormal input among them), and no read handed over a cache"
+        "{CASE}: 10 formulas opened with FileCached results; 0 counted calculated before the first recalculation, 5 after it (12, 15, \"big\", 30 and 0), 5 typed refusals with no value, and no read handed over a cache"
     );
     note!(
         "ACCEPT-NOTE: {CASE}: NotModeled::Result (an array, callable, reference, empty or non-finite result) is not reachable through CalcFml's evaluator today (IF gives 0 for an omitted branch, and arithmetic overflow is calc-func's #NUM!); calc-engine's unit test result::tests::only_scalar_values_are_published exercises it"
