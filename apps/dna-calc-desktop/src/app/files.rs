@@ -139,13 +139,24 @@ impl App {
     /// Writes the workbook on show to `path` in `format`; it then has that name and place.
     fn write_shown(&self, path: &Path, format: SpreadsheetFormat) -> Result<bool, String> {
         let full_name = path.to_string_lossy().into_owned();
-        {
+        let classic = {
             let skin = self.skin.try_borrow().map_err(|_| busy())?;
-            if let Some(primary) = skin.primary() {
-                let host = primary.host();
-                host.file().ok_or_else(busy)?;
-                return host.save_as(&full_name, format, |bytes| write_replacing(path, bytes));
+            match skin.primary() {
+                Some(primary) => {
+                    let host = primary.host();
+                    host.file().ok_or_else(busy)?;
+                    Some(host.save_as(&full_name, format, |bytes| write_replacing(path, bytes)))
+                }
+                None => None,
             }
+        };
+        if let Some(saved) = classic {
+            // Its name and folder changed: the object model and the COM registration follow.
+            if saved == Ok(true) {
+                self.classic_seen.replace(None);
+                self.sync_classic_automation();
+            }
+            return saved;
         }
         {
             let mut server = self.server.try_borrow_mut().map_err(|_| busy())?;

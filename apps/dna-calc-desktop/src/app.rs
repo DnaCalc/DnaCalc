@@ -10,6 +10,7 @@
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
 mod files;
+mod classic_com;
 
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
 use crate::fetch::ThreadedFetch;
@@ -209,8 +210,14 @@ struct App {
     ribbon_error: RefCell<Option<String>>,
     startup_error: RefCell<Option<String>>,
     server: Rc<RefCell<Server>>,
-    automation: Rc<calc_host::automation::WorkbookAutomation>,
-    automation_observer: Rc<dyn calc_host::WorkbookEventObserver>,
+    /// The object model COM clients and add-ins reach: bound to the old page's workbook service at
+    /// start, and to Classic's workbook once Classic's page connects (dc-7e5b6).
+    automation: RefCell<Rc<calc_host::automation::WorkbookAutomation>>,
+    automation_observer: RefCell<Rc<dyn calc_host::WorkbookEventObserver>>,
+    /// Classic's workbook in the program's runtime, and what the object model last saw of it (the
+    /// workbook on show and its sheets), to follow an open or a renamed sheet.
+    classic_workbook: Cell<Option<u64>>,
+    classic_seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
     /// The page's WebView: absent while the app runs headless for a COM client.
     web: Option<WebView>,
     /// The add-in set: what `--xll` loaded at start and what the person loads and unloads in the
@@ -442,9 +449,25 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             session.set_user_functions(functions);
         }
+        // As a new skin connection's: its formulas' outside reach is off until the person chooses a
+        // macro security level that allows it (dc-psyfa).
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
+            calc_skin::MacroSecurity::default(),
+        ));
+        // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
+        let runtime = calc_host::automation::HostRuntime::thread_default();
+        let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+        let host = calc_skin_host::SkinHost::attach(
+            runtime,
+            workbook,
+            false,
+            calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local()),
+        )
+        .ok_or("the runtime did not hold Classic's workbook")?;
+        self.classic_workbook.set(Some(workbook));
         // As the old page's worker does: its regional settings (en-US), and the machine's clock for
         // NOW and TODAY, read at open and at each calculation the person asks for.
-        let wire = calc_skin_host::WireSession::new(session);
+        let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
         Ok(wire)
     }
@@ -605,6 +628,7 @@ impl App {
                 Ok(wire) => {
                     self.skin.borrow_mut().set_primary(wire);
                     self.skin_tick.set(Instant::now());
+                    self.bind_classic_automation();
                 }
                 Err(why) => {
                     eprintln!("dna-calc-desktop: {why}");
@@ -626,7 +650,7 @@ impl App {
             // previous page started are gone with it.
             self.extras.borrow_mut().clear();
             let mut server = Server::new();
-            server.set_workbook_event_observer(Some(self.automation_observer.clone()));
+            server.set_workbook_event_observer(Some(self.automation_observer.borrow().clone()));
             server.set_macro_policy(self.macro_policy.get());
             server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
             server.set_fetch_route(self.fetch.clone());
@@ -669,6 +693,7 @@ impl App {
         if !self.skin.borrow().has_primary() && calc_skin_host::is_skin_control(text) {
             if let Ok(wire) = self.open_skin_primary() {
                 self.skin.borrow_mut().set_primary(wire);
+                self.bind_classic_automation();
                 self.skin_tick.set(Instant::now());
             }
         }
@@ -677,6 +702,7 @@ impl App {
                 self.post_skin_packets(0, packets);
             }
             self.settle_pending_open();
+            self.sync_classic_automation();
             return;
         }
         let mut request = PageMessage::decode(text, bytes);
@@ -766,12 +792,21 @@ impl App {
         let Some(registration) = registration.as_mut() else {
             return;
         };
-        let (id, path) = {
-            let server = self.server.borrow();
-            (
-                server.workbook_id(),
-                PathBuf::from(server.book().session().file_full_name()),
-            )
+        // Classic's workbook when Classic's page is connected (dc-7e5b6), else the old page's.
+        let shown = if self.skin.try_borrow().is_ok_and(|skin| skin.has_primary()) {
+            self.classic_registration()
+        } else {
+            None
+        };
+        let (id, path) = match shown {
+            Some(shown) => shown,
+            None => {
+                let server = self.server.borrow();
+                (
+                    server.workbook_id(),
+                    PathBuf::from(server.book().session().file_full_name()),
+                )
+            }
         };
         if let Err(why) = registration.set_workbook(id, &path) {
             eprintln!("dna-calc-desktop: workbook COM registration: {why}");
@@ -972,6 +1007,7 @@ impl App {
 
     fn bind_sheets(&self) {
         self.automation
+            .borrow()
             .context_changed(&self.server.borrow().book().session());
     }
 
@@ -1327,8 +1363,10 @@ Open the download page now?"
         startup_error: RefCell::default(),
         book: Cell::new(server.borrow().workbook_id()),
         server: server.clone(),
-        automation,
-        automation_observer,
+        automation: RefCell::new(automation),
+        automation_observer: RefCell::new(automation_observer),
+        classic_workbook: Cell::new(None),
+        classic_seen: RefCell::new(None),
         web,
         addins: RefCell::new(addins),
         addin_notes: RefCell::new(Vec::new()),
@@ -1421,7 +1459,7 @@ Open the download page now?"
         // the runtime already holds, and no page connects (dc-fxdaz).
         app.server
             .borrow_mut()
-            .set_workbook_event_observer(Some(app.automation_observer.clone()));
+            .set_workbook_event_observer(Some(app.automation_observer.borrow().clone()));
         app.bind_sheets();
         let projection = app.addins.borrow().projection_handle();
         *app.automation_server.borrow_mut() =
