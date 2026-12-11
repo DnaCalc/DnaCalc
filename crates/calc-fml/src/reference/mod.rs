@@ -50,7 +50,7 @@ pub use structured::{
 pub use template::{template_key, template_key_of_chars, template_placement_key};
 pub use text::{bind_text, bind_text_without_context};
 pub use transform::{
-    EditAxis, ReferenceType, StructuralEdit, column_letters, convert_notation,
+    EditAxis, ReferenceType, StructuralEdit, column_letters, convert_defined_name_r1c1, convert_notation,
     convert_notation_with_type, format_sheet_qualifier,
     format_sheet_span_qualifier, format_workbook_sheet_qualifier,
     shift_formula_supported, transform_formula, transform_name,

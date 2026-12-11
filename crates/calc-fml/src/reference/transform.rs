@@ -1124,6 +1124,31 @@ pub fn convert_notation_with_type(
     reference_type: Option<ReferenceType>,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
+    convert_notation_impl(text, at, from, to, reference_type, catalog, false)
+}
+
+/// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
+/// Relative coordinates wrap from A1, as they do when a defined name is evaluated.
+pub fn convert_defined_name_r1c1(
+    text: &str,
+    sheet: SheetId,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
+    convert_notation_impl(
+        text, origin, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, true,
+    )
+}
+
+fn convert_notation_impl(
+    text: &str,
+    at: CellKey,
+    from: ReferenceNotation,
+    to: ReferenceNotation,
+    reference_type: Option<ReferenceType>,
+    catalog: &dyn ReferenceCatalog,
+    defined_name: bool,
+) -> Option<String> {
     let source = format!("={text}");
     let tree = crate::parse_formula(&source);
     if !tree.diagnostics().is_empty() {
@@ -1136,8 +1161,10 @@ pub fn convert_notation_with_type(
     let anchor = FormulaAnchor::new(at);
     let mut replacements: Vec<(TextSpan, String)> = Vec::new();
     for site in bind_references(&tree, from, anchor, catalog) {
-        let Ok(operand) = &site.binding else {
-            continue;
+        let operand = match &site.binding {
+            Ok(operand) => operand,
+            Err(_) if defined_name => return None,
+            Err(_) => continue,
         };
         if matches!(operand.shape, ReferenceShape::Deleted) {
             continue;
@@ -1167,7 +1194,7 @@ pub fn convert_notation_with_type(
         });
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
-            ReferenceNotation::A1 => a1_text(shape, at),
+            ReferenceNotation::A1 => a1_text(shape, at, defined_name),
         };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
@@ -1286,9 +1313,10 @@ fn r1c1_text(shape: ReferenceShape) -> String {
 }
 
 /// One A1 row (`3`, `$3`) or column (`B`, `$B`) at `anchor`; `None` off the grid.
-fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool) -> Option<String> {
+fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool, defined_name: bool) -> Option<String> {
     let (dollar, index) = match axis {
         AxisRef::Absolute(index) => ("$", i64::from(index)),
+        AxisRef::Relative(_) if defined_name => ("", i64::from(super::wrap(axis, anchor, max))),
         AxisRef::Relative(offset) => ("", i64::from(anchor) + i64::from(offset)),
     };
     let index = u32::try_from(index)
@@ -1301,9 +1329,9 @@ fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool) -> Option<String>
     })
 }
 
-fn a1_text(shape: ReferenceShape, at: CellKey) -> String {
-    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false);
-    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true);
+fn a1_text(shape: ReferenceShape, at: CellKey, defined_name: bool) -> String {
+    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false, defined_name);
+    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true, defined_name);
     let cell = |cell: super::CellRef| Some(format!("{}{}", column(cell.column)?, row(cell.row)?));
     let text = match shape {
         ReferenceShape::Cell(one) => cell(one),

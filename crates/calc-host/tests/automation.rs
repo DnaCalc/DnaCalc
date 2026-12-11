@@ -9983,15 +9983,18 @@ mod xlc {
                     "_Application.Names Get()",
                     "Names.Add Method('Total',_,_,_,_,_,_,_,_,'=R1C1:R3C1')",
                 ],
-                Some(AutoError::not_modelled(
-                    "Names.Add RefersToR1C1",
-                    "dc-oxh8w.43",
-                )),
+                None,
             ),
             (
                 "xlcDeleteName",
                 vec![text("Total")],
-                &["_Application.Names Get()", "Names.Item Method('Total')"],
+                &["_Application.Names Get()", "Names.Item Method('Total')", "Name.Delete Method()"],
+                Some(unmodelled("Name.Delete")),
+            ),
+            (
+                "xlcDeleteName",
+                vec![text("MissingName")],
+                &["_Application.Names Get()", "Names.Item Method('MissingName')"],
                 Some(AutoError::excel(1004, "")),
             ),
             (
@@ -10033,6 +10036,13 @@ mod xlc {
                         invoke(&model, &selection, "RowHeight", vec![]).unwrap(),
                         AutoValue::R8(30.0)
                     ));
+                }
+                "xlcDefineName" => {
+                    let names = obj(invoke(&model, &model.application(), "Names", vec![]).unwrap());
+                    let name = obj(invoke_kind(
+                        &model, &names, "Item", InvokeKind::Method, vec![text("Total")],
+                    ).unwrap());
+                    assert_eq!(super::text(&model, &name, "RefersTo"), "=$A$1:$A$3");
                 }
                 _ => {}
             }
@@ -10606,6 +10616,41 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
         invoke(&model, &names, "Count", vec![]).unwrap(),
         AutoValue::I4(1)
     ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn names_add_converts_an_r1c1_definition_at_the_document_origin() {
+    let (host, model, _) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    invoke_kind(&model, &range(&model, "J20"), "Select", InvokeKind::Method, vec![]).unwrap();
+
+    let add = |name, formula| {
+        let mut arguments = vec![AutoValue::Missing; 10];
+        arguments[0] = AutoValue::text(name);
+        arguments[9] = AutoValue::text(formula);
+        invoke_kind(&model, &names, "Add", InvokeKind::Method, arguments)
+    };
+    let sheet_title = sheet_names(&host)[0].clone();
+    let absolute_formula = format!("={sheet_title}!R2C3");
+    let fixed = obj(add("FixedOrigin", &absolute_formula).unwrap());
+    assert_eq!(text(&model, &fixed, "RefersTo"), format!("={sheet_title}!$C$2"));
+    assert_eq!(text(&model, &fixed, "RefersToR1C1"), absolute_formula);
+    let mixed = obj(add("MixedOrigin", "=R[2]C2:R4C[3]").unwrap());
+    assert_eq!(text(&model, &mixed, "RefersTo"), "=$B3:D$4");
+    assert_eq!(text(&model, &mixed, "RefersToR1C1"), "=R[2]C2:R4C[3]");
+    let constant = obj(add("ConstantName", "=1+2").unwrap());
+    assert_eq!(text(&model, &constant, "RefersTo"), "=1+2");
+    let previous_row = obj(add("PreviousRow", "=R[-1]C").unwrap());
+    assert_eq!(text(&model, &previous_row, "RefersTo"), "=A1048576");
+    assert!(matches!(add("InvalidOrigin", "=R1048577C1"), Err(AutoError::NotModelled { .. })));
+    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(4)));
+    enter(&host, at(&host, 2, 3), "17");
+    enter(&host, at(&host, 1, 1), "=FixedOrigin+ConstantName");
+    enter(&host, at(&host, 3, 3), "=PreviousRow");
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::R8(20.0)));
+    assert!(matches!(cell_text(&model, "C3"), AutoValue::R8(17.0)));
 }
 
 /// dc-oxh8w.4: Range.Copy and Range.Cut with a Destination relocate formulas; a cut moves references.

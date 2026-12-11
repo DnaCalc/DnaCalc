@@ -21,7 +21,7 @@ use calc_fml::reference::{
     EditAxis, ReferenceNotation, StructuralEdit, convert_notation, transform_formula,
     transform_name,
 };
-use calc_value::{CellKey, ExcelText, GridArea};
+use calc_value::{CellKey, ExcelText, GridArea, SheetId};
 
 /// The formula rewriter of structural edits: CalcFml's reference transform over the root before
 /// the edit.
@@ -145,6 +145,11 @@ pub fn convert_formula_notation(
     to: ReferenceNotation,
 ) -> Option<String> {
     convert_notation(text, at, from, to, &SnapshotCatalog::new(root))
+}
+
+/// Convert an invariant R1C1 defined-name formula into the document's A1 notation.
+pub fn convert_defined_name_r1c1(root: &ModelRoot, text: &str, sheet: SheetId) -> Option<String> {
+    calc_fml::reference::convert_defined_name_r1c1(text, sheet, &SnapshotCatalog::new(root))
 }
 
 /// Convert the types and notation of references against the current workbook's sheets.
