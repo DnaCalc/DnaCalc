@@ -11,8 +11,10 @@ impl WorkbookAutomation {
     pub(super) fn register_formula(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Formula", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
-        handlers.on("Range", "Formula2", InvokeKind::Get, Self::range_formula);
-        handlers.on("Range", "Formula2", InvokeKind::Put, Self::put_formula2);
+        for name in ["Formula2", "Formula2Local"] {
+            handlers.on("Range", name, InvokeKind::Get, Self::range_formula);
+            handlers.on("Range", name, InvokeKind::Put, Self::put_formula2);
+        }
         handlers.on(
             "Range",
             "FormulaArray",
@@ -98,8 +100,12 @@ impl WorkbookAutomation {
             no_args(call)?;
             let area = range.areas()[0];
             let cells = Self::session_cells(access, area, "Range.Formula")?;
+            let local = call.member.name == "Formula2Local";
+            if local && let Access::Session(session, _) = access {
+                require_formula2_local_profile(session.host(), call)?;
+            }
+            let formula2 = local || call.member.name == "Formula2";
             let root = access_model(access);
-            let formula2 = call.member.name == "Formula2";
             let values = cells
                 .iter()
                 .map(|cell| {
@@ -114,7 +120,7 @@ impl WorkbookAutomation {
                         input = root.cell(at);
                     }
                     let Some(CellInput::Formula(formula)) = input else {
-                        return if formula2 {
+                        return if formula2 && !local {
                             match (cell.spill(), cell.value()) {
                                 (Some(crate::ProjectedSpill::Filled(_)), _)
                                 | (_, ProjectedValue::Empty) => Ok(AutoValue::text("")),
@@ -414,6 +420,9 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
+            if call.member.name == "Formula2Local" {
+                require_formula2_local_profile(session.host(), call)?;
+            }
             let area = range.areas()[0];
             let mut entries = match call.arg(0) {
                 AutoValue::Array(a) => {
@@ -461,6 +470,22 @@ impl WorkbookAutomation {
             Ok(SessionCommand::EnterEntries { entries, form })
         })
     }
+}
+
+// Formula2Local has the same spelling as Formula2 when the local function names and
+// separators match the workbook's invariant formula syntax.
+fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> Result<(), AutoError> {
+    if host.entry_environment().profile.is_some_and(|profile| {
+        !profile.id.stable_name().starts_with("en-")
+            || profile.decimal_separator != "."
+            || profile.list_separator != ","
+    }) {
+        return Err(AutoError::not_modelled(
+            format!("{} for this language or separators", call.label()),
+            FORMULA_OWNER,
+        ));
+    }
+    Ok(())
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.
