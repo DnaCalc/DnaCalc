@@ -2113,13 +2113,14 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
         })
     };
     let semantic_headers = move || {
+        let r1c1 = controller.r1c1_references.get();
         plan.with(|plan| {
             plan.semantic_columns
                 .iter()
                 .map(|col| {
                     view! {
                         <span role="columnheader" aria-colindex=(col + 1).to_string()>
-                            {cells::column_letters(*col)}
+                            {if r1c1 { col.to_string() } else { cells::column_letters(*col) }}
                         </span>
                     }
                 })
@@ -2130,6 +2131,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     let announcement = Memo::new(move |_| plan.with(|plan| plan.announcement.clone()));
     let headers_view = move || {
         let areas = controller.areas.get();
+        let r1c1 = controller.r1c1_references.get();
         plan.with(|plan| {
             let columns = plan
                 .col_headers
@@ -2163,7 +2165,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                                 12.0 * zoom.get(),
                             )
                         >
-                            {header.label.clone()}
+                            {if r1c1 { header.col.to_string() } else { header.label.clone() }}
                         </div>
                     }
                 })
