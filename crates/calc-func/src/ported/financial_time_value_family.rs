@@ -1208,92 +1208,83 @@ pub fn mirr(
     if cashflows.len() < 2 {
         return Err(FinancialError::Div0);
     }
-    // Native Excel 20527: positive NPV is evaluated before finance discounts.
-    // It is compounded for the full cashflow count before division, not for
-    // nper after forming the ratio. The shared loop preserves NPV's stores.
+    // Both streams discount each flow to time zero by a stored running power of their base:
+    // the reinvested stream every flow that is not negative (a zero flow's power is read there:
+    // MIRR({-1;5;0},0.1,1e200) is #DIV/0!, MIRR({-1;5;0},1e200,0.1) #NUM!), the finance stream the
+    // negative ones. Neither stream's time-zero sum is divided by its base on its own, so no
+    // overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},1e10,-0.99) is
+    // 1.0000000000000048e59). Excel 16.0.20625 (lane fxc1, 2026-12-11) orders the errors of the
+    // two streams by one list, read from 9,576 fuzz rows (seeds 20261215/16) and 325 designed
+    // rows (each stream's power first overflowing at power 2..5 or never, 13 sign patterns),
+    // every combination of events with a single answer:
+    // 0. a zero reinvestment base: #DIV/0!;
+    // 1. the reinvested power overflowing only at its last multiply ((1+rr)^n, (1+rr)^(n-1)
+    //    finite): #NUM!;
+    // 2. a finance term or sum that overflows, or the finance power overflowing only at its last
+    //    multiply: #NUM!;
+    // 3. an unusable finance divisor (a zero or overflowed power at a negative flow): #DIV/0!;
+    // 4. an unusable reinvested divisor: #DIV/0!;
+    // 5. a reinvested term or sum that overflows, or either power overflowed earlier: #NUM!.
     let reinvest_base = excel_x87_add(1.0, reinvest_rate);
-    // At the measured negative-base boundary, Excel checks the zero finance
-    // divisor before reporting overflow of the final positive normalization.
-    // Overflow of a positive term itself still takes its existing path.
+    let finance_base = excel_x87_add(1.0, finance_rate);
+    // A reinvestment rate of -1 is #DIV/0! before anything else, a finance overflow included
+    // (the full bank's fix1-batch6-MIRR-0282 and -0455).
+    if reinvest_base == 0.0 {
+        return Err(FinancialError::Div0);
+    }
+    let reinvest = discounted_cashflows(
+        reinvest_base,
+        cashflows.iter().map(|value| if *value >= 0.0 { Some(*value) } else { None }),
+    );
+    let finance_discount = discounted_cashflows(
+        finance_base,
+        cashflows.iter().map(|value| if *value < 0.0 { Some(*value) } else { None }),
+    );
+    let last_only = |stream: &DiscountedCashflows| {
+        stream.last_power.is_finite() && !stream.terminal_power.is_finite()
+    };
+    if reinvest.as_ref().is_ok_and(last_only) {
+        return Err(FinancialError::Num);
+    }
+    if finance_discount
+        .as_ref()
+        .is_ok_and(|finance| finance.overflow_at.is_some() || last_only(finance))
+    {
+        return Err(FinancialError::Num);
+    }
+    // A finance rate of exactly -1 makes every later finance divisor zero; that #DIV/0! and a
+    // reinvested overflow (its last overflowing term or first overflowing sum) are decided by
+    // position, the later one winning (Excel 16.0.20625.20108, dc-j9k.727 and lt2 dc-6hlvj).
+    if finance_rate == -1.0
+        && let Some(zero_at) = cashflows.iter().rposition(|value| *value < 0.0).filter(|&at| at > 0)
+        && let Ok(Some(overflow_at)) = reinvest.as_ref().map(|stream| stream.overflow_at)
+    {
+        return Err(if zero_at > overflow_at { FinancialError::Div0 } else { FinancialError::Num });
+    }
+    let finance_discount = finance_discount?;
+    let reinvest = reinvest?;
+    // The one measured scaled-compounding row (finance rate just below -1, reinvestment just
+    // above, 16 flows) keeps a finite result past a sum that overflows at time zero.
     let scaled_positive = finance_rate == (-1.0_f64).next_down()
         && reinvest_rate == (-1.0_f64).next_up()
         && cashflows.len() == 16;
-    let zero_finance_divisor_at = if finance_rate == -1.0 {
-        cashflows
-            .iter()
-            .rposition(|value| *value < 0.0)
-            .filter(|&position| position > 0)
-    } else {
-        None
-    };
-    let defer_final_overflow = scaled_positive
-        || (zero_finance_divisor_at.is_some()
-            && reinvest_rate == (-1.0_f64).next_down()
-            && cashflows.len() <= 16);
-    // The finance compounding that overflows only at its last, unused multiply ((1 + fr)^n
-    // with (1 + fr)^(n-1) finite) is #NUM! before the reinvested stream's discounts are read
-    // (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11: 4 flows, 8 sign patterns, each
-    // stream's first overflow at power 2, 3, 4 or never; an earlier finance overflow leaves the
-    // reinvested stream's #DIV/0! first). The reinvested side has the same rule below.
-    if let Ok(finance) = discounted_cashflows(
-        excel_x87_add(1.0, finance_rate),
-        cashflows.iter().map(|value| if *value < 0.0 { Some(*value) } else { None }),
-    ) {
-        if finance.last_power.is_finite() && !finance.terminal_power.is_finite() {
-            return Err(FinancialError::Num);
-        }
-    }
-    // A zero flow belongs to the reinvested stream: its discount power is read there, and an
-    // unusable one is #DIV/0! (Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11:
-    // MIRR({-1;5;0}, 0.1, 1e200) is #DIV/0!, MIRR({-1;5;0}, 1e200, 0.1) is #NUM!).
-    let (positive_npv, positive_time_zero, growth, last_power) = discounted_npv_of(
-        reinvest_base,
-        cashflows
-            .iter()
-            .map(|value| if *value >= 0.0 { Some(*value) } else { None }),
-        defer_final_overflow,
-        zero_finance_divisor_at,
-    )?;
-    // The reinvestment compounding overflows after the positive stream and before the finance
-    // discounts (Excel 20625, MIRR with reinvestment rate -1e241, every sign pattern, dc-j9k.499).
-    let finance_base = excel_x87_add(1.0, finance_rate);
-    let finance_discount = discounted_cashflows(
-        finance_base,
-        cashflows
-            .iter()
-            .map(|value| if *value < 0.0 { Some(*value) } else { None }),
-    );
-    // An unusable finance divisor (zero or overflowed power) still reports #DIV/0! over a growth
-    // that already overflowed inside the positive stream (Excel fuzz row fuzz-MIRR-r01-000132,
-    // dc-j9k.727). When only the final compounding overflows, #NUM! comes first (Excel 16.0.20625,
-    // lt2 dc-6hlvj: 39 Touchstone probes and 5 sweep rows).
-    if !growth.is_finite() {
-        if last_power.is_finite() {
-            return Err(FinancialError::Num);
-        }
-        return Err(match finance_discount {
-            Err(FinancialError::Div0) => FinancialError::Div0,
-            _ => FinancialError::Num,
-        });
-    }
-    let finance_discount = match finance_discount {
-        // An unusable finance discount does not hide the earlier positive
-        // normalization overflow in the scaled-compounding case.
-        Err(_) if scaled_positive && !positive_npv.is_finite() => return Err(FinancialError::Num),
-        result => result?,
-    };
-    // The finance stream also reports overflow of its unused terminal power.
-    // A zero base remains valid when every negative flow is at time zero.
-    if finance_discount.overflow_at.is_some() || !finance_discount.terminal_power.is_finite() {
+    if reinvest.overflow_at.is_some()
+        || !reinvest.terminal_power.is_finite()
+        || !finance_discount.terminal_power.is_finite()
+    {
         return Err(FinancialError::Num);
     }
+    let positive_time_zero = reinvest.total;
+    let growth = reinvest.terminal_power;
+    let positive_npv = financial_daz(excel_x87_div(positive_time_zero, reinvest_base));
     let finance_pv = financial_daz(finance_discount.total);
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);
     }
     // Excel 20625 (dc-j9k.500, dc-j9k.647) compounds the stored time-zero sum by the positive
     // loop's terminal power before dividing by reinvest_base.
-    let compounded = excel_x87_mul(positive_time_zero, growth);
+    // A subnormal product is stored as +0 (MIRR({-DBL_MIN;2.2e-307},1000,-0.99) is -1, lane fxc1).
+    let compounded = financial_daz(excel_x87_mul(positive_time_zero, growth));
     if !compounded.is_finite() {
         return Err(FinancialError::Num);
     }
@@ -3207,5 +3198,22 @@ mod tests {
         assert_eq!(mirr(&[-1.0, 5.0, 0.0], 1e200, 0.1), Err(FinancialError::Num));
         // The fnb row (MIRR({-1e-10; 1e300; 0}, 100, -7.5e255)).
         assert_eq!(mirr(&[-1e-10, 1e300, 0.0], 100.0, -7.5075168288047e+255), Err(FinancialError::Div0));
+    }
+    /// Excel 16.0.20625 (lane fxc1, 2026-12-11; fuzz seeds 20261215/16, 9,576 rows): no overflow of
+    /// a time-zero sum divided by its base is an error, the finance stream's errors come before the
+    /// reinvested stream's, and a subnormal compounded product is +0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mirr_orders_the_two_streams_errors_as_excel_does() {
+        let flows = [-1000.0, f64::MIN_POSITIVE, 0.1, -1000.0, 1e300, 9007199254740992.0];
+        assert_eq!(mirr(&flows, 1e10, -0.99).map(f64::to_bits), Ok(1.0000000000000048e59_f64.to_bits()));
+        // A finance term overflows (#NUM!) where the reinvested power has overflowed (#DIV/0!).
+        let flows = [-f64::MIN_POSITIVE, -1e-307, 0.1, -f64::MAX];
+        assert_eq!(mirr(&flows, -0.005, 1.3079939052566908e297), Err(FinancialError::Num));
+        // An unusable finance divisor (#DIV/0!) where a reinvested term overflows (#NUM!).
+        let flows = [-1000.0, f64::MIN_POSITIVE, 1e10, 1e-100, f64::MAX, 9007199254740992.0, -2.0];
+        assert_eq!(mirr(&flows, -f64::MAX, -0.005), Err(FinancialError::Div0));
+        assert_eq!(mirr(&[-f64::MIN_POSITIVE, 2.2250738585072014e-307], 1000.0, -0.99), Ok(-1.0));
+        assert_eq!(mirr(&[100.0, -110.0], 0.1, -1.0), Err(FinancialError::Div0));
     }
 }

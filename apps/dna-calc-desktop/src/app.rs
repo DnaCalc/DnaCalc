@@ -9,6 +9,7 @@
 //! would have to redo. The window chain, the WebView2 host and its bridge are
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
+mod files;
 
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
 use crate::fetch::ThreadedFetch;
@@ -236,6 +237,8 @@ struct App {
     /// Level-1 `calc-skin` channels (the new page's primary and auxiliary workers).
     skin: RefCell<SkinCarrier>,
     skin_tick: Cell<Instant>,
+    /// The file the person chose in the program's Open dialog, until Classic's page has opened it.
+    pending_open: RefCell<Option<files::PendingOpen>>,
     rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
@@ -418,7 +421,7 @@ impl App {
                 let mut session = calc_host::HostSession::open_named(
                     std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
                     &calc_host::OpenPolicy::default(),
-                    calc_host::HostOptions::default(),
+                    dna_calc_worker::workbook::host_options(),
                     &opened.name,
                 )
                 .map_err(|error| format!("open startup workbook: {error:?}"))?;
@@ -428,7 +431,7 @@ impl App {
             None => calc_host::HostSession::open(
                 std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
                 &calc_host::OpenPolicy::default(),
-                calc_host::HostOptions::default(),
+                dna_calc_worker::workbook::host_options(),
             )
             .map_err(|error| format!("open blank workbook: {error:?}"))?,
         };
@@ -439,7 +442,11 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             session.set_user_functions(functions);
         }
-        Ok(calc_skin_host::WireSession::new(session))
+        // As the old page's worker does: its regional settings (en-US), and the machine's clock for
+        // NOW and TODAY, read at open and at each calculation the person asks for.
+        let wire = calc_skin_host::WireSession::new(session);
+        wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
+        Ok(wire)
     }
 
     /// A level-1 frame's tile fragments must reach the page before the frame that names them: the
@@ -581,6 +588,10 @@ impl App {
             }
             return self.extra_request(channel, message);
         }
+        // Classic's page asks the program to open or save its file (dc-7e5b6).
+        if let Some(command) = message.strip_prefix("desktop:") {
+            return self.desktop_command(command);
+        }
         if let Some(token) = message.strip_prefix("ribbon:") {
             if let Ok(token) = token.parse() {
                 self.update_ribbon(Some(token));
@@ -665,6 +676,7 @@ impl App {
             if let Some(packets) = self.skin.borrow_mut().handle_message(0, text, bytes) {
                 self.post_skin_packets(0, packets);
             }
+            self.settle_pending_open();
             return;
         }
         let mut request = PageMessage::decode(text, bytes);
@@ -1330,6 +1342,7 @@ Open the download page now?"
         extras: RefCell::new(Default::default()),
         skin: RefCell::new(SkinCarrier::new()),
         skin_tick: Cell::new(Instant::now()),
+        pending_open: RefCell::new(None),
         rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
