@@ -2342,6 +2342,19 @@ End Function
                     }).0
                 };
                 use wire::AddinRibbonAction::{Click, Select, Text, Toggle};
+                assert_eq!(list.file_commands.iter().map(|command| (
+                    command.id.as_str(), command.label.as_str(), command.enabled, command.definitive,
+                )).collect::<Vec<_>>(), [
+                    ("markFile", "Mark file", true, false),
+                    ("finishFile", "Finish file command", true, true),
+                    ("disabledFile", "Disabled file command", false, false),
+                ]);
+                let clicked = ribbon(&mut owner, 32, "markFile", Click);
+                assert!(matches!(clicked, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{clicked:?}");
+                for (id, control) in [(33, "disabledFile"), (34, "hiddenFile")] {
+                    let unavailable = ribbon(&mut owner, id, control, Click);
+                    assert!(matches!(unavailable, FromServer::Failed { message, .. } if message.contains("unavailable")));
+                }
                 use wire::WorksheetMenuTarget::{Cell, Column, ListRange};
                 assert_eq!(list.worksheet_menus.iter().map(|menu| menu.target).collect::<Vec<_>>(), [Cell, Column, ListRange]);
                 let context_controls = &list.worksheet_menus[0].group.controls;
@@ -2468,6 +2481,7 @@ End Function
             } else {
                 assert!(list.ribbon.is_empty());
                 assert!(list.quick_access.is_empty());
+                assert!(list.file_commands.is_empty());
                 assert!(list.worksheet_menus.is_empty());
                 let token = legacy_token.take().unwrap();
                 let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token, opening: None });

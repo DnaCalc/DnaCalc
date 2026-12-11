@@ -1563,12 +1563,26 @@ pub struct AddinList {
     /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quick_access: Vec<AddinRibbonGroup>,
+    /// Direct RibbonX Backstage buttons shown in the File menu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_commands: Vec<AddinFileCommand>,
     /// RibbonX contributions to worksheet shortcut menus from loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub worksheet_menus: Vec<AddinWorksheetMenu>,
     /// The shortcut menu opened by a loaded workbook add-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_bar_popup: Option<CommandBarPopup>,
+}
+
+/// A workbook's RibbonX command in the File menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinFileCommand {
+    pub path: String,
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    /// Whether invoking the command closes the File menu.
+    pub definitive: bool,
 }
 
 /// A workbook's RibbonX contribution to a worksheet shortcut menu.

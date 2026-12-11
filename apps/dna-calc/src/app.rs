@@ -864,7 +864,8 @@ pub fn app_with_transport(
         }
     };
 
-    let (addin_menu, addin_ribbon, addin_worksheet_commands) = crate::addins::controls(controller);
+    let (addin_menu, addin_ribbon, addin_worksheet_commands, addin_file_commands) =
+        crate::addins::controls(controller);
     view! {
         <div
             class="dc-app"
@@ -948,7 +949,7 @@ pub fn app_with_transport(
                 >
                     "Save"
                 </button>
-                {crate::files::controls(controller, request_replace, save_as_open)}
+                {crate::files::controls(controller, request_replace, save_as_open, addin_file_commands)}
                 {addin_menu}
                 {crate::macros::controls(controller)}
                 <button

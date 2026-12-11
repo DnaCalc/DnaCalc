@@ -2,13 +2,18 @@
 //! `dnacalc serve` handle loading and unloading on the workbook owner thread.
 use crate::{
     controller::{Controller, MacroSecurity},
-    wire::{AddinList, Reply, Request},
+    wire::{AddinFileCommand, AddinList, AddinRibbonAction, Reply, Request},
 };
 use leptos::prelude::*;
 
 pub(crate) fn controls(
     controller: Controller,
-) -> (impl IntoView, impl IntoView, impl FnOnce(Callback<()>) -> AnyView) {
+) -> (
+    impl IntoView,
+    impl IntoView,
+    impl FnOnce(Callback<()>) -> AnyView,
+    impl FnOnce(Callback<()>) -> AnyView,
+) {
     let list = RwSignal::new(AddinList::default());
     let status = RwSignal::new(String::new());
     let path = RwSignal::new(String::new());
@@ -63,7 +68,7 @@ pub(crate) fn controls(
     let vba_path = move || path.with(|path| is_vba_path(path.trim().trim_matches('"')));
     let file_picker = crate::app::native_file_picker();
     let ribbon_error = RwSignal::new(String::new());
-    let run_ribbon = move |request, from_worksheet: bool| {
+    let run_ribbon = move |request, report_in_status: bool| {
         if busy.get_untracked() {
             return;
         }
@@ -76,7 +81,7 @@ pub(crate) fn controls(
             busy.set(false);
             match reply {
                 Ok(Reply::Addins(next)) => list.set(next),
-                Err(message) if from_worksheet => controller.say(message, true),
+                Err(message) if report_in_status => controller.say(message, true),
                 Ok(other) => ribbon_error.set(format!("Unexpected answer: {other:?}")),
                 Err(message) => ribbon_error.set(message),
             }
@@ -219,7 +224,29 @@ pub(crate) fn controls(
             run_ribbon(request, true);
         })
     };
-    (menu, ribbon, worksheet_commands)
+    let file_commands = move |close: Callback<()>| {
+        (move || list.with(|list| list.file_commands.clone()).into_iter().map(|command| {
+            let AddinFileCommand { path, id, label, enabled, definitive } = command;
+            let control = id.clone();
+            view! {
+                <button type="button" data-dnacalc="addin-file-button" data-control=id
+                    disabled=move || !enabled || busy.get()
+                    on:click=move |_| {
+                        if definitive {
+                            close.run(());
+                        }
+                        run_ribbon(Request::AddinRibbonAction {
+                            path: path.clone(),
+                            control: control.clone(),
+                            action: AddinRibbonAction::Click,
+                        }, true);
+                    }>
+                    {label}
+                </button>
+            }
+        }).collect_view()).into_any()
+    };
+    (menu, ribbon, worksheet_commands, file_commands)
 }
 
 fn is_vba_path(path: &str) -> bool {
