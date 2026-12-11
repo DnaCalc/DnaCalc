@@ -187,15 +187,21 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
         .chain(sorted[sorted.len() - each_side..].iter())
         .copied()
         .collect();
-    let mut total = 0.0;
+    // The kept values are summed and divided as AVERAGE does: each addition on the x87 and
+    // stored, the final cancellation rule, and an x87 division by the count (Excel 16.0.20625,
+    // lane fxd1 2026-12-11: sweep rows of dc-l5o5m, 2 ulp with a binary64 sum).
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
+    let (mut total, mut last_left) = (0.0, 0.0);
     for value in values.iter() {
         if let Some(at) = trimmed.iter().position(|t| t == value) {
             trimmed.swap_remove(at);
         } else {
-            total += value;
+            last_left = total;
+            total = excel_x87_add(total, *value);
         }
     }
-    Ok(total / (values.len() - 2 * each_side) as f64)
+    let total = crate::adjust_final_sum(last_left, total);
+    Ok(excel_x87_div(total, (values.len() - 2 * each_side) as f64))
 }
 
 #[cfg(test)]
