@@ -309,7 +309,16 @@ fn prepare(
     for (i, &diff) in intervals.iter().enumerate() {
         let raw_gap = diff / step;
         let rounded = raw_gap.round();
-        if !rounded.is_finite() || rounded > 1_000_000.0 {
+        if !rounded.is_finite() {
+            return Err(unfinished(site));
+        }
+        if rounded > 1_000_000.0 {
+            // A gap of a million slots leaves more than 30% of the grid missing for any history
+            // under 700,000 points, which the missing-point rule below answers #NUM! (Excel 16.0.20625:
+            // recorded FORECAST.ETS and SEASONALITY rows with intervals of 0.003 beside 13,000).
+            if times.len() < 700_000 {
+                return fail(WorksheetErrorCode::Num);
+            }
             return Err(unfinished(site));
         }
         uniform &= close_intervals(diff, step);

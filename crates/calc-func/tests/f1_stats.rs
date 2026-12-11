@@ -1432,6 +1432,33 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// Excel 16.0.20625 (fzx1's recorded rows, dc-j9k.838/.839): a timeline gap of more than a million
+/// steps (intervals of 8e-7 beside 130,889; 0.013 beside 12,978) leaves most of the grid missing, so
+/// the missing-point rule answers #NUM!. We used to refuse these.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_million_slot_gap_is_num() {
+    let values = [0xbe63_2e5a_2058_0029_u64, 0x40be_3914_7b23_0fc2, 0x403b_6d8a_73c9_fe30, 0xc083_b1b5_b9b4_b80f, 0x3e3a_1a7f_1cdf_75aa]
+        .map(f64::from_bits);
+    let timeline = [0x3e9d_ed3a_c183_8870_u64, 0x3eb4_fa65_07e6_8f4a, 0x40ff_f4ee_da7b_547f, 0x4016_dede_86b5_ae10, 0x3f44_03d3_7689_ebf0]
+        .map(f64::from_bits);
+    error(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), Num);
+    let grid = |rows: &[&[u64]]| {
+        arr_values(rows.iter().map(|r| r.iter().map(|&b| calc_func::value::CalcValue::number(f64::from_bits(b))).collect()).collect())
+    };
+    let values = grid(&[
+        &[0x3fb0_0409_37e8_fd9c, 0x3fa5_c164_17dc_aec5],
+        &[0x4020_3f93_6c78_deb1, 0xc003_cdf9_a57f_643d],
+        &[0xc0e5_9a0d_e491_9d52, 0xbf89_a97f_4a45_d2cc],
+    ]);
+    let timeline = grid(&[
+        &[0xbff1_75a4_e9a4_86a0, 0xc098_4624_aa2f_763e, 0xbf90_54d1_774a_e09a],
+        &[0xbfdf_550e_2683_331a, 0xbf6a_8b78_281b_b7d5, 0x40c9_58e1_7586_c922],
+    ]);
+    let target = calc_func::value::CalcValue::number(f64::from_bits(0x4059_0080_0000_0000));
+    error(call("FORECAST.ETS", vec![target, values, timeline, calc_func::value::CalcValue::number(14.0)]), Num);
+}
+
 /// Excel 16.0.20625.20142, dc-j9k.68: the recovered five-lag peak can win
 /// over a dominant two-lag spectral bin on whole-cycle harmonic power.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
