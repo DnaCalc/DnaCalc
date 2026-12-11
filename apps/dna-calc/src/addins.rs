@@ -203,7 +203,8 @@ pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView)
             </div>
         </details>
     };
-    let ribbon = crate::addin_ribbon::controls(list, ribbon_error, run_ribbon);
+    let in_table = Memo::new(move |_| controller.table_view().is_some());
+    let ribbon = crate::addin_ribbon::controls(list, ribbon_error, in_table, run_ribbon);
     (menu, ribbon)
 }
 

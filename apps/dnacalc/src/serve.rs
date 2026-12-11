@@ -883,7 +883,16 @@ impl Owner {
             }
             AddinCommand::RibbonAction(path, control, action) => {
                 self.focus_addin_workbook(id, channel)?;
-                if let Err(why) = self.vba.ribbon_action(path, control, action) {
+                let in_table = match self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)) {
+                    Some(Entry::Legacy(server)) => {
+                        let session = server.book().session();
+                        session.active_chart().is_none() && session.selection().active.is_some_and(|at| {
+                            session.host().model().definitions().tables().iter().any(|table| table.area.contains(at))
+                        })
+                    }
+                    _ => false,
+                };
+                if let Err(why) = self.vba.ribbon_action(path, control, action, in_table) {
                     self.post_addin_workbook_changes();
                     return Err(why);
                 }
