@@ -220,6 +220,13 @@ impl WorkbookEvents {
         answers: Option<&DialogAnswers>,
     ) -> Result<InvocationRecord, String> {
         let host = session.host();
+        if let Some(checkbox) = host.assigned_forms_checkbox(sheet, id)
+            && let Some(assignment) = &checkbox.macro_name
+        {
+            let assignment = assignment.clone();
+            let caller = checkbox.name.clone();
+            return Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)));
+        }
         if let Some(button) = host.model().definitions().controls(sheet).iter()
             .find(|control| control.id == id && control.kind == "Button" && control.macro_name.is_some())
         {

@@ -6,7 +6,7 @@
 //! its date (the group's own date range, read the same way), a point without a date left out.
 
 use crate::state::HostState;
-use calc_doc_model::value::{CellKey, CoreRef, GridArea, SheetId};
+use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
 use calc_doc_model::{ChartData, FormControl, SparklineGroup};
 
 fn sheet_of(area: calc_doc_model::value::GridArea) -> SheetId {
@@ -237,7 +237,51 @@ pub struct FormControlView {
     pub items: Vec<String>,
 }
 
+impl FormControlView {
+    /// State of a Forms checkbox after applying its linked cell, if any.
+    pub fn checkbox_state(&self) -> &str {
+        checkbox_state(&self.control, self.linked.as_ref())
+    }
+}
+
+fn checkbox_state<'a>(control: &'a FormControl, linked: Option<&CalcValue>) -> &'a str {
+    match linked.map(CalcValue::core_ref) {
+        Some(CoreRef::Logical(true)) => "Checked",
+        Some(CoreRef::Logical(false)) => "Unchecked",
+        Some(CoreRef::Error(_)) => "Mixed",
+        Some(CoreRef::Number(n)) if n != 0.0 => "Checked",
+        Some(CoreRef::Number(_)) => "Unchecked",
+        _ => control.checked.as_deref().unwrap_or("Unchecked"),
+    }
+}
+
 impl HostState {
+    /// The visible Forms checkbox at this drawing identity, if it has an assigned macro.
+    pub fn assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<&FormControl> {
+        self.model().definitions().controls(sheet).iter().find(|control| {
+            control.id == id && !control.hidden && control.kind == "CheckBox" && control.macro_name.is_some()
+        })
+    }
+
+    /// Prepare a person's toggle before running the checkbox's assigned macro.
+    pub fn toggle_assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<crate::SkinIntent> {
+        let control = self.assigned_forms_checkbox(sheet, id)?;
+        let link = self.form_control_link_area(sheet, control).map(GridArea::first);
+        let linked = link.and_then(|at| crate::conditional::cell_value(self, at));
+        let check = checkbox_state(control, linked.as_ref()) != "Checked";
+        if let Some(at) = link {
+            return Some(crate::SkinIntent::EnterCell {
+                at,
+                text: if check { "TRUE" } else { "FALSE" }.into(),
+            });
+        }
+
+        let mut controls = self.model().definitions().controls(sheet).to_vec();
+        let clicked = controls.iter_mut().find(|control| control.id == id)?;
+        clicked.checked = check.then(|| "Checked".into());
+        Some(crate::SkinIntent::Edit { edits: vec![crate::CellEdit::Controls { sheet, controls }] })
+    }
+
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input
     /// range's texts (references rewritten through the session's inserts and deletes).
     pub fn form_controls(&self, sheet: SheetId) -> Vec<FormControlView> {

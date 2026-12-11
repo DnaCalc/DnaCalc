@@ -1313,7 +1313,7 @@ pub enum Request {
     RunVbaProcedure {
         procedure: String,
     },
-    /// Click a drawing or Forms button, resolving the saved assignment in the workbook.
+    /// Click a drawing or Forms control, resolving the saved assignment in the workbook.
     ClickShape { sheet: Sheet, id: u32 },
     /// Deliver the unmodified F12 key to the application.
     PressF12,

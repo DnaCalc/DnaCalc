@@ -669,6 +669,10 @@ impl Controller {
                 }
                 let report = match reply {
                     Ok(Reply::VbaRun(report)) => report,
+                    Ok(Reply::Done { outcome, .. }) => {
+                        controller.applied(&outcome, true);
+                        return;
+                    }
                     Ok(_) => return controller.say("The workbook did not report the macro result", true),
                     Err(reason) => return controller.say(reason, true),
                 };

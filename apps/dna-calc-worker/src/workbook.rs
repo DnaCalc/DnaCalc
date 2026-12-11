@@ -575,14 +575,23 @@ impl Workbook {
         }))
     }
 
-    /// Deliver a drawing click through the same enabled workbook project and change feed.
+    /// Deliver a drawing click through the workbook's change feed and enabled VBA project.
     pub fn click_shape(
         &mut self,
         sheet: SheetId,
         id: u32,
         answers: Option<&calc_host_vba::DialogAnswers>,
-    ) -> Result<calc_host_vba::InvocationRecord, String> {
-        self.run_vba(|events, session| events.click_shape(session, sheet, id, answers))
+    ) -> Result<Option<calc_host_vba::InvocationRecord>, String> {
+        let toggle = self.host().toggle_assigned_forms_checkbox(sheet, id);
+        if let Some(toggle) = toggle {
+            if let Some(error) = self.dispatch(toggle).error {
+                return Err(error.to_string());
+            }
+            if self.macro_events.is_none() {
+                return Ok(None);
+            }
+        }
+        self.run_vba(|events, session| events.click_shape(session, sheet, id, answers)).map(Some)
     }
 
     /// Send a key press to the application's registered procedure.

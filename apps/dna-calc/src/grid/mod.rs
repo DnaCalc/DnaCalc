@@ -2738,8 +2738,8 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             })
             .collect_view()
     };
-    // The sheet's form controls (dc-zjsg.8), over the shapes: a click on a part writes the control's linked cell as
-    // Excel's control does (one undoable edit). Button clicks use the workbook's drawing action.
+    // The sheet's form controls (dc-zjsg.8) sit over the shapes. The workbook handles assigned checkbox and button
+    // actions. Other clicks write to the control's linked cell as one edit.
     let act = move |control: &wire::controls::DrawnControl, act: &str, index: Option<usize>| {
         match wire::controls::control_action(control, act, index) {
             Some(wire::controls::ControlAction::Write(key, text)) => {

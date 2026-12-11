@@ -1631,10 +1631,13 @@ impl Server {
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
                     let record = files.with(|| match request {
                         Request::ClickShape { sheet, id } => self.book.click_shape(sheet.id(), id, answers),
-                        Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers),
+                        Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers).map(Some),
                         _ => unreachable!(),
                     })?;
                     self.collect();
+                    let Some(record) = record else {
+                        return Ok(self.done(true, None, crate::services::now_ms() - started));
+                    };
                     let current_directory = files.current_directory();
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
@@ -5631,13 +5634,7 @@ impl Server {
                 let place = Self::drawing_place(host, sheet, &c.anchor, None)?;
                 let (mut link, mut position) = (v.link, 0);
                 let checked = match c.kind.as_str() {
-                    "CheckBox" => match v.linked.as_ref().map(|x| x.core_ref()) {
-                        Some(calc_value::CoreRef::Logical(true)) => "Checked".to_owned(),
-                        Some(calc_value::CoreRef::Logical(false)) => "Unchecked".to_owned(),
-                        Some(calc_value::CoreRef::Error(_)) => "Mixed".to_owned(),
-                        Some(calc_value::CoreRef::Number(n)) => if n != 0.0 { "Checked" } else { "Unchecked" }.to_owned(),
-                        _ => c.checked.clone().unwrap_or_else(|| "Unchecked".into()),
-                    },
+                    "CheckBox" => v.checkbox_state().to_owned(),
                     "Radio" => {
                         let (members, group_link, group_value) = group(c.id);
                         position = members.iter().position(|r| r.control.id == c.id).map_or(1, |p| p + 1);
