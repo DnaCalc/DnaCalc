@@ -19929,6 +19929,39 @@ fn list_rows_add_returns_the_row_and_honors_position_and_blank_below() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cell_command_bar_filters_the_active_table_column_by_the_literal_value() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host,
+        (1, 1),
+        &[&["Id", "Group"], &["1", "A*"], &["2", "Apple"], &["3", "a*"]],
+    );
+    tables_add(&model, &sheet, &range(&model, "A1:B4"), Some(1)).unwrap();
+    select_cells(&host, (2, 2), (2, 2));
+    let bars = obj(invoke(&model, &model.application(), "CommandBars", vec![]).unwrap());
+    let cell = obj(invoke(&model, &bars, "Item", vec![AutoValue::text("Cell")]).unwrap());
+    assert_eq!(text(&model, &cell, "Name"), "Cell");
+    let action = obj(invoke_kind(
+        &model,
+        &cell,
+        "FindControl",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Missing, AutoValue::I4(12232), AutoValue::Missing,
+            AutoValue::Missing, AutoValue::Bool(true),
+        ],
+    ).unwrap());
+    invoke_kind(&model, &action, "Execute", InvokeKind::Method, vec![]).unwrap();
+    let session = host.session.borrow();
+    let defs = session.host().model().definitions();
+    let filter = defs.tables()[0].filter.as_ref().unwrap();
+    assert_eq!(filter.filtered_rows, [3].into());
+    assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [2]);
+    assert!(defs.auto_filter(at(&host, 2, 2).sheet()).is_none());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     let (host, model, sheet) = blank_report();
     fill(

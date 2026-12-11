@@ -9,6 +9,7 @@ use std::{cell::RefCell, collections::BTreeMap};
 type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
 const BUILTIN_WORKSHEET_BAR: u64 = 2;
+const FILTER_SELECTED_CELL_VALUE: i32 = 12_232;
 const CUSTOM_CONTROL_ID: i32 = 1;
 // The top-level menus on Excel for Windows' legacy Worksheet Menu Bar.
 const WORKSHEET_MENUS: [(&str, i32); 9] = [
@@ -69,6 +70,7 @@ struct Entry {
     children: Vec<u64>,
     controls: Option<u64>,
     owner: Option<u64>,
+    builtin: bool,
     builtin_id: Option<i32>,
     caption: ExcelText,
     action: ExcelText,
@@ -88,6 +90,7 @@ impl Entry {
             children: Vec::new(),
             controls: None,
             owner,
+            builtin: false,
             builtin_id: None,
             caption: ExcelText::from_utf16_code_units(Vec::new()),
             action: ExcelText::from_utf16_code_units(Vec::new()),
@@ -337,6 +340,7 @@ impl Default for CommandBars {
         };
         state.insert(Entry::new(Kind::Bars, None, None));
         let mut bar = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+        bar.builtin = true;
         bar.position = BAR_MENU;
         bar.caption =
             ExcelText::from_utf16_code_units("Worksheet Menu Bar".encode_utf16().collect());
@@ -347,9 +351,28 @@ impl Default for CommandBars {
         for (caption, id) in WORKSHEET_MENUS {
             let mut menu = Entry::new(Kind::Popup, Some(controls), None);
             menu.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
+            menu.builtin = true;
             menu.builtin_id = Some(id);
             state.add(controls, menu, &AutoValue::Missing).expect("initial worksheet menu");
         }
+        let mut cell = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+        cell.builtin = true;
+        cell.position = BAR_POPUP;
+        cell.caption = ExcelText::from_utf16_code_units("Cell".encode_utf16().collect());
+        let cell = state.add(BAR_LIST, cell, &AutoValue::Missing).expect("initial Cell command bar");
+        let controls = state.controls(cell).expect("Cell command bar controls");
+        let mut filter = Entry::new(Kind::Popup, Some(controls), None);
+        filter.builtin = true;
+        filter.caption = ExcelText::from_utf16_code_units("Filter".encode_utf16().collect());
+        let filter = state.add(controls, filter, &AutoValue::Missing).expect("Cell filter menu");
+        let controls = state.controls(filter).expect("Cell filter menu controls");
+        let mut value = Entry::new(Kind::Button, Some(controls), None);
+        value.builtin = true;
+        value.builtin_id = Some(FILTER_SELECTED_CELL_VALUE);
+        value.caption = ExcelText::from_utf16_code_units(
+            "Filter by Selected Cell's Value".encode_utf16().collect(),
+        );
+        state.add(controls, value, &AutoValue::Missing).expect("selected-cell filter command");
         Self {
             state: RefCell::new(state),
         }
@@ -357,6 +380,19 @@ impl Default for CommandBars {
 }
 
 impl CommandBars {
+    /// The enabled state of the built-in command that filters by the active cell value.
+    pub fn selected_value_filter_enabled(&self, target: &ObjectRef) -> Option<bool> {
+        let ObjectKey::Host(token) = target.key else {
+            return None;
+        };
+        let state = self.state.borrow();
+        let entry = state.entries.get(&token)?;
+        (target.interface == Kind::Button.interface()
+            && entry.kind == Kind::Button
+            && entry.builtin_id == Some(FILTER_SELECTED_CELL_VALUE))
+            .then_some(entry.enabled)
+    }
+
     /// Whether `target` is the application's CommandBars collection itself.
     pub fn is_collection(target: &ObjectRef) -> bool {
         target.key == ObjectKey::Host(BAR_LIST) && target.interface == Kind::Bars.interface()
@@ -468,13 +504,15 @@ impl CommandBars {
                 Ok(AutoValue::Empty)
             }
             (Bar | Popup | Button, "BuiltIn", Get) => {
-                Ok(AutoValue::Bool(token == BUILTIN_WORKSHEET_BAR || entry.builtin_id.is_some()))
+                Ok(AutoValue::Bool(entry.builtin))
             }
             (Popup | Button, "Id", Get) => Ok(AutoValue::I4(entry.builtin_id.unwrap_or(CUSTOM_CONTROL_ID))),
             (Popup | Button, "Type", Get) => Ok(AutoValue::I4(entry.kind.control_type().unwrap())),
-            (Bar, "Type", Get) if token == BUILTIN_WORKSHEET_BAR => Ok(AutoValue::I4(1)),
+            (Bar, "Type", Get) if entry.builtin => {
+                Ok(AutoValue::I4(if token == BUILTIN_WORKSHEET_BAR { 1 } else { 2 }))
+            }
             (Bar | Popup | Button, "Delete", Method) => {
-                if entry.kind == Bar && token == BUILTIN_WORKSHEET_BAR {
+                if entry.kind == Bar && entry.builtin {
                     return Err(AutoError::excel(
                         1004,
                         "A built-in command bar cannot be deleted",
