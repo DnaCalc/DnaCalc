@@ -118,9 +118,9 @@ struct Books {
 /// activation order, the workbook factory and the opener's `EnableEvents` switch. Workbooks that
 /// share a runtime see each other (`Workbooks`, `Application.Run`); two runtimes never do. A
 /// runtime made with [`HostRuntime::new`] drops its workbooks and runners with it. The thread's
-/// default runtime ([`HostRuntime::thread_default`], what [`WorkbookAutomation::new`] joins) is left
-/// to the process at thread exit, because dropping it while the thread tears down its other
-/// thread-locals would touch destroyed ones.
+/// default runtime ([`HostRuntime::thread_default`], what [`WorkbookAutomation::new`] joins) is never
+/// dropped: it is left to the process at thread exit, because dropping its sessions while the thread
+/// tears down its other thread-locals touches destroyed ones (dc-edqo0).
 pub struct HostRuntime {
     books: RefCell<Books>,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
@@ -141,7 +141,6 @@ pub struct HostRuntime {
     scopes: RefCell<Vec<ScopeSet>>,
     /// The change feed's subscribers (HOST_LAYERS 5.6).
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
-    leak_on_drop: bool,
 }
 
 impl HostRuntime {
@@ -149,7 +148,7 @@ impl HostRuntime {
     pub(crate) fn with_book<T>(&self, workbook: u64, use_state: impl FnOnce(&mut super::BookState) -> T) -> T {
         use_state(self.book_state.borrow_mut().entry(workbook).or_default())
     }
-    fn build(leak_on_drop: bool) -> Self {
+    fn build() -> Self {
         Self {
             books: RefCell::new(Books {
                 entries: Vec::new(),
@@ -167,16 +166,15 @@ impl HostRuntime {
             book_state: Default::default(),
             scopes: Default::default(),
             feed: Default::default(),
-            leak_on_drop,
         }
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
     pub fn new() -> Rc<Self> {
-        Rc::new(Self::build(false))
+        Rc::new(Self::build())
     }
     /// The runtime the calling thread's workbooks join when none is named.
     pub fn thread_default() -> Rc<Self> {
-        DEFAULT_RUNTIME.with(Rc::clone)
+        DEFAULT_RUNTIME.with(|runtime| Rc::clone(runtime))
     }
     /// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this runtime.
     pub fn set_book_factory(&self, factory: Option<Rc<dyn BookFactory>>) {
@@ -434,16 +432,11 @@ impl HostRuntime {
     }
 }
 
-impl Drop for HostRuntime {
-    fn drop(&mut self) {
-        if self.leak_on_drop {
-            std::mem::forget(std::mem::take(&mut self.books.get_mut().entries));
-        }
-    }
-}
-
 thread_local! {
-    static DEFAULT_RUNTIME: Rc<HostRuntime> = Rc::new(HostRuntime::build(true));
+    /// Never dropped (dc-edqo0): at thread exit its sessions would drop while the thread's other thread-locals are
+    /// being destroyed, and a session's drop reaches them (on Windows the main thread's too, as the process ends).
+    static DEFAULT_RUNTIME: std::mem::ManuallyDrop<Rc<HostRuntime>> =
+        std::mem::ManuallyDrop::new(Rc::new(HostRuntime::build()));
     /// The runtime whose `Workbooks.Add` / `Workbooks.Open` is calling the factory right now.
     static OPENING: RefCell<Option<std::rc::Weak<HostRuntime>>> = const { RefCell::new(None) };
 }
@@ -1222,6 +1215,54 @@ fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
         ));
     }
     Ok((read_only, password))
+}
+
+#[cfg(test)]
+mod dc_edqo0_tests {
+    use super::HostRuntime;
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    thread_local! {
+        /// A thread-local first used after the default runtime, so destroyed before it at thread exit.
+        static LATER: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// What the desktop gives a session (its fetch route, RTD connector, add-in functions): something
+    /// whose drop reaches a thread-local of its own.
+    #[derive(Debug)]
+    struct Route;
+    impl calc_func::FetchRoute for Route {
+        fn begin(&self, _request: calc_func::FetchRequest) -> u64 {
+            0
+        }
+    }
+    impl Drop for Route {
+        fn drop(&mut self) {
+            LATER.with(|later| later.borrow_mut().push(1));
+        }
+    }
+
+    /// dc-edqo0: a thread whose default runtime holds a workbook ends without touching a destroyed thread-local, as
+    /// DNA Calc's window thread does when the program closes (it panicked there, and the process aborted).
+    /// Native-only: wasm32 has no threads to end.
+    #[test]
+    fn a_thread_holding_a_workbook_in_its_default_runtime_ends_cleanly() {
+        let ended = std::thread::spawn(|| {
+            let runtime = HostRuntime::thread_default();
+            LATER.with(|later| later.borrow_mut().push(0));
+            let mut session = crate::HostSession::open(
+                Arc::new(crate::MemorySource::new(crate::blank_package())),
+                &crate::OpenPolicy::default(),
+                crate::HostOptions::default(),
+            )
+            .expect("a blank workbook opens");
+            session.set_fetch_route(Rc::new(Route));
+            let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+            assert!(runtime.session_of(workbook).is_some());
+        })
+        .join();
+        assert!(ended.is_ok(), "the thread ended in a panic");
+    }
 }
 
 #[cfg(test)]

@@ -55,13 +55,17 @@ pub fn percentrank(
         if (upper_x - lower_x).is_infinite() {
             return Err(WorksheetErrorCode::Div0);
         }
-        // Excel 16.0.20625 (dc-j9k.716): the interpolated rank is `rank(lower) + fraction * step`
-        // with the step `1 / (n + 1)` (exclusive) or `1 / (n - 1)` (inclusive), formed on the x87.
+        // The interpolated rank is `first / den + fraction * (1 / den)` in binary64, with the
+        // step `1 / (n + 1)` (exclusive) or `1 / (n - 1)` (inclusive) and the fraction
+        // `(x - lower) / (upper - lower)` (Excel 16.0.20625, lane fxd1 2026-12-11: 15,000 of
+        // 15,000 random rows of the three names at 15 to 110 places; the x87 form of dc-j9k.716
+        // read 14,934 once the reading of `rank * 10^places` below was in place).
         let (first, den) = match mode {
             PercentRankMode::Inclusive => (lower as f64, values.len() as f64 - 1.0),
             PercentRankMode::Exclusive => (lower as f64 + 1.0, values.len() as f64 + 1.0),
         };
-        crate::ported::excel_numeric::excel_x87_rank_interpolation(first, den, x, lower_x, upper_x)
+        let fraction = (x - lower_x) / (upper_x - lower_x);
+        first / den + fraction * (1.0 / den)
     };
     publish_truncated(base, significance)
 }
@@ -73,21 +77,34 @@ fn exact_rank(index: usize, len: usize, mode: PercentRankMode) -> f64 {
     }
 }
 
-/// The rank truncated to `places` decimal places, as Excel publishes it (Excel 20527,
-/// dc-j9k.310/.311/.312/.355/.356; 270 of 308 readings at 15 to 200 places on the stored rank, and
-/// all at 1 to 14): the rank is read to 15 significant digits (the rounding functions' reading),
-/// truncated at `places` decimals, and published as `N * POWER(10, places - k) / POWER(10, places)`
-/// for the 15-digit integer `N` with `k` decimals, each operation stored to binary64. `places`
-/// counts decimal places, not significant digits (301 of 301 PERCENTRANK readings in the
-/// catalogue oracle's sheet dcj9k_statistics; PERCENTRANK.INC(...,5.93) is 0.037).
+/// The rank truncated to `places` decimal places, as Excel publishes it. The scaled rank
+/// `t = rank * POWER(10, places)` (an x87 product stored to binary64) is read to 15 significant
+/// digits (the rounding functions' reading) and truncated to an integer (Excel 16.0.20625, lane
+/// fxd1 2026-12-11: the 15th digit changes with `places` at 17 to 300 places for one rank, and
+/// 15,000 of 15,000 random rows read the same digits; reading the rank itself read 14,361).
+/// The kept digits are published as `N * POWER(10, places - k) / POWER(10, places)` for the
+/// 15-digit integer `N` with `k` decimals, each operation stored to binary64 (Excel 20527,
+/// dc-j9k.310/.311/.312/.355/.356). `places` counts decimal places, not significant digits (301
+/// of 301 PERCENTRANK readings in the catalogue oracle's sheet dcj9k_statistics;
+/// PERCENTRANK.INC(...,5.93) is 0.037).
 fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode> {
     use crate::decimal::{Direction, ExactDecimal};
     if value == 0.0 || !value.is_finite() {
         return Ok(value);
     }
     let places = places.min(308) as i32;
-    let reading = ExactDecimal::fifteen_x87(value, true).unwrap_or_else(|| ExactDecimal::fifteen(value).0);
-    let mut kept = reading.round_at(-places, Direction::TowardZero).unwrap_or(reading);
+    let power = |exponent: i32| crate::ported::power_fn::power_kernel(10.0, f64::from(exponent));
+    let scaled = crate::ported::excel_numeric::excel_x87_mul(value, power(places)?);
+    if scaled == 0.0 || !scaled.is_finite() {
+        return Ok(value);
+    }
+    let reading = ExactDecimal::fifteen_x87(scaled, true).unwrap_or_else(|| ExactDecimal::fifteen(scaled).0);
+    let kept = reading.round_at(0, Direction::TowardZero).unwrap_or(reading);
+    if kept.coefficient.is_zero() {
+        return Ok(0.0);
+    }
+    let mut kept = kept.normalized();
+    kept.exponent -= places;
     // Pad to the 15 digits the reading carries.
     let length = kept.coefficient.digits().len() as i32;
     if length < 15 && kept.exponent - (15 - length) >= -places {
@@ -99,7 +116,6 @@ fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode>
     if decimals < 0 || !digits.is_finite() {
         return Ok(value);
     }
-    let power = |exponent: i32| crate::ported::power_fn::power_kernel(10.0, f64::from(exponent));
     let numerator = if places > decimals {
         // The integer scaled by the 64-bit decimal chain the rounding functions publish with.
         let scaled = ExactDecimal { negative: false, coefficient: kept.coefficient.clone(), exponent: places - decimals };
@@ -107,7 +123,7 @@ fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode>
     } else {
         digits
     };
-    Ok(numerator / power(places)?)
+    Ok(crate::ported::excel_numeric::excel_x87_div(numerator, power(places)?))
 }
 
 #[cfg(test)]
@@ -160,6 +176,29 @@ mod tests {
             let mut v: Vec<f64> = values.iter().map(|b| f64::from_bits(*b)).collect();
             let got = percentrank(&mut v, f64::from_bits(x), 110, PercentRankMode::Exclusive).unwrap();
             assert_eq!(got.to_bits(), excel);
+        }
+    }
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11): the 15 digits are read from `rank * 10^places`
+    /// (an x87 product), the rank is binary64 `first / den + fraction * (1 / den)`, and the kept
+    /// digits are divided by `10^places` on the x87. Sweep rows of dc-j9k.355 (PERCENTRANK, 50
+    /// places), dc-j9k.310 (.INC, 61), the PERCENTRANK.EXC sweep rows (15) and dc-u21wx (.EXC, 10).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn percentrank_reads_the_scaled_rank_and_divides_on_the_x87() {
+        let b = f64::from_bits;
+        let rows: [(&[u64], u64, i64, PercentRankMode, u64); 5] = [
+            (&[0x4070472aff52194c, 0x40102d50b0e84900, 0x4053751be1b333a0, 0xc0615ef6f212507c, 0x40860bbf85017544],
+             0x4077400000000001, 50, PercentRankMode::Inclusive, 0x3fea015dc09ea018),
+            (&[0xc08521df2dacaaee, 0xc0806cc1a4fc086e, 0x405849f6b6bdd030], 0x4026000001000000, 61, PercentRankMode::Inclusive, 0x3fedc9548fb7854b),
+            (&[0xc0892faf94d5f236, 0x407c9081a700c770], 0x4055400000020000, 46, PercentRankMode::Inclusive, 0x3fe692ef3dfbd862),
+            (&[0xc07a96a4b31f4179, 0x40784f06e544e2de, 0x40623bb573853cc4, 0x4070ea3cf0c9bd94], 0xc016be55d71e0eef, 15, PercentRankMode::Exclusive, 0x3fd6345132c5696d),
+            (&[0xbf184d51bb03627b, 0x40c3822fbadc51d1, 0xbfdd3dbf107df4e3, 0x3f9cfc8b3f136aac, 0xc0eb8cf9d7d3529e, 0x3f585e06d893a8af],
+             0xbfe0000000000000, 10, PercentRankMode::Exclusive, 0x3fd249241d048c70),
+        ];
+        for (values, x, places, mode, excel) in rows {
+            let mut v: Vec<f64> = values.iter().map(|bits| b(*bits)).collect();
+            assert_eq!(percentrank(&mut v, b(x), places, mode).map(f64::to_bits), Ok(excel), "{values:x?}");
         }
     }
 

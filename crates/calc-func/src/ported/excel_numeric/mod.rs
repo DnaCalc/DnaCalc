@@ -699,12 +699,15 @@ pub(crate) fn exp_portable(x: f64) -> f64 {
 
 /// Positive fractional power used by the depreciation kernels.
 ///
-/// They retain the binary64 square-root shortcut. Worksheet POWER handles its
-/// half powers in the worksheet kernel. The distribution substrate uses the
-/// raw log/exp chain, including for half exponents.
+/// A half power is the x87 square root stored to binary64, as the worksheet SQRT
+/// ([`excel_sqrt_staged`]): DB(1, 0.2878322500000005, 2, 1, 12) is 0.464 in Excel 16.0.20625,
+/// from the double-rounded root 0.5365000000000004, and DB at salvage/cost near 1e172 needs a
+/// root, not the log/exp chain (lane fxc1, 2026-12-11). Worksheet POWER handles its half
+/// powers in the worksheet kernel. The distribution substrate uses the raw log/exp chain,
+/// including for half exponents.
 pub(crate) fn excel_pow_positive(base: f64, exp: f64) -> f64 {
     if exp == 0.5 {
-        return base.sqrt();
+        return excel_sqrt_staged(base);
     }
     excel_pow_chain(base, exp)
 }
@@ -844,21 +847,6 @@ pub(crate) fn excel_x87_sub_add(a: f64, b: f64, c: f64) -> f64 {
 pub(crate) fn excel_x87_sub_sub(a: f64, b: f64, c: f64) -> f64 {
     let first = Native::sub(&load(a), &load(b), CW);
     Native::store(&Native::sub(&first, &load(c), CW), CW)
-}
-
-/// The PERCENTRANK interpolation `k / den + (x - lx) / (ux - lx) / den` as Excel's x87 forms it
-/// (dc-j9k.716): the lower rank and the scaled fraction are each stored to binary64, the fraction
-/// itself and the differences stay in the register, and the sum is stored once more. 779 of 800
-/// random PERCENTRANK.EXC rows (3 to 12 points) read the same 15 digits as Excel 16.0.20625;
-/// the plain binary64 form reads 764.
-pub(crate) fn excel_x87_rank_interpolation(k: f64, den: f64, x: f64, lx: f64, ux: f64) -> f64 {
-    let stored = |v: Ext80| load(Native::store(&v, CW));
-    let lower = stored(Native::div(&load(k), &load(den), CW));
-    let near = Native::sub(&load(x), &load(lx), CW);
-    let span = Native::sub(&load(ux), &load(lx), CW);
-    let fraction = Native::div(&near, &span, CW);
-    let scaled = stored(Native::div(&fraction, &load(den), CW));
-    Native::store(&Native::add(&lower, &scaled, CW), CW)
 }
 
 /// `10^k` as Excel's x87 integer power forms it: right-to-left binary exponentiation with every

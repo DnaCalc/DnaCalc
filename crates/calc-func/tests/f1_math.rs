@@ -400,6 +400,14 @@ fn factorials_and_combinatorics() {
     );
     exact(call("COMBIN", vec![n(10.0), n(3.0)]), 120.0);
     error(call("COMBIN", vec![n(3.0), n(10.0)]), Num);
+    // Computed inputs at the least and greatest subnormal (dc-0nrwp).
+    for magnitude in [f64::from_bits(1), f64::MIN_POSITIVE.next_down()] {
+        error(call("COMBIN", vec![n(-magnitude), n(0.0)]), Num);
+        error(call("COMBIN", vec![n(5.0), n(-magnitude)]), Num);
+        exact(call("COMBIN", vec![n(5.0), n(magnitude)]), 1.0);
+        error(call("COMBINA", vec![n(5.0), n(-magnitude)]), Num);
+        exact(call("COMBINA", vec![n(0.0), n(-magnitude)]), 1.0);
+    }
     assert_excel_capture(
         call("COMBINA", vec![n(4.0), n(3.0)]),
         include_bytes!("captures/catalogue/sections/prefix_metadata.capture.json"),

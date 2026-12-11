@@ -8,19 +8,6 @@ pub fn combina_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
 
-    // The current x64 reference treats binary64 subnormals as signed zero at
-    // this admission seam (DAZ). Truncation then precedes the asymmetric
-    // negative-choice guard.
-    let n = if n.is_subnormal() {
-        0.0_f64.copysign(n)
-    } else {
-        n
-    };
-    let k = if k.is_subnormal() {
-        0.0_f64.copysign(k)
-    } else {
-        k
-    };
     let truncated_n = n.trunc();
     let truncated_k = k.trunc();
 
@@ -106,11 +93,12 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn combina_matches_live_excel_daz_and_asymmetric_guard_order() {
+    fn combina_matches_live_excel_asymmetric_guard_order() {
         assert_eq!(combina_kernel(-0.25, 0.75), Ok(1.0));
         assert_eq!(combina_kernel(-0.25, 1.0), Err(WorksheetErrorCode::Num));
         assert_eq!(combina_kernel(1.0, -0.25), Err(WorksheetErrorCode::Num));
-        assert_eq!(combina_kernel(1.0, -f64::from_bits(1)), Ok(1.0));
+        assert_eq!(combina_kernel(1.0, -f64::from_bits(1)), Err(WorksheetErrorCode::Num));
+        assert_eq!(combina_kernel(0.0, -f64::from_bits(1)), Ok(1.0));
         assert_eq!(
             combina_kernel(1.0, -f64::MIN_POSITIVE),
             Err(WorksheetErrorCode::Num)

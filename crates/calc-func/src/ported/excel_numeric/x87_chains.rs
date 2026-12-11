@@ -227,9 +227,8 @@ fn exact_sum(values: &[f64]) -> f64 {
 }
 
 /// The LOGNORM.DIST density's exponential. Its running sum stores after each addition.
-/// The correction uses the exact sum less the stored sum, with the positive sign Excel
-/// uses despite negating the stored sum for EXP. Touchstone probes at small squared deviations
-/// distinguish this residual from the one obtained by keeping a running x87 sum (dc-j9k.680).
+/// Excel exponentiates the exact sum less the stored sum before combining it with the
+/// exponential of the negated stored sum (dc-j9k.680, dc-sznxy).
 pub(crate) fn excel_exp_of_sum(start: f64, terms: &[f64; 3]) -> f64 {
     exp_of_sum::<Native>(start, terms)
 }
@@ -241,7 +240,7 @@ fn exp_of_sum<F: Fpu>(start: f64, terms: &[f64; 3]) -> f64 {
     }
     let [log_sigma, ln_sqrt_2pi, log_x] = *terms;
     let dropped = exact_sum(&[start, log_sigma, ln_sqrt_2pi, log_x, -stored]);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     F::store(
         &F::mul(&load(exp_with::<F>(-stored, CW)), &load(factor), CW),
         CW,

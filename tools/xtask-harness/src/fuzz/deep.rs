@@ -81,7 +81,7 @@ fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
 /// Our engine's time above which a case is asked alone (dc-4pn60).
 const SLOW_CASE_SECONDS: f64 = 0.05;
 /// At most this many such single requests per visit.
-const SLOW_CASES_PER_VISIT: usize = 64;
+const SLOW_CASES_PER_VISIT: usize = 16;
 /// Consecutive duplicate draws after which the generator counts as exhausted for this visit.
 const MAX_DUPLICATE_DRAWS: usize = 2_000;
 
@@ -698,6 +698,8 @@ fn run_cases(
         let (shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
             .into_iter()
             .partition(|case| sheet_work(&case.args));
+        let scalar_rows = scalar.len();
+        let mut chunk_unasked = 0usize;
         for (lane, rows) in [(&mut scalar_lane, scalar), (&mut shaped_lane, shaped)] {
             let mut rows = rows;
             while !rows.is_empty() {
@@ -705,6 +707,7 @@ fn run_cases(
                 let left = (lane_budget - lane.seconds).min(budget - counts.excel_seconds);
                 if left <= 0.0 {
                     counts.unasked += rows.len();
+                    chunk_unasked += rows.len();
                     break;
                 }
                 let take = if lane.shaped {
@@ -758,6 +761,11 @@ fn run_cases(
         }
         if counts.excel_seconds >= budget {
             return "excel-seconds".to_owned();
+        }
+        // A function whose rows are mostly shaped stops when the shaped half is spent: drawing
+        // on would only generate rows that are never asked (and a resumed seed skips them).
+        if chunk_unasked > 0 && chunk_unasked >= scalar_rows {
+            return "excel-seconds-shaped".to_owned();
         }
         // The next chunk's size follows the scalar lane, and never asks more than the visit's
         // Excel seconds have left room for.
@@ -840,11 +848,13 @@ fn keep_failed_request(opts: &Options, batch: &[FuzzCase], error: &str) {
         opts.seed_label().replace('/', "_"),
         opts.skip
     ));
+    // The first 256 rows only: a large request's slow row cannot be told apart anyway.
     let rows: Vec<Value> = batch
         .iter()
+        .take(256)
         .map(|case| json!({"args": case.args, "ours": case.prediction}))
         .collect();
-    let doc = json!({"function": opts.function, "error": error, "rows": rows});
+    let doc = json!({"function": opts.function, "error": error, "request_rows": batch.len(), "rows": rows});
     let written = fs::create_dir_all(&dir).and_then(|()| {
         fs::write(
             &path,

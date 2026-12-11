@@ -908,12 +908,11 @@ fn admit_argument(
 /// - a kernel division by the subnormal, which Excel answers #DIV/0! (RRI, the significance of CEILING.MATH, CEILING.PRECISE, FLOOR.MATH, FLOOR.PRECISE and
 ///   ISO.CEILING (na5 rounding3),
 ///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
-///   LOGNORM.DIST, STANDARDIZE and WEIBULL);
+///   STANDARDIZE and WEIBULL);
 /// - domain checks and flushed products on the least subnormal (#NUM! in BETA.INV, BINOM.INV,
 ///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB, SYD; +0 from SQRTPI);
-/// - kernel values: ERF's largest subnormal differs in the last bit, GAMMALN computes -ln x,
-///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, COMBIN and COMBINA test the
-///   sign before truncating, SERIESSUM, T.INV and TIME.
+/// - kernel values: ERF's largest subnormal differs in the last bit,
+///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, SERIESSUM, T.INV and TIME.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
     use SubnormalSign::{Any, Negative, Positive};
     &[
@@ -927,8 +926,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("BINOMDIST", &[(2, Positive)]),
         ("CEILING.MATH", &[(1, Any)]),
         ("CEILING.PRECISE", &[(1, Any)]),
-        ("COMBIN", &[(1, Negative)]),
-        ("COMBINA", &[(1, Negative)]),
         ("CONFIDENCE", &[(1, Positive)]),
         ("CONFIDENCE.NORM", &[(1, Positive)]),
         ("CONFIDENCE.T", &[(1, Positive)]),
@@ -948,14 +945,10 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("GAMMA", &[(0, Any)]),
         ("GAMMA.DIST", &[(0, Positive)]),
         ("GAMMADIST", &[(0, Positive)]),
-        ("GAMMALN", &[(0, Positive)]),
-        ("GAMMALN.PRECISE", &[(0, Positive)]),
         ("ISO.CEILING", &[(1, Any)]),
         ("ISPMT", &[(2, Any)]),
         ("LOGINV", &[(0, Positive), (2, Positive)]),
-        ("LOGNORM.DIST", &[(0, Positive), (2, Positive)]),
         ("LOGNORM.INV", &[(0, Positive), (2, Positive)]),
-        ("LOGNORMDIST", &[(0, Positive), (2, Positive)]),
         ("NORM.DIST", &[(2, Positive)]),
         ("NORM.INV", &[(0, Positive), (2, Positive)]),
         ("NORM.S.INV", &[(0, Positive)]),
