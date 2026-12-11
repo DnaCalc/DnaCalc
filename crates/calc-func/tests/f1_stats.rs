@@ -1501,6 +1501,32 @@ fn ets_counts_steps_from_the_slot_anchor() {
     }
 }
 
+/// Excel 16.0.20625 through Touchstone (dc-d53zp, lane cbn1, probes2/fuzzsteps.json): on four or more
+/// distinct intervals the step comes from +-10% windows counted over the histogram's bin starts. The
+/// intervals 422.98, 445.71, 6.60, 477.92 give the interval 445.71 (its filled bin holds the window's
+/// three, though empty bins before it do too); 326.10, 458.47, 436.93, 397.80 give the start of the
+/// empty bin 8 of 11 (bin 9, holding 436.93, reaches only two bin starts); five intervals 487.44,
+/// 235.49, 167.41, 217.80, 222.50 give 217.80. STAT(8) of each; all three were #NUM! before.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_step_counts_windows_over_bin_starts() {
+    let one = calc_func::value::CalcValue::number(1.0);
+    let cases: [(&[u64], u64); 3] = [
+        (&[0xc07a_c70b_397e_4bd0, 0xc015_dbc9_009b_5b80, 0x407b_83e6_c0d3_e624, 0x407b_ed7b_2438_2004, 0x408c_e617_7a4f_43cc], 0x407b_db55_e4d6_5392),
+        (&[0xc085_69d5_1f85_34f4, 0xc076_7215_f36f_5770, 0x4058_d56e_742a_4bb0, 0x4080_c216_c222_7f1a, 0x408d_3083_be4f_91f9], 0x407a_65d8_209a_3b1e),
+        (
+            &[0xc07a_1466_c3a2_ac1a, 0x4051_8acb_be72_cd00, 0x4073_1a81_4a9e_4f9c, 0x407d_9108_7e1d_6faa, 0x4085_96f1_12a6_3d10, 0x408c_8aeb_e033_b2e8],
+            0x406b_39b3_4e5e_14ec,
+        ),
+    ];
+    for (times, expected) in cases {
+        let timeline: Vec<f64> = times.iter().map(|&b| f64::from_bits(b)).collect();
+        let values: Vec<f64> = (1..=timeline.len()).map(|i| i as f64).collect();
+        let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(8.0), one.clone(), one.clone(), one.clone()];
+        exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
+    }
+}
+
 /// Excel 16.0.20625 (fzx1's recorded rows, dc-j9k.838/.839): a timeline gap of more than a million
 /// steps (intervals of 8e-7 beside 130,889; 0.013 beside 12,978) leaves most of the grid missing, so
 /// the missing-point rule answers #NUM!. We used to refuse these.

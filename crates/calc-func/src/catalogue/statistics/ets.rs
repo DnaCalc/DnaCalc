@@ -104,6 +104,73 @@ fn same_interval(a: f64, b: f64) -> bool {
     difference <= 3e-7 && difference < a.min(b) * 0.01
 }
 
+/// The step for four or more intervals, none repeated, that no single bin holds a majority of
+/// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
+/// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
+/// can sit in bin `bins`) count their intervals; the window of a bin start `x` holds the intervals
+/// whose bin START lies in `[0.9 x, 1.1 x]`, not the intervals themselves. When the most any window
+/// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
+/// (then the first) answers its earliest interval, else the first empty bin holding it answers its
+/// start; otherwise #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
+/// 92 -> 190, the 50,076 other measured steps and the full witness bank unchanged. Three intervals
+/// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
+fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
+    let start = |k: f64| minimum + k * width;
+    // (bin, intervals in it, its earliest interval in timeline order)
+    let mut filled: Vec<(f64, usize, f64)> = Vec::new();
+    for &interval in intervals {
+        let k = ((interval - minimum) / width).floor();
+        if k <= bins {
+            match filled.iter_mut().find(|bin| bin.0 == k) {
+                Some(bin) => bin.1 += 1,
+                None => filled.push((k, 1, interval)),
+            }
+        }
+    }
+    filled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let held = |k: f64| {
+        let x = start(k);
+        filled
+            .iter()
+            .filter(|bin| {
+                let s = start(bin.0);
+                s >= 0.9 * x && s <= 1.1 * x
+            })
+            .map(|bin| bin.1)
+            .sum::<usize>()
+    };
+    // Every window that holds the most starts at the first bin whose window reaches some filled
+    // bin's start, so only those bins need counting.
+    let mut entries = Vec::with_capacity(filled.len());
+    for bin in &filled {
+        let target = start(bin.0);
+        let mut k = ((target / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
+        while k > 0.0 && 1.1 * start(k - 1.0) >= target {
+            k -= 1.0;
+        }
+        while k < bin.0 && 1.1 * start(k) < target {
+            k += 1.0;
+        }
+        entries.push(k);
+    }
+    let most = entries.iter().map(|&k| held(k)).max().unwrap_or(0);
+    let count = intervals.len();
+    if !(2 * most > count && (most >= 3 || most == count)) {
+        return None;
+    }
+    let mut fullest: Vec<_> = filled.iter().collect();
+    fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    if let Some(bin) = fullest.into_iter().find(|bin| held(bin.0) == most) {
+        return Some(bin.2);
+    }
+    entries
+        .iter()
+        .copied()
+        .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
+        .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
+        .map(start)
+}
+
 fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -207,6 +274,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
             return Ok(bin.1[0]);
         }
         return Ok(start(bin.0));
+    }
+    // Four or more intervals, none repeated: windows of +-10% counted over bin starts decide.
+    if count >= 4 && best.0 < 2 && bins <= (1u64 << 50) as f64 {
+        return match window_step(intervals, minimum, width, bins) {
+            Some(step) => Ok(step),
+            None => fail(WorksheetErrorCode::Num),
+        };
     }
     // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
     //    filled bin, else the start of the first such empty bin. Only the first few bins can
