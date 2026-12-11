@@ -538,8 +538,22 @@ impl WorkbookAutomation {
         self.handlers
             .coverage("workbook", &self.fallback.handlers().implemented())
     }
-    fn worksheet_functions(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+    fn worksheet_functions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_access(|access| {
+            // File add-ins can pass a range from another open workbook. Its
+            // session supplies the worksheet function's reference services.
+            if matches!(access, Access::Session(..)) {
+                let range = call.args.iter().find_map(|value| match value {
+                    AutoValue::Object(ObjectRef {
+                        key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                        ..
+                    }) => Some(held),
+                    _ => None,
+                });
+                if let Some(result) = range.and_then(|held| self.range_book_call(held, target, call)) {
+                    return result;
+                }
+            }
             let access = RefCell::new(access);
             worksheet_function::dispatch(
                 call,

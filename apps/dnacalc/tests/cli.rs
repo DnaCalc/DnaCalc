@@ -755,7 +755,7 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     std::fs::write(&addin_path, vba_addin_fixture::workbook()).unwrap();
     std::fs::write(&book_path, calc_doc::blank_package()).unwrap();
 
-    let args = ["run", &book_path, "--open", "A1", "B1", "B3", "C1", "--addin", &addin_path,
+    let args = ["run", &book_path, "--open", "A1", "B1", "B3", "C1", "E4", "--addin", &addin_path,
         "--enter", "A1", "=AddinOpenState()", "--key", "^+h", "--calculate", "--json"];
     let (off, code, _) = dnacalc(&args);
     assert_eq!(code, 2, "{off}");
@@ -768,6 +768,7 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     assert_eq!(report["cells"][1]["value"]["value"], 42.0);
     assert_eq!(report["cells"][2]["value"]["value"], 45.0);
     assert_eq!(report["cells"][3]["value"]["value"], 109.0);
+    assert_eq!(report["cells"][4]["value"]["value"], 3.0);
 }
 
 #[cfg(not(windows))]

@@ -51,6 +51,8 @@ pub fn workbook() -> Vec<u8> {
                        ActiveWorkbook.Worksheets(1).Range(\"B3\").Value2 = 45\n\
                        Application.OnKey \"^+j\", \"\"\n\
                        Application.OnKey \"^+h\"\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"E4\").Value2 = Application.WorksheetFunction.Match(45, _\n\
+                         ActiveWorkbook.Worksheets(1).Range(\"B1:B3\"), 0)\n\
                      End Sub\n\
                      Public Sub InitializeRibbon(ByVal ribbon As Office.IRibbonUI)\n\
                        Set savedRibbon = ribbon\n\
