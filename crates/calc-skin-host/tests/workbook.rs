@@ -5592,3 +5592,52 @@ fn now_reads_the_clock_the_program_gives() {
     let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
     assert_eq!(cells[0].shown.value, RawValue::Number { bits: 46_000.5f64.to_bits() });
 }
+
+/// dc-7e5b6: a General cell typed =NOW() shows a date and time and =TODAY() a date, as in Excel
+/// (Windows, 2026-12-11: Classic showed 46367.20518); a cell formatted otherwise keeps its format,
+/// and one Undo takes the entry and its format away together.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn now_and_today_typed_into_a_general_cell_show_a_date() {
+    fn noon() -> Option<f64> {
+        Some(46_000.5)
+    }
+    // The program's Classic formats under en-US regional settings.
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let host = SkinHost::new(session);
+    host.set_wall_clock(noon);
+    let operator = port(&host);
+    let key = |row| Key(sheet.0, sheet.1, row, 1);
+    let shown = |row| {
+        while host.advance() {}
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(key(row), key(row))) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    operator.commit(batch(1, vec![enter(key(1), "=NOW()")])).unwrap();
+    assert_eq!(shown(1), "12/9/2025 12:00");
+    operator.commit(batch(2, vec![enter(key(2), "=today( )")])).unwrap();
+    assert_eq!(shown(2), "12/9/2025");
+    // A3 formatted 0.00 first keeps that format.
+    operator.commit(batch(3, vec![enter(key(3), "1")])).unwrap();
+    let at = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(format_cells(4, at, vec![Area(key(3), key(3))], CellFormatting {
+        number_format: Some("0.00".into()),
+        ..Default::default()
+    })).unwrap();
+    operator.commit(batch(5, vec![enter(key(3), "=NOW()")])).unwrap();
+    assert_eq!(shown(3), "46000.50");
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(2), "");
+    // Typed again after the Undo, 2 shows as a number: the date format went with the entry.
+    operator.commit(batch(6, vec![enter(key(2), "2")])).unwrap();
+    assert_eq!(shown(2), "2");
+}

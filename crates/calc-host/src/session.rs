@@ -1786,7 +1786,11 @@ impl HostSession {
                 let was_blank = self.host.model().cell(at).is_none();
                 let done = self
                     .prepare_cell_entry(at, &text)
-                    .and_then(|edits| self.enter(edits, &mut receipt));
+                    .and_then(|mut edits| {
+                        let formats = self.prepare_entry_formats(&edits)?;
+                        edits.extend(formats);
+                        self.enter(edits, &mut receipt)
+                    });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
                     // Excel's table AutoExpansion is its own undo step after the typing.
                     if let Some(edits) = crate::tables::auto_expansion(&self.host, at) {
@@ -1825,7 +1829,11 @@ impl HostSession {
             SkinIntent::EnterSelection { text } => match self.selection().active {
                 Some(at) => self
                     .prepare_entries(at, &text, &self.selection().areas)
-                    .and_then(|edits| self.enter(edits, &mut receipt)),
+                    .and_then(|mut edits| {
+                        let formats = self.prepare_entry_formats(&edits)?;
+                        edits.extend(formats);
+                        self.enter(edits, &mut receipt)
+                    }),
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
@@ -2496,6 +2504,43 @@ impl HostSession {
             }
         }
         Ok(edits)
+    }
+
+    /// The cell formats Excel gives General cells for the typed formulas among `edits`: a formula
+    /// that is `NOW()` alone takes the built-in date-time format (22) and `TODAY()` alone the
+    /// built-in date format (14), which show m/d/yyyy h:mm and m/d/yyyy under en-US and follow
+    /// the locale otherwise (Windows, 2026-12-11: =NOW() in Classic showed 46367.20518 where Excel
+    /// shows a date and time). A cell with another format keeps it. The formats Excel gives other
+    /// formulas and typed dates, percentages and currency are not set (dc-lsljd).
+    pub fn prepare_entry_formats(&self, edits: &[CellEdit]) -> Result<Vec<CellEdit>, IntentError> {
+        let (mut date_time, mut date) = (Vec::new(), Vec::new());
+        for edit in edits {
+            let CellEdit::Set { at, input: CellInput::Formula(formula) } = edit else {
+                continue;
+            };
+            if !self.host.number_format(*at).is_some_and(|code| code.eq_ignore_ascii_case("General")) {
+                continue;
+            }
+            let call: String = formula.text().to_string_lossy().chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_ascii_uppercase();
+            match call.as_str() {
+                "NOW()" => date_time.push(GridArea::cell(*at)),
+                "TODAY()" => date.push(GridArea::cell(*at)),
+                _ => {}
+            }
+        }
+        let patch = |code: &str| crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
+        let (date_time_patch, date_patch) = (patch("m/d/yyyy h:mm"), patch("m/d/yyyy"));
+        let groups = [(&date_time[..], &date_time_patch), (&date[..], &date_patch)]
+            .into_iter()
+            .filter(|(areas, _)| !areas.is_empty())
+            .collect::<Vec<_>>();
+        if groups.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::format::prepare_groups(&self.host, groups).map_err(IntentError::Workbook)
     }
 
     /// The edit an entry makes ([`HostSession::authored`] of a set).
