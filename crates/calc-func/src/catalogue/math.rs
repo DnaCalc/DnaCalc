@@ -276,7 +276,9 @@ ported_shared_family! {
             // coefficient product is +0 when it is below the normal range (Excel 16.0.20625,
             // dc-j9k.834: 1 * x^(1 + 2^-44) is 0 at x = 2^-1022 while 2 * x^(1 + 1e-7) is kept).
             let term = k::excel_numeric::excel_x87_mul(c, power);
-            sum += if term.is_subnormal() { 0.0 } else { term };
+            // The running sum is an x87 addition stored to binary64 (Excel 16.0.20625, lane fxd1
+            // 2026-12-11: sweep rows of dc-usw5d, 1 ulp with a binary64 sum).
+            sum = k::excel_numeric::excel_x87_add(sum, if term.is_subnormal() { 0.0 } else { term });
             // Excel stores the PC64 addition before evaluating the next power (dc-j9k.468).
             exponent = k::excel_numeric::excel_x87_add(exponent, m);
         }
