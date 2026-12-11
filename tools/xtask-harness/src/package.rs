@@ -3,8 +3,8 @@
 //!
 //! The command
 //! 1. builds OneCalc's page (`cargo xtask app bundle onecalc`) and packs its files into one block
-//!    (`calc_platform_desktop::assets`); DNA Calc's page likewise (`cargo xtask app bundle calc`), unless
-//!    `--without-calc`;
+//!    (`calc_platform_desktop::assets`); DNA Calc's page, Classic, likewise (`cargo xtask app bundle
+//!    classic-preview`; dc-s2xup), unless `--without-calc`;
 //! 2. builds `dna-onecalc-desktop`, `dna-calc-desktop` (the optional companion OneCalc's "Open in DNA
 //!    Calc" starts) and the `XLCALL32.DLL` companion in the release profile with the C runtime linked
 //!    statically (`-C target-feature=+crt-static`, so the folder needs no Visual C++ redistributable) and
@@ -47,7 +47,7 @@ pub(crate) fn windows_package_name(folder: &str, version: &str, extension: &str)
     format!("{folder}-{version}-win-x64.{extension}")
 }
 
-const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - export and print from the page (downloads go through WebView2's own save prompt);\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
+const CALC_README: &str = "DNA Calc\r\n\r\nThe Excel workbook application on your desktop. Run dna-calc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - open an Excel workbook: start dna-calc-desktop.exe FILE (or --open FILE) and its sheets,\r\n    cells, formulas, formats and charts show in the window;\r\n  - edit cells and formulas, which recalculate through the same function library as DNA Calc - Formula Explorer;\r\n  - open, save and save as with the program's own dialogs (Ctrl+O, Ctrl+S, F12); closing a changed\r\n    workbook asks Save, Don't Save or Cancel;\r\n  - load Excel add-ins from the command line: dna-calc-desktop.exe --xll PATH.\r\n\r\nThis folder is the whole program:\r\n  dna-calc-desktop.exe  the application; its page is inside it\r\n  XLCALL32.DLL          lets Excel add-ins (.xll) find the application, as they find Excel\r\n  LICENSE               MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\ndna-calc-desktop.exe --version prints the version. The browser profile is kept under\r\n%LOCALAPPDATA%\\DNA Calc\\webview2. Delete that folder to forget it.\r\n";
 
 const README: &str = "DNA Calc - Formula Explorer\r\n\r\nOne Excel formula at a time, with the inputs it needs, on your desktop. Run dna-onecalc-desktop.exe.\r\n\r\nWhat you can do:\r\n  - type an Excel formula, see its result, its parts and a step-by-step trace; format the result;\r\n  - open and save a session file (Ctrl+O, Ctrl+S, Ctrl+Shift+S; recent files are remembered);\r\n  - load Excel add-ins (.xll, .xlam) and use their functions; open an .xlsm session with its macros;\r\n  - the window title shows the session name, with * for unsaved changes, and asks before closing it;\r\n  - dna-onecalc-desktop.exe --version prints the version.\r\n\r\nThis folder is the whole program:\r\n  dna-onecalc-desktop.exe  the application; its page is inside it\r\n  dna-calc-desktop.exe     DNA Calc, the workbook application; its page is inside it\r\n  XLCALL32.DLL             lets Excel add-ins (.xll) find the application, as they find Excel\r\n  LICENSE                  MIT licence\r\n\r\nIt needs the Microsoft Edge WebView2 Runtime (the Evergreen runtime, already part of Windows 11 and\r\nof current Microsoft Edge installations). If it is missing the application says so and gives the\r\ndownload page: https://developer.microsoft.com/microsoft-edge/webview2/\r\n\r\nExcel add-ins (.xll, .xlam) load from the Add-ins panel. A file Formula Explorer cannot open as a session can\r\nbe opened in DNA Calc when dna-calc-desktop.exe is in this folder.\r\n\r\nThe application keeps its settings (window place, recent files) and its browser profile under\r\n%LOCALAPPDATA%\\DNA OneCalc. Delete that folder to forget them.\r\n";
 
@@ -131,12 +131,16 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
     }
     let block = out.join("page.block");
     fs::write(&block, assets::pack(&packed)).map_err(|e| io("cannot write", &block, e))?;
-    // DNA Calc's page, for the companion.
+    // DNA Calc's page, for the companion: Classic, the new page (dc-s2xup), in place of the old one.
     let calc_block = out.join("calc-page.block");
     let calc_files = if calc {
         let calc_dir = out.join("calc-page");
         let _ = fs::remove_dir_all(&calc_dir);
-        let files = bundle(ws, &APPS[1], &calc_dir)?;
+        let classic = APPS
+            .iter()
+            .find(|app| app.key == "classic-preview")
+            .ok_or("the Classic page is not registered")?;
+        let files = bundle(ws, classic, &calc_dir)?;
         let mut packed = Vec::new();
         for (name, _) in &files {
             let path = calc_dir.join(name);

@@ -49,14 +49,15 @@ mod tests {
         );
         if has_page() {
             let page = page().unwrap();
+            // The packaged page is Classic (dc-s2xup): `cargo xtask app bundle classic-preview`.
             for name in [
                 "index.html",
                 "boot.js",
-                "dna-calc-web.js",
-                "dna-calc-web_bg.wasm",
+                "dna-calc-preview-web.js",
+                "dna-calc-preview-web_bg.wasm",
                 "worker.js",
-                "dna-calc-worker-web.js",
-                "dna-calc-worker-web_bg.wasm",
+                "dna-calc-preview-worker-web.js",
+                "dna-calc-preview-worker-web_bg.wasm",
             ] {
                 assert!(page.get(name).is_some(), "{name}");
             }
