@@ -316,30 +316,42 @@ impl WorkbookAutomation {
         dispatch(&sheet, "ShowAllData", InvokeKind::Method)
     }
 
-    /// Shows every row; an error when the sheet has no criteria applied.
+    /// Shows every row in the worksheet's filtered list.
     fn worksheet_show_all_data(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let sheet = Self::worksheet_sheet(target)?;
         self.mutate_with_owner(target, call, OWNER, |session, _| {
             self.guard_show_all(session, sheet)?;
-            let filtering = session
-                .host()
-                .model()
-                .definitions()
+            let host = session.host();
+            let definitions = host.model().definitions();
+            let revision = host.revision().get();
+            if definitions
                 .auto_filter(sheet)
-                .is_some_and(|f| !f.columns.is_empty());
-            if !filtering {
-                // An in-place AdvancedFilter: show its rows again (ww24 e/).
-                let Some(rows) = self.in_place_rows(session.host(), sheet) else {
-                    return Err(error_1004());
-                };
-                let edits = Self::row_visibility_edits(session.host(), sheet, Vec::new(), &rows);
+                .is_some_and(|filter| !filter.columns.is_empty())
+            {
+                return Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
+                    sheet,
+                    revision,
+                    change: FilterChange::Clear,
+                }));
+            }
+            // An in-place AdvancedFilter: show its rows again (ww24 e/).
+            if let Some(rows) = self.in_place_rows(host, sheet) {
+                let edits = Self::row_visibility_edits(host, sheet, Vec::new(), &rows);
                 self.with_book_state(|state| state.in_place.remove(&sheet));
                 return Ok(SessionCommand::Edit { edits });
             }
-            Ok(SessionCommand::Command(WorkbookCommand::AutoFilter {
+            let active = session.selection().active.filter(|cell| cell.sheet() == sheet);
+            let table = active.and_then(|cell| {
+                definitions.tables().iter().find(|table| {
+                    table.area.contains(cell)
+                        && table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty())
+                })
+            }).ok_or_else(error_1004)?;
+            Ok(SessionCommand::Command(WorkbookCommand::TableFilter {
                 sheet,
-                revision: session.host().revision().get(),
+                revision,
+                part: table.part.clone(),
                 change: FilterChange::Clear,
             }))
         })?;

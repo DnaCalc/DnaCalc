@@ -19807,9 +19807,19 @@ fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     invoke_kind(&model, &body_cell, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(shown(), AutoValue::Bool(false)));
     filter(vec![AutoValue::I4(1), AutoValue::text("b")]).unwrap();
-    let session = host.session.borrow();
-    let table_filter = session.host().model().definitions().tables()[0].filter.as_ref().unwrap();
-    assert_eq!(table_filter.filtered_rows, [4, 6].into());
+    let table_filter = || {
+        let session = host.session.borrow();
+        session.host().model().definitions().tables()[0].filter.clone().unwrap()
+    };
+    assert_eq!(table_filter().filtered_rows, [4, 6].into());
+
+    select_cells(&host, (5, 3), (5, 3));
+    let show_all = || invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]);
+    show_all().unwrap();
+    assert!(table_filter().filtered_rows.is_empty());
+    assert!(table_filter().columns.is_empty());
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    assert!(matches!(show_all(), Err(AutoError::Excel { number: 1004, .. })));
 }
 
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
