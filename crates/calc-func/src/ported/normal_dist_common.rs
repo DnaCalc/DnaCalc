@@ -29,27 +29,33 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// `N(t)` of Excel's erf rational `x * N(t) / D(t)`, `t = x*x`, lowest power first. Measured from
 /// Excel's answers (see [`erf_approx`]); the published table is not identified. Orders 0 and 1 are
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
-/// and then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
-/// lane fbl4, Excel 16.0.20625.20142): N2 +5 ulp, N3 -2,264, N4 +50,234, D2 +1, D3 -103, D4 +5,167,
-/// D5 -33,338 against the earlier reading. 60,000 fresh random arguments in (0.02, 0.5): 59,996 match
-/// (59,971 before). The set is not final: 2.5% of the boundary rows still differ, and D3 to D5 move
-/// together along a direction the answers constrain weakly.
+/// then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
+/// lane fbl4, Excel 16.0.20625.20142), and N4 moved 6 ulp with the denominator below.
 const ERF_N: [u64; 5] = [
     0x3ff1_df5e_70c7_956b,
     0x3fc2_01d8_627a_7d2c,
     0x3fa6_f289_d165_b309,
     0x3f5d_93a5_813e_2e54,
-    0x3f29_3276_7df3_28ec,
+    0x3f29_3276_7df3_28e6,
 ];
 /// `D(t)`, lowest power first, measured as [`ERF_N`]. The degrees (4, 5) are measured: a fifth
 /// term of `N` and a sixth of `D` fit to zero.
+///
+/// D2..D5 come from where Excel breaks ties (dc-j9k.6, lane cbn1, 2026-12-11). At N's stages Excel
+/// resolved exact binary64 ties as we did, but at D's last three sums it took the other side in 7.5%
+/// to 19% of them, about half the time for x below 0.11 and almost never near x = 0.20 and 0.40. So
+/// the d2-stage value `D2 + D3 t + D4 t^2 + D5 t^3` was off by a cubic in t: one ulp of D2 at t = 0,
+/// zero near t = 0.043, 0.160 and 0.225. That move (D2 +1 ulp, D3 -272, D4 +35,374, D5 -2,645,995
+/// against fbl4's set), refined one coefficient at a time, holds 173,554 of 173,674 boundary and
+/// random answers (164,518 before), fresh random arguments 60,000 of 60,000 (59,996) and 12,000 of
+/// 12,000 (11,998), and all 616,135 bank arguments below 0.5.
 const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
-    0x3fb7_9f85_ba68_803f,
-    0x3f85_6de5_da86_aeac,
-    0x3f46_0975_1b5b_78b7,
-    0x3ef4_f20a_4739_d876,
+    0x3fb7_9f85_ba68_8040,
+    0x3f85_6de5_da86_ad9c,
+    0x3f46_0975_1b5c_02e5,
+    0x3ef4_f20a_4711_788b,
 ];
 
 /// One Horner evaluation with every product and sum stored to binary64, as `erf_approx` needs.
@@ -308,8 +314,8 @@ mod tests {
     /// Excel 16.0.20625.20142 through Touchstone (dc-j9k.6, lane fbl4, 2026-12-05): 32 of the 35
     /// random arguments (of 72,000 in (0.02, 0.5)) that the earlier coefficients missed by 1 or 2
     /// ulp. They are fixed by the low bits read from 109,673 answers at arguments chosen to sit
-    /// beside a rounding boundary of a Horner stage. The other three still differ and are not listed
-    /// (0x3fdef950113157ef, 0x3fdd827d5916697d, 0x3fd622650f137277).
+    /// beside a rounding boundary of a Horner stage. The other three (the last three rows) match since
+    /// the denominator's cubic move (lane cbn1, 2026-12-11).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn erf_rational_low_bits_match_fresh_excel_answers() {
@@ -346,6 +352,9 @@ mod tests {
             (0x3fd919ad914f9848, 0x3fdaef6547565851),
             (0x3fdd758962f7b5e2, 0x3fdf09109a331d0b),
             (0x3fde28e31f015075, 0x3fdfabf89b14a23d),
+            (0x3fdef950113157ef, 0x3fe033979eba4d08),
+            (0x3fdd827d5916697d, 0x3fdf14e2c038705f),
+            (0x3fd622650f137277, 0x3fd803cf07daa92a),
         ];
         let mut bad = Vec::new();
         for &(x, excel) in rows {
@@ -355,6 +364,43 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
+    }
+
+    /// Excel 16.0.20625.20142 (dc-j9k.6; fbl4's recorded differences, 2026-12-10 status): one row per
+    /// 0.02 of x from the 3,997 boundary arguments every one of which the previous denominator missed
+    /// by an ulp. The denominator's cubic move (lane cbn1) holds 3,973 of the 3,997.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn erf_denominator_breaks_late_ties_as_excel_does() {
+        let rows: &[(u64, u64)] = &[
+            (0x3fa8c488675bb80a, 0x3fabecf2c5fa1d46),
+            (0x3faf5256ab35e835, 0x3fb1a639df713111),
+            (0x3fb4d8f72aae54a7, 0x3fb778d5aee8e460),
+            (0x3fb9a3e30a5ebc69, 0x3fbcd5dc8a456689),
+            (0x3fbed483da9ebaf4, 0x3fc14f70d7d91725),
+            (0x3fc1ee1dc8ec3bc8, 0x3fc419b690f1622f),
+            (0x3fc48180bf67dda6, 0x3fc6f124a4d09620),
+            (0x3fc70b7e547ad086, 0x3fc9b9a286bb6a9c),
+            (0x3fc9a64c209fb4a7, 0x3fcc8f4875445d41),
+            (0x3fcc4f077ab65bee, 0x3fcf6e013fea58fb),
+            (0x3fcebe2cee319fb7, 0x3fd104592caaeefc),
+            (0x3fd0a478a8e93ed0, 0x3fd25d3b1a4df549),
+            (0x3fd1eba102f2a734, 0x3fd3b46bb327ed32),
+            (0x3fd33548f5a9516e, 0x3fd50a5ef4c3f95b),
+            (0x3fd47bab5602a88a, 0x3fd658e25b9d5782),
+            (0x3fd5c2c45382356e, 0x3fd7a3e05d331f47),
+            (0x3fd70b37596beab2, 0x3fd8ebbed5324442),
+            (0x3fd8545df2499c26, 0x3fda2f99c1bc37ce),
+            (0x3fd9a678934227e8, 0x3fdb772706ef3ec6),
+            (0x3fdae59cd1979a2a, 0x3fdca7683d84b10a),
+            (0x3fdc292e79893358, 0x3fddd6d698e7a068),
+            (0x3fdd7132741e7d25, 0x3fdf051a45761b62),
+            (0x3fdeb9cd64d7d27a, 0x3fe017308201c413),
+        ];
+        for &(x, excel) in rows {
+            let actual = erf_approx(f64::from_bits(x)).to_bits();
+            assert_eq!(actual, excel, "ERF.PRECISE({x:#018x}): ours {actual:#018x}, Excel {excel:#018x}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

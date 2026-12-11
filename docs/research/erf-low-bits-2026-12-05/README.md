@@ -50,3 +50,33 @@ searches agree on N2, N3 to 5 ulp, N4 to 200); D3, D4 and D5 move together (-96 
 5,167, -33,000 .. +33,000) along a direction these answers constrain weakly. Next: rows chosen
 for D alone (arguments where the stored D is beside a boundary and the stored N is not), then the
 same drift reading on D3's best offset against `t`.
+
+## 2026-12-11: the denominator's ties (lane cbn1)
+
+With fbl4's set, 164,518 of the 173,674 boundary and random rows matched (the 3,997 recorded
+differences were all of these rows). `ties.c` asks, for every row with an exact binary64 tie at some
+Horner stage in our arithmetic, which way Excel went. At every N stage Excel rounds half to even as
+we do (N's last sum: 74 of 25,968 the other way). At D's last three sums it took the other side in
+19%, 10% and 7.5% of tie rows, in both directions, and the d1-sum rate ran smoothly with x: about
+half below x = 0.11, 1.7% at 0.20, 20-25% at 0.25-0.34, 3.5% at 0.40, 12% at 0.48. Flipping the
+product that feeds a tied sum almost never reproduced Excel.
+
+Same inputs round the same way, so Excel's d2-stage value `D2 + D3 t + D4 t^2 + D5 t^3` differs from
+ours: by a whole ulp at t = 0 (a sure flip downstream, so half the ties go the other way) and by
+nothing near t = 0.04 and 0.16. A cubic in t with those roots needs D2 one ulp up and D3..D5 moved
+together by hundreds, tens of thousands and millions of ulp: a direction no single-coefficient
+search or small random step reaches. `cubic.c` scans the roots of that cubic with D2 +1 ulp; the
+best (0.043, 0.160, 0.225), refined one coefficient at a time, is D2 +1, D3 -272, D4 +35,374,
+D5 -2,645,995 and N4 -6 against fbl4's set:
+
+| rows | what | before | after |
+|---|---|---|---|
+| 173,674 | boundary rows of fbl4's four sets and the 4 extra rows | 164,518 | 173,554 |
+| 3,997 | recorded differences (fnb, 2026-12-10) | 0 | 3,973 |
+| 60,000 | fresh random arguments in (0.02, 0.5), not used | 59,996 | 60,000 |
+| 12,000 | random arguments in (0.2, 0.5), not used | 11,998 | 12,000 |
+| 616,135 | witness bank rows of ERF.PRECISE with 0 < x < 0.5 | 616,135 | 616,135 |
+
+After the move, ties agree at every stage but a few dozen. Tried and worse on the way: FMA or
+unrounded products in D, D kept extended, Estrin, even/odd split, powers, Horner in x, monic D times
+d5, a reciprocal of D, a degree-6 D term, 80-bit constants (+973 rows only).
