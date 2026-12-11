@@ -24,6 +24,9 @@ const WORKSHEET_MENUS: [(&str, i32); 9] = [
 ];
 const BAD_INDEX: i32 = 0x8002_000b_u32 as i32;
 const BAD_ARGUMENT: i32 = 0x8007_0057_u32 as i32;
+const BAR_FLOATING: i32 = 4;
+const BAR_POPUP: i32 = 5;
+const BAR_MENU: i32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -74,6 +77,7 @@ struct Entry {
     enabled: bool,
     begin_group: bool,
     face: i32,
+    position: i32,
 }
 
 impl Entry {
@@ -92,23 +96,37 @@ impl Entry {
             enabled: true,
             begin_group: false,
             face: 0,
+            position: BAR_FLOATING,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+struct OpenPopup {
+    bar: u64,
+    token: u64,
+    at: (Option<i32>, Option<i32>),
 }
 
 struct State {
     entries: BTreeMap<u64, Entry>,
     next: u64,
+    popup: Option<OpenPopup>,
 }
 
 impl State {
     fn insert(&mut self, entry: Entry) -> u64 {
+        let token = self.new_token();
+        self.entries.insert(token, entry);
+        token
+    }
+
+    fn new_token(&mut self) -> u64 {
         let token = self.next;
         self.next = self
             .next
             .checked_add(1)
             .expect("command bar tokens exhausted");
-        self.entries.insert(token, entry);
         token
     }
 
@@ -188,19 +206,29 @@ impl State {
             }
             pending.extend(entry.controls);
             pending.extend(entry.children);
+            if self.popup.is_some_and(|popup| popup.bar == token) {
+                self.popup = None;
+            }
         }
     }
 
-    fn access(&self, token: u64) -> Result<(), AutoError> {
+    fn access(&self, token: u64) -> Result<Option<u64>, AutoError> {
+        let mut opening = None;
         let mut next = Some(token);
         while let Some(token) = next {
             let entry = self.entries.get(&token).ok_or(AutoError::Disconnected)?;
-            if !entry.enabled || !entry.visible {
+            let visible = if entry.kind == Kind::Bar && entry.position == BAR_POPUP {
+                opening = self.popup.filter(|popup| popup.bar == token).map(|popup| popup.token);
+                opening.is_some()
+            } else {
+                entry.visible
+            };
+            if !entry.enabled || !visible {
                 return Err(AutoError::excel(1004, "This command is unavailable"));
             }
             next = entry.parent;
         }
-        Ok(())
+        Ok(opening)
     }
 
     fn find_control(&self, root: u64, call: &Call<'_>) -> Reply {
@@ -271,6 +299,16 @@ pub struct Menu {
     pub items: Vec<MenuItem>,
 }
 
+/// A temporarily displayed shortcut menu and its requested screen position.
+pub struct PopupMenu {
+    /// Distinguishes this opening from an earlier opening of the same bar.
+    pub token: u64,
+    /// Optional x and y coordinates in screen pixels. Each missing coordinate uses the pointer.
+    pub at: (Option<i32>, Option<i32>),
+    /// The bar's visible menu content.
+    pub menu: Menu,
+}
+
 /// One visible command bar item.
 pub struct MenuItem {
     /// Application-scoped identity used when the item is pressed.
@@ -295,9 +333,11 @@ impl Default for CommandBars {
         let mut state = State {
             entries: BTreeMap::new(),
             next: BAR_LIST,
+            popup: None,
         };
         state.insert(Entry::new(Kind::Bars, None, None));
         let mut bar = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+        bar.position = BAR_MENU;
         bar.caption =
             ExcelText::from_utf16_code_units("Worksheet Menu Bar".encode_utf16().collect());
         let bar = state
@@ -376,6 +416,9 @@ impl CommandBars {
             (Bars, "Add", Method) => {
                 let mut entry = Entry::new(Bar, Some(token), owner);
                 entry.caption = string(call.arg(0))?;
+                if !missing(call.arg(1)) {
+                    entry.position = bar_position(call.arg(1))?;
+                }
                 entry.visible = false;
                 let token = state.add(token, entry, &AutoValue::Missing)?;
                 Ok(AutoValue::Object(state.object(token)?))
@@ -399,6 +442,25 @@ impl CommandBars {
                 }
                 let token = state.add(token, Entry::new(role, Some(token), owner), call.arg(3))?;
                 Ok(AutoValue::Object(state.object(token)?))
+            }
+            (Bar, "Position", Get) => Ok(AutoValue::I4(entry.position)),
+            (Bar, "Position", Put) => {
+                let position = bar_position(call.arg(0))?;
+                state.entries.get_mut(&token).unwrap().position = position;
+                if position != BAR_POPUP && state.popup.is_some_and(|shown| shown.bar == token) {
+                    state.popup = None;
+                }
+                Ok(AutoValue::Empty)
+            }
+            (Bar, "ShowPopup", Method) => {
+                if entry.position != BAR_POPUP || !entry.enabled {
+                    return Err(AutoError::excel(1004, "This command bar cannot be shown as a popup"));
+                }
+                let coordinate = |value| (!missing(value)).then(|| integer(value)).transpose();
+                let at = (coordinate(call.arg(0))?, coordinate(call.arg(1))?);
+                let generation = state.new_token();
+                state.popup = Some(OpenPopup { bar: token, token: generation, at });
+                Ok(AutoValue::Empty)
             }
             (Bar | Popup | Button, "BuiltIn", Get) => {
                 Ok(AutoValue::Bool(token == BUILTIN_WORKSHEET_BAR || entry.builtin_id.is_some()))
@@ -458,7 +520,7 @@ impl CommandBars {
         let mut menus = Vec::new();
         for &token in &state.entries[&BAR_LIST].children {
             let bar = &state.entries[&token];
-            if !bar.visible {
+            if !bar.visible || bar.position == BAR_POPUP {
                 continue;
             }
             let items = state.visible_children(token);
@@ -481,16 +543,44 @@ impl CommandBars {
         menus
     }
 
-    /// Resolve a live menu press to the workbook and procedure that registered it.
-    pub fn action(&self, token: u64) -> Result<(u64, String), AutoError> {
+    /// Snapshot the shortcut menu currently displayed by ShowPopup.
+    pub fn popup(&self) -> Option<PopupMenu> {
         let state = self.state.borrow();
-        state.access(token)?;
+        let popup = state.popup?;
+        let bar = state.entries.get(&popup.bar)?;
+        Some(PopupMenu {
+            token: popup.token,
+            at: popup.at,
+            menu: Menu {
+                name: bar.caption.to_string_lossy(),
+                items: state.visible_children(popup.bar),
+            },
+        })
+    }
+
+    /// Dismiss the opening being displayed by the carrier.
+    pub fn dismiss_popup(&self, token: u64) {
+        let mut state = self.state.borrow_mut();
+        if state.popup.is_some_and(|popup| popup.token == token) {
+            state.popup = None;
+        }
+    }
+
+    /// Resolve a live menu press to the workbook and procedure that registered it.
+    pub fn action(&self, token: u64, opening: Option<u64>) -> Result<(u64, String), AutoError> {
+        let mut state = self.state.borrow_mut();
+        if state.access(token)? != opening {
+            return Err(AutoError::excel(1004, "This command is unavailable"));
+        }
         let entry = &state.entries[&token];
         let call = entry.action.to_string_lossy();
-        match (entry.kind, entry.owner) {
-            (Kind::Button, Some(workbook)) if !call.is_empty() => Ok((workbook, call)),
-            _ => Err(AutoError::excel(1004, "This command has no assigned macro")),
+        let Some(workbook) = entry.owner.filter(|_| entry.kind == Kind::Button && !call.is_empty()) else {
+            return Err(AutoError::excel(1004, "This command has no assigned macro"));
+        };
+        if opening.is_some() {
+            state.popup = None;
         }
+        Ok((workbook, call))
     }
 
     /// Remove workbook-owned menus when the workbook leaves the application.
@@ -504,6 +594,15 @@ impl CommandBars {
         for token in owned {
             state.remove(token);
         }
+    }
+}
+
+fn bar_position(value: &AutoValue) -> Result<i32, AutoError> {
+    let position = integer(value)?;
+    if (0..=BAR_MENU).contains(&position) {
+        Ok(position)
+    } else {
+        Err(AutoError::Status(BAD_ARGUMENT))
     }
 }
 
@@ -590,6 +689,56 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn popup_bar_keeps_its_controls_out_of_the_persistent_menu() {
+        let bars = CommandBars::default();
+        let application = ObjectRef::new(
+            Descriptor::get().id("_Application").unwrap(),
+            ObjectKey::Application,
+        );
+        let invoke = |target: &ObjectRef, name, kind, args| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, kind).unwrap();
+            let call = Call { interface, member, args, lcid: 0 };
+            bars.invoke(application.clone(), target, &call, Some(11))
+        };
+        let object = |reply: Reply| {
+            let AutoValue::Object(object) = reply.unwrap() else { panic!("expected command bar object") };
+            object
+        };
+        let list = object(invoke(&application, "CommandBars", Get, vec![]));
+        let bar = object(invoke(&list, "Add", Method, vec![AutoValue::text("Test popup"), AutoValue::I4(5)]));
+        let controls = object(invoke(&bar, "Controls", Get, vec![]));
+        let button = object(invoke(&controls, "Add", Method, vec![]));
+        invoke(&button, "Caption", Put, vec![AutoValue::text("Record")]).unwrap();
+        invoke(&button, "OnAction", Put, vec![AutoValue::text("RecordSelection")]).unwrap();
+        assert!(bars.menus().is_empty());
+        invoke(&bar, "ShowPopup", Method, vec![AutoValue::I4(40), AutoValue::I4(60)]).unwrap();
+        assert!(bars.menus().is_empty());
+        let shown = bars.popup().unwrap();
+        assert_eq!(shown.at, (Some(40), Some(60)));
+        assert_eq!(shown.menu.name, "Test popup");
+        let command = &shown.menu.items[0];
+        assert_eq!(command.label, "Record");
+        assert!(command.enabled);
+        assert_eq!(bars.action(command.token, Some(shown.token)).unwrap(), (11, "RecordSelection".into()));
+        assert!(bars.popup().is_none());
+        assert!(bars.action(command.token, Some(shown.token)).is_err());
+        invoke(&bar, "ShowPopup", Method, vec![]).unwrap();
+        let next = bars.popup().unwrap();
+        assert_eq!(next.at, (None, None));
+        assert!(bars.action(command.token, Some(shown.token)).is_err());
+        assert!(bars.action(command.token, None).is_err());
+        bars.dismiss_popup(shown.token);
+        assert!(bars.popup().is_some());
+        bars.dismiss_popup(next.token);
+        assert!(bars.popup().is_none());
+        invoke(&bar, "ShowPopup", Method, vec![]).unwrap();
+        bars.detach(11);
+        assert!(bars.popup().is_none());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn addin_compatibility_built_in_menus_host_commands_without_displaying_builtin_items() {
         let bars = CommandBars::default();
         let application = ObjectRef::new(
@@ -629,7 +778,7 @@ mod tests {
         assert_eq!(menus[0].name, "Menu Commands");
         assert_eq!(menus[0].items.len(), 1);
         assert_eq!(menus[0].items[0].label, "Record");
-        assert_eq!(bars.action(menus[0].items[0].token).unwrap(), (11, "RecordSelection".into()));
+        assert_eq!(bars.action(menus[0].items[0].token, None).unwrap(), (11, "RecordSelection".into()));
         bars.detach(11);
         assert!(bars.menus().is_empty());
         let found = object(invoke(&bar, "FindControl", Method, vec![AutoValue::Missing, AutoValue::I4(30007)]));

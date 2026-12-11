@@ -849,7 +849,8 @@ impl App {
             }
             AddinCommand::Load(path) => self.load_addin(std::path::Path::new(path)),
             AddinCommand::LoadVba(..) => Err("Use the desktop add-in picker to load the file".into()),
-            AddinCommand::RibbonAction(..) | AddinCommand::LegacyMenuAction(..) => Err("This add-in has no workbook ribbon controls".into()),
+            AddinCommand::RibbonAction(..) | AddinCommand::LegacyMenuAction(..)
+            | AddinCommand::DismissCommandBarPopup(..) => Err("This add-in has no workbook ribbon controls".into()),
             AddinCommand::Unload(path) => self.unload_addin(std::path::Path::new(path)),
         }
     }
@@ -873,6 +874,7 @@ impl App {
             vba_levels: Vec::new(),
             ribbon: Vec::new(),
             quick_access: Vec::new(),
+            command_bar_popup: None,
             loaded: xlls
                 .chain(xlams)
                 .map(|(path, kind, functions)| wire::LoadedAddin {

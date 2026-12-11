@@ -903,13 +903,14 @@ impl Owner {
                     return Err(why);
                 }
             }
-            AddinCommand::LegacyMenuAction(token) => {
+            AddinCommand::LegacyMenuAction(token, opening) => {
                 self.focus_addin_workbook(id, channel)?;
-                if let Err(why) = self.runtime.press_command_bar_button(token) {
+                if let Err(why) = self.runtime.press_command_bar_button(token, opening) {
                     self.post_addin_workbook_changes();
                     return Err(why.description());
                 }
             }
+            AddinCommand::DismissCommandBarPopup(token) => self.runtime.dismiss_command_bar_popup(token),
             AddinCommand::Unload(path) if vba_path(path) => {
                 self.focus_addin_workbook(id, channel)?;
                 self.vba.unload(path)?;
@@ -928,6 +929,7 @@ impl Owner {
             list.vba_levels.push(MacroSecurity::Unguarded);
         }
         self.vba.describe(&mut list);
+        list.command_bar_popup = self.runtime.command_bar_popup().map(crate::addin_ribbon::command_bar_popup);
         if let Some(tab) = crate::addin_ribbon::command_bars(&self.runtime) {
             crate::application_addins::merge_ribbon_tab(&mut list.ribbon, tab);
         }
@@ -2018,13 +2020,13 @@ End Function
                 assert_eq!(button.label, "Record Menu");
                 let token = button.id.parse().unwrap();
                 legacy_token = Some(token);
-                let (reply, _) = ask(&mut owner, 15, wire::Request::PressCommandBar { token });
+                let (reply, _) = ask(&mut owner, 15, wire::Request::PressCommandBar { token, opening: None });
                 assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
                 let disabled = &menu.children[1];
                 assert_eq!(disabled.label, "Disabled Command");
                 assert!(!disabled.enabled);
                 let token = disabled.id.parse().unwrap();
-                let (reply, _) = ask(&mut owner, 16, wire::Request::PressCommandBar { token });
+                let (reply, _) = ask(&mut owner, 16, wire::Request::PressCommandBar { token, opening: None });
                 assert!(matches!(reply, FromServer::Failed { message, .. }
                     if message.contains("unavailable")));
                 let ribbon = |owner: &mut Owner, id, control: &str, action| {
@@ -2086,7 +2088,7 @@ End Function
                 assert!(list.ribbon.is_empty());
                 assert!(list.quick_access.is_empty());
                 let token = legacy_token.take().unwrap();
-                let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token });
+                let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token, opening: None });
                 assert!(matches!(reply, FromServer::Failed { .. }), "{reply:?}");
                 shortcuts(&events, &[]);
                 let (reply, _) = press(&mut owner, 7, "^+k");

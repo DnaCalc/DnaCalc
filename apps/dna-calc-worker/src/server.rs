@@ -975,6 +975,7 @@ impl Server {
                 | Request::LoadVbaAddin { .. }
                 | Request::AddinRibbonAction { .. }
                 | Request::PressCommandBar { .. }
+                | Request::DismissCommandBarPopup { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).

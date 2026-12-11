@@ -33,7 +33,7 @@ type Reply = Result<AutoValue, AutoError>;
 mod application;
 mod books;
 mod scheduled;
-pub use calc_object_model::command_bars::MenuItem as CommandBarMenuItem;
+pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
     AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, opener_events_enabled, set_book_factory,
     set_book_read_only,

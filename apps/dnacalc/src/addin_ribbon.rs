@@ -178,6 +178,17 @@ pub(crate) fn command_bars(runtime: &calc_host::automation::HostRuntime) -> Opti
     })
 }
 
+pub(crate) fn command_bar_popup(
+    popup: calc_host::automation::CommandBarPopupMenu,
+) -> dna_calc_protocol::CommandBarPopup {
+    dna_calc_protocol::CommandBarPopup {
+        token: popup.token,
+        at: popup.at,
+        label: popup.menu.name,
+        controls: command_bar_controls(popup.menu.items),
+    }
+}
+
 fn command_bar_controls(
     items: Vec<calc_host::automation::CommandBarMenuItem>,
 ) -> Vec<AddinRibbonControl> {

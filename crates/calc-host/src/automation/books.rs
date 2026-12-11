@@ -361,9 +361,19 @@ impl HostRuntime {
         self.command_bars.menus()
     }
 
+    /// The shortcut menu opened by an application command bar.
+    pub fn command_bar_popup(&self) -> Option<calc_object_model::command_bars::PopupMenu> {
+        self.command_bars.popup()
+    }
+
+    /// Dismiss the shortcut menu displayed by the carrier.
+    pub fn dismiss_command_bar_popup(&self, token: u64) {
+        self.command_bars.dismiss_popup(token);
+    }
+
     /// Dispatch an announced command bar button through its owning workbook's macro project.
-    pub fn press_command_bar_button(&self, token: u64) -> Result<(), AutoError> {
-        let (workbook, procedure) = self.command_bars.action(token)?;
+    pub fn press_command_bar_button(&self, token: u64, opening: Option<u64>) -> Result<(), AutoError> {
+        let (workbook, procedure) = self.command_bars.action(token, opening)?;
         let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
         runner.run_registered_macro(&procedure)?;
         Ok(())

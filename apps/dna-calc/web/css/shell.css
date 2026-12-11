@@ -237,3 +237,8 @@ html,body{height:100%}
 .dc-addin-ribbon details>div button{display:block;width:100%;text-align:left}
 .dc-addin-ribbon details details>div{left:100%;top:0}
 .dc-addin-ribbon-error:empty{display:none}
+.dc-command-bar-popup-backdrop{position:fixed;inset:0;z-index:110}
+.dc-command-bar-popup{position:fixed;z-index:111;box-sizing:border-box;width:min(18rem,100vw);max-height:min(12rem,100vh);overflow:auto;padding:6px;border:1px solid var(--dna-line);background:var(--dna-paper);box-shadow:0 4px 12px #0003}
+.dc-command-bar-popup button{display:block;width:100%;text-align:left}
+.dc-command-bar-popup summary{cursor:pointer}
+.dc-command-bar-popup details>div{padding-inline-start:1rem}

@@ -1049,7 +1049,13 @@ pub enum Request {
         action: AddinRibbonAction,
     },
     /// Press a currently available legacy CommandBar button.
-    PressCommandBar { token: u64 },
+    PressCommandBar {
+        token: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opening: Option<u64>,
+    },
+    /// Close the displayed opening of a legacy shortcut menu.
+    DismissCommandBarPopup { token: u64 },
     /// The native host unloads the add-in it loaded from `path`.
     UnloadAddin {
         path: String,
@@ -1533,6 +1539,22 @@ pub struct AddinList {
     /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quick_access: Vec<AddinRibbonGroup>,
+    /// The shortcut menu opened by a loaded workbook add-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_bar_popup: Option<CommandBarPopup>,
+}
+
+/// A displayed shortcut menu opened by VBA.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandBarPopup {
+    /// This opening's identity, used when dismissing it.
+    pub token: u64,
+    /// Optional screen coordinates. Missing coordinates use the pointer.
+    pub at: (Option<i32>, Option<i32>),
+    /// The bar's caption.
+    pub label: String,
+    /// Visible controls in their command bar order.
+    pub controls: Vec<AddinRibbonControl>,
 }
 
 /// A tab contributed by an Excel add-in.

@@ -67,6 +67,9 @@ pub(crate) fn controls(controller: Controller) -> (impl IntoView, impl IntoView)
         }
         busy.set(true);
         ribbon_error.set(String::new());
+        if matches!(request, Request::PressCommandBar { opening: Some(_), .. }) {
+            list.update(|list| list.command_bar_popup = None);
+        }
         controller.ask_result(request, move |reply| {
             busy.set(false);
             match reply {
