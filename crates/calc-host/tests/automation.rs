@@ -4070,6 +4070,54 @@ fn tables_add(
     )
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_converts_formula_style_and_absoluteness() {
+    let (_, model, _) = blank_report();
+    let app = model.application();
+    let convert = |formula, from, to, reference_type, relative_to| {
+        invoke_kind(
+            &model,
+            &app,
+            "ConvertFormula",
+            InvokeKind::Method,
+            vec![AutoValue::text(formula), AutoValue::I4(from), to, reference_type, relative_to],
+        )
+    };
+    let a1 = AutoValue::I4(1);
+    let r1c1 = AutoValue::I4(-4150);
+    let missing = AutoValue::Missing;
+    let origin = AutoValue::Object(range(&model, "D5"));
+    let text = |reply: Result<AutoValue, AutoError>| reply.unwrap().as_text().unwrap();
+    assert_eq!(
+        text(convert("=R10C2", -4150, a1.clone(), missing.clone(), missing.clone())),
+        "=$B$10"
+    );
+    assert_eq!(
+        text(convert("=R[-1]C", -4150, a1, AutoValue::I4(1), origin.clone())),
+        "=$D$4"
+    );
+    assert_eq!(
+        text(convert("=SUM(B3:D$4)", 1, missing.clone(), AutoValue::I4(2), origin.clone())),
+        "=SUM(B$3:D$4)"
+    );
+    assert_eq!(
+        text(convert("=SUM($B$3:D$4)", 1, r1c1.clone(), AutoValue::I4(4), origin.clone())),
+        "=SUM(R[-2]C[-2]:R[-1]C)"
+    );
+    assert_eq!(
+        text(convert("=B$3", 1, r1c1, AutoValue::I4(3), origin)),
+        "=R[-2]C2"
+    );
+    let over_limit = format!(r#"="{}""#, "a".repeat(253));
+    for formula in ["A1", "=SUM(", &over_limit] {
+        assert!(matches!(
+            convert(formula, 1, missing.clone(), missing.clone(), missing.clone()),
+            Err(AutoError::Excel { number: 1004, .. })
+        ));
+    }
+}
+
 /// Q0, Q1, Q2, Q7, Q8: the report macro of excel-questions.md through the members, read back as
 /// Excel printed it, then the saved drawing against the XML Excel saved.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -147,6 +147,20 @@ pub fn convert_formula_notation(
     convert_notation(text, at, from, to, &SnapshotCatalog::new(root))
 }
 
+/// Convert the types and notation of references against the current workbook's sheets.
+pub fn convert_formula_reference_type(
+    root: &ModelRoot,
+    text: &str,
+    at: CellKey,
+    from: ReferenceNotation,
+    to: ReferenceNotation,
+    reference_type: Option<calc_fml::reference::ReferenceType>,
+) -> Option<String> {
+    calc_fml::reference::convert_notation_with_type(
+        text, at, from, to, reference_type, &SnapshotCatalog::new(root),
+    )
+}
+
 /// The formula a copy of the cell `from` writes in the cell `to`, as Excel's copy and paste and its
 /// fill write it ("Move or copy cells"): every relative row or column keeps its offset from the
 /// formula's cell and every absolute one (`$`) stays, through CalcFml's A1 and R1C1 spellings of

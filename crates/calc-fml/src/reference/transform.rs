@@ -1099,12 +1099,37 @@ pub fn convert_notation(
     to: ReferenceNotation,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
+    convert_notation_with_type(text, at, from, to, None, catalog)
+}
+
+/// The absolute or relative treatment of each axis in `Application.ConvertFormula`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceType {
+    /// Both axes are absolute.
+    Absolute,
+    /// The row is absolute and the column is relative.
+    AbsoluteRow,
+    /// The row is relative and the column is absolute.
+    AbsoluteColumn,
+    /// Both axes are relative.
+    Relative,
+}
+
+/// Convert notation and optionally change the absolute or relative treatment of references at `at`.
+pub fn convert_notation_with_type(
+    text: &str,
+    at: CellKey,
+    from: ReferenceNotation,
+    to: ReferenceNotation,
+    reference_type: Option<ReferenceType>,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
     let source = format!("={text}");
     let tree = crate::parse_formula(&source);
     if !tree.diagnostics().is_empty() {
         return None;
     }
-    if from == to {
+    if from == to && reference_type.is_none() {
         return Some(text.to_owned());
     }
     let units: Vec<u16> = source.encode_utf16().collect();
@@ -1137,6 +1162,9 @@ pub fn convert_notation(
             }
             shape => shape,
         };
+        let shape = reference_type.map_or(shape, |reference_type| {
+            change_reference_type(shape, at, reference_type).unwrap_or(ReferenceShape::Deleted)
+        });
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
             ReferenceNotation::A1 => a1_text(shape, at),
@@ -1155,6 +1183,52 @@ pub fn convert_notation(
         .ok()?
         .strip_prefix('=')
         .map(str::to_owned)
+}
+
+fn change_reference_type(
+    shape: ReferenceShape,
+    at: CellKey,
+    reference_type: ReferenceType,
+) -> Option<ReferenceShape> {
+    use ReferenceType::{Absolute, AbsoluteColumn, AbsoluteRow, Relative};
+
+    let (row_absolute, column_absolute) = match reference_type {
+        Absolute => (true, true),
+        AbsoluteRow => (true, false),
+        AbsoluteColumn => (false, true),
+        Relative => (false, false),
+    };
+    let axis = |position: u32, anchor: u32, absolute: bool| {
+        if absolute {
+            AxisRef::Absolute(position)
+        } else {
+            AxisRef::Relative(position as i32 - anchor as i32)
+        }
+    };
+    let row = |r| Some(axis(super::row_at(r, at).ok()?, at.row(), row_absolute));
+    let column = |c| Some(axis(super::column_at(c, at).ok()?, at.column(), column_absolute));
+    let cell = |cell: super::CellRef| {
+        Some(super::CellRef {
+            row: row(cell.row)?,
+            column: column(cell.column)?,
+        })
+    };
+    Some(match shape {
+        ReferenceShape::Cell(one) => ReferenceShape::Cell(cell(one)?),
+        ReferenceShape::Area { first, last } => ReferenceShape::Area {
+            first: cell(first)?,
+            last: cell(last)?,
+        },
+        ReferenceShape::Rows { first, last } => ReferenceShape::Rows {
+            first: row(first)?,
+            last: row(last)?,
+        },
+        ReferenceShape::Columns { first, last } => ReferenceShape::Columns {
+            first: column(first)?,
+            last: column(last)?,
+        },
+        ReferenceShape::Deleted => ReferenceShape::Deleted,
+    })
 }
 
 /// A bound range's endpoints in their original order, before binding canonicalizes its axes.
