@@ -208,7 +208,12 @@ fn k0<const S: bool>(x: D<S>) -> D<S> {
         let h = x / D(2.0);
         -(ln(h) * i0(x)) + horner(&K0_SMALL, x * x / D(4.0))
     } else {
-        exp(-x) / x.sqrt() * horner(&K0_LARGE, D(2.0) / x)
+        // As I1: the x87 root stored, then the scale and the product from the registers
+        // (dc-gsqva, lane cbn1: the 81 recorded BESSELK rows, orders 0, 1, 2 and 10 above 2,
+        // all one ulp off with the binary64 root, match).
+        let scale = excel_x87_div(excel_exp(-x.0), excel_sqrt_staged(x.0));
+        let polynomial = horner(&K0_LARGE, D(2.0) / x);
+        D::new(excel_x87_mul(scale, polynomial.0))
     }
 }
 
@@ -217,7 +222,12 @@ fn k1<const S: bool>(x: D<S>) -> D<S> {
         let h = x / D(2.0);
         ln(h) * i1(x) + D(1.0) / x * horner(&K1_SMALL, x * x / D(4.0))
     } else {
-        exp(-x) / x.sqrt() * horner(&K1_LARGE, D(2.0) / x)
+        // As I1: the x87 root stored, then the scale and the product from the registers
+        // (dc-gsqva, lane cbn1: the 81 recorded BESSELK rows, orders 0, 1, 2 and 10 above 2,
+        // all one ulp off with the binary64 root, match).
+        let scale = excel_x87_div(excel_exp(-x.0), excel_sqrt_staged(x.0));
+        let polynomial = horner(&K1_LARGE, D(2.0) / x);
+        D::new(excel_x87_mul(scale, polynomial.0))
     }
 }
 

@@ -129,11 +129,15 @@ pub(crate) fn t_test_paired_kernel(
     // the sweep rows of TTEST with a constant first sample).
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let (mx, my) = (sample_mean(&xs)?, sample_mean(&ys)?);
+    let (vx, vy) = (sample_variance(&xs)?, sample_variance(&ys)?);
+    if !(mx.is_finite() && my.is_finite() && vx.is_finite() && vy.is_finite()) {
+        return Err(WorksheetErrorCode::Num);
+    }
     let cross = xs.iter().zip(&ys).fold(0.0, |sum, (x, y)| {
         excel_x87_add(sum, excel_x87_mul(excel_x87_sub(*x, mx), excel_x87_sub(*y, my)))
     });
     let cov = excel_x87_div(cross, n - 1.0);
-    let var = excel_x87_add(excel_x87_sub(sample_variance(&xs)?, excel_x87_mul(2.0, cov)), sample_variance(&ys)?).max(0.0);
+    let var = excel_x87_add(excel_x87_sub(vx, excel_x87_mul(2.0, cov)), vy).max(0.0);
     let mean = excel_x87_sub(mx, my);
     let se = excel_sqrt_staged(excel_x87_div(var, n));
     if se == 0.0 {
@@ -154,6 +158,9 @@ pub(crate) fn t_test_equal_variance_kernel(
     let mean2 = sample_mean(array2)?;
     let var1 = sample_variance(array1)?;
     let var2 = sample_variance(array2)?;
+    if !(mean1.is_finite() && mean2.is_finite() && var1.is_finite() && var2.is_finite()) {
+        return Err(WorksheetErrorCode::Num);
+    }
     let df = (array1.len() + array2.len() - 2) as f64;
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let (n1, n2) = (array1.len() as f64, array2.len() as f64);
@@ -177,6 +184,9 @@ pub(crate) fn t_test_unequal_variance_kernel(
     let mean2 = sample_mean(array2)?;
     let var1 = sample_variance(array1)?;
     let var2 = sample_variance(array2)?;
+    if !(mean1.is_finite() && mean2.is_finite() && var1.is_finite() && var2.is_finite()) {
+        return Err(WorksheetErrorCode::Num);
+    }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let term1 = excel_x87_div(var1, array1.len() as f64);
     let term2 = excel_x87_div(var2, array2.len() as f64);
@@ -217,6 +227,20 @@ mod tests {
         let d = [0xc08e9f0e521bcc38, 0x407bf57c3e6c2040].map(b);
         let e = [0x408847409e1f391c, 0x407b7e3235e49fb0, 0xc088400876340ef9, 0xc0670f03be8bb7c4, 0xc058965773841328, 0x4064de31832ed868, 0xc080f7de4d6f5e93].map(b);
         assert_eq!(f_test_kernel(&d, &e).map(f64::to_bits), Ok(0x3fcc927ce305e971));
+    }
+
+    /// Excel 16.0.20625 (fuzz seeds 1211061 and 1211062, 2,902 rows): a mean or variance beyond
+    /// binary64 in either sample is #NUM!, where the engine had answered t = 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_test_overflowing_moments_are_num() {
+        let b = f64::from_bits;
+        let x = [0xbfa63864208e53c5, 0x3efbcc15288955b3, 0x40266e9f7f2d252c, 0xe06344cf2e179c4d, 0x3f5c35447e7bb690, 0x3f5b968da249bfae].map(b);
+        let y = [0x3f448c9428b219c0, 0x3ef7c86865e6f7af, 0x4089d3b59318736d, 0x3f58404d7d61327b, 0xc00daf0d90c14850, 0xbf11be34c45a567c].map(b);
+        assert_eq!(t_test_equal_variance_kernel(&x, &y, 1), Err(WorksheetErrorCode::Num));
+        assert_eq!(t_test_unequal_variance_kernel(&x, &y, 2), Err(WorksheetErrorCode::Num));
+        let pairs: Vec<(f64, f64)> = x.iter().copied().zip(y.iter().copied()).collect();
+        assert_eq!(t_test_paired_kernel(&pairs, 1), Err(WorksheetErrorCode::Num));
     }
 
     /// Excel 20228, answers-ftest-wrapper-heldout-v1.json, ft-wrapper-ho-010-equal-forward.

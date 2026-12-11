@@ -24,7 +24,7 @@ const USAGE: &str = "\
 usage:
   cargo xtask fuzz batch expand <recipe> [--batch NAME] [--func NAME] [--index A..B] [--check] [--hash]
   cargo xtask fuzz batch eval <recipe> [--batch NAME] [--func NAME] [--index A..B] [--threads N] [--chunk-timeout S] [--engine BIN] [--rev REV] [--profile dev|release|perf] [--soft-x87] [--work-dir DIR] [--out PATH]
-  cargo xtask fuzz batch run <recipe> --batch NAME --func BINOM.DIST --out-dir DIR [--endpoint PATH] [--engine BIN] [--seconds N] [--max-chunks N] [--verify-only [--status]]
+  cargo xtask fuzz batch run <recipe> --batch NAME --func NAME --out-dir DIR [--endpoint PATH] [--engine BIN] [--seconds N] [--max-chunks N] [--verify-only [--status]]
   cargo xtask fuzz batch diff <recipe> [--batch NAME] [--func NAME] [--index A..B] [--threads N] [--chunk-timeout S] [--before-rev REV] [--before-bin BIN] [--before-soft-x87] [--after-rev REV] [--after-bin BIN] [--after-soft-x87] [--profile dev|release|perf] [--work-dir DIR] [--out PATH] [--limit K] [--ask DIR] [--endpoint PATH]";
 
 #[derive(Default)]
@@ -904,11 +904,8 @@ impl<'a> DiffOptions<'a> {
                 _ => return Err(format!("unknown option {flag}\n{USAGE}")),
             }
         }
-        if ask_dir.is_some()
-            && (batch.is_none()
-                || function.is_none_or(|name| !name.eq_ignore_ascii_case("BINOM.DIST")))
-        {
-            return Err("--ask requires --batch and --func BINOM.DIST".into());
+        if ask_dir.is_some() && (batch.is_none() || function.is_none()) {
+            return Err("--ask requires --batch and --func".into());
         }
         if endpoint.is_some() && ask_dir.is_none() {
             return Err("--endpoint is used with --ask".into());
