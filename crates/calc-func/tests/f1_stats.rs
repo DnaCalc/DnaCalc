@@ -2675,6 +2675,19 @@ fn ets_confint_inside_the_last_interval_is_zero_on_uneven_timelines() {
     exact(call("FORECAST.ETS.CONFINT", vec![n(b(0x404e3ac869254efd)), values, times]), 0.0);
 }
 
+/// CONFINT's normal quantile is taken at 1 - (1 - c)/2 formed with stored x87 operations, as the
+/// zero-interval check measured it, not at (1 + c)/2 (lane cbn1, a recorded sweep row: two points,
+/// confidence 0.2248; the binary64 form was 6 ulp off).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_quantile_uses_the_stored_complement() {
+    let b = f64::from_bits;
+    let values = col(&[b(0x3f4b_a3ab_a15e_7f64), b(0x3f1c_e0bf_2b29_c61f)]);
+    let times = arr(vec![vec![b(0xc0bb_49ef_43a6_ce03), b(0xc006_c88a_12b6_455d)]]);
+    let args = vec![n(b(0x4050_0197_7b26_9d7a)), values, times, n(b(0x3fcc_c77e_c06f_9395)), n(2.0)];
+    exact(call("FORECAST.ETS.CONFINT", args), b(0x3ba4_6581_5045_1c08));
+}
+
 /// An unordered timeline forecasts within one step before its first time as a sorted one does
 /// (lane cbn1, a recorded sweep row: times -24.39, 402.99, 185.14, 418.33 at target -25.69; 205
 /// such rows were refused as unfinished).

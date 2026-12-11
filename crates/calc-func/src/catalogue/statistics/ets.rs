@@ -1191,7 +1191,13 @@ fn confidence_interval(
             low + (high - low) * fraction
         }
     };
-    let probability = (1.0 + confidence) / 2.0;
+    // The quantile's probability is the stored x87 complement the zero-interval check uses, not
+    // (1 + c) / 2 (lane cbn1: a recorded two-point row at confidence 0.2248 was 6 ulp off;
+    // CONFINT bank +1/-0, recorded differences 74 -> 72).
+    let probability = crate::ported::excel_numeric::excel_x87_sub(
+        1.0,
+        crate::ported::excel_numeric::excel_x87_sub(1.0, confidence) / 2.0,
+    );
     // Valid confidence immediately below one rounds this probability
     // to one. Sixteen fresh selections identify the internal fallback.
     let z = if probability == 1.0 {
