@@ -1808,8 +1808,9 @@ fn choose(
 /// several rows the column of every row's number (dc-b1l, measured in Excel 16.0.20430 on
 /// 2026-10-25: the dynamic-array `=SUM(ROW(B3:B5))` is 12, `=ROWS(ROW(B3:B5))` 3). A legacy
 /// formula takes the first of them where Excel writes `@` before the call (`=SUM(@ROW(B3:B5))`
-/// is 3), which CalcFml's compile does. A reference of several areas is #REF!, and a value that is
-/// not a reference (blank included) #VALUE!; an error argument is the result. An area of more than
+/// is 3), which CalcFml's compile does. A reference of several areas is #REF!, a scalar value is
+/// #VALUE!, and an error argument is the result. A computed array keeps its shape, taking the
+/// first coordinate of each reference and preserving errors in their cells. An area of more than
 /// [`POSITIONS_LIMIT`] rows is not modelled: its array is not built. Without an argument it is the
 /// formula's own row, the caller the host names ([`crate::HostFacts::caller`]: a cell's formula,
 /// or the cell a conditional format's formula is placed at, dc-6yw); not modelled when the host
@@ -1856,7 +1857,28 @@ fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<C
     let Some(argument) = arguments.first() else {
         return Err(site.not_modelled(None));
     };
+    let first_position = |area: GridArea| {
+        let first = area.first();
+        if of_row { first.row() } else { first.column() }
+    };
     let area = match argument.core_ref() {
+        CoreRef::Array(array) if argument.callable_value().is_none() => {
+            // Lift over computed values, including OFFSET arrays of references (dc-9eucp).
+            let cells = array
+                .iter_row_major()
+                .map(|value| match value.core_ref() {
+                    CoreRef::Error(code) => CalcValue::error(code),
+                    CoreRef::Reference(reference) => match reference.areas() {
+                        [area] => CalcValue::number(f64::from(first_position(*area))),
+                        _ => CalcValue::error(WorksheetErrorCode::Ref),
+                    },
+                    _ => CalcValue::error(WorksheetErrorCode::Value),
+                })
+                .collect();
+            return CalcArray::new(array.shape(), cells)
+                .map(CalcValue::array)
+                .ok_or_else(|| site.not_modelled(Some(0)));
+        }
         CoreRef::Error(code) => return Err(Exit::Error(code)),
         CoreRef::Reference(reference) => match reference.areas() {
             [area] => *area,
@@ -1864,11 +1886,8 @@ fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<C
         },
         _ => return Err(Exit::Error(WorksheetErrorCode::Value)),
     };
-    let (first, count) = if of_row {
-        (area.first().row(), area.row_count())
-    } else {
-        (area.first().column(), area.column_count())
-    };
+    let first = first_position(area);
+    let count = if of_row { area.row_count() } else { area.column_count() };
     if count == 1 {
         return site.number(f64::from(first));
     }

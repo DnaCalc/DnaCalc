@@ -13,8 +13,8 @@ repository): each case with "answer" {"value", "spill"} in the witness form, as
 tools/excel-session/cell-context-job.ps1 wrote it; an entry Excel refused is "entry:refused" (its message
 in "entry_error" beside the answer) and a layout whose constants did not read back is
 "unread:input-changed". capture_provenance records the environment id, Excel's NOW() before and after
-(same environment), and the user culture and separators only when an attestation file
-(migration/evidence/*touchstone*-en-za.json) names this environment.
+(same environment), and the user culture and separators from the worker environment or an
+attestation file (migration/evidence/*touchstone*-en-za.json) for older workers.
 """
 import argparse, concurrent.futures, glob, json, pathlib, struct, sys, time
 
@@ -93,6 +93,25 @@ def attested(env_id):
     return None, None
 
 
+def culture_settings(env_id, envs):
+    env = envs.get(env_id, {}).get('env', {})
+    international = env.get('international') or {}
+    culture = env.get('user_culture')
+    decimal = international.get('xlDecimalSeparator')
+    thousands = international.get('xlThousandsSeparator')
+    if all(isinstance(value, str) for value in (culture, decimal, thousands)):
+        evidence = 'Touchstone worker environment ' + env_id
+    else:
+        evidence, profile = attested(env_id)
+        if profile is None:
+            return {}
+        culture = profile['locale']
+        decimal = profile['decimal_separator']
+        thousands = profile['thousands_separator']
+    return {'user_culture': culture, 'international_decimal_separator': decimal,
+            'international_thousands_separator': thousands, 'culture_evidence': evidence}
+
+
 def clock(client):
     reply = client.ask('NOW', [[]])
     row = reply['rows'][0]
@@ -127,11 +146,7 @@ def ask_family(client, path, out, per_request, priority='bulk'):
         if error is not None:
             copy['entry_error'] = error
         cases.append(copy)
-    settings = {}
-    evidence, profile = attested(env_id)
-    if profile:
-        settings.update({'user_culture': profile['locale'], 'international_decimal_separator': profile['decimal_separator'],
-                         'international_thousands_separator': profile['thousands_separator'], 'culture_evidence': evidence})
+    settings = culture_settings(env_id, sock.envs)
     if env_before == env_id == env_after and clock_before and clock_after:
         settings.update({'calculation_clock': clock_before, 'calculation_clock_after': clock_after})
     doc = {'format': set_['format'], 'family': set_['family'], 'layouts': set_.get('layouts', {}), 'cases': cases,
