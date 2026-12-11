@@ -81,6 +81,7 @@ mod editing;
 use editing::field_selection;
 mod files;
 pub(crate) mod grid;
+mod pictures;
 
 #[path = "input_adapter.rs"]
 mod input_adapter;
@@ -105,6 +106,7 @@ pub struct Controller {
     sheet_windows: StoredValue<Option<SheetWindows>>,
     review: StoredValue<ReviewFields>,
     service: StoredValue<std::rc::Rc<dyn dna_calc_model::WorkbookTransport>, LocalStorage>,
+    pictures: StoredValue<pictures::PictureRequests, LocalStorage>,
     skin_registry: StoredValue<crate::skin::SkinRegistry>,
     #[cfg(target_arch = "wasm32")]
     input_surfaces: StoredValue<input_adapter::Surfaces, LocalStorage>,
@@ -296,6 +298,7 @@ impl Controller {
             sheet_windows: StoredValue::new(None),
             review,
             service: StoredValue::new_local(service.clone()),
+            pictures: StoredValue::new_local(pictures::PictureRequests::default()),
             skin_registry: StoredValue::new(crate::skin::SkinRegistry::new()),
             #[cfg(target_arch = "wasm32")]
             input_surfaces: StoredValue::new_local(input_adapter::Surfaces::default()),
@@ -3118,6 +3121,57 @@ mod template_lifecycle_tests {
                 self.inner.call(r, b, a);
             }
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn picture_reads_leave_room_for_other_requests_and_drop_a_retired_view() {
+        let root = Owner::new();
+        root.with(|| {
+            let transport = std::rc::Rc::new(HeldTransport::default());
+            let controller = Controller::with_transport(transport.clone());
+            let cell = controller.active_key_untracked().unwrap();
+            let at = Key::of(cell);
+            let sheet = Sheet::of(cell.sheet());
+            transport.hold.set(true);
+
+            let old_view = root.child();
+            old_view.with(|| {
+                for id in 1..=240 {
+                    controller.request_picture(
+                        Request::ShapePicture { sheet, id },
+                        Box::new(|_, _| panic!("the retired view received a picture")),
+                    );
+                }
+            });
+            let in_flight = transport.pending.borrow().len();
+            assert!((1..240).contains(&in_flight));
+            controller.call(Request::Ping, None, |_, _| {});
+            assert_eq!(transport.pending.borrow().len(), in_flight + 1);
+            assert!(matches!(
+                transport.pending.borrow()[in_flight].0,
+                Request::Ping
+            ));
+
+            old_view.cleanup();
+            let arrived = std::rc::Rc::new(std::cell::Cell::new(false));
+            let received = arrived.clone();
+            controller.request_picture(
+                Request::CellImage { at },
+                Box::new(move |_, _| received.set(true)),
+            );
+            for id in 1..=in_flight as u32 {
+                let (request, _, reply) = transport.pending.borrow_mut().remove(0);
+                assert_eq!(request, Request::ShapePicture { sheet, id });
+                reply(Ok(Reply::ShapePicture(None)), None);
+            }
+            let (_, _, ping) = transport.pending.borrow_mut().remove(0);
+            ping(Err("test transport".into()), None);
+            let (request, _, reply) = transport.pending.borrow_mut().remove(0);
+            assert_eq!(request, Request::CellImage { at });
+            reply(Ok(Reply::CellImage(None)), None);
+            assert!(arrived.get() && transport.pending.borrow().is_empty());
+        });
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
