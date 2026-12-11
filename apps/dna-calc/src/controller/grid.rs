@@ -23,6 +23,7 @@ impl GridController {
     pub(crate) fn new(core: Controller) -> Self {
         // A save from any skin includes the workbook windows remembered by the grid.
         core.sheet_windows.set_value(Some(Self::sheet_windows));
+        core.fit_measurement.set_value(Some(crate::grid::autofit::measure));
         let model = core.model;
         Self {
             core,

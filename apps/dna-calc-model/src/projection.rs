@@ -1307,6 +1307,8 @@ pub enum Request {
     AnswerVbaInputBox { id: u64, text: Option<String> },
     /// Complete synchronous VBA PrintOut or PrintPreview on the native serve connection.
     AnswerVbaPrint { id: u64, result: Result<(), String> },
+    /// Return the measured band sizes to a waiting Range.AutoFit call.
+    AnswerVbaAutoFit { id: u64, sizes: Result<Vec<(u32, u64)>, String> },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
@@ -1438,6 +1440,14 @@ pub struct VbaPrint {
     pub id: u64,
     pub document: crate::printing::PrintDocument,
     pub preview: bool,
+}
+
+/// Displayed contents to measure while a Range.AutoFit call waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VbaAutoFit {
+    pub id: u64,
+    pub rows: bool,
+    pub cells: Vec<Cell>,
 }
 
 /// One policy denial audited during [`Request::RunVbaProcedure`].
@@ -2256,6 +2266,7 @@ pub enum Reply {
     /// The socket delivered the input box answer to the waiting invocation.
     VbaInputBoxAnswered,
     VbaPrintAnswered,
+    VbaAutoFitAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
     ShortcutHandled(bool),
@@ -2492,6 +2503,7 @@ pub enum Event {
     VbaMsgBox(VbaMsgBox),
     VbaInputBox(VbaInputBox),
     VbaPrint(Box<VbaPrint>),
+    VbaAutoFit(VbaAutoFit),
     /// Automation changed which open workbook this page is showing.
     WorkbookPresented(Box<Outcome>),
     /// Application shortcuts that currently replace the original key action.

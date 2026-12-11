@@ -45,6 +45,7 @@ pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
+pub use formatting::with_autofit_measurement;
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;

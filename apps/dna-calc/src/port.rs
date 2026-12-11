@@ -218,7 +218,8 @@ pub fn call(
         // A modal reply releases an occupied native owner. Give it a slot even while recovery
         // controls and ordinary requests are waiting for that owner.
         let modal_reply = matches!(&request,
-            Request::AnswerVbaMsgBox { .. } | Request::AnswerVbaInputBox { .. } | Request::AnswerVbaPrint { .. }
+            Request::AnswerVbaMsgBox { .. } | Request::AnswerVbaInputBox { .. }
+                | Request::AnswerVbaPrint { .. } | Request::AnswerVbaAutoFit { .. }
         );
         let limit = wire::MAX_PENDING_REQUESTS
             - if modal_reply {
@@ -331,7 +332,7 @@ fn start_worker() -> Result<WorkerLink, String> {
     let url = url.href();
     let options = web_sys::WorkerOptions::new();
     options.set_type(web_sys::WorkerType::Module);
-    options.set_name("dnacalc-vba-dialogs");
+    options.set_name("dnacalc-vba-autofit");
     let worker = web_sys::Worker::new_with_options(&url, &options)
         .map_err(|e| format!("the worker did not start: {e:?}"))?;
     let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(receive);

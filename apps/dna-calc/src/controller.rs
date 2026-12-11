@@ -89,6 +89,7 @@ mod input_adapter;
 type CommandAnswer = Box<dyn FnOnce(Result<Reply, String>, Option<Vec<u8>>)>;
 type SaveDownload = Box<dyn FnOnce(String, Vec<u8>)>;
 type SheetWindows = fn(Controller, SheetId) -> Vec<wire::SheetWindow>;
+type FitMeasurement = fn(bool, &[wire::Cell]) -> Result<Vec<(u32, u64)>, String>;
 
 type ValidationCallback = Box<dyn FnOnce(Result<Outcome, String>)>;
 
@@ -104,6 +105,7 @@ struct ReviewFields {
 pub struct Controller {
     model: RwSignal<Model>,
     sheet_windows: StoredValue<Option<SheetWindows>>,
+    fit_measurement: StoredValue<Option<FitMeasurement>>,
     review: StoredValue<ReviewFields>,
     service: StoredValue<std::rc::Rc<dyn dna_calc_model::WorkbookTransport>, LocalStorage>,
     pictures: StoredValue<pictures::PictureRequests, LocalStorage>,
@@ -300,6 +302,7 @@ impl Controller {
         let controller = Controller {
             model,
             sheet_windows: StoredValue::new(None),
+            fit_measurement: StoredValue::new(None),
             review,
             service: StoredValue::new_local(service.clone()),
             pictures: StoredValue::new_local(pictures::PictureRequests::default()),
@@ -927,6 +930,20 @@ impl Controller {
             self.vba_print.set(Some(job.into()));
             return;
         }
+        if let Event::VbaAutoFit(job) = event {
+            let controller = *self;
+            let sizes = self.fit_measurement.get_value()
+                .ok_or_else(|| "No text measurement is available on this page".to_owned())
+                .and_then(|measure| measure(job.rows, &job.cells));
+            self.ask_result(Request::AnswerVbaAutoFit { id: job.id, sizes }, move |reply| {
+                match reply {
+                    Ok(Reply::VbaAutoFitAnswered) => {}
+                    Ok(_) => controller.say("The workbook did not accept the AutoFit measurement", true),
+                    Err(error) => controller.say(error, true),
+                }
+            });
+            return;
+        }
         if let Event::ShortcutsChanged(keys) = event {
             self.shortcuts.set(keys);
             return;
@@ -1227,7 +1244,8 @@ impl Controller {
             | Event::VbaMsgBox(_)
             | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
-            | Event::VbaPrint(_) => {
+            | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_) => {
                 unreachable!("owner controls are handled above")
             }
         };
@@ -1256,7 +1274,8 @@ impl Controller {
             | Event::VbaMsgBox(_)
             | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
-            | Event::VbaPrint(_) => {
+            | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_) => {
                 unreachable!("owner controls are handled above")
             }
             Event::ProjectionFailed { .. } => {

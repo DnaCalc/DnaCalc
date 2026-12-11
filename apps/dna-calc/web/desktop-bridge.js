@@ -137,7 +137,8 @@
     // Legacy pages wait for Started; level-1 skin pages start a SkinHost channel directly.
     var workbookHello = "hello";
     if (socketCarrier && options) {
-      if (options.name === "dnacalc-vba-dialogs") workbookHello = "hello:vba-dialogs";
+      if (options.name === "dnacalc-vba-autofit") workbookHello = "hello:vba-autofit";
+      else if (options.name === "dnacalc-vba-dialogs") workbookHello = "hello:vba-dialogs";
       else if (options.name === "dnacalc-vba-msgbox") workbookHello = "hello:vba-msgbox";
     }
     host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : workbookHello));

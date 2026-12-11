@@ -34,6 +34,7 @@ const USERFORM_SCRIPT: &str = include_str!("../../dna-calc/web/userform.js");
 const FORM_MARK: &str = "@form\u{2}";
 const MSGBOX_HELLO: &str = "hello:vba-msgbox";
 const VBA_DIALOGS_HELLO: &str = "hello:vba-dialogs";
+const PAGE_HELLO: &str = "hello:vba-autofit";
 static NEXT_VBA_DIALOG: AtomicU64 = AtomicU64::new(1);
 const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
@@ -538,6 +539,7 @@ enum BrowserAnswer {
     MsgBox { buttons: Vec<i32>, send: mpsc::Sender<i32> },
     InputBox(mpsc::Sender<String>),
     Print(mpsc::Sender<Result<(), String>>),
+    AutoFit(mpsc::Sender<Result<Vec<(u32, u64)>, String>>),
 }
 
 fn next_vba_dialog() -> Option<u64> {
@@ -598,6 +600,27 @@ fn present_print(
         pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::Print(answer) },
     }).map_err(|_| "The browser disconnected while printing")?;
     replies.recv().map_err(|_| "The browser disconnected while printing")?
+}
+
+fn measure_autofit(
+    channel: u32,
+    epoch: u64,
+    out: &mpsc::Sender<Out>,
+    rows: bool,
+    cells: Vec<wire::Cell>,
+) -> Result<Vec<(u32, u64)>, String> {
+    let id = next_vba_dialog().ok_or("The VBA dialog identity budget was exhausted")?;
+    let (answer, replies) = mpsc::channel();
+    out.send(Out::VbaDialog {
+        event: Box::new(Event::VbaAutoFit(wire::VbaAutoFit { id, rows, cells })),
+        pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::AutoFit(answer) },
+    }).map_err(|_| "The browser disconnected while fitting contents")?;
+    replies.recv_timeout(Duration::from_secs(10))
+        .map_err(|_| "The browser did not return text measurements")?
+}
+
+fn supports_vba_dialogs(hello: &str) -> bool {
+    matches!(hello, MSGBOX_HELLO | VBA_DIALOGS_HELLO | PAGE_HELLO)
 }
 
 fn channel_message(text: &str) -> Result<(u32, &str), String> {
@@ -817,6 +840,21 @@ impl Owner {
 
     fn text(&mut self, id: u64, text: &str, modal_epoch: Option<u64>) -> Result<(), String> {
         let (channel, text) = channel_message(text)?;
+        let measure = self.conns.get(&id).and_then(|conn| conn.channels.get(&channel))
+            .and_then(|entry| match entry {
+                Entry::Legacy(server) => server.autofit_measurement(),
+                _ => None,
+            });
+        if let Some(measure) = measure {
+            calc_host::automation::with_autofit_measurement(
+                &measure, || self.channel_text(id, channel, text, modal_epoch),
+            )
+        } else {
+            self.channel_text(id, channel, text, modal_epoch)
+        }
+    }
+
+    fn channel_text(&mut self, id: u64, channel: u32, text: &str, modal_epoch: Option<u64>) -> Result<(), String> {
         if matches!(self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)), Some(Entry::Office(_))) {
             return self.office_text(id, channel, text);
         }
@@ -837,15 +875,21 @@ impl Owner {
         if text == calc_skin_host::SKIN_HANDSHAKE {
             let skin = self.open_skin()?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
-        } else if matches!(text, "hello" | MSGBOX_HELLO | VBA_DIALOGS_HELLO) {
+        } else if text == "hello" || supports_vba_dialogs(text) {
             let mut server = Server::new_in_runtime(self.runtime.clone());
             if let (Some(epoch), Some(conn)) = (modal_epoch, self.conns.get(&id)) {
                 server.set_msgbox_handler(msgbox_handler(channel, epoch, conn.out.clone()));
-                if text == VBA_DIALOGS_HELLO {
+                if matches!(text, VBA_DIALOGS_HELLO | PAGE_HELLO) {
                     server.set_inputbox_handler(inputbox_handler(channel, epoch, conn.out.clone()));
                     let out = conn.out.clone();
                     server.set_print_output(move |document, preview| {
                         present_print(channel, epoch, &out, |id| wire::VbaPrint { id, document, preview })
+                    });
+                }
+                if text == PAGE_HELLO {
+                    let out = conn.out.clone();
+                    server.set_autofit_measurement(move |rows, cells| {
+                        measure_autofit(channel, epoch, &out, rows, cells)
                     });
                 }
             }
@@ -1320,7 +1364,15 @@ impl Owner {
             Some(Entry::Skin(skin, _)) => !skin.host().has_pending_calculation(),
             _ => false,
         };
-        if let Some(result) = self.runtime.run_due_scheduled_macro(ready) {
+        let run = || self.runtime.run_due_scheduled_macro(ready);
+        let result = match entry {
+            Some(Entry::Legacy(server)) => match server.autofit_measurement() {
+                Some(measure) => calc_host::automation::with_autofit_measurement(&measure, run),
+                None => run(),
+            },
+            _ => run(),
+        };
+        if let Some(result) = result {
             if let Err(error) = result
                 && let Some(entry) = self.conns.get_mut(&id).and_then(|conn| conn.channels.get_mut(&channel))
             {
@@ -1400,8 +1452,8 @@ fn relay(
                 } else {
                     let (channel, control) = channel_message(text.as_str())?;
                     let mut modal_epoch = None;
-                    if matches!(control, MSGBOX_HELLO | VBA_DIALOGS_HELLO | "bye" | "hello" | calc_skin_host::SKIN_HANDSHAKE) {
-                        if matches!(control, MSGBOX_HELLO | VBA_DIALOGS_HELLO) {
+                    if supports_vba_dialogs(control) || matches!(control, "bye" | "hello" | calc_skin_host::SKIN_HANDSHAKE) {
+                        if supports_vba_dialogs(control) {
                             let epoch = next_vba_dialog().ok_or("The VBA channel identity budget was exhausted")?;
                             modal_channels.insert(channel, epoch);
                             modal_epoch = Some(epoch);
@@ -1457,6 +1509,7 @@ fn answer_vba_dialog(
     if !control.contains("\"AnswerVbaMsgBox\"")
         && !control.contains("\"AnswerVbaInputBox\"")
         && !control.contains("\"AnswerVbaPrint\"")
+        && !control.contains("\"AnswerVbaAutoFit\"")
     {
         return Ok(false);
     }
@@ -1491,6 +1544,15 @@ fn answer_vba_dialog(
                 answer: BrowserAnswer::Print(send), ..
             }) if send.send(result).is_ok());
             (delivered.then_some(wire::Reply::VbaPrintAnswered), "That VBA print request is not waiting for this answer")
+        }
+        wire::Request::AnswerVbaAutoFit { id, sizes } => {
+            let valid = exchange.is_some_and(|exchange| {
+                exchange.id == id && matches!(exchange.answer, BrowserAnswer::AutoFit(_))
+            });
+            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
+                answer: BrowserAnswer::AutoFit(send), ..
+            }) if send.send(sizes).is_ok());
+            (delivered.then_some(wire::Reply::VbaAutoFitAnswered), "That VBA AutoFit request is not waiting for this answer")
         }
         _ => return Ok(false),
     };
@@ -1775,6 +1837,57 @@ End Function
         assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("106".into()) });
         assert_eq!(report.dialogs[0].answer.as_deref(), Some("6"));
 
+        socket.close(None).unwrap();
+        thread.join().unwrap();
+    }
+
+    /// Native-only: uses a real loopback socket and an authored macro workbook.
+    #[test]
+    fn serve_range_autofit_measures_the_named_columns_and_resumes_vba() {
+        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+            name: "Probe",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: r#"
+Public Function Fit() As Double
+    Range("B2").Value2 = "Column heading"
+    Range("B3").Value2 = "Unselected row"
+    Range("B2:C2").Columns.AutoFit
+    Fit = Columns("B").ColumnWidth
+End Function
+"#,
+        }]).unwrap();
+        let (mut socket, thread, summary) = guarded_vba_socket("Fit.xlsm", &workbook, PAGE_HELLO);
+        send_vba_test(&mut socket, 4, vba_test_command(&summary, 3, wire::Request::RunVbaProcedure {
+            procedure: "Probe.Fit".into(),
+        }), None);
+        let job = loop {
+            let Message::Text(text) = socket.read().unwrap() else { continue };
+            match wire::decode::<FromServer>(&text) {
+                Ok(FromServer::Event(Event::VbaAutoFit(job))) => break job,
+                Ok(FromServer::Reply { id: 4, reply }) => {
+                    panic!("AutoFit returned before browser measurement: {reply:?}");
+                }
+                _ => {}
+            }
+        };
+        assert!(!job.rows);
+        assert_eq!(job.cells.len(), 1);
+        assert_eq!(job.cells[0].text, "Column heading");
+        let sizes = vec![(2, 24.0_f64.to_bits())];
+        send_vba_test(&mut socket, 5, wire::Request::AnswerVbaAutoFit {
+            id: job.id + 1,
+            sizes: Ok(sizes.clone()),
+        }, None);
+        assert!(matches!(receive(&mut socket, 0, 5), FromServer::Failed { .. }));
+        send_vba_test(&mut socket, 6, wire::Request::AnswerVbaAutoFit {
+            id: job.id,
+            sizes: Ok(sizes),
+        }, None);
+        assert!(matches!(receive(&mut socket, 0, 6),
+            FromServer::Reply { reply: wire::Reply::VbaAutoFitAnswered, .. }));
+        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
+            receive(&mut socket, 0, 4) else { panic!("AutoFit did not return to VBA") };
+        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("24".into()) });
         socket.close(None).unwrap();
         thread.join().unwrap();
     }

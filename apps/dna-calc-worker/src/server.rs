@@ -23,6 +23,7 @@ use dna_calc_model::printing::PrintDocument;
 use std::collections::BTreeMap;
 
 type PrintOutput = dyn Fn(PrintDocument, bool) -> Result<(), String>;
+type FitMeasurement = dyn Fn(bool, Vec<wire::Cell>) -> Result<Vec<(u32, u64)>, String>;
 
 struct OpenOriginScope {
     slot: std::rc::Rc<std::cell::Cell<Option<crate::workbook::FileOrigin>>>,
@@ -151,6 +152,7 @@ pub struct Server {
     /// Registered file-picker answers from browser File System Access API picks (dc-8mc10).
     dialog_answers: calc_host_vba::DialogAnswers,
     print_output: Option<std::rc::Rc<PrintOutput>>,
+    autofit_measurement: Option<std::rc::Rc<FitMeasurement>>,
     /// Whether any explicit browser file-picker answer or Cancel has been registered.
     has_dialog_answers: bool,
     /// The person enabled this workbook's content from the bar (dc-psyfa): at the level Off its
@@ -566,6 +568,7 @@ impl Server {
             browser_fs,
             dialog_answers: Default::default(),
             print_output: None,
+            autofit_measurement: None,
             has_dialog_answers: false,
             content_enabled: false,
             reported_mount_writes: 0,
@@ -588,6 +591,7 @@ impl Server {
         view.dialog_answers = self.dialog_answers.clone();
         view.has_dialog_answers = self.has_dialog_answers;
         view.print_output = self.print_output.clone();
+        view.autofit_measurement = self.autofit_measurement.clone();
         if let Some(functions) = &self.user_functions {
             view.set_user_functions(functions.clone());
         }
@@ -1676,6 +1680,7 @@ impl Server {
                 Request::AnswerVbaMsgBox { .. } => Err("No page message box is waiting".into()),
                 Request::AnswerVbaInputBox { .. } => Err("No page input box is waiting".into()),
                 Request::AnswerVbaPrint { .. } => Err("No VBA print request is waiting".into()),
+                Request::AnswerVbaAutoFit { .. } => Err("No VBA AutoFit request is waiting".into()),
                 Request::TakeMountWrites => {
                     let writes = self.browser_fs.take_mount_writes();
                     self.reported_mount_writes = 0;
@@ -2328,6 +2333,26 @@ impl Server {
         self.print_output = Some(std::rc::Rc::new(output));
     }
 
+    /// Ask the attached page to measure projected cells while VBA waits for AutoFit.
+    pub fn set_autofit_measurement(
+        &mut self,
+        measure: impl Fn(bool, Vec<wire::Cell>) -> Result<Vec<(u32, u64)>, String> + 'static,
+    ) {
+        self.autofit_measurement = Some(std::rc::Rc::new(measure));
+    }
+
+    /// Prepare a session-scoped measurement provider for a serve command or add-in callback.
+    pub fn autofit_measurement(&self) -> Option<impl Fn(
+        &HostState, Axis, calc_host::value::SheetId, Vec<CellKey>,
+    ) -> Result<Vec<(u32, u64)>, String> + use<>> {
+        let measure = self.autofit_measurement.clone()?;
+        Some(move |host: &HostState, axis, sheet, keys| {
+            let metrics = Self::fit_metrics(host, sheet);
+            let cells = Self::fit_cells(host, sheet, &metrics, keys)?;
+            measure(axis == Axis::Rows, cells)
+        })
+    }
+
     /// The formula policy for the open workbook at the level in force: Off denies its
     /// outside-reach formulas until the person enables its content (dc-psyfa), Guarded mediates
     /// them, Unguarded leaves them direct.
@@ -2790,29 +2815,42 @@ impl Server {
 
     fn fit_contents(&self, target: GridArea) -> Result<Reply, String> {
         let host = self.book.host();
-        let metrics = dna_calc_model::geometry::sheet_metrics(
-            host.sheet_geometry(target.sheet())
-                .as_ref()
-                .map(wire::geometry_of)
-                .as_ref(),
-        );
+        let sheet = target.sheet();
+        let metrics = Self::fit_metrics(&host, sheet);
         let keys = calc_host::autofit_cells(&host, target, |at| {
             metrics.width(at.column()) != 0. && metrics.height(at.row()) != 0.
         })?;
-        let projected = calc_host::project(&host, &calc_host::ProjectionRequest { cells: keys })
-            .map_err(|e| e.to_string())?;
-        let mut cells = Vec::new();
-        for p in projected.cells() {
-            let shown = self.book.shown(p);
-            if let Some(reason) = &shown.style.unsupported {
-                return Err(reason.clone());
-            }
-            cells.push(self.book.wire_cell(p, &shown));
-        }
+        let cells = Self::fit_cells(&host, sheet, &metrics, keys)?;
         Ok(Reply::FitContents {
             revision: host.revision().get(),
             cells,
         })
+    }
+
+    fn fit_metrics(host: &HostState, sheet: calc_host::value::SheetId) -> dna_calc_model::geometry::GridMetrics {
+        let geometry = host.sheet_geometry(sheet).as_ref().map(wire::geometry_of);
+        dna_calc_model::geometry::sheet_metrics(geometry.as_ref())
+    }
+
+    fn fit_cells(
+        host: &HostState,
+        sheet: calc_host::value::SheetId,
+        metrics: &dna_calc_model::geometry::GridMetrics,
+        keys: Vec<CellKey>,
+    ) -> Result<Vec<wire::Cell>, String> {
+        let projected = calc_host::project(host, &calc_host::ProjectionRequest { cells: keys })
+            .map_err(|e| e.to_string())?;
+        let formats = host.conditional_formats(sheet);
+        let palette = Workbook::read_palette(host);
+        let mut cells = Vec::new();
+        for p in projected.cells() {
+            let shown = Workbook::show_cell(host, p, &formats, palette.as_deref(), metrics.width(p.at().column()));
+            if let Some(reason) = shown.style.unsupported.as_ref() {
+                return Err(reason.to_owned());
+            }
+            cells.push(Workbook::project_wire_cell(host, p, &shown));
+        }
+        Ok(cells)
     }
 
     fn review(&self, at: CellKey) -> wire::Review {
@@ -4536,6 +4574,7 @@ impl Server {
             | Event::VbaInputBox(_)
             | Event::WorkbookPresented(_)
             | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_)
             | Event::ShortcutsChanged(_)
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
@@ -7873,7 +7912,8 @@ mod tile_tests {
                 | Event::VbaMsgBox(_)
                 | Event::VbaInputBox(_)
                 | Event::WorkbookPresented(_)
-                | Event::VbaPrint(_) => {
+                | Event::VbaPrint(_)
+                | Event::VbaAutoFit(_) => {
                     unreachable!("projection helper removes owner controls")
                 }
             }
