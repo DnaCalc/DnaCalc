@@ -556,6 +556,12 @@ better program to protect a count.
     t = 0 (one ulp of D2) set the scale. That move ran to millions of ulp in D5, out of reach of every
     local search, and took ERF below 0.5 from 164,518 to 173,554 of 173,674 boundary rows and 60,000 of
     60,000 fresh ones (dc-j9k.6; `ties.c`, `cubic.c` in docs/research/erf-low-bits-2026-12-05).
+86. **Search in the moves the data can see.** After the tie reading, ERF's last 96 boundary misses
+    each came back by flipping one of D's late sums, yet no single coefficient moved them (the score
+    fell on both sides of D5). A local search whose moves add a small polynomial in t, with random
+    roots, to a Horner tail of N or D reached all 169,674 rows in a few thousand steps, and three
+    seeds agreed to an ulp except where the data leave a coefficient free (D5 over 52 ulp: take the
+    middle). Moves shaped like the error converge where coordinate moves stall (`poly.c`).
 
 ## Traps we fell into
 
@@ -671,7 +677,7 @@ better program to protect a count.
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
-| Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`), tie direction by stage (`ties.c`), coordinated polynomial move (`cubic.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
+| Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`), tie direction by stage (`ties.c`), coordinated polynomial move (`cubic.c`), polynomial-move search (`poly.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
 | Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
 | Flush-edge runs and per-run offset intervals (`d1.py`, `d4.py`, `d2.py`), noise simulation (`d8.py`), frozen-argument designs (`d9.py`, `d11.py`, `d14.py`), store candidates and planted-store power check (`d5.py`, `d6.py`, `d13.py`, `d15.py`, `d16.py`), input tie tables (`a5.py`, `a7.py`) | docs/research/bgrat-flush-residual-2026-12-06/ | size and kind of a hidden value's error from one-bit comparisons; which arguments it depends on |
 | Corner samples (`t1.py`, `r1.py`), rows on which two forms differ (`n1.py`, `n2.py`), far-tail scans around DBL_MIN (`s1.py`, `s3.py`, `s4.py`, `s5.py`) | docs/research/far-tail-scan-2026-12-06/ | find refusals, flush rules and binary64-against-x87 statements across functions in minutes |

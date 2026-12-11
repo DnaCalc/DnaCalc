@@ -80,3 +80,24 @@ D5 -2,645,995 and N4 -6 against fbl4's set:
 After the move, ties agree at every stage but a few dozen. Tried and worse on the way: FMA or
 unrounded products in D, D kept extended, Estrin, even/odd split, powers, Horner in x, monic D times
 d5, a reciprocal of D, a degree-6 D term, 80-bit constants (+973 rows only).
+
+## 2026-12-11, later: the upper band (lane cbn1)
+
+The 96 boundary rows still missed (fbl4's set less the 72,000 random rows: 169,578 of 169,674) sat in
+x = 0.18 .. 0.50, 79 of them with Excel 1 or 2 ulp above us, and each was reproduced by flipping one
+of D's late sums (the last alone: 85). A single coefficient cannot move them (D5 alone: the score
+falls on both sides). `poly.c` searches with moves that add a polynomial in t, with random roots, to
+a Horner tail of N or D. Three seeds reached all 169,674 rows at the same point: N3 -1 ulp, N4 +43,
+D4 -56 (or -57), D5 +7,957 against the set above (offsets against `emu.h`: 0 0 5 -2265 50271, 0 0 2
+-375 40485 -2671376). D5 is free over 52 ulp there; the committed value is the middle of that band.
+
+| rows | what | before | after |
+|---|---|---|---|
+| 169,674 | fbl4's boundary rows with the recorded ones | 169,578 | 169,674 |
+| 72,000 | fresh random arguments in (0.02, 0.5), not used in the search | 72,000 | 72,000 |
+| 616,135 | witness bank rows of ERF.PRECISE with 0 < x < 0.5 | 616,135 | 616,135 |
+| 3,997 | recorded differences (fnb, 2026-12-10), matching | 3,973 | 3,997 |
+
+Open: the training rows were chosen beside boundaries of earlier readings; cbn1/erf2/newbound.txt on
+dna-firehorse holds 9,194 arguments beside boundaries of the morning's reading, not yet asked
+(Touchstone down since 05:17), and the fuzz run on ERF.PRECISE waits for it too.

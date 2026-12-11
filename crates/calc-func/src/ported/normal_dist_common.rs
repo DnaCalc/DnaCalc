@@ -30,13 +30,13 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// Excel's answers (see [`erf_approx`]); the published table is not identified. Orders 0 and 1 are
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
 /// then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
-/// lane fbl4, Excel 16.0.20625.20142), and N4 moved 6 ulp with the denominator below.
+/// lane fbl4, Excel 16.0.20625.20142), and N3, N4 moved with the denominator below.
 const ERF_N: [u64; 5] = [
     0x3ff1_df5e_70c7_956b,
     0x3fc2_01d8_627a_7d2c,
     0x3fa6_f289_d165_b309,
-    0x3f5d_93a5_813e_2e54,
-    0x3f29_3276_7df3_28e6,
+    0x3f5d_93a5_813e_2e53,
+    0x3f29_3276_7df3_2911,
 ];
 /// `D(t)`, lowest power first, measured as [`ERF_N`]. The degrees (4, 5) are measured: a fifth
 /// term of `N` and a sixth of `D` fit to zero.
@@ -49,13 +49,20 @@ const ERF_N: [u64; 5] = [
 /// against fbl4's set), refined one coefficient at a time, holds 173,554 of 173,674 boundary and
 /// random answers (164,518 before), fresh random arguments 60,000 of 60,000 (59,996) and 12,000 of
 /// 12,000 (11,998), and all 616,135 bank arguments below 0.5.
+///
+/// The 96 boundary answers still missed sat in x = 0.18 .. 0.50, Excel 1 or 2 ulp above us, each
+/// reproduced by flipping one of D's late sums. A search whose moves add a polynomial in t to a
+/// Horner tail of N or D (lane cbn1, three seeds agreeing) holds all 169,674 boundary and random
+/// rows with N3 -1 ulp, N4 +43, D4 -56 and D5 +7,957; D5 is free over 52 ulp there and sits at the
+/// middle of that band. Unchanged: 72,000 fresh random arguments and 616,135 bank arguments below
+/// 0.5, all matching before and after.
 const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
     0x3fb7_9f85_ba68_8040,
     0x3f85_6de5_da86_ad9c,
-    0x3f46_0975_1b5c_02e5,
-    0x3ef4_f20a_4711_788b,
+    0x3f46_0975_1b5c_02ad,
+    0x3ef4_f20a_4711_97a0,
 ];
 
 /// One Horner evaluation with every product and sum stored to binary64, as `erf_approx` needs.
@@ -396,6 +403,43 @@ mod tests {
             (0x3fdc292e79893358, 0x3fddd6d698e7a068),
             (0x3fdd7132741e7d25, 0x3fdf051a45761b62),
             (0x3fdeb9cd64d7d27a, 0x3fe017308201c413),
+        ];
+        for &(x, excel) in rows {
+            let actual = erf_approx(f64::from_bits(x)).to_bits();
+            assert_eq!(actual, excel, "ERF.PRECISE({x:#018x}): ours {actual:#018x}, Excel {excel:#018x}");
+        }
+    }
+
+    /// The 24 recorded ERF.PRECISE differences (fnb, 2026-12-10) left after the tie reading: fbl4's
+    /// sensitivity rows in x = 0.27 .. 0.50, where Excel's answer was 1 or 2 ulp from ours.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn erf_upper_band_matches_recorded_sensitivity_rows() {
+        let rows: &[(u64, u64)] = &[
+            (0x3fd17a251ba0bd32, 0x3fd33dcbc900db3b),
+            (0x3fd42211510f9682, 0x3fd5fd76cd256574),
+            (0x3fd42cfb7ea7ba00, 0x3fd6089e068cfa37),
+            (0x3fd43e674f15eb14, 0x3fd61a68ca857513),
+            (0x3fd49685be79f35a, 0x3fd67438686b2385),
+            (0x3fd4de97eefb811c, 0x3fd6bd71e5516f67),
+            (0x3fd5e5617d3b9ae4, 0x3fd7c6a514fa475d),
+            (0x3fd6119dd775f4f2, 0x3fd7f30142d32871),
+            (0x3fd659f128e31990, 0x3fd83b5b0d233c45),
+            (0x3fd686a2fe016ec9, 0x3fd867f469692005),
+            (0x3fd6b8f96e8839c0, 0x3fd89a150e7f1708),
+            (0x3fd6bbf7277caaf8, 0x3fd89d0eb4421715),
+            (0x3fd6d82e426a0f20, 0x3fd8b91a80fe0fbb),
+            (0x3fd71ff2187b03cc, 0x3fd900485e03e00b),
+            (0x3fd80bef0b98232a, 0x3fd9e8bf5f9d6b4f),
+            (0x3fd8667e84882b00, 0x3fda414b972415be),
+            (0x3fd87c1f1d3bff2a, 0x3fda566311bbd344),
+            (0x3fd9243a680f0c07, 0x3fdaf999b3003a3a),
+            (0x3fd92abdec15349c, 0x3fdaffe5f71aeefc),
+            (0x3fd93f92b98f84e2, 0x3fdb1406b0f958df),
+            (0x3fd958454cb2483c, 0x3fdb2bdd128407ec),
+            (0x3fd994e189c5fda8, 0x3fdb663e087fe7b9),
+            (0x3fd9ce00b51c389a, 0x3fdb9d1a6a655d00),
+            (0x3fdff219f640dc2c, 0x3fe0a1d3536e39b4),
         ];
         for &(x, excel) in rows {
             let actual = erf_approx(f64::from_bits(x)).to_bits();
