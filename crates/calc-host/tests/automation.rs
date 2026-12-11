@@ -10053,7 +10053,7 @@ mod xlc {
                 "xlcDeleteName",
                 vec![text("Total")],
                 &["_Application.Names Get()", "Names.Item Method('Total')", "Name.Delete Method()"],
-                Some(unmodelled("Name.Delete")),
+                None,
             ),
             (
                 "xlcDeleteName",
@@ -10680,6 +10680,38 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
         invoke(&model, &names, "Count", vec![]).unwrap(),
         AutoValue::I4(1)
     ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_delete_removes_the_live_definition_and_recalculates_its_readers() {
+    let (host, model, sheet) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    let local_names = obj(invoke(&model, &sheet, "Names", vec![]).unwrap());
+    let add = |names, spelling, formula| {
+        obj(invoke_kind(
+            &model, names, "Add", InvokeKind::Method,
+            vec![AutoValue::text(spelling), AutoValue::text(formula)],
+        ).unwrap())
+    };
+    let temporary = add(&names, "TemporaryRate", "=7");
+    let local = add(&local_names, "NearbyRate", "=11");
+    put_formula(&model, "B2", AutoValue::text("=TemporaryRate"));
+    put_formula(&model, "C2", AutoValue::text("=NearbyRate"));
+    assert!(matches!(cell_text(&model, "B2"), AutoValue::R8(7.0)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::R8(11.0)));
+
+    let delete = |name| invoke_kind(&model, name, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(delete(&temporary), Ok(AutoValue::Empty)));
+    assert!(matches!(cell_text(&model, "B2"), AutoValue::Error(2029)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::R8(11.0)));
+    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    assert!(matches!(delete(&temporary), Err(AutoError::Excel { number: 1004, .. })));
+
+    assert!(matches!(delete(&local), Ok(AutoValue::Empty)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::Error(2029)));
+    assert!(host.session.borrow().host().model().definitions().names().is_empty());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
