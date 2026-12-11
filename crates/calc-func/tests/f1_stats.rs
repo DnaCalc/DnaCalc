@@ -2812,6 +2812,30 @@ fn ets_missing_slot_completes_from_an_anchoring_later_time() {
     exact(cluster(0x40d14c8000000000, 0x40746c416bb11594), w(0x40c620dea7c54812));
 }
 
+/// Three or more distinct intervals within 4% of the shortest give the shortest as the step, even
+/// against a strict majority (lane cbn1, re-asked fuzz rows): times 1, 1.99, 3, ..., 12 forecast
+/// with step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 with step 0.99951171875 (Excel's values are
+/// the period-7 forecasts at horizons 30.68/0.99 and 30.68/0.9995); intervals 1, 1, 1, 0.9999993
+/// (two distinct) keep the majority 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_jittered_regular_timeline_steps_by_its_shortest_interval() {
+    let w = f64::from_bits;
+    let values = || col(&[100.0, 120.0, 110.0, 130.0, 105.0, 125.0, 115.0, 135.0, 110.0, 130.0, 120.0, 140.0]);
+    let forecast = |second: f64, third: f64| {
+        let mut times: Vec<f64> = (1..=12).map(f64::from).collect();
+        times[1] = second;
+        times[2] = third;
+        call("FORECAST.ETS", vec![n(w(0x404556ac43bb407f)), values(), col(&times), n(7.0), n(0.0), n(6.0)])
+    };
+    exact(forecast(w(0x3fffd70a3d70a3d7), 3.0), w(0x4067da54cc4a3dc0));
+    exact(forecast(2.0, w(0x4007ff0000000000)), w(0x40671f82cb505927));
+    let step = |times: &[f64]| {
+        call("FORECAST.ETS.STAT", vec![col(&[1.0, 2.0, 3.0, 4.0, 5.0]), col(times), n(8.0)])
+    };
+    exact(step(&[0.0, 1.0, 2.0, 3.0, 3.9999993]), 1.0);
+}
+
 /// A timeline whose step is a histogram bin start is slotted from one anchor, the first time of its
 /// last run of three or more times about a step apart (lane cbn1): times given as -771.39, 315.86,
 /// 473.06, 913.37, 70.17, 690.87 (step 226.26) answer while 473.06 lies under 5.5 steps after the

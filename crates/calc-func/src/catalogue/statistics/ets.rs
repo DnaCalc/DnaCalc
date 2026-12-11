@@ -207,7 +207,9 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut best = (0, 0);
     let mut tied = false;
     let mut start = 0;
+    let mut distinct = 0;
     while start < sorted.len() {
+        distinct += 1;
         let representative = sorted[start].1;
         let mut first = sorted[start].0;
         let mut end = start + 1;
@@ -224,9 +226,16 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         }
         start = end;
     }
-    // A strict majority of one interval (close spellings counted together) is the step.
+    // A strict majority of one interval (close spellings counted together) is the step, unless
+    // three or more distinct intervals all lie within 4% of the shortest (one histogram bin): then
+    // the histogram below answers its start, the shortest (lane cbn1: times 1, 1.99, 3, ..., 12 are
+    // step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 step 0.99951171875 in Excel's forecasts, while
+    // intervals 1, 1, 1, x and 96.5, 100, 100 keep their majority; 6,000 re-asked fuzz rows +2/-0,
+    // the witness banks, the recorded rows and every measured step set unchanged but the one
+    // measured fuzz step it fixes. Two or three bins are unmeasured and keep the majority).
     let count = intervals.len();
-    if !tied && 2 * best.0 > count {
+    let single_bin = (25.0 * (sorted[sorted.len() - 1].1 - minimum) / minimum).floor() < 1.0;
+    if !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin) {
         return Ok(intervals[best.1]);
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
