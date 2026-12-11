@@ -719,13 +719,6 @@ fn search_window(searched: usize, period: usize) -> usize {
     }
 }
 
-fn statistic_window(n: usize) -> usize {
-    if n <= 10 {
-        n
-    } else {
-        ((n as f64 * 0.4) as usize).min(10)
-    }
-}
 
 struct Model {
     level: f64,
@@ -852,8 +845,13 @@ impl Model {
         reset
     }
 
-    fn statistics(&self, y: &[f64]) -> [f64; 4] {
-        let count = statistic_window(y.len());
+    /// MASE, SMAPE, MAE and RMSE over the last errors: the parameter search's validation window
+    /// on the history (period one for the nonseasonal fit). It reaches eleven at 28 points of
+    /// period 10 (Excel 16.0.20625, bank row cb24-s1-092: RMSE 0.8463 over the last 11 errors, where
+    /// a ten-point cap gave 0.8844); every other bank row has at most 25 points, where it is
+    /// min(N, floor(0.4 N)) as before.
+    fn statistics(&self, y: &[f64], period: usize) -> [f64; 4] {
+        let count = search_window(y.len(), period);
         let start = y.len() - count;
         let mae = self.errors[start..]
             .iter()
@@ -1006,7 +1004,7 @@ fn exact_seasonal(
         // admitted horizon. No general seasonal variance expression is assumed.
         Output::Confidence => site.number((model.squared_errors() / y.len() as f64).sqrt()),
         Output::Statistic => {
-            let statistics = model.statistics(y);
+            let statistics = model.statistics(y, period);
             site.number(match statistic as u8 {
                 1 => 0.751,
                 2 | 3 => 0.001,
@@ -1098,7 +1096,7 @@ fn nonseasonal_fit(
     let (alpha, mut beta) = chosen;
     let mut model = Model::run(y, alpha, beta, None);
     let squared_errors = model.squared_errors();
-    let statistics = model.statistics(y);
+    let statistics = model.statistics(y, 1);
     model.finish(y, &mut beta);
     match output {
         Output::Forecast => {
@@ -2028,7 +2026,7 @@ fn seasonal_general(
     }
     match output {
         Output::Statistic => {
-            let statistics = model.statistics(y);
+            let statistics = model.statistics(y, period);
             finite(site, match statistic as u8 {
                 1 => alpha,
                 2 => beta,

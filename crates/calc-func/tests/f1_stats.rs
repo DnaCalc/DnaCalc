@@ -1432,6 +1432,30 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// The error statistics use the parameter search's validation window, min(floor(0.4 N), max(10, 2p,
+/// ceil(N / 5))): at 28 points of period 10 that is the last 11 errors, not a ten-point tail
+/// (Excel 16.0.20625, bank row cb24-s1-092: RMSE 0.8463 where ten errors gave 0.8844).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_statistics_use_the_search_window() {
+    let b = f64::from_bits;
+    let values = [
+        b(0xc005_649b_d1c4_ddbe), b(0xc006_903f_4ac3_9776), b(0xbffd_243f_bbf8_306a), b(0x3fe2_847e_050b_7eb0),
+        b(0x3ff1_4e78_4f25_ed69), b(0x3feb_f598_5a4d_866a), b(0x3fd9_d9b9_f6ee_6920), b(0xbfee_c7df_1f5d_465e),
+        b(0xc00a_7134_9088_65d6), b(0xc010_e237_19e3_b601), b(0xc015_b139_c78e_6e9d), b(0xc00e_f670_f041_4d39),
+        b(0xc00e_0579_1596_9354), b(0xbff9_b578_715e_5b18), b(0xbff7_928b_58e1_1231), b(0xbfe5_4ec3_809d_5865),
+        b(0xbfff_0391_e7d2_c29f), b(0xc00c_6440_f559_3160), b(0xc014_045b_4d2d_1321), b(0xc01a_a5c3_bfe0_06ac),
+        b(0xc017_72db_1c34_fe85), b(0xc01c_e982_a72b_da9c), b(0xc016_75c9_3817_2a34), b(0xc008_71e7_80d0_48f3),
+        b(0xc008_dfac_b218_a67e), b(0xc010_1f9c_ba48_e145), b(0xc013_e495_712c_a018), b(0xc016_cafa_cfbc_0eda),
+    ];
+    let times: Vec<f64> = (1..=28).map(f64::from).collect();
+    let rmse = call(
+        "FORECAST.ETS.STAT",
+        vec![col(&values), col(&times), calc_func::value::CalcValue::number(7.0), calc_func::value::CalcValue::number(1.0)],
+    );
+    exact(rmse, b(0x3feb_14f2_5a78_a78e));
+}
+
 /// Excel 16.0.20625 (fzx1's second-pass rows, dc-d53zp, lane cbn1): each time is counted in steps
 /// from the first time of the slot before it, and times in the first slot move its anchor. At times
 /// 0, 100, 149, 253 (step 100) the slots are 0, 1, 1, 3 (253 is 1.53 steps after 100), at 0, 49, 153,
