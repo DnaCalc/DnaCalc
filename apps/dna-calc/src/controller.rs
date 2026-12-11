@@ -908,6 +908,11 @@ impl Controller {
     /// Projection controls bracket binary fragments. Only a closed transaction and its
     /// completion barrier replace the root a skin can read.
     fn receive(&self, event: Event) {
+        if let Event::WorkbookPresented(outcome) = event {
+            let message = format!("Showing {}", outcome.summary.name);
+            self.installed(*outcome, message);
+            return;
+        }
         if let Event::VbaMsgBox(prompt) = event {
             self.msgbox.set(Some(prompt));
             return;
@@ -1214,6 +1219,7 @@ impl Controller {
             | Event::MousePointerChanged(_)
             | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
+            | Event::WorkbookPresented(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
             }
@@ -1241,6 +1247,7 @@ impl Controller {
             | Event::MousePointerChanged(_)
             | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
+            | Event::WorkbookPresented(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
             }
@@ -1273,9 +1280,12 @@ impl Controller {
         }
     }
 
-    /// A new workbook is open (an open or a new workbook): a new generation, the first sheet
-    /// active at A1, and the application's selection subscription.
-    fn installed(&self, summary: Summary, message: String) {
+    /// A workbook is shown: a new generation and the application's selection subscription.
+    fn installed(&self, outcome: Outcome, message: String) {
+        let summary = outcome.summary;
+        let confirmed = outcome.selection.and_then(|(active, areas)| {
+            Some((active.cell()?, areas.into_iter().filter_map(|area| area.area()).collect::<Vec<_>>()))
+        });
         self.personal_template.set_value(None);
         self.saving.set(false);
         let restore_focus = self
@@ -1284,6 +1294,7 @@ impl Controller {
         let prior_focus = self.model.with_untracked(|m| m.runtime.callback_focus);
         self.model.update(|m| {
             m.reset_workbook();
+            m.confirmed_selection = confirmed.clone();
             m.runtime.tools.page.views.extend(
                 summary
                     .sheet_view_modes
@@ -1302,14 +1313,13 @@ impl Controller {
         self.save_download.set_value(None);
         self.model.update(|model| model.runtime.grid_geometry.clear());
         self.mirrors.update_value(BTreeMap::clear);
-        let first = summary
-            .initial_cell
+        let initial_cell = confirmed.as_ref().map(|(at, _)| Key::of(*at)).or(summary.initial_cell);
+        let first = initial_cell
             .and_then(Key::cell)
             .map(|at| at.sheet())
             .filter(|id| summary.sheets.iter().any(|(s, _)| s.id() == *id))
             .or_else(|| summary.sheets.first().map(|(sheet, _)| sheet.id()));
-        let initial = summary
-            .initial_cell
+        let initial = initial_cell
             .and_then(Key::cell)
             .filter(|at| Some(at.sheet()) == first)
             .map_or((1, 1), |at| (at.row(), at.column()));
@@ -1352,9 +1362,12 @@ impl Controller {
             .map(|(r, c, b, d)| (r + b - initial.0, c + d - initial.1));
         self.sheet.set(first);
         self.active.set(initial);
-        self.corner.set(corner.unwrap_or(initial));
-        self.areas.set(
-            first
+        if let Some((at, areas)) = &confirmed {
+            self.corner.set(areas.first().map_or(initial, |area| opposite(*area, *at)));
+            self.areas.set(areas.clone());
+        } else {
+            self.corner.set(corner.unwrap_or(initial));
+            self.areas.set(first
                 .and_then(|sheet| {
                     let far = corner.unwrap_or(initial);
                     GridArea::new(
@@ -1364,8 +1377,8 @@ impl Controller {
                     .ok()
                 })
                 .into_iter()
-                .collect(),
-        );
+                .collect());
+        }
         self.deferred.update_value(VecDeque::clear);
         self.deferred_version.update(|v| *v += 1);
         self.selection_epoch.update_value(|v| *v += 1);
@@ -1376,7 +1389,7 @@ impl Controller {
         self.paste_preview.set(None);
         self.selection.set(ViewMirror::default().into());
         self.subscribe(wire::Interest::Selection, self.selection);
-        if let Some(at) = self.active_key_untracked() {
+        if confirmed.is_none() && let Some(at) = self.active_key_untracked() {
             // The stored range itself, not the active cell alone: the reply resets the areas.
             let areas = self.areas.get_untracked();
             if !areas.is_empty() {

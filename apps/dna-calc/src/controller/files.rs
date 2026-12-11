@@ -18,7 +18,7 @@ impl Controller {
             controller.replacing.set(false);
             match reply {
                 Ok(Reply::Done { outcome, .. }) => {
-                    controller.installed(outcome.summary, "New workbook".to_owned())
+                    controller.installed(outcome, "New workbook".to_owned())
                 }
                 Err(error) => controller.say(format!("New workbook failed: {error}"), true),
                 _ => controller.say("New workbook did not answer", true),
@@ -124,7 +124,7 @@ impl Controller {
                                 repairs.join("; ")
                             ),
                         };
-                        controller.installed(outcome.summary, message);
+                        controller.installed(outcome, message);
                         opened(true);
                     }
                     Ok(Reply::OpenCancelled) => { opened(false); }

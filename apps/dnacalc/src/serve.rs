@@ -607,6 +607,8 @@ enum ToOwner {
 struct Conn {
     out: mpsc::Sender<Out>,
     channels: BTreeMap<u32, Entry>,
+    /// Open workbooks a channel has put aside while presenting an installed add-in.
+    parked: BTreeMap<u32, Vec<Server>>,
 }
 
 /// The one runtime of this `serve` process. `HostRuntime` is not `Send`, so it lives on one owner thread;
@@ -673,12 +675,15 @@ impl Owner {
     fn handle(&mut self, message: ToOwner) {
         match message {
             ToOwner::Join(id, out) => {
-                self.conns.insert(id, Conn { out, channels: BTreeMap::new() });
+                self.conns.insert(id, Conn { out, channels: BTreeMap::new(), parked: BTreeMap::new() });
             }
             ToOwner::Leave(id) => {
                 if let Some(conn) = self.conns.remove(&id) {
                     for entry in conn.channels.into_values() {
                         self.release(entry);
+                    }
+                    for server in conn.parked.into_values().flatten() {
+                        self.runtime.detach_workbook(server.workbook_id());
                     }
                 }
             }
@@ -712,8 +717,65 @@ impl Owner {
     fn release(&self, entry: Entry) {
         match entry {
             Entry::Skin(_, book) => self.runtime.detach_workbook(book),
-            Entry::Legacy(server) => self.runtime.detach_workbook(server.workbook_id()),
-            Entry::Office(_) => {}
+            Entry::Legacy(server) if !server.attached_addin() => self.runtime.detach_workbook(server.workbook_id()),
+            Entry::Legacy(_) | Entry::Office(_) => {}
+        }
+    }
+
+    fn sync_presented_addins(&mut self) {
+        if self.vba.is_empty() && self.conns.values().all(|conn| conn.parked.is_empty()) {
+            return;
+        }
+        let active = self.runtime.active_workbook();
+        for (&id, conn) in &mut self.conns {
+            for (&channel, entry) in &mut conn.channels {
+                let Entry::Legacy(server) = entry else { continue };
+                let previously_shown = server.workbook_id();
+                let focused = self.active == Some((id, channel));
+                let keep_attached = if focused {
+                    active == Some(previously_shown)
+                } else {
+                    !self.runtime.is_addin(previously_shown)
+                        && self.runtime.session_of(previously_shown).is_some()
+                };
+                if server.attached_addin() && keep_attached {
+                    continue;
+                }
+                if let Some(parked) = conn.parked.get_mut(&channel) {
+                    let selected = if focused {
+                        parked.iter().position(|book| Some(book.workbook_id()) == active)
+                    } else {
+                        None
+                    };
+                    let restore = if server.attached_addin() {
+                        selected.or_else(|| parked.len().checked_sub(1))
+                    } else {
+                        selected
+                    };
+                    if let Some(index) = restore {
+                        server.retire_presentation();
+                        let outgoing = std::mem::replace(server, parked.remove(index));
+                        if !outgoing.attached_addin() {
+                            parked.push(outgoing);
+                        }
+                    }
+                }
+                if focused
+                    && let Some(workbook) = active
+                    && let Some((project, level)) = self.vba.editing_project(workbook)
+                    && let Some(session) = self.runtime.session_of(workbook)
+                {
+                    let view = server.present_addin(workbook, session, project, level);
+                    server.retire_presentation();
+                    conn.parked.entry(channel).or_default().push(std::mem::replace(server, view));
+                }
+                if server.workbook_id() != previously_shown {
+                    self.bound = None;
+                    let event = server.workbook_presented();
+                    let _ = conn.out.send(Out::Post(channel, wire::encode(&FromServer::Event(event)), None));
+                }
+            }
+            conn.parked.retain(|_, books| !books.is_empty());
         }
     }
 
@@ -782,6 +844,7 @@ impl Owner {
             }
             if !self.vba.is_empty() {
                 server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
+                self.active = Some((id, channel));
             }
             if let Some(rtd) = self.addins.rtd_connector() {
                 server.set_rtd_connector(rtd);
@@ -821,6 +884,7 @@ impl Owner {
                     {
                         let reply = page.addins(self.addin_command(id, channel, command));
                         self.send(id, channel, vec![(reply, None)]);
+                        self.sync_presented_addins();
                         return Ok(());
                     }
                     if !self.vba.is_empty() {
@@ -839,8 +903,14 @@ impl Owner {
         }
         if let Some(entry) = replaced {
             self.release(entry);
+            if let Some(parked) = self.conns.get_mut(&id).and_then(|conn| conn.parked.remove(&channel)) {
+                for server in parked {
+                    self.runtime.detach_workbook(server.workbook_id());
+                }
+            }
         }
         self.send(id, channel, posts);
+        self.sync_presented_addins();
         Ok(())
     }
 
@@ -967,6 +1037,12 @@ impl Owner {
         let functions = self.vba.functions(self.addins.functions())?;
         let rtd = self.addins.rtd_connector();
         for connection in self.conns.values_mut() {
+            for server in connection.parked.values_mut().flatten() {
+                server.set_user_functions(functions.clone());
+                if let Some(rtd) = &rtd {
+                    server.set_rtd_connector(rtd.clone());
+                }
+            }
             for entry in connection.channels.values_mut() {
                 match entry {
                     Entry::Legacy(server) => {
@@ -1233,6 +1309,7 @@ impl Owner {
     fn tick(&mut self, elapsed: Duration) {
         self.deliver_addin_results();
         self.run_due_vba_macro();
+        self.sync_presented_addins();
         self.run_addin_macros();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
@@ -2106,6 +2183,63 @@ End Function
                         assert_eq!(output["value"]["value"], value);
                     }
                 }).unwrap();
+                let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
+                let original = server.workbook_id();
+                let sheet = server.book().host().sheets()[0].id();
+                let at = calc_host::value::CellKey::new(sheet, 3, 5).unwrap();
+                let area = calc_host::value::GridArea::new(at, at).unwrap();
+                let selection = (wire::Key::of(at), vec![wire::Area::of(area)]);
+                let select = server.envelope(wire::Request::Intent(wire::Intent::Select {
+                    active: selection.0, areas: selection.1.clone(),
+                }));
+                let (reply, _) = ask(&mut owner, 24, select);
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Done { ref outcome, .. }, .. }
+                    if outcome.selection.as_ref() == Some(&selection)), "{reply:?}");
+
+                let shown = ribbon(&mut owner, 25, "w:showEditor", Click);
+                assert!(matches!(shown, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{shown:?}");
+                let (reply, _) = ask(&mut owner, 26, wire::Request::Summary);
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
+                    if summary.name == "PageFunctions.xlam"), "{reply:?}");
+                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+                entry.with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let at = calc_host::value::CellKey::new(sheet, 1, 4).unwrap();
+                    let cells = crate::session::project(session, vec![at]);
+                    assert_eq!(crate::session::cell_json(session, &cells[0])["value"]["value"], 2.0);
+                }).unwrap();
+                let (hidden, events) = ask(&mut owner, 27, wire::Request::AddinRibbonAction {
+                    path: list.loaded[0].path.clone(), control: "w:hideEditor".into(), action: Click,
+                });
+                assert!(matches!(hidden, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{hidden:?}");
+                assert!(events.iter().any(|message| matches!(message,
+                    FromServer::Event(wire::Event::WorkbookPresented(outcome))
+                        if outcome.summary.name == "Book1.xlsx" && outcome.selection.as_ref() == Some(&selection)
+                )), "{events:?}");
+                let (reply, _) = ask(&mut owner, 28, wire::Request::Summary);
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
+                    if summary.name == "Book1.xlsx"), "{reply:?}");
+                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
+                entry.with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let at = calc_host::value::CellKey::new(sheet, 2, 4).unwrap();
+                    let cells = crate::session::project(session, vec![at]);
+                    assert_eq!(crate::session::cell_json(session, &cells[0])["value"]["value"], 1.0);
+                }).unwrap();
+
+                let shown = ribbon(&mut owner, 29, "w:showEditor", Click);
+                assert!(matches!(shown, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{shown:?}");
+                let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
+                let new = server.envelope(wire::Request::New);
+                let (reply, _) = ask(&mut owner, 30, new);
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Done { ref outcome, .. }, .. }
+                    if outcome.summary.workbook != original), "{reply:?}");
+                assert!(owner.runtime.session_of(original).is_some(), "opening a workbook from the add-in view closed the original");
+                owner.runtime.activate_workbook(original);
+                owner.sync_presented_addins();
+                let (reply, _) = ask(&mut owner, 31, wire::Request::Summary);
+                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
+                    if summary.workbook == original), "{reply:?}");
             } else {
                 assert!(list.ribbon.is_empty());
                 assert!(list.quick_access.is_empty());

@@ -290,7 +290,9 @@ pub(super) struct BookState {
     /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
     full_name: String,
     /// An add-in workbook remains available by name without appearing in the visible workbook list.
-    is_addin: bool,
+    is_addin_package: bool,
+    /// An Automation override of the package's initial workbook presentation.
+    is_addin_override: Option<bool>,
     /// The active cell the workbook's session last reported.
     active: Option<CellKey>,
     /// The model, formats and sheet kinds the workbook's session last reported.
@@ -774,7 +776,7 @@ impl WorkbookAutomation {
         });
         self.runtime().with_book(workbook, |book| {
             book.full_name = full_name.to_owned();
-            book.is_addin = host.loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
+            book.is_addin_package = host.loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             book.active = active;
             book.view = Some(view);
         });
@@ -831,7 +833,7 @@ impl WorkbookAutomation {
             chart_parts: Rc::new(chart_parts(session.host())),
         });
         self.runtime().with_book(workbook, |book| {
-            book.is_addin = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
+            book.is_addin_package = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             if !session_name.is_empty() {
                 book.full_name = session_name.to_owned();
             }

@@ -398,8 +398,27 @@ impl Workbook {
         } else {
             Macros::None
         };
-        let mut workbook = Workbook {
-            session: Rc::new(RefCell::new(session)),
+        let mut workbook = Self::for_session(Rc::new(RefCell::new(session)), name, output_format, unsaved, macros);
+        if workbook.session.borrow().calc_mode() != CalcMode::Manual {
+            let started = crate::services::now_ms();
+            workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
+            if !workbook.session.borrow().has_pending_calculation() {
+                workbook.calculated_on_open = Some(crate::services::now_ms() - started);
+            }
+        }
+        Ok(workbook)
+    }
+
+    fn for_session(
+        session: Rc<RefCell<HostSession>>,
+        name: String,
+        output_format: calc_host::SpreadsheetFormat,
+        unsaved: bool,
+        macros: Macros,
+    ) -> Self {
+        let palette = Self::read_palette(session.borrow().host());
+        Self {
+            session,
             name,
             changed: false,
             unsaved,
@@ -416,20 +435,26 @@ impl Workbook {
             macro_note: None,
             portability: OnceCell::new(),
             addin_functions: None,
-            palette: None,
+            palette,
             conditional: RefCell::default(),
             display_metrics: RefCell::default(),
-        };
-        let palette = Self::read_palette(&workbook.host());
-        workbook.palette = palette;
-        if workbook.session.borrow().calc_mode() != CalcMode::Manual {
-            let started = crate::services::now_ms();
-            workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
-            if !workbook.session.borrow().has_pending_calculation() {
-                workbook.calculated_on_open = Some(crate::services::now_ms() - started);
-            }
         }
-        Ok(workbook)
+    }
+
+    pub(crate) fn for_addin(
+        session: Rc<RefCell<HostSession>>,
+        project: Rc<calc_host_vba::WorkbookEvents>,
+    ) -> Self {
+        let (name, format, changed) = {
+            let session = session.borrow();
+            let name = session.file_full_name().rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+            let host = session.host();
+            (name, host.loaded().spreadsheet_format(), host.revision().get() != 0)
+        };
+        let mut book = Self::for_session(session, name, format, false, Macros::Enabled);
+        book.macro_events = Some(project);
+        book.changed = changed;
+        book
     }
 
     pub(crate) fn notify_workbook_open(&mut self) {

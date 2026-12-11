@@ -89,6 +89,8 @@ impl PendingSave {
 }
 
 pub struct Server {
+    /// An installed add-in's lifetime belongs to the add-in host while shown here.
+    addin_return_policy: Option<dna_calc_model::MacroPolicy>,
     workbook_observer: Option<std::rc::Rc<dyn calc_host::WorkbookEventObserver>>,
     open_file_location: Option<String>,
     calculation_budget: calc_host::WorkBudget,
@@ -508,7 +510,17 @@ impl Server {
         ));
         let workbook = runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
+        Self::for_book(runtime, book, workbook, browser_fs)
+    }
+
+    fn for_book(
+        runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
+        book: Workbook,
+        workbook: u64,
+        browser_fs: calc_host_vba::files::VirtualFileSystem,
+    ) -> Self {
         Server {
+            addin_return_policy: None,
             workbook_observer: None,
             open_file_location: None,
             calculation_budget: calc_host::WorkBudget::UNLIMITED,
@@ -558,6 +570,52 @@ impl Server {
             content_enabled: false,
             reported_mount_writes: 0,
         }
+    }
+
+    /// Present the installed project on this page without opening its file again.
+    pub fn present_addin(
+        &self,
+        workbook: u64,
+        session: std::rc::Rc<std::cell::RefCell<calc_host::HostSession>>,
+        project: std::rc::Rc<calc_host_vba::WorkbookEvents>,
+        level: dna_calc_model::MacroSecurity,
+    ) -> Self {
+        let book = Workbook::for_addin(session, project);
+        let mut view = Self::for_book(self.runtime.clone(), book, workbook, self.browser_fs.clone());
+        view.addin_return_policy = Some(self.macro_policy);
+        view.set_calculation_budget(self.calculation_budget);
+        view.set_macro_policy(dna_calc_model::MacroPolicy::pinned_for_serve(level));
+        view.dialog_answers = self.dialog_answers.clone();
+        view.has_dialog_answers = self.has_dialog_answers;
+        view.print_output = self.print_output.clone();
+        if let Some(functions) = &self.user_functions {
+            view.set_user_functions(functions.clone());
+        }
+        if let Some(connector) = &self.rtd_connector {
+            view.set_rtd_connector(connector.clone());
+        }
+        view
+    }
+
+    pub fn attached_addin(&self) -> bool {
+        self.addin_return_policy.is_some()
+    }
+
+    /// Stop publishing the outgoing view's subscriptions before its channel changes workbook.
+    pub fn retire_presentation(&mut self) {
+        for (_, subscription) in std::mem::take(&mut self.subscriptions) {
+            let _ = self.book.unsubscribe(subscription);
+        }
+        self.subscription_interests.clear();
+        self.overhang.clear();
+        self.last_subscription = None;
+        self.tile_streams.clear();
+        self.events.clear();
+    }
+
+    /// Initialise the page from the live workbook and its current selection.
+    pub fn workbook_presented(&self) -> Event {
+        Event::WorkbookPresented(Box::new(self.outcome(true, None, 0.0)))
     }
 
     /// Install the worker's OPFS-backed [`VirtualFileSystem`] once async startup finishes.
@@ -749,6 +807,10 @@ impl Server {
     /// Make the current workbook available to add-in events, including when its
     /// own VBA is held or it has no VBA project.
     pub fn focus_for_addins(&mut self, max_steps: u64) -> Result<(), String> {
+        if self.attached_addin() {
+            self.runtime.activate_workbook(self.workbook);
+            return Ok(());
+        }
         let project = self.book.macro_events().cloned();
         let replace = match (&self.addin_scope, &project) {
             (None, _) => true,
@@ -1222,7 +1284,7 @@ impl Server {
                             }
                             let elapsed = crate::services::now_ms() - started;
                             let calculated = book.calculated_on_open();
-                            let addins_attached = self.addin_scope.is_some();
+                            let addins_attached = self.addin_scope.is_some() || self.attached_addin();
                             self.install(book);
                             if addins_attached {
                                 self.focus_for_addins(calc_vba::DEFAULT_STEP_BUDGET)?;
@@ -2366,6 +2428,9 @@ impl Server {
     }
 
     fn install(&mut self, mut book: Workbook) {
+        if let Some(policy) = self.addin_return_policy {
+            self.macro_policy = policy;
+        }
         let fs_status = self.browser_fs.status();
         book.set_default_file_path(Some(fs_status.default_file_path));
         book.set_current_directory(Some(fs_status.current_directory));
@@ -2399,7 +2464,9 @@ impl Server {
         self.release_calculation_events(true);
         book.set_calculation_budget(self.calculation_budget);
         self.validation_pending = None;
-        self.runtime.detach_workbook(self.workbook);
+        if self.addin_return_policy.take().is_none() {
+            self.runtime.detach_workbook(self.workbook);
+        }
         self.addin_scope = None;
         self.workbook = self.runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook));
@@ -4444,6 +4511,7 @@ impl Server {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaMsgBox(_)
+            | Event::WorkbookPresented(_)
             | Event::VbaPrint(_)
             | Event::ShortcutsChanged(_)
             | Event::CustomUndoChanged(_)
@@ -7780,6 +7848,7 @@ mod tile_tests {
                 | Event::MousePointerChanged(_)
                 | Event::FocusCellChanged(_)
                 | Event::VbaMsgBox(_)
+                | Event::WorkbookPresented(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")
                 }

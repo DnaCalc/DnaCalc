@@ -64,6 +64,7 @@ pub(crate) struct VbaAddins {
 struct VbaEntry {
     path: PathBuf,
     addin: calc_host_vba::VbaAddin,
+    level: MacroSecurity,
     notes: Vec<String>,
 }
 
@@ -98,8 +99,15 @@ impl VbaAddins {
             .map_err(|why| format!("{path}: {why}"))?;
         self.functions(base)?.add_from(&addin.functions())?;
         let notes = addin.install(install);
-        self.loaded.push(VbaEntry { path: canonical, addin, notes });
+        self.loaded.push(VbaEntry { path: canonical, addin, level, notes });
         Ok(())
+    }
+
+    pub(crate) fn editing_project(&self, workbook: u64) -> Option<(Rc<calc_host_vba::WorkbookEvents>, MacroSecurity)> {
+        self.loaded.iter().find_map(|entry| {
+            let (id, project) = entry.addin.editing_project()?;
+            (id == workbook).then_some((project, entry.level))
+        })
     }
 
     pub(crate) fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {

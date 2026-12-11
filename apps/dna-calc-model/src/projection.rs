@@ -2476,6 +2476,8 @@ impl Cell {
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
     VbaPrint(Box<VbaPrint>),
+    /// Automation changed which open workbook this page is showing.
+    WorkbookPresented(Box<Outcome>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
     /// The registered VBA label for this workbook's Undo command, or the default label.

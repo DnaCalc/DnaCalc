@@ -112,6 +112,7 @@ impl HostRuntime {
         opened.workbook_events.identity = session.borrow().events_identity();
         self.open_providers.withdraw(id);
         self.windows.forget(id);
+        self.reset_addin_presentation(id, opened.host().loaded().spreadsheet_format());
         let replaced = session.replace(opened);
         self.bind_session(id, session);
         drop(replaced);

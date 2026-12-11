@@ -310,7 +310,7 @@ impl WorkbookAutomation {
             }),
             "Type" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
             "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(window.number as i32))),
-            "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(true))),
+            "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(!self.runtime().is_addin(workbook)))),
             _ => {
                 self.runtime().windows.set_active(window);
                 self.workbook_activate(&object("Workbook", ObjectKey::Workbook(workbook)), call)

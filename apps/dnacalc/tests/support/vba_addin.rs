@@ -44,6 +44,15 @@ pub fn workbook() -> Vec<u8> {
                          ActiveWorkbook.Worksheets(1).Range(\"D6\").Value2 = CDbl(Now)\n\
                        End If\n\
                      End Sub\n\
+                     Public Sub ShowEditingSheet()\n\
+                       ThisWorkbook.IsAddin = False\n\
+                       ThisWorkbook.Activate\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"D1\").Value2 = Workbooks.Count\n\
+                     End Sub\n\
+                     Public Sub HideEditingSheet()\n\
+                       ThisWorkbook.IsAddin = True\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"D2\").Value2 = Workbooks.Count\n\
+                     End Sub\n\
                      Public Function AddinOpenState() As String\n\
                        AddinOpenState = opened & \"|\" & ActiveWorkbook.Name\n\
                      End Function\n\
@@ -163,6 +172,8 @@ pub fn workbook() -> Vec<u8> {
           <ribbon><qat><documentControls>
             <button idQ="w:saveMacro" label="Saved macro" onAction="AddinFunctions.MarkSavedToolbar"/>
             <button id="saveControl" label="Saved control callback" tag="toolbar" onAction="MarkSavedToolbarControl"/>
+            <button idQ="w:showEditor" label="Show editing sheet" onAction="AddinFunctions.ShowEditingSheet"/>
+            <button idQ="w:hideEditor" label="Hide editing sheet" onAction="AddinFunctions.HideEditingSheet"/>
           </documentControls></qat></ribbon>
         </customUI>"#),
     }).unwrap();
