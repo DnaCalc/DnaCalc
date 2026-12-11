@@ -7414,7 +7414,7 @@ fn dc_8wp_21__cube_routes_server_connections_to_an_owned_refusal() {
     );
 }
 
-fn package_with_names(names: &str) -> Vec<u8> {
+pub(super) fn package_with_names(names: &str) -> Vec<u8> {
     package_with_part("xl/workbook.xml", |xml| {
         xml.replace(
             "</sheets>",

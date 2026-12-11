@@ -3046,6 +3046,51 @@ fn names_index_order_is_alphabetical_and_local_names_cannot_silently_shadow_a_he
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_visibility_reads_and_saves_the_scoped_definition() {
+    let source = crate::round_trip::package_with_names(
+        r#"<definedName name="Shown">1</definedName><definedName name="HiddenWitness" hidden="1" comment="keep">2</definedName>"#,
+    );
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (host, model) = setup_session(open(source));
+    let name = |model: &WorkbookAutomation, name: &str| {
+        let workbook = obj(invoke(model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+        let names = obj(invoke(model, &workbook, "Names", vec![]).unwrap());
+        obj(invoke_kind(model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap())
+    };
+    let shown = name(&model, "Shown");
+    let hidden = name(&model, "HiddenWitness");
+    let read = |model: &WorkbookAutomation, name: &ObjectRef| {
+        match invoke(model, name, "Visible", vec![]).unwrap() {
+            AutoValue::Bool(visible) => visible,
+            other => panic!("Expected a Boolean visibility flag, got {other:?}"),
+        }
+    };
+    assert!(read(&model, &shown));
+    assert!(!read(&model, &hidden));
+    for (definition, visible) in [(&shown, false), (&hidden, true)] {
+        invoke_kind(&model, definition, "Visible", InvokeKind::Put, vec![AutoValue::Bool(visible)]).unwrap();
+        assert_eq!(read(&model, definition), visible);
+    }
+    assert_eq!(name(&model, "Shown"), shown);
+    assert_eq!(name(&model, "HiddenWitness"), hidden);
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let (reopened, automation) = setup_session(open(bytes));
+    assert!(!read(&automation, &name(&automation, "Shown")));
+    assert!(read(&automation, &name(&automation, "HiddenWitness")));
+    let session = reopened.session.borrow();
+    let names = session.host().defined_names();
+    assert_eq!(names[1].comment.as_deref(), Some("keep"));
+    assert_eq!(names[1].formula, "2");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn name_refers_to_local_requires_supported_formula_syntax() {
     let (_, model) = setup_session(
         HostSession::open(
