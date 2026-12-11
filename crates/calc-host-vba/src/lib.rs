@@ -1223,6 +1223,15 @@ impl WorkbookEventHandler for WorkbookEvents {
                         })?;
                 }
             }
+            E::WindowActivation { window, active } => {
+                if let Some(book) = &self.book {
+                    let name = if active { "WindowActivate" } else { "WindowDeactivate" };
+                    let window = self.automation.workbook_window_object(window).map_err(|error| error.description())?;
+                    self.automation.with_event_session(session, self.file_project, || {
+                        book.sheet_event_object(name, window, steps)
+                    })?;
+                }
+            }
         }
         Ok(cancel)
     }

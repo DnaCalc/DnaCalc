@@ -83,6 +83,13 @@ pub enum DocumentEvent {
         /// The sheet that was entered.
         sheet: SheetId,
     },
+    /// Two windows of the same workbook exchanged activation.
+    WindowActivation {
+        /// The window receiving the notification.
+        window: u32,
+        /// True for the incoming window, false for the outgoing window.
+        active: bool,
+    },
 }
 
 /// One registered owner. It supplies runtime-wired document sources, not handler names.
@@ -949,6 +956,14 @@ impl HostSession {
             event,
             DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
         )
+    }
+
+    /// Notify the outgoing window and then the incoming one, after activation is visible.
+    pub(crate) fn notify_window_switch(&mut self, previous: u32, current: u32) {
+        if previous != current {
+            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true });
+        }
     }
     /// The application finished a save: raises `AfterSave(Success)`.
     pub fn notify_after_save(&mut self, success: bool) {

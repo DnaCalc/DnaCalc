@@ -315,6 +315,10 @@ impl HostRuntime {
         books.history.insert(0, id);
     }
 
+    pub(crate) fn workbook_is_active(&self, id: u64) -> bool {
+        self.books.borrow().active == id
+    }
+
     /// Remove a workbook from the application and release its session after the owner closes it.
     pub fn detach_workbook(&self, id: u64) {
         self.application_event_observers.borrow_mut().remove(&id);

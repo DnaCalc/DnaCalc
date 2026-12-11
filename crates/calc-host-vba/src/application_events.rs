@@ -21,6 +21,8 @@ impl ApplicationEventObserver for WorkbookEvents {
         let name = match event {
             ApplicationEvent::WorkbookOpen => "WorkbookOpen",
             ApplicationEvent::SheetSelectionChange { .. } => "SheetSelectionChange",
+            ApplicationEvent::WindowActivation { active: true, .. } => "WindowActivate",
+            ApplicationEvent::WindowActivation { active: false, .. } => "WindowDeactivate",
         };
         if !source.has_callbacks(name) {
             return Ok(());
@@ -28,8 +30,13 @@ impl ApplicationEventObserver for WorkbookEvents {
 
         let raise = |session: &mut HostSession| {
             origin.context_changed(session);
-            let target = match event {
-                ApplicationEvent::WorkbookOpen => None,
+            match event {
+                ApplicationEvent::WorkbookOpen => {
+                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
+                    origin.with_event_session(session, self.file_project, || {
+                        source.workbook_open_object(workbook, self.max_steps)
+                    })
+                }
                 ApplicationEvent::SheetSelectionChange { sheet, target } => {
                     let reference = ReferenceLike::from_areas(target.to_vec())
                         .map_err(|error| error.to_string())?;
@@ -39,20 +46,18 @@ impl ApplicationEventObserver for WorkbookEvents {
                     let range = origin
                         .acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    Some((sheet, range))
+                    origin.with_event_session(session, self.file_project, || {
+                        source.sheet_selection_change_object(sheet, range, self.max_steps)
+                    })
                 }
-            };
-            origin.with_event_session(session, self.file_project, || match target {
-                None => source.workbook_open_object(
-                    origin
-                        .workbook_object()
-                        .map_err(|error| error.description())?,
-                    self.max_steps,
-                ),
-                Some((sheet, range)) => {
-                    source.sheet_selection_change_object(sheet, range, self.max_steps)
+                ApplicationEvent::WindowActivation { window, .. } => {
+                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
+                    let window = origin.workbook_window_object(window).map_err(|error| error.description())?;
+                    origin.with_event_session(session, self.file_project, || {
+                        source.window_event_objects(name, workbook, window, self.max_steps)
+                    })
                 }
-            })
+            }
         };
 
         // The target belongs to the originating workbook. The project still needs its own

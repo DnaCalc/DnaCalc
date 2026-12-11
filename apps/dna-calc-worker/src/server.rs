@@ -4962,6 +4962,8 @@ impl Server {
                     calc_host::DocumentEvent::NewSheet { .. } => "Workbook_NewSheet",
                     calc_host::DocumentEvent::SheetDeactivate { .. } => "Workbook_SheetDeactivate",
                     calc_host::DocumentEvent::SheetActivate { .. } => "Workbook_SheetActivate",
+                    calc_host::DocumentEvent::WindowActivation { active: true, .. } => "Workbook_WindowActivate",
+                    calc_host::DocumentEvent::WindowActivation { active: false, .. } => "Workbook_WindowDeactivate",
                 },
             };
             self.events.push(Event::WorkbookEventFailed {

@@ -76,7 +76,7 @@ impl WorkbookAutomation {
             "Window",
             "Activate",
             InvokeKind::Method,
-            Self::window_book_member,
+            Self::window_activate,
         );
         on("Window", "Index", Get, Self::window_index);
         on("Window", "Zoom", Get, Self::window_get);
@@ -194,17 +194,26 @@ impl WorkbookAutomation {
 
     fn book_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, meta| {
-            let number = self.runtime().windows.open(meta.workbook);
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let number = self.runtime().open_window_in(meta.workbook, session);
             Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
         })
     }
     fn window_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let window = self.live_window(target)?;
+        self.book_new_window(&object("Workbook", ObjectKey::Workbook(window.workbook)), call)
+    }
+
+    fn window_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
-        self.with_target(target, |_, _| {
-            let number = self.runtime().windows.open(window.workbook);
-            Ok(Self::window_object(WindowId { workbook: window.workbook, number }))
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            self.runtime().activate_window_in(window, session);
+            Ok(AutoValue::Empty)
         })
     }
     /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).
@@ -326,7 +335,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Caption (the workbook's name), Type (xlWorkbook), WindowNumber (the one window), Visible and Activate.
+    /// Caption, Type (xlWorkbook), WindowNumber and Visible.
     fn window_book_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
@@ -338,10 +347,7 @@ impl WorkbookAutomation {
             "Type" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
             "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(window.number as i32))),
             "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(!self.runtime().is_addin(workbook)))),
-            _ => {
-                self.runtime().windows.set_active(window);
-                self.workbook_activate(&object("Workbook", ObjectKey::Workbook(workbook)), call)
-            }
+            _ => unreachable!("registered window member"),
         }
     }
     /// `Window.Caption = value`: text, numbers, booleans and Empty coerce to text (ww21: 12 -> "12", "" and Empty

@@ -1101,7 +1101,9 @@ impl HostObjectServices for ModelObject {
         let d = Descriptor::get();
         let iface_name = &d.ty(hub.interface).name;
         if application
-            && !["WorkbookOpen", "SheetSelectionChange"].iter().any(|name| descriptor.name.eq_ignore_ascii_case(name))
+            && !["WorkbookOpen", "SheetSelectionChange", "WindowActivate", "WindowDeactivate"]
+                .iter()
+                .any(|name| descriptor.name.eq_ignore_ascii_case(name))
         {
             let err = AutoError::not_modelled(format!("AppEvents.{}", descriptor.name), "dc-p89s2");
             crate::events::record_event_refusal(err.description());

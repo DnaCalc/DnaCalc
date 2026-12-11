@@ -333,8 +333,28 @@ impl HostRuntime {
     /// `NewWindow` for a runtime caller (a page, a hosting application): a new window of `workbook`, which becomes its
     /// active one. `None` when the runtime holds no such workbook. Returns the window's number.
     pub fn open_window(&self, workbook: u64) -> Option<u32> {
-        self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))?;
-        Some(self.windows.open(workbook))
+        let session = self.session_of(workbook)?;
+        let mut session = session.try_borrow_mut().ok()?;
+        Some(self.open_window_in(workbook, &mut session))
+    }
+
+    pub(crate) fn open_window_in(&self, workbook: u64, session: &mut crate::HostSession) -> u32 {
+        let previous = self.windows.active(workbook);
+        let number = self.windows.open(workbook);
+        if self.workbook_is_active(workbook) {
+            session.notify_window_switch(previous, number);
+        }
+        number
+    }
+
+    pub(crate) fn activate_window_in(&self, id: super::window_table::WindowId, session: &mut crate::HostSession) {
+        let was_active = self.workbook_is_active(id.workbook);
+        let previous = self.windows.active(id.workbook);
+        self.windows.set_active(id);
+        self.activate_workbook(id.workbook);
+        if was_active {
+            session.notify_window_switch(previous, id.number);
+        }
     }
 
     /// The zoom (percent) and top left cell (row, column; 1-based) window `window` of `workbook` holds for `sheet`;

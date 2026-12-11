@@ -369,6 +369,14 @@ Private Sub App_SheetSelectionChange(ByVal Sheet As Object, ByVal Target As Exce
     If Target.Row = 3 Then Set App = Sheet.Application
     If Target.Row = 7 Then Set App = Nothing
 End Sub
+
+Private Sub App_WindowDeactivate(ByVal Book As Excel.Workbook, ByVal Wn As Excel.Window)
+    Book.Worksheets(1).Range("B5").Value2 = CStr(Wn.WindowNumber) & ">" & CStr(App.ActiveWindow.WindowNumber)
+End Sub
+
+Private Sub App_WindowActivate(ByVal Book As Excel.Workbook, ByVal Wn As Excel.Window)
+    Book.Worksheets(1).Range("B5").Value2 = Book.Worksheets(1).Range("B5").Value2 & ":" & CStr(Wn.WindowNumber)
+End Sub
 "#,
         },
         SourceModule {
@@ -422,11 +430,15 @@ End Sub
     };
     workbook.borrow_mut().notify_workbook_open();
     assert_eq!(read(2).as_text().unwrap().to_string_lossy(), "Observer.xlam");
+    assert_eq!(runtime.open_window(workbook_id), Some(2));
+    assert_eq!(read(5).as_text().unwrap().to_string_lossy(), "1>2:2");
     select(3);
     assert_eq!(read(3).as_text().unwrap().to_string_lossy(), "C3");
     assert_eq!(read(4).as_number(), Some(1.));
 
     workbook.borrow_mut().set_workbook_events_enabled(false);
+    assert_eq!(runtime.open_window(workbook_id), Some(3));
+    assert_eq!(read(5).as_text().unwrap().to_string_lossy(), "1>2:2");
     select(4);
     assert_eq!(read(4).as_number(), Some(1.));
     workbook.borrow_mut().set_workbook_events_enabled(true);
@@ -447,6 +459,8 @@ End Sub
     drop(addin);
     select(9);
     assert_eq!(read(4).as_number(), Some(4.));
+    assert_eq!(runtime.open_window(workbook_id), Some(4));
+    assert_eq!(read(5).as_text().unwrap().to_string_lossy(), "1>2:2");
 
     let subscriber = Rc::new(RefCell::new(opened(&bytes, "Subscriber.xlsm")));
     let subscriber_id = runtime.adopt(subscriber.clone());

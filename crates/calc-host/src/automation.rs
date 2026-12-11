@@ -689,9 +689,13 @@ impl WorkbookAutomation {
     }
     /// The workbook's active window: the `Wn` of `Workbook_WindowActivate`.
     pub fn active_window_object(&self) -> Result<ObjectRef, AutoError> {
-        let meta = self.metadata()?;
-        let number = self.runtime().windows.active(meta.workbook);
-        Ok(object("Window", ObjectKey::BookWindow { workbook: meta.workbook, number }))
+        let workbook = self.workbook_identity()?;
+        self.workbook_window_object(self.runtime().windows.active(workbook))
+    }
+    /// The window of this workbook with the given WindowNumber.
+    pub fn workbook_window_object(&self, number: u32) -> Result<ObjectRef, AutoError> {
+        let workbook = self.workbook_identity()?;
+        Ok(object("Window", ObjectKey::BookWindow { workbook, number }))
     }
     /// The workbook object identity for the current scope.
     pub fn workbook_object(&self) -> Result<ObjectRef, AutoError> {
@@ -2084,6 +2088,8 @@ pub enum ApplicationEvent<'a> {
     WorkbookOpen,
     /// The user or a macro selected new areas on a worksheet.
     SheetSelectionChange { sheet: SheetId, target: &'a [GridArea] },
+    /// A window of the originating workbook became active or inactive.
+    WindowActivation { window: u32, active: bool },
 }
 
 /// A workbook project that owns subscriptions to its application's events.
@@ -2146,6 +2152,13 @@ impl WorkbookEventObserver for ApplicationEventSource {
 
     fn selection_changed(&self, session: &mut HostSession, sheet: SheetId, target: &[GridArea]) -> Result<(), String> {
         self.deliver(session, ApplicationEvent::SheetSelectionChange { sheet, target })
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
+        if let crate::DocumentEvent::WindowActivation { window, active } = *event {
+            self.deliver(session, ApplicationEvent::WindowActivation { window, active })?;
+        }
+        Ok(())
     }
 }
 
@@ -2245,6 +2258,24 @@ impl WorkbookEventObserver for AutomationObserver {
             "SheetSelectionChange",
         )
         .map_err(|error| error.description())
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
+        let crate::DocumentEvent::WindowActivation { window, active } = *event else {
+            return Ok(());
+        };
+        let name = if active { "WindowActivate" } else { "WindowDeactivate" };
+        let events_enabled = session.workbook_events_switch();
+        self.model.with_event_session(session, false, || {
+            let workbook = self.model.workbook_object()?;
+            let window = AutoValue::Object(self.model.workbook_window_object(window)?);
+            let document = self.events.raise(&workbook, "WorkbookEvents", name, std::slice::from_ref(&window));
+            if !events_enabled.get() {
+                return document;
+            }
+            let application = self.events.raise(&self.model.application(), "AppEvents", name, &[AutoValue::Object(workbook), window]);
+            document.and(application)
+        }).map_err(|error: AutoError| error.description())
     }
 
     fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {

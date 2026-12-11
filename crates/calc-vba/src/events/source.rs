@@ -190,6 +190,13 @@ impl EventSource {
         self.sheet_event_object("WorkbookOpen", workbook, max_steps)
     }
 
+    /// Deliver an application event with its workbook and window arguments.
+    pub fn window_event_objects(&self, name: &str, workbook: ObjectRef, window: ObjectRef, max_steps: u64) -> Result<(), String> {
+        let workbook = projection::wrap_object(self.model.clone(), workbook, None, None);
+        let window = projection::wrap_object(self.model.clone(), window, None, None);
+        self.raise(name, &mut [api::Value::Object(Some(workbook)), api::Value::Object(Some(window))], None, max_steps, next_lease())
+    }
+
     pub fn worksheet(name: &str) -> Self {
         Self::new_standalone("Worksheet", name)
     }
