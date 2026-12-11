@@ -129,6 +129,13 @@ const CASHFLOW: &[&str] = &[
     "PROB",
 ];
 
+/// The database functions: a table with a header row, a field (name, number or neither) and a
+/// criteria table with headers (AND across a row, OR down the rows).
+const DATABASE: &[&str] = &[
+    "DSUM", "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX", "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP",
+    "DVAR", "DVARP",
+];
+
 /// Small matrices: integer, typed-decimal, singular and nearly singular, at magnitudes far apart.
 const MATRIX: &[&str] = &["MDETERM", "MINVERSE", "MMULT"];
 
@@ -158,6 +165,7 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("paired-edges", PAIRED),
     ("cashflow", CASHFLOW),
     ("matrix", MATRIX),
+    ("database", DATABASE),
     ("aggregate-cancel", AGGREGATES),
     ("criteria-cancel", CRITERIA),
     ("paired-cancel", PAIRED),
@@ -1295,6 +1303,87 @@ fn matrix(function: &str, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// A database case: a table of two to five columns (text, typed numbers, dates or a mix) under
+/// a header row, a field naming a column by its header (any case), its number, or neither, and a
+/// criteria table of one to three columns (a repeated header makes an AND on one column) and one
+/// to three rows of criteria (an empty criteria cell matches every row).
+fn database(rng: &mut Rng) -> Vec<Value> {
+    const NAMES: &[&str] = &["Tree", "Height", "Age", "Yield", "Profit", "Date", "Name", "Qty"];
+    const WORDS: &[&str] = &["Apple", "Pear", "Cherry", "apple", "Apple pie", "A", "B", "Pear*", ""];
+    let cols = 2 + rng.gen_range(4);
+    let rows = 1 + rng.gen_range(12);
+    let mut headers: Vec<&str> = Vec::new();
+    while headers.len() < cols {
+        let h = *rng.pick(NAMES);
+        if !headers.contains(&h) {
+            headers.push(h);
+        }
+    }
+    let kinds: Vec<usize> = (0..cols).map(|_| rng.gen_range(5)).collect();
+    let mut table = vec![headers.iter().map(|h| json!(h)).collect::<Vec<Value>>()];
+    for _ in 0..rows {
+        table.push(
+            kinds
+                .iter()
+                .map(|kind| match kind {
+                    0 => {
+                        let w = *rng.pick(WORDS);
+                        if w.is_empty() { Value::Null } else { json!(w) }
+                    }
+                    1 => hex_f64(rng.gen_i64_inclusive(0, 20) as f64),
+                    2 => hex_f64(rng.gen_i64_inclusive(-100_000, 1_000_000) as f64 / 100.0),
+                    3 => hex_f64((45_000 + rng.gen_range(800)) as f64),
+                    _ => mixed_cell(rng, 2),
+                })
+                .collect(),
+        );
+    }
+    let field = match rng.gen_range(10) {
+        0..=4 => json!(*rng.pick(&headers)),
+        5 => json!(rng.pick(&headers).to_lowercase()),
+        6..=8 => hex_f64((1 + rng.gen_range(cols)) as f64),
+        _ => rng
+            .pick(&[hex_f64(0.0), hex_f64((cols + 1) as f64), json!("Nope"), hex_f64(1.5)])
+            .clone(),
+    };
+    let criterion = |rng: &mut Rng, kind: usize| -> Value {
+        match rng.gen_range(10) {
+            0 => Value::Null,
+            1..=4 if kind == 0 => json!(*rng.pick(&["Apple", "=Apple", "A*", "<>Pear", "?", "=", "<>", "apple", ">B", "*pie"])),
+            1..=4 => {
+                let op = *rng.pick(&[">", ">=", "<", "<=", "=", "<>", ""]);
+                let x = match kind {
+                    1 => rng.gen_i64_inclusive(0, 20) as f64,
+                    3 => (45_000 + rng.gen_range(800)) as f64,
+                    _ => rng.gen_i64_inclusive(-1000, 10_000) as f64 / 10.0,
+                };
+                json!(format!("{op}{x}"))
+            }
+            5 => hex_f64(rng.gen_i64_inclusive(0, 20) as f64),
+            _ => criterion(rng),
+        }
+    };
+    let ccols = 1 + rng.gen_range(3);
+    let crows = 1 + rng.gen_range(3);
+    let picks: Vec<usize> = (0..ccols).map(|_| rng.gen_range(cols)).collect();
+    let mut criteria = vec![
+        picks
+            .iter()
+            .map(|&c| {
+                if rng.chance(0.05) {
+                    json!("Other")
+                } else {
+                    json!(headers[c])
+                }
+            })
+            .collect::<Vec<Value>>(),
+    ];
+    for _ in 0..crows {
+        criteria.push(picks.iter().map(|&c| criterion(rng, kinds[c])).collect());
+    }
+    vec![range(table), field, range(criteria)]
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
     let edges = if family.ends_with("-edges") {
@@ -1311,6 +1400,7 @@ pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
         "paired" => paired(function, rng, edges),
         "cashflow" => cashflow(function, rng),
         "matrix" => matrix(function, rng),
+        "database" => database(rng),
         _ => aggregate(function, rng, edges),
     }
 }
