@@ -209,7 +209,7 @@ mod tests {
         let xml = r#"<customUI xmlns="{namespace}"><ribbon>
             <tabs><tab id="Always"><group id="ordinary"><button id="open" onAction="Record"/></group></tab></tabs>
             <contextualTabs>
-                <tabSet idMso="TabSetTableTools"><tab id="TableOnly"><group id="table">
+                <tabSet idMso="TabSetTableToolsExcel"><tab id="TableOnly"><group id="table">
                     <button id="mark" onAction="Record"/>
                 </group></tab></tabSet>
                 <tabSet idMso="TabSetChartTools"><tab id="ChartOnly"><group id="chart">
