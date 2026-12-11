@@ -9,6 +9,7 @@ mod comparison;
 mod contributions;
 mod dependencies;
 mod effects;
+mod file;
 mod inventory;
 mod hyperlinks;
 mod issues;
@@ -29,6 +30,7 @@ mod validation;
 mod validation_rule;
 mod wire_session;
 
+pub use file::WorkbookFile;
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
@@ -128,6 +130,11 @@ struct State {
     dependency_atlas: RefCell<Option<query::SurveyAnswer>>,
     read_only: bool,
     opened_at: Stamp,
+    /// The workbook as its file holds it: as opened, then as last saved.
+    saved_at: Stamp,
+    save_revision: u64,
+    /// What the last Save As wrote; until then the workbook is in the format it was opened in.
+    save_format: Option<calc_host::SpreadsheetFormat>,
     baseline: Option<comparison::Baseline>,
     baseline_revision: u64,
     look: Option<LookOffer>,
@@ -135,6 +142,9 @@ struct State {
     proposals: BTreeMap<ProposalId, proposal::StagedProposal>,
     proposal_revision: u64,
     clock: Option<Rc<calc_host::ModelClock>>,
+    /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
+    /// calculates. Without one the workbook has no time.
+    wall_clock: Option<fn() -> Option<f64>>,
 }
 
 /// A borrow of the session that shows the connection's window's selection while held and restores the one it
@@ -640,6 +650,9 @@ impl SkinHost {
                 dependency_atlas: RefCell::new(None),
                 read_only,
                 opened_at,
+                saved_at: opened_at,
+                save_revision: 0,
+                save_format: None,
                 baseline: None,
                 baseline_revision: 0,
                 look: None,
@@ -647,6 +660,7 @@ impl SkinHost {
                 proposals: BTreeMap::new(),
                 proposal_revision: 0,
                 clock: None,
+                wall_clock: None,
             })),
         })
     }
@@ -671,6 +685,7 @@ impl SkinHost {
                 last_copy_mark: self.state.borrow().copy_mark_seq,
                 last_rtd: 0,
                 last_baseline: 0,
+                last_save: 0,
                 last_look: self.state.borrow().look_revision,
                 last_proposal: 0,
                 next_watch: 1,
@@ -683,14 +698,6 @@ impl SkinHost {
                 macro_ended: false,
             }),
         }
-    }
-
-    /// Whether the workbook on show has changed since it was opened (its cells, formats, sheets or
-    /// names: the model, not the view), or `None` while a request is being served.
-    pub fn edited(&self) -> Option<bool> {
-        let state = self.state.try_borrow().ok()?;
-        let session = state.session.try_borrow().ok()?;
-        Some(session.host().skin_stamp().model != state.opened_at.model)
     }
 
     /// Whether the workbook still has pending calculation slices to advance.
@@ -707,6 +714,14 @@ impl SkinHost {
             state.record_calculation(before, Some(&progress));
         }
         state.session().has_pending_calculation()
+    }
+
+    /// Gives NOW and TODAY of this workbook, and of each one this view opens, the time `source`
+    /// tells (a 1900-system serial date and time).
+    pub fn set_wall_clock(&self, source: fn() -> Option<f64>) {
+        let mut state = self.state.borrow_mut();
+        state.wall_clock = Some(source);
+        state.session_mut().set_clock(source());
     }
 
     /// Adds the local RTD clock for this workbook and subsequent opens on the carrier.
@@ -790,6 +805,7 @@ struct Local {
     last_copy_mark: u64,
     last_rtd: u64,
     last_baseline: u64,
+    last_save: u64,
     last_look: u64,
     last_proposal: u64,
     next_watch: u64,
@@ -1455,6 +1471,11 @@ impl WorkbookPort for Connection {
             SkinIntent::Redo => proposal::history_trail_event(&state, true),
             _ => None,
         };
+        if let Some(source) = state.wall_clock
+            && matches!(intent, SkinIntent::Recalculate | SkinIntent::Calculate { .. } | SkinIntent::Rebuild)
+        {
+            state.session_mut().set_clock(source());
+        }
         let receipt = state.session_mut().dispatch(intent);
         if let Some(error) = receipt.error {
             return Err(batch::refusal(error));
@@ -1500,6 +1521,7 @@ impl WorkbookPort for Connection {
         let rtd = state.session().host().rtd_revision();
         let rtd_changed = local.last_rtd != rtd;
         let baseline_changed = local.last_baseline != state.baseline_revision;
+        let saved = local.last_save != state.save_revision;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             let completed_snapshot = matches!(slot.query, WorkbookQuery::ConsistentBindings { .. })
@@ -1513,6 +1535,7 @@ impl WorkbookPort for Connection {
             if slot.answer.is_some()
                 && !completed_snapshot
                 && !(chart_changed && matches!(slot.query, WorkbookQuery::Summary))
+                && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::Summary))
                 && !(baseline_changed && matches!(
                     slot.query,
@@ -1600,6 +1623,7 @@ impl WorkbookPort for Connection {
         local.last_chart_sheet = state.chart_sheet;
         local.last_rtd = rtd;
         local.last_baseline = state.baseline_revision;
+        local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
             return Ok(None);
@@ -1722,6 +1746,7 @@ impl Connection {
             || local.last_copy_mark != state.copy_mark_seq
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
+            || local.last_save != state.save_revision
             || local.last_look != state.look_revision
             || local.last_proposal != state.proposal_revision
     }
@@ -1799,11 +1824,12 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
-        let (locale, use_clock, external_functions, rtd_connector, mode) = {
+        let (locale, use_clock, wall_clock, external_functions, rtd_connector, mode) = {
             let state = self.host.borrow();
             (
                 state.session().host().entry_environment().profile,
                 state.clock.is_some(),
+                state.wall_clock,
                 state.external_functions.clone(),
                 state.rtd_connector.clone(),
                 state.macros.mode(),
@@ -1822,6 +1848,9 @@ impl Connection {
             reason: format!("{error:?}"),
         })?;
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
+        if let Some(source) = wall_clock {
+            session.set_clock(source());
+        }
         if let Some(functions) = external_functions {
             session.set_user_functions(functions);
         }
@@ -1841,6 +1870,8 @@ impl Connection {
         state.macros.reset_project();
         state.clock = clock;
         state.opened_at = stamp;
+        state.saved_at = stamp;
+        state.save_format = None;
         state.look = None;
         state.proposals.clear();
         state.proposal_revision += 1;
