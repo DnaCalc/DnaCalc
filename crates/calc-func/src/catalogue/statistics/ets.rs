@@ -166,8 +166,11 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         .unwrap_or(minimum);
     let maximum = sorted[sorted.len() - 1].1;
     let bins = (25.0 * (maximum - minimum) / minimum).floor() + 1.0;
-    // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins.
-    if bins <= 3.0 {
+    // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins,
+    // unless one interval is the most frequent and repeats: then the passes below decide (four
+    // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
+    // tied pairs give the shortest).
+    if bins <= 3.0 && (best.0 < 2 || tied) {
         return Ok(first_minimum);
     }
     // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
@@ -190,17 +193,19 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         }
     }
     filled.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let smallest = |members: &[f64]| members.iter().copied().fold(f64::INFINITY, f64::min);
+    // A filled bin answers with its earliest interval in timeline order (close spellings of one
+    // interval differ in their last bits).
+    let earliest = |members: &[f64]| members[0];
     // 1. A bin holding a strict majority: its start.
     if let Some(bin) = filled.iter().find(|bin| 2 * bin.1.len() > count) {
         return Ok(start(bin.0));
     }
-    // 2. Every interval within 10% of a bin's start: the smallest interval of the first such
+    // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
     //    filled bin, else the start of the first such empty bin. Only the first few bins can
     //    qualify (the shortest interval must reach 90% of the start).
     let within = |x: f64| intervals.iter().all(|&d| d >= 0.9 * x && d <= 1.1 * x);
     if let Some(bin) = filled.iter().find(|bin| within(start(bin.0))) {
-        return Ok(smallest(&bin.1));
+        return Ok(earliest(&bin.1));
     }
     let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
     let mut k = 0.0;
@@ -210,7 +215,8 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         }
         k += 1.0;
     }
-    // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority.
+    // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority:
+    //    its earliest interval.
     let mut forward = (0, None);
     for bin in &filled {
         let x = start(bin.0);
@@ -222,7 +228,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     if let (held, Some(bin)) = forward
         && 2 * held > count
     {
-        return Ok(smallest(&bin.1));
+        return Ok(earliest(&bin.1));
     }
     // 4. The first interval, when it is the shortest and a strict majority lies both below 112%
     //    of it and below the fourth bin's start: the one place the order of the timeline enters.
