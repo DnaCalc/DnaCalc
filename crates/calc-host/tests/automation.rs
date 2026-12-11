@@ -6134,6 +6134,30 @@ fn a_range_returns_the_list_object_at_its_cell() {
     ));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn table_show_auto_filter_reads_the_current_table_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["First"], &["1"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "A1:A2"), Some(1)).unwrap());
+    let shown = || invoke(&model, &table, "ShowAutoFilter", vec![]).unwrap();
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    {
+        let mut session = host.session.borrow_mut();
+        let table = &session.host().model().definitions().tables()[0];
+        let command = calc_host::WorkbookCommand::TableFilter {
+            sheet: table.sheet,
+            revision: session.host().revision().get(),
+            part: table.part.clone(),
+            change: calc_host::FilterChange::Remove,
+        };
+        let result = session.execute(calc_host::SessionCommand::Command(command));
+        assert_eq!(result.error, None);
+        model.context_changed(&session);
+    }
+    assert!(matches!(shown(), AutoValue::Bool(false)));
+}
+
 // --- dc-piw0.10: the recorded Excel answers Q11-Q17 (one test each) ---------------------------------
 
 /// Q11 (excel-answers.md, run1 q11/q11b): a table's Name is kept as written, its DisplayName is derived
