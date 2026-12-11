@@ -2532,6 +2532,21 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
 }
 
+/// CONFINT inside the last historical interval is zero on uneven timelines too (lane cbn1, a
+/// recorded sweep row: times -371.49, -110.89, 147.49, 229.79, whose last two share a slot).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_inside_the_last_interval_is_zero_on_uneven_timelines() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0xc05d51899843f25c), b(0xbffb85b907dba800), b(0xc07ba289983d9eb1), b(0x400df129a1f5be80),
+    ]);
+    let times = col(&[
+        b(0x40626fa2c4437df8), b(0x406cb93742153cc8), b(0xc05bb92b941cdfc0), b(0xc07737d8a02d1c7a),
+    ]);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(b(0x404e3ac869254efd)), values, times]), 0.0);
+}
+
 /// From period five on, the autocorrelation peak's window stops two lags short of the doubled
 /// period (dc-j9k.839, lane cbn1): fourteen-point series whose periodogram peaks at frequency 3
 /// are period 4 in Excel, where the window to lag 9 made them 5.
