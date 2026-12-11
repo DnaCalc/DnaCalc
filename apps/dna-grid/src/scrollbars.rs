@@ -81,10 +81,12 @@ fn target_label(axis: Axis, band: &Element) -> Option<String> {
     }
 }
 
+/// `viewport` follows the grid's client size, which decides how many rows and columns it draws.
 pub(super) fn layout(
     grid: NodeRef<Div>,
     content: NodeRef<Div>,
     position: RwSignal<(i32, i32)>,
+    viewport: RwSignal<(i32, i32)>,
     worksheet: impl IntoView,
 ) -> impl IntoView {
     let limits = RwSignal::new((0, 0));
@@ -105,6 +107,10 @@ pub(super) fn layout(
                         .saturating_sub(grid.client_height())
                         .max(0);
                     limits.set((horizontal, vertical));
+                    let size = (grid.client_width(), grid.client_height());
+                    if viewport.get_untracked() != size {
+                        viewport.set(size);
+                    }
                 }
             };
             update();
