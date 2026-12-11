@@ -56,6 +56,20 @@ const AGGREGATES: &[&str] = &[
     "QUARTILE.EXC",
     "PERCENTRANK.INC",
     "PERCENTRANK.EXC",
+    // Lesson dc-tj4vd (Z.TEST, DEVSQ: AVERAGE's mean with the final addition adjusted): every
+    // other function that sums the cells, the moments and the tests among them.
+    "STDEVA",
+    "STDEVPA",
+    "STDEVP",
+    "VARA",
+    "VARPA",
+    "VARP",
+    "SKEW",
+    "SKEW.P",
+    "KURT",
+    "Z.TEST",
+    "ZTEST",
+    "NPV",
 ];
 
 /// The conditional aggregates: criteria ranges with criteria, and a value range.
@@ -86,12 +100,20 @@ const PAIRED: &[&str] = &[
     "SUMX2MY2",
     "SUMX2PY2",
     "SUMXMY2",
+    // Lesson dc-tj4vd: the two-sample tests sum and centre both ranges.
+    "T.TEST",
+    "TTEST",
+    "F.TEST",
+    "FTEST",
 ];
 
 /// The families and the functions each one builds cases for. An `-edges` family builds the same
 /// cases with numbers at the binary64 edges (`edge_number`): lesson dc-rdyv3 (AVERAGE publishes a
 /// subnormal mean as +0), dc-tq3mr (SLOPE near DBL_MIN) and dc-qajso (LINEST at 2^1023), carried to
-/// every function that sums, multiplies or divides cell values.
+/// every function that sums, multiplies or divides cell values. A `-cancel` family fills each
+/// range with numbers whose sum cancels (`cancel_values`): lesson dc-tj4vd and dc-l5o5m (Excel's
+/// SUM and AVERAGE publish 0 where the final addition falls about 50 binary exponents below its
+/// left operand; Z.TEST and DEVSQ centre on that mean; TRIMMEAN keeps the residual).
 pub const FAMILIES: &[(&str, &[&str])] = &[
     (
         "typed-text",
@@ -109,6 +131,9 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("criteria-edges", CRITERIA),
     ("paired", PAIRED),
     ("paired-edges", PAIRED),
+    ("aggregate-cancel", AGGREGATES),
+    ("criteria-cancel", CRITERIA),
+    ("paired-cancel", PAIRED),
 ];
 
 pub fn family_has(family: &str, function: &str) -> bool {
@@ -223,6 +248,111 @@ fn edge_number(rng: &mut Rng) -> f64 {
     if rng.chance(0.4) { -v } else { v }
 }
 
+/// The bit of `mix` that fills a range's numbers from `cancel_values`, in order.
+const CANCEL: u8 = 0x20;
+
+/// `n` numbers whose sum cancels, in an order where the cancelling addition is most often the
+/// last: equal and neighbouring big values of both signs among small ones ({-1E10, -0.001, 1E-4,
+/// 1E-15, 1E10, 2^53-1, -2^53}, dc-tj4vd), a value and its neighbour short by 2^-k of it (k from
+/// 40 to 60, about Excel's 50-exponent rule), typed numbers closed by the negated rounded sum of
+/// the others (give or take a few units in its last place), and typed decimals whose decimal sum
+/// is 0 (0.1 + 0.2 - 0.3).
+fn cancel_values(rng: &mut Rng, n: usize) -> Vec<f64> {
+    let n = n.max(1);
+    let small = |rng: &mut Rng| {
+        *rng.pick(&[
+            0.001, -0.001, 1e-4, 1e-15, 1e-10, 0.1, -0.3, 1e-300, 0.5, 2.0, -1.0, 3e-5,
+        ])
+    };
+    let mut v: Vec<f64> = match rng.gen_range(4) {
+        0 => {
+            let big: [f64; 12] = [
+                1e10,
+                9_007_199_254_740_992.0,
+                9_007_199_254_740_991.0,
+                1e15,
+                1e16,
+                123_456_789.123,
+                1e20,
+                1e300,
+                1.0,
+                3.0,
+                0.1,
+                4503599627370496.0,
+            ];
+            let mut v = Vec::new();
+            while v.len() < n {
+                let b: f64 = *rng.pick(&big);
+                let partner = match rng.gen_range(4) {
+                    0 => f64::from_bits(b.to_bits() + 1),
+                    1 => f64::from_bits(b.to_bits() - 1),
+                    _ => b,
+                };
+                v.push(b);
+                if v.len() < n {
+                    v.push(-partner);
+                }
+                if v.len() < n && rng.chance(0.6) {
+                    v.push(small(rng));
+                }
+            }
+            v
+        }
+        1 => {
+            let a = typed_number(rng);
+            let a = if a == 0.0 || !a.is_finite() { 1.0 } else { a };
+            let k = 40 + rng.gen_range(21) as i32;
+            let b = a - a * 2f64.powi(-k);
+            let mut v = Vec::new();
+            // Pairs that cancel exactly come first; the near pair closes the sum.
+            while v.len() + 2 < n {
+                let x = typed_number(rng);
+                v.push(x);
+                v.push(-x);
+            }
+            if v.len() + 2 > n {
+                v.truncate(n.saturating_sub(2));
+            }
+            v.push(a);
+            v.push(-b);
+            v
+        }
+        2 => {
+            let mut v: Vec<f64> = (0..n.saturating_sub(1)).map(|_| typed_number(rng)).collect();
+            let sum: f64 = v.iter().sum();
+            let step = rng.gen_i64_inclusive(-3, 3);
+            let close = if sum.is_finite() && sum != 0.0 {
+                f64::from_bits((sum.abs().to_bits() as i64 + step) as u64).copysign(sum)
+            } else {
+                sum
+            };
+            v.push(if close.is_finite() { -close } else { 0.0 });
+            v
+        }
+        _ => {
+            let places = 1 + rng.gen_range(3) as i32;
+            let scale = 10f64.powi(places);
+            let mut ints: Vec<i64> = (0..n.saturating_sub(1))
+                .map(|_| rng.gen_i64_inclusive(-5_000, 5_000))
+                .collect();
+            let total: i64 = ints.iter().sum();
+            ints.push(-total);
+            ints.into_iter().map(|i| i as f64 / scale).collect()
+        }
+    };
+    v.truncate(n);
+    // Mostly in the built order (the cancelling value last); sometimes shuffled.
+    if rng.chance(0.3) {
+        for i in (1..v.len()).rev() {
+            let j = rng.gen_range(i + 1);
+            v.swap(i, j);
+        }
+    }
+    v.into_iter()
+        .map(|x| if x.is_subnormal() { 0.0 } else { x })
+        .collect()
+}
+
 /// A cell's number: typed, or at an edge when `mix` carries `EDGES`.
 fn cell_number(rng: &mut Rng, mix: u8) -> f64 {
     if mix & EDGES != 0 {
@@ -236,7 +366,7 @@ fn cell_number(rng: &mut Rng, mix: u8) -> f64 {
 /// logicals and errors.
 fn mixed_cell(rng: &mut Rng, mix: u8) -> Value {
     let r = rng.next_f64();
-    let numeric_share = match mix & !EDGES {
+    let numeric_share = match mix & !(EDGES | CANCEL) {
         0 => 1.0,
         1 => 0.8,
         _ => 0.55,
@@ -274,11 +404,40 @@ fn shape(rng: &mut Rng) -> (usize, usize) {
 }
 
 fn mixed_range(rng: &mut Rng, rows: usize, cols: usize, mix: u8) -> Value {
+    if mix & CANCEL != 0 {
+        // The cells in reading order: other kinds where `mixed_cell` puts them, and the
+        // cancelling numbers, in their order, in every numeric place.
+        let mut cells: Vec<Value> = (0..rows * cols)
+            .map(|_| mixed_cell(rng, mix & !CANCEL))
+            .collect();
+        let numeric: Vec<usize> = (0..cells.len())
+            .filter(|&i| super::rng::parse_hex_bits(&cells[i]).is_some())
+            .collect();
+        for (i, x) in numeric.iter().zip(cancel_values(rng, numeric.len())) {
+            cells[*i] = hex_f64(x);
+        }
+        let mut cells = cells.into_iter();
+        return range(
+            (0..rows)
+                .map(|_| (0..cols).filter_map(|_| cells.next()).collect())
+                .collect(),
+        );
+    }
     range(
         (0..rows)
             .map(|_| (0..cols).map(|_| mixed_cell(rng, mix)).collect())
             .collect(),
     )
+}
+
+/// A range of `n` cells (a column most often, else a row) holding `cancel_values` in order.
+fn cancel_range(rng: &mut Rng, n: usize) -> Value {
+    let cells: Vec<Value> = cancel_values(rng, n).into_iter().map(hex_f64).collect();
+    if rng.chance(0.7) {
+        range(cells.into_iter().map(|c| vec![c]).collect())
+    } else {
+        range(vec![cells])
+    }
 }
 
 /// An argument for an aggregate: a range (most often), an array literal, or a scalar.
@@ -304,7 +463,28 @@ fn aggregate_arg(rng: &mut Rng, mix: u8) -> Value {
 
 fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
     let mix = rng.gen_range(3) as u8 | edges;
+    if edges & CANCEL != 0 {
+        if let Some(args) = aggregate_cancel(function, rng, mix) {
+            return args;
+        }
+    }
     match function {
+        "Z.TEST" | "ZTEST" => {
+            let (rows, cols) = shape(rng);
+            let mut args = vec![mixed_range(rng, rows, cols, mix), hex_f64(typed_number(rng))];
+            if rng.chance(0.5) {
+                args.push(hex_f64(typed_number(rng).abs()));
+            }
+            args
+        }
+        "NPV" => {
+            let rate = *rng.pick(&[0.0, 0.05, 0.1, -0.5, 1e-10, 1.0]);
+            let mut args = vec![hex_f64(rate)];
+            for _ in 0..1 + rng.gen_range(3) {
+                args.push(aggregate_arg(rng, mix));
+            }
+            args
+        }
         "LARGE" | "SMALL" => {
             let (rows, cols) = shape(rng);
             let k = 1 + rng.gen_range((rows * cols).max(1) + 1);
@@ -387,6 +567,99 @@ fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
             .map(|_| aggregate_arg(rng, mix))
             .collect(),
     }
+}
+
+/// The cancel family's cases where its cells must stay in one place for the sum to cancel: the
+/// plain sums split one cancelling list over one to three arguments (a range, an array literal
+/// or a scalar, in order), the tests and NPV take one cancelling range; the rest (order
+/// statistics, criteria-free counts) take `mixed_range` with `CANCEL`.
+fn aggregate_cancel(function: &str, rng: &mut Rng, mix: u8) -> Option<Vec<Value>> {
+    let n = 2 + rng.gen_range(14);
+    Some(match function {
+        "Z.TEST" | "ZTEST" => {
+            let mut args = vec![
+                cancel_range(rng, n),
+                hex_f64(*rng.pick(&[0.0, 1.0, -1.0, 1e-15, 0.1])),
+            ];
+            if rng.chance(0.5) {
+                args.push(hex_f64(*rng.pick(&[1.0, 0.5, 1e-10, 1e10, 3.0])));
+            }
+            args
+        }
+        "NPV" => vec![
+            hex_f64(*rng.pick(&[0.0, 1e-10, 0.05, -0.5])),
+            cancel_range(rng, n),
+        ],
+        "SUM" | "AVERAGE" | "AVERAGEA" | "SUMSQ" | "STDEV.S" | "STDEV.P" | "VAR.S"
+        | "VAR.P" | "STDEV" | "VAR" | "STDEVA" | "STDEVPA" | "STDEVP" | "VARA" | "VARPA"
+        | "VARP" | "DEVSQ" | "AVEDEV" | "SKEW" | "SKEW.P" | "KURT" | "TRIMMEAN" => {
+            let values = cancel_values(rng, n);
+            let pieces = 1 + rng.gen_range(3).min(values.len() - 1);
+            let mut cuts: Vec<usize> = (0..pieces - 1)
+                .map(|_| 1 + rng.gen_range(values.len() - 1))
+                .collect();
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut args = Vec::new();
+            let mut start = 0;
+            for end in cuts.into_iter().chain(std::iter::once(values.len())) {
+                let part = &values[start..end];
+                start = end;
+                if part.is_empty() {
+                    continue;
+                }
+                args.push(match (part.len(), rng.gen_range(4)) {
+                    (1, 0) => hex_f64(part[0]),
+                    (_, 1) => Value::Array(vec![Value::Array(
+                        part.iter().map(|&x| hex_f64(x)).collect(),
+                    )]),
+                    _ => range(part.iter().map(|&x| vec![hex_f64(x)]).collect()),
+                });
+            }
+            if function == "TRIMMEAN" {
+                // One range and a fraction to trim.
+                let cells: Vec<Vec<Value>> = values.iter().map(|&x| vec![hex_f64(x)]).collect();
+                return Some(vec![
+                    range(cells),
+                    hex_f64(*rng.pick(&[0.0, 0.1, 0.2, 0.25, 0.5, 0.9])),
+                ]);
+            }
+            args
+        }
+        "SUMPRODUCT" => {
+            let first = cancel_range(rng, n);
+            let column = first["range"].as_array().is_some_and(|r| r.len() == n);
+            let other = |rng: &mut Rng| {
+                let cells: Vec<Value> = (0..n)
+                    .map(|_| hex_f64(if rng.chance(0.7) { 1.0 } else { typed_number(rng) }))
+                    .collect();
+                if column {
+                    range(cells.into_iter().map(|c| vec![c]).collect())
+                } else {
+                    range(vec![cells])
+                }
+            };
+            let mut args = vec![first];
+            for _ in 0..rng.gen_range(3) {
+                args.push(other(rng));
+            }
+            args
+        }
+        "SUBTOTAL" | "AGGREGATE" => {
+            let code = *rng.pick(&[1.0, 7.0, 8.0, 9.0, 10.0, 11.0, 101.0, 109.0]);
+            let code = if function == "AGGREGATE" && code > 100.0 { code - 100.0 } else { code };
+            let mut args = vec![hex_f64(code)];
+            if function == "AGGREGATE" {
+                args.push(hex_f64(rng.gen_range(8) as f64));
+            }
+            args.push(cancel_range(rng, n));
+            args
+        }
+        _ => {
+            let _ = mix;
+            return None;
+        }
+    })
 }
 
 /// Lookup tables: sorted keys with duplicates (ascending or descending), sorted text, or an
@@ -732,16 +1005,44 @@ fn paired(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
         n
     };
     let x = make(rng, m);
+    let (y, x) = if edges & CANCEL != 0 && rng.chance(0.8) {
+        // Both ranges cancel, in one orientation, of one count (most often).
+        let cells = |rng: &mut Rng, n: usize| -> Value {
+            let c: Vec<Value> = cancel_values(rng, n).into_iter().map(hex_f64).collect();
+            if column {
+                range(c.into_iter().map(|c| vec![c]).collect())
+            } else {
+                range(vec![c])
+            }
+        };
+        let n = 2 + rng.gen_range(11);
+        let m = if rng.chance(0.05) { 2 + rng.gen_range(11) } else { n };
+        (cells(rng, n), cells(rng, m))
+    } else {
+        (y, x)
+    };
     match function {
         "FORECAST" | "FORECAST.LINEAR" => vec![hex_f64(cell_number(rng, mix)), y, x],
+        "T.TEST" | "TTEST" => vec![
+            y,
+            x,
+            hex_f64(1.0 + rng.gen_range(2) as f64),
+            hex_f64(1.0 + rng.gen_range(3) as f64),
+        ],
         _ => vec![y, x],
     }
 }
 
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
-    let edges = if family.ends_with("-edges") { EDGES } else { 0 };
-    match family.trim_end_matches("-edges") {
+    let edges = if family.ends_with("-edges") {
+        EDGES
+    } else if family.ends_with("-cancel") {
+        CANCEL
+    } else {
+        0
+    };
+    match family.trim_end_matches("-edges").trim_end_matches("-cancel") {
         "typed-text" => typed_text(function, rng),
         "lookup" => lookup(function, rng),
         "criteria" => criteria(function, rng, edges),
@@ -794,6 +1095,34 @@ mod tests {
         }
         assert!(seen_min && seen_max);
         assert!(family_has("paired", "STEYX") && !family_has("paired", "SUM"));
+    }
+
+    /// The cancel family's sums cancel: in most SUM cases the cells, added in reading order,
+    /// leave less than 2^-40 of the largest of them; and every value is a finite non-subnormal.
+    #[test]
+    fn cancel_family_sums_cancel() {
+        let mut rng = Rng::from_seed_and_tag(11, "SUM");
+        let (mut cancelled, mut total) = (0, 0);
+        for _ in 0..1000 {
+            let args = generate("aggregate-cancel", "SUM", &mut rng);
+            let text = serde_json::to_string(&args).unwrap();
+            let values: Vec<f64> = text
+                .split('"')
+                .filter_map(|w| w.strip_prefix("0x"))
+                .filter_map(|h| u64::from_str_radix(h, 16).ok())
+                .map(f64::from_bits)
+                .collect();
+            assert!(values.len() >= 2, "{text}");
+            assert!(values.iter().all(|v| v.is_finite() && !v.is_subnormal()), "{text}");
+            let largest = values.iter().fold(0f64, |m, v| m.max(v.abs()));
+            let sum: f64 = values.iter().sum();
+            total += 1;
+            if sum.abs() <= largest * 2f64.powi(-40) {
+                cancelled += 1;
+            }
+        }
+        assert!(cancelled * 2 > total, "{cancelled} of {total}");
+        assert!(family_has("paired-cancel", "T.TEST") && family_has("aggregate-cancel", "Z.TEST"));
     }
 
     #[test]
