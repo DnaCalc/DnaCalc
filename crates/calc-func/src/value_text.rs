@@ -535,8 +535,8 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
 pub(crate) enum SpacedDate {
     /// A day and a month name: read as VALUE reads it.
     Reads,
-    /// A day and a month name followed by a time or an AM/PM marker: Excel reads it in a way
-    /// not modelled (" 3 jan 12:00" is 40904.05).
+    /// A day and a month name followed by a time or an AM/PM marker, which Excel reads with its
+    /// fields one place early ([`shifted_spaced_date`]: " 3 jan 12:00" is 40904.05).
     NotModelled,
     /// Any other date or time: #VALUE!.
     Rejected,
@@ -561,10 +561,101 @@ pub(crate) fn spaced_date(text: &str) -> SpacedDate {
         return SpacedDate::Reads;
     }
     let marker = tail.trim_start_matches(' ').to_ascii_lowercase();
-    if tail.starts_with(' ') && (tail.contains(':') || matches!(marker.as_str(), "a" | "am" | "p" | "pm")) {
+    let last = marker.rsplit(' ').next().unwrap_or("");
+    if tail.starts_with(' ') && (tail.contains(':') || matches!(last, "a" | "am" | "p" | "pm")) {
         return SpacedDate::NotModelled;
     }
     SpacedDate::Rejected
+}
+
+/// What coercion makes of a day and a month name after a leading space followed by a time or an
+/// AM/PM marker ([`SpacedDate::NotModelled`]): Excel 16.0.20625 through Touchstone (dc-rypq7, lane
+/// fxc1, 2026-12-11; 53 of 53 rows of these shapes bit-exact). The fields after the month go one
+/// place earlier than a time puts them, into the year, hours, minutes and seconds of the date: the
+/// first number is a two- or four-digit year (" 3 jan 12:00" is in 2012, " 3 jan 30:00" in 1930,
+/// a three-digit one is #VALUE!), the next ones hours and minutes; an AM/PM marker takes the next
+/// field as minus 22 (am) or minus 21 (pm, p) in 32 unsigned bits (as a month name in a time's
+/// minutes, [`time_at`]), and the field after the last one given holds -10000 (" 3 jan 12:00" is
+/// 3 Jan 2012 less 10000 minutes, " 3 jan 12:00:30" 3 Jan 2012 0:30 less 10000 seconds). Without a
+/// year the date is in this year. With a marker the hours are at most 12 (" 3 jan 1:30 pm" is
+/// #VALUE!). Other shapes stay not modelled.
+pub(crate) fn shifted_spaced_date(
+    text: &str,
+    date_system: DateSystem,
+    now: Option<f64>,
+) -> Result<f64, Unread> {
+    if date_system != DateSystem::System1900 {
+        return Err(Unread::NotModelled);
+    }
+    let body = text.trim_matches(' ');
+    let digits = body.bytes().take_while(u8::is_ascii_digit).count();
+    let day: i64 = body[..digits].parse().map_err(|_| Unread::NotModelled)?;
+    let rest = body[digits..].trim_start_matches([' ', '-', '/']);
+    let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let month = month_named(&rest[..letters].to_ascii_lowercase()).ok_or(Unread::NotModelled)?;
+    let tail = &rest[letters..];
+    let parts: Vec<&str> = tail.strip_prefix(' ').ok_or(Unread::NotModelled)?.split(' ').collect();
+    let marker = |part: &str| match part.to_ascii_lowercase().as_str() {
+        "a" | "am" => Some((1i64 << 32) - 22),
+        "p" | "pm" => Some((1i64 << 32) - 21),
+        _ => None,
+    };
+    let numbers = |part: &str| -> Option<Vec<(i64, usize)>> {
+        part.split(':')
+            .map(|field| {
+                (!field.is_empty() && field.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| (field.parse().unwrap_or(i64::MAX), field.len()))
+            })
+            .collect()
+    };
+    let (fields, marked) = match parts.as_slice() {
+        [only] => match marker(only) {
+            Some(value) => (Vec::new(), Some(value)),
+            None => (numbers(only).filter(|f| f.len() >= 2).ok_or(Unread::NotModelled)?, None),
+        },
+        [first, last] => {
+            // A year before a time is #VALUE! (" 3 jan 2012 12:00").
+            let value = match marker(last) {
+                Some(value) => value,
+                None if numbers(first).is_some_and(|f| f.len() == 1) && numbers(last).is_some() => {
+                    return Err(Unread::Rejected);
+                }
+                None => return Err(Unread::NotModelled),
+            };
+            let time = first;
+            let fields = numbers(time).filter(|f| f.len() <= 2).ok_or(Unread::NotModelled)?;
+            if fields.get(1).is_some_and(|&(hours, _)| hours > 12) {
+                return Err(Unread::Rejected);
+            }
+            (fields, Some(value))
+        }
+        _ => return Err(Unread::NotModelled),
+    };
+    if fields.len() > 3 || fields.iter().skip(1).any(|&(_, len)| len > 2) {
+        return Err(Unread::NotModelled);
+    }
+    let year = match fields.first() {
+        None => {
+            let now = now.ok_or(Unread::NotModelled)?;
+            if !(0.0..2_958_466.0).contains(&now) {
+                return Err(Unread::NotModelled);
+            }
+            ymd_1900(now.trunc() as i64).0
+        }
+        Some(&(year, 1 | 2)) if year < 30 => 2000 + year,
+        Some(&(year, 1 | 2)) => 1900 + year,
+        Some(&(year, 4)) => year,
+        Some(_) => return Err(Unread::Rejected),
+    };
+    let mut slots: Vec<i64> = fields.iter().skip(1).map(|&(value, _)| value).collect();
+    slots.extend(marked);
+    if slots.len() < 3 {
+        slots.push(-10_000);
+    }
+    slots.resize(3, 0);
+    let date = serial_1900(year, month, day)?;
+    let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
+    Ok(seconds as f64 / 86_400.0)
 }
 
 fn month_named(word: &str) -> Option<i64> {
@@ -610,12 +701,23 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     if tokens.get(at) == Some(&Token::Sep(':')) {
         colon = true;
         at += 1;
-        if let Some(Token::Number(m, len)) = tokens.get(at) {
-            if !time_field(*m, *len) {
+        // Excel 16.0.20625 (dc-rypq7, lane fxc1): a month name in the minutes reads as minus the
+        // month's number in 32 unsigned bits ("3:jan" is 3 hours and 2^32 - 1 minutes, "3:dec"
+        // 2^32 - 12, "3:jan:5" five seconds more); a weekday or AM/PM there is #VALUE!.
+        let named = match tokens.get(at) {
+            Some(Token::Word(word)) => month_named(word).map(|month| ((1i64 << 32) - month, 2)),
+            _ => None,
+        };
+        let minutes = match tokens.get(at) {
+            Some(Token::Number(m, len)) => Some((*m, *len)),
+            _ => named,
+        };
+        if let Some((m, len)) = minutes {
+            if named.is_none() && !time_field(m, len) {
                 return None;
             }
-            extended = *len > 2;
-            minute = *m;
+            extended = len > 2;
+            minute = m;
             at += 1;
             if tokens.get(at) == Some(&Token::Sep(':')) {
                 at += 1;

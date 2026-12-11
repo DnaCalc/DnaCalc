@@ -129,7 +129,19 @@ impl<'m> Site<'m> {
             _ => None,
         };
         if spaced == Some(value_text::SpacedDate::NotModelled) {
-            return Err(self.not_modelled(Some(index)));
+            let Some(environment) = self.environment.as_ref() else {
+                return Err(self.not_modelled(Some(index)));
+            };
+            let CoreRef::Text(text) = value.core_ref() else {
+                return Err(self.not_modelled(Some(index)));
+            };
+            self.rounding()?;
+            let text = text.to_string_lossy();
+            return match value_text::shifted_spaced_date(&text, environment.date_system, environment.now) {
+                Ok(number) => Ok(Some(number)),
+                Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
+                Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),
+            };
         }
         match self.reading(index, value)? {
             Some(value_text::Reading::DateTime(_))

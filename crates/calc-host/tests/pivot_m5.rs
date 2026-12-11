@@ -1021,6 +1021,38 @@ fn dc_7f3k6__inserting_a_table_column_preserves_the_header_format_reference() {
     assert_eq!(table_now(&reopened), excel_in(M7_NAMES, "tbl-col-add-pos3").tables[1]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__table_column_delete_moves_the_row_band_and_refreshes_the_pivot() {
+    let id = "tbl-del-listcolumn-used";
+    let want = excel(id);
+    let mut book = open(BASE_TABLE);
+    let src = sheet(&book, "Src");
+    let table = &book.host().model().definitions().tables()[0];
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+        revision: book.host().revision().get(),
+        change: calc_host::TableChange::DeleteColumn {
+            part: table.part.clone(),
+            cells: GridArea::new(at(src, "C2"), at(src, "C14")).unwrap(),
+        },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let table = &book.host().model().definitions().tables()[0];
+    assert_eq!(format!("{}={}", table.name, a1(table.area)), want.tables[1]);
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    let out = area_on(&want.pivots[2], sheet(&book, "Out"));
+    assert_eq!(dna_cells(&book, out), excel_cells(id, out));
+    let source = GridArea::new(at(src, "A1"), at(src, "I18")).unwrap();
+    assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "2", "Src", source));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(pivot_now(&reopened), want.pivots[3]);
+    assert_eq!(dna_cells(&reopened, out), excel_cells(id, out));
+}
+
 /// (scenario, workbook, change, first column, count): a column edit on the source sheet, then a refresh.
 const COLUMN_EDITS: &[(&str, bool, char, u32, u32)] = &[
     // A worksheet-range source Src!B2:E14 (Region, Product, Amount, Units).
