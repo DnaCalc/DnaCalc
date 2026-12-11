@@ -112,7 +112,7 @@ fn same_interval(a: f64, b: f64) -> bool {
 /// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
 /// (then the first) answers its earliest interval, else the first empty bin holding it answers its
 /// start; otherwise #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
-/// 92 -> 190, the 50,076 other measured steps and the full witness bank unchanged. Three intervals
+/// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
     let start = |k: f64| minimum + k * width;
