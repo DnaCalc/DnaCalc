@@ -1269,10 +1269,10 @@ fn run_cases(
                     Priority::Bulk,
                     Some(cfg),
                 );
-                let seconds = asked_started.elapsed().as_secs_f64();
-                counts.excel_seconds += seconds;
-                lane.seconds += seconds;
-                counts.requests += batch.len().div_ceil(per_request);
+                let elapsed = asked_started.elapsed().as_secs_f64();
+                let requests = batch.len().div_ceil(per_request);
+                counts.excel_seconds += lane.observe(per_request, requests, batch.len(), elapsed);
+                counts.requests += requests;
                 counts.asked += batch.len();
                 let reply = match reply {
                     Ok(reply) => reply,
@@ -1294,11 +1294,10 @@ fn run_cases(
                     }
                 };
                 envs.extend(reply.envs);
-                let asked_now = batch.len();
                 for (case, judged) in batch.into_iter().zip(reply.rows) {
                     tally(case, judged, counts, differences);
                 }
-                lane.grow(seconds / asked_now.max(1) as f64, opts.max_request);
+                lane.grow(opts.max_request);
             }
         }
         if ours_timed_out {
@@ -1333,9 +1332,21 @@ struct Lane {
     shaped: bool,
     size: usize,
     step: usize,
+    /// Excel's time per call: the slope between the fastest requests of the smallest and the
+    /// largest size asked, or the time per call of the only size asked so far.
     per_call: f64,
+    /// Excel seconds charged to this lane (`observe`).
     seconds: f64,
+    /// The fastest time per request seen at each request size.
+    fastest: BTreeMap<usize, f64>,
 }
+
+/// What a request costs Excel beyond its rows, on a quiet service (2026-12-11: ABS of one row and
+/// MOD of 256 rows each answered in 0.2 to 0.25 s). Under load a request also waits in the bulk
+/// queue (10 s and more while other lanes ask); waiting is not Excel's time, so it is neither
+/// charged to the visit nor read as a cost per call (the coordinator's finding for the batch
+/// tool, inbox 2026-12-11 04:56: the ramp had timed the queue).
+const REQUEST_LATENCY_SECONDS: f64 = 0.25;
 
 /// Shaped requests: Excel writes every cell of every call (about 100 ms a call for ranges of 30
 /// cells), and the worker kills a batch past about 5 s plus the broker's estimate for the
@@ -1352,7 +1363,40 @@ impl Lane {
             step: 0,
             per_call: 0.0,
             seconds: 0.0,
+            fastest: BTreeMap::new(),
         }
+    }
+
+    /// Record `requests` requests of `per_request` rows (`rows` in all) that took `elapsed`
+    /// seconds, refit the cost per call, and return the Excel seconds charged: a latency per
+    /// request plus the cost per call times the rows, never more than the time taken.
+    fn observe(&mut self, per_request: usize, requests: usize, rows: usize, elapsed: f64) -> f64 {
+        let each = elapsed / requests.max(1) as f64;
+        let fastest = self
+            .fastest
+            .entry(per_request.max(1))
+            .or_insert(f64::INFINITY);
+        *fastest = fastest.min(each);
+        let (&small, &t_small) = self.fastest.first_key_value().expect("one size recorded");
+        let (&large, &t_large) = self.fastest.last_key_value().expect("one size recorded");
+        // Two sizes give a slope that leaves the queue out; a slope at or below zero (the small
+        // request waited longer than the large one) says nothing, and the plain time per call of
+        // the largest size, queue included, is kept instead.
+        let slope = if large > small {
+            (t_large - t_small) / (large - small) as f64
+        } else {
+            0.0
+        };
+        self.per_call = if slope > 0.0 {
+            slope
+        } else {
+            t_large / large as f64
+        }
+        .max(1e-6);
+        let charged =
+            (requests as f64 * REQUEST_LATENCY_SECONDS + self.per_call * rows as f64).min(elapsed);
+        self.seconds += charged;
+        charged
     }
 
     /// Two requests in flight once the ramp has reached large scalar requests (the plan measured
@@ -1365,9 +1409,16 @@ impl Lane {
         }
     }
 
-    fn grow(&mut self, per_call: f64, max_request: usize) {
-        self.per_call = per_call;
+    /// The next request size from the fitted cost per call (`observe`).
+    fn grow(&mut self, max_request: usize) {
+        let per_call = self.per_call;
         self.step += 1;
+        // One size measured cannot tell the queue from the cost: the next request is twice the
+        // size, at most twice an observed request's time, and gives the slope.
+        if self.fastest.len() < 2 {
+            self.size = self.size.saturating_mul(2).min(max_request).max(1);
+            return;
+        }
         if self.shaped {
             let mut next = self.size.saturating_mul(2).min(SHAPED_MAX).min(max_request);
             while next > 1 && per_call * next as f64 > SHAPED_TARGET_SECONDS {
@@ -2110,6 +2161,33 @@ mod tests {
             .collect();
         assert_eq!(keys, again);
         assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+    }
+
+    /// A request that waited in the queue is charged Excel's cost, not its wait, and the queue
+    /// does not hold the ramp at its first size (2026-12-11: 64-row requests waiting 10 s each).
+    #[test]
+    fn lane_charges_the_cost_model_and_grows_past_queue_waits() {
+        let mut lane = Lane::new(false, MAX_REQUEST);
+        // 64 rows after a 10 s wait: one size only, charged what it took; the next is twice it.
+        assert_eq!(lane.observe(64, 1, 64, 10.3), 10.3);
+        lane.grow(MAX_REQUEST);
+        assert_eq!(lane.size, 128);
+        // 128 rows after the same wait: the slope (1.6 ms a call) leaves the wait out.
+        let charged = lane.observe(128, 1, 128, 10.4);
+        assert!(charged < 0.6, "{charged}");
+        lane.grow(MAX_REQUEST);
+        assert_eq!(lane.size, RAMP[2]);
+        // A slower small request than large one gives no slope: the large size's own rate.
+        let mut noisy = Lane::new(false, MAX_REQUEST);
+        noisy.observe(64, 1, 64, 10.0);
+        noisy.observe(256, 1, 256, 2.0);
+        assert!((noisy.per_call - 2.0 / 256.0).abs() < 1e-12);
+        // Shaped requests stay small when their calls are slow.
+        let mut shaped = Lane::new(true, MAX_REQUEST);
+        shaped.observe(8, 1, 8, 1.0);
+        shaped.observe(16, 1, 16, 3.0);
+        shaped.grow(MAX_REQUEST);
+        assert!(shaped.size <= 8, "{}", shaped.size);
     }
 
     /// A refusal group in the visit file keeps each case with our refusal and Excel's answer,
