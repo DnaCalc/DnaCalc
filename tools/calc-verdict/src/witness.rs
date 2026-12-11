@@ -401,6 +401,10 @@ pub struct WitnessInvocation {
     pub defined_names: Option<String>,
     /// Where the capture's worker placed argument cells, when attested (`touchstone/1-bulk`).
     pub cell_layout: Option<String>,
+    /// The week start a WEEKNUM whose return type is below 1 or from 22 up found, left by an
+    /// earlier WEEKNUM or ISOWEEKNUM of its calculation, when attested: `none` when no such call
+    /// came before those rows (the fuzz asks them in requests holding only such rows).
+    pub week_start: Option<String>,
 }
 
 impl WitnessInvocation {
@@ -427,6 +431,7 @@ impl WitnessInvocation {
                 "addins_open" => &mut result.addins_open,
                 "defined_names" => &mut result.defined_names,
                 "cell_layout" => &mut result.cell_layout,
+                "week_start" => &mut result.week_start,
                 _ => return Err(format!("{path}.{key}: unknown invocation field")),
             };
             *field = if value.is_null() {
@@ -458,6 +463,7 @@ impl WitnessInvocation {
             ("addins_open", &self.addins_open),
             ("defined_names", &self.defined_names),
             ("cell_layout", &self.cell_layout),
+            ("week_start", &self.week_start),
         ] {
             if let Some(value) = value {
                 node.insert(key.to_owned(), json!(value));
