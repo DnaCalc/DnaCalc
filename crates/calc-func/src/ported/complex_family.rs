@@ -602,6 +602,19 @@ impl ParsedComplex {
         if squares_modulus && (self.re * self.re + self.im * self.im).is_infinite() {
             return Err(WorksheetErrorCode::Num);
         }
+        // An angle `argument * n` that overflows binary64 decides before the magnitude: "0" for a
+        // negative exponent and #NUM! for a positive one, whatever the modulus (Excel 16.0.20625
+        // through Touchstone, dc-3gtyc, lane cbn1: IMPOWER(-0.49, -1e308) is "0" where -1e300 is
+        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883).
+        if let Ok(argument) = self.argument()
+            && (argument * exponent).is_infinite()
+        {
+            return if exponent < 0.0 {
+                Ok(Self::new(0.0, 0.0, None))
+            } else {
+                Err(WorksheetErrorCode::Num)
+            };
+        }
         // The squared modulus drops a square below the binary64 normal range (Excel 20625,
         // dc-df5cy: "-1E-151+1E-154i" ^ 1 is "-9.99999500000375E-152+9.99999500000604E-155i").
         // A part that small stops counting in the modulus, though the angle keeps it; with both
@@ -630,9 +643,14 @@ impl ParsedComplex {
         // The angle is IMARGUMENT's (`atan` of the part ratio with the quadrant offset), not
         // atan2: 602 of 602 random off-axis rows (Excel 20625, dc-j9k.595; atan2 matched 515).
         let angle = self.argument()? * exponent;
-        // Excel 20527 rejects complex-power angles above 2^27 - 1 in magnitude.
+        // Above 2^27 - 1 in magnitude the circular factors are not formed: both parts are the
+        // magnitude times DBL_MAX, positive whatever the angle's sign, so a magnitude of 1 or more
+        // is #NUM! when published (Excel 16.0.20625 through Touchstone, dc-3gtyc, lane cbn1:
+        // IMPOWER(-0.99999999, 1e8) is e^-1 DBL_MAX in both parts, IMPOWER(-1, 1e8) #NUM!,
+        // IMPOWER(-1.00000001, -2e8) 2.43291317108585E+307 in both; angles up to 2^27 - 1 compute).
         if angle.abs() > 134_217_727.0 {
-            return Err(WorksheetErrorCode::Num);
+            let part = scale * f64::MAX;
+            return Ok(Self::new(part, part, None));
         }
         // Excel's circular argument reduction on and off the axes (dc-j9k.595), flushing
         // subnormal products to 0 before complex formatting (dc-j9k.645).
