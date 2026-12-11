@@ -159,10 +159,10 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Every window of every open workbook: workbook order, then opening order.
+    /// Application.Windows lists its active window first.
     fn all_windows(&self) -> Result<Vec<(WindowId, String)>, AutoError> {
         let runtime = self.runtime();
-        Ok(self
+        let mut windows: Vec<_> = self
             .open_books()?
             .into_iter()
             .flat_map(|book| {
@@ -173,7 +173,11 @@ impl WorkbookAutomation {
                     .map(move |number| (WindowId { workbook: book.id, number }, book.full_name.clone()))
                     .collect::<Vec<_>>()
             })
-            .collect())
+            .collect();
+        windows.sort_by_key(|(id, _)| {
+            !runtime.workbook_is_active(id.workbook) || runtime.windows.active(id.workbook) != id.number
+        });
+        Ok(windows)
     }
 
     /// The window a `Window` object names, when it is still open.
@@ -230,8 +234,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Application.Windows` indexes open workbooks (one window each) by 1-based index or caption/name;
-    /// `Workbook.Windows` holds its one window. Any other index or unknown name is 1004.
+    /// Index the application's or workbook's windows by active-first position or by caption.
     fn windows_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
@@ -257,7 +260,10 @@ impl WorkbookAutomation {
             });
         }
         self.with_target(target, |_, meta| {
-            let numbers = self.runtime().windows.numbers(meta.workbook);
+            let runtime = self.runtime();
+            let mut numbers = runtime.windows.numbers(meta.workbook);
+            let active = runtime.windows.active(meta.workbook);
+            numbers.sort_by_key(|number| *number != active);
             let found = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let wanted = name.to_string_lossy();

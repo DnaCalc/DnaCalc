@@ -579,10 +579,32 @@ fn new_window_adds_a_window_with_its_own_flags_and_caption() {
     // The new window is the active one, and its flags are its own.
     let active = object(get(&a1, "ActiveWindow"));
     assert!(matches!(read(&a1, &active, "WindowNumber"), AutoValue::I4(2)));
+    let workbook = a1.workbook_object().unwrap();
+    let collections = [
+        object(get(&a1, "Windows")),
+        object(read(&a1, &workbook, "Windows")),
+    ];
+    let item = |windows: &ObjectRef, key| {
+        object(a1.invoke(windows, &window_call(windows, "Item", InvokeKind::Get, vec![key])).unwrap())
+    };
+    for windows in &collections {
+        assert_eq!(item(windows, AutoValue::I4(1)), second);
+        assert_eq!(item(windows, AutoValue::I4(2)), first);
+        assert_eq!(item(windows, AutoValue::text(&format!("{plain}:1"))), first);
+    }
+    assert!(matches!(read(&a1, &second, "Index"), AutoValue::I4(1)));
+    assert!(matches!(read(&a1, &first, "Index"), AutoValue::I4(2)));
     a1.invoke(&second, &window_call(&second, "DisplayWorkbookTabs", InvokeKind::Put, vec![AutoValue::Bool(false)]))
         .unwrap();
     assert!(matches!(read(&a1, &second, "DisplayWorkbookTabs"), AutoValue::Bool(false)));
     assert!(matches!(read(&a1, &first, "DisplayWorkbookTabs"), AutoValue::Bool(true)));
+
+    a1.invoke(&first, &window_call(&first, "Activate", InvokeKind::Method, vec![])).unwrap();
+    for windows in &collections {
+        assert_eq!(item(windows, AutoValue::I4(1)), first);
+        assert_eq!(item(windows, AutoValue::I4(2)), second);
+    }
+    assert!(matches!(read(&a1, &second, "WindowNumber"), AutoValue::I4(2)));
 
     a1.invoke(&second, &window_call(&second, "Close", InvokeKind::Method, vec![])).unwrap();
     assert_eq!(count(&a1), 1);
