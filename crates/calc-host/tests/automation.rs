@@ -247,6 +247,35 @@ fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
     ));
 }
 
+/// Formula2Local uses dynamic array evaluation and returns the A1 text in the default locale.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn addin_compatibility_formula2_local_enters_and_reads_a_dynamic_formula() {
+    let (host, model, _) = blank_report();
+    let anchor = range(&model, "D2");
+    let child = range(&model, "D3");
+    invoke_kind(
+        &model,
+        &anchor,
+        "Formula2Local",
+        InvokeKind::Put,
+        vec![AutoValue::text("=SEQUENCE(2,1)")],
+    ).unwrap();
+    assert_eq!(text(&model, &anchor, "Formula2Local"), "=SEQUENCE(2,1)");
+    assert_eq!(text(&model, &anchor, "Formula2"), "=SEQUENCE(2,1)");
+    assert_eq!(text(&model, &child, "Formula2Local"), "");
+    let value = invoke(&model, &child, "Value2", vec![]).unwrap();
+    assert!(matches!(value, AutoValue::R8(2.0)), "{value:?}");
+
+    fill(&host, (1, 1), &[&["11"], &["22"], &["33"]]);
+    let legacy = range(&model, "C2");
+    invoke_kind(&model, &legacy, "Formula", InvokeKind::Put, vec![AutoValue::text("=A1:A3")]).unwrap();
+    assert_eq!(text(&model, &legacy, "Formula2Local"), "=@A1:A3");
+    assert!(matches!(invoke(&model, &legacy, "Value2", vec![]), Ok(AutoValue::R8(22.0))));
+    enter(&host, at(&host, 6, 4), "1.5");
+    assert_eq!(text(&model, &range(&model, "D6"), "Formula2Local"), "1.5");
+}
+
 // P09: FormulaArray at B2:B5 preserves one CSE extent and each member's formula.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
