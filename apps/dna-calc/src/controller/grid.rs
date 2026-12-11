@@ -1085,6 +1085,47 @@ impl GridController {
 }
 
 impl Controller {
+    pub(crate) fn sort_table_column(&self, descending: bool) {
+        let controller = *self;
+        let Some(part) = self.table_view().map(|table| table.part) else {
+            return;
+        };
+        let generation = self.generation.get_untracked();
+        let column = self.active.get_untracked().1;
+        self.after_input(move || {
+            if controller.generation.get_untracked() != generation
+                || controller.editing.get_untracked().is_some()
+            {
+                return;
+            }
+            let Some(current) = controller.table_view().filter(|table| table.part == part) else {
+                return;
+            };
+            let Some(area) = current.area.area() else {
+                return;
+            };
+            let top = area.first().row() + u32::from(current.headers);
+            let bottom = area.last().row() - u32::from(current.totals);
+            if top > bottom {
+                return;
+            }
+            let body = GridArea::new(
+                CellKey::new(area.sheet(), top, area.first().column()).unwrap(),
+                CellKey::new(area.sheet(), bottom, area.last().column()).unwrap(),
+            )
+            .unwrap();
+            controller.dispatch(
+                WorkbookCommand::SortRows {
+                    area: area_target(body),
+                    keys: vec![(column, descending)],
+                    header: false,
+                    revision: controller.summary.get_untracked().revision,
+                },
+                |_| {},
+            );
+        });
+    }
+
     pub(crate) fn toggle_table_filter(&self) {
         let Some(table) = self.table_view() else {
             return;

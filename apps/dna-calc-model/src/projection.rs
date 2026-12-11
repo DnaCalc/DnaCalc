@@ -1616,6 +1616,8 @@ pub enum AddinRibbonSource {
 pub enum AddinRibbonKind {
     /// Excel’s Filter toggle, backed by the active table’s AutoFilter.
     TableFilter,
+    /// A built-in sort by the active column of a structured table.
+    TableSort { descending: bool },
     Button,
     Toggle,
     Menu,

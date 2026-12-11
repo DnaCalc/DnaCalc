@@ -126,7 +126,11 @@ fn controls(parent: &RibbonElement) -> Vec<AddinRibbonControl> {
     let mut list = Vec::new();
     for element in parent.children.iter().filter(|child| shown(child)) {
         let kind = match element.kind {
-            RibbonKind::Button => AddinRibbonKind::Button,
+            RibbonKind::Button => match (element.attribute("idMso"), element.attribute("onAction")) {
+                (Some("SortAscendingExcel"), None) => AddinRibbonKind::TableSort { descending: false },
+                (Some("SortDescendingExcel"), None) => AddinRibbonKind::TableSort { descending: true },
+                _ => AddinRibbonKind::Button,
+            },
             RibbonKind::ToggleButton if element.attribute("idMso") == Some("Filter") => {
                 AddinRibbonKind::TableFilter
             }
@@ -164,7 +168,11 @@ fn controls(parent: &RibbonElement) -> Vec<AddinRibbonControl> {
                     }
                     _ => true,
                 },
-            label: label(element),
+            label: match (kind, element.attribute("label")) {
+                (AddinRibbonKind::TableSort { descending: false }, None) => "Sort ascending".into(),
+                (AddinRibbonKind::TableSort { descending: true }, None) => "Sort descending".into(),
+                _ => label(element),
+            },
             screentip: element
                 .attribute("screentip")
                 .unwrap_or_default()
@@ -263,10 +271,11 @@ mod tests {
 
     /// Native-only: uses the dnacalc add-in projection over authored RibbonX.
     #[test]
-    fn built_in_filter_is_available_without_a_vba_callback() {
+    fn built_in_table_controls_are_available_without_vba_callbacks() {
         let xml = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
 <ribbon><contextualTabs><tabSet idMso="TabSetTableToolsExcel"><tab id="Witness">
-<group id="Actions"><toggleButton idMso="Filter"/><toggleButton idMso="Bold"/></group>
+<group id="Actions"><toggleButton idMso="Filter"/><toggleButton idMso="Bold"/>
+<menu id="Sort"><button idMso="SortAscendingExcel"/><button idMso="SortDescendingExcel"/></menu></group>
 </tab></tabSet></contextualTabs></ribbon>
 </customUI>"#;
         let part = calc_doc::XmlPart::from_bytes("customUI/customUI.xml", xml.to_vec());
@@ -277,6 +286,13 @@ mod tests {
         assert!(controls[0].enabled);
         assert_eq!(controls[1].id, "Bold");
         assert!(!controls[1].enabled);
+        let sort = &controls[2].children;
+        assert_eq!(sort.len(), 2);
+        assert_eq!(sort[0].id, "SortAscendingExcel");
+        assert_eq!(sort[0].kind, AddinRibbonKind::TableSort { descending: false });
+        assert_eq!(sort[1].id, "SortDescendingExcel");
+        assert_eq!(sort[1].kind, AddinRibbonKind::TableSort { descending: true });
+        assert!(sort.iter().all(|button| button.enabled));
     }
 
     /// Native-only: uses the dnacalc add-in projection over an authored package.

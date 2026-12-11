@@ -188,10 +188,17 @@ fn control_view(
         run(request);
     };
     match kind {
-        AddinRibbonKind::Button => view! {
-            <button type="button" disabled=!enabled title=screentip role=menu_item
-                data-dnacalc="addin-ribbon-button" data-control=id
-                on:click=move |_| act(AddinRibbonAction::Click)>
+        AddinRibbonKind::Button | AddinRibbonKind::TableSort { .. } => view! {
+            <button type="button"
+                disabled=move || {
+                    !enabled || (matches!(kind, AddinRibbonKind::TableSort { .. })
+                        && controller.table_view().is_none())
+                }
+                title=screentip role=menu_item data-dnacalc="addin-ribbon-button" data-control=id
+                on:click=move |_| match kind {
+                    AddinRibbonKind::TableSort { descending } => controller.sort_table_column(descending),
+                    _ => act(AddinRibbonAction::Click),
+                }>
                 {label}
             </button>
         }.into_any(),
