@@ -983,12 +983,16 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
             },
         );
     }
-    // Measured differences whose kernels are not aligned yet stay typed refusals: GAMMALN of a
-    // positive subnormal is -ln x in Excel (owner dc-0nrwp, in the refusal table).
+    // Excel returns #DIV/0! for this significance. CalcFunc still refuses it (dc-hlpbw).
     for x in [PU, PX] {
         assert!(
-            eval_formula(&format!("=GAMMALN({x})")).is_err(),
-            "GAMMALN({x}) stays refused"
+            matches!(
+                eval_formula(&format!("=CEILING.PRECISE(1.5,{x})")),
+                Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
+                    argument: Some(1), ..
+                }))
+            ),
+            "CEILING.PRECISE(1.5,{x}) must refuse the significance"
         );
     }
 }
