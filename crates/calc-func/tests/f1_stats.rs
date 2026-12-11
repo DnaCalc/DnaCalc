@@ -6162,6 +6162,16 @@ fn gammaln_lower_band_uses_worksheet_log() {
     }
 }
 
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11, through Touchstone): DEVSQ centres on AVERAGE's mean,
+/// whose last addition is adjusted as in SUM, so {3, 2^53 - 1, -2^53} centres on 0, not 2/3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn devsq_centres_on_the_adjusted_mean() {
+    let p = 2f64.powi(53);
+    exact(call("DEVSQ", vec![arr(vec![vec![3.0, p - 1.0, -p]])]), f64::from_bits(0x469f_ffff_ffff_ffff));
+    exact(call("DEVSQ", vec![arr(vec![vec![1.0, 2.0, p - 1.0, -p]])]), f64::from_bits(0x469f_ffff_ffff_ffff));
+}
+
 /// Excel 16.0.20625 (lane fxd1, 2026-12-11, through Touchstone): a mean below the normal range is
 /// +0, as Excel's division stores a subnormal quotient (TRIMMEAN's mean does the same, dc-l5o5m).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

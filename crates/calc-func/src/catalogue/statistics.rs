@@ -345,11 +345,18 @@ ported_shared_family! {
         if values.is_empty() {
             return fail(WorksheetErrorCode::Num);
         }
-        use k::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
+        use k::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
         // Excel stores each running total and each difference from the mean to binary64
-        // after x87 rounding. Adjacent inputs and tie probes distinguish these stores.
-        let sum = values.iter().copied().fold(0.0, excel_x87_add);
-        let mean = sum / values.len() as f64;
+        // after x87 rounding. Adjacent inputs and tie probes distinguish these stores. The mean
+        // is AVERAGE's, its last addition adjusted as in SUM (Excel 16.0.20625, lane fxd1
+        // 2026-12-11: {3, 2^53 - 1, -2^53} centres on 0; 1,500 cancellation-rich rows, 1,496
+        // with the plain mean).
+        let (mut sum, mut last_left) = (0.0, 0.0);
+        for &value in &values {
+            last_left = sum;
+            sum = excel_x87_add(sum, value);
+        }
+        let mean = excel_x87_div(crate::adjust_final_sum(last_left, sum), values.len() as f64);
         let devsq = values
             .iter()
             .map(|&v| {
