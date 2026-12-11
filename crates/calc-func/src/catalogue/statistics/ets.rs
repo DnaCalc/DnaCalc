@@ -636,9 +636,13 @@ fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
 /// own slot, and each missing slot interpolates linearly between them. Otherwise (`None`) the
 /// missing slots are the plain average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step
 /// 0.999) complete slot 2 at the fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to
-/// the bit); 236 re-asked fuzz timelines each fit exactly one anchor, which this rule picks (the next
-/// time itself must not anchor: 0.092 of a step from the grid it would give 0.522 where Excel
-/// averages; 0.0878 from a later time anchors, 0.188 does not).
+/// the bit); on each of 236 re-asked fuzz timelines where the completion matters, every anchor was
+/// tried and the one this rule picks reproduces Excel (the next time itself must not anchor: 0.092
+/// of a step from the grid it would give 0.522 where Excel averages; 0.0878 from a later time
+/// anchors, 0.188 does not). On 233 of the 236 the anchor is also the first time of the last run of
+/// three or more times about a step apart (as in `anchored_positions`) when that lies after the gap;
+/// the other three need 690.87 where both take 473.06, a whole step before it (1 ulp). Open: 12 of
+/// the six-point fuzz rows stay 1-2 ulps off; no arithmetic form of the completion moves them.
 fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<f64> {
     let previous = slotted.iter().rev().find(|time| time.1 == before)?.0;
     let next = slotted.iter().position(|time| time.1 == after)?;
