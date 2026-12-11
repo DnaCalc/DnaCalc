@@ -343,6 +343,95 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     path
 }
 
+/// Native-only: runs a Linux serve process with a disposable settings directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn served_vba_addins_share_the_linux_settings_store() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+        sync::mpsc,
+        time::Duration,
+    };
+
+    let directory = PathBuf::from(temp("served-vba-settings"));
+    let assets = directory.join("assets");
+    let settings = directory.join("config");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "<!doctype html><title>Settings witness</title>").unwrap();
+    let book = dialog_workbook(
+        "read-served-settings.xlsm",
+        r#"
+Public Function ReadSettings() As String
+    ReadSettings = GetSetting("DnaCalc Settings Witness", "Session", "Value", "missing")
+End Function
+"#,
+    );
+    let addin = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "SettingsWitness",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: r#"
+Public Sub Auto_Open()
+    Dim oldValue As String
+    oldValue = GetSetting("DnaCalc Settings Witness", "Session", "Value", "")
+    SaveSetting "DnaCalc Settings Witness", "Session", "Value", oldValue & "served;"
+End Sub
+"#,
+    }])
+    .unwrap();
+    let path = directory.join("SettingsWitness.xlam");
+    std::fs::write(&path, vba_addin_fixture::as_addin(addin)).unwrap();
+
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dnacalc"));
+        command.env("HOME", &directory).env("XDG_CONFIG_HOME", &settings);
+        command
+    };
+    let start_serve = |level| {
+        let mut child = command()
+            .args(["serve", "--assets"])
+            .arg(&assets)
+            .arg("--addin")
+            .arg(&path)
+            .args(["--macro-level", level])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = child.stdout.take().unwrap();
+        let (ready, wait) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let started = BufReader::new(output)
+                .lines()
+                .map_while(Result::ok)
+                .any(|line| line.starts_with("Open http://127.0.0.1:"));
+            let _ = ready.send(started);
+        });
+        let ready = wait.recv_timeout(Duration::from_secs(10));
+        let _ = child.kill();
+        child.wait().unwrap();
+        reader.join().unwrap();
+        assert_eq!(ready, Ok(true), "the {level} serve process did not start");
+    };
+    let read = || {
+        let output = command()
+            .args(["run", &book, "--macro", "ReadSettings", "--macro-level", "unguarded", "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["result"]["value"].as_str().unwrap().to_owned()
+    };
+
+    start_serve("guarded");
+    assert_eq!(read(), "missing");
+    start_serve("unguarded");
+    assert_eq!(read(), "served;");
+    start_serve("guarded");
+    start_serve("unguarded");
+    assert_eq!(read(), "served;served;");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn office_custom_functions_run_recalculate_and_diff() {
     let book = dialog_workbook(
