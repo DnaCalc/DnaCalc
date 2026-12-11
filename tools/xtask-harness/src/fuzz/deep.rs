@@ -72,6 +72,20 @@ const EXCEL_HANG_PRONE: &[&str] = &[
     "MUNIT",
 ];
 const EXCEL_HANG_MAGNITUDE: f64 = 1e250;
+/// Loop counts Excel does not finish within the worker's deadline (lane fzb1, single calls with a
+/// 120 s wait on 2026-12-11, each killed as excel-deadline): PERMUT(1.44e9, 1.03e9), VDB with an end
+/// period of 1.16e23 and of 1e300, AMORDEGRC with a period of 5.18e10. PERMUT(1e5, 1e4) answered
+/// #NUM! in 0.2 s. Our engine hangs on the same rows (dc-067ka, dc-y4ahp, dc-otqww). Provisional
+/// bounds, far above any period or count a person types: an argument at the index at or past the
+/// bound is held. (function, argument index, bound)
+const EXCEL_LOOP_BOUNDS: &[(&str, usize, f64)] = &[
+    ("PERMUT", 1, 1e6),
+    ("PERMUTATIONA", 1, 1e6),
+    ("VDB", 2, 1e7),
+    ("VDB", 3, 1e7),
+    ("VDB", 4, 1e7),
+    ("AMORDEGRC", 4, 1e7),
+];
 
 fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
     fn big(value: &Value) -> bool {
@@ -82,7 +96,14 @@ fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
                 .is_some_and(|bits| f64::from_bits(bits).abs() >= EXCEL_HANG_MAGNITUDE),
         }
     }
-    EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big)
+    let looped = EXCEL_LOOP_BOUNDS.iter().any(|&(name, index, bound)| {
+        name == function
+            && args
+                .get(index)
+                .and_then(super::rng::parse_hex_bits)
+                .is_some_and(|bits| f64::from_bits(bits).abs() >= bound)
+    });
+    looped || (EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big))
 }
 
 /// Our engine's time above which a case is asked alone (dc-4pn60).
@@ -2141,6 +2162,19 @@ mod tests {
             "IRR",
             &[json!({"range": [[huge[1].clone()]]})]
         ));
+        let n = |x: f64| json!(format!("0x{:016x}", x.to_bits()));
+        assert!(excel_hang_risk("PERMUT", &[n(1.44e9), n(1.03e9)]));
+        assert!(!excel_hang_risk("PERMUT", &[n(1e5), n(1e4)]));
+        assert!(!excel_hang_risk("PERMUT", &[n(1e9), n(3.0)]));
+        let vdb = [n(30.0), n(1e5), n(10.0), n(1.0), n(1.16e23)];
+        assert!(excel_hang_risk("VDB", &vdb));
+        assert!(!excel_hang_risk(
+            "VDB",
+            &[n(30.0), n(1e5), n(10.0), n(1.0), n(5.0)]
+        ));
+        let amor = [n(1e3), n(4e4), n(4.1e4), n(0.0), n(5.18e10), n(0.1)];
+        assert!(excel_hang_risk("AMORDEGRC", &amor));
+        assert!(!excel_hang_risk("AMORLINC", &amor));
     }
 
     #[test]

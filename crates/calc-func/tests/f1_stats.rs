@@ -1432,6 +1432,29 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// An interior half step rounds down unless the time is the second to last or at least two steps
+/// from its anchor (Excel 16.0.20625 through Touchstone, lane cbn1, probes2/halfk.json): MASE and
+/// RMSE of [2, 5, 4, 9, 7, 3] where 150 merges into 100's slot, 50 into 0's, and 250 takes three
+/// steps. The earlier half-to-even slot missed all three.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_interior_half_steps_round_down_until_the_second_to_last_time() {
+    let values = col(&[2.0, 5.0, 4.0, 9.0, 7.0, 3.0]);
+    let one = calc_func::value::CalcValue::number(1.0);
+    for (timeline, mase, rmse) in [
+        ([0.0, 100.0, 150.0, 250.0, 350.0, 450.0], 0x3fe8_0916_6dab_3391_u64, 0x4009_8091_ce83_5b9f_u64),
+        ([0.0, 50.0, 150.0, 250.0, 350.0, 450.0], 0x3fe7_4639_7858_0bd5, 0x4006_98af_f903_7cf8),
+        ([0.0, 250.0, 350.0, 450.0, 550.0, 650.0], 0x3fe6_7795_3fb5_9cda, 0x4000_85e3_b513_4fde),
+    ] {
+        for (statistic, bits) in [(4.0, mase), (7.0, rmse)] {
+            let args = vec![
+                values.clone(), col(&timeline), calc_func::value::CalcValue::number(statistic), one.clone(), one.clone(), one.clone(),
+            ];
+            exact(call("FORECAST.ETS.STAT", args), f64::from_bits(bits));
+        }
+    }
+}
+
 /// The error statistics use the parameter search's validation window, min(floor(0.4 N), max(10, 2p,
 /// ceil(N / 5))): at 28 points of period 10 that is the last 11 errors, not a ten-point tail
 /// (Excel 16.0.20625, bank row cb24-s1-092: RMSE 0.8463 where ten errors gave 0.8844).
@@ -1469,7 +1492,7 @@ fn ets_counts_steps_from_the_slot_anchor() {
         let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(7.0), one.clone(), one.clone(), one.clone()];
         exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
     }
-    // A time half a step from its anchor takes the even slot: 150 is slot 2 (1.5), so [2, 5, 4, 9] at
+    // A time half a step from its anchor goes up as the second-to-last time: [2, 5, 4, 9] at
     // 0, 100, 150, 253 and at 0, 103, 153, 253 is the regular series 2.53 steps ahead.
     let values = [2.0, 5.0, 4.0, 9.0];
     for timeline in [[0.0, 100.0, 150.0, 253.0], [0.0, 103.0, 153.0, 253.0]] {

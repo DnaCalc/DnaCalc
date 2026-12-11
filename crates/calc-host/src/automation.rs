@@ -1921,6 +1921,18 @@ impl ObjectModel for WorkbookAutomation {
             let workbook = self.workbook_identity()?;
             let runtime = self.runtime();
             let member = call.member.name.as_str();
+            if member == "Execute" && call.member.invoke == InvokeKind::Method
+                && let Some((action, enabled)) = runtime.command_bars.selected_cell_filter(target)
+            {
+                if !call.args.is_empty() {
+                    return Err(geometry::bad_count());
+                }
+                if !enabled {
+                    return Err(AutoError::Status(0x8000_4005_u32 as i32));
+                }
+                return self.active_book_call(target, call)
+                    .unwrap_or_else(|| self.execute_selected_cell_filter(call, action));
+            }
             if calc_object_model::command_bars::CommandBars::is_collection(target)
                 && call.member.invoke == InvokeKind::Method
                 && matches!(member, "GetPressedMso" | "ExecuteMso")

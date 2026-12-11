@@ -12,6 +12,8 @@ use crate::{
     FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SessionCommand, WorkbookCommand,
 };
 
+use calc_object_model::command_bars::SelectedCellFilter;
+
 const OWNER: &str = "dc-oxh8w.43";
 const XL_AND: i64 = 1;
 const XL_OR: i64 = 2;
@@ -22,6 +24,18 @@ const XL_BOTTOM10_PERCENT: i64 = 6;
 const XL_FILTER_VALUES: i64 = 7;
 /// Highest valid XlAutoFilterOperator (12 xlFilterNoFill, 13 xlFilterAutomaticFontColor, 14 xlFilterNoIcon).
 const XL_FILTER_NO_ICON: i64 = 14;
+
+#[derive(Clone, Copy)]
+enum FilterField {
+    Toggle,
+    Relative(i64),
+    SelectedCell,
+}
+
+enum CriteriaRequest {
+    Comparison(Option<FilterCriteria>),
+    SelectedColor { fill: bool },
+}
 
 fn error_1004() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
@@ -182,17 +196,23 @@ impl WorkbookAutomation {
         if call.args.len() > 6 {
             return Err(geometry::bad_count());
         }
-        let field = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => None,
-            other => Some(geometry::integer(other)?),
+        let (field, criteria) = match call.arg(0) {
+            AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
+            other => (FilterField::Relative(geometry::integer(other)?), Self::criterion(call)?),
         };
-        let criteria = if field.is_some() {
-            Self::criterion(call)?
-        } else {
-            None
-        };
+        self.apply_range_filter(target, call, field, CriteriaRequest::Comparison(criteria))
+    }
+
+    fn apply_range_filter(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        field: FilterField,
+        criteria: CriteriaRequest,
+    ) -> Reply {
         self.mutate_range_with_owner(target, call, OWNER, |session, range| {
             let mut area = range.areas()[0];
+            let selected = area.first();
             let sheet = area.sheet();
             let definitions = session.host().model().definitions();
             let table = definitions.tables().iter().find(|table| {
@@ -221,17 +241,30 @@ impl WorkbookAutomation {
                 return Err(super::protection::protected_command());
             }
             let change = match field {
-                None if existing.is_some() => FilterChange::Remove,
-                None => FilterChange::Enable { area },
-                Some(field) => {
+                FilterField::Toggle if existing.is_some() => FilterChange::Remove,
+                FilterField::Toggle => FilterChange::Enable { area },
+                field => {
                     let base = existing.unwrap_or(area);
-                    if field < 1 || field > i64::from(base.column_count()) {
-                        return Err(error_1004());
-                    }
-                    FilterChange::EnableColumn {
-                        area,
-                        column: base.first().column() + field as u32 - 1,
-                        criteria: criteria.clone(),
+                    let column = match field {
+                        FilterField::Relative(field) if (1..=i64::from(base.column_count())).contains(&field) => {
+                            base.first().column() + field as u32 - 1
+                        }
+                        FilterField::SelectedCell if base.contains(selected) && selected.row() > base.first().row() => {
+                            selected.column()
+                        }
+                        _ => return Err(error_1004()),
+                    };
+                    match &criteria {
+                        CriteriaRequest::Comparison(criteria) => FilterChange::EnableColumn {
+                            area,
+                            column,
+                            criteria: criteria.clone(),
+                        },
+                        CriteriaRequest::SelectedColor { fill } => FilterChange::SelectedColor {
+                            area: base,
+                            at: selected,
+                            cell_color: *fill,
+                        },
                     }
                 }
             };
@@ -248,6 +281,34 @@ impl WorkbookAutomation {
             Ok(SessionCommand::Command(command))
         })?;
         Ok(AutoValue::Bool(true))
+    }
+
+    /// Run a Cell context menu filter against the active workbook.
+    pub(super) fn execute_selected_cell_filter(&self, call: &Call<'_>, action: SelectedCellFilter) -> Reply {
+        let dispatch_get = |target: &ObjectRef, name| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, InvokeKind::Get)
+                .ok_or_else(error_1004)?;
+            self.invoke(target, &Call { interface, member, args: Vec::new(), lcid: call.lcid })
+        };
+        let AutoValue::Object(cell) = dispatch_get(&self.application(), "ActiveCell")? else {
+            return Err(error_1004());
+        };
+        let criteria = match action {
+            SelectedCellFilter::Value => {
+                let value = dispatch_get(&cell, "Value2")?;
+                let text = Self::entry_of(&value).map_err(|_| {
+                    AutoError::not_modelled("Filter by selected cell for this value", "dc-rclfe")
+                })?;
+                let blank = text.is_empty();
+                let values = if blank { Vec::new() } else { vec![text] };
+                CriteriaRequest::Comparison(Some(FilterCriteria::Values { values, blank }))
+            }
+            SelectedCellFilter::Fill => CriteriaRequest::SelectedColor { fill: true },
+            SelectedCellFilter::Font => CriteriaRequest::SelectedColor { fill: false },
+        };
+        self.apply_range_filter(&cell, call, FilterField::SelectedCell, criteria)?;
+        Ok(AutoValue::Empty)
     }
 
     fn worksheet_auto_filter_mode(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

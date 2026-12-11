@@ -333,14 +333,16 @@ fn prepare(
             return Err(unfinished(site));
         }
         uniform &= close_intervals(diff, step);
-        // An interior time half a step from its anchor takes the even slot number (lane cbn1: at
-        // times 0, 100, 150, 253 the time 150 takes slot 2, at 0, 50, 150, 253 the time 50 stays in
-        // slot 0; recorded rows +5, SEASONALITY bank +1/-0, where taking the earlier slot always lost
-        // the first pair). The last observation rounds its interval upward at the midpoint.
+        // An interior time exactly half a step past a whole number of steps from its anchor rounds
+        // down (0.5 merges into the anchor's slot, 1.5 is one step on), but up when it is the
+        // second-to-last time or at least two steps from the anchor; the last time rounds up
+        // (Excel 16.0.20625 through Touchstone, lane cbn1: 0, 100, 150, 253 puts 150 in its own slot
+        // and 0, 100, 150, 250, 350, 450 merges it; 0, 250, 350, ... takes three steps for 250).
+        // Measured: 120 half-gap rows 103 -> 114, 114 half-step rows 107 -> 112, 6,000 re-asked
+        // fuzz rows +79/-0, against the earlier half-to-even slot. Open: recorded SEASONALITY row
+        // 1, 2, 3.5, 5, 6..11 needs 5 two slots past 3.5 (exactly four steps from the first time).
         let gap = if raw_gap.fract() == 0.5 && i + 1 < intervals.len() {
-            let slot = positions[i] as f64 + raw_gap;
-            let even = if slot.floor() % 2.0 == 0.0 { slot.floor() } else { slot.ceil() };
-            even - positions[i] as f64
+            if i + 2 == intervals.len() || raw_gap >= 2.0 { raw_gap.ceil() } else { raw_gap.floor() }
         } else {
             rounded
         } as usize;
