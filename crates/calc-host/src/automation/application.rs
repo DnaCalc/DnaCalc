@@ -94,6 +94,8 @@ impl WorkbookAutomation {
         handlers.on("Application", "Caption", InvokeKind::Put, Self::put_caption);
         handlers.on("Application", "ReferenceStyle", InvokeKind::Get, Self::get_reference_style);
         handlers.on("Application", "ReferenceStyle", InvokeKind::Put, Self::put_reference_style);
+        handlers.on("Application", "Cursor", InvokeKind::Get, Self::get_cursor);
+        handlers.on("Application", "Cursor", InvokeKind::Put, Self::put_cursor);
         handlers.on("Application", "Build", InvokeKind::Get, Self::get_build);
         handlers.on(
             "Application",
@@ -770,6 +772,31 @@ impl WorkbookAutomation {
             }
         };
         self.runtime().execute_app(self.actor(), AppCommand::SetReferenceStyle(style))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_cursor(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.runtime().mouse_pointer() as i32))
+    }
+
+    fn put_cursor(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        use super::MousePointer;
+
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let pointer = match geometry::integer(call.arg(0))? {
+            -4143 => MousePointer::Default,
+            1 => MousePointer::Arrow,
+            2 => MousePointer::Wait,
+            3 => MousePointer::IBeam,
+            _ => return Err(AutoError::excel(
+                1004,
+                "Unable to set the Cursor property of the Application class",
+            )),
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetMousePointer(pointer))?;
         Ok(AutoValue::Empty)
     }
 

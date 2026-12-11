@@ -5,6 +5,7 @@
 //!
 //! [`HostRuntime`]: crate::automation::HostRuntime
 use crate::automation::{clipboard, find};
+use super::feed::MousePointer;
 use calc_object_model::geometry::ReferenceStyle;
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 
@@ -58,6 +59,7 @@ pub(crate) struct AppState {
     pub caption: RefCell<Option<calc_value::ExcelText>>,
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
     pub reference_style: Cell<ReferenceStyle>,
+    pub mouse_pointer: Cell<MousePointer>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
@@ -86,6 +88,7 @@ impl Default for AppState {
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
+            mouse_pointer: Cell::new(MousePointer::Default),
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),

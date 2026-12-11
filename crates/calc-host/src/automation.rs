@@ -43,7 +43,7 @@ mod cells;
 pub(crate) mod clipboard;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};

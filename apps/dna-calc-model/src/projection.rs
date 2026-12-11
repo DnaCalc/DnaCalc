@@ -2434,6 +2434,8 @@ pub enum Event {
     CaptionChanged(Option<String>),
     /// Whether the application displays worksheet references in R1C1 notation.
     ReferenceStyleChanged { r1c1: bool },
+    /// The mouse pointer requested by VBA, as an XlMousePointer value.
+    MousePointerChanged(i32),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

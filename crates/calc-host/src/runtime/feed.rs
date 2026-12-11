@@ -13,6 +13,21 @@ use crate::copy as calc_host_copy;
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 use std::collections::VecDeque;
 
+/// Excel's application mouse pointer (XlMousePointer).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum MousePointer {
+    /// Let the current view decide the pointer.
+    #[default]
+    Default = -4143,
+    /// Use the ordinary arrow.
+    Arrow = 1,
+    /// Use the busy pointer.
+    Wait = 2,
+    /// Use the text selection pointer.
+    IBeam = 3,
+}
+
 /// A command on application state (HOST_LAYERS 5.5).
 #[derive(Debug)]
 pub enum AppCommand {
@@ -22,6 +37,8 @@ pub enum AppCommand {
     SetCaption(Option<calc_value::ExcelText>),
     /// `Application.ReferenceStyle`.
     SetReferenceStyle(ReferenceStyle),
+    /// `Application.Cursor`.
+    SetMousePointer(MousePointer),
     /// `Application.ScreenUpdating`.
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
@@ -106,6 +123,8 @@ pub enum RuntimeEvent {
     Caption(Option<calc_value::ExcelText>),
     /// The reference style used by the workbook display.
     ReferenceStyle(ReferenceStyle),
+    /// The application mouse pointer changed.
+    MousePointer(MousePointer),
     /// `ScreenUpdating` changed.
     ScreenUpdating(bool),
     /// `DisplayAlerts` changed.
@@ -225,6 +244,11 @@ impl HostRuntime {
         self.app.reference_style.get() == ReferenceStyle::R1C1
     }
 
+    /// The appearance requested for the application mouse pointer.
+    pub fn mouse_pointer(&self) -> MousePointer {
+        self.app.mouse_pointer.get()
+    }
+
     /// Run an application command as `actor`: change the state once and publish it on the feed. A command that
     /// changes nothing publishes nothing.
     pub fn execute_app(&self, actor: Actor, command: AppCommand) -> Result<(), AutoError> {
@@ -249,6 +273,10 @@ impl HostRuntime {
             AppCommand::SetReferenceStyle(style) => {
                 (self.app.reference_style.replace(style) != style)
                     .then_some(RuntimeEvent::ReferenceStyle(style))
+            }
+            AppCommand::SetMousePointer(pointer) => {
+                (self.app.mouse_pointer.replace(pointer) != pointer)
+                    .then_some(RuntimeEvent::MousePointer(pointer))
             }
             AppCommand::SetScreenUpdating(enabled) => (self.app.screen_updating.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),
