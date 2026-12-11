@@ -70,6 +70,13 @@ const AGGREGATES: &[&str] = &[
     "Z.TEST",
     "ZTEST",
     "NPV",
+    // The legacy twins of functions above, and the other order statistics.
+    "MODE",
+    "MODE.MULT",
+    "PERCENTILE",
+    "QUARTILE",
+    "PERCENTRANK",
+    "RANK.AVG",
 ];
 
 /// The conditional aggregates: criteria ranges with criteria, and a value range.
@@ -105,7 +112,25 @@ const PAIRED: &[&str] = &[
     "TTEST",
     "F.TEST",
     "FTEST",
+    "CHISQ.TEST",
+    "CHITEST",
 ];
+
+/// Cash flows as a person types them (an outlay then returns, in money), with dates and guesses:
+/// the solvers and discounting of section 12's XIRR row, and their siblings.
+const CASHFLOW: &[&str] = &[
+    "IRR",
+    "XIRR",
+    "NPV",
+    "XNPV",
+    "MIRR",
+    "FVSCHEDULE",
+    "SERIESSUM",
+    "PROB",
+];
+
+/// Small matrices: integer, typed-decimal, singular and nearly singular, at magnitudes far apart.
+const MATRIX: &[&str] = &["MDETERM", "MINVERSE", "MMULT"];
 
 /// The families and the functions each one builds cases for. An `-edges` family builds the same
 /// cases with numbers at the binary64 edges (`edge_number`): lesson dc-rdyv3 (AVERAGE publishes a
@@ -131,6 +156,8 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("criteria-edges", CRITERIA),
     ("paired", PAIRED),
     ("paired-edges", PAIRED),
+    ("cashflow", CASHFLOW),
+    ("matrix", MATRIX),
     ("aggregate-cancel", AGGREGATES),
     ("criteria-cancel", CRITERIA),
     ("paired-cancel", PAIRED),
@@ -490,7 +517,7 @@ fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
             let k = 1 + rng.gen_range((rows * cols).max(1) + 1);
             vec![mixed_range(rng, rows, cols, mix), hex_f64(k as f64)]
         }
-        "RANK.EQ" | "RANK" => {
+        "RANK.EQ" | "RANK" | "RANK.AVG" => {
             let (rows, cols) = shape(rng);
             let grid = mixed_range(rng, rows, cols, mix);
             let x = grid["range"][rng.gen_range(rows)][rng.gen_range(cols)].clone();
@@ -535,10 +562,11 @@ fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
             }
             args
         }
-        "TRIMMEAN" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE.INC" | "QUARTILE.EXC" => {
+        "TRIMMEAN" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE.INC" | "QUARTILE.EXC"
+        | "PERCENTILE" | "QUARTILE" => {
             let (rows, cols) = shape(rng);
             let second = match function {
-                "QUARTILE.INC" | "QUARTILE.EXC" => rng.gen_range(5) as f64,
+                "QUARTILE.INC" | "QUARTILE.EXC" | "QUARTILE" => rng.gen_range(5) as f64,
                 _ => {
                     let any = rng.next_f64();
                     *rng.pick(&[
@@ -548,7 +576,7 @@ fn aggregate(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
             };
             vec![mixed_range(rng, rows, cols, mix), hex_f64(second)]
         }
-        "PERCENTRANK.INC" | "PERCENTRANK.EXC" => {
+        "PERCENTRANK.INC" | "PERCENTRANK.EXC" | "PERCENTRANK" => {
             let (rows, cols) = shape(rng);
             let mut args = vec![
                 mixed_range(rng, rows, cols, mix),
@@ -1033,6 +1061,240 @@ fn paired(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
     }
 }
 
+/// A column (most often) or a row of cells.
+fn line(cells: Vec<Value>, column: bool) -> Value {
+    if column {
+        range(cells.into_iter().map(|c| vec![c]).collect())
+    } else {
+        range(vec![cells])
+    }
+}
+
+/// Money as typed: whole amounts and cents, sometimes large or tiny.
+fn money(rng: &mut Rng) -> f64 {
+    match rng.gen_range(8) {
+        0..=2 => rng.gen_i64_inclusive(1, 20_000) as f64,
+        3 | 4 => rng.gen_i64_inclusive(1, 2_000_000) as f64 / 100.0,
+        5 => *rng.pick(&[100.0, 1000.0, 2500.0, 10_000.0, 1e6, 0.01, 1e10, 1e-5, 1e15]),
+        _ => rng.gen_i64_inclusive(1, 500) as f64 * 50.0,
+    }
+}
+
+/// A typed rate: percent steps, tiny and huge ones, and the -1 and 0 edges.
+fn typed_rate(rng: &mut Rng) -> f64 {
+    match rng.gen_range(4) {
+        0 | 1 => rng.gen_i64_inclusive(-50, 400) as f64 / 400.0,
+        2 => rng.gen_i64_inclusive(1, 30) as f64 / 100.0,
+        _ => *rng.pick(&[0.0, -1.0, -0.99, -0.5, 1.0, 10.0, 1e-10, -1e-10, 0.1, 1e3]),
+    }
+}
+
+/// A cash-flow series: an outlay and returns; returns that hit an exact rate (-P, then
+/// P(1+r)^k); one or several sign changes; all of one sign; and a blank, text or zero cell.
+fn cash_flows(rng: &mut Rng, n: usize) -> Vec<f64> {
+    let n = n.max(2);
+    let mut v: Vec<f64> = match rng.gen_range(5) {
+        0 | 1 => {
+            let mut v = vec![-money(rng)];
+            v.extend((1..n).map(|_| money(rng) / *rng.pick(&[1.0, 2.0, 5.0, 10.0])));
+            v
+        }
+        2 => {
+            // Exact rate r: -P now, P(1+r)^k at the k-th place, zeros between.
+            let p = money(rng);
+            let r: f64 = *rng.pick(&[0.05, 0.1, 0.25, 0.5, -0.5, 1.0, 0.0, 0.08, 1.0 / 3.0, 2.0]);
+            let k = n - 1;
+            let mut v = vec![-p];
+            v.extend((1..k).map(|_| 0.0));
+            v.push(p * (1.0 + r).powi(k as i32));
+            v
+        }
+        3 => (0..n)
+            .map(|_| if rng.chance(0.5) { money(rng) } else { -money(rng) })
+            .collect(),
+        _ => {
+            let sign = if rng.chance(0.5) { 1.0 } else { -1.0 };
+            (0..n).map(|_| sign * money(rng)).collect()
+        }
+    };
+    if rng.chance(0.1) {
+        v.reverse();
+    }
+    v
+}
+
+/// Dates for `n` flows: a typed start, then steps of a month, a quarter, a year, random days,
+/// the same day, fractions of a day, or out of order.
+fn flow_dates(rng: &mut Rng, n: usize) -> Vec<f64> {
+    let start = *rng.pick(&[43_831.0, 45_292.0, 36_526.0, 1.0, 60.0, 61.0, 2_958_000.0, 39_448.0]);
+    let kind = rng.gen_range(7);
+    let mut d = start;
+    let mut out = vec![start];
+    for i in 1..n {
+        d += match kind {
+            0 => *rng.pick(&[28.0, 30.0, 31.0]),
+            1 => *rng.pick(&[90.0, 91.0, 92.0]),
+            2 => *rng.pick(&[365.0, 366.0]),
+            3 => rng.gen_range(400) as f64,
+            4 => (rng.gen_range(5000) as f64) / 4.0,
+            5 => {
+                if i == 1 {
+                    0.0
+                } else {
+                    rng.gen_range(60) as f64
+                }
+            }
+            _ => rng.gen_i64_inclusive(-30, 200) as f64,
+        };
+        out.push(d);
+    }
+    out
+}
+
+fn cashflow(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let n = 2 + rng.gen_range(14);
+    let column = rng.chance(0.7);
+    let flows = cash_flows(rng, n);
+    let mut cells: Vec<Value> = flows.iter().map(|&x| hex_f64(x)).collect();
+    if function != "XIRR" && function != "XNPV" && rng.chance(0.15) {
+        // IRR, NPV and MIRR skip text and blank cells; a zero cell counts.
+        let at = rng.gen_range(cells.len());
+        cells[at] = rng.pick(&[Value::Null, json!("x"), hex_f64(0.0), Value::Bool(true)]).clone();
+    }
+    let values = line(cells, column);
+    let guess = |rng: &mut Rng| hex_f64(*rng.pick(&[0.1, -0.9, 0.5, 10.0, -0.99, 1e-10, 0.0, 2.0, -0.5]));
+    match function {
+        "IRR" => {
+            let mut args = vec![values];
+            if rng.chance(0.4) {
+                args.push(guess(rng));
+            }
+            args
+        }
+        "XIRR" | "XNPV" => {
+            let mut dates: Vec<Value> = flow_dates(rng, n).into_iter().map(hex_f64).collect();
+            if rng.chance(0.05) {
+                dates.pop();
+            }
+            let dates = line(dates, column);
+            if function == "XNPV" {
+                vec![hex_f64(typed_rate(rng)), values, dates]
+            } else {
+                let mut args = vec![values, dates];
+                if rng.chance(0.4) {
+                    args.push(guess(rng));
+                }
+                args
+            }
+        }
+        "NPV" => vec![hex_f64(typed_rate(rng)), values],
+        "MIRR" => vec![values, hex_f64(typed_rate(rng)), hex_f64(typed_rate(rng))],
+        "FVSCHEDULE" => {
+            let rates: Vec<Value> = (0..n)
+                .map(|_| match rng.gen_range(10) {
+                    0 => Value::Null,
+                    _ => hex_f64(typed_rate(rng)),
+                })
+                .collect();
+            vec![hex_f64(money(rng)), line(rates, column)]
+        }
+        "SERIESSUM" => {
+            let x = *rng.pick(&[0.5, 1.0, 2.0, -1.0, 0.0, 0.1, 1.5, 10.0, -0.5, 1e-3]);
+            let first = rng.gen_i64_inclusive(-2, 4) as f64;
+            let step = *rng.pick(&[1.0, 2.0, 0.5, 0.0, -1.0, 3.0]);
+            let coefficients: Vec<Value> = (0..n)
+                .map(|i| match rng.gen_range(3) {
+                    0 => hex_f64(1.0 / (1..=i as u64 + 1).product::<u64>() as f64),
+                    1 => hex_f64(if i % 2 == 0 { 1.0 } else { -1.0 }),
+                    _ => hex_f64(typed_number(rng)),
+                })
+                .collect();
+            vec![hex_f64(x), hex_f64(first), hex_f64(step), line(coefficients, column)]
+        }
+        _ => {
+            // PROB: probabilities as typed (tenths, hundredths, thirds) summing to 1 in decimal,
+            // or not; limits at, between and outside the x values.
+            let k = 1 + rng.gen_range(8);
+            let xs: Vec<f64> = (0..k).map(|i| i as f64 + *rng.pick(&[0.0, 0.5, 1.0])).collect();
+            let places = *rng.pick(&[10i64, 100, 1000]);
+            let mut ints: Vec<i64> = (0..k).map(|_| rng.gen_i64_inclusive(0, places / k as i64)).collect();
+            let total: i64 = ints.iter().sum();
+            if let Some(last) = ints.last_mut() {
+                *last += places - total;
+            }
+            if rng.chance(0.15) {
+                ints[0] += 1;
+            }
+            let ps: Vec<Value> = ints.iter().map(|&i| hex_f64(i as f64 / places as f64)).collect();
+            let xs_cells: Vec<Value> = xs.iter().map(|&x| hex_f64(x)).collect();
+            let lower = *rng.pick(&xs) + *rng.pick(&[0.0, -0.25, 0.25]);
+            let mut args = vec![line(xs_cells, column), line(ps, column), hex_f64(lower)];
+            if rng.chance(0.6) {
+                args.push(hex_f64(lower + *rng.pick(&[0.0, 1.0, 2.5, -1.0, 100.0])));
+            }
+            args
+        }
+    }
+}
+
+/// One square or rectangular matrix of `rows` x `cols`: small integers (exact determinants),
+/// typed decimals, a repeated or zero row (singular), a row nearly a multiple of another,
+/// the Hilbert matrix as typed to 15 digits, or entries at magnitudes far apart.
+fn matrix_cells(rng: &mut Rng, rows: usize, cols: usize) -> Vec<Vec<Value>> {
+    let kind = rng.gen_range(7);
+    let mut m: Vec<Vec<f64>> = (0..rows)
+        .map(|i| {
+            (0..cols)
+                .map(|j| match kind {
+                    0 | 1 => rng.gen_i64_inclusive(-3, 3) as f64,
+                    2 => rng.gen_i64_inclusive(-999, 999) as f64 / 100.0,
+                    3 => {
+                        let h = 1.0 / (i + j + 1) as f64;
+                        format!("{h:.15}").parse().unwrap_or(h)
+                    }
+                    4 => {
+                        let e = *rng.pick(&[1e-10, 1e10, 1.0, 1e-300, 1e300, 1e150]);
+                        rng.gen_i64_inclusive(-9, 9) as f64 * e
+                    }
+                    _ => typed_number(rng).clamp(-1e6, 1e6),
+                })
+                .collect()
+        })
+        .collect();
+    if rows >= 2 && rng.chance(0.25) {
+        let (a, b) = (rng.gen_range(rows), rng.gen_range(rows));
+        let factor = *rng.pick(&[1.0, 0.0, 2.0, -1.0, 1.0 + 2f64.powi(-40), 3.0]);
+        m[b] = m[a].iter().map(|x| x * factor).collect();
+    }
+    let mut out: Vec<Vec<Value>> = m
+        .into_iter()
+        .map(|r| r.into_iter().map(|x| hex_f64(if x.is_subnormal() { 0.0 } else { x })).collect())
+        .collect();
+    if rng.chance(0.03) {
+        let (i, j) = (rng.gen_range(rows), rng.gen_range(cols));
+        out[i][j] = rng.pick(&[Value::Null, json!("1"), Value::Bool(true)]).clone();
+    }
+    out
+}
+
+fn matrix(function: &str, rng: &mut Rng) -> Vec<Value> {
+    match function {
+        "MMULT" => {
+            let (r, k, c) = (1 + rng.gen_range(5), 1 + rng.gen_range(5), 1 + rng.gen_range(5));
+            let k2 = if rng.chance(0.05) { 1 + rng.gen_range(5) } else { k };
+            vec![
+                range(matrix_cells(rng, r, k)),
+                range(matrix_cells(rng, k2, c)),
+            ]
+        }
+        _ => {
+            let n = 1 + rng.gen_range(6);
+            let cols = if rng.chance(0.05) { 1 + rng.gen_range(6) } else { n };
+            vec![range(matrix_cells(rng, n, cols))]
+        }
+    }
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
     let edges = if family.ends_with("-edges") {
@@ -1047,6 +1309,8 @@ pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
         "lookup" => lookup(function, rng),
         "criteria" => criteria(function, rng, edges),
         "paired" => paired(function, rng, edges),
+        "cashflow" => cashflow(function, rng),
+        "matrix" => matrix(function, rng),
         _ => aggregate(function, rng, edges),
     }
 }
