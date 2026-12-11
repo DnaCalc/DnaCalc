@@ -885,7 +885,10 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                         serial_1900(year?, a.0, b.0)
                     } else if valid_day(test_year, b.0, a.0) {
                         serial_1900(year?, b.0, a.0)
-                    } else if (1..=12).contains(&b.0) {
+                    } else if (1..=12).contains(&b.0) && a.1 > 1 {
+                        // A one-digit year is no year: only "0/5" reaches here with one digit (any
+                        // other one-digit first number is a month), and Excel 16.0.20625 reads it
+                        // #VALUE! (VALUE, and #NUM! in IMPOWER; lane cbn1, IMPOWER fuzz cluster of 744).
                         serial_1900(full_year(a.0, a.1), b.0, 1)
                     } else {
                         Err(Unread::Rejected)
@@ -1125,6 +1128,8 @@ mod tests {
             ("feb 30", Ok(10990.0)),
             ("30/2", Ok(10990.0)),
             ("1/32", V),
+            // Excel 16.0.20625 through Touchstone (lane cbn1, 2026-12-11): no one-digit year.
+            ("0/5", V),
             ("2024/1/5 25:00", Ok(45297.041666666664)),
             ("12:30 pm 1 jan 2020", Ok(43831.520833333336)),
             ("1 3/2", Ok(2.5)),
