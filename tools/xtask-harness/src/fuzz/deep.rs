@@ -46,6 +46,13 @@ const TARGET_REQUEST_SECONDS: f64 = 4.0;
 const CONFIRM_RESERVE_SECONDS: f64 = 12.0;
 /// At most this many differences of one cause (cluster key) are asked again alone per visit.
 const CONFIRM_PER_CLUSTER: usize = 4;
+/// Refused cases of a visit asked of Excel alone, per fault and per visit (`ask_refused`).
+const REFUSED_ASKS_PER_FAULT: usize = 3;
+const REFUSED_ASKS_PER_VISIT: usize = 8;
+
+/// Our engine's refusals in a visit: per fault, the count and the first few cases, each with
+/// Excel's answer once `ask_refused` has asked it.
+type Refusals = BTreeMap<String, (usize, Vec<(FuzzCase, Option<String>)>)>;
 /// dc-4pn60: functions on which Excel's worker has hung until the deadline killed it (the old
 /// sweep: BETADIST 2,450 of 2,450 cases unread, GAMMA.DIST 91%, BETA.DIST 78%, ...). Measured on
 /// 2026-12-11 with single calls: BETADIST(0.5, a, 2) answers in 0.2 s for a up to 1e200 and did not
@@ -646,7 +653,7 @@ fn visit(opts: &Options) -> Result<(), String> {
     let mut counts = Counts::default();
     let mut envs: BTreeMap<String, Value> = BTreeMap::new();
     let mut differences: Vec<(FuzzCase, JudgedRow)> = Vec::new();
-    let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    let mut refusals: Refusals = BTreeMap::new();
     let (stop, confirmed_rows) = match prepare(opts) {
         Err(reason) => (reason, Vec::new()),
         Ok((_, client, cfg)) if opts.sheet => (
@@ -664,7 +671,7 @@ fn visit(opts: &Options) -> Result<(), String> {
                 &mut differences,
                 &mut refusals,
             );
-            if differences.is_empty() {
+            let confirmed = if differences.is_empty() {
                 (stop, Vec::new())
             } else {
                 match confirm(opts, &client, &cfg, &differences, &mut counts, &mut envs) {
@@ -674,9 +681,17 @@ fn visit(opts: &Options) -> Result<(), String> {
                         Vec::new(),
                     ),
                 }
+            };
+            // A visit stopped by Excel (a deadline kill or an error) asks it nothing more.
+            let excel_stopped =
+                confirmed.0.starts_with("deadline") || confirmed.0.starts_with("excel-error");
+            if !refusals.is_empty() && !excel_stopped {
+                ask_refused(opts, &client, &cfg, &mut refusals, &mut counts, &mut envs);
             }
+            confirmed
         }
     };
+    let refusals = refusal_examples(&refusals);
     write_visit(
         opts,
         &counts,
@@ -687,6 +702,70 @@ fn visit(opts: &Options) -> Result<(), String> {
         &stop,
         started,
     )
+}
+
+/// The visit file's refusal groups: per fault, the count and each kept case with our refusal and
+/// Excel's answer when it was asked (`excel` null otherwise).
+fn refusal_examples(refusals: &Refusals) -> BTreeMap<String, (usize, Vec<Value>)> {
+    refusals
+        .iter()
+        .map(|(fault, (count, cases))| {
+            let examples = cases
+                .iter()
+                .map(|(case, excel)| {
+                    json!({"args": case.args, "ours": case.prediction, "excel": excel})
+                })
+                .collect();
+            (fault.clone(), (*count, examples))
+        })
+        .collect()
+}
+
+/// Ask Excel, one call per request, the refused cases a visit kept (at most
+/// `REFUSED_ASKS_PER_FAULT` per fault and `REFUSED_ASKS_PER_VISIT` in all). A refusal stays our
+/// failure whatever Excel says; its answer goes in the visit file for the lane that fixes it
+/// (dc-4pn60: subnormal results, dc-rdyv3).
+fn ask_refused(
+    opts: &Options,
+    client: &Client,
+    cfg: &FuzzConfig,
+    refusals: &mut Refusals,
+    counts: &mut Counts,
+    envs: &mut BTreeMap<String, Value>,
+) {
+    let mut asked: Vec<(String, usize, FuzzCase)> = Vec::new();
+    for (fault, (_, cases)) in refusals.iter() {
+        for (index, (case, _)) in cases.iter().enumerate().take(REFUSED_ASKS_PER_FAULT) {
+            if asked.len() < REFUSED_ASKS_PER_VISIT {
+                let mut case = case.clone();
+                // Not a `fault:` prediction, so the oracle sends it; never judged as a match.
+                case.prediction = "refused-by-ours".to_owned();
+                asked.push((fault.clone(), index, case));
+            }
+        }
+    }
+    let cases: Vec<FuzzCase> = asked.iter().map(|(_, _, case)| case.clone()).collect();
+    let started = Instant::now();
+    let reply = ask_single_priority(
+        client,
+        &opts.function,
+        &cases,
+        1,
+        4,
+        Priority::Bulk,
+        Some(cfg),
+    );
+    counts.excel_seconds += started.elapsed().as_secs_f64();
+    counts.requests += cases.len();
+    let Ok(reply) = reply else {
+        return;
+    };
+    envs.extend(reply.envs);
+    for ((fault, index, _), judged) in asked.into_iter().zip(reply.rows) {
+        if let (Some(answer), Some((_, cases))) = (judged.excel_encoded, refusals.get_mut(&fault)) {
+            cases[index].1 = Some(answer);
+        }
+    }
 }
 
 type Prepared = (DomainSpec, Client, FuzzConfig);
@@ -1000,7 +1079,7 @@ fn run_cases(
     counts: &mut Counts,
     envs: &mut BTreeMap<String, Value>,
     differences: &mut Vec<(FuzzCase, JudgedRow)>,
-    refusals: &mut BTreeMap<String, (usize, Vec<Value>)>,
+    refusals: &mut Refusals,
 ) -> String {
     let context = super::oracle::invocation_for(cfg);
     let mut source = match Source::new(opts, spec) {
@@ -1066,8 +1145,8 @@ fn run_cases(
                 counts.refused += 1;
                 let entry = refusals.entry(fault.to_owned()).or_default();
                 entry.0 += 1;
-                if entry.1.len() < 3 {
-                    entry.1.push(Value::Array(case.args.clone()));
+                if entry.1.len() < REFUSED_ASKS_PER_FAULT {
+                    entry.1.push((case.clone(), None));
                 }
             } else {
                 sendable.push(case);
@@ -1085,8 +1164,8 @@ fn run_cases(
                 counts.refused += 1;
                 let entry = refusals.entry(fault.to_owned()).or_default();
                 entry.0 += 1;
-                if entry.1.len() < 3 {
-                    entry.1.push(Value::Array(case.args.clone()));
+                if entry.1.len() < REFUSED_ASKS_PER_FAULT {
+                    entry.1.push((case.clone(), None));
                 }
                 continue;
             }
@@ -2010,6 +2089,39 @@ mod tests {
             .collect();
         assert_eq!(keys, again);
         assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+    }
+
+    /// A refusal group in the visit file keeps each case with our refusal and Excel's answer,
+    /// null for a case Excel was not asked.
+    #[test]
+    fn refusal_examples_carry_excel_answers_where_asked() {
+        let case = |x: &str| FuzzCase {
+            id: x.to_owned(),
+            region: "r".to_owned(),
+            round: 0,
+            args: vec![json!(x)],
+            prediction: "fault:NotImplemented".to_owned(),
+            trace: RouteTrace::default(),
+            outcome_class: String::new(),
+        };
+        let mut refusals: Refusals = BTreeMap::new();
+        refusals.insert(
+            "fault:NotImplemented".to_owned(),
+            (
+                5,
+                vec![
+                    (case("a"), Some("0x0000000000000000".to_owned())),
+                    (case("b"), None),
+                ],
+            ),
+        );
+        let groups = refusal_examples(&refusals);
+        let (count, examples) = &groups["fault:NotImplemented"];
+        assert_eq!(*count, 5);
+        assert_eq!(examples[0]["excel"], json!("0x0000000000000000"));
+        assert_eq!(examples[0]["ours"], json!("fault:NotImplemented"));
+        assert_eq!(examples[1]["args"], json!(["b"]));
+        assert!(examples[1]["excel"].is_null());
     }
 
     #[test]
