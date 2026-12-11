@@ -34,7 +34,7 @@ use touchstone_client::{Client, Priority};
 
 const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
 [--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
-[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME>] [--dry]";
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <aggregate|lookup|criteria>] [--dry]";
 
 /// Excel requests never carry more calls than this (the plan's measured bulk request).
 const MAX_REQUEST: usize = 62_500;
@@ -90,10 +90,9 @@ const MAX_DUPLICATE_DRAWS: usize = 2_000;
 fn deep_skip_reason(function: &str) -> Option<&'static str> {
     match function {
         "RAND" | "RANDBETWEEN" | "RANDARRAY" | "NOW" | "TODAY" => Some("volatile"),
+        // ROWS, COLUMNS, AREAS and ISREF read only the shape or kind of their argument.
         "OFFSET" | "ISFORMULA" | "FORMULATEXT" | "PHONETIC" | "EUROCONVERT" | "ROW" | "COLUMN"
-        | "ROWS" | "COLUMNS" | "SHEET" | "SHEETS" | "INDIRECT" | "AREAS" | "ISREF" => {
-            Some("needs-sheet")
-        }
+        | "SHEET" | "SHEETS" | "INDIRECT" => Some("needs-sheet"),
         _ => None,
     }
 }
@@ -116,6 +115,8 @@ struct Options {
     recipe: Option<(PathBuf, String)>,
     /// Evaluate ours only, no Excel: print the time distribution and the slowest cases.
     dry: bool,
+    /// Designed range and array cases (`deep_shapes.rs`) instead of the domain generators.
+    shapes: Option<String>,
 }
 
 impl Options {
@@ -136,6 +137,7 @@ impl Options {
             rev: "unknown".to_owned(),
             recipe: None,
             dry: false,
+            shapes: None,
         };
         let mut recipe_file = None;
         let mut batch = None;
@@ -167,6 +169,7 @@ impl Options {
                 "--rev" => opts.rev = value.clone(),
                 "--recipe" => recipe_file = Some(PathBuf::from(value)),
                 "--batch" => batch = Some(value.clone()),
+                "--shapes" => opts.shapes = Some(value.clone()),
                 _ => return Err(format!("unknown option {flag}\n{USAGE}")),
             }
         }
@@ -181,11 +184,13 @@ impl Options {
         Ok(opts)
     }
 
-    /// The progress line's seed column: the number, or the designed batch's name.
+    /// The progress line's seed column: the number, the designed batch's name, or
+    /// `shapes/<family>/<seed>`.
     fn seed_label(&self) -> String {
-        match &self.recipe {
-            Some((_, batch)) => batch.clone(),
-            None => self.seed.to_string(),
+        match (&self.recipe, &self.shapes) {
+            (Some((_, batch)), _) => batch.clone(),
+            (None, Some(family)) => format!("shapes/{family}/{}", self.seed),
+            (None, None) => self.seed.to_string(),
         }
     }
 }
@@ -209,6 +214,8 @@ struct Counts {
     /// Rows held back because Excel is known to hang on them (`excel_hang_risk`).
     held: usize,
     held_examples: Vec<Value>,
+    /// Rows Excel answered that could not be read, by reason.
+    unread_reasons: BTreeMap<String, (usize, Vec<Value>)>,
     requests: usize,
     excel_seconds: f64,
     ours_seconds: f64,
@@ -353,13 +360,59 @@ fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
 enum Source<'a> {
     Domain(Drawer<'a>),
     Recipe(RecipeRows),
+    Shapes {
+        family: String,
+        rng: Rng,
+        next_id: usize,
+    },
 }
 
 impl Source<'_> {
+    fn new<'a>(opts: &Options, spec: &'a DomainSpec) -> Result<Source<'a>, String> {
+        if let Some((file, name)) = &opts.recipe {
+            let mut rows = RecipeRows::open(file, name, &opts.function)?;
+            rows.next = (opts.skip as u64).min(rows.batch.len());
+            return Ok(Source::Recipe(rows));
+        }
+        if let Some(family) = &opts.shapes {
+            if !super::deep_shapes::family_has(family, &opts.function) {
+                return Err(format!(
+                    "shapes family {family} has no cases for {}",
+                    opts.function
+                ));
+            }
+            let tag = format!("deep-shapes|{family}|{}", opts.function);
+            return Ok(Source::Shapes {
+                family: family.clone(),
+                rng: Rng::from_seed_and_tag(opts.seed, &tag),
+                next_id: 0,
+            });
+        }
+        Ok(Source::Domain(Drawer::new(spec, opts.seed)))
+    }
+
     fn draw(&mut self, function: &str, want: usize) -> Result<Vec<FuzzCase>, String> {
         match self {
             Source::Domain(drawer) => Ok(drawer.draw(want)),
             Source::Recipe(rows) => rows.draw(function, want),
+            Source::Shapes {
+                family,
+                rng,
+                next_id,
+            } => Ok((0..want)
+                .map(|_| {
+                    *next_id += 1;
+                    FuzzCase {
+                        id: format!("deep-{function}-{family}-{next_id}"),
+                        region: format!("shapes/{family}"),
+                        round: 0,
+                        args: super::deep_shapes::generate(family, function, rng),
+                        prediction: String::new(),
+                        trace: RouteTrace::default(),
+                        outcome_class: String::new(),
+                    }
+                })
+                .collect()),
         }
     }
 }
@@ -483,10 +536,7 @@ fn dry(opts: &Options) -> Result<(), String> {
     let hints = super::hints::load_default_hints()?;
     let spec = DomainSpec::for_function_with_hints(&opts.function, &hints)?;
     let context = super::steer::touchstone_bulk_context();
-    let mut source = match &opts.recipe {
-        None => Source::Domain(Drawer::new(&spec, opts.seed)),
-        Some((file, name)) => Source::Recipe(RecipeRows::open(file, name, &opts.function)?),
-    };
+    let mut source = Source::new(opts, &spec)?;
     let mut times: Vec<(f64, Vec<Value>, String)> = Vec::new();
     while times.len() < opts.cases {
         let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(MAX_REQUEST))?;
@@ -575,21 +625,18 @@ fn run_cases(
     refusals: &mut BTreeMap<String, (usize, Vec<Value>)>,
 ) -> String {
     let context = super::oracle::invocation_for(cfg);
-    let mut source = match &opts.recipe {
-        None => Source::Domain(Drawer::new(spec, opts.seed)),
-        Some((file, name)) => match RecipeRows::open(file, name, &opts.function) {
-            Ok(mut rows) => {
-                rows.next = (opts.skip as u64).min(rows.batch.len());
-                Source::Recipe(rows)
-            }
-            Err(error) => return format!("error:recipe {}", one_line(&error)),
-        },
+    let mut source = match Source::new(opts, spec) {
+        Ok(source) => source,
+        Err(error) => return format!("error:recipe {}", one_line(&error)),
     };
     // Resume a seed where an earlier visit stopped: the same draws, discarded unevaluated.
-    if let Source::Domain(drawer) = &mut source {
+    if !matches!(source, Source::Recipe(_)) {
         let mut skipped = 0usize;
         while skipped < opts.skip {
-            let drawn = drawer.draw((opts.skip - skipped).min(MAX_REQUEST)).len();
+            let drawn = match source.draw(&opts.function, (opts.skip - skipped).min(MAX_REQUEST)) {
+                Ok(cases) => cases.len(),
+                Err(error) => return format!("error:recipe {}", one_line(&error)),
+            };
             if drawn == 0 {
                 return "generator-exhausted".to_owned();
             }
@@ -883,7 +930,22 @@ fn tally(
             differences.push((case, judged));
         }
         RowOutcome::HarnessFault { .. } => counts.refused += 1,
-        RowOutcome::Unread { .. } | RowOutcome::Crashed { .. } => counts.unread += 1,
+        RowOutcome::Unread { reason } => {
+            counts.unread += 1;
+            let entry = counts.unread_reasons.entry(one_line(reason)).or_default();
+            entry.0 += 1;
+            if entry.1.len() < 2 {
+                entry.1.push(Value::Array(case.args.clone()));
+            }
+        }
+        RowOutcome::Crashed { detail } => {
+            counts.unread += 1;
+            counts
+                .unread_reasons
+                .entry(format!("crashed: {}", one_line(detail)))
+                .or_default()
+                .0 += 1;
+        }
     }
 }
 
@@ -996,7 +1058,7 @@ fn write_visit(
     }
     // One summary per visit with at least one difference or refusal: the causes, their counts and
     // one example each, for the person who files beads.
-    if !differences.is_empty() || !refusals.is_empty() || counts.held > 0 {
+    if !differences.is_empty() || !refusals.is_empty() || counts.held > 0 || counts.unread > 0 {
         let dir = opts.out_dir.join("visits");
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut clusters: BTreeMap<String, (usize, usize, Value)> = BTreeMap::new();
@@ -1037,6 +1099,7 @@ fn write_visit(
                 "fault": fault, "count": n, "examples": examples,
             })).collect::<Vec<_>>(),
             "held": {"count": counts.held, "examples": counts.held_examples},
+            "unread": counts.unread_reasons,
         });
         let path = dir.join(format!(
             "{}-{}-{}.json",
