@@ -390,6 +390,10 @@ pub(crate) fn beta_inv_kernel(
     upper: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
+    // Computed probabilities enter the worksheet inverse from 2^-1026 (dc-0nrwp).
+    if crate::catalogue::excel_hi16_zero(probability) {
+        return Err(WorksheetErrorCode::Num);
+    }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
     let z = beta_inv_unit_root(probability, alpha, beta)?;
     Ok(flush_subnormal(excel_x87_add(
@@ -2371,6 +2375,10 @@ mod tests {
         assert_eq!(eval("BETAINV", &[f(0.5), f(20.0), n(CUT_OK)]), Ok(HALF));
         assert_eq!(eval("BETAINV", &[f(0.5), f(20.0), n(CUT_NUM)]), Err(WorksheetErrorCode::Num));
         assert_eq!(eval("BETA.INV", &[f(0.5), n(CUT_OK), f(20.0)]), Err(WorksheetErrorCode::Num));
+        for name in ["BETA.INV", "BETAINV"] {
+            assert_eq!(eval(name, &[n(CUT_NUM), f(10.0), f(0.2)]), Err(WorksheetErrorCode::Num));
+            assert_eq!(eval(name, &[n(CUT_OK), f(10.0), f(0.2)]), Ok(0x398d_95c4_a924_1911));
+        }
 
         // GAMMA.INV / GAMMAINV accept subnormals below 2^-1026
         assert_eq!(eval("GAMMA.INV", &[f(0.5), n(DBL_MIN), f(1.0)]), Ok(ZERO));
