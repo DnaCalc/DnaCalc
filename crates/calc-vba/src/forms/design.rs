@@ -172,6 +172,22 @@ pub struct ControlDesign {
     pub max: i32,
     pub small_change: i32,
     pub large_change: i32,
+    /// A ScrollBar's or SpinButton's orientation: -1 automatic (by shape), 0 vertical, 1
+    /// horizontal (`fmOrientation`).
+    pub orientation: i32,
+    /// A MultiPage's pages or a TabStrip's tabs, in order.
+    pub pages: Vec<PageDesign>,
+    /// For a control on a MultiPage (its `parent`), the page it is on.
+    pub page: Option<usize>,
+}
+
+/// One page of a MultiPage or tab of a TabStrip (MS-OFORMS 2.2.6, 2.2.9).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageDesign {
+    pub name: String,
+    pub caption: String,
+    pub tip: String,
+    pub accelerator: Option<char>,
 }
 
 impl ControlDesign {
@@ -232,6 +248,9 @@ impl ControlDesign {
             max: 32767,
             small_change: 1,
             large_change: 1,
+            orientation: -1,
+            pages: Vec::new(),
+            page: None,
         }
     }
 }
