@@ -11,6 +11,7 @@ pub fn workbook() -> Vec<u8> {
             kind: SourceModuleKind::Workbook,
             source: "Private Sub Workbook_Open()\n\
                        RecordWorkbookNames\n\
+                       PlaceLegacyMenu\n\
                        Application.OnKey \"+^H\", \"MarkShortcut\"\n\
                        Application.OnKey \"^+k\", \"MarkShortcut\"\n\
                      End Sub\n\
@@ -31,6 +32,7 @@ pub fn workbook() -> Vec<u8> {
                        If ThisWorkbook.IsAddin Then\n\
                          opened = ThisWorkbook.Name & \"|\" & ActiveWorkbook.Name & \"|\" & Workbooks.Count\n\
                          ActiveWorkbook.Worksheets(1).Range(\"B1\").Value2 = 42\n\
+                         ActiveWorkbook.Worksheets(1).Range(\"D6\").Value2 = CDbl(Now)\n\
                        End If\n\
                      End Sub\n\
                      Public Function AddinOpenState() As String\n\
@@ -61,6 +63,24 @@ pub fn workbook() -> Vec<u8> {
                      Public Sub ChangeRibbonText(ByVal control As Office.IRibbonControl, ByVal text As String)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C4\").Value2 = text\n\
                      End Sub\n\
+                     Public Sub PlaceLegacyMenu()\n\
+                       Dim toolbar As Office.CommandBar\n\
+                       Dim menu As Office.CommandBarPopup\n\
+                       Dim button As Office.CommandBarButton\n\
+                       Set toolbar = Application.CommandBars.Item(\"Worksheet Menu Bar\")\n\
+                       Set menu = toolbar.Controls.Add(Type:=10, Temporary:=True)\n\
+                       menu.Caption = \"Legacy Witness\"\n\
+                       Set button = menu.Controls.Add(Type:=1, Temporary:=True)\n\
+                       button.Caption = \"Record Menu\"\n\
+                       button.OnAction = \"'\" & ThisWorkbook.Name & \"'!MarkLegacyMenu\"\n\
+                       Set button = menu.Controls.Add(Type:=1, Temporary:=True)\n\
+                       button.Caption = \"Disabled Command\"\n\
+                       button.OnAction = \"'\" & ThisWorkbook.Name & \"'!MarkLegacyMenu\"\n\
+                       button.Enabled = False\n\
+                     End Sub\n\
+                     Public Sub MarkLegacyMenu()\n\
+                       ActiveWorkbook.Worksheets(1).Range(\"C5\").Value2 = 111\n\
+                     End Sub\n\
                      Public Sub InitializeOlderRibbon(ByVal ribbon As Object)\n\
                        ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = 103\n\
                      End Sub\n",
@@ -81,6 +101,10 @@ pub fn workbook() -> Vec<u8> {
           </tab></tabs></ribbon>
         </customUI>"#),
     }).unwrap();
+    as_addin(bytes)
+}
+
+pub(crate) fn as_addin(bytes: Vec<u8>) -> Vec<u8> {
     let source = Arc::new(MemorySource::new(bytes));
     let doc = calc_doc::open(source, &OpenPolicy::default()).unwrap();
     let plan = calc_doc::prepare_save(&doc.snapshot(), &SavePolicy {

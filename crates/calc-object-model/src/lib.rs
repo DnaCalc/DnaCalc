@@ -34,6 +34,7 @@
 #![warn(missing_docs)]
 
 pub mod classes;
+pub mod command_bars;
 pub mod descriptor;
 pub mod events;
 pub mod geometry;

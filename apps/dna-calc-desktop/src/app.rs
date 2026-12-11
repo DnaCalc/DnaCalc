@@ -786,7 +786,7 @@ impl App {
             }
             AddinCommand::Load(path) => self.load_addin(std::path::Path::new(path)),
             AddinCommand::LoadVba(..) => Err("Use the desktop add-in picker to load the file".into()),
-            AddinCommand::RibbonAction(..) => Err("This add-in has no workbook ribbon controls".into()),
+            AddinCommand::RibbonAction(..) | AddinCommand::LegacyMenuAction(..) => Err("This add-in has no workbook ribbon controls".into()),
             AddinCommand::Unload(path) => self.unload_addin(std::path::Path::new(path)),
         }
     }

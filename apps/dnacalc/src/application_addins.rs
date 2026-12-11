@@ -160,7 +160,7 @@ impl VbaAddins {
     }
 }
 
-fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
+pub(crate) fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
     if let Some(existing) = tabs.iter_mut().find(|tab| tab.addin == incoming.addin && tab.id == incoming.id) {
         existing.groups.append(&mut incoming.groups);
     } else {
