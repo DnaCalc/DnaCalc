@@ -19779,6 +19779,65 @@ fn dc_xki2a__auto_filter_uses_displayed_file_values_without_calculating() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_columns_add_appends_and_shifts_cells_in_the_table_rows() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Column5"], &["apple", "6"], &["pear", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    fill(&host, (4, 6), &[&["moving"]]);
+    fill(&host, (6, 6), &[&["fixed"]]);
+    fill(&host, (7, 8), &[&["=F4"]]);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(invoke(&model, &table, "ShowAutoFilter", vec![]), Ok(AutoValue::Bool(false))));
+
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let added = obj(invoke_kind(&model, &columns, "Add", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(text(&model, &added, "Name"), "Column6");
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 3);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    assert_eq!(text(&model, &table_range, "Address"), "$C$3:$E$5");
+    assert_eq!(text(&model, &range(&model, "E3"), "Value2"), "Column6");
+    assert_eq!(text(&model, &range(&model, "G4"), "Value2"), "moving");
+    assert_eq!(text(&model, &range(&model, "F6"), "Value2"), "fixed");
+    assert_eq!(text(&model, &range(&model, "H7"), "Formula"), "=G4");
+    assert!(matches!(invoke(&model, &range(&model, "F4"), "Value2", vec![]), Ok(AutoValue::Empty)));
+    assert!(matches!(invoke(&model, &table, "ShowAutoFilter", vec![]), Ok(AutoValue::Bool(false))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_columns_add_at_a_position_keeps_the_existing_columns_and_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host, (3, 3),
+        &[&["Item", "Quantity"], &["apple", "6"], &["pear", "7"]],
+    );
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(
+        &model, &table_range, "AutoFilter", InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text(">6")],
+    ).unwrap();
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let add = |position| invoke_kind(
+        &model, &columns, "Add", InvokeKind::Method, vec![AutoValue::I4(position)],
+    );
+    assert!(matches!(add(0), Err(AutoError::Excel { .. })));
+    let added = obj(add(2).unwrap());
+    assert_eq!(text(&model, &added, "Name"), "Column1");
+    let session = host.session.borrow();
+    let table = &session.host().model().definitions().tables()[0];
+    assert_eq!(table.columns, ["Item", "Column1", "Quantity"]);
+    let filter = table.filter.as_ref().unwrap();
+    assert_eq!(filter.filtered_rows, [4].into());
+    assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [5]);
+    drop(session);
+    assert!(matches!(invoke(&model, &range(&model, "E5"), "Value2", vec![]), Ok(AutoValue::R8(7.0))));
+    assert!(matches!(invoke(&model, &range(&model, "D5"), "Value2", vec![]), Ok(AutoValue::Empty)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     let (host, model, sheet) = blank_report();
     fill(

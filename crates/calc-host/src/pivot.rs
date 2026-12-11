@@ -1468,6 +1468,7 @@ pub(crate) fn cell_shift_beside_pivots(
     area: GridArea,
     tail: GridArea,
     down: bool,
+    edited_source: Option<&calc_doc_model::Table>,
 ) -> Result<bool, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16); nothing changed");
     let state = host.model().definitions().pivots();
@@ -1493,6 +1494,15 @@ pub(crate) fn cell_shift_beside_pivots(
             unmeasured("Shifting cells beside a pivot whose source cannot be read is not modelled")
         })?;
         if !overlaps(source, tail) {
+            continue;
+        }
+        // A pivot bound to the edited table picks up inserted columns on refresh (m7
+        // tbl-col-add-pos1 and tbl-col-add-pos3). Its saved source name stays the same.
+        if edited_source.is_some_and(|table| {
+            cache.source_name.as_deref().is_some_and(|name| {
+                table.name.eq_ignore_ascii_case(name) || table.display_name.eq_ignore_ascii_case(name)
+            })
+        }) {
             continue;
         }
         let spans = area.first().column() <= source.first().column()

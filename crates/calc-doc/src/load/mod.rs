@@ -1027,13 +1027,19 @@ impl LoadedWorkbook {
 
     /// Whether a rectangular shift can preserve this sheet's position metadata today.
     pub fn cell_shift_metadata_supported(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, false)
+        self.cell_position_metadata_supported(sheet, false, false, false)
     }
 
     /// [`Self::cell_shift_metadata_supported`] for a shift whose caller has checked every pivot table and cache
     /// itself (dc-8wp.16): the sheet's pivot table relationships do not refuse it; the pivot parts are not changed.
     pub fn cell_shift_metadata_supported_beside_pivots(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, true)
+        self.cell_position_metadata_supported(sheet, false, true, false)
+    }
+
+    /// Validate the imported table parts for a cell shift that also edits one table.
+    /// The caller checks whether the shift intersects any other table or pivot.
+    pub fn table_cell_shift_metadata_supported(&self, sheet: SheetId, pivots_checked: bool) -> bool {
+        self.cell_position_metadata_supported(sheet, false, pivots_checked, true)
     }
 
     fn cell_position_metadata_supported(
@@ -1041,6 +1047,7 @@ impl LoadedWorkbook {
         sheet: SheetId,
         sorting: bool,
         pivots_checked: bool,
+        check_tables: bool,
     ) -> bool {
         let review_supported = sorting
             && self
@@ -1049,8 +1056,8 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
-        let tables_supported = sorting
-            && tables::sorting_supported(
+        let tables_supported = check_tables
+            && tables::position_metadata_supported(
                 &self.package,
                 sheet.part().name(),
                 sheet.id(),
@@ -1131,7 +1138,7 @@ impl LoadedWorkbook {
     /// Source text records follow the canonical row permutation. Unknown cell attributes,
     /// formula storage and positional objects still refuse before mutation.
     pub fn cell_sort_metadata_supported(&self, sheet: SheetId) -> bool {
-        if !self.cell_position_metadata_supported(sheet, true, false) {
+        if !self.cell_position_metadata_supported(sheet, true, false, true) {
             return false;
         }
         let Some(sheet) = self.sheet(sheet) else {
