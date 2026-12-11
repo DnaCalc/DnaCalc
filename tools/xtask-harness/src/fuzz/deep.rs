@@ -471,6 +471,21 @@ fn one_line(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ")
 }
 
+/// The kind of one case argument, for grouping refusals by cause (`--dry`).
+fn arg_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "blank",
+        Value::Bool(_) => "bool",
+        Value::String(_) if super::rng::parse_hex_bits(value).is_some() => "num",
+        Value::String(_) => "text",
+        Value::Array(_) => "array",
+        Value::Object(map) if map.contains_key("range") => "range",
+        Value::Object(map) if map.contains_key("error") => "error",
+        Value::Object(map) if map.contains_key("literal") => "literal",
+        _ => "other",
+    }
+}
+
 pub fn run(raw: &[String]) -> ExitCode {
     if let [flag, dir] = raw {
         if flag == "--rejudge" {
@@ -690,6 +705,27 @@ fn dry(opts: &Options) -> Result<(), String> {
         println!(
             "{}",
             json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours})
+        );
+    }
+    // dc-4pn60 (2): a refusal by our engine is our failure. Group them by fault and argument
+    // kinds, so each cause shows once with its count and a few examples.
+    let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    for (_, args, ours) in times.iter().filter(|t| t.2.starts_with("fault:")) {
+        let kinds: Vec<&str> = args.iter().map(arg_kind).collect();
+        let entry = refusals
+            .entry(format!("{ours} [{}]", kinds.join(",")))
+            .or_default();
+        entry.0 += 1;
+        if entry.1.len() < 3 {
+            entry.1.push(Value::Array(args.clone()));
+        }
+    }
+    let mut refusals: Vec<_> = refusals.into_iter().collect();
+    refusals.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    for (key, (count, examples)) in refusals {
+        println!(
+            "{}",
+            json!({"refused": key, "count": count, "examples": examples})
         );
     }
     Ok(())

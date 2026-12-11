@@ -1,0 +1,114 @@
+gen 1
+# Designed batches, fifth set (lane fzb1, dc-gp8ef, 2026-12-11): the fix lanes' lessons of
+# 2026-12-11 morning, carried to the sibling functions that share the code or the arithmetic.
+# Each claim names the bead the lesson comes from.
+
+batch lesson/incbeta-huge-a-cumulative
+  claim  exhaustive: dc-j9k.821 (TOMS 708 bup's shift sum overflows with one shape beside 2^52 and the other below 41; Excel #NUM! to the swap) for the cumulative beta siblings: a within 8 of 2^52, 4.5e15 and 2^53, b 1..40, x 0.01..0.99 as typed
+  call   BETA.DIST(x, a, b, TRUE)
+  call   BETADIST(x, a, b)
+  c    = list 4503599627370496 4500000000000000 9007199254740992
+  d    = ints -8..8 step 2
+  a    = c + d
+  b    = ints 1..40
+  x    = dec 0.01..0.99 step 0.01
+  space  c * d * b * x
+
+batch lesson/incbeta-huge-trials
+  claim  exhaustive: dc-j9k.821 for the discrete siblings: trials or successes within 8 of 2^52, 4.5e15 and 2^53, counts 0..40, p 0.01..0.99 as typed
+  call   NEGBINOM.DIST(k, n, p, TRUE)
+  call   BINOM.DIST(k, n, p, TRUE)
+  call   BINOMDIST(k, n, p, TRUE)
+  c    = list 4503599627370496 4500000000000000 9007199254740992
+  d    = ints -8..8 step 2
+  n    = c + d
+  k    = ints 0..40
+  p    = dec 0.01..0.99 step 0.01
+  space  c * d * k * p
+
+batch lesson/incbeta-huge-df
+  claim  exhaustive: dc-j9k.821 for F and T: one degree of freedom beside 2^52 or 2^53, the other 1..40, x as typed
+  call   F.DIST(x, a, b, TRUE)
+  call   F.DIST.RT(x, a, b)
+  call   FDIST(x, a, b)
+  c    = list 4503599627370496 9007199254740992
+  d    = ints -4..4 step 2
+  a    = c + d
+  b    = ints 1..40
+  x    = cat(dec 0.05..3.00 step 0.05, list 0.001 0.01 10 100)
+  space  c * d * b * x
+
+batch lesson/density-large-shapes-f
+  claim  sampled: dc-2ay1o (F density's dropped part near 2^-53: EXP of the dropped part, about 1 in 8,000 random densities tell it from 1 + dropped) at degrees 50..2000 and x 0.5..2
+  call   F.DIST(x, a, b, FALSE)
+  a    = randint 50..2000
+  b    = randint 50..2000
+  x    = uniform 0.5..2
+  space  sample 1000000 of (a, b, x) seed 1
+
+batch lesson/density-large-shapes-beta
+  claim  sampled: dc-2ay1o for the beta and gamma densities: shapes 50..2000, x within 0.05 of the mode
+  call   BETA.DIST(x, a, b, FALSE)
+  a    = randint 50..2000
+  b    = randint 50..2000
+  j    = uniform -0.05..0.05
+  x    = clamp(a / (a + b) + j, 0.001, 0.999)
+  space  sample 1000000 of (a, b, j) seed 1
+
+batch lesson/density-large-shapes-gamma
+  claim  sampled: dc-2ay1o for the gamma density: shape 50..5000, scale 1, x 0.7..1.3 of the shape
+  call   GAMMA.DIST(x, a, 1, FALSE)
+  call   GAMMADIST(x, a, 1, FALSE)
+  a    = randint 50..5000
+  u    = uniform 0.7..1.3
+  x    = a * u
+  space  sample 1000000 of (a, u) seed 1
+
+batch lesson/density-large-shapes-t-chisq
+  claim  sampled: dc-2ay1o for the t and chi-squared densities: degrees 50..5000
+  call   T.DIST(x, n, FALSE)
+  call   CHISQ.DIST(y, n, FALSE)
+  n    = randint 50..5000
+  x    = uniform -4..4
+  u    = uniform 0.7..1.3
+  y    = n * u
+  space  sample 1000000 of (n, x, u) seed 1
+
+batch lesson/masses-large-trials
+  claim  sampled: dc-2ay1o (the masses' correction dc-je54t is the same EXP of the dropped part) at large trials, counts near the mean
+  call   BINOM.DIST(k, n, p, FALSE)
+  call   BINOMDIST(k, n, p, FALSE)
+  call   NEGBINOM.DIST(k, n, p, FALSE)
+  n    = randint 100..100000
+  p    = uniform 0.05..0.95
+  j    = randint 0..200
+  k    = min(floor(n * p) + j - 100, n)
+  space  sample 1000000 of (n, p, j) seed 1
+
+batch lesson/erf-low-x-dyadic
+  claim  exhaustive: dc-j9k.6 (ERF below 0.5: Excel breaks the denominator's late Horner ties the other way) for the erf siblings: every multiple of 2^-17 in 0..0.5
+  call   ERF(x)
+  call   ERF.PRECISE(x)
+  call   ERFC(x)
+  call   ERFC.PRECISE(x)
+  j    = ints 1..65536
+  x    = j / 131072
+  space  j
+
+batch lesson/erf-low-x-typed
+  claim  exhaustive: dc-j9k.6 as a person types it: x 0.00001..0.50000 step 0.00001, both signs
+  call   ERF(x)
+  call   ERF.PRECISE(x)
+  call   ERFC(x)
+  call   ERFC.PRECISE(x)
+  x    = cat(dec 0.00001..0.50000 step 0.00001, dec -0.50000..-0.00001 step 0.00001)
+  space  x
+
+batch lesson/erf-low-z-normal
+  claim  exhaustive: dc-j9k.6 through the normal distribution (z / sqrt 2 below 0.5): z every multiple of 2^-16 in -0.75..0.75
+  call   NORM.S.DIST(z, TRUE)
+  call   NORMSDIST(z)
+  call   NORM.DIST(z, 0, 1, TRUE)
+  j    = ints -49152..49152
+  z    = j / 65536
+  space  j
