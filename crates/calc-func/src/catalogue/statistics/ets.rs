@@ -203,8 +203,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
     //    filled bin, else the start of the first such empty bin. Only the first few bins can
     //    qualify (the shortest interval must reach 90% of the start).
+    // Filled bins are tried fullest first, then in order (lane cbn1: four intervals (1, 1 + r,
+    // 1 - r, 1) at r = 0.02 .. 0.03 give 1, the start of the bin holding both 1s, though the
+    // first bin's start 1 - r also has every interval within 10%).
     let within = |x: f64| intervals.iter().all(|&d| d >= 0.9 * x && d <= 1.1 * x);
-    if let Some(bin) = filled.iter().find(|bin| within(start(bin.0))) {
+    let mut fullest: Vec<_> = filled.iter().collect();
+    fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
+    if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
         return Ok(earliest(&bin.1));
     }
     let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;

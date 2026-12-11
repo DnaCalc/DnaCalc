@@ -1866,7 +1866,11 @@ impl Connection {
         session.select_default();
         let stamp = session.host().skin_stamp();
         let mut state = self.host.borrow_mut();
-        *state.session_mut() = session;
+        // The runtime keeps the workbook's handle and identity, so a COM client or a macro of this
+        // workbook goes on reaching the file just opened (dc-7e5b6).
+        if !state.runtime.replace_session(state.workbook, session) {
+            return Err(invalid("The workbook has closed"));
+        }
         state.macros.reset_project();
         state.clock = clock;
         state.opened_at = stamp;

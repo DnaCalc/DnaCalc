@@ -104,6 +104,20 @@ impl HostRuntime {
         self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))
     }
 
+    /// Put `opened` in the place of workbook `id`'s session: a view opened another file in the workbook it shows.
+    /// Every caller of the workbook (the page, a COM client) keeps its handle and the workbook's identity; its
+    /// windows start as the opened file leaves them. False when the runtime holds no such workbook.
+    pub fn replace_session(&self, id: u64, mut opened: crate::HostSession) -> bool {
+        let Some(session) = self.session_of(id) else { return false };
+        opened.workbook_events.identity = session.borrow().events_identity();
+        self.open_providers.withdraw(id);
+        self.windows.forget(id);
+        let replaced = session.replace(opened);
+        self.bind_session(id, session);
+        drop(replaced);
+        true
+    }
+
     /// `Application.DisplayAlerts`: false when a caller asked the application not to ask the person
     /// (closing a changed workbook then discards its changes, as Excel's `Quit` does).
     pub fn display_alerts(&self) -> bool {

@@ -2528,6 +2528,8 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
         call("FORECAST.ETS.STAT", vec![y5.clone(), col(&t), n(8.0)])
     };
     exact(step4([1.0, 1.048, 0.952, 1.0]), 1.0);
+    // Filled bins fullest first: two bins of width 0.03 from 0.97, the second holding both 1s.
+    exact(step4([1.0, 1.03, 0.97, 1.0]), 1.0);
     exact(step4([1.05, 1.0, 1.0, 0.95]), 0.9999999999999998);
     exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
 }

@@ -568,6 +568,59 @@ pub(crate) fn auto_to_variant(
 }
 
 #[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn declared_office_dispatch_ids_reach_the_workbook_object_model() {
+        use calc_object_model::{ObjectKey, command_bars::CommandBars};
+
+        #[derive(Default)]
+        struct OfficeModel(CommandBars);
+
+        impl ObjectModel for OfficeModel {
+            fn application(&self) -> ObjectRef {
+                let interface = Descriptor::get().id("_Application").unwrap();
+                ObjectRef::new(interface, ObjectKey::Application)
+            }
+
+            fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+                self.0.invoke(self.application(), target, call, None)
+            }
+        }
+
+        let model = Rc::new(OfficeModel::default());
+        let application = wrap_object(model.clone(), model.application(), None, None);
+        let application = unwrap_model_object(&application.object_ref()).unwrap();
+        let bars = application
+            .invoke_late(Some("CommandBars"), InvokeKind::Get, &[], &[])
+            .unwrap();
+        let bars = unwrap_model_object(&bars.as_object_ref().unwrap()).unwrap();
+        let bar = bars
+            .invoke_late(
+                Some("Item"),
+                InvokeKind::Get,
+                &[Variant::from_string("Worksheet Menu Bar")],
+                &[None],
+            )
+            .unwrap();
+        let bar = unwrap_model_object(&bar.as_object_ref().unwrap()).unwrap();
+        let controls = Descriptor::get()
+            .member(bar.object.interface, "Controls", InvokeKind::Get)
+            .unwrap();
+        let controls = bar
+            .invoke_early_hal(controls.dispid, TypeLibMemberInvokeKind::PropertyGet, &[])
+            .unwrap();
+        let controls = unwrap_model_object(&controls.as_object_ref().unwrap()).unwrap();
+        let count = controls
+            .invoke_late(Some("Count"), InvokeKind::Get, &[], &[])
+            .unwrap();
+        assert_eq!(count.as_i32(), Some(9));
+    }
+}
+
+#[cfg(test)]
 mod array_tests {
     use super::*;
 
@@ -640,17 +693,22 @@ impl ModelObject {
             TypeLibMemberInvokeKind::PropertyPutRef => InvokeKind::Putref,
         };
         let (values, names) = unpack_dynamic_args(args);
-        if member_dispid >= crate::descriptor::APPLICATION_ALIAS_BASE {
-            let index = (member_dispid - crate::descriptor::APPLICATION_ALIAS_BASE) as usize;
-            let alias = crate::descriptor::application_alias_members(Descriptor::get())
-                .get(index)
+        let interface = self.object.interface;
+        if let Some(member) = lookup_member_by_dispid(interface, member_dispid, kind) {
+            return self.invoke_member(member, &values, &names);
+        }
+        // Office's declared dispatch IDs can be greater than our Application alias base.
+        let base = crate::descriptor::APPLICATION_ALIAS_BASE;
+        if kind == InvokeKind::Method
+            && member_dispid >= base
+            && d_is_application(interface)
+            && let Some(alias) = crate::descriptor::application_alias_members(Descriptor::get())
+                .get((member_dispid - base) as usize)
                 .copied()
-                .ok_or_else(|| fault(438, format!("unknown member dispid {member_dispid}")))?;
+        {
             return self.invoke_application_alias(alias, &values, &names);
         }
-        let member = lookup_member_by_dispid(self.object.interface, member_dispid, kind)
-            .ok_or_else(|| fault(438, format!("unknown member dispid {member_dispid}")))?;
-        self.invoke_member(member, &values, &names)
+        Err(fault(438, format!("unknown member dispid {member_dispid}")))
     }
 
     /// `Application.<name>(...)` for a worksheet-function name: the call `WorksheetFunction.<name>`
