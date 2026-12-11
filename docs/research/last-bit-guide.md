@@ -642,6 +642,11 @@ better program to protect a count.
   one by one as each rises above DBL_MIN (4.3668261 b, then 4.3668577 b from 3e4 DBL_MIN, ...),
   and the engine already had all of it. Score bit for bit on the rows Excel was asked.
 
+- Counting a variant on the recorded-difference rows alone (cbn1, ETS): those files hold only rows
+  that differed, so a variant cannot lose anything there. An uncentred seasonal start gained 26
+  recorded rows "with no losses" and lost 1,300 bank rows; judge the bank per row
+  (`cargo xtask witness judge --func F --bank full --trace rows.jsonl`) before reading a gain.
+
 ## Toolbox
 
 | Tool | Where | Use |
