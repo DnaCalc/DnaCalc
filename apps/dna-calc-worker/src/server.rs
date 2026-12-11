@@ -4783,6 +4783,7 @@ impl Server {
         for (index, failure) in failures.failures.into_iter().enumerate() {
             let event = match failure.event {
                 calc_host::WorkbookEvent::Open => "Workbook_Open",
+                calc_host::WorkbookEvent::ScheduledMacro => "Application.OnTime",
                 calc_host::WorkbookEvent::AfterCalculate => "AfterCalculate",
                 calc_host::WorkbookEvent::WorksheetChange { .. } => "Worksheet_Change",
                 calc_host::WorkbookEvent::WorksheetCalculate { .. } => "Worksheet_Calculate",

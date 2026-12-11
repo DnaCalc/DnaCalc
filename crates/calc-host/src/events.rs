@@ -24,6 +24,8 @@ pub enum WorkbookEvent {
         /// Areas written by the command on this worksheet.
         target: Vec<GridArea>,
     },
+    /// A scheduled Application.OnTime callback failed.
+    ScheduledMacro,
     /// A successful calculation evaluated formulas or was explicitly requested.
     AfterCalculate,
     /// The worksheet selection changed.
@@ -596,6 +598,11 @@ impl HostSession {
                 .as_ref()
                 .is_some_and(|current| Rc::ptr_eq(current, owner))
     }
+    /// Record the failure of an Application.OnTime callback for the workbook receiving it.
+    pub fn record_scheduled_macro_failure(&mut self, reason: String) {
+        self.record_event_failure(WorkbookEvent::ScheduledMacro, reason);
+    }
+
     fn record_event_failure(&mut self, event: WorkbookEvent, reason: String) {
         let state = &mut self.workbook_events;
         let sequence = state.next;

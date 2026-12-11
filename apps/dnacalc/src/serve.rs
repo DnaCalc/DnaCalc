@@ -1211,8 +1211,12 @@ impl Owner {
             _ => false,
         };
         if let Some(result) = self.runtime.run_due_scheduled_macro(ready) {
-            if let Err(why) = result && let Some(connection) = self.conns.get(&id) {
-                let _ = connection.out.send(Out::Fail(why.description()));
+            if let Err(error) = result
+                && let Some(entry) = self.conns.get_mut(&id).and_then(|conn| conn.channels.get_mut(&channel))
+            {
+                entry.with_workbook(&self.runtime, |_, session| {
+                    session.record_scheduled_macro_failure(error.description());
+                });
             }
             self.post_addin_workbook_changes();
         }
@@ -2097,6 +2101,7 @@ Public Sub ScheduleWitnesses()
     Application.OnTime cancelled, "WriteCancelled"
     Application.OnTime cancelled, "WriteCancelled", Schedule:=False
     Application.OnTime 45000 + (3 / 86400), "WriteExpired", 45000 + (4 / 86400)
+    Application.OnTime 45000 + (10 / 86400), "MissingWitness"
     Application.OnTime 45000 + (30 / 86400), "WriteUnloaded"
 End Sub
 
@@ -2149,7 +2154,7 @@ End Sub
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
-        let (out, _replies) = mpsc::channel();
+        let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
         owner.text(1, "hello", None).unwrap();
         owner.active = Some((1, 0));
@@ -2179,6 +2184,24 @@ End Sub
         let marker = vec![serde_json::json!(1.0), blank.clone(), blank.clone(), blank];
         assert_eq!(advance(&mut owner, 1.1), marker);
         assert_eq!(advance(&mut owner, 5.0), marker);
+        assert_eq!(advance(&mut owner, 10.1), marker);
+        let mut reported = false;
+        for packet in replies.try_iter() {
+            match packet {
+                Out::Fail(reason) => panic!("A scheduled VBA failure closed the carrier: {reason}"),
+                Out::Post(0, text, None) => {
+                    if let Ok(FromServer::Event(Event::WorkbookEventFailed { event, reason, .. })) =
+                        serde_json::from_str::<FromServer>(&text)
+                    {
+                        assert_eq!(event, "Application.OnTime");
+                        assert!(reason.contains("MissingWitness"), "{reason}");
+                        reported = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(reported, "The workbook received no scheduled macro failure");
         owner.addin_command(1, 0, AddinCommand::Unload(path)).unwrap();
         assert_eq!(advance(&mut owner, 31.0), marker);
         std::fs::remove_dir_all(directory).unwrap();
