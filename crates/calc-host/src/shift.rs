@@ -26,14 +26,15 @@ pub(crate) fn shift_cell_edits_from(
     prepare_shift(host, area, down, insert, from_after, None)
 }
 
-/// Shift a column's cells together with the caller's table definition edit.
-pub(crate) fn shift_table_column_cells(
+/// Shift a table row or column together with the caller's table definition edit.
+pub(crate) fn shift_table_cells(
     host: &HostState,
     area: GridArea,
     table: &calc_doc_model::Table,
+    down: bool,
     insert: bool,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_shift(host, area, false, insert, false, Some(table))
+    prepare_shift(host, area, down, insert, false, Some(table))
 }
 
 fn prepare_shift(

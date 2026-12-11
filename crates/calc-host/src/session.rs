@@ -1713,6 +1713,13 @@ impl HostSession {
                         down: false,
                         insert: matches!(change, crate::TableChange::InsertColumn { .. }),
                     }),
+                    crate::WorkbookCommand::Table {
+                        change: crate::TableChange::ShiftRow { cells, insert, .. }, ..
+                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
+                        area: *cells,
+                        down: true,
+                        insert: *insert,
+                    }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
                     _ => None,
                 };

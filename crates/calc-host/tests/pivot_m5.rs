@@ -1053,6 +1053,51 @@ fn dc_7f3k6__table_column_delete_moves_the_row_band_and_refreshes_the_pivot() {
     assert_eq!(dna_cells(&reopened, out), excel_cells(id, out));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__table_row_add_and_delete_move_the_column_band_and_refresh_the_pivot() {
+    for (id, row, region) in [
+        ("tbl-add-listrow", 15, Some("West")),
+        ("tbl-add-listrow-existing-keys", 15, Some("North")),
+        ("tbl-del-listrow", 7, None),
+    ] {
+        let insert = region.is_some();
+        let want = excel(id);
+        let mut book = open(BASE_TABLE);
+        let src = sheet(&book, "Src");
+        let table = &book.host().model().definitions().tables()[0];
+        let cells = GridArea::new(
+            at(src, &format!("B{row}")), at(src, &format!("E{row}")),
+        ).unwrap();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+            revision: book.host().revision().get(),
+            change: calc_host::TableChange::ShiftRow { part: table.part.clone(), cells, insert },
+        }));
+        assert!(receipt.accepted(), "{id}: {receipt:?}");
+        if let Some(region) = region {
+            for (address, value) in [("B15", region), ("C15", "Alpha"), ("D15", "500"), ("E15", "9")] {
+                let receipt = book.dispatch(SkinIntent::EnterCell { at: at(src, address), text: value.into() });
+                assert!(receipt.accepted(), "{id} {address}: {receipt:?}");
+            }
+        }
+        let table = &book.host().model().definitions().tables()[0];
+        assert_eq!(format!("{}={}", table.name, a1(table.area)), want.tables[1], "{id}");
+        assert_eq!(pivot_now(&book), want.pivots[1], "{id}");
+        let source = GridArea::new(at(src, "A1"), at(src, "I19")).unwrap();
+        assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "1", "Src", source), "{id}: before refresh");
+        refresh(&mut book).unwrap();
+        assert_eq!(pivot_now(&book), want.pivots[2], "{id}");
+        let out = area_on(&want.pivots[2], sheet(&book, "Out"));
+        assert_eq!(dna_cells(&book, out), excel_cells(id, out), "{id}");
+        assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "2", "Src", source), "{id}");
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let reopened = open(&saved);
+        assert_eq!(pivot_now(&reopened), want.pivots[3], "{id}: reopened");
+        assert_eq!(dna_cells(&reopened, out), excel_cells(id, out), "{id}: reopened");
+    }
+}
+
 /// (scenario, workbook, change, first column, count): a column edit on the source sheet, then a refresh.
 const COLUMN_EDITS: &[(&str, bool, char, u32, u32)] = &[
     // A worksheet-range source Src!B2:E14 (Region, Product, Amount, Units).

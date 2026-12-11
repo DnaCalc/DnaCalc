@@ -19898,6 +19898,37 @@ fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_rows_add_returns_the_row_and_honors_position_and_blank_below() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Units"], &["apple", "6"], &["pear", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    fill(&host, (7, 4), &[&["marker"]]);
+    fill(&host, (7, 5), &[&["outside"]]);
+    let rows = obj(invoke(&model, &table, "ListRows", vec![]).unwrap());
+    let add = |args| obj(invoke_kind(&model, &rows, "Add", InvokeKind::Method, args).unwrap());
+    let address = |row| text(&model, &obj(invoke(&model, row, "Range", vec![]).unwrap()), "Address");
+    let appended = add(vec![AutoValue::Missing, AutoValue::Bool(false)]);
+    assert_eq!(address(&appended), "$C$6:$D$6");
+    assert_eq!(text(&model, &range(&model, "D7"), "Value2"), "marker");
+    let inserted = add(vec![AutoValue::I4(2)]);
+    assert_eq!(address(&inserted), "$C$5:$D$5");
+    assert_eq!(text(&model, &range(&model, "C6"), "Value2"), "pear");
+    assert_eq!(text(&model, &range(&model, "D8"), "Value2"), "marker");
+    assert_eq!(text(&model, &range(&model, "E7"), "Value2"), "outside");
+    let same_row = obj(invoke(&model, &rows, "Item", vec![AutoValue::I4(2)]).unwrap());
+    assert_eq!(address(&same_row), "$C$5:$D$5");
+    invoke_kind(&model, &same_row, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(int(invoke(&model, &rows, "Count", vec![]).unwrap()), 3);
+    assert_eq!(text(&model, &range(&model, "C5"), "Value2"), "pear");
+    assert_eq!(text(&model, &range(&model, "D7"), "Value2"), "marker");
+    assert_eq!(text(&model, &range(&model, "E7"), "Value2"), "outside");
+    let appended_over_value = add(vec![AutoValue::Missing, AutoValue::Bool(false)]);
+    assert_eq!(address(&appended_over_value), "$C$7:$D$7");
+    assert_eq!(text(&model, &range(&model, "D8"), "Value2"), "marker");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
     let (host, model, sheet) = blank_report();
     fill(
