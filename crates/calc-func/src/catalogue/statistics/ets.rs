@@ -2333,9 +2333,9 @@ pub(super) fn evaluate(
     let target = target.unwrap_or(series.last);
     if target < series.first {
         // An unordered timeline forecasts within one step before its first time as a sorted one
-        // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33). Further
-        // before it, and for the other outputs, it can admit extrapolation where an ascending one
-        // returns NUM; that admission rule is still open.
+        // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
+        // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
+        // and reversed). For the other outputs an unordered timeline's rule is still open.
         // Touchstone (eng21): within one step before the first timestamp the
         // forecast interpolates towards the backward extrapolation at
         // first - step; at or before that point it is NUM.
@@ -2347,7 +2347,7 @@ pub(super) fn evaluate(
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
         let first_horizon = -((series.values.len() - 1) as f64);
         let along = (target - series.last) / series.step - first_horizon;
-        if !series.ordered && (output != Output::Forecast || along < -0.999) {
+        if !series.ordered && output != Output::Forecast {
             return Err(unfinished(site));
         }
         if along < -0.999 {

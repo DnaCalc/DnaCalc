@@ -2756,6 +2756,25 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// Further than 0.999 step before the first time an unordered timeline's forecast is #NUM!, as a
+/// sorted one's is (Excel 16.0.20625 through Touchstone, lane cbn1: a re-asked fuzz row on times
+/// -428.44, 924.76, -5.46, 446.84, 440.24; all 46 such fuzz and bank rows, shuffled and reversed,
+/// are #NUM!, 34 of them refused as unfinished before).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_is_num_beyond_a_step_before_its_first_time() {
+    let w = f64::from_bits;
+    let values = col(&[
+        w(0xc053047a42b2b160), w(0x408a78ebbc8bf629), w(0xc08bccf408155f7a), w(0x408bbbce9d88d4cc),
+        w(0x408639d7e3a2b0e8),
+    ]);
+    let times = col(&[
+        w(0xc07ac70b397e4bd0), w(0x408ce6177a4f43c2), w(0xc015dbc9009b5b80), w(0x407bed7b24382004),
+        w(0x407b83e6c0d3e624),
+    ]);
+    error(call("FORECAST.ETS", vec![n(w(0xc08ad419c6108000)), values, times]), Num);
+}
+
 /// From period five on, the autocorrelation peak's window stops two lags short of the doubled
 /// period (dc-j9k.839, lane cbn1): fourteen-point series whose periodogram peaks at frequency 3
 /// are period 4 in Excel, where the window to lag 9 made them 5.
