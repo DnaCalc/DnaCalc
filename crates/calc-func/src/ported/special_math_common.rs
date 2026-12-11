@@ -2007,8 +2007,13 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                     w = add(w, bratio_bup(a0, b0, x0, y0, nn, eps));
                     a0 += nn as f64;
                 }
-                let (nw, _ie) = bratio_bgrat_checked(a0, b0, x0, y0, w, eps0)?;
-                w = nw;
+                let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w, eps0)?;
+                // In this arm a bgrat whose correction flushed (or whose prefactor stored as 0)
+                // with a total below 2^-970 answers 0, not the seed (Excel 16.0.20625: the 8
+                // BETA.DIST rows of dc-iuwct.63 at a = 2000 .. 45000, b = 1.5 .. 3.5, seeds
+                // 7e-303 .. 9e-293; lane fxd1 2026-12-11). The bup_140 arm keeps the seed.
+                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
+                w = if ie == 1 && nw < TWO_TO_MINUS_970 { 0.0 } else { nw };
             }
         }
         _ => unreachable!(),
@@ -3770,6 +3775,23 @@ mod tests {
                 got, expected,
                 "{name} row {index}: got {got:#018x}, expected {expected:#018x}"
             );
+        }
+    }
+
+    /// Excel 16.0.20625 (BETA.DIST rows of dc-iuwct.63; lane fxd1, 2026-12-11): after the bup_160
+    /// reduction a bgrat whose correction flushes with a total below 2^-970 answers 0, not the seed.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn bup_160_seeded_bgrat_below_two_to_minus_970_is_zero() {
+        let b = f64::from_bits;
+        for (x, a, shape) in [
+            (0x3fe68fb123f860a9_u64, 0x409f400000000000_u64, 0x3ff8000000000000_u64),
+            (0x3fe68fb123f860a9, 0x409f400000000000, 0x400c000000000000),
+            (0x3fef82cf44902e39, 0x40e5f90000000000, 0x4004000000000000),
+            (0x3fef8551d8273774, 0x40e5f90000000000, 0x400000008637bd06),
+        ] {
+            let (x, a, shape) = (b(x), b(a), b(shape));
+            assert_eq!(bratio_checked(a, shape, x, 1.0 - x).map(|r| r.0), Ok(0.0), "x={x} a={a} b={shape}");
         }
     }
 
