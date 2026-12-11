@@ -877,6 +877,15 @@ fn application_reference_style_is_shared_within_one_runtime() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_default_save_format_is_xlsx() {
+    let runtime = HostRuntime::new();
+    let model = book(&runtime, &Rc::new(Cell::new(0)));
+
+    assert!(matches!(get(&model, "DefaultSaveFormat"), AutoValue::I4(51)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn office_focus_cell_tracks_the_application_toggle() {
     use calc_host::automation::{AppCommand, RuntimeEvent};
 

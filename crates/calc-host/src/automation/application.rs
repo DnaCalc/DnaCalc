@@ -141,6 +141,12 @@ impl WorkbookAutomation {
         );
         handlers.on(
             "Application",
+            "DefaultSaveFormat",
+            InvokeKind::Get,
+            Self::get_default_save_format,
+        );
+        handlers.on(
+            "Application",
             "GetOpenFilename",
             InvokeKind::Method,
             Self::get_open_filename,
@@ -313,6 +319,12 @@ impl WorkbookAutomation {
     fn get_path_separator(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
         Ok(AutoValue::text("\\"))
+    }
+
+    fn get_default_save_format(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        excel_no_args(call)?;
+        // CalcDoc creates new workbooks as XLSX (xlOpenXMLWorkbook).
+        Ok(AutoValue::I4(51))
     }
 
     fn get_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
