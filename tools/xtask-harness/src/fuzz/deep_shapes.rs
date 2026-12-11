@@ -182,6 +182,7 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("arrays", ARRAYS),
     ("aggregate-cancel", AGGREGATES),
     ("criteria-cancel", CRITERIA),
+    ("criteria-text", CRITERIA),
     ("paired-cancel", PAIRED),
 ];
 
@@ -296,6 +297,9 @@ fn edge_number(rng: &mut Rng) -> f64 {
     };
     if rng.chance(0.4) { -v } else { v }
 }
+
+/// The `edges` value of the criteria-text family (dc-dcyl4).
+const TEXT_CRITERIA: u8 = 0x40;
 
 /// The bit of `mix` that fills a range's numbers from `cancel_values`, in order.
 const CANCEL: u8 = 0x20;
@@ -905,7 +909,40 @@ fn edge_criterion(rng: &mut Rng) -> Value {
     )
 }
 
+/// Lesson dc-dcyl4 (criteria compare text of any length, and text spelling an error, as text; a
+/// criterion string stays limited to 255 characters): cells of long text about the 255 limit,
+/// error look-alike text, real errors, short text and numbers.
+fn long_text_cell(rng: &mut Rng) -> Value {
+    match rng.gen_range(10) {
+        0..=2 => json!("x".repeat(*rng.pick(&[254, 255, 256, 300, 1000]))),
+        3 => json!(format!("{}y", "x".repeat(*rng.pick(&[254, 255, 299])))),
+        4 | 5 => json!(*rng.pick(&["#VALUE!", "#N/A", "#DIV/0!", "#REF!", "#NAME?", "#value!", " #N/A"])),
+        6 => json!({"error": rng.pick(&["NA", "Div0", "Value", "Ref"])}),
+        7 => json!(*rng.pick(&["x", "xx", "y", "X", "x*"])),
+        8 => Value::Null,
+        _ => hex_f64(rng.gen_i64_inclusive(-5, 5) as f64),
+    }
+}
+
+/// The criteria of lesson dc-dcyl4: comparisons against long text, a criterion of 254, 255 and
+/// 256 characters, patterns, and error criteria as text and as error values.
+fn long_text_criterion(rng: &mut Rng) -> Value {
+    match rng.gen_range(9) {
+        0 => json!(format!(">{}", "x".repeat(254))),
+        1 => json!(*rng.pick(&["<y", ">x", "x*", "*y", "<>x", "x?"])),
+        2 => json!("x".repeat(*rng.pick(&[254, 255, 256]))),
+        3 => json!(format!("={}", "x".repeat(*rng.pick(&[254, 255])))),
+        4 => json!(*rng.pick(&["#VALUE!", "<>#VALUE!", "<#VALUE!", ">#VALUE!", "=#N/A", "#N/A", "<>#N/A"])),
+        5 => json!({"error": rng.pick(&["NA", "Value", "Div0"])}),
+        6 => json!(format!("{}*", "x".repeat(*rng.pick(&[200, 254])))),
+        _ => criterion(rng),
+    }
+}
+
 fn criteria(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
+    if edges == TEXT_CRITERIA {
+        return criteria_text(function, rng);
+    }
     let (rows, cols) = shape(rng);
     let mix = (1 + rng.gen_range(2) as u8) | edges;
     let value = 1 | edges;
@@ -941,6 +978,46 @@ fn criteria(function: &str, rng: &mut Rng, edges: u8) -> Vec<Value> {
             for _ in 0..pairs {
                 args.push(mixed_range(rng, rows, cols, mix));
                 args.push(criterion(rng));
+            }
+            args
+        }
+    }
+}
+
+fn criteria_text(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let rows = 1 + rng.gen_range(8);
+    let cells = |rng: &mut Rng| -> Value {
+        range((0..rows).map(|_| vec![long_text_cell(rng)]).collect())
+    };
+    let numbers = |rng: &mut Rng| -> Value {
+        range(
+            (0..rows)
+                .map(|_| vec![hex_f64(rng.gen_i64_inclusive(1, 9) as f64)])
+                .collect(),
+        )
+    };
+    match function {
+        "SUMIF" | "AVERAGEIF" => {
+            let mut args = vec![cells(rng), long_text_criterion(rng)];
+            if rng.chance(0.8) {
+                args.push(numbers(rng));
+            }
+            args
+        }
+        "COUNTIF" => vec![cells(rng), long_text_criterion(rng)],
+        "COUNTIFS" => {
+            let mut args = Vec::new();
+            for _ in 0..1 + rng.gen_range(2) {
+                args.push(cells(rng));
+                args.push(long_text_criterion(rng));
+            }
+            args
+        }
+        _ => {
+            let mut args = vec![numbers(rng)];
+            for _ in 0..1 + rng.gen_range(2) {
+                args.push(cells(rng));
+                args.push(long_text_criterion(rng));
             }
             args
         }
@@ -1694,10 +1771,17 @@ pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
         EDGES
     } else if family.ends_with("-cancel") {
         CANCEL
+    } else if family == "criteria-text" {
+        TEXT_CRITERIA
     } else {
         0
     };
-    match family.trim_end_matches("-edges").trim_end_matches("-cancel") {
+    let base = if family == "criteria-text" {
+        "criteria"
+    } else {
+        family.trim_end_matches("-edges").trim_end_matches("-cancel")
+    };
+    match base {
         "typed-text" => typed_text(function, rng),
         "lookup" => lookup(function, rng),
         "criteria" => criteria(function, rng, edges),
@@ -1783,6 +1867,12 @@ mod tests {
         }
         assert!(cancelled * 2 > total, "{cancelled} of {total}");
         assert!(family_has("paired-cancel", "T.TEST") && family_has("aggregate-cancel", "Z.TEST"));
+        // The criteria-text family builds criteria cases, and typed-text stays its own family.
+        let mut rng = Rng::from_seed_and_tag(3, "COUNTIF");
+        let args = generate("criteria-text", "COUNTIF", &mut rng);
+        assert!(args.len() == 2 && args[0].get("range").is_some());
+        let mut rng = Rng::from_seed_and_tag(3, "VALUE");
+        assert!(generate("typed-text", "VALUE", &mut rng)[0].is_string());
     }
 
     #[test]
