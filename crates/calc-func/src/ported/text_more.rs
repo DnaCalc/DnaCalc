@@ -47,8 +47,8 @@ enum RegexAtom {
     HorizontalSpace,
     StartOfText,
     EndOfText,
-    /// `$`: the end of the text, or before a newline that ends it (PCRE2 without multiline). A
-    /// text with a line break is refused before matching, so here it is the end of the text.
+    /// `$` and `\Z`: the end of the text, or before a CR, LF or CR LF that ends it (PCRE2
+    /// without multiline, newline convention ANYCRLF).
     EndOfLine,
     WordBoundary,
     NotWordBoundary,
@@ -182,7 +182,15 @@ fn is_word_boundary(chars: &[char], position: usize) -> bool {
 fn zero_width_atom_matches(atom: &RegexAtom, chars: &[char], position: usize) -> Option<bool> {
     Some(match atom {
         RegexAtom::StartOfText => position == 0,
-        RegexAtom::EndOfText | RegexAtom::EndOfLine => position == chars.len(),
+        RegexAtom::EndOfText => position == chars.len(),
+        // `$` and `\Z`: the end, or before a newline that ends the text. Excel's newline
+        // convention is PCRE2's ANYCRLF: CR, LF or CR LF, not VT, FF, NEL or U+2028 (Excel
+        // 16.0.20625, lane fxc1 2026-12-11: "b$" finds b in "ab\n", "ab\r" and "ab\r\n", not
+        // in "ab\u{2028}" or "ab\n\n"; "b\r?$" finds "b\r" in "ab\r\n").
+        RegexAtom::EndOfLine => matches!(
+            &chars[position.min(chars.len())..],
+            [] | ['\n'] | ['\r'] | ['\r', '\n']
+        ),
         RegexAtom::WordBoundary => is_word_boundary(chars, position),
         RegexAtom::NotWordBoundary => !is_word_boundary(chars, position),
         _ => return None,
@@ -266,6 +274,8 @@ pub(crate) struct RegexMatches {
     pub chars: Vec<char>,
     pub found: Vec<RegexMatch>,
     pub group_count: usize,
+    /// Each group's name, by number from 0 (group 1), for `${name}` in a replacement.
+    pub group_names: Vec<Option<String>>,
 }
 
 struct RegexMatcher<'a> {
@@ -410,7 +420,7 @@ impl RegexMatcher<'_> {
     /// Touchstone (lane fxc1, 2026-12-11, dc-mnvil): REGEXEXTRACT("ab",".*?",1) is
     /// {"","a","","b",""}, ("aab","a*?",1) {"","a","","a","",""}, ("ab","a*",1) {"a","",""},
     /// ("a😀b",".*?",1) steps over the emoji as one character.
-    fn find(&mut self, first_only: bool) -> Result<Vec<RegexMatch>, PatternError> {
+    fn find(&mut self, limit: Option<usize>) -> Result<Vec<RegexMatch>, PatternError> {
         let mut found = Vec::new();
         let length = self.chars.len();
         // Each character's offset in UTF-16 units, as Excel's text and PCRE2 count them.
@@ -459,7 +469,10 @@ impl RegexMatcher<'_> {
                         whole: (begin, end),
                         groups: self.groups.clone(),
                     });
-                    if first_only {
+                    // A scan for the first n matches stops at the n-th: a later step into a
+                    // surrogate pair is never taken (REGEXREPLACE("a\u{1F600}b","x*","-",2) is
+                    // "a-\u{1F600}b", with occurrence -1 it is #VALUE!).
+                    if limit == Some(found.len()) {
                         break;
                     }
                     self.groups.fill(None);
@@ -547,7 +560,8 @@ fn parse_escape_atom(chars: &[char], index: &mut usize) -> Result<RegexAtom, Pat
         'S' => RegexAtom::NotSpace,
         'h' => RegexAtom::HorizontalSpace,
         'A' => RegexAtom::StartOfText,
-        'Z' | 'z' => RegexAtom::EndOfText,
+        'Z' => RegexAtom::EndOfLine,
+        'z' => RegexAtom::EndOfText,
         'b' => RegexAtom::WordBoundary,
         'B' => RegexAtom::NotWordBoundary,
         ch => {
@@ -731,6 +745,7 @@ pub(crate) struct RegexPattern {
     tokens: Vec<RegexToken>,
     group_count: usize,
     extended: bool,
+    group_names: Vec<Option<String>>,
 }
 
 pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
@@ -865,6 +880,7 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
         tokens,
         group_count: names.len(),
         extended,
+        group_names: names,
     })
 }
 
@@ -875,7 +891,17 @@ pub(crate) fn regex_matches(
     case_sensitive: bool,
     first_only: bool,
 ) -> Result<RegexMatches, PatternError> {
-    parse_regex_pattern(pattern)?.matches(text, case_sensitive, first_only)
+    regex_matches_up_to(text, pattern, case_sensitive, first_only.then_some(1))
+}
+
+/// The first `limit` matches (every match for `None`) and the pattern's group names by number.
+pub(crate) fn regex_matches_up_to(
+    text: &str,
+    pattern: &str,
+    case_sensitive: bool,
+    limit: Option<usize>,
+) -> Result<RegexMatches, PatternError> {
+    parse_regex_pattern(pattern)?.matches(text, case_sensitive, limit)
 }
 
 impl RegexPattern {
@@ -883,7 +909,7 @@ impl RegexPattern {
         &self,
         text: &str,
         case_sensitive: bool,
-        first_only: bool,
+        limit: Option<usize>,
     ) -> Result<RegexMatches, PatternError> {
         let chars: Vec<char> = text.chars().collect();
         let tokens = &self.tokens;
@@ -891,19 +917,6 @@ impl RegexPattern {
         let extended = self.extended;
         // Bound recursive depth and backtracking work for the extended syntax.
         if extended && tokens.len() > 256 {
-            return Err(Unsupported);
-        }
-        // Before a final newline dollar also matches. Excel's newline convention remains unmeasured.
-        if tokens
-            .iter()
-            .any(|token| token.atom == RegexAtom::EndOfLine)
-            && chars.iter().any(|&ch| {
-                matches!(
-                    ch,
-                    '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
-                )
-            })
-        {
             return Err(Unsupported);
         }
         // The fn3 readings admit Unicode range closure through the same simple fold as
@@ -931,11 +944,12 @@ impl RegexPattern {
             reject_empty_at: None,
             names_cr_or_lf: pattern_names_cr_or_lf(tokens),
         }
-        .find(first_only)?;
+        .find(limit)?;
         Ok(RegexMatches {
             chars,
             found,
             group_count,
+            group_names: self.group_names.clone(),
         })
     }
 }
@@ -1350,7 +1364,8 @@ mod tests {
             regex_matches("ab", "b$", true, false).unwrap().found[0].whole,
             (1, 2)
         );
-        assert_eq!(regex_matches("ab\n", "b$", true, true), Err(Unsupported));
+        // `$` before a final newline (Excel 16.0.20625: REGEXEXTRACT("ab\n","b$") is "b").
+        assert_eq!(regex_matches("ab\n", "b$", true, true).unwrap().found[0].whole, (1, 2));
         // An unclosed class does not compile: #VALUE! (REGEXTEST("hello","[") in Excel).
         assert_eq!(regex_matches("hello", "[", true, true), Err(Invalid));
         assert_eq!(regex_matches("hello", "a[bc", true, true), Err(Invalid));

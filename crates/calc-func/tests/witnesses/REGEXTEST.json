@@ -17,6 +17,6 @@
     {"id":"dc-zmk.12-numbered-backref-miss","args":["abc-abd","^([a-z]+)-\\1$"],"expected_bits":"logical:False","reading":"r0","calc_func":"fault:NotImplemented"},
     {"id":"dc-zmk.12-numbered-backref-unset","args":["b","^(a)?b\\1$"],"expected_bits":"logical:False","reading":"r0","calc_func":"fault:NotImplemented"},
     {"id":"dc-zmk.12-numbered-backref-invalid","args":["a","(a)\\2"],"expected_bits":"error:Value","reading":"r0","calc_func":"fault:NotImplemented"},
-    {"id":"dc-zmk.12-newline-end-anchor","args":["a\n","a$"],"expected_bits":"logical:True","reading":"r0","calc_func":"fault:NotImplemented"}
+    {"id":"dc-zmk.12-newline-end-anchor","args":["a\n","a$"],"expected_bits":"logical:True","reading":"r0"}
   ]
 }

@@ -367,7 +367,7 @@ impl<'k> Target<'k> {
             (Target::Pattern(_), _) => Ok(false),
             (Target::Regex(_), Item::Error(_)) => Ok(false),
             (Target::Regex(pattern), cell) => pattern
-                .matches(&regex_text(site, 1, cell)?, true, true)
+                .matches(&regex_text(site, 1, cell)?, true, Some(1))
                 .map(|matched| !matched.found.is_empty())
                 .map_err(|error| regex_error(site, error)),
         }

@@ -812,14 +812,25 @@ fn regex(
     case_sensitive: bool,
     first_only: bool,
 ) -> Step<k::RegexMatches> {
+    regex_up_to(site, text, pattern, case_sensitive, first_only.then_some(1))
+}
+
+/// The first `limit` matches, every match for `None`.
+fn regex_up_to(
+    site: &Site<'_>,
+    text: &ExcelText,
+    pattern: &ExcelText,
+    case_sensitive: bool,
+    limit: Option<usize>,
+) -> Step<k::RegexMatches> {
     if !tk::is_well_formed(text) || !tk::is_well_formed(pattern) {
         return Err(site.not_modelled(None));
     }
-    k::regex_matches(
+    k::regex_matches_up_to(
         &text.to_string_lossy(),
         &pattern.to_string_lossy(),
         case_sensitive,
-        first_only,
+        limit,
     )
     .map_err(|error| match error {
         k::PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
@@ -868,6 +879,7 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         chars,
         found,
         group_count,
+        ..
     } = regex(site, &text, &pattern, sensitive, mode == 0.0 || mode == 2.0)?;
     match (mode as i64, found.as_slice()) {
         (0 | 1, []) => fail(WorksheetErrorCode::NA),
@@ -899,57 +911,132 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     }
 }
 
-enum RegexReplacement<'a> {
-    Literal(&'a str),
+/// A piece of a REGEXREPLACE replacement, as PCRE2's extended substitution reads it.
+enum RegexReplacement {
+    Literal(String),
+    /// A group by number, 0 the whole match.
     Group(usize),
+    /// A group by name.
+    Named(String),
 }
 
-fn regex_replacement(replacement: &str) -> Option<Vec<RegexReplacement<'_>>> {
-    if replacement.contains('\\') {
-        return None;
-    }
-    let mut rest = replacement;
+/// The replacement's pieces, or `Err(true)` for a replacement PCRE2 rejects (#VALUE!, once a
+/// substitution is made) and `Err(false)` for syntax not modelled. Excel 16.0.20625 through
+/// Touchstone (lane fxc1, 2026-12-11): `$n`, `${n}` and `${name}` are groups (`$0` the match,
+/// `$01` group 1), `$$` a dollar; `$` before anything else, an unclosed `${`, a trailing
+/// backslash and an unknown letter escape (`\y`) are #VALUE!; `\\`, `\$`, `\.` and other
+/// non-alphanumeric escapes are the character, `\n \t \r \f \e \a` controls, `\x41` and
+/// `\x{41}` a code point, `\1` group 1. Case forcing (`\U \L \u \l \E`) and `\Q` are not modelled.
+fn regex_replacement(replacement: &str) -> Result<Vec<RegexReplacement>, bool> {
+    let chars: Vec<char> = replacement.chars().collect();
     let mut parts = Vec::new();
-    while let Some((literal, after_dollar)) = rest.split_once('$') {
+    let mut literal = String::new();
+    let mut index = 0;
+    let digits = |from: usize| chars[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let flush = |literal: &mut String, parts: &mut Vec<RegexReplacement>| {
         if !literal.is_empty() {
-            parts.push(RegexReplacement::Literal(literal));
+            parts.push(RegexReplacement::Literal(std::mem::take(literal)));
         }
-        let digits = after_dollar.bytes().take_while(u8::is_ascii_digit).count();
-        let group = after_dollar[..digits]
-            .parse::<usize>()
-            .ok()?
-            .checked_sub(1)?;
-        parts.push(RegexReplacement::Group(group));
-        rest = &after_dollar[digits..];
+    };
+    while index < chars.len() {
+        let ch = chars[index];
+        index += 1;
+        match ch {
+            '$' => match chars.get(index) {
+                Some('$') => {
+                    literal.push('$');
+                    index += 1;
+                }
+                Some(c) if c.is_ascii_digit() => {
+                    let count = digits(index);
+                    let text: String = chars[index..index + count].iter().collect();
+                    flush(&mut literal, &mut parts);
+                    parts.push(RegexReplacement::Group(text.parse().map_err(|_| false)?));
+                    index += count;
+                }
+                Some('{') => {
+                    let close = chars[index..].iter().position(|&c| c == '}').ok_or(true)?;
+                    let inside: String = chars[index + 1..index + close].iter().collect();
+                    flush(&mut literal, &mut parts);
+                    if !inside.is_empty() && inside.chars().all(|c| c.is_ascii_digit()) {
+                        parts.push(RegexReplacement::Group(inside.parse().map_err(|_| false)?));
+                    } else if !inside.is_empty()
+                        && inside.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    {
+                        parts.push(RegexReplacement::Named(inside));
+                    } else {
+                        return Err(false);
+                    }
+                    index += close + 1;
+                }
+                _ => return Err(true),
+            },
+            '\\' => {
+                let Some(&next) = chars.get(index) else {
+                    return Err(true);
+                };
+                index += 1;
+                match next {
+                    'n' => literal.push('\n'),
+                    't' => literal.push('\t'),
+                    'r' => literal.push('\r'),
+                    'f' => literal.push('\u{000c}'),
+                    'e' => literal.push('\u{001b}'),
+                    'a' => literal.push('\u{0007}'),
+                    'x' => {
+                        let (hex, used): (String, usize) = if chars.get(index) == Some(&'{') {
+                            let close = chars[index..].iter().position(|&c| c == '}').ok_or(false)?;
+                            (chars[index + 1..index + close].iter().collect(), close + 1)
+                        } else {
+                            let count = chars[index..].iter().take(2).take_while(|c| c.is_ascii_hexdigit()).count();
+                            (chars[index..index + count].iter().collect(), count)
+                        };
+                        let code = u32::from_str_radix(&hex, 16).map_err(|_| false)?;
+                        literal.push(char::from_u32(code).ok_or(false)?);
+                        index += used;
+                    }
+                    c @ '1'..='9' if digits(index) == 0 => {
+                        flush(&mut literal, &mut parts);
+                        parts.push(RegexReplacement::Group(c as usize - '0' as usize));
+                    }
+                    'y' => return Err(true),
+                    c if c.is_ascii_alphanumeric() => return Err(false),
+                    c => literal.push(c),
+                }
+            }
+            c => literal.push(c),
+        }
     }
-    if !rest.is_empty() {
-        parts.push(RegexReplacement::Literal(rest));
-    }
-    Some(parts)
+    flush(&mut literal, &mut parts);
+    Ok(parts)
 }
 
 fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let pattern = text_arg(site, a, 1)?;
     let replacement = text_arg(site, a, 2)?.to_string_lossy();
-    // The captured replacement syntax is a dollar followed by a numbered group.
-    let parts = regex_replacement(&replacement).ok_or_else(|| site.not_modelled(Some(2)))?;
+    let parts = regex_replacement(&replacement);
+    if matches!(parts, Err(false)) {
+        return Err(site.not_modelled(Some(2)));
+    }
     let occurrence = if given(a, 3) {
         num(site, a, 3)?.trunc()
     } else {
         0.0
     };
     let sensitive = case_sensitive(site, a, 4)?;
+    // A positive occurrence scans no further than that match.
+    let limit = (occurrence > 0.0).then_some(occurrence as usize);
     let k::RegexMatches {
         chars,
         found,
         group_count,
+        group_names,
     } = if pattern.utf16_code_units().is_empty() {
         if !tk::is_well_formed(&text) {
             return Err(site.not_modelled(None));
         }
         let chars: Vec<char> = text.to_string_lossy().chars().collect();
-        let limit = (occurrence > 0.0).then_some(occurrence as usize);
         let found = empty_regex_replace_matches(&chars, text.utf16_code_units().len(), limit)?
             .into_iter()
             .map(|whole| k::RegexMatch {
@@ -961,16 +1048,11 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             chars,
             found,
             group_count: 0,
+            group_names: Vec::new(),
         }
     } else {
-        regex(site, &text, &pattern, sensitive, false)?
+        regex_up_to(site, &text, &pattern, sensitive, limit)?
     };
-    if parts
-        .iter()
-        .any(|part| matches!(part, RegexReplacement::Group(group) if *group >= group_count))
-    {
-        return Err(site.not_modelled(Some(2)));
-    }
 
     let selected = if occurrence == 0.0 {
         found.as_slice()
@@ -985,20 +1067,45 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             .map(std::slice::from_ref)
             .unwrap_or_default()
     };
+    // The replacement is read only when a substitution is made: a group it names that the
+    // pattern lacks, or syntax PCRE2 rejects, is #VALUE! then and harmless without a match.
+    let parts = match parts {
+        _ if selected.is_empty() => Vec::new(),
+        Ok(parts) => parts,
+        Err(_) => return fail(WorksheetErrorCode::Value),
+    };
+    let mut groups_by_part = Vec::with_capacity(parts.len());
+    for part in &parts {
+        groups_by_part.push(match part {
+            RegexReplacement::Literal(_) => None,
+            RegexReplacement::Group(group) if *group > group_count => {
+                return fail(WorksheetErrorCode::Value);
+            }
+            RegexReplacement::Group(group) => Some(*group),
+            RegexReplacement::Named(name) => {
+                match group_names.iter().position(|named| named.as_deref() == Some(name.as_str())) {
+                    Some(index) => Some(index + 1),
+                    None => return fail(WorksheetErrorCode::Value),
+                }
+            }
+        });
+    }
     let mut out = String::new();
     let mut cursor = 0;
     for found in selected {
         let (start, end) = found.whole;
         out.extend(chars[cursor..start].iter());
-        for part in &parts {
-            match part {
-                RegexReplacement::Literal(literal) => out.push_str(literal),
-                RegexReplacement::Group(group) => {
-                    let Some((start, end)) = found.groups[*group] else {
-                        return Err(site.not_modelled(Some(2)));
-                    };
-                    out.extend(chars[start..end].iter());
+        for (part, group) in parts.iter().zip(&groups_by_part) {
+            match (part, group) {
+                (RegexReplacement::Literal(literal), _) => out.push_str(literal),
+                (_, Some(0)) => out.extend(chars[start..end].iter()),
+                // A group that took no part in the match is empty (`[$1]` for `(a)?b` on "b").
+                (_, Some(group)) => {
+                    if let Some((from, to)) = found.groups[*group - 1] {
+                        out.extend(chars[from..to].iter());
+                    }
                 }
+                (_, None) => {}
             }
         }
         cursor = end;

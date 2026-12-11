@@ -476,16 +476,28 @@ impl ParsedComplex {
             let real = crate::ported::sec::sec_kernel(self.re)?;
             return Ok(Self::new(real, 0.0, None));
         }
-        self.circular_reciprocal(Self::cos)
-    }
-    pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
+        // IMCSC's form with cos for sin (dc-f566q, Excel 16.0.20625 through Touchstone, lane cbn1:
+        // 1,501 of 1,507 random operands, where 1/cos(z) held 737; the six left are IMCSC's too).
         let magnitude = self.im.abs();
-        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::sin);
+        if magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(Self::cos);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        // The series and single-exponential forms apply separately to y and 2y.
+        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
+        let denom = excel_x87_sub((cosh_double - 1.0) / 2.0, -cos * cos);
+        if denom == 0.0 {
+            return Err(WorksheetErrorCode::Num);
+        }
+        Ok(Self::quotient(
+            excel_x87_mul(cos, excel_x87_div(cosh, denom)),
+            excel_x87_mul(sin, excel_x87_div(sinh, denom)),
+        ))
+    }
+    /// `(sinh y, cosh y, cosh 2y)` as IMCSC and IMSEC form them (dc-j9k.604): the series and
+    /// single-exponential forms apply separately to y and 2y.
+    fn reciprocal_hyperbolic_parts(self) -> (f64, f64, f64) {
+        let magnitude = self.im.abs();
         let hyperbolic = Self::hyperbolic_parts(self.im);
         let (sinh, cosh) = if magnitude <= HYPERBOLIC_COSH_SERIES_MAX || magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
             hyperbolic
@@ -508,6 +520,16 @@ impl ParsedComplex {
             let exponential = crate::ported::exp_fn::exp_kernel(doubled);
             (exponential + 1.0 / exponential) / 2.0
         };
+        (sinh, cosh, cosh_double)
+    }
+    pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
+        let magnitude = self.im.abs();
+        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(Self::sin);
+        }
+        crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
+        let (sin, cos) = complex_circular_parts(self.re);
+        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
         // Excel 16.0.20625.20142 (dc-j9k.604) divides the hyperbolic factors by the
         // half-denominator before the circular products. The quotient can overflow
         // before a small circular factor would bring the finished component into range.

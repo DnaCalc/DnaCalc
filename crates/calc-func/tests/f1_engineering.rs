@@ -765,6 +765,21 @@ fn complex_tangent_and_cotangent_saturate_at_asymmetric_imaginary_limits() {
     }
 }
 
+/// IMSEC divides the hyperbolic factors by the half-denominator before the circular products,
+/// as IMCSC does (dc-f566q, Excel 16.0.20625 through Touchstone, lane cbn1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_secant_takes_the_cosecant_form() {
+    for (input, expected) in [
+        ("-58606.125+7.5i", "-0.00106125071599024-0.000312018541649786i"),
+        ("200000+0.00001i", "1.00256250269913-7.18185557455961E-07i"),
+        ("-200000-0.00001i", "1.00256250269913-7.18185557455961E-07i"),
+        ("61898.5630617091+0.00946508288230761i", "-1.02870369480919+0.00235165926434251i"),
+    ] {
+        text(call("IMSEC", vec![t(input)]), expected);
+    }
+}
+
 /// An IMPOWER angle that overflows binary64 is "0" for a negative exponent and #NUM! for a
 /// positive one, whatever the modulus (dc-3gtyc, Excel 16.0.20625 through Touchstone, lane cbn1;
 /// the sweep rows were -0.49 .. -0.5 to the power -DBL_MAX).
