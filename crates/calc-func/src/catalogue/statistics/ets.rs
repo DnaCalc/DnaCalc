@@ -327,10 +327,14 @@ fn prepare(
             return Err(unfinished(site));
         }
         uniform &= close_intervals(diff, step);
-        // An interior half-step belongs to the earlier observation's slot.
-        // The last observation rounds its interval upward at the midpoint.
+        // An interior time half a step from its anchor takes the even slot number (lane cbn1: at
+        // times 0, 100, 150, 253 the time 150 takes slot 2, at 0, 50, 150, 253 the time 50 stays in
+        // slot 0; recorded rows +5, SEASONALITY bank +1/-0, where taking the earlier slot always lost
+        // the first pair). The last observation rounds its interval upward at the midpoint.
         let gap = if raw_gap.fract() == 0.5 && i + 1 < intervals.len() {
-            raw_gap.floor()
+            let slot = positions[i] as f64 + raw_gap;
+            let even = if slot.floor() % 2.0 == 0.0 { slot.floor() } else { slot.ceil() };
+            even - positions[i] as f64
         } else {
             rounded
         } as usize;

@@ -1445,6 +1445,13 @@ fn ets_counts_steps_from_the_slot_anchor() {
         let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(7.0), one.clone(), one.clone(), one.clone()];
         exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
     }
+    // A time half a step from its anchor takes the even slot: 150 is slot 2 (1.5), so [2, 5, 4, 9] at
+    // 0, 100, 150, 253 and at 0, 103, 153, 253 is the regular series 2.53 steps ahead.
+    let values = [2.0, 5.0, 4.0, 9.0];
+    for timeline in [[0.0, 100.0, 150.0, 253.0], [0.0, 103.0, 153.0, 253.0]] {
+        let args = vec![calc_func::value::CalcValue::number(506.0), col(&values), col(&timeline), calc_func::value::CalcValue::logical(true)];
+        exact(call("FORECAST.ETS", args), f64::from_bits(0x402a_e7d1_70fc_8696));
+    }
 }
 
 /// Excel 16.0.20625 (fzx1's recorded rows, dc-j9k.838/.839): a timeline gap of more than a million
