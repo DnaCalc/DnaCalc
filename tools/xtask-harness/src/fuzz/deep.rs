@@ -535,7 +535,14 @@ type Prepared = (DomainSpec, Client, FuzzConfig);
 fn dry(opts: &Options) -> Result<(), String> {
     let hints = super::hints::load_default_hints()?;
     let spec = DomainSpec::for_function_with_hints(&opts.function, &hints)?;
-    let context = super::steer::touchstone_bulk_context();
+    // The live workers' settings (Application.International and the user culture), so typed
+    // text is read as in a live visit; without a locale our engine refuses it.
+    let context = calc_verdict::WitnessInvocation {
+        decimal_separator: Some(".".to_owned()),
+        thousands_separator: Some(" ".to_owned()),
+        locale: Some("en-ZA".to_owned()),
+        ..super::steer::touchstone_bulk_context()
+    };
     let mut source = Source::new(opts, &spec)?;
     let mut times: Vec<(f64, Vec<Value>, String)> = Vec::new();
     while times.len() < opts.cases {

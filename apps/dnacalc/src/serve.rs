@@ -1222,7 +1222,7 @@ impl Owner {
                         if calculating {
                             server.advance_calculation();
                         }
-                        if (calculating || server.has_shortcut_updates())
+                        if (calculating || server.has_application_updates())
                             && let Err(reason) = server_packets(server, &mut posts)
                         {
                             let _ = conn.out.send(Out::Fail(reason));
