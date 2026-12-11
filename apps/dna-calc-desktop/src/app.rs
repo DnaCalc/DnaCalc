@@ -1272,6 +1272,11 @@ Open the download page now?"
                 browser_args,
             },
         )?;
+        // F5, Ctrl+R, Ctrl+P, Ctrl+F and F12 are the workbook's (Go To, Fill Right, Print, Find,
+        // Save As), never the browser's: a reload would lose unsaved work (dc-7e5b6).
+        if let Err(why) = web.disable_browser_keys() {
+            eprintln!("dna-calc-desktop: {why}");
+        }
         if o.no_print_ui {
             web.add_script("window.__dnacalcNoPrintUi = true;")?;
         }
