@@ -2418,6 +2418,8 @@ pub enum Event {
     VbaPrint(Box<VbaPrint>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
+    /// The title VBA assigned to the application, if it assigned one.
+    CaptionChanged(Option<String>),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

@@ -38,6 +38,8 @@ pub(crate) struct AppState {
     cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
     pub status_bar: RefCell<Option<String>>,
+    /// The main application's custom caption, or the default title.
+    pub caption: RefCell<Option<calc_value::ExcelText>>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
@@ -61,6 +63,7 @@ impl Default for AppState {
             display_alerts: Cell::new(true),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
+            caption: RefCell::default(),
             default_file_path: Rc::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
