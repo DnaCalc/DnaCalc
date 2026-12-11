@@ -11,7 +11,7 @@ pub(super) struct Formats {
     sheets: Arc<[calc_doc::LoadedSheet]>,
     axis_edits: Vec<AxisEdit>,
     builtin: BTreeMap<u32, String>,
-    profile: Option<FormatProfile>,
+    pub(super) profile: Option<FormatProfile>,
     /// The book counts serials from 1904-01-01: a date-formatted serial is returned as an OLE
     /// DATE 1462 days later (dc-dibvx), the inverse of `Range.Value`'s put.
     date1904: bool,

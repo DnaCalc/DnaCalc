@@ -54,6 +54,15 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
             "AGGREGATE",
             "CONCAT",
             "TEXTJOIN",
+            // Lessons dc-l5o5m (TRIMMEAN) and dc-ym7jm (PERCENTILE): the trimmed and interpolated
+            // order statistics.
+            "TRIMMEAN",
+            "PERCENTILE.INC",
+            "PERCENTILE.EXC",
+            "QUARTILE.INC",
+            "QUARTILE.EXC",
+            "PERCENTRANK.INC",
+            "PERCENTRANK.EXC",
         ],
     ),
     (
@@ -243,6 +252,30 @@ fn aggregate(function: &str, rng: &mut Rng) -> Vec<Value> {
             let mut args = vec![delim, Value::Bool(rng.chance(0.5))];
             for _ in 0..1 + rng.gen_range(3) {
                 args.push(aggregate_arg(rng, mix));
+            }
+            args
+        }
+        "TRIMMEAN" | "PERCENTILE.INC" | "PERCENTILE.EXC" | "QUARTILE.INC" | "QUARTILE.EXC" => {
+            let (rows, cols) = shape(rng);
+            let second = match function {
+                "QUARTILE.INC" | "QUARTILE.EXC" => rng.gen_range(5) as f64,
+                _ => {
+                    let any = rng.next_f64();
+                    *rng.pick(&[
+                        0.0, 0.1, 0.2, 0.25, 0.3, 0.333, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0, any,
+                    ])
+                }
+            };
+            vec![mixed_range(rng, rows, cols, mix), hex_f64(second)]
+        }
+        "PERCENTRANK.INC" | "PERCENTRANK.EXC" => {
+            let (rows, cols) = shape(rng);
+            let mut args = vec![
+                mixed_range(rng, rows, cols, mix),
+                hex_f64(typed_number(rng)),
+            ];
+            if rng.chance(0.5) {
+                args.push(hex_f64((1 + rng.gen_range(6)) as f64));
             }
             args
         }

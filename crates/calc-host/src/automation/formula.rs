@@ -472,14 +472,17 @@ impl WorkbookAutomation {
     }
 }
 
-// Formula2Local has the same spelling as Formula2 when the local function names and
-// separators match the workbook's invariant formula syntax.
+/// Whether local formula text uses the same function names and separators as stored formulas.
+pub(super) fn local_formula_syntax_is_invariant(profile: Option<calc_fml::FormatProfile>) -> bool {
+    profile.is_none_or(|profile| {
+        profile.id.stable_name().starts_with("en-")
+            && profile.decimal_separator == "."
+            && profile.list_separator == ","
+    })
+}
+
 fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> Result<(), AutoError> {
-    if host.entry_environment().profile.is_some_and(|profile| {
-        !profile.id.stable_name().starts_with("en-")
-            || profile.decimal_separator != "."
-            || profile.list_separator != ","
-    }) {
+    if !local_formula_syntax_is_invariant(host.entry_environment().profile) {
         return Err(AutoError::not_modelled(
             format!("{} for this language or separators", call.label()),
             FORMULA_OWNER,
