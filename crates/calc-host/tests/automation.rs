@@ -6084,6 +6084,25 @@ fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
     assert_eq!(refused, ["wide-payload"]);
 }
 
+/// Read a table through a worksheet cell, including the header and the gap between tables.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_range_returns_the_list_object_at_its_cell() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["First", "Second"], &["1", "2"]]);
+    fill(&host, (1, 4), &[&["Fourth"], &["3"]]);
+    let before = obj(tables_add(&model, &sheet, &range(&model, "A1:B2"), Some(1)).unwrap());
+    let after = obj(tables_add(&model, &sheet, &range(&model, "D1:D2"), Some(1)).unwrap());
+    for (address, table) in [("A1", &before), ("B2", &before), ("D2", &after)] {
+        let found = obj(invoke(&model, &range(&model, address), "ListObject", vec![]).unwrap());
+        assert_eq!(&found, table, "{address}");
+    }
+    assert!(matches!(
+        invoke(&model, &range(&model, "C2"), "ListObject", vec![]),
+        Ok(AutoValue::Empty)
+    ));
+}
+
 // --- dc-piw0.10: the recorded Excel answers Q11-Q17 (one test each) ---------------------------------
 
 /// Q11 (excel-answers.md, run1 q11/q11b): a table's Name is kept as written, its DisplayName is derived
