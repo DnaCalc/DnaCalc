@@ -1530,6 +1530,9 @@ pub struct AddinList {
     /// Tabs and groups contributed by the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ribbon: Vec<AddinRibbonTab>,
+    /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quick_access: Vec<AddinRibbonGroup>,
 }
 
 /// A tab contributed by an Excel add-in.
@@ -2434,6 +2437,8 @@ pub enum Event {
     CaptionChanged(Option<String>),
     /// Whether the application displays worksheet references in R1C1 notation.
     ReferenceStyleChanged { r1c1: bool },
+    /// The mouse pointer requested by VBA, as an XlMousePointer value.
+    MousePointerChanged(i32),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

@@ -2100,7 +2100,9 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
 /// shape or a subnormal seed.
 fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    if total >= TWO_TO_MINUS_970 {
+    // The test is `total < 2^-970`, so a NaN total (a seed from an overflowed shift sum) stays
+    // NaN and answers #NUM! (dc-j9k.821).
+    if !(total < TWO_TO_MINUS_970) {
         total
     } else if b == 1.0 || w.is_subnormal() {
         0.0

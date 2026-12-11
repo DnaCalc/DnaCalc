@@ -875,6 +875,41 @@ fn application_reference_style_is_shared_within_one_runtime() {
     ));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_cursor_keeps_its_pointer_until_changed() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert!(matches!(get(&first, "Cursor"), AutoValue::I4(-4143)));
+    for pointer in [2, 3, 1, -4143] {
+        put(&first, "Cursor", AutoValue::I4(pointer));
+        assert!(matches!(get(&second, "Cursor"), AutoValue::I4(actual) if actual == pointer));
+        assert!(matches!(get(&isolated, "Cursor"), AutoValue::I4(-4143)));
+        assert_eq!(feed.next_batch().len(), 1);
+        put(&second, "Cursor", AutoValue::I4(pointer));
+        assert!(feed.next_batch().is_empty());
+    }
+    let app = second.application();
+    let invalid = Call {
+        interface: app.interface,
+        member: Descriptor::get().member(app.interface, "Cursor", InvokeKind::Put).unwrap(),
+        args: vec![AutoValue::I4(88)],
+        lcid: 0,
+    };
+    assert!(matches!(
+        second.invoke(&app, &invalid),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(get(&first, "Cursor"), AutoValue::I4(-4143)));
+    assert!(feed.next_batch().is_empty());
+}
+
 /// dc-nddci (HOST_LAYERS 5.8, review F4): the session resets ScreenUpdating itself when a macro's checkpoint is
 /// restored (`HostSession::set_screen_updating`); the feed still tells every subscriber, once, after the marks
 /// it withheld.

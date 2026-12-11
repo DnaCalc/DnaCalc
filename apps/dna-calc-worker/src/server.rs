@@ -101,6 +101,7 @@ pub struct Server {
     custom_undo_label: Option<String>,
     caption: Option<String>,
     r1c1_references: bool,
+    mouse_pointer: calc_host::automation::MousePointer,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -517,6 +518,7 @@ impl Server {
             custom_undo_label: None,
             caption: None,
             r1c1_references: false,
+            mouse_pointer: Default::default(),
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -585,6 +587,7 @@ impl Server {
         self.has_shortcut_updates()
             || self.caption != self.runtime.custom_caption()
             || self.r1c1_references != self.runtime.r1c1_references()
+            || self.mouse_pointer != self.runtime.mouse_pointer()
             || self.custom_undo_label != self.registered_undo_label()
     }
 
@@ -4426,6 +4429,7 @@ impl Server {
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4759,6 +4763,11 @@ impl Server {
         if self.r1c1_references != r1c1 {
             self.r1c1_references = r1c1;
             self.events.push(Event::ReferenceStyleChanged { r1c1 });
+        }
+        let pointer = self.runtime.mouse_pointer();
+        if self.mouse_pointer != pointer {
+            self.mouse_pointer = pointer;
+            self.events.push(Event::MousePointerChanged(pointer as i32));
         }
         let custom_undo_label = self.registered_undo_label();
         if custom_undo_label != self.custom_undo_label {
@@ -7748,6 +7757,7 @@ mod tile_tests {
                 | Event::CustomUndoChanged(_)
                 | Event::CaptionChanged(_)
                 | Event::ReferenceStyleChanged { .. }
+                | Event::MousePointerChanged(_)
                 | Event::VbaMsgBox(_)
                 | Event::VbaPrint(_) => {
                     unreachable!("projection helper removes owner controls")

@@ -81,6 +81,9 @@ html,body{height:100%}
 [data-dnacalc="vba-msgbox"] p{white-space:pre-wrap;overflow-wrap:anywhere}
 .dc-replace h2{font-size:18px;margin:0}
 .dc-dialog-actions{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.dc-app[data-mouse-pointer="arrow"],.dc-app[data-mouse-pointer="arrow"] *{cursor:default!important}
+.dc-app[data-mouse-pointer="wait"],.dc-app[data-mouse-pointer="wait"] *{cursor:wait!important}
+.dc-app[data-mouse-pointer="text"],.dc-app[data-mouse-pointer="text"] *{cursor:text!important}
 .dc-app :focus-visible{outline:2px solid var(--dna-accent-ink);outline-offset:2px}
 @media(max-width:700px){
  .dc-doc{max-width:calc(100vw - 140px)}
@@ -222,6 +225,7 @@ html,body{height:100%}
 @media(max-width:700px){.dc-file-body{position:fixed;left:12px;right:12px;top:90px;width:auto;max-height:65vh}}
 
 .dc-addin-ribbon{flex-shrink:0;padding:4px 8px;border-bottom:1px solid var(--dna-line);background:var(--dna-paper-2)}
+.dc-addin-quick-access{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px}
 .dc-addin-ribbon nav,.dc-addin-ribbon-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
 .dc-addin-ribbon nav button[aria-pressed=true]{border-bottom:2px solid currentColor;font-weight:600}
 .dc-addin-ribbon-groups fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:3px 6px 6px;border:1px solid var(--dna-line)}

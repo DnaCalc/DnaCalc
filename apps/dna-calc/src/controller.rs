@@ -155,6 +155,7 @@ pub struct Controller {
     pub selection: ModelField<Snapshot<ViewMirror>>,
     pub status: ModelField<Status>,
     pub r1c1_references: ModelField<bool>,
+    pub mouse_pointer: ModelField<i32>,
     /// Where an edit is in progress, if one is.
     pub editing: ModelField<Option<EditOrigin>>,
     /// The text being edited, or the active cell's input when nothing is.
@@ -418,6 +419,11 @@ impl Controller {
                 model,
                 |m| &m.runtime.r1c1_references,
                 |m| &mut m.runtime.r1c1_references,
+            ),
+            mouse_pointer: Field::new(
+                model,
+                |m| &m.runtime.mouse_pointer,
+                |m| &mut m.runtime.mouse_pointer,
             ),
             editing: Field::new(model, |m| &m.edit.surface, |m| &mut m.edit.surface),
             edit_text,
@@ -899,6 +905,10 @@ impl Controller {
             self.r1c1_references.set(r1c1);
             return;
         }
+        if let Event::MousePointerChanged(pointer) = event {
+            self.mouse_pointer.set(pointer);
+            return;
+        }
         if let Event::CustomUndoChanged(label) = event {
             self.custom_undo_label.set(label);
             return;
@@ -1169,6 +1179,7 @@ impl Controller {
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")
@@ -1194,6 +1205,7 @@ impl Controller {
             | Event::CustomUndoChanged(_)
             | Event::CaptionChanged(_)
             | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
             | Event::VbaMsgBox(_)
             | Event::VbaPrint(_) => {
                 unreachable!("owner controls are handled above")

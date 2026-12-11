@@ -872,6 +872,7 @@ impl App {
             cancelled,
             vba_levels: Vec::new(),
             ribbon: Vec::new(),
+            quick_access: Vec::new(),
             loaded: xlls
                 .chain(xlams)
                 .map(|(path, kind, functions)| wire::LoadedAddin {

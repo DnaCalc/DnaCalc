@@ -27,9 +27,21 @@ pub(crate) fn controls(
     });
     view! {
         <div class="dc-addin-ribbon" data-dnacalc="addin-ribbon"
-            hidden=move || tabs().is_empty()>
+            hidden=move || tabs().is_empty() && list.with(|list| list.quick_access.is_empty())>
+            {move || {
+                let controls = list.with(|list| list.quick_access.clone());
+                (!controls.is_empty()).then(|| view! {
+                    <div class="dc-addin-quick-access" data-dnacalc="addin-quick-access"
+                        role="toolbar" aria-label="Quick Access Toolbar">
+                        {controls.into_iter().flat_map(|group| {
+                            group.controls.into_iter().map(move |control| control_view(&group.source, control, run))
+                        }).collect_view()}
+                    </div>
+                })
+            }}
             {move || {
                 let tabs = tabs();
+                let tabs_empty = tabs.is_empty();
                 let current = selected.get()
                     .filter(|(context, addin, id)| tabs.iter().any(|tab| &tab.context == context && &tab.addin == addin && &tab.id == id))
                     .or_else(|| tabs.first().map(|tab| (tab.context, tab.addin.clone(), tab.id.clone())));
@@ -60,7 +72,7 @@ pub(crate) fn controls(
                     }).collect_view()
                 });
                 view! {
-                    <nav aria-label="Add-in ribbon">{tab_buttons}</nav>
+                    {(!tabs_empty).then(|| view! { <nav aria-label="Add-in ribbon">{tab_buttons}</nav> })}
                     <div class="dc-addin-ribbon-groups">{groups}</div>
                     <div role="status" class="dc-addin-ribbon-error">{move || error.get()}</div>
                 }

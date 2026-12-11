@@ -151,6 +151,7 @@ impl VbaAddins {
         for (entry, mut loaded) in self.loaded.iter().zip(self.list()) {
             if let Some((ribbon, errors)) = entry.addin.ribbon_snapshot() {
                 loaded.notes.extend(errors);
+                list.quick_access.extend(crate::addin_ribbon::quick_access(&loaded.path, &ribbon));
                 for tab in crate::addin_ribbon::tabs(&loaded.path, &ribbon) {
                     merge_ribbon_tab(&mut list.ribbon, tab);
                 }

@@ -309,6 +309,8 @@ pub struct RuntimeState {
     review_sequence: u64,
     pub font_revision: u64,
     pub r1c1_references: bool,
+    /// The application mouse pointer, as an XlMousePointer value.
+    pub mouse_pointer: i32,
     pub tools: ToolState,
     pub active_calculation: Option<(u64, u64)>,
     pub calculation_frontier: u64,
@@ -408,6 +410,7 @@ impl Default for RuntimeState {
             review_sequence: 0,
             font_revision: 0,
             r1c1_references: false,
+            mouse_pointer: -4143,
             tools: ToolState::default(),
             active_calculation: None,
             calculation_frontier: 0,

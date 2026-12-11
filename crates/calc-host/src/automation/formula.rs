@@ -9,6 +9,7 @@ const FORMULA_OWNER: &str = "dc-17spk.12";
 /// Why a Range.Formula answer is the simplest Excel-like one: ~/codex-runs/eng4/excel-questions.md.
 impl WorkbookAutomation {
     pub(super) fn register_formula(handlers: &mut Handlers<Self>) {
+        handlers.on("Application", "ConvertFormula", InvokeKind::Method, Self::app_convert_formula);
         handlers.on("Range", "Formula", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
         for name in ["Formula2", "Formula2Local"] {
@@ -81,6 +82,78 @@ impl WorkbookAutomation {
             (1, 1),
             values,
         ))))
+    }
+
+    fn app_convert_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        use calc_fml::reference::{ReferenceNotation, ReferenceType};
+
+        let invalid = || AutoError::excel(1004, "Application-defined or object-defined error");
+        if call.args.len() > 5 {
+            return Err(geometry::bad_count());
+        }
+        let relative_to = match call.arg(4) {
+            AutoValue::Missing | AutoValue::Empty => None,
+            AutoValue::Object(ObjectRef {
+                key: ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. },
+                ..
+            }) => Some(reference),
+            _ => return Err(geometry::type_mismatch()),
+        };
+        let routed = match relative_to {
+            Some(reference) => self.range_book_call(reference, target, call),
+            None => self.active_book_call(target, call),
+        };
+        if let Some(reply) = routed {
+            return reply;
+        }
+        let style = |value| match geometry::integer(value)? {
+            1 => Ok(ReferenceNotation::A1),
+            -4150 => Ok(ReferenceNotation::R1C1),
+            _ => Err(invalid()),
+        };
+        let input = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        if input.encode_utf16().count() > 255 {
+            return Err(invalid());
+        }
+        let body = input.strip_prefix('=').ok_or_else(invalid)?;
+        let from = style(call.arg(1))?;
+        let to = match call.arg(2) {
+            AutoValue::Missing | AutoValue::Empty => from,
+            arg => style(arg)?,
+        };
+        let reference_type = match call.arg(3) {
+            AutoValue::Missing | AutoValue::Empty => None,
+            arg => Some(match geometry::integer(arg)? {
+                1 => ReferenceType::Absolute,
+                2 => ReferenceType::AbsoluteRow,
+                3 => ReferenceType::AbsoluteColumn,
+                4 => ReferenceType::Relative,
+                _ => return Err(invalid()),
+            }),
+        };
+        self.with_target(target, |access, meta| {
+            let at = if let Some(reference) = relative_to {
+                let range = self.resolve(access, reference)?;
+                let [area] = range.areas() else {
+                    return Err(invalid());
+                };
+                if area.first() != area.last() {
+                    return Err(invalid());
+                }
+                area.first()
+            } else {
+                match access {
+                    Access::Invocation(context) => context.user_view().map(|view| view.selection),
+                    Access::Session(..) => self.book_active(meta),
+                }
+                .ok_or_else(invalid)?
+            };
+            let formula = calc_engine::convert_formula_reference_type(
+                &meta.model, body, at, from, to, reference_type,
+            )
+            .ok_or_else(invalid)?;
+            Ok(AutoValue::text(&format!("={formula}")))
+        })
     }
 
     /// What Excel's `Range.Formula` answers (dc-piw0.10 Q16): always a String. A formula is its text in

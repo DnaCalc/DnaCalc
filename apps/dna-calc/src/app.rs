@@ -869,6 +869,12 @@ pub fn app_with_transport(
         <div
             class="dc-app"
             data-dnacalc="app"
+            data-mouse-pointer=move || match controller.mouse_pointer.get() {
+                1 => Some("arrow"),
+                2 => Some("wait"),
+                3 => Some("text"),
+                _ => None,
+            }
             inert=move || controller.replacing.get().then_some("")
             on:keydown:capture=on_shortcut
             on:keydown=on_app_key

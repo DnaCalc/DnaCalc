@@ -86,6 +86,7 @@ impl WorkbookAutomation {
         on("ListObject", "DataBodyRange", Get, Self::table_body);
         on("ListObject", "HeaderRowRange", Get, Self::table_header);
         on("ListObject", "ShowTotals", Get, Self::table_show_totals);
+        on("ListObject", "ShowAutoFilter", Get, Self::table_show_auto_filter);
         on("ListObject", "ShowTotals", Put, Self::table_put_show_totals);
         on("ListObject", "TableStyle", Get, Self::table_style);
         on("ListObject", "TableStyle", Put, Self::table_put_style);
@@ -916,6 +917,14 @@ impl WorkbookAutomation {
                 )
                 .unwrap()
             })
+        })
+    }
+    fn table_show_auto_filter(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let part = Self::table_part(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let table = Self::table_of(session, sheet, &part)?;
+            Ok(AutoValue::Bool(table.filter.is_some()))
         })
     }
     fn table_show_totals(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
