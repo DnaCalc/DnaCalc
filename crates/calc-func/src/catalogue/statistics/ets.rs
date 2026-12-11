@@ -111,7 +111,8 @@ fn same_interval(a: f64, b: f64) -> bool {
 /// whose bin START lies in `[0.9 x, 1.1 x]`, not the intervals themselves. When the most any window
 /// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
 /// (then the first) answers its earliest interval, else the first empty bin holding it answers its
-/// start; otherwise #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
+/// start, the filled bin's interval only if the bin starts within 10% of the interval itself hold
+/// the most; otherwise #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
 /// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
@@ -161,7 +162,20 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.into_iter().find(|bin| held(bin.0) == most) {
-        return Some(bin.2);
+        // The interval answered must itself hold the most, counted over the bin starts within 10%
+        // of it rather than of its bin's start; otherwise there is no step (Gemini 4 Carbon round
+        // c-win1, lane cbn1: times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 are #NUM!
+        // in Excel; 6,000 re-asked fuzz rows +28/-0, every measured step set unchanged).
+        let interval = bin.2;
+        let around: usize = filled
+            .iter()
+            .filter(|other| {
+                let x = start(other.0);
+                x >= 0.9 * interval && x <= 1.1 * interval
+            })
+            .map(|other| other.1)
+            .sum();
+        return (around >= most).then_some(interval);
     }
     entries
         .iter()
