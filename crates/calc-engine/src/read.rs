@@ -2522,7 +2522,13 @@ impl HostFacts for WorkbookReader<'_> {
                 {
                     return None;
                 }
-                Some(Some(format!("={}", without_file_prefixes(&text))))
+                // An entry kept compact because its canonical numbers would pass the 8,192-unit
+                // formula limit is shown as Excel shows it, expanded (dc-7xppb, dc-62krk); every
+                // other stored text is already canonical (canonicalizing it again is not idempotent).
+                let shown = format!("={}", without_file_prefixes(&text));
+                let expanded = calc_fml::eval::canonicalize_entry_numbers(&calc_fml::parse_formula(&shown))
+                    .filter(|canonical| canonical.encode_utf16().count() > 8192);
+                Some(Some(expanded.unwrap_or(shown)))
             }
             _ => Some(None),
         }
