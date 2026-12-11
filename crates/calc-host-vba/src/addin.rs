@@ -83,10 +83,10 @@ impl VbaAddin {
     }
 
     /// Send an action to one of the controls in this installed add-in's ribbon.
-    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput) -> Result<(), String> {
+    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput, in_table: bool) -> Result<(), String> {
         self.ribbon.as_ref().ok().and_then(Option::as_ref)
             .ok_or("The add-in has no workbook ribbon")?
-            .invoke(&self.events, &mut self.session.borrow_mut(), id, input)
+            .invoke(&self.events, &mut self.session.borrow_mut(), id, input, in_table)
     }
 
     /// Deliver the closing and uninstall handlers before releasing the workbook.

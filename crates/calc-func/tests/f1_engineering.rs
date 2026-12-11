@@ -2591,6 +2591,19 @@ fn complex_coefficients_below_1e_309_are_num() {
     }
 }
 
+/// Each part of a complex product is formed in the x87 registers and stored once (dc-c2jb9, the
+/// sweep's seven real factors; binary64 products give 7.17671669156239E+28).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn improduct_parts_are_x87_sums_of_products() {
+    let factors = [
+        0x40759fffffffffe0_u64, 0xc049000000000004, 0x4078a00000000002, 0x4058800001000000,
+        0xc32fffffffffffff, 0x4051bffffffffffc, 0x4074fffffffffffc,
+    ];
+    let args = factors.iter().map(|&bits| n(f64::from_bits(bits))).collect();
+    text(call("IMPRODUCT", args), "7.1767166915624E+28");
+}
+
 /// Excel 16.0 build 20527 (Touchstone relay, 2026-11-25; dc-j9k.339-.347): IMPRODUCT multiplies argument by
 /// argument. A step whose product overflows is #VALUE! (IMSUM's overflow is #NUM!), raised before a later
 /// argument is read; a step below the normal range is flushed to 0 and stays 0.

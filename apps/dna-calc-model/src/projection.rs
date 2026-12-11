@@ -1538,7 +1538,17 @@ pub struct AddinRibbonTab {
     pub addin: String,
     pub id: String,
     pub label: String,
+    /// A workbook context required to display and operate the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<AddinRibbonContext>,
     pub groups: Vec<AddinRibbonGroup>,
+}
+
+/// The workbook selection context for a contextual RibbonX tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddinRibbonContext {
+    /// The active cell is within a structured table.
+    Table,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

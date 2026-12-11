@@ -818,6 +818,16 @@ impl Controller {
         CellKey::new(sheet, row, column).ok()
     }
 
+    /// The structured table containing the active cell in the current projection.
+    pub(crate) fn table_view(&self) -> Option<wire::TableView> {
+        let at = self.active_key()?;
+        self.model.with(|model| {
+            model.runtime.grid_geometry.get(&at.sheet())?.tables.iter()
+                .find(|table| table.area.area().is_some_and(|area| area.contains(at)))
+                .cloned()
+        })
+    }
+
     /// The active cell as displayed by the committed projection; `None` when it is empty.
     pub fn active_cell(&self) -> Option<wire::Cell> {
         let at = self.active_key()?;

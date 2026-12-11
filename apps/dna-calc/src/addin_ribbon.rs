@@ -1,6 +1,7 @@
 //! Workbook ribbon controls projected by the add-in host.
 use crate::wire::{
-    AddinList, AddinRibbonAction, AddinRibbonControl, AddinRibbonKind, AddinRibbonSource, Request,
+    AddinList, AddinRibbonAction, AddinRibbonContext, AddinRibbonControl, AddinRibbonKind,
+    AddinRibbonSource, Request,
 };
 use leptos::prelude::*;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -8,19 +9,32 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub(crate) fn controls(
     list: RwSignal<AddinList>,
     error: RwSignal<String>,
+    in_table: Memo<bool>,
     run: impl Fn(Request) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
-    let selected = RwSignal::new(None::<(String, String)>);
+    let selected = RwSignal::new(None::<(Option<AddinRibbonContext>, String, String)>);
+    Effect::new(move |_| {
+        if !in_table.get() && selected.get_untracked().is_some_and(|(context, _, _)| context.is_some()) {
+            selected.set(None);
+        }
+    });
+    let tabs = move || list.with(|list| {
+        let in_table = in_table.get();
+        list.ribbon.iter().filter(|tab| match tab.context {
+            None => true,
+            Some(AddinRibbonContext::Table) => in_table,
+        }).cloned().collect::<Vec<_>>()
+    });
     view! {
         <div class="dc-addin-ribbon" data-dnacalc="addin-ribbon"
-            hidden=move || list.with(|list| list.ribbon.is_empty())>
+            hidden=move || tabs().is_empty()>
             {move || {
-                let tabs = list.with(|list| list.ribbon.clone());
+                let tabs = tabs();
                 let current = selected.get()
-                    .filter(|(addin, id)| tabs.iter().any(|tab| &tab.addin == addin && &tab.id == id))
-                    .or_else(|| tabs.first().map(|tab| (tab.addin.clone(), tab.id.clone())));
+                    .filter(|(context, addin, id)| tabs.iter().any(|tab| &tab.context == context && &tab.addin == addin && &tab.id == id))
+                    .or_else(|| tabs.first().map(|tab| (tab.context, tab.addin.clone(), tab.id.clone())));
                 let tab_buttons = tabs.iter().map(|tab| {
-                    let key = (tab.addin.clone(), tab.id.clone());
+                    let key = (tab.context, tab.addin.clone(), tab.id.clone());
                     let active = current.as_ref() == Some(&key);
                     view! {
                         <button type="button" aria-pressed=active
@@ -31,7 +45,7 @@ pub(crate) fn controls(
                     }
                 }).collect_view();
                 let groups = tabs.into_iter().find(|tab| {
-                    current.as_ref().is_some_and(|(path, id)| tab.addin == *path && tab.id == *id)
+                    current.as_ref().is_some_and(|(context, path, id)| tab.context == *context && tab.addin == *path && tab.id == *id)
                 }).map(|tab| {
                     tab.groups.into_iter().map(|group| {
                         let buttons = group.controls.into_iter().map(|control| {

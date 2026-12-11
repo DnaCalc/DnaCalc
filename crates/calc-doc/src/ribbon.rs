@@ -154,6 +154,11 @@ impl RibbonElement {
             .find_map(|name| self.attribute(name))
     }
 
+    /// Whether this tab set belongs to Excel's structured-table selection.
+    pub fn is_table_tab_set(&self) -> bool {
+        self.kind == RibbonKind::TabSet && self.attribute("idMso") == Some("TabSetTableTools")
+    }
+
     /// Child elements of one kind in document order.
     pub fn children_of(&self, kind: RibbonKind) -> impl Iterator<Item = &RibbonElement> {
         self.children.iter().filter(move |child| child.kind == kind)

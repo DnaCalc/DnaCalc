@@ -1,16 +1,23 @@
 //! Page projection of the controls in a loaded workbook RibbonX part.
 use calc_host_vba::{RibbonDocument, RibbonElement, RibbonKind};
 use dna_calc_protocol::{
-    AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonSource, AddinRibbonTab,
+    AddinRibbonContext, AddinRibbonControl, AddinRibbonGroup, AddinRibbonKind, AddinRibbonSource, AddinRibbonTab,
 };
 
 pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab> {
     let root = &document.root;
-    root.children_of(RibbonKind::Ribbon)
-        .flat_map(|ribbon| ribbon.children_of(RibbonKind::Tabs))
+    let ribbons = || root.children_of(RibbonKind::Ribbon);
+    let normal = ribbons().flat_map(|ribbon| ribbon.children_of(RibbonKind::Tabs))
         .flat_map(|tabs| tabs.children_of(RibbonKind::Tab))
-        .filter(|tab| shown(tab))
-        .filter_map(|tab| {
+        .map(|tab| (tab, None));
+    let contextual = ribbons().flat_map(|ribbon| ribbon.children_of(RibbonKind::ContextualTabs))
+        .flat_map(|tabs| tabs.children_of(RibbonKind::TabSet))
+        .filter(|set| set.is_table_tab_set() && shown(set))
+        .flat_map(|set| set.children_of(RibbonKind::Tab))
+        .map(|tab| (tab, Some(AddinRibbonContext::Table)));
+    normal.chain(contextual)
+        .filter(|(tab, _)| shown(tab))
+        .filter_map(|(tab, context)| {
             let id = tab.id()?;
             let built_in = tab.attribute("idMso");
             let groups: Vec<_> = tab
@@ -35,6 +42,7 @@ pub(crate) fn tabs(addin: &str, document: &RibbonDocument) -> Vec<AddinRibbonTab
                 label: built_in
                     .and_then(built_in_label)
                     .map_or_else(|| label(tab), str::to_owned),
+                context,
                 groups,
             })
         })
@@ -143,6 +151,7 @@ pub(crate) fn command_bars(runtime: &calc_host::automation::HostRuntime) -> Opti
         addin: String::new(),
         id: "TabAddIns".into(),
         label: "Add-ins".into(),
+        context: None,
         groups,
     })
 }
@@ -185,4 +194,47 @@ fn command_bar_controls(
         });
     }
     controls
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_doc::model::value::IdAllocator;
+    use calc_doc::{MemorySource, OpenPolicy, SourceRibbon, load, open, source_vba_package_with_ribbon};
+    use std::sync::Arc;
+
+    /// Native-only: uses the dnacalc add-in projection over an authored package.
+    #[test]
+    fn addin_compatibility_projects_table_context_for_both_ribbon_parts() {
+        let xml = r#"<customUI xmlns="{namespace}"><ribbon>
+            <tabs><tab id="Always"><group id="ordinary"><button id="open" onAction="Record"/></group></tab></tabs>
+            <contextualTabs>
+                <tabSet idMso="TabSetTableTools"><tab id="TableOnly"><group id="table">
+                    <button id="mark" onAction="Record"/>
+                </group></tab></tabSet>
+                <tabSet idMso="TabSetChartTools"><tab id="ChartOnly"><group id="chart">
+                    <button id="chartMark" onAction="Record"/>
+                </group></tab></tabSet>
+            </contextualTabs>
+        </ribbon></customUI>"#;
+        for (office_2010, namespace) in [
+            (false, "http://schemas.microsoft.com/office/2006/01/customui"),
+            (true, "http://schemas.microsoft.com/office/2009/07/customui"),
+        ] {
+            let xml = xml.replace("{namespace}", namespace);
+            let source = source_vba_package_with_ribbon(&[], SourceRibbon {
+                office_2007: (!office_2010).then_some(xml.as_bytes()),
+                office_2010: office_2010.then_some(xml.as_bytes()),
+            }).unwrap();
+            let book = open(Arc::new(MemorySource::new(source)), &OpenPolicy::default()).unwrap();
+            let loaded = load(&book, &mut IdAllocator::new()).unwrap();
+            let ribbon = loaded.ribbon().unwrap().unwrap();
+            let tabs = tabs("Context Witness.xlam", &ribbon);
+            assert_eq!(tabs.iter().map(|tab| (tab.id.as_str(), tab.context)).collect::<Vec<_>>(), [
+                ("Always", None),
+                ("TableOnly", Some(AddinRibbonContext::Table)),
+            ]);
+            assert!(tabs[1].groups[0].controls[0].enabled);
+        }
+    }
 }

@@ -96,10 +96,14 @@ impl ParsedComplex {
     pub(crate) fn sub(self, other: Self) -> Self {
         Self::new(self.re - other.re, self.im - other.im, None)
     }
+    /// Each part's two products and their sum or difference in the x87 registers, one store
+    /// (dc-c2jb9, lane cbn1: the sweep's real IMPRODUCT row of seven factors is
+    /// 7.1767166915624E+28 that way and 7.17671669156239E+28 with binary64 products).
     pub(crate) fn mul(self, other: Self) -> Self {
+        use crate::ported::excel_numeric::excel_x87_two_products;
         Self::new(
-            self.re * other.re - self.im * other.im,
-            self.re * other.im + self.im * other.re,
+            excel_x87_two_products(self.re, other.re, self.im, other.im, true),
+            excel_x87_two_products(self.re, other.im, self.im, other.re, false),
             None,
         )
     }

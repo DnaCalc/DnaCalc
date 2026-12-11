@@ -93,12 +93,13 @@ impl AddinRibbon {
         session: &mut HostSession,
         id: &str,
         input: RibbonInput,
+        in_table: bool,
     ) -> Result<(), String> {
         let (snapshot, _) = self
             .snapshot(events, session)
             .ok_or("The add-in's ribbon did not initialize")?;
         let element =
-            available_control(&snapshot.root, id).ok_or("The ribbon control is unavailable")?;
+            available_control(&snapshot.root, id, in_table).ok_or("The ribbon control is unavailable")?;
         let new_value = match &input {
             RibbonInput::Click => None,
             RibbonInput::Toggle(value) => Some(("pressed", value.to_string())),
@@ -153,7 +154,10 @@ impl AddinRibbon {
     }
 }
 
-fn available_control<'a>(element: &'a RibbonElement, id: &str) -> Option<&'a RibbonElement> {
+fn available_control<'a>(element: &'a RibbonElement, id: &str, in_table: bool) -> Option<&'a RibbonElement> {
+    if element.kind == RibbonKind::TabSet && !(element.is_table_tab_set() && in_table) {
+        return None;
+    }
     if ["enabled", "visible"]
         .into_iter()
         .any(|name| matches!(element.attribute(name), Some("false" | "0")))
@@ -166,7 +170,7 @@ fn available_control<'a>(element: &'a RibbonElement, id: &str) -> Option<&'a Rib
     element
         .children
         .iter()
-        .find_map(|child| available_control(child, id))
+        .find_map(|child| available_control(child, id, in_table))
 }
 
 fn ribbon_nodes(root: &RibbonElement) -> impl Iterator<Item = &RibbonElement> {

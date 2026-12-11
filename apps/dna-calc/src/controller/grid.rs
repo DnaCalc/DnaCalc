@@ -405,17 +405,6 @@ impl GridController {
         );
     }
 
-    pub fn table_view(&self) -> Option<wire::TableView> {
-        let at = self.active_key()?;
-        self.grid_geometry.with(|all| {
-            all.get(&at.sheet()).and_then(|g| {
-                g.tables
-                    .iter()
-                    .find(|t| t.area.area().is_some_and(|a| a.contains(at)))
-                    .cloned()
-            })
-        })
-    }
     pub fn filter_view(&self) -> Option<wire::FilterView> {
         if let Some(table) = self.table_view() {
             return table.filter;

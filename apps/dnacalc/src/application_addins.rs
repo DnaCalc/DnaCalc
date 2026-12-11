@@ -117,7 +117,7 @@ impl VbaAddins {
     }
 
     pub(crate) fn ribbon_action(
-        &self, path: &str, control: &str, action: &AddinRibbonAction,
+        &self, path: &str, control: &str, action: &AddinRibbonAction, in_table: bool,
     ) -> Result<(), String> {
         use calc_host_vba::RibbonInput;
         let entry = self.loaded.iter().find(|entry| entry.path == Path::new(path))
@@ -128,7 +128,7 @@ impl VbaAddins {
             AddinRibbonAction::Text(text) => RibbonInput::Text(text.clone()),
             AddinRibbonAction::Select(index) => RibbonInput::Select(*index),
         };
-        entry.addin.invoke_ribbon(control, input)
+        entry.addin.invoke_ribbon(control, input, in_table)
     }
 
     pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
@@ -161,7 +161,9 @@ impl VbaAddins {
 }
 
 pub(crate) fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
-    if let Some(existing) = tabs.iter_mut().find(|tab| tab.addin == incoming.addin && tab.id == incoming.id) {
+    if let Some(existing) = tabs.iter_mut().find(|tab| {
+        tab.addin == incoming.addin && tab.id == incoming.id && tab.context == incoming.context
+    }) {
         existing.groups.append(&mut incoming.groups);
     } else {
         tabs.push(incoming);
