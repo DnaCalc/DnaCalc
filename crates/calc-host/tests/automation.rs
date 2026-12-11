@@ -22034,6 +22034,15 @@ fn dc_xki2a__unprotect_checks_the_legacy_verifier_a_file_holds() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbook_open_for_editing_reports_is_inplace_false() {
+    let (_, model) = setup();
+    let workbook = model.workbook_object().unwrap();
+    let result = invoke(&model, &workbook, "IsInplace", vec![]);
+    assert!(matches!(result, Ok(AutoValue::Bool(false))), "{result:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_protect_structure_reports_the_saved_workbook_flag() {
     use xls_kit::{Sheet, record, xls};
 
