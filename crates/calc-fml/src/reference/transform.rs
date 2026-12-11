@@ -1129,9 +1129,17 @@ pub fn convert_notation(
         {
             continue;
         }
+        // Binding orders each axis independently to share evaluation plans. A
+        // notation change should keep the endpoints and their axes as written.
+        let shape = match operand.shape {
+            ReferenceShape::Area { .. } | ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
+                spelled_range(selector, at, from).unwrap_or(operand.shape)
+            }
+            shape => shape,
+        };
         let body = match to {
-            ReferenceNotation::R1C1 => r1c1_text(operand.shape),
-            ReferenceNotation::A1 => a1_text(operand.shape, at),
+            ReferenceNotation::R1C1 => r1c1_text(shape),
+            ReferenceNotation::A1 => a1_text(shape, at),
         };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
@@ -1147,6 +1155,28 @@ pub fn convert_notation(
         .ok()?
         .strip_prefix('=')
         .map(str::to_owned)
+}
+
+/// A bound range's endpoints in their original order, before binding canonicalizes its axes.
+fn spelled_range(text: &str, at: CellKey, from: ReferenceNotation) -> Option<ReferenceShape> {
+    use notation::Spelled;
+
+    let [first, last] = split_range(text)[..] else {
+        return None;
+    };
+    let spell = |end: &str| {
+        let end = split_end(end.trim()).0;
+        match from {
+            ReferenceNotation::A1 => notation::a1(end, at.row(), at.column()),
+            ReferenceNotation::R1C1 => notation::r1c1(end),
+        }
+    };
+    match (spell(first)?, spell(last)?) {
+        (Spelled::Cell(first), Spelled::Cell(last)) => Some(ReferenceShape::Area { first, last }),
+        (Spelled::Row(first), Spelled::Row(last)) => Some(ReferenceShape::Rows { first, last }),
+        (Spelled::Column(first), Spelled::Column(last)) => Some(ReferenceShape::Columns { first, last }),
+        _ => None,
+    }
 }
 
 /// One axis in R1C1: `R3`, `R`, `R[-2]` (with `letter` R or C).
@@ -2095,6 +2125,21 @@ mod tests {
             transform_formula(text, at, &edit, &catalog).as_deref(),
             Some("A2(2)+Module1.A1(2)+LOG10(100)")
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn notation_conversion_preserves_written_range_endpoints() {
+        use ReferenceNotation::{A1, R1C1};
+        let (catalog, sheet, _) = fixture();
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        for (a1, r1c1) in [
+            ("$B3:D$4", "R[2]C2:R4C[3]"),
+            ("SUM(3:$7)+SUM($B:D)", "SUM(R[2]:R7)+SUM(C2:C[3])"),
+        ] {
+            assert_eq!(convert_notation(a1, at, A1, R1C1, &catalog).as_deref(), Some(r1c1));
+            assert_eq!(convert_notation(r1c1, at, R1C1, A1, &catalog).as_deref(), Some(a1));
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
