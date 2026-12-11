@@ -904,6 +904,20 @@ impl ComHal for SpreadsheetHost {
                 .map(calcvba_runtime::RuntimeCallResult::value)
                 .map_err(typed_fault_to_hal);
         }
+        if let Some(pages) = crate::forms::lookup_pages(&object) {
+            let name = (member.token != 0).then_some(member.name.as_str());
+            return pages
+                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
+        if let Some(page) = crate::forms::lookup_page(&object) {
+            let name = (member.token != 0).then_some(member.name.as_str());
+            return page
+                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
+                .map(calcvba_runtime::RuntimeCallResult::value)
+                .map_err(typed_fault_to_hal);
+        }
         if let Some(answer) = crate::forms::lookup_return(&object) {
             let name = (member.token != 0).then_some(member.name.as_str());
             return answer
@@ -1045,6 +1059,16 @@ impl ComHal for SpreadsheetHost {
             let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
                 .map_err(typed_fault_to_hal)?;
             return control.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
+        }
+        if let Some(pages) = crate::forms::lookup_pages(&request.object) {
+            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
+                .map_err(typed_fault_to_hal)?;
+            return pages.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
+        }
+        if let Some(page) = crate::forms::lookup_page(&request.object) {
+            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
+                .map_err(typed_fault_to_hal)?;
+            return page.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
         }
         if let Some(answer) = crate::forms::lookup_return(&request.object) {
             let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)

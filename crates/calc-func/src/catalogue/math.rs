@@ -159,7 +159,7 @@ ported_shared_family! {
     29 sqrt |s, a, sv| { out(s, k::sqrt_fn::sqrt_kernel(num_with_subnormal(s, a, 0)?)) }
     30 sqrtpi |s, a, sv| {
         reject_logical(&a[0])?;
-        unary(s, a, k::sqrtpi::sqrtpi_kernel)
+        out(s, k::sqrtpi::sqrtpi_kernel(num_with_subnormal(s, a, 0)?))
     }
     31 power |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;

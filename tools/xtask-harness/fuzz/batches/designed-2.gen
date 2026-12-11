@@ -1,0 +1,171 @@
+gen 1
+# Designed batches, second set (lane fzb1, dc-gp8ef, 2026-12-11): lessons from the first deep
+# visits carried to sibling functions, and typed grids for the distributions and their inverses.
+
+batch annuity/tiny-rates
+  claim  exhaustive: the IPMT lesson (dc-65vwp): rates within 4 doubles of +-DBL_MIN, +-1e-300, +-1e-200, +-1e-16 and 0; nper 1..12; per within 2 doubles of 1 and of nper; typed pv and fv; both types
+  call   IPMT(r, per, n, pv, fv, t)
+  call   PPMT(r, per, n, pv, fv, t)
+  c    = list 0x0010000000000000 0x8010000000000000 1e-300 -1e-300 1e-200 -1e-200 1e-16 -1e-16 0
+  r    = around c -4..4
+  n    = ints 1..12
+  p0   = distinct(1, n)
+  per  = around p0 -2..2
+  pv   = list 2 -1000 1e-07
+  fv   = list 0 -30
+  t    = list 0 1
+  space  c * r * n * p0 * per * pv * fv * t
+
+batch annuity/tiny-rates-5
+  claim  exhaustive: the same rates for the five-argument annuity functions; nper 1..12; typed pv and fv; both types
+  call   PMT(r, n, pv, fv, t)
+  call   FV(r, n, pv, fv, t)
+  call   PV(r, n, pv, fv, t)
+  c    = list 0x0010000000000000 0x8010000000000000 1e-300 -1e-300 1e-200 -1e-200 1e-16 -1e-16 0
+  r    = around c -4..4
+  n    = ints 1..12
+  pv   = list 2 -1000 1e-07
+  fv   = list 0 -30
+  t    = list 0 1
+  space  c * r * n * pv * fv * t
+
+batch cumulative/tiny-rates
+  claim  exhaustive: the IPMT lesson for CUMIPMT and CUMPRINC: the same rates, nper 1..12, every start..end, pv 1000, both types
+  call   CUMIPMT(r, n, pv, s, e, t)
+  call   CUMPRINC(r, n, pv, s, e, t)
+  c    = list 0x0010000000000000 1e-300 1e-200 1e-16 0.0025 0.01
+  r    = around c -2..2
+  n    = ints 1..12
+  s    = ints 1..n
+  e    = ints s..n
+  pv   = 1000
+  t    = list 0 1
+  space  c * r * n * s * e * t
+
+batch normal/typed-grid
+  claim  exhaustive: x -6.0..6.0 step 0.1, mean -2..2, sd 0.1 0.5 1 2 3, both modes, all as typed
+  call   NORM.DIST(x, m, s, cum)
+  call   NORMDIST(x, m, s, cum)
+  call   LOGNORM.DIST(x, m, s, cum)
+  x    = dec -6.0..6.0 step 0.1
+  m    = ints -2..2
+  s    = list 0.1 0.5 1 2 3
+  cum  = list FALSE TRUE
+  space  x * m * s * cum
+
+batch normal/inverse-typed
+  claim  exhaustive: p 0.001..0.999 step 0.001, mean -2..2, sd 0.1 0.5 1 2 3, as typed
+  call   NORM.INV(p, m, s)
+  call   NORMINV(p, m, s)
+  call   LOGNORM.INV(p, m, s)
+  p    = dec 0.001..0.999 step 0.001
+  m    = ints -2..2
+  s    = list 0.1 0.5 1 2 3
+  space  p * m * s
+
+batch t/typed-grid
+  claim  exhaustive: x -10.0..10.0 step 0.05, df 1..40 and 50 100 1000 1e6, both modes
+  call   T.DIST(x, df, cum)
+  x    = dec -10.00..10.00 step 0.05
+  df   = cat(ints 1..40, list 50 100 1000 1000000)
+  cum  = list FALSE TRUE
+  space  x * df * cum
+
+batch t/inverse-typed
+  claim  exhaustive: p 0.001..0.999 step 0.001, df 1..40 and 50 100 1000 1e6
+  call   T.INV(p, df)
+  call   T.INV.2T(p, df)
+  call   TINV(p, df)
+  p    = dec 0.001..0.999 step 0.001
+  df   = cat(ints 1..40, list 50 100 1000 1000000)
+  space  p * df
+
+batch chisq/typed-grid
+  claim  exhaustive: x 0.0..60.0 step 0.1, df 1..60, both modes
+  call   CHISQ.DIST(x, df, cum)
+  x    = dec 0.0..60.0 step 0.1
+  df   = ints 1..60
+  cum  = list FALSE TRUE
+  space  x * df * cum
+
+batch chisq/inverse-typed
+  claim  exhaustive: p 0.001..0.999 step 0.001, df 1..60
+  call   CHISQ.INV(p, df)
+  call   CHISQ.INV.RT(p, df)
+  call   CHIINV(p, df)
+  p    = dec 0.001..0.999 step 0.001
+  df   = ints 1..60
+  space  p * df
+
+batch f/typed-grid
+  claim  exhaustive: x 0.00..10.00 step 0.05, df1 and df2 in 1..12, 15, 20, 30, 60, 120, both modes
+  call   F.DIST(x, a, b, cum)
+  x    = dec 0.00..10.00 step 0.05
+  a    = cat(ints 1..12, list 15 20 30 60 120)
+  b    = cat(ints 1..12, list 15 20 30 60 120)
+  cum  = list FALSE TRUE
+  space  x * a * b * cum
+
+batch f/inverse-typed
+  claim  exhaustive: p 0.01..0.99 step 0.01, df1 and df2 in 1..12, 15, 20, 30, 60, 120
+  call   F.INV(p, a, b)
+  call   F.INV.RT(p, a, b)
+  call   FINV(p, a, b)
+  p    = dec 0.01..0.99 step 0.01
+  a    = cat(ints 1..12, list 15 20 30 60 120)
+  b    = cat(ints 1..12, list 15 20 30 60 120)
+  space  p * a * b
+
+batch poisson/typed-grid
+  claim  exhaustive: k 0..120, mean 0.0..60.0 step 0.1, both modes
+  call   POISSON.DIST(k, mean, cum)
+  call   POISSON(k, mean, cum)
+  k    = ints 0..120
+  mean = dec 0.0..60.0 step 0.1
+  cum  = list FALSE TRUE
+  space  k * mean * cum
+
+batch gamma/moderate-shapes
+  claim  exhaustive: x 0.0..30.0 step 0.1, shape 0.1..10.0 step 0.1, scale 0.5 1 2, both modes (well inside the region Excel answers quickly)
+  call   GAMMA.DIST(x, a, b, cum)
+  x    = dec 0.0..30.0 step 0.1
+  a    = dec 0.1..10.0 step 0.1
+  b    = list 0.5 1 2
+  cum  = list FALSE TRUE
+  space  x * a * b * cum
+
+batch beta/moderate-shapes
+  claim  exhaustive: x 0.00..1.00 step 0.01, alpha and beta 0.5..10.0 step 0.5, both modes (well inside the region Excel answers quickly)
+  call   BETA.DIST(x, a, b, cum)
+  x    = dec 0.00..1.00 step 0.01
+  a    = dec 0.5..10.0 step 0.5
+  b    = dec 0.5..10.0 step 0.5
+  cum  = list FALSE TRUE
+  space  x * a * b * cum
+
+batch beta/inverse-typed
+  claim  exhaustive: p 0.01..0.99 step 0.01, alpha and beta 0.5..10.0 step 0.5
+  call   BETA.INV(p, a, b)
+  call   BETAINV(p, a, b)
+  p    = dec 0.01..0.99 step 0.01
+  a    = dec 0.5..10.0 step 0.5
+  b    = dec 0.5..10.0 step 0.5
+  space  p * a * b
+
+batch expon-weibull/typed-grid
+  claim  exhaustive: x 0.00..20.00 step 0.05, lambda or shape 0.1..5.0 step 0.1, scale 1 and 2.5, both modes
+  call   WEIBULL.DIST(x, a, b, cum)
+  x    = dec 0.00..20.00 step 0.05
+  a    = dec 0.1..5.0 step 0.1
+  b    = list 1 2.5
+  cum  = list FALSE TRUE
+  space  x * a * b * cum
+
+batch rate/typed-loans
+  claim  exhaustive: the solver on typed loans: nper 1..360 step 1, payments -10..-1000, pv 1000 and 100000, fv 0, both types
+  call   RATE(n, p, pv, 0, t)
+  n    = ints 1..360
+  p    = list -10 -25 -50 -100 -250 -500 -1000
+  pv   = list 1000 100000
+  t    = list 0 1
+  space  n * p * pv * t
