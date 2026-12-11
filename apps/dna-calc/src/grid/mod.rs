@@ -2322,7 +2322,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     let filter_open = controller.tool_field(|s| &s.filter.open, |s| &mut s.filter.open);
     let filter_headers =
         move || {
-            let g = ctx.layout.get();
+            let g = sheet_geometry.get().unwrap_or_default();
             let filters = g
                 .auto_filter
                 .into_iter()

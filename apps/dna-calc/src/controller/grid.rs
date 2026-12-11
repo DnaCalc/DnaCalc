@@ -406,12 +406,13 @@ impl GridController {
     }
 
     pub fn filter_view(&self) -> Option<wire::FilterView> {
-        if let Some(table) = self.table_view() {
-            return table.filter;
-        }
-        let sheet = self.sheet.get()?;
-        self.grid_geometry
-            .with(|all| all.get(&sheet).and_then(|g| g.auto_filter.clone()))
+        let at = self.active_key()?;
+        self.with_active_geometry(at, |geometry| {
+            match Controller::table_containing(geometry, at) {
+                Some(table) => table.filter.clone(),
+                None => geometry.auto_filter.clone(),
+            }
+        })?
     }
     pub fn enable_filter(&self) {
         let areas = self.areas.get_untracked();

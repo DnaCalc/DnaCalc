@@ -836,11 +836,16 @@ impl Controller {
     /// The structured table containing the active cell in the current projection.
     pub(crate) fn table_view(&self) -> Option<wire::TableView> {
         let at = self.active_key()?;
-        self.model.with(|model| {
-            model.runtime.grid_geometry.get(&at.sheet())?.tables.iter()
-                .find(|table| table.area.area().is_some_and(|area| area.contains(at)))
-                .cloned()
-        })
+        self.with_active_geometry(at, |geometry| Self::table_containing(geometry, at).cloned())?
+    }
+
+    fn table_containing(geometry: &wire::Geometry, at: CellKey) -> Option<&wire::TableView> {
+        geometry.tables.iter().find(|table| table.area.area().is_some_and(|area| area.contains(at)))
+    }
+
+    fn with_active_geometry<R>(&self, at: CellKey, read: impl Fn(&wire::Geometry) -> R) -> Option<R> {
+        self.with_active_cell_mirror(at, |mirror| mirror.geometry(at.sheet()).map(&read))
+            .or_else(|| self.model.with(|model| model.runtime.grid_geometry.get(&at.sheet()).map(read)))
     }
 
     /// The active cell as displayed by the committed projection; `None` when it is empty.
@@ -3350,6 +3355,60 @@ mod template_lifecycle_tests {
             for (request, bytes, answer) in transport.pending.take() {
                 transport.inner.call(request, bytes, answer);
             }
+        });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn table_filter_uses_published_geometry_after_an_external_edit() {
+        let root = Owner::new();
+        root.with(|| {
+            let controller = Controller::with_transport(std::rc::Rc::new(
+                dna_calc_worker::transport::InProcessTransport::default(),
+            ));
+            let at = controller.active_key_untracked().unwrap();
+            let last = CellKey::new(at.sheet(), 3, 2).unwrap();
+            let area = Area::of(GridArea::new(at, last).unwrap());
+            let grid = grid::GridController::new(controller);
+            let mirror = controller.new_grid_mirror();
+            controller.subscribe(wire::Interest::Areas(vec![area]), mirror);
+            let revision = controller.summary.get_untracked().revision;
+            controller.send_command(
+                Request::Intent(wire::Intent::Table {
+                    revision,
+                    change: wire::TableChange::Create { area, name: "InputTable".into() },
+                }),
+                None,
+                move |reply, _| {
+                    let Reply::Done { outcome, .. } = reply.unwrap() else { panic!("expected table creation reply") };
+                    assert!(outcome.accepted, "{:?}", outcome.error);
+                    let sheet = Sheet::of(at.sheet());
+                    controller.ask(Request::Geometry(sheet), move |reply| {
+                        let Reply::Geometry(geometry) = reply else { panic!("expected sheet geometry") };
+                        grid.remember_grid_geometry(at.sheet(), geometry);
+                    });
+                    let table = controller.table_view().expect("created table");
+                    assert!(table.filter.is_some());
+                    assert!(grid.filter_view().is_some());
+                    // A macro edit publishes through the same stream without a grid action reply.
+                    controller.send_command(
+                        Request::Intent(wire::Intent::AutoFilter {
+                            sheet,
+                            revision: outcome.summary.revision,
+                            table: Some(table.part),
+                            change: wire::FilterChange::Remove,
+                        }),
+                        None,
+                        |reply, _| {
+                            let Reply::Done { outcome, .. } = reply.unwrap() else { panic!("expected filter removal reply") };
+                            assert!(outcome.accepted, "{:?}", outcome.error);
+                        },
+                    );
+                },
+            );
+            assert!(mirror.with_untracked(|mirror| mirror.geometry(at.sheet()).unwrap().tables[0].filter.is_none()));
+            assert!(controller.table_view().unwrap().filter.is_none());
+            assert!(grid.filter_view().is_none());
         });
     }
 
