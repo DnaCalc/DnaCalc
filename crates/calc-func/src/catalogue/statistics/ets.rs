@@ -1281,21 +1281,29 @@ const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.998, 0.899, 0.001),
 ];
 
-/// Least-squares residuals of the history against its position 1..n.
+/// Least-squares residuals of the history against its position x = 1..n, from raw moment sums
+/// as [`regression_slope`] forms them: slope b = (n Sxy - Sx Sy) / (n Sxx - Sx^2), intercept
+/// a = Sy/n - b (Sx/n), residual y - (a + b x). (Lane cbn1, dc-9ikqp: on exact ties the period
+/// turns on the sign of a slope that is zero in exact arithmetic; at 333 pairs of Excel's own
+/// switches in one gradient family this form puts the zero between the pair 292 times, the centred
+/// form 32. SEASONALITY bank 33,441 -> 33,527, +107/-21, every loss a gradient-walk row on an
+/// exact boundary.)
 fn detrended(y: &[f64]) -> Vec<f64> {
     let n = y.len() as f64;
-    let mx = (n + 1.0) / 2.0;
-    let my = y.iter().sum::<f64>() / n;
-    let (mut sxy, mut sxx) = (0.0, 0.0);
+    let (mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0);
     for (i, &v) in y.iter().enumerate() {
-        let dx = i as f64 + 1.0 - mx;
-        sxy += dx * (v - my);
-        sxx += dx * dx;
+        let x = (i + 1) as f64;
+        sx += x;
+        sy += v;
+        sxx += x * x;
+        sxy += x * v;
     }
-    let slope = if sxx == 0.0 { 0.0 } else { sxy / sxx };
+    let denominator = n * sxx - sx * sx;
+    let slope = if denominator == 0.0 { 0.0 } else { (n * sxy - sx * sy) / denominator };
+    let intercept = sy / n - slope * (sx / n);
     y.iter()
         .enumerate()
-        .map(|(i, &v)| v - (my + slope * (i as f64 + 1.0 - mx)))
+        .map(|(i, &v)| v - (intercept + slope * (i + 1) as f64))
         .collect()
 }
 
