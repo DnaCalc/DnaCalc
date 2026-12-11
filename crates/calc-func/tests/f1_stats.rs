@@ -2508,6 +2508,14 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
     // The middle interval, a strict majority within 10% above its bin's start.
     exact(step([15.0, 209.0, 218.0]), 209.0);
+    // The longest interval beyond that 10% still counts when its bin index rounds into the
+    // histogram and the window's end reaches that bin (recorded rows; (0.5, 100, 110) does not
+    // round in and is #NUM!; times -98.63 and -109.62 are two of 79 recorded rows on these edges).
+    let stat8 = |t: &[f64]| call("FORECAST.ETS.STAT", vec![y.clone(), col(t), n(8.0)]);
+    exact(stat8(&[f64::from_bits(0xc058_a84b_da12_f684), 0.0, 30.0, 120.0]), 90.0);
+    exact(stat8(&[f64::from_bits(0xc05b_67c5_010d_b209), 0.0, 20.0, 120.0]), 100.0);
+    exact(step([7.0, 100.0, 110.0]), 100.0);
+    error(step([0.5, 100.0, 110.0]), Num);
     // Every interval within 10% of the second bin's start: that bin's interval.
     exact(step([100.0, 105.0, 112.0]), 105.0);
     exact(step([0.5, 100.0, 102.5]), 100.0);
