@@ -1572,6 +1572,8 @@ pub enum AddinRibbonSource {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AddinRibbonKind {
+    /// Excel’s Filter toggle, backed by the active table’s AutoFilter.
+    TableFilter,
     Button,
     Toggle,
     Menu,

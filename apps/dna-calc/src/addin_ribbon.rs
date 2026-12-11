@@ -4,9 +4,11 @@ use crate::wire::{
     AddinRibbonSource, Request,
 };
 use leptos::prelude::*;
+use crate::controller::Controller;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) fn controls(
+    controller: Controller,
     list: RwSignal<AddinList>,
     error: RwSignal<String>,
     in_table: Memo<bool>,
@@ -34,7 +36,7 @@ pub(crate) fn controls(
                     <div class="dc-addin-quick-access" data-dnacalc="addin-quick-access"
                         role="toolbar" aria-label="Quick Access Toolbar">
                         {controls.into_iter().flat_map(|group| {
-                            group.controls.into_iter().map(move |control| control_view(&group.source, control, run))
+                            group.controls.into_iter().map(move |control| control_view(controller, &group.source, control, run))
                         }).collect_view()}
                     </div>
                 })
@@ -61,7 +63,7 @@ pub(crate) fn controls(
                 }).map(|tab| {
                     tab.groups.into_iter().map(|group| {
                         let buttons = group.controls.into_iter().map(|control| {
-                            control_view(&group.source, control, run)
+                            control_view(controller, &group.source, control, run)
                         }).collect_view();
                         view! {
                             <fieldset data-dnacalc="addin-ribbon-group">
@@ -82,6 +84,7 @@ pub(crate) fn controls(
 }
 
 fn control_view(
+    controller: Controller,
     source: &AddinRibbonSource,
     control: AddinRibbonControl,
     run: impl Fn(Request) + Copy + Send + Sync + 'static,
@@ -124,6 +127,19 @@ fn control_view(
                 {label}
             </button>
         }.into_any(),
+        AddinRibbonKind::TableFilter => view! {
+            <label title=screentip>
+                <input type="checkbox"
+                    disabled=move || !enabled || controller.table_view().is_none()
+                    prop:checked=move || controller.table_view().is_some_and(|table| table.filter.is_some())
+                    data-dnacalc="addin-ribbon-toggle" data-control=id
+                    on:click=move |event| {
+                        event.prevent_default();
+                        controller.toggle_table_filter();
+                    } />
+                {label}
+            </label>
+        }.into_any(),
         AddinRibbonKind::Toggle => view! {
             <label title=screentip>
                 <input type="checkbox" disabled=!enabled checked=pressed.unwrap_or(false)
@@ -133,7 +149,7 @@ fn control_view(
             </label>
         }.into_any(),
         AddinRibbonKind::Menu => {
-            let commands = children.into_iter().map(|child| control_view(source, child, run)).collect_view();
+            let commands = children.into_iter().map(|child| control_view(controller, source, child, run)).collect_view();
             view! {
                 <details title=screentip data-dnacalc="addin-ribbon-menu" data-control=id>
                     <summary aria-disabled=!enabled on:click=move |event| {

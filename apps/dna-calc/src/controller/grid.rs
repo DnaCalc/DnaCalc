@@ -413,56 +413,6 @@ impl GridController {
         self.grid_geometry
             .with(|all| all.get(&sheet).and_then(|g| g.auto_filter.clone()))
     }
-    pub fn filter_command(&self, change: wire::FilterChange) {
-        self.filter_command_revision(change, None);
-    }
-    fn filter_command_revision(&self, change: wire::FilterChange, expected: Option<u64>) {
-        let controller = *self;
-        let generation = self.generation.get_untracked();
-        let target = self.sheet.get_untracked();
-        let table = self.table_view().map(|t| t.part);
-        self.after_input(move || {
-            if controller.generation.get_untracked() != generation
-                || controller.sheet.get_untracked() != target
-                || controller.table_view().map(|t| t.part) != table
-            {
-                controller.say("The filter target changed; reopen it", true);
-                return;
-            }
-            if controller.editing.get_untracked().is_some() {
-                controller.say("Finish the entry before filtering", true);
-                return;
-            }
-            let Some(sheet) = controller.sheet.get_untracked() else {
-                return;
-            };
-            let revision = controller.summary.get_untracked().revision;
-            if expected.is_some_and(|r| r != revision) {
-                controller.say(
-                    "The filter draft is out of date; load its values again",
-                    true,
-                );
-                return;
-            }
-            controller.dispatch(
-                WorkbookCommand::AutoFilter {
-                    sheet: Target::Sheet(sheet),
-                    revision,
-                    table,
-                    change,
-                },
-                move |outcome| {
-                    if outcome.accepted {
-                        controller.model.update(|m| {
-                            m.runtime.tools.filter.loaded = false;
-                            m.runtime.tools.filter.epoch += 1;
-                        });
-                        controller.say("AutoFilter updated", false);
-                    }
-                },
-            );
-        });
-    }
     pub fn enable_filter(&self) {
         let areas = self.areas.get_untracked();
         let [area] = areas.as_slice() else {
@@ -1129,6 +1079,70 @@ impl GridController {
                 controller.structural_choice.set(None);
                 controller.focus_active_skin();
             }
+        });
+    }
+}
+
+impl Controller {
+    pub(crate) fn toggle_table_filter(&self) {
+        let Some(table) = self.table_view() else {
+            return;
+        };
+        let change = match table.filter {
+            Some(_) => wire::FilterChange::Remove,
+            None => wire::FilterChange::Enable(table.area),
+        };
+        self.filter_command(change);
+    }
+
+    pub fn filter_command(&self, change: wire::FilterChange) {
+        self.filter_command_revision(change, None);
+    }
+    fn filter_command_revision(&self, change: wire::FilterChange, expected: Option<u64>) {
+        let controller = *self;
+        let generation = self.generation.get_untracked();
+        let target = self.sheet.get_untracked();
+        let table = self.table_view().map(|t| t.part);
+        self.after_input(move || {
+            if controller.generation.get_untracked() != generation
+                || controller.sheet.get_untracked() != target
+                || controller.table_view().map(|t| t.part) != table
+            {
+                controller.say("The filter target changed; reopen it", true);
+                return;
+            }
+            if controller.editing.get_untracked().is_some() {
+                controller.say("Finish the entry before filtering", true);
+                return;
+            }
+            let Some(sheet) = controller.sheet.get_untracked() else {
+                return;
+            };
+            let revision = controller.summary.get_untracked().revision;
+            if expected.is_some_and(|r| r != revision) {
+                controller.say(
+                    "The filter draft is out of date; load its values again",
+                    true,
+                );
+                return;
+            }
+            controller.dispatch(
+                WorkbookCommand::AutoFilter {
+                    sheet: Target::Sheet(sheet),
+                    revision,
+                    table,
+                    change,
+                },
+                move |outcome| {
+                    if outcome.accepted {
+                        controller.model.update(|m| {
+                            m.runtime.tools.filter.loaded = false;
+                            m.runtime.tools.filter.epoch += 1;
+                        });
+                        controller.say("AutoFilter updated", false);
+                    }
+                },
+            );
         });
     }
 }

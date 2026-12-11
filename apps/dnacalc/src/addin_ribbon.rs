@@ -102,6 +102,9 @@ fn controls(parent: &RibbonElement) -> Vec<AddinRibbonControl> {
     for element in parent.children.iter().filter(|child| shown(child)) {
         let kind = match element.kind {
             RibbonKind::Button => AddinRibbonKind::Button,
+            RibbonKind::ToggleButton if element.attribute("idMso") == Some("Filter") => {
+                AddinRibbonKind::TableFilter
+            }
             RibbonKind::ToggleButton | RibbonKind::CheckBox => AddinRibbonKind::Toggle,
             RibbonKind::Menu => AddinRibbonKind::Menu,
             RibbonKind::ComboBox => AddinRibbonKind::Combo,
@@ -221,6 +224,24 @@ mod tests {
     use calc_doc::model::value::IdAllocator;
     use calc_doc::{MemorySource, OpenPolicy, SourceRibbon, load, open, source_vba_package_with_ribbon};
     use std::sync::Arc;
+
+    /// Native-only: uses the dnacalc add-in projection over authored RibbonX.
+    #[test]
+    fn built_in_filter_is_available_without_a_vba_callback() {
+        let xml = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+<ribbon><contextualTabs><tabSet idMso="TabSetTableToolsExcel"><tab id="Witness">
+<group id="Actions"><toggleButton idMso="Filter"/><toggleButton idMso="Bold"/></group>
+</tab></tabSet></contextualTabs></ribbon>
+</customUI>"#;
+        let part = calc_doc::XmlPart::from_bytes("customUI/customUI.xml", xml.to_vec());
+        let ribbon = RibbonDocument::parse(&part).unwrap();
+        let tabs = tabs("Built-in controls witness.xlam", &ribbon);
+        let controls = &tabs[0].groups[0].controls;
+        assert_eq!(controls[0].id, "Filter");
+        assert!(controls[0].enabled);
+        assert_eq!(controls[1].id, "Bold");
+        assert!(!controls[1].enabled);
+    }
 
     /// Native-only: uses the dnacalc add-in projection over an authored package.
     #[test]
