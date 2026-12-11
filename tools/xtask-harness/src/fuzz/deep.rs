@@ -82,6 +82,9 @@ fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
 const SLOW_CASE_SECONDS: f64 = 0.05;
 /// At most this many such single requests per visit.
 const SLOW_CASES_PER_VISIT: usize = 16;
+/// Past the single asks, slow cases go in small requests only while every single ask answered
+/// within this many seconds (Excel is then not slow on them; ours is).
+const SLOW_LANE_ALONE_SECONDS: f64 = 2.0;
 /// Consecutive duplicate draws after which the generator counts as exhausted for this visit.
 const MAX_DUPLICATE_DRAWS: usize = 2_000;
 
@@ -225,6 +228,10 @@ struct Counts {
     /// Cases our engine was slow on, asked alone, and those left unasked after the cap or a kill.
     slow_asked: usize,
     slow_unasked: usize,
+    /// Slow cases sent in small requests after the single asks (see `SLOW_LANE_ALONE_SECONDS`).
+    slow_laned: usize,
+    /// The longest single ask of a slow case, in seconds.
+    slow_alone_max: f64,
     slow_note: Option<String>,
     /// Cases generated and evaluated but not asked: shaped rows past their half of the budget.
     unasked: usize,
@@ -1068,7 +1075,11 @@ fn run_cases(
         }
         // dc-4pn60: a case our engine is slow on is likely slow in Excel too, and a deadline kill
         // costs its whole request. Ask such cases alone, a few per visit, so one slow case costs
-        // one case; after one kill the visit asks no more of them.
+        // one case; after one kill the visit asks no more of them. When the single asks have all
+        // answered quickly, the rest go in small requests sized by their measured cost (the
+        // shaped lane), so a function slow in ours alone (BESSELJ at large orders: a quarter of
+        // its cases over 50 ms in a debug build) is still compared rather than left unread.
+        let mut slow_lane: Vec<FuzzCase> = Vec::new();
         for case in slow {
             if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
                 counts.refused += 1;
@@ -1077,6 +1088,14 @@ fn run_cases(
                 if entry.1.len() < 3 {
                     entry.1.push(Value::Array(case.args.clone()));
                 }
+                continue;
+            }
+            if !slow_closed
+                && counts.slow_asked >= SLOW_CASES_PER_VISIT
+                && counts.slow_alone_max < SLOW_LANE_ALONE_SECONDS
+            {
+                counts.slow_laned += 1;
+                slow_lane.push(case);
                 continue;
             }
             if slow_closed || counts.slow_asked >= SLOW_CASES_PER_VISIT {
@@ -1095,7 +1114,9 @@ fn run_cases(
                 Priority::Bulk,
                 Some(cfg),
             );
-            counts.excel_seconds += asked_started.elapsed().as_secs_f64();
+            let alone_seconds = asked_started.elapsed().as_secs_f64();
+            counts.excel_seconds += alone_seconds;
+            counts.slow_alone_max = counts.slow_alone_max.max(alone_seconds);
             counts.requests += 1;
             counts.asked += 1;
             match reply {
@@ -1115,9 +1136,10 @@ fn run_cases(
         // Rows with a range or array argument are answered one call at a time by Excel, so
         // they go in their own requests, sized by their own measured cost and held to half of
         // the visit's Excel seconds; scalar rows set the chunk size.
-        let (shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
+        let (mut shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
             .into_iter()
             .partition(|case| sheet_work(&case.args));
+        shaped.extend(slow_lane);
         let scalar_rows = scalar.len();
         let mut chunk_unasked = 0usize;
         for (lane, rows) in [(&mut scalar_lane, scalar), (&mut shaped_lane, shaped)] {
@@ -1861,10 +1883,11 @@ fn write_visit(
         fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let mut stop = stop.to_owned();
-    if counts.slow_asked + counts.slow_unasked > 0 {
+    if counts.slow_asked + counts.slow_unasked + counts.slow_laned > 0 {
         stop.push_str(&format!(
-            "; slow alone {} asked {} not{}",
+            "; slow alone {} asked {} laned {} not{}",
             counts.slow_asked,
+            counts.slow_laned,
             counts.slow_unasked,
             counts
                 .slow_note
