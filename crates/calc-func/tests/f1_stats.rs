@@ -2756,6 +2756,24 @@ fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
     );
 }
 
+/// A target within a thousandth of a step below a timestamp snaps to it, the distance measured
+/// exactly: horizon -0.00099999999999998 is 0.00099999999999998 below the last timestamp, though
+/// 1 - (h - floor(h)) rounds to 0.0010000000000000009 (Excel 16.0.20625 through Touchstone, lane
+/// cbn1: a re-asked fuzz row whose snapped fitted value is a cancellation residue, so 0).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_snap_distance_is_measured_from_the_next_timestamp() {
+    let w = f64::from_bits;
+    exact(
+        call("FORECAST.ETS", vec![
+            n(574.0),
+            col(&[w(0xc127c85651e69996), w(0x3e6603489d8502d1)]),
+            col(&[w(0xc126dad720eaf19a), w(0x4094b0ed5bf42eaa)]),
+        ]),
+        0.0,
+    );
+}
+
 /// An explicit seasonality above half the history is fitted seasonally from 12/7 of a cycle on and
 /// nonseasonally up to 5/3 (Excel 16.0.20625 through Touchstone, lane cbn1: seasonality 7 on twelve
 /// slots is seasonal, on eleven - times 1.5 and 2 sharing a slot - it is not; a phase with one

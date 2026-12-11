@@ -2482,11 +2482,13 @@ pub(super) fn evaluate(
         }
         // Excel snaps targets within 0.001 of a timeline point; otherwise
         // FORECAST.ETS interpolates the two fitted forecasts with stored x87
-        // operations and CONFINT interpolates the forecast error variance.
+        // operations and CONFINT interpolates the forecast error variance. The distance to the next
+        // point is measured exactly, not as 1 - fraction (lane cbn1: horizon -0.00099999999999998
+        // snaps to the last timestamp, a re-asked fuzz row).
         if fraction <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon);
         }
-        if 1.0 - fraction <= 0.001 {
+        if (lower_horizon + 1.0) - horizon <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon + 1.0);
         }
         if output == Output::Confidence {
