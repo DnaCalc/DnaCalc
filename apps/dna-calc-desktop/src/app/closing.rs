@@ -20,6 +20,19 @@ impl App {
         self.closes(calc_host::automation::HostRuntime::thread_default().display_alerts())
     }
 
+    /// Whether a COM-started program nobody made visible should end now, its last client having
+    /// let go (dc-4ov5z). Excel documents that when `UserControl` is False "Microsoft Excel quits
+    /// when the last object in the session is released". Nobody can be asked: changes are
+    /// discarded, after `Workbook_BeforeClose`, whose Cancel keeps it running for the next client.
+    pub(super) fn nobody_left(&self) -> bool {
+        let (held, ever) = calc_com_host::external_clients();
+        if held > 0 || ever == self.clients_answered.get() {
+            return false;
+        }
+        self.clients_answered.set(ever);
+        !crate::automation::user_control(self.window) && self.closes(false)
+    }
+
     /// Raises `Workbook_BeforeClose`, whose Cancel keeps the workbook open, then (when `ask`) asks
     /// about a changed workbook, as Excel does in that order.
     fn closes(&self, ask: bool) -> bool {

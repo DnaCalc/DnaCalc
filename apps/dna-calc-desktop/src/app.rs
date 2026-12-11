@@ -97,6 +97,10 @@ struct Options {
     /// A workbook file to open as the page starts (`--open FILE`, or a path as the first argument).
     open: Option<PathBuf>,
     automation: bool,
+    /// Started by COM (`-Embedding`): the window stays hidden until a client sets
+    /// `Application.Visible`, and the program ends when its last client lets go (dc-4ov5z).
+    /// `--automation` publishes the same server with the window shown.
+    embedding: bool,
     /// `-Embedding` with no page to show: the runtime is built and published to COM, and no WebView
     /// exists (dc-fxdaz, HOST_LAYERS 4.9).
     headless: bool,
@@ -124,6 +128,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         no_print_ui: false,
         open: None,
         automation: false,
+        embedding: false,
         headless: false,
         trust_macros: false,
         macros: None,
@@ -139,7 +144,10 @@ fn options(args: &[String]) -> Result<Options, String> {
         match arg.as_str() {
             "--app" => {}
             "--automation" => o.automation = true,
-            arg if arg.eq_ignore_ascii_case("-Embedding") => o.automation = true,
+            arg if arg.eq_ignore_ascii_case("-Embedding") || arg.eq_ignore_ascii_case("/Embedding") => {
+                o.automation = true;
+                o.embedding = true;
+            }
             "--url" => o.url = Some(value()?),
             "--assets" => o.assets = Some(PathBuf::from(value()?)),
             "--xll" => o.xlls.push(PathBuf::from(value()?)),
@@ -235,6 +243,14 @@ struct App {
     book: Cell<u64>,
     probe: Option<PathBuf>,
     quit: Cell<bool>,
+    /// The outermost window (what `Application.Hwnd` gives).
+    window: usize,
+    /// How many connections COM clients had made when the program last found none left
+    /// (dc-4ov5z): it acts again only after a new one.
+    clients_answered: Cell<usize>,
+    /// A hidden COM start whose page has not connected by then shows its window rather than keep
+    /// the client waiting for a server that is never published.
+    show_by: Cell<Option<Instant>>,
     /// The add-ins' functions, bound to each new server (a page's load starts a new worker).
     functions: RefCell<Option<calc_host::CallableTable>>,
     /// Further workers the page starts beside its own (the recalculation-contract smoke case
@@ -1122,6 +1138,15 @@ impl App {
     }
 
     fn tick(&self) {
+        if self.show_by.get().is_some_and(|by| Instant::now() >= by) {
+            self.show_by.set(None);
+            if self.publish_automation.get() {
+                eprintln!(
+                    "dna-calc-desktop: the page has not connected in a hidden COM start; showing the window"
+                );
+                calc_platform_desktop::show_window(self.window, true);
+            }
+        }
         if let Ok(debugging) = self.vba_debugging.try_borrow()
             && let Some(debugging) = debugging.as_ref()
         {
@@ -1248,8 +1273,16 @@ Open the download page now?"
     per_monitor_dpi_aware();
     let shell = Shell::new("DNA Calc")?;
     let frame = shell.workbook_hwnd();
+    // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
+    // its last client lets go. With no page there is nothing to show (dc-j5c2s).
+    crate::automation::USER_CONTROL.store(!o.embedding, std::sync::atomic::Ordering::SeqCst);
+    crate::automation::PAGE_IN_WINDOW.store(!o.headless, std::sync::atomic::Ordering::SeqCst);
     if !o.headless {
-        shell.show(o.size.0, o.size.1);
+        if o.embedding {
+            shell.size(o.size.0, o.size.1);
+        } else {
+            shell.show(o.size.0, o.size.1);
+        }
         calc_vba::forms::set_form_presenter(Some(Rc::new(UserFormPresenter(frame as isize))));
     }
     let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
@@ -1381,6 +1414,11 @@ Open the download page now?"
         frame,
         probe: o.probe.clone(),
         quit: Cell::new(false),
+        window: shell.hwnd(),
+        clients_answered: Cell::new(0),
+        show_by: Cell::new(
+            (o.embedding && !o.headless).then(|| Instant::now() + Duration::from_secs(15)),
+        ),
         functions: RefCell::new(functions),
         extras: RefCell::new(Default::default()),
         skin: RefCell::new(SkinCarrier::new()),
@@ -1490,6 +1528,9 @@ Open the download page now?"
             if crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
                 && app.may_quit()
             {
+                app.quit.set(true);
+            }
+            if app.nobody_left() {
                 app.quit.set(true);
             }
             app.quit.get() || calc_platform_desktop::client_size(frame).is_none()
@@ -1697,6 +1738,21 @@ mod tests {
                 .macros,
             Some(calc_macro_security::MacroSecurity::Guarded)
         );
+    }
+
+    /// Native-only: a COM start (`-Embedding`, as COM writes it or with a slash) publishes the
+    /// server and starts hidden (dc-4ov5z); `--automation` publishes the same server with the window
+    /// shown; neither is a file to open.
+    #[test]
+    fn embedding_starts_hidden_and_automation_shows_the_window() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for flag in ["-Embedding", "/Embedding", "-embedding"] {
+            let o = options(&args(&[flag, "--assets", "dist"])).unwrap();
+            assert!(o.automation && o.embedding && !o.headless, "{flag}");
+            assert!(o.open.is_none(), "{flag}");
+        }
+        let o = options(&args(&["--app", "--assets", "dist", "--automation"])).unwrap();
+        assert!(o.automation && !o.embedding);
     }
 
     /// Native-only: `--open FILE` and a file path as the first argument both name the workbook

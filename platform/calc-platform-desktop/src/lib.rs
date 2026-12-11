@@ -48,7 +48,7 @@ pub use background::{Background, WM_BACKGROUND};
 #[cfg(windows)]
 pub use shell::{
     CloseHandler, ObjectHandler, Placement, Shell, client_size, placement_of, pump_pending,
-    pump_window_messages, set_window_title,
+    pump_window_messages, set_window_title, show_window, window_visible,
 };
 #[cfg(windows)]
 pub use webview::{
