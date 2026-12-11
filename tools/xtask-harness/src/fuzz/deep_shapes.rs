@@ -136,6 +136,16 @@ const DATABASE: &[&str] = &[
     "DVAR", "DVARP",
 ];
 
+/// Least squares over one to three x columns, and FREQUENCY's bins: the array-returning
+/// regression functions beside LINEST (dc-qajso).
+const REGRESSION: &[&str] = &["LINEST", "LOGEST", "TREND", "GROWTH", "FREQUENCY"];
+
+/// The dynamic-array shapers: one source range and counts or indexes at their edges.
+const ARRAYS: &[&str] = &[
+    "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "EXPAND", "WRAPROWS", "WRAPCOLS", "TOCOL",
+    "TOROW", "HSTACK", "VSTACK", "SORTBY", "SORT", "UNIQUE", "FILTER", "TRANSPOSE",
+];
+
 /// Small matrices: integer, typed-decimal, singular and nearly singular, at magnitudes far apart.
 const MATRIX: &[&str] = &["MDETERM", "MINVERSE", "MMULT"];
 
@@ -166,6 +176,8 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
     ("cashflow", CASHFLOW),
     ("matrix", MATRIX),
     ("database", DATABASE),
+    ("regression", REGRESSION),
+    ("arrays", ARRAYS),
     ("aggregate-cancel", AGGREGATES),
     ("criteria-cancel", CRITERIA),
     ("paired-cancel", PAIRED),
@@ -1384,6 +1396,289 @@ fn database(rng: &mut Rng) -> Vec<Value> {
     vec![range(table), field, range(criteria)]
 }
 
+/// A regression case: y of n points (typed, exactly linear or exponential in x, constant, or
+/// with a zero or negative value LOGEST and GROWTH refuse), x as one to three columns (typed,
+/// 1..n, collinear, constant) or left out, new x for TREND and GROWTH, the constant and stats
+/// flags; FREQUENCY takes data and bins (sorted, unsorted, repeated, empty).
+fn regression(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let n = 2 + rng.gen_range(11);
+    let k = if rng.chance(0.7) { 1 } else { 2 + rng.gen_range(2) };
+    let column = |cells: Vec<f64>| -> Value {
+        range(cells.into_iter().map(|c| vec![hex_f64(c)]).collect())
+    };
+    if function == "FREQUENCY" {
+        let data: Vec<Value> = (0..n)
+            .map(|_| match rng.gen_range(8) {
+                0 => Value::Null,
+                1 => json!("x"),
+                _ => hex_f64(typed_number(rng).clamp(-1e4, 1e4)),
+            })
+            .collect();
+        let b = rng.gen_range(6);
+        let mut bins: Vec<f64> = (0..b).map(|_| rng.gen_i64_inclusive(-20, 100) as f64 / 2.0).collect();
+        if rng.chance(0.6) {
+            bins.sort_by(f64::total_cmp);
+        }
+        let bins = if bins.is_empty() {
+            json!({"range": [[Value::Null]]})
+        } else {
+            column(bins)
+        };
+        return vec![range(data.into_iter().map(|c| vec![c]).collect()), bins];
+    }
+    let xs: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            (0..k)
+                .map(|j| match rng.gen_range(5) {
+                    0 | 1 => (i + 1) as f64 * (j + 1) as f64,
+                    2 => rng.gen_i64_inclusive(-50, 50) as f64 / 10.0,
+                    3 => typed_number(rng).clamp(-1e6, 1e6),
+                    _ => (i + 1) as f64 + (j as f64) * 0.5,
+                })
+                .collect()
+        })
+        .collect();
+    let (a, b) = (
+        *rng.pick(&[0.0, 1.0, -2.5, 0.1, 100.0, 1e-10]),
+        *rng.pick(&[1.0, 2.0, 0.5, -1.0, 1.1, 0.0]),
+    );
+    let ys: Vec<f64> = xs
+        .iter()
+        .map(|x| match rng.gen_range(6) {
+            0 | 1 => typed_number(rng).clamp(-1e6, 1e6),
+            2 => a + b * x[0],
+            3 => (a.abs() + 1.0) * b.abs().max(0.5).powi(x[0].clamp(-60.0, 60.0) as i32),
+            4 => 7.0,
+            _ => rng.gen_i64_inclusive(1, 1000) as f64 / 10.0,
+        })
+        .collect();
+    let mut args = vec![column(ys)];
+    // Without x the call is y alone: a Null argument would travel as a blank cell, not as an
+    // omitted argument.
+    if rng.chance(0.15) {
+        return args;
+    }
+    args.push(range(
+        xs.iter()
+            .map(|row| row.iter().map(|&v| hex_f64(v)).collect())
+            .collect(),
+    ));
+    match function {
+        "TREND" | "GROWTH" => {
+            let m = 1 + rng.gen_range(4);
+            args.push(range(
+                (0..m)
+                    .map(|_| {
+                        (0..k)
+                            .map(|_| hex_f64(rng.gen_i64_inclusive(-10, 30) as f64 / 2.0))
+                            .collect()
+                    })
+                    .collect(),
+            ));
+            if rng.chance(0.5) {
+                args.push(Value::Bool(rng.chance(0.7)));
+            }
+        }
+        _ => {
+            if rng.chance(0.6) {
+                args.push(Value::Bool(rng.chance(0.7)));
+                if rng.chance(0.6) {
+                    args.push(Value::Bool(rng.chance(0.5)));
+                }
+            }
+        }
+    }
+    args
+}
+
+/// A count or index at the edges of `size`: 0, 1, the last, one past it, their negatives,
+/// fractions, a huge one, and text or a logical where Excel coerces.
+fn edge_index(rng: &mut Rng, size: usize) -> Value {
+    let n = size as f64;
+    match rng.gen_range(12) {
+        0 => hex_f64(0.0),
+        1 => hex_f64(1.0),
+        2 => hex_f64(n),
+        3 => hex_f64(n + 1.0),
+        4 => hex_f64(-1.0),
+        5 => hex_f64(-n),
+        6 => hex_f64(-n - 1.0),
+        7 => hex_f64(*rng.pick(&[1.5, -1.5, 0.5, 2.9999999999999996, n - 0.5])),
+        8 => hex_f64(*rng.pick(&[1e6, 1048577.0, -1e6, 1e308])),
+        9 => rng.pick(&[json!("2"), Value::Bool(true), json!("x")]).clone(),
+        _ => hex_f64((1 + rng.gen_range(size.max(1))) as f64),
+    }
+}
+
+fn arrays(function: &str, rng: &mut Rng) -> Vec<Value> {
+    let (rows, cols) = (1 + rng.gen_range(6), 1 + rng.gen_range(6));
+    let mix = rng.gen_range(3) as u8;
+    let source = mixed_range(rng, rows, cols, mix);
+    let flag = |rng: &mut Rng| -> Value {
+        rng.pick(&[
+            Value::Bool(false),
+            Value::Bool(true),
+            hex_f64(0.0),
+            hex_f64(1.0),
+            hex_f64(2.0),
+            hex_f64(3.0),
+            hex_f64(-1.0),
+        ])
+        .clone()
+    };
+    match function {
+        "TAKE" | "DROP" => {
+            let mut args = vec![source, edge_index(rng, rows)];
+            if rng.chance(0.6) {
+                args.push(edge_index(rng, cols));
+            }
+            args
+        }
+        "CHOOSEROWS" | "CHOOSECOLS" => {
+            let size = if function == "CHOOSEROWS" { rows } else { cols };
+            let mut args = vec![source];
+            for _ in 0..1 + rng.gen_range(3) {
+                args.push(edge_index(rng, size));
+            }
+            args
+        }
+        "EXPAND" => {
+            // Never a million rows or columns that fit the sheet: that answer cannot be read back.
+            let fit = |v: Value, past: f64| {
+                if v == hex_f64(1e6) { hex_f64(past) } else { v }
+            };
+            let r = edge_index(rng, rows + 2);
+            let mut args = vec![source, fit(r, 1_048_577.0)];
+            if rng.chance(0.7) {
+                let c = edge_index(rng, cols + 2);
+                args.push(fit(c, 16_385.0));
+                if rng.chance(0.5) {
+                    args.push(mixed_cell(rng, 2));
+                }
+            }
+            args
+        }
+        "WRAPROWS" | "WRAPCOLS" => {
+            let length = 1 + rng.gen_range(12);
+            let (r, c) = if rng.chance(0.5) { (1, length) } else { (length, 1) };
+            let line_range = mixed_range(rng, r, c, mix);
+            let mut args = vec![line_range, edge_index(rng, length)];
+            if rng.chance(0.4) {
+                args.push(mixed_cell(rng, 2));
+            }
+            args
+        }
+        "TOCOL" | "TOROW" => {
+            let mut args = vec![source];
+            if rng.chance(0.7) {
+                args.push(flag(rng));
+                if rng.chance(0.5) {
+                    args.push(Value::Bool(rng.chance(0.5)));
+                }
+            }
+            args
+        }
+        "HSTACK" | "VSTACK" => {
+            let mut args = vec![source];
+            for _ in 0..1 + rng.gen_range(3) {
+                let (r, c) = (1 + rng.gen_range(5), 1 + rng.gen_range(5));
+                args.push(if rng.chance(0.15) {
+                    mixed_cell(rng, mix)
+                } else {
+                    mixed_range(rng, r, c, mix)
+                });
+            }
+            args
+        }
+        "SORTBY" => {
+            let by_rows = rng.chance(0.7);
+            let mut args = vec![source];
+            let pairs = 1 + rng.gen_range(2);
+            for pair in 0..pairs {
+                let len = if rng.chance(0.9) {
+                    if by_rows { rows } else { cols }
+                } else {
+                    1 + rng.gen_range(6)
+                };
+                args.push(if by_rows {
+                    mixed_range(rng, len, 1, mix)
+                } else {
+                    mixed_range(rng, 1, len, mix)
+                });
+                // An order between two by arrays (a range in its place only now and then).
+                if (pair + 1 < pairs && rng.chance(0.95)) || rng.chance(0.6) {
+                    args.push(hex_f64(*rng.pick(&[1.0, -1.0, 0.0, 2.0])));
+                }
+            }
+            args
+        }
+        "SORT" => {
+            let mut args = vec![source];
+            if rng.chance(0.8) {
+                args.push(edge_index(rng, cols));
+                if rng.chance(0.7) {
+                    args.push(hex_f64(*rng.pick(&[1.0, -1.0, 0.0, 2.0])));
+                    if rng.chance(0.5) {
+                        args.push(Value::Bool(rng.chance(0.5)));
+                    }
+                }
+            }
+            args
+        }
+        "UNIQUE" => {
+            // Repeated rows make UNIQUE's choices matter: draw from a few values.
+            let grid: Vec<Vec<Value>> = (0..rows)
+                .map(|_| {
+                    (0..cols)
+                        .map(|_| {
+                            rng.pick(&[
+                                hex_f64(1.0),
+                                hex_f64(2.0),
+                                json!("a"),
+                                json!("A"),
+                                Value::Null,
+                                Value::Bool(true),
+                            ])
+                            .clone()
+                        })
+                        .collect()
+                })
+                .collect();
+            let mut args = vec![range(grid)];
+            if rng.chance(0.7) {
+                args.push(Value::Bool(rng.chance(0.3)));
+                if rng.chance(0.6) {
+                    args.push(Value::Bool(rng.chance(0.5)));
+                }
+            }
+            args
+        }
+        "FILTER" => {
+            let include: Vec<Vec<Value>> = (0..rows)
+                .map(|_| {
+                    vec![rng
+                        .pick(&[
+                            Value::Bool(true),
+                            Value::Bool(false),
+                            hex_f64(0.0),
+                            hex_f64(2.0),
+                            Value::Null,
+                            json!("x"),
+                            json!({"error": "NA"}),
+                        ])
+                        .clone()]
+                })
+                .collect();
+            let mut args = vec![source, range(include)];
+            if rng.chance(0.5) {
+                args.push(mixed_cell(rng, 2));
+            }
+            args
+        }
+        _ => vec![source],
+    }
+}
+
 /// One case of `family` for `function`.
 pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
     let edges = if family.ends_with("-edges") {
@@ -1401,6 +1696,8 @@ pub fn generate(family: &str, function: &str, rng: &mut Rng) -> Vec<Value> {
         "cashflow" => cashflow(function, rng),
         "matrix" => matrix(function, rng),
         "database" => database(rng),
+        "regression" => regression(function, rng),
+        "arrays" => arrays(function, rng),
         _ => aggregate(function, rng, edges),
     }
 }
