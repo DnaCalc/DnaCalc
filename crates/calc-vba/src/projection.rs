@@ -573,6 +573,32 @@ mod dispatch_tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dispatch_object_result_preserves_nothing_and_scalar_empty() {
+        use calc_object_model::ObjectKey;
+
+        struct EmptyRange;
+        impl ObjectModel for EmptyRange {
+            fn application(&self) -> ObjectRef {
+                ObjectRef::new(Descriptor::get().id("_Application").unwrap(), ObjectKey::Application)
+            }
+
+            fn invoke(&self, _: &ObjectRef, _: &Call<'_>) -> Result<AutoValue, AutoError> {
+                Ok(AutoValue::Empty)
+            }
+        }
+
+        let range = ObjectRef::new(Descriptor::get().id("Range").unwrap(), ObjectKey::Host(1));
+        let range = wrap_object(Rc::new(EmptyRange), range, None, None);
+        let range = unwrap_model_object(&range.object_ref()).unwrap();
+        let call = |member| range.invoke_late(Some(member), InvokeKind::Get, &[], &[]).unwrap();
+        let table = call("ListObject");
+        assert_eq!(table.vtype(), VarType::Object);
+        assert!(table.as_object_ref().is_none());
+        assert_eq!(call("Value2").vtype(), VarType::Empty);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn declared_office_dispatch_ids_reach_the_workbook_object_model() {
         use calc_object_model::{ObjectKey, command_bars::CommandBars};
 
@@ -641,6 +667,20 @@ mod array_tests {
     }
 }
 
+/// Dispinterfaces declare the result directly. Dual members put it in an out parameter.
+fn returns_object(member: &Member) -> bool {
+    let result = match member.retval() {
+        Some(parameter) => {
+            let TypeRef::Pointer(out) = parameter.type_ref().underlying() else {
+                return false;
+            };
+            *out
+        }
+        None => TypeRef::parse(&member.ret).underlying(),
+    };
+    matches!(result, TypeRef::Pointer(interface) if matches!(*interface, TypeRef::Named(_)))
+}
+
 impl ModelObject {
     fn invoke_member(
         &self,
@@ -661,15 +701,7 @@ impl ModelObject {
             .model
             .invoke_with_observation(&self.object, &call)
             .map_err(|err| map_auto_error(&*self.model, err))?;
-        let mut value = if matches!(result, AutoValue::Empty)
-            && member.retval().is_some_and(|parameter| match parameter.type_ref().underlying() {
-                TypeRef::Pointer(out) => match *out {
-                    TypeRef::Pointer(interface) => matches!(*interface, TypeRef::Named(_)),
-                    _ => false,
-                },
-                _ => false,
-            })
-        {
+        let mut value = if matches!(result, AutoValue::Empty) && returns_object(member) {
             Variant::nothing()
         } else {
             auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))?
