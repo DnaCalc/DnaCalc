@@ -435,6 +435,86 @@ fn application_quit_asks_the_host_to_quit() {
     assert!(error.description().contains("dc-4ov5z") || format!("{error:?}").contains("dc-4ov5z"), "{error:?}");
 }
 
+/// dc-4ov5z: `Application.Visible` and `Application.UserControl` read and set the host's window and
+/// lifetime flag; a host with neither (the default) refuses both with a typed not-modelled error
+/// naming dc-4ov5z.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_visible_and_user_control_reach_the_host() {
+    #[derive(Default)]
+    struct Window {
+        visible: Cell<bool>,
+        user: Cell<bool>,
+    }
+    impl ApplicationHost for Window {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Ok(AutoValue::Empty)
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+        fn visible(&self) -> Result<bool, AutoError> {
+            Ok(self.visible.get())
+        }
+        fn set_visible(&self, visible: bool) -> Result<(), AutoError> {
+            self.visible.set(visible);
+            if visible {
+                self.user.set(true);
+            }
+            Ok(())
+        }
+        fn user_control(&self) -> Result<bool, AutoError> {
+            Ok(self.user.get())
+        }
+        fn set_user_control(&self, user: bool) -> Result<(), AutoError> {
+            self.user.set(user);
+            Ok(())
+        }
+    }
+    let model = ValuesOnly::new(Window::default());
+    let app = model.application();
+    let get = |name| invoke(&model, &app, name, InvokeKind::Get, vec![]).unwrap();
+    assert!(matches!(get("Visible"), AutoValue::Bool(false)));
+    assert!(matches!(get("UserControl"), AutoValue::Bool(false)));
+    invoke(&model, &app, "Visible", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    assert!(model.host().visible.get());
+    assert!(matches!(get("Visible"), AutoValue::Bool(true)));
+    assert!(matches!(get("UserControl"), AutoValue::Bool(true)));
+    invoke(&model, &app, "UserControl", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
+    assert!(!model.host().user.get());
+    assert!(
+        invoke(&model, &app, "Visible", InvokeKind::Put, vec![]).is_err(),
+        "Visible needs its value"
+    );
+    struct Plain;
+    impl ApplicationHost for Plain {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
+            Ok(AutoValue::Empty)
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    let plain = ValuesOnly::new(Plain);
+    for (name, kind, args) in [
+        ("Visible", InvokeKind::Get, vec![]),
+        ("Visible", InvokeKind::Put, vec![AutoValue::Bool(true)]),
+        ("UserControl", InvokeKind::Get, vec![]),
+        ("UserControl", InvokeKind::Put, vec![AutoValue::Bool(true)]),
+    ] {
+        let error = invoke(&plain, &plain.application(), name, kind, args).unwrap_err();
+        assert!(format!("{error:?}").contains("dc-4ov5z"), "{name}: {error:?}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn automation_security_is_a_values_only_descriptor_member() {

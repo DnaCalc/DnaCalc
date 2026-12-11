@@ -68,6 +68,8 @@ pub const MAX_DEPTH: usize = 512;
 struct Shape {
     /// The expression may hold more than one value.
     multi: bool,
+    /// It is an array constant.
+    constant_array: bool,
 }
 
 struct Walk<'n, 'd> {
@@ -222,7 +224,7 @@ impl Walk<'_, '_> {
         if depth > MAX_DEPTH {
             return Err(FileFormError::TooDeep);
         }
-        let multi = |multi| Ok(Shape { multi });
+        let multi = |multi| Ok(Shape { multi, constant_array: false });
         match node.kind() {
             SyntaxKind::NumberLiteralExpr
             | SyntaxKind::StringLiteralExpr
@@ -233,7 +235,7 @@ impl Walk<'_, '_> {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                multi(true)
+                Ok(Shape { multi: true, constant_array: true })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
                 let tokens = node.tokens();
@@ -442,7 +444,7 @@ impl Walk<'_, '_> {
 
     fn call(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
         let Some(name) = first_token(node) else {
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, constant_array: false });
         };
         let list = node
             .child_nodes()
@@ -457,7 +459,7 @@ impl Walk<'_, '_> {
                 self.walk(argument, depth + 1)?;
             }
             self.dynamic = true;
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, constant_array: false });
         }
         let prefixed = has_prefix(text);
         let plain = if prefixed {
@@ -504,7 +506,7 @@ impl Walk<'_, '_> {
         let Some(entry) = entry else {
             // A function Excel does not know may return an array (measured: an unknown
             // function's call alone is stored as a dynamic array).
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, constant_array: false });
         };
         let count = arguments.len();
         let base = if entry.bases.is_empty() {
@@ -528,6 +530,7 @@ impl Walk<'_, '_> {
         let lookup_range = rule == FileShapeRule::LookupRange
             && shapes.get(1).is_some_and(|shape| shape.multi);
         let takes_ranges = rule == FileShapeRule::TakesRanges;
+        let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
             if !shape.multi
                 || takes_ranges
@@ -537,7 +540,17 @@ impl Walk<'_, '_> {
             {
                 continue;
             }
-            if entry.positions[position.min(entry.positions.len() - 1)] {
+            let lifts_range = declaration.map_or(
+                entry.positions[position.min(entry.positions.len() - 1)],
+                |declaration| calc_catalogue::file_form_lifts_range(declaration, entry, position),
+            );
+            // A value parameter whose range is not stored as a dynamic array still lifts over an
+            // array constant (Excel 16.0.20625: EOMONTH({40000;41000},0) spills 40025|41029).
+            let lifts_constant = shape.constant_array
+                && declaration.is_some_and(|declaration| {
+                    calc_catalogue::lifts_only_array_constants(declaration, position)
+                });
+            if lifts_range || lifts_constant {
                 // A range where the function takes one value: evaluated elementwise, which a
                 // legacy formula would intersect instead.
                 self.dynamic = true;
@@ -552,7 +565,7 @@ impl Walk<'_, '_> {
         {
             multi = true;
         }
-        Ok(Shape { multi })
+        Ok(Shape { multi, constant_array: false })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets
@@ -639,7 +652,7 @@ impl Walk<'_, '_> {
         self.scopes.pop();
         if form == BindingForm::Lambda {
             // A LAMBDA's value is a function, which only a call (an InvokeExpr) applies.
-            return Ok(Shape { multi: false });
+            return Ok(Shape { multi: false, constant_array: false });
         }
         Ok(shape)
     }

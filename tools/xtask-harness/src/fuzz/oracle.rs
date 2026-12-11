@@ -919,34 +919,15 @@ fn ask_bulk_and_interactive(
     let mut work_queue = VecDeque::new();
     // Interleave interactive chunks (<= 96 rows each) right after the first two bulk chunks
     // so w1 and w2 grab bulk work while w3 picks up interactive work in parallel.
-    let bulk_chunks: Vec<(Vec<usize>, Vec<Vec<Arg>>)> = bulk_sendable
-        .chunks(effective_bulk_batch)
-        .map(|slice| {
-            let mut idxs = Vec::with_capacity(slice.len());
-            let mut rows = Vec::with_capacity(slice.len());
-            for (i, r) in slice {
-                idxs.push(*i);
-                rows.push(r.clone());
-            }
-            (idxs, rows)
-        })
-        .collect();
-    let inter_chunks: Vec<(Vec<usize>, Vec<Vec<Arg>>)> = inter_sendable
-        .chunks(
-            config
-                .filter(|cfg| cfg.sweep.is_some())
-                .map_or(INTERACTIVE_CHUNK_SIZE, |cfg| cfg.batch_size),
-        )
-        .map(|slice| {
-            let mut idxs = Vec::with_capacity(slice.len());
-            let mut rows = Vec::with_capacity(slice.len());
-            for (i, r) in slice {
-                idxs.push(*i);
-                rows.push(r.clone());
-            }
-            (idxs, rows)
-        })
-        .collect();
+    let bulk_chunks = request_chunks(function, bulk_cases, &bulk_sendable, effective_bulk_batch);
+    let inter_chunks = request_chunks(
+        function,
+        interactive_cases,
+        &inter_sendable,
+        config
+            .filter(|cfg| cfg.sweep.is_some())
+            .map_or(INTERACTIVE_CHUNK_SIZE, |cfg| cfg.batch_size),
+    );
 
     let mut b_it = bulk_chunks.into_iter();
     let mut i_it = inter_chunks.into_iter();
@@ -1037,12 +1018,9 @@ pub(crate) fn ask_single_priority(
         batch_size = batch_size.clamp(1, 8);
         in_flight = 1;
     }
-    let chunks = sendable
-        .chunks(batch_size.max(1))
-        .map(|slice| {
-            let (indices, rows) = slice.iter().cloned().unzip();
-            (0, priority, indices, rows)
-        })
+    let chunks = request_chunks(function, cases, &sendable, batch_size)
+        .into_iter()
+        .map(|(indices, rows)| (0, priority, indices, rows))
         .collect();
     let (envs, worker_calls) = dispatch_chunks(
         client,
@@ -1059,6 +1037,27 @@ pub(crate) fn ask_single_priority(
         worker_calls,
         excel_seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// The sendable rows cut into requests of at most `size` rows. A WEEKNUM that reads the week start
+/// an earlier WEEKNUM of its calculation left goes into a request of such calls alone, so none
+/// before it in Excel's calculation leaves one, as its prediction assumes (`week_start` none;
+/// Touchstone calculates a request's rows in order and starts each request afresh, dc-snm7w).
+fn request_chunks(
+    function: &str,
+    cases: &[FuzzCase],
+    sendable: &[(usize, Vec<Arg>)],
+    size: usize,
+) -> Vec<(Vec<usize>, Vec<Vec<Arg>>)> {
+    let (alone, together): (Vec<_>, Vec<_>) = sendable
+        .iter()
+        .cloned()
+        .partition(|(idx, _)| crate::witness::reads_week_start(function, &cases[*idx].args));
+    [together, alone]
+        .iter()
+        .flat_map(|group| group.chunks(size.max(1)))
+        .map(|slice| slice.iter().cloned().unzip())
+        .collect()
 }
 
 type RequestChunk = (usize, Priority, Vec<usize>, Vec<Vec<Arg>>);
@@ -2723,6 +2722,43 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
+
+    /// dc-snm7w: a WEEKNUM that reads the week start (return type below 1 or from 22 up) is
+    /// predicted with no week start and asked in a request of such calls alone.
+    #[test]
+    fn weeknum_calls_that_read_the_week_start_are_asked_alone() {
+        let ctx = touchstone_bulk_context();
+        let cases: Vec<FuzzCase> = [1.0, 22.0, 2.0, -1.0, 0.0, 21.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, kind)| {
+                let args = vec![hex_f64(45000.0), hex_f64(kind)];
+                let (prediction, trace, outcome_class) =
+                    crate::fuzz::steer::evaluate_traced("WEEKNUM", &args, &ctx);
+                FuzzCase {
+                    id: format!("w{i}"),
+                    region: "test".to_owned(),
+                    round: 0,
+                    args,
+                    prediction,
+                    trace,
+                    outcome_class,
+                }
+            })
+            .collect();
+        let predictions: Vec<&str> = cases.iter().map(|c| c.prediction.as_str()).collect();
+        assert_eq!(predictions[1], "error:Num", "{predictions:?}");
+        assert_eq!(predictions[3], "error:Num", "{predictions:?}");
+        assert!(predictions.iter().all(|p| !p.starts_with("fault:")), "{predictions:?}");
+        let (sendable, _) = prepare_sendable(&cases);
+        let chunks = request_chunks("WEEKNUM", &cases, &sendable, 100);
+        let indices: Vec<Vec<usize>> = chunks.into_iter().map(|(indices, _)| indices).collect();
+        assert_eq!(indices, vec![vec![0, 2, 4, 5], vec![1, 3]]);
+        let chunks = request_chunks("WEEKNUM", &cases, &sendable, 3);
+        assert_eq!(chunks.len(), 3);
+        let other = request_chunks("ABS", &cases, &sendable, 100);
+        assert_eq!(other.len(), 1);
+    }
 
     #[test]
     fn live_fuzz_freezes_active_separators_and_rejects_another_workers_answer() {

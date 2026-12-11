@@ -146,7 +146,7 @@ pub fn parameter_lifting(
             return Some(Intersect);
         }
         if takes_value
-            && (traits.reject_multi_cell_reference || entry.id().is_database_field(index))
+            && (rejects_multi_cell_reference(entry, index) || entry.id().is_database_field(index))
         {
             return Some(Rejected);
         }
@@ -241,6 +241,64 @@ pub fn parameter_lifting(
     } else {
         Some(Whole)
     }
+}
+
+/// Whether parameter `index` of `entry` answers #VALUE! for a reference of more than one cell
+/// instead of lifting over it: the entries that say so (MROUND, QUOTIENT), and a value parameter
+/// at a position where Excel's file form does not store a range as a dynamic array
+/// ([`file_form_lifts_range`]) and so passes it to the function as a reference. Those are the
+/// Analysis ToolPak's functions: Excel 16.0.20625 (lane fxc1, 2026-12-11, Formula2) gives each of
+/// 91 of them #VALUE! for a two-cell range at every such argument (EOMONTH(A1:A2,0),
+/// SUM(EOMONTH(A1:A2,0)), COUPDAYS(A1,B1,C1,D2:D3); 245 of 245 probes) and lifts over an array
+/// constant there ([`lifts_only_array_constants`]). T, which runs once per reference, reads the
+/// reference instead (Excel: T(A2:A3) is A2's text).
+pub fn rejects_multi_cell_reference(entry: DeclarationRef, index: usize) -> bool {
+    let traits = entry.traits();
+    traits.reject_multi_cell_reference
+        || (!traits.lift_dynamic_references && lifts_only_array_constants(entry, index))
+}
+
+/// Whether value parameter `index` of `entry` is one where Excel's file form does not store a
+/// range as a dynamic array ([`file_form_lifts_range`]) yet an array constant there is lifted
+/// elementwise, so the formula is stored as a dynamic array (Excel 16.0.20625:
+/// EOMONTH({40000;41000},0) spills 40025|41029, COUPDAYBS(A1,B1,{2;2},D1) spills, T({0;0}) spills
+/// two empty texts).
+pub fn lifts_only_array_constants(entry: DeclarationRef, index: usize) -> bool {
+    single_value_slot(entry, index)
+        && crate::declaration(entry.id()).is_some()
+        && entry.file_form().is_some_and(|form| {
+            !form.positions.is_empty() && !file_form_lifts_range(entry, form, index)
+        })
+}
+
+/// Whether a range at argument `index` of a call of `entry` makes Excel store the call as a
+/// dynamic array: the position measured with the function's shortest call (Excel 16.0.20430,
+/// measure-array-positions.ps1), and past it the last measured position's answer, except that a
+/// value parameter whose 3-D reference class differs from that position's lifts a range where
+/// the measured positions do not (Excel 16.0.20625, Formula2: WORKDAY.INTL(40000,5,E2:E3) and
+/// NETWORKDAYS.INTL(40000,40100,E2:E3) spill over the weekend, which answers #REF! for a 3-D
+/// reference where the dates answer #VALUE!; COUPDAYS's basis, #REF! as its frequency is, gives
+/// #VALUE! for a range as the frequency does).
+pub fn file_form_lifts_range(entry: DeclarationRef, form: &crate::FunctionFileForm, index: usize) -> bool {
+    let Some(last) = form.positions.len().checked_sub(1) else {
+        return false;
+    };
+    let measured = form.positions[index.min(last)];
+    if index <= last || measured {
+        return measured;
+    }
+    let (three_d, max) = (entry.traits().three_d, entry.arity().max);
+    value_slot(entry, index) && three_d.at(index, max) != three_d.at(last, max)
+}
+
+/// A parameter that takes one value: a value parameter, or the value-or-reference parameter of a
+/// function that runs once per reference (T and N), which reads a reference at its first cell.
+fn single_value_slot(entry: DeclarationRef, index: usize) -> bool {
+    value_slot(entry, index)
+        || (entry.traits().lift_dynamic_references
+            && entry.parameter(index).is_some_and(|parameter| {
+                parameter.class == ParameterClass::ValueOrReference && parameter.legacy.lifts_references()
+            }))
 }
 
 fn value_slot(entry: DeclarationRef, index: usize) -> bool {
@@ -630,5 +688,38 @@ mod tests {
                 "legacy root range at grouped value position {index}"
             );
         }
+    }
+
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11, Formula2; the cell-context
+    /// family toolpak-ranges): a ToolPak value argument answers #VALUE! for a two-cell range and
+    /// lifts over an array constant; the .INTL weekend lifts a range; T and N read its first cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn toolpak_value_arguments_refuse_ranges_and_lift_array_constants() {
+        let range = |spelling: &str, index| {
+            parameter_lifting(named(spelling).unwrap(), index, LiftingMode::Dynamic, LiftingOrigin::Range)
+        };
+        let lifts_range = |spelling: &str, index| {
+            let entry = named(spelling).unwrap();
+            file_form_lifts_range(entry, entry.file_form().unwrap(), index)
+        };
+        for (spelling, index) in [("EOMONTH", 0), ("EOMONTH", 1), ("COUPDAYS", 2), ("COUPDAYS", 3), ("WORKDAY.INTL", 1)] {
+            assert_eq!(range(spelling, index), Some(Lifting::Rejected), "{spelling} {index}");
+            assert!(lifts_only_array_constants(named(spelling).unwrap(), index), "{spelling} {index}");
+            assert!(!lifts_range(spelling, index), "{spelling} {index}");
+        }
+        // COUPDAYS's basis is past the measured positions; its 3-D class is the frequency's.
+        assert_eq!(named("COUPDAYS").unwrap().file_form().unwrap().positions.len(), 3);
+        for spelling in ["WORKDAY.INTL", "NETWORKDAYS.INTL"] {
+            assert_eq!(range(spelling, 2), Some(Lifting::Elementwise), "{spelling}");
+            assert!(lifts_range(spelling, 2), "{spelling}");
+        }
+        for spelling in ["T", "N"] {
+            assert_eq!(range(spelling, 0), Some(Lifting::Whole), "{spelling}");
+            assert!(lifts_only_array_constants(named(spelling).unwrap(), 0), "{spelling}");
+        }
+        assert_eq!(range("ABS", 0), Some(Lifting::Elementwise));
+        assert!(lifts_range("ABS", 0));
+        assert!(!lifts_only_array_constants(named("ABS").unwrap(), 0));
     }
 }

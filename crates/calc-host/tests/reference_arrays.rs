@@ -1167,3 +1167,55 @@ fn dc_j9k_233__regex_lookup_and_shape_validation() {
     println!("Lookup matched {matched}/{count} Excel readings, {refused} refusals");
     assert_eq!(matched, count);
 }
+
+/// dc-1yqlq: Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11, Formula2; the
+/// cell-context family toolpak-ranges). A ToolPak function's value argument is #VALUE! for a
+/// two-cell range, even inside the range's rows, and lifts over an array constant; the .INTL
+/// weekend lifts over a range; T reads a range at its first cell and lifts over an array constant.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1yqlq__toolpak_arguments_refuse_ranges_and_t_reads_the_first_cell() {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let mut session = HostSession::open(
+        source,
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Automatic),
+            ..HostOptions::default()
+        },
+    )
+    .expect("a new workbook opens");
+    let sheet = session.host().sheets()[0].id();
+    let at = |row: u32, column: u32| CellKey::new(sheet, row, column).expect("a cell");
+    let mut enter = |row: u32, column: u32, text: &str| {
+        let receipt = session.dispatch(SkinIntent::EnterCell {
+            at: at(row, column),
+            text: text.to_owned(),
+        });
+        assert!(receipt.accepted(), "{text}: {receipt:?}");
+    };
+    enter(2, 1, "x");
+    enter(3, 1, "q");
+    enter(2, 2, "40000");
+    enter(3, 2, "41000");
+    enter(2, 5, "1");
+    enter(3, 5, "11");
+    let value = format!("{:?}", WorksheetErrorCode::Value);
+    let cases: [(u32, u32, &str, &[&str]); 6] = [
+        (3, 8, "=EOMONTH(B2:B3,0)", &[&value]),
+        (3, 9, "=EOMONTH({40000;41000},0)", &["40025", "41029"]),
+        (3, 10, "=WORKDAY.INTL(40000,5,E2:E3)", &["40007", "40005"]),
+        (3, 11, "=T({0;0})", &["\"\"", "\"\""]),
+        (31, 1, "=T(A2:A3)", &["\"x\""]),
+        (33, 1, "=ROWS(T(A2:A3))", &["1"]),
+    ];
+    for (row, column, formula, _) in cases {
+        enter(row, column, formula);
+    }
+    for (row, column, formula, values) in cases {
+        for (offset, value) in values.iter().enumerate() {
+            assert_eq!(shown(&session, at(row + offset as u32, column)), *value, "{formula}");
+        }
+        assert_eq!(shown(&session, at(row + values.len() as u32, column)), "Empty", "{formula} spills no further");
+    }
+}

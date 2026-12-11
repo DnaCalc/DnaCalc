@@ -48,6 +48,21 @@ impl SessionAccess {
 /// changed workbook as closing the window does, and ends unless the person cancels.
 pub(crate) static QUIT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Application.UserControl as the program holds it (dc-4ov5z): True when the person started the
+/// program or a client set it; a `-Embedding` start sets it False. It also reads True while the
+/// window shows: Excel documents it as "True if the application is visible or if it was created
+/// or started by the user". While it reads False the program ends when its last client lets go.
+pub(crate) static USER_CONTROL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the program's window holds a page that `Application.Visible = True` can show: False in
+/// a `-Embedding` start of a build with no page, which has nothing to show (dc-j5c2s).
+pub(crate) static PAGE_IN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the program reads as under the person's control: see [`USER_CONTROL`].
+pub(crate) fn user_control(window: usize) -> bool {
+    USER_CONTROL.load(std::sync::atomic::Ordering::SeqCst) || calc_platform_desktop::window_visible(window)
+}
+
 /// Session access for the workbook profile.
 struct DesktopAutomationHost {
     application: Rc<dyn calc_object_model::profile::ApplicationHost>,
@@ -75,12 +90,34 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     fn path(&self) -> Result<String, calc_object_model::AutoError> {
         self.application.path()
     }
-    /// Application.Quit: the message loop sees the request once this call has returned, asks Save,
-    /// Don't Save or Cancel about a changed workbook (unless DisplayAlerts is off, when the changes
-    /// are discarded), and ends the process unless the person cancels (dc-aei0r, dc-4ov5z).
-    /// Workbook_BeforeClose is not raised yet.
+    /// Application.Quit: the message loop sees the request once this call has returned, raises
+    /// Workbook_BeforeClose, asks Save, Don't Save or Cancel about a changed workbook (unless
+    /// DisplayAlerts is off, when the changes are discarded), and ends the process unless the
+    /// person or the handler cancels (dc-aei0r, dc-4ov5z).
     fn quit(&self) -> Result<(), calc_object_model::AutoError> {
         QUIT_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    /// Application.Visible: whether the program's window shows. A `-Embedding` start is hidden
+    /// until a client sets it True (dc-4ov5z).
+    fn visible(&self) -> Result<bool, calc_object_model::AutoError> {
+        Ok(calc_platform_desktop::window_visible(self.application.hwnd() as usize))
+    }
+    fn set_visible(&self, visible: bool) -> Result<(), calc_object_model::AutoError> {
+        if visible && !PAGE_IN_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(calc_object_model::AutoError::not_modelled(
+                "_Application.Visible = True in a COM start with no page to show",
+                "dc-j5c2s",
+            ));
+        }
+        calc_platform_desktop::show_window(self.application.hwnd() as usize, visible);
+        Ok(())
+    }
+    fn user_control(&self) -> Result<bool, calc_object_model::AutoError> {
+        Ok(user_control(self.application.hwnd() as usize))
+    }
+    fn set_user_control(&self, user: bool) -> Result<(), calc_object_model::AutoError> {
+        USER_CONTROL.store(user, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {

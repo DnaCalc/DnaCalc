@@ -24,7 +24,7 @@ use windows::{
 pub const APPLICATION_CLSID: GUID = GUID::from_u128(0xb363db86_b412_4c60_91f2_9d538f75bb65);
 
 #[implement(IClassFactory, Agile = false)]
-struct Factory(IDispatch);
+pub(crate) struct Factory(pub(crate) IDispatch);
 
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
@@ -46,8 +46,13 @@ impl IClassFactory_Impl for Factory_Impl {
         unsafe { self.0.query(iid, out) }.ok()
     }
 
-    fn LockServer(&self, _: BOOL) -> windows::core::Result<()> {
-        // The visible desktop's lifetime is controlled by the window.
+    /// A client's lock keeps the process alive as a held object does (dc-4ov5z).
+    fn LockServer(&self, lock: BOOL) -> windows::core::Result<()> {
+        if lock.as_bool() {
+            crate::runtime::external_connection_added();
+        } else {
+            crate::runtime::external_connection_released();
+        }
         Ok(())
     }
 }
@@ -66,11 +71,15 @@ impl Drop for ActiveRegistration {
     }
 }
 
+/// A weak registration, with the workbook object it names held here: a strong (keep-alive) one
+/// would count as another process's connection and keep a COM-started program from ending when
+/// its last client lets go (dc-4ov5z).
 struct WorkbookRegistration {
     rot: IRunningObjectTable,
     cookie: u32,
     workbook: u64,
     path: PathBuf,
+    _book: IDispatch,
 }
 impl Drop for WorkbookRegistration {
     fn drop(&mut self) {
@@ -85,6 +94,19 @@ pub struct LocalAutomation {
     workbook: Option<WorkbookRegistration>,
     _active: ActiveRegistration,
     projection: Rc<Projection>,
+}
+
+/// Other processes' hold on this one (dc-4ov5z): how many strong references they have on its
+/// objects now, with the class factory's `LockServer` locks, and how many they have taken since
+/// the process started. A COM-started DNA Calc that nobody made visible ends when the first number
+/// falls back to zero, as Excel does when `UserControl` is False; the second tells a client that
+/// came and went between two looks from no client at all.
+pub fn external_clients() -> (usize, usize) {
+    use std::sync::atomic::Ordering;
+    (
+        crate::runtime::EXTERNAL_CONNECTIONS.load(Ordering::SeqCst),
+        crate::runtime::CONNECTIONS_MADE.load(Ordering::SeqCst),
+    )
 }
 
 impl LocalAutomation {
@@ -142,13 +164,14 @@ impl LocalAutomation {
             return Err("ActiveWorkbook returned no workbook".into());
         };
         let book = objects.wrap(book).map_err(|e| e.description())?;
-        let cookie = unsafe { rot.Register(ROTFLAGS_REGISTRATIONKEEPSALIVE, &book, &moniker) }
+        let cookie = unsafe { rot.Register(ROT_FLAGS(0), &book, &moniker) }
             .map_err(|e| e.to_string())?;
         self.workbook = Some(WorkbookRegistration {
             rot,
             cookie,
             workbook,
             path: path.into(),
+            _book: book,
         });
         Ok(())
     }

@@ -615,6 +615,7 @@ fn environment(
         addins_open: None,
         defined_names: None,
         cell_layout: None,
+        week_start: None,
     };
     // dc-1943: all 989 FIXED calls in this particular bank were replayed on the same
     // en-ZA host, with identical results. The captured replay is retained under
@@ -2804,11 +2805,17 @@ pub(crate) fn build_order(build: &Option<String>) -> (u64, u64) {
 /// The bank does not retain that evaluation order, so a single recorded value cannot
 /// judge a stateless invocation. Keep the row in the failure denominator and report it.
 fn order_dependent_weeknum(reading: &Reading) -> bool {
-    if reading.function != "WEEKNUM" {
+    reads_week_start(&reading.function, &reading.args)
+}
+
+/// Whether a call of `function` with `args` reads the week start an earlier WEEKNUM or
+/// ISOWEEKNUM of its calculation left: WEEKNUM with a return type below 1 or from 22 up (calc-func
+/// dates.rs, dc-amhpx).
+pub(crate) fn reads_week_start(function: &str, args: &[Value]) -> bool {
+    if function != "WEEKNUM" {
         return false;
     }
-    let Some(value) = reading
-        .args
+    let Some(value) = args
         .get(1)
         .and_then(|arg| decode_argument(arg, "return_type").ok())
         .and_then(|arg| arg.as_number())
@@ -2833,8 +2840,14 @@ fn order_dependent_weeknum(reading: &Reading) -> bool {
 }
 
 fn exclusion_reason(reading: &Reading, source: &Source) -> Option<&'static str> {
-    // A recaptured call ran alone in its own calculation pass, so no earlier call set its state.
-    if order_dependent_weeknum(reading) && !source.path.starts_with(RECAPTURES) {
+    // A recaptured call ran alone in its own calculation pass, so no earlier call set its state;
+    // a reading whose invocation attests the week start (`week_start`) is judged with it.
+    let attested_week = source
+        .env
+        .invocation
+        .as_ref()
+        .is_some_and(|invocation| invocation.week_start.is_some());
+    if order_dependent_weeknum(reading) && !source.path.starts_with(RECAPTURES) && !attested_week {
         return Some("order-dependent");
     }
     if reading.function == "TEXTSPLIT"
@@ -6050,6 +6063,16 @@ mod tests {
         let status = status_of("WEEKNUM", &[row]);
         assert_eq!((status.rows, status.matched, status.excluded), (1, 0, 1));
         assert_eq!(status_class(&status), "excluded");
+        assert_eq!(exclusion_reason(&r, &source), Some("order-dependent"));
+        // dc-snm7w: a set whose invocation attests the week start is judged with it.
+        let mut attested = source;
+        attested.env.invocation = Some(calc_verdict::WitnessInvocation {
+            week_start: Some("none".into()),
+            ..witness_call::touchstone_bulk_context()
+        });
+        assert_eq!(exclusion_reason(&r, &attested), None);
+        let context = attested.env.invocation.as_ref();
+        assert_eq!(witness_call::calculate("WEEKNUM", &r.args, None, context, true), "error:Num");
     }
 
     #[test]

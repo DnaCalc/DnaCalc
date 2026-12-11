@@ -7,8 +7,8 @@ use calc_func::value::{
 };
 use calc_func::{
     CellReader, EvalServices, FunctionCallScratch, FunctionCallTarget, FunctionFault, Notation,
-    ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, catalogue,
-    invoke,
+    ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, WeekState,
+    catalogue, invoke,
 };
 use calc_verdict::{WitnessInvocation, decode_argument, encode_result, representable, select_result};
 use serde_json::Value;
@@ -68,6 +68,7 @@ pub fn touchstone_bulk_context() -> WitnessInvocation {
         addins_open: None,
         defined_names: None,
         cell_layout: Some("touchstone/1-bulk".to_owned()),
+        week_start: None,
     }
 }
 
@@ -660,11 +661,35 @@ fn invoke_resolved_general(
     if row_free {
         services = services.with_host(&mut bulk_sheet);
     }
+    let mut week = attested_week(context);
+    if let Some(week) = week.as_mut() {
+        services = services.with_week_state(week);
+    }
     let result = invoke(target, &mut Given(&prepared), &mut services, scratch);
     drop(services);
     match result {
         Err(fault) => fault_to_outcome(fault, has_reference, target.spelling()),
         Ok(value) => finalize_value(value, Some(&cells), index),
+    }
+}
+
+/// The WEEKNUM week start the invocation attests (`week_start`): `none`, no WEEKNUM or ISOWEEKNUM
+/// before the row in its calculation. Without it a WEEKNUM that reads the week start is refused.
+struct AttestedWeek(Option<Option<u8>>);
+
+impl WeekState for AttestedWeek {
+    fn week_start(&self) -> Option<Option<u8>> {
+        self.0
+    }
+    fn set_week_start(&mut self, start: Option<Option<u8>>) {
+        self.0 = start;
+    }
+}
+
+fn attested_week(context: Option<&WitnessInvocation>) -> Option<AttestedWeek> {
+    match context?.week_start.as_deref()? {
+        "none" => Some(AttestedWeek(Some(None))),
+        _ => None,
     }
 }
 
@@ -795,9 +820,13 @@ impl DirectCaller {
             }
         }
         let mode = NumericMode::Fast;
+        let mut week = attested_week(self.context.as_ref());
         let mut services = EvalServices::new(&mode).with_environment(&self.environment);
         if let Some((dec, grp)) = &self.separators {
             services = services.with_number_separators(dec, grp);
+        }
+        if let Some(week) = week.as_mut() {
+            services = services.with_week_state(week);
         }
         let result = invoke(
             target,
@@ -890,6 +919,33 @@ mod tests {
     /// Excel 16.0.20625 (Touchstone bulk, lane pfc1, 2026-12-08; dc-yzv1r): SUM counts the text "1"
     /// and TRUE written in the formula (`S`, `B`) and skips them in a cell (`s`, `b`); a range skips
     /// text, logicals and blanks (1); an array expression skips text and logicals (1 + 4 = 5).
+    /// dc-snm7w: a WEEKNUM whose return type reads the week start is refused unless the
+    /// invocation attests it (`week_start` none: #NUM!, Excel 16.0.20625 for a call with no
+    /// WEEKNUM before it); a return type that does not read it is unaffected.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn weeknum_reads_the_attested_week_start() {
+        let mut fresh = touchstone_bulk_context();
+        fresh.week_start = Some("none".to_owned());
+        let plain = touchstone_bulk_context();
+        let weeknum = |kind: f64, context: &WitnessInvocation| {
+            let args = [json!(format!("0x{:016x}", 45000f64.to_bits())), json!(format!("0x{:016x}", kind.to_bits()))];
+            let general = calculate("WEEKNUM", &args, None, Some(context), true);
+            let mut caller = DirectCaller::new("WEEKNUM", None, Some(context), true);
+            let inputs: Vec<WitnessInput> = [45000.0, kind]
+                .into_iter()
+                .map(|x| WitnessInput::Value(CalcValue::number(x)))
+                .collect();
+            assert_eq!(caller.call(&inputs).to_legacy_string(), general, "{kind}");
+            general
+        };
+        assert_eq!(weeknum(22.0, &plain), "fault:NotImplemented");
+        assert_eq!(weeknum(22.0, &fresh), "error:Num");
+        assert_eq!(weeknum(-1.0, &fresh), "error:Num");
+        assert_eq!(weeknum(2.0, &fresh), weeknum(2.0, &plain));
+        assert_eq!(weeknum(2.0, &plain), "0x4028000000000000");
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sum_counts_a_literal_and_skips_the_same_value_in_a_cell() {
