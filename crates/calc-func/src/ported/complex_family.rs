@@ -670,7 +670,11 @@ impl ParsedComplex {
         }
         // The angle is IMARGUMENT's (`atan` of the part ratio with the quadrant offset), not
         // atan2: 602 of 602 random off-axis rows (Excel 20625, dc-j9k.595; atan2 matched 515).
-        let angle = self.argument()? * exponent;
+        // The product is a stored x87 multiply (lane cbn1, dc-3gtyc: IMPOWER("i", n) isolates the
+        // angle; at n = 2.7011... times powers of two Excel's angle was one ulp from the binary64
+        // product, the double-rounded one matches: 1,800 of 1,800 rows on five bases, 5,487 of 5,487
+        // fuzz rows, where the binary64 product had 1,717 and 5,484).
+        let angle = crate::ported::excel_numeric::excel_x87_mul(self.argument()?, exponent);
         // Above 2^27 - 1 in magnitude the circular factors are not formed: both parts are the
         // magnitude times DBL_MAX, positive whatever the angle's sign, so a magnitude of 1 or more
         // is #NUM! when published (Excel 16.0.20625 through Touchstone, dc-3gtyc, lane cbn1:

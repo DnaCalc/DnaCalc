@@ -83,6 +83,23 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// IMPOWER's angle is a stored x87 product of the argument and the exponent (Excel 16.0.20625
+/// through Touchstone, dc-3gtyc, lane cbn1): at exponents 2.7011... times powers of two the
+/// binary64 product is one ulp from Excel's angle. Base i isolates the angle (modulus one).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_angle_is_a_stored_x87_product() {
+    let b = f64::from_bits;
+    for (z, exponent, expected) in [
+        ("i", 0x404e_4a62_99df_565c_u64, "0.611498510682568+0.791245582251807i"),
+        ("i", 0x40ae_4a62_99df_565c, "-0.297911703751651+0.954593430088322i"),
+        ("0+355i", 0xc015_9be2_8aa9_cb80, "-9.87148565041559E-15-1.34872678548418E-14i"),
+        ("3-4j", 0x4073_8017_e0c1_b83a, "1.15754947323249E+218-3.517270668675E+217j"),
+    ] {
+        text(call("IMPOWER", vec![t(z), n(b(exponent))]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMABS takes the larger part times
 /// sqrt(y), y = 1 + r^2 for the parts' ratio r, except that while (y - 1)^2 is below 2^-61 the
 /// root is 1 + (y - 1) / 2 (the switch lies between r = 2.5659e-5 and 2.5664e-5).
