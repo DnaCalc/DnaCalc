@@ -70,7 +70,16 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     let variance = |values: &[f64]| {
         let sum = values.iter().copied().fold(0.0, excel_x87_add);
         let mean = excel_x87_div(sum, values.len() as f64);
-        centered_variance_from_mean(values, mean, (values.len() - 1) as f64, std::convert::identity)
+        // A subnormal square stores as +0 (Excel 16.0.20625, lane fxd1 2026-12-11: fuzz seeds
+        // 1211073 of F.TEST and FTEST, a variance of such squares is 0 and #DIV/0!; as Z.TEST's,
+        // dc-j9k.409).
+        // The stored variance flushes the same way.
+        crate::ported::real_policy::excel_underflow_to_zero(centered_variance_from_mean(
+            values,
+            mean,
+            (values.len() - 1) as f64,
+            crate::ported::real_policy::excel_underflow_to_zero,
+        ))
     };
     let var1 = variance(array1);
     let var2 = variance(array2);
@@ -106,7 +115,19 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     // `bratio`'s unrounded `[0.25, 0.5)` companion `q`, dc-7me49).
     let num = excel_x87_mul(df1, ratio);
     let den = excel_x87_add(df2, num);
-    let p = bratio(df2 / 2.0, df1 / 2.0, excel_x87_div(df2, den), excel_x87_div(num, den)).0;
+    // An overflowing df1 * ratio is #NUM! (Excel 16.0.20625, lane fxd1 2026-12-11: FTEST fuzz seed
+    // 1211073, 854 rows where the engine answered 0).
+    if !den.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let small = excel_x87_div(df2, den);
+    // A stored beta argument below the normal range reads as zero, as in F.DIST's tails
+    // (dc-j9k.505): the right tail is then 0 (Excel 16.0.20625, lane fxd1 2026-12-11: F.TEST of
+    // {-1E-307, -7.06E-145} and {1E10, 536870912} is 0).
+    if small.is_subnormal() {
+        return Ok(0.0);
+    }
+    let p = bratio(df2 / 2.0, df1 / 2.0, small, excel_x87_div(num, den)).0;
     Ok(2.0 * p.min(1.0 - p))
 }
 
@@ -227,6 +248,22 @@ mod tests {
         let d = [0xc08e9f0e521bcc38, 0x407bf57c3e6c2040].map(b);
         let e = [0x408847409e1f391c, 0x407b7e3235e49fb0, 0xc088400876340ef9, 0xc0670f03be8bb7c4, 0xc058965773841328, 0x4064de31832ed868, 0xc080f7de4d6f5e93].map(b);
         assert_eq!(f_test_kernel(&d, &e).map(f64::to_bits), Ok(0x3fcc927ce305e971));
+    }
+
+    /// Excel 16.0.20625 (fuzz seeds 1211073 of F.TEST and FTEST, 5,670 rows): subnormal squares and
+    /// a subnormal stored variance are +0 (#DIV/0!), an overflowing df1 * ratio is #NUM!, and a
+    /// subnormal beta argument df2 / (df2 + df1 * ratio) answers 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_test_flushes_tiny_variances_and_beta_arguments() {
+        let b = f64::from_bits;
+        let big = [0x4202a05f20000000, 0x41c0000000000000].map(b);
+        assert_eq!(f_test_kernel(&[0x8031fa182c40c60d, 0x9e66a09e667f3bd5].map(b), &big), Err(WorksheetErrorCode::Div0));
+        assert_eq!(f_test_kernel(&[0x8031fa182c40c60d, 0xa201a05f20000009].map(b), &big), Ok(0.0));
+        let six = |first: u64| [first, 0x3f847ae147ae147b, 0x3ff0000000000000, 0x4000000000000000, 0x3fb999999999999a, 0x3fe0000000000000].map(b);
+        let tiny = |last: u64| [0x8031fa182c40c60d, 0x0010000000000000, last].map(b);
+        assert_eq!(f_test_kernel(&six(0xbff000000006df38), &tiny(0x2011836dc6155977)), Err(WorksheetErrorCode::Num));
+        assert_eq!(f_test_kernel(&six(0xbddb7cdfd9d7bdbb), &tiny(0x1ff5c773b449da82)), Err(WorksheetErrorCode::Div0));
     }
 
     /// Excel 16.0.20625 (fuzz seeds 1211061 and 1211062, 2,902 rows): a mean or variance beyond
