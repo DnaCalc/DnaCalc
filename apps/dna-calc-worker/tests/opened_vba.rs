@@ -260,7 +260,8 @@ End Sub
             controls.into_iter().find(|control| control.id == id).unwrap().checked
         };
 
-        assert!(matches!(click(&mut server, 1025), Ok(Reply::Done { .. })));
+        let Reply::Done { outcome, .. } = click(&mut server, 1025).unwrap() else { panic!("checkbox edit") };
+        assert!(outcome.committed);
         assert_eq!(checked(&mut server, 1025), "Checked");
         assert!(input(&server, 1, 4).is_none());
 
@@ -273,6 +274,7 @@ End Sub
         ] {
             let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("macro outcome") };
             assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+            assert!(report.workbook.committed);
             assert_eq!(checked(&mut server, id), expected);
             assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == caller));
             if id == 1026 {

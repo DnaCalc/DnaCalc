@@ -1627,6 +1627,7 @@ impl Server {
                 Request::VbaProcedures => self.book.vba_procedures().map(Reply::VbaProcedures),
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let started = crate::services::now_ms();
+                    let before = self.book.host().revision();
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
                     let record = files.with(|| match request {
@@ -1635,14 +1636,16 @@ impl Server {
                         _ => unreachable!(),
                     })?;
                     self.collect();
+                    let mut outcome = self.outcome(true, None, crate::services::now_ms() - started);
+                    outcome.committed = self.book.host().revision() != before;
                     let Some(record) = record else {
-                        return Ok(self.done(true, None, crate::services::now_ms() - started));
+                        return Ok(Reply::Done { outcome, opened: None, saved: None });
                     };
                     let current_directory = files.current_directory();
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
                         record,
-                        self.outcome(true, None, crate::services::now_ms() - started),
+                        outcome,
                         current_directory,
                         mount_writes,
                     )))
