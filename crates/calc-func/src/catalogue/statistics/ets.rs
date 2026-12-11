@@ -457,6 +457,9 @@ fn prepare(
     if !ordered {
         positions = given_order_positions(site, &given, &times, step)?;
     }
+    if !intervals.contains(&step) {
+        positions = anchored_positions(&times, step);
+    }
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
     let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
@@ -581,6 +584,39 @@ fn prepare(
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
+}
+
+/// The slots of a timeline whose step is a histogram bin start rather than one of its intervals
+/// (dc-d53zp; lane cbn1, from Excel's answers): every time is counted from one anchor, the first
+/// time of the last run of three or more times spaced within a tenth of a step of one step apart,
+/// else of the longest such run (the first on ties), and takes the nearest whole number of steps
+/// from it. Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)
+/// answer exactly while 473.06, the first time of the run 473.06, 690.87, 913.37, lies less than
+/// 5.5 steps after -771.39, the slots 0, 3, 4, 5, 6, 7 (Excel's value from them to the ulp), and are
+/// #NUM! beyond, where -771.39 takes a slot of its own below (3 of 9 missing); the walk counted
+/// each time from the one before and answered #NUM! on both sides. 6,000 re-asked fuzz rows +9/-0;
+/// witness banks and the measured step sets unchanged. Steps that are intervals keep the walk (the
+/// same anchor there loses fuzz rows such as 181.06, 393.23, -78.88, 251.05, 47.94).
+fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
+    let n = times.len();
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for i in 1..=n {
+        if i == n || ((times[i] - times[i - 1]) / step - 1.0).abs() >= 0.1 {
+            runs.push((start, i - start));
+            start = i;
+        }
+    }
+    let anchor = match runs.iter().rev().find(|run| run.1 >= 3) {
+        Some(run) => run.0,
+        None => {
+            let longest = runs.iter().map(|run| run.1).max().unwrap_or(1);
+            runs.iter().find(|run| run.1 == longest).map_or(0, |run| run.0)
+        }
+    };
+    let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
+    let lowest = slots[0];
+    slots.iter().map(|&slot| (slot - lowest) as usize).collect()
 }
 
 /// Where a run of missing slots is completed from: the real position of the last time before it,

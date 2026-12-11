@@ -2812,6 +2812,26 @@ fn ets_missing_slot_completes_from_an_anchoring_later_time() {
     exact(cluster(0x40d14c8000000000, 0x40746c416bb11594), w(0x40c620dea7c54812));
 }
 
+/// A timeline whose step is a histogram bin start is slotted from one anchor, the first time of its
+/// last run of three or more times about a step apart (lane cbn1): times given as -771.39, 315.86,
+/// 473.06, 913.37, 70.17, 690.87 (step 226.26) answer while 473.06 lies under 5.5 steps after the
+/// first time (slots 0, 3, 4, 5, 6, 7) and are #NUM! once it lies over (3 of 9 slots missing); the
+/// two first times below are adjacent re-asked fuzz rows on either side.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_bin_start_step_slots_from_the_last_run_of_steps() {
+    let w = f64::from_bits;
+    let forecast = |first: u64| {
+        call("FORECAST.ETS", vec![
+            n(17684.0),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(first), w(0x4073bdd3a31b520a), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ])
+    };
+    exact(forecast(0xc0881b15001e3a29), w(0x40c69f02b0f16c49));
+    error(forecast(0xc0881b15001e3a91), Num);
+}
+
 /// An empty histogram bin's start is the step only when its window holds three or more filled bins:
 /// times -417.27, 70.17, 316.83, 473.07, 690.87, 913.37 reach the most (three intervals) only in the
 /// windows of empty bins 11 to 13, through bin 10 holding two of them and bin 14 one, and Excel's
