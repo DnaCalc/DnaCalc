@@ -313,3 +313,10 @@ series under the new chain (`ser12.py`: none above 11,242). In the leading term
 `d_1 (z + b + 1) / (4z)` the leaves `d_1`, `z` and the stored `b + 1` are each confirmed and `nu`
 cancels exactly, so the 0.35 units are an operation Excel performs that this formula does not
 contain.
+
+Last offline checks of run 8: on fbl5's flat-top runs (b one ulp per row) the misses under the
+new chain are again 1-ulp flips near the product's rounding midpoint, and independent from one
+ulp of b to the next (132 misses, 4 adjacent pairs against 1.7 if independent; `flatflip.py`),
+so the missing operation is sensitive to b's last bit. Moving the normalization's dropped-part
+factors `EXP(d1)`, `EXP(d2)` into the product before its store scores 10,971 .. 11,068
+(`t1x2.py`), so they stay with the normalization.
