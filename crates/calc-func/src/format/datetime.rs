@@ -305,6 +305,16 @@ pub(super) fn render_with_datetime_tokens(
     } else {
         None
     };
+    // A time that rounds past the end of 9999-12-31 is #VALUE! for every field but an elapsed
+    // one (Excel 16.0.20625: TEXT(2958465.999994213, "mmmm") and "s" are #VALUE!, "[h]" writes
+    // 71003184; "hh:mm:ss.0" rounds to tenths and holds until 2958465.99999999).
+    if serial_1900 > 2_958_465 && parts.iter().any(|part| matches!(
+        part, DateTimePart::Token { kind, .. }
+            if !matches!(kind, DateTimeTokenKind::ElapsedHour
+                | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
+    )) {
+        return Err(Value);
+    }
     if calendar.is_some_and(Calendar::has_b2_bounds) && !b2_valid_date && parts.iter().any(|part| matches!(
         part, DateTimePart::Token { kind, .. }
             if !matches!(kind, DateTimeTokenKind::ElapsedHour

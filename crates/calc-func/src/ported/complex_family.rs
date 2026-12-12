@@ -497,7 +497,7 @@ impl ParsedComplex {
         // 1,501 of 1,507 random operands, where 1/cos(z) held 737; the six left are IMCSC's too).
         let magnitude = self.im.abs();
         if magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::cos);
+            return self.circular_reciprocal(false);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
@@ -541,8 +541,11 @@ impl ParsedComplex {
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
         let magnitude = self.im.abs();
-        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::sin);
+        if self.im == 0.0 {
+            return Self::sin(self).reciprocal();
+        }
+        if magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(true);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
@@ -559,12 +562,27 @@ impl ParsedComplex {
             excel_x87_mul(-cos, excel_x87_div(sinh, denom)),
         ))
     }
-    fn circular_reciprocal(self, denominator: fn(Self) -> Self) -> Result<Self, WorksheetErrorCode> {
+    /// IMSEC (`cosecant` false) and IMCSC beyond |y| = 354: cosh y and |sinh y| are both e^|y| / 2
+    /// there, and Excel divides the circular parts by it, `(cos x + i sgn(y) sin x) / (e^|y| / 2)`
+    /// for the secant and `(sin x - i sgn(y) cos x) / (e^|y| / 2)` for the cosecant, rather than
+    /// taking the reciprocal of IMCOS or IMSIN (dc-f566q; lane cbn1, run 7, Excel 16.0.20625 through
+    /// Touchstone: 100000+700i, 0.151747768852237+361.773512649352i and
+    /// -322451.498407668-496.229529663752i publish Excel's 15 digits in both functions, where the
+    /// reciprocal was one unit off in the smaller part).
+    fn circular_reciprocal(self, cosecant: bool) -> Result<Self, WorksheetErrorCode> {
         // Excel applies the imaginary limit before evaluating the real angle (dc-j9k.397).
         if self.im > 709.0 || self.im < -708.0 {
             return Ok(Self::new(0.0, 0.0, None));
         }
-        denominator(self).reciprocal()
+        if !self.im.is_finite() {
+            let denominator = if cosecant { Self::sin(self) } else { Self::cos(self) };
+            return denominator.reciprocal();
+        }
+        let (sin, cos) = complex_circular_parts(self.re);
+        let half = crate::ported::exp_fn::exp_kernel(self.im.abs()) / 2.0;
+        let sign = self.im.signum();
+        let (re, im) = if cosecant { (sin, -sign * cos) } else { (cos, sign * sin) };
+        Ok(Self::quotient(re / half, im / half))
     }
     pub(crate) fn sech(self) -> Result<Self, WorksheetErrorCode> {
         self.hyperbolic_reciprocal(false)
@@ -958,4 +976,5 @@ pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, Wor
     }
     Ok(suffix.unwrap_or('i'))
 }
+
 
