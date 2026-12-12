@@ -64,6 +64,63 @@ struct Series {
     ordered: bool,
     preparation_exact: bool,
     directly_observed: bool,
+    /// Months per step when Excel reads the timeline as a calendar one (see `calendar_months`).
+    calendar: Option<i64>,
+}
+
+/// Steps Excel takes for whole calendar periods of k months when the timeline lies within the
+/// date range (lane cbn1, run 7, from Excel's forecasts): 30 to 31 days a month, 90 to 92 a quarter,
+/// 181.5 to 184.5 half a year, 363 to 367 a year, 727 to 733 two years and 1092 to 1098 three
+/// (bisected to 1e-6, inclusive, the same from seven start dates; 59 to 63, 118 to 124, 150 to 155
+/// and 270 to 277 days and weeks stay day steps). Times before 1900 keep day steps (times -387.85,
+/// -205.29, step 182.56, forecast as days). Measured: two-point forecasts on 1,014 such steps and 42
+/// forecasts and 42 confidence intervals on timelines of month starts, month ends, 15ths, quarters
+/// and years (one month missing in one) all to the bit, where day steps answered 9 and 16.
+fn calendar_months(step: f64, first: f64, last: f64) -> Option<i64> {
+    if !(first >= 0.0 && last <= 2_958_465.0) {
+        return None;
+    }
+    [(30.0, 31.0, 1), (90.0, 92.0, 3), (181.5, 184.5, 6), (363.0, 367.0, 12), (727.0, 733.0, 24), (1092.0, 1098.0, 36)]
+        .iter()
+        .find(|w| step >= w.0 && step <= w.1)
+        .map(|w| w.2)
+}
+
+/// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
+/// DATE from `last` (a day past a month's end runs into the next month, Excel's 29 February 1900
+/// included; times on 28 February plus six months fall on 1 March), the rest the fraction of the
+/// period the target falls in, `last` read to the nearest second (two-point timeline 41.07,
+/// 131.9307711562808: Excel's in-history forecasts sit 0.372 s of the 90-day period off the exact
+/// time, 1,023 rows of fuzz seed 20261217).
+fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
+    use crate::ported::date_kernels::{serial_unbounded_1900, ymd_1900};
+    if !(last.is_finite() && target.is_finite()) || last.abs() > 3.0e6 || target.abs() > 3.0e6 {
+        return None;
+    }
+    let mut base = last.floor();
+    let mut fraction = last - base;
+    let seconds = (fraction * 86400.0).round();
+    if seconds >= 86400.0 {
+        base += 1.0;
+        fraction = 0.0;
+    } else {
+        fraction = seconds / 86400.0;
+    }
+    let (year, month, day) = ymd_1900(base as i64);
+    let at = |j: i64| {
+        let total = year * 12 + (month - 1) + j * months;
+        let (y, m) = (total.div_euclid(12), total.rem_euclid(12) + 1);
+        serial_unbounded_1900(y, m, day) as f64 + fraction
+    };
+    let mut n = ((target - last) / (months as f64 * 30.436875)).floor() as i64;
+    while at(n) > target {
+        n -= 1;
+    }
+    while at(n + 1) <= target {
+        n += 1;
+    }
+    let (a, b) = (at(n), at(n + 1));
+    Some(n as f64 + (target - a) / (b - a))
 }
 
 fn exact_ratio(a: f64, b: f64) -> Option<f64> {
@@ -601,6 +658,7 @@ fn prepare(
         return Err(unfinished(site));
     }
     Ok(Series {
+        calendar: calendar_months(step, times[0], times[times.len() - 1]),
         values: completed,
         first: times[0],
         last,
@@ -2529,7 +2587,10 @@ pub(super) fn evaluate(
         // it snaps within 0.001 step of the first timestamp (along > -0.001) and refuses
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
         let first_horizon = -((series.values.len() - 1) as f64);
-        let along = (target - series.last) / series.step - first_horizon;
+        let along = match series.calendar.and_then(|k| calendar_horizon(series.last, target, k)) {
+            Some(h) => h,
+            None => (target - series.last) / series.step,
+        } - first_horizon;
         if !series.ordered && output != Output::Forecast {
             return Err(unfinished(site));
         }
@@ -2562,7 +2623,10 @@ pub(super) fn evaluate(
         // shuffled timelines answer as the sorted one does). Uneven timelines and timelines whose
         // last points share a slot do the same, measured from the last slot's first time (lane
         // cbn1: 34 recorded rows such as times 0, 100, 200, 220 at target 199 are zero in Excel).
-        let along = (target - series.last) / series.step;
+        let along = match series.calendar.and_then(|k| calendar_horizon(series.last, target, k)) {
+            Some(h) => h,
+            None => (target - series.last) / series.step,
+        };
         if (2..=20).contains(&series.values.len())
             && (-0.999..-0.001).contains(&along)
         {
@@ -2599,8 +2663,9 @@ pub(super) fn evaluate(
         // timestamp: bank2 rows with targets one ULP from a timestamp.
         let exact_distance = exact_sum(target, -series.last);
         let distance = exact_distance.unwrap_or(target - series.last);
-        let h = distance / series.step;
-        let exact_division = exact_distance.is_some()
+        let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
+        let h = calendar.unwrap_or(distance / series.step);
+        let exact_division = calendar.is_none() && exact_distance.is_some()
             && h * series.step == distance
             && (h.fract() == 0.0 || h.mul_add(series.step, -distance) == 0.0);
         if !exact_division && !matches!(output, Output::Forecast | Output::Confidence) {
@@ -2643,10 +2708,13 @@ pub(super) fn evaluate(
         // operations and CONFINT interpolates the forecast error variance. The distance to the next
         // point is measured exactly, not as 1 - fraction (lane cbn1: horizon -0.00099999999999998
         // snaps to the last timestamp, a re-asked fuzz row).
-        if fraction <= 0.001 {
+        // A calendar horizon does not snap (two points 40000.25, 40365.0: the target 0.25 day before
+        // the next year's mark answers h = 1 - 0.25/365, not 1).
+        let snap = series.calendar.is_none();
+        if snap && fraction <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon);
         }
-        if (lower_horizon + 1.0) - horizon <= 0.001 {
+        if snap && (lower_horizon + 1.0) - horizon <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon + 1.0);
         }
         if output == Output::Confidence {
