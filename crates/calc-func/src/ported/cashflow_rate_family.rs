@@ -759,7 +759,7 @@ fn xnpv_for_xirr(
 ///   - `-1 < g < 0`: halve `b = 0.5 * (b - 1.0)` while `fa * fb > 0` (no `+0.1` fallback).
 /// * Bisection tracks only `b_pos = fb > 0.0` without sorting `(a, b)` or early `fm == 0` exit,
 ///   halving `m = x87_add(a, 0.5 * x87_sub(b, a))` until `w <= 1e-8 * (1 + 2 * |m|)` and
-///   (`m >= 0` or `|fm| <= 2e-8 * |values[0]|`).
+///   (`m > 0` or `|fm| <= 2e-8 * |values[0]|`).
 pub(crate) fn xirr_kernel(
     values: &[f64],
     dates: &[i64],
@@ -837,7 +837,12 @@ pub(crate) fn xirr_kernel(
         let m = excel_x87_add(a, 0.5 * excel_x87_sub(b, a));
         let fm = f(m)?;
         let tol = 1e-8 * (1.0 + 2.0 * m.abs());
-        if w <= tol && (m >= 0.0 || fm.abs() <= 2e-8 * values[0].abs()) {
+        // A midpoint of exactly 0, which a bisection from a tiny negative guess reaches once
+        // its interval underflows, is not an answer unless its net value is within tolerance:
+        // the search runs out (dc-u6870, Excel 16.0.20625, Touchstone 2026-12-12: guesses
+        // -9e-300, -1e-300 and -1e-307 are #NUM!; 56 of 240 fresh rows with guesses from -1e-307
+        // to -1e-300, predicted #NUM! before asking, were #NUM!, and the other 184 unchanged).
+        if w <= tol && (m > 0.0 || fm.abs() <= 2e-8 * values[0].abs()) {
             return Ok(m);
         }
         if fm == 0.0 || (fm > 0.0) == b_pos {

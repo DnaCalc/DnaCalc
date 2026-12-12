@@ -921,8 +921,14 @@ pub fn duration_kernel(
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let coupon_pv = excel_x87_div(coup, disc);
-        num = excel_x87_add(num, diff * coupon_pv);
+        // A quotient or product in the subnormal range is stored as +0 (dc-t24sr, Excel 16.0.20625,
+        // Touchstone 2026-12-12: DURATION and MDURATION with coupon 1e-300 over 995 annual periods
+        // at yield 0.9776, 3 of 792 rows 13 to 15 ulp off while every term below DBL_MIN was kept).
+        let coupon_pv = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(coup, disc));
+        num = excel_x87_add(
+            num,
+            crate::ported::real_policy::excel_underflow_to_zero(diff * coupon_pv),
+        );
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = (off + p.n as f64) - 1.0;
@@ -1408,6 +1414,17 @@ mod tests {
     fn num(n: f64) -> CalcValue {
         CalcValue::number(n)
     }
+    // dc-t24sr (Excel 16.0.20625.20174, Touchstone 2026-12-12): coupon 1e-300 over 995 annual
+    // periods; each coupon's present value below DBL_MIN is stored as +0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn duration_drops_coupon_values_below_dbl_min() {
+        let d = duration_kernel(44013.0, 407594.0, 1e-300, 0.9776353652198776, 1.0, Some(2.0));
+        assert_eq!(d.unwrap().to_bits(), 0x408f_1b7b_291b_e175);
+        let m = mduration_kernel(44013.0, 407594.0, 1e-300, 0.9776353652198776, 1.0, Some(2.0));
+        assert_eq!(m.unwrap().to_bits(), 0x407f_7589_cf2e_b21f);
+    }
+
     struct Dummy;
     fn close(a: f64, b: f64, t: f64) {
         assert!((a - b).abs() <= t, "a={a}, b={b}");

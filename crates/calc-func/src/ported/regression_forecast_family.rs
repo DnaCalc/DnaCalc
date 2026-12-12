@@ -829,11 +829,16 @@ fn least_squares(
             coefficients[*index] = solution[j];
         }
     }
+    // The intercept's subtraction is a stored intermediate too: an overflow there is zero
+    // (dc-qajso, dc-j9k.423, Excel 16.0.20625, Touchstone 2026-12-12: LINEST({-DBL_MAX;1e-15}) is
+    // {2^1023, 0}, and 46 more pairs and triples with one value near DBL_MAX give intercept 0).
     let intercept = if use_const {
         coefficients
             .iter()
             .zip(means.iter())
-            .fold(y_mean, |a, (b, m)| sub(a, regression_intermediate(mul(*b, *m))))
+            .fold(y_mean, |a, (b, m)| {
+                regression_intermediate(sub(a, regression_intermediate(mul(*b, *m))))
+            })
     } else {
         0.0
     };

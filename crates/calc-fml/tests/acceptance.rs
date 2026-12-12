@@ -6521,6 +6521,30 @@ fn sheet_probes__subnormal_arguments() {
     sheet_probes::subnormal_arguments();
 }
 
+/// Native-only: none; the replies are embedded. dc-j9k.656, dc-j9k.423, dc-qajso: LINEST and
+/// TREND at the top of the range calculate to the cell Excel showed (276 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__regression_edges() {
+    sheet_probes::regression_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-u6870: XIRR's guesses and XNPV's rates
+/// calculate to the cell Excel showed (358 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__xirr_guesses() {
+    sheet_probes::xirr_guesses();
+}
+
+/// Native-only: none; the replies are embedded. dc-12ieb, dc-wz0tj: DATEVALUE, TIMEVALUE and
+/// VALUE of date-time texts calculate to the cell Excel showed (210 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__date_time_texts() {
+    sheet_probes::date_time_texts();
+}
+
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]

@@ -20,6 +20,15 @@
 //!   significance or number, GAMMA, TIME and SERIESSUM of computed subnormals, and RANDARRAY's
 //!   bounds below DBL_MIN (a block of 121 RANDARRAY, GAMMA, TIME and SERIESSUM probes ran past
 //!   Excel's deadline and is not held; GAMMA, TIME and SERIESSUM were asked again alone).
+//! - `regression_edges.json` (dc-j9k.656, dc-j9k.423, dc-qajso; 276 probes, the same Excel,
+//!   2026-12-12): LINEST and TREND over two and three values with one near DBL_MAX, 2^1023 or
+//!   0.9 DBL_MAX, and the beads' representative rows with SLOPE, INTERCEPT and LINEST's statistics.
+//! - `xirr_guesses.json` (dc-u6870; 358 probes, the same Excel, 2026-12-12): XIRR and XNPV with
+//!   guesses and rates from -0.9 to 0.5 and around 0 (to +-1e-300), over cash flows whose rate is
+//!   positive or negative and the bead's fractional dates near 0, and 240 fresh rows (40 random cash flows, guesses -1e-307 to -1e-300 and 1e-305) asked after the prediction was frozen.
+//! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 210 probes, the same Excel, 2026-12-12):
+//!   DATEVALUE, TIMEVALUE and VALUE of texts around `0 a  -`, `5 a.343`, `03400-4` and `12:30 -`;
+//!   those that still differ are listed with their beads in `date_time_texts.known.tsv`.
 
 use super::l1::Book;
 use calc_func::value::{CalcValue, CoreRef, WorksheetErrorCode as W};
@@ -51,6 +60,48 @@ fn typed(value: &Value) -> CalcValue {
         "error" => CalcValue::error(error_of(value["code"].as_str().unwrap())),
         other => panic!("a value type the replies do not hold: {other}"),
     }
+}
+
+/// A short form of one calculated value: a number as its bits, an array row by row.
+fn short(value: &CalcValue) -> String {
+    match value.core_ref() {
+        CoreRef::Number(n) => format!("{:016x}", n.to_bits()),
+        CoreRef::Text(t) => format!("{:?}", t.to_string_lossy()),
+        CoreRef::Logical(b) => b.to_string(),
+        CoreRef::Error(code) => format!("{code:?}"),
+        CoreRef::Empty | CoreRef::Missing => "blank".to_owned(),
+        CoreRef::Array(array) => {
+            let rows: Vec<String> = (0..array.shape().rows)
+                .map(|r| {
+                    (0..array.shape().cols)
+                        .map(|c| short(array.get(r, c).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .collect();
+            format!("{{{}}}", rows.join(";"))
+        }
+        CoreRef::Reference(_) => "reference".to_owned(),
+    }
+}
+
+/// Excel's answer in [`short`]'s form.
+fn short_excel(value: &Value, spill: &Value) -> String {
+    let one = |v: &Value| match v["type"].as_str().unwrap() {
+        "number" => v["bits"].as_str().unwrap().to_owned(),
+        "error" => v["code"].as_str().unwrap().to_owned(),
+        _ => v.to_string(),
+    };
+    if spill.is_null() {
+        return one(value);
+    }
+    let rows: Vec<String> = spill["values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row.as_array().unwrap().iter().map(one).collect::<Vec<_>>().join(","))
+        .collect();
+    format!("{{{}}}", rows.join(";"))
 }
 
 /// Whether `got`, one value of a calculated result, shows as Excel's cell `want` does: a blank
@@ -103,18 +154,23 @@ impl calc_fml::RandomSource for Half {
 }
 
 /// Every probe of every case of the fixture `bytes`, evaluated over its case's cells. Returns
-/// the probe count and the probes that differ, each as its formula and a description.
-fn differing_probes(bytes: &[u8]) -> (usize, Vec<(String, String)>) {
+/// the probe count and the probes that differ, each as `case:cell` (the case's index in the
+/// fixture and the probe's cell) and a description.
+fn differing_probes(
+    bytes: &[u8],
+    environment: Option<calc_func::locale::CalcEnvironment>,
+) -> (usize, Vec<(String, String)>) {
     let doc: Value = serde_json::from_slice(bytes).unwrap();
     let mut count = 0;
     let mut differing = Vec::new();
-    for case in doc["cases"].as_array().unwrap() {
+    for (case_index, case) in doc["cases"].as_array().unwrap().iter().enumerate() {
         let sheets = case["sheets"].as_array().unwrap();
         let names: Vec<&'static str> = sheets
             .iter()
             .map(|sheet| &*Box::leak(sheet["name"].as_str().unwrap().to_owned().into_boxed_str()))
             .collect();
         let mut book = Book::with_sheets(&names);
+        book.environment = environment;
         for (sheet, name) in sheets.iter().zip(&names) {
             for (address, cell) in sheet["cells"].as_object().unwrap() {
                 book.set(&format!("{name}!{address}"), typed(cell));
@@ -129,9 +185,16 @@ fn differing_probes(bytes: &[u8]) -> (usize, Vec<(String, String)>) {
             let got = book.eval_drawing(calc_fml::FormulaForm::Dynamic, formula, at, Some(&mut Half));
             let same = matches!(&got, Ok(Ok(value)) if matches(value, &probe["value"], &probe["spill"]));
             if !same {
+                let calculated = match &got {
+                    Ok(Ok(value)) => short(value),
+                    other => format!("{other:?}"),
+                };
                 differing.push((
-                    formula.to_owned(),
-                    format!("{at} {formula}: Excel {} {}, calculated {got:?}", probe["value"], probe["spill"]),
+                    format!("{case_index}:{at}"),
+                    format!(
+                        "{case_index}:{at} {formula}: Excel {}, calculated {calculated}",
+                        short_excel(&probe["value"], &probe["spill"])
+                    ),
                 ));
             }
         }
@@ -140,18 +203,28 @@ fn differing_probes(bytes: &[u8]) -> (usize, Vec<(String, String)>) {
 }
 
 /// The fixture `bytes` holds `expected` probes, and the probes that differ are exactly `known`
-/// (formula, owning bead).
+/// (`case:cell`, owning bead).
 fn check(bytes: &[u8], expected: usize, known: &[(&str, &str)]) {
-    let (count, differing) = differing_probes(bytes);
+    check_in(bytes, expected, known, None);
+}
+
+/// As [`check`], calculating in `environment`.
+fn check_in(
+    bytes: &[u8],
+    expected: usize,
+    known: &[(&str, &str)],
+    environment: Option<calc_func::locale::CalcEnvironment>,
+) {
+    let (count, differing) = differing_probes(bytes, environment);
     assert_eq!(count, expected);
     let unexpected: Vec<&String> = differing
         .iter()
-        .filter(|(formula, _)| !known.iter().any(|(k, _)| k == formula))
+        .filter(|(key, _)| !known.iter().any(|(k, _)| k == key))
         .map(|(_, line)| line)
         .collect();
     let fixed: Vec<&(&str, &str)> = known
         .iter()
-        .filter(|(k, _)| !differing.iter().any(|(formula, _)| formula == k))
+        .filter(|(k, _)| !differing.iter().any(|(key, _)| key == k))
         .collect();
     assert!(
         unexpected.is_empty() && fixed.is_empty(),
@@ -171,4 +244,44 @@ pub(super) fn variance_edges() {
 
 pub(super) fn subnormal_arguments() {
     check(include_bytes!("../fixtures/sheet_probes/subnormal_arguments.json"), 560, &[]);
+}
+
+pub(super) fn regression_edges() {
+    check(include_bytes!("../fixtures/sheet_probes/regression_edges.json"), 276, &[]);
+}
+
+pub(super) fn xirr_guesses() {
+    check(include_bytes!("../fixtures/sheet_probes/xirr_guesses.json"), 358, &[]);
+}
+
+/// The Touchstone workers' settings: the 1900 date system, CompatibilityVersion 2, en-ZA with a
+/// "." decimal and a no-break space between thousands (the env entry of the replies).
+fn worker_environment() -> calc_func::locale::CalcEnvironment {
+    use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
+    CalcEnvironment {
+        compatibility_version: 2,
+        profile: FormatProfile::for_culture("en-ZA").and_then(|p| p.with_separators(".", "\u{a0}")),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    }
+}
+
+/// The probes of a fixture that still differ, from its `.known.tsv` (`case:cell`, owning bead,
+/// then notes).
+fn known(text: &'static str) -> Vec<(&'static str, &'static str)> {
+    text.lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| {
+            let mut fields = line.split('\t');
+            (fields.next().unwrap(), fields.next().unwrap())
+        })
+        .collect()
+}
+
+pub(super) fn date_time_texts() {
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/date_time_texts.json"),
+        210,
+        &known(include_str!("../fixtures/sheet_probes/date_time_texts.known.tsv")),
+        Some(worker_environment()),
+    );
 }

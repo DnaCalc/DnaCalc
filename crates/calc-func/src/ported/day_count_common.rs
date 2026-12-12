@@ -181,11 +181,16 @@ pub fn excel_actual_actual_year(start: i64, end: i64) -> Result<(f64, f64), Work
     }
     let years = (ey - sy + 1) as f64;
     let days_in_years: f64 = (sy..=ey).map(real_days_in_year).sum();
-    Ok((days, days_in_years / years))
+    // The average year length is an x87 quotient stored to binary64 (dc-ro2dz, Excel 16.0.20625:
+    // 64 of 64 fresh spans of years where the roundings differ, frozen before asking).
+    Ok((days, crate::ported::excel_numeric::excel_x87_div(days_in_years, years)))
 }
 
 /// [`excel_actual_actual_year`]'s days divided by its year length.
 pub fn excel_actual_actual_fraction(start: i64, end: i64) -> Result<f64, WorksheetErrorCode> {
     let (days, year_length) = excel_actual_actual_year(start, end)?;
-    Ok(days / year_length)
+    // An x87 quotient stored to binary64 (dc-ro2dz: YEARFRAC(2391714,819303,1) is
+    // 0x40b0d11ce83b6040 and YEARFRAC(598609,430191,1) 0x407cd1d9b474e5a0, each one ulp from the
+    // binary64 quotient).
+    Ok(crate::ported::excel_numeric::excel_x87_div(days, year_length))
 }

@@ -929,7 +929,10 @@ fn period_components(
     log_growth: f64,
     quotient: f64,
 ) -> (f64, f64) {
-    let t = -excel_x87_mul(remaining, log_growth);
+    // A product in the subnormal range is stored as +0 (dc-65vwp, Excel 16.0.20625: at a rate
+    // of about DBL_MIN with per just above 1, IPMT(-DBL_MIN, 1 + 2^-52, 1, 2) is 0 and with fv 1
+    // -DBL_MIN, the interest of an undiscounted balance).
+    let t = -excel_underflow_to_zero(excel_x87_mul(remaining, log_growth));
     let em = crate::ported::excel_numeric::excel_expm1_spilled(t);
     let u = crate::ported::excel_numeric::excel_exp(t);
     // Retain h before adding fv. Forming (h+fv)*em-fv*u instead loses
@@ -1052,7 +1055,8 @@ pub fn ipmt(
         }
     } else {
         let remaining = periods - period_index + 1.0;
-        let log_discount = -(remaining * alnrel(periodic_rate));
+        // A product in the subnormal range is stored as +0 (dc-65vwp).
+        let log_discount = -excel_underflow_to_zero(remaining * alnrel(periodic_rate));
         let discount = exp_portable(log_discount); // v^m
         let discount_m1 = excel_expm1(log_discount); // v^m - 1
         let balance =
@@ -2849,6 +2853,34 @@ mod tests {
             assert_close(principal_value + interest[idx], payment, 1e-9);
         }
         assert_close(principal[1], -302.1148036253773, 1e-9);
+    }
+
+    // dc-65vwp (Excel 16.0.20625.20174, the deep visit's confirmed rows): at a rate of about
+    // DBL_MIN the periods-times-log-growth product is subnormal and stored as +0, so the balance is
+    // undiscounted and the interest is the future value times the rate.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ipmt_at_a_rate_near_dbl_min_flushes_the_discount_product() {
+        let (end, start) = (PaymentTiming::EndOfPeriod, PaymentTiming::BeginningOfPeriod);
+        let r = -f64::MIN_POSITIVE;
+        let per = 1.0000000000000002;
+        let bits = |x: Result<f64, FinancialError>| x.unwrap().to_bits();
+        // -0, which a worksheet cell publishes as Excel's 0.
+        assert_eq!(ipmt(r, per, 1.0, 2.0, 0.0, end), Ok(0.0));
+        assert_eq!(bits(ipmt(r, per, 1.0, 2.0, 1.0, end)), 0x8010_0000_0000_0000);
+        assert_eq!(bits(ipmt(r, per, 1.0, 1e-7, -1.0, end)), 0x0010_0000_0000_0000);
+        assert_eq!(bits(ipmt(r, per, 1.0, -1.0, -1.0, start)), 0x0010_0000_0000_0000);
+        assert_eq!(
+            bits(ipmt(
+                f64::MIN_POSITIVE,
+                549755813888.0001,
+                549755813888.0,
+                -1000.0000000000001,
+                -30.0,
+                end
+            )),
+            (-6.675221575521604e-307_f64).to_bits()
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

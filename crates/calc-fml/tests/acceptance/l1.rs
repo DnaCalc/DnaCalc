@@ -25,6 +25,8 @@ use wasm_bindgen_test::wasm_bindgen_test;
 pub(super) struct Book {
     catalog: LoggingCatalog,
     reader: RunReader,
+    /// The workbook's calculation environment, none unless a case sets it.
+    pub(super) environment: Option<calc_func::locale::CalcEnvironment>,
 }
 
 impl Book {
@@ -40,7 +42,11 @@ impl Book {
             spills: Some(Default::default()),
             ..RunReader::default()
         };
-        Book { catalog, reader }
+        Book {
+            catalog,
+            reader,
+            environment: None,
+        }
     }
 
     /// The cell an A1 address names, `Sheet!A1` or `A1` on Sheet1.
@@ -115,7 +121,7 @@ impl Book {
         let mut services = FormulaEvaluationContext::new(
             &NumericMode::Fast,
             &mut self.reader,
-            None,
+            self.environment,
             None,
             calc_fml::ReadRequest::DEPENDENCY,
         )

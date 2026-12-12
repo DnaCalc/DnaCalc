@@ -831,6 +831,33 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
         && let Some(Token::Word(word)) = tokens.get(at + 1)
         && matches!(word.as_str(), "a" | "am" | "p" | "pm")
     {
+        // Excel 16.0.20625 (Touchstone 2026-12-12, dc-wz0tj): a marker followed by a seconds
+        // fraction or by one more field stands for a field itself, minus 22 (am) or minus 21
+        // (pm) in 32 unsigned bits, as in a spaced date ([`shifted_spaced_date`]): an hour and a
+        // marker with a fraction are minutes and seconds ("5 a.343" is 5 minutes and 2^32 - 22
+        // seconds, 0.343 more), an hour and minutes hours, minutes and the marker's seconds
+        // ("5:00 a.343"), and an hour, the marker and a number hours, the marker's minutes and
+        // seconds ("5 a:30"); the hour is not limited to 12 ("13 a.5").
+        let value = if word.starts_with('p') { (1i64 << 32) - 21 } else { (1i64 << 32) - 22 };
+        let plain_hour = at == from + 1;
+        let hour_minutes = colon && at == from + 3 && !extended;
+        if !fractioned && (plain_hour || hour_minutes) {
+            let whole_and_fraction = match &tokens[at + 2..] {
+                [Token::Sep('.'), Token::Number(f, len)]
+                | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => Some((
+                    if plain_hour { hour * 60 + value } else { hour * 3600 + minute * 60 + value },
+                    milliseconds(*f, *len),
+                )),
+                [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
+                    Some((hour * 3600 + value * 60 + s, 0.0))
+                }
+                _ => None,
+            };
+            if let Some((whole, fraction)) = whole_and_fraction {
+                let seconds = whole as f64 + fraction;
+                return Some((seconds / 86_400.0, tokens.len() - from, consumed_date_field));
+            }
+        }
         // With a marker no field may overflow (dc-5q9br: "1:60 pm", "1:30:60 pm" and
         // "60:00.0 am" are #VALUE!).
         if extended || hour > 12 || minute >= 60 || second >= 60.0 {
@@ -849,12 +876,22 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     if !colon && !marked {
         return None;
     }
-    // Excel 16.0.20625 (dc-5q9br): a dot at the end, alone or after a space, closes a time
-    // without a fraction ("12:30.", "1:2:3 .", "12:30 pm.", "12 am ."); after one it is #VALUE!.
-    if !fractioned
-        && matches!(&tokens[at.min(tokens.len())..], [Token::Sep('.')] | [Token::Sep(' '), Token::Sep('.')])
-    {
-        at = tokens.len();
+    // Excel 16.0.20625: one of `.`, `-`, `/` and `:` at the end, with blanks either side, closes
+    // a time without a fraction ("12:30.", "1:2:3 .", "12:30 pm.", "12 am ." (dc-5q9br); "0 a  -",
+    // "12:30-", "12:30 pm/", "12 am :", "12:30 - " (dc-12ieb, Touchstone 2026-12-12)); two of
+    // them, another character ("12 am _", "12 am +") or a digit after ("12:30-1") are #VALUE!,
+    // and after a fraction so is the dot.
+    if !fractioned {
+        let rest = &tokens[at.min(tokens.len())..];
+        let blank = Token::Sep(' ');
+        let mut end = usize::from(rest.first() == Some(&blank));
+        if matches!(rest.get(end), Some(Token::Sep('.' | '-' | '/' | ':'))) {
+            end += 1;
+            end += usize::from(rest.get(end) == Some(&blank));
+            if end == rest.len() {
+                at = tokens.len();
+            }
+        }
     }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);
     Some((seconds / 86_400.0, at - from, consumed_date_field))
@@ -868,6 +905,17 @@ fn milliseconds(digits: i64, len: usize) -> f64 {
 
 fn time_field(value: i64, digits: usize) -> bool {
     digits <= 2 || (digits <= 4 && value >= 100)
+}
+
+/// A year field as Excel reads it ([`full_year`]); more than four digits is no year, leading zeros
+/// included (Excel 16.0.20625, Touchstone 2026-12-12, dc-12ieb: "03400-4", "03400/4", "09999-4"
+/// and "03400-4 5:00" are #VALUE! where "3400-4" is April 3400).
+fn year_field(year: i64, len: usize) -> Result<i64, Unread> {
+    if len > 4 {
+        Err(Unread::Rejected)
+    } else {
+        Ok(full_year(year, len))
+    }
 }
 
 /// A two-digit year as Excel reads it: below 30 in the 2000s, else in the 1900s.
@@ -973,7 +1021,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     {
                         return Err(Unread::Rejected);
                     }
-                    serial_1900(full_year(y.0, y.1), m.0, d.0)
+                    serial_1900(year_field(y.0, y.1)?, m.0, d.0)
                 }
                 [a, b] => {
                     if context.profile.short_date_order != DateComponentOrder::Ymd {
@@ -991,7 +1039,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                         // A one-digit year is no year: only "0/5" reaches here with one digit (any
                         // other one-digit first number is a month), and Excel 16.0.20625 reads it
                         // #VALUE! (VALUE, and #NUM! in IMPOWER; lane cbn1, IMPOWER fuzz cluster of 744).
-                        serial_1900(full_year(a.0, a.1), b.0, 1)
+                        serial_1900(year_field(a.0, a.1)?, b.0, 1)
                     } else {
                         Err(Unread::Rejected)
                     }
@@ -1017,7 +1065,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
             let nums: Vec<(i64, usize)> = elements.iter().filter_map(|t| number(t)).collect();
             match (*at, nums.as_slice()) {
                 // day month year
-                (1, [d, y]) if elements.len() == 3 => serial_1900(full_year(y.0, y.1), month, d.0),
+                (1, [d, y]) if elements.len() == 3 => serial_1900(year_field(y.0, y.1)?, month, d.0),
                 // day month
                 (1, [d]) if elements.len() == 2 => {
                     let year = this_year(context)?;
@@ -1033,7 +1081,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     if n.1 <= 2 && valid_day(test_year, month, n.0) {
                         serial_1900(year?, month, n.0)
                     } else {
-                        serial_1900(full_year(n.0, n.1), month, 1)
+                        serial_1900(year_field(n.0, n.1)?, month, 1)
                     }
                 }
                 _ => Err(Unread::Rejected),
