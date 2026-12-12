@@ -409,6 +409,31 @@ fn beta_bgrat_rounds_nu_and_z_through_x87() {
     }
 }
 
+/// Recorded fnb rows (lanes cs4, crb1) and fresh Touchstone rows, Excel 16.0.20625, dc-ua443:
+/// the correction's normalization `exp(-z - LN(nu) - ln B)` is the compensated exponential.
+/// The extended `exp(-z) / exp(LN(nu) + ln B)` gave each of these one ulp off or flushed the
+/// wrong side of `DBL_MIN`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_bgrat_normalizes_the_correction_with_the_compensated_exponential() {
+    for (function, args, expected) in [
+        ("BETADIST", serde_json::json!(["0x3fe66eb891f5226a", "0x4032f791906f0e0d", "0x3fe2b89742625592"]), "0x3f3798ea51b0c84e"),
+        ("BETADIST", serde_json::json!(["0x3fe682c6e37a5b6e", "0x4047000000000000", "0x3fc999999999999a"]), "0x3e24e63d38981e15"),
+        ("BETADIST", serde_json::json!(["0x3fe70a3d70a3d69f", "0x40a09f0e497c6056", "0x3fe1ef321a9586be"]), "0x0000000000000000"),
+        ("BETADIST", serde_json::json!(["0x3fe778732a953971", "0x4076928acd974605", "0x3fcce75f475df3ad"]), "0x356482336765658e"),
+        ("BETADIST", serde_json::json!(["0x3fe9700cf10f03b5", "0x407344e8b8aa8d99", "0x3fd3521a6d6119e5"]), "0x3931d926f8a7a2a7"),
+        ("BETA.DIST", serde_json::json!(["0x3fe6bb941999ce45", "0x4032400000000000", "0x3fe0000000000000", true]), "0x3f3d7061b337f0e9"),
+        ("BETA.DIST", serde_json::json!(["0x3fe66e978d4fdf3b", "0x409e7ebb6d19f990", "0x3f9ba6525827887e", true]), "0x0000000000000000"),
+        ("BETA.DIST", serde_json::json!(["0x3fe66e978d4fdf3b", "0x409e872c2b5aef96", "0x3fa99a447af9985b", true]), "0x0088ea3424c0a00e"),
+    ] {
+        assert_eq!(
+            witness_call::calculate(function, args.as_array().unwrap(), None, None, true),
+            expected,
+            "{function} {args}",
+        );
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, dc-7me49.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

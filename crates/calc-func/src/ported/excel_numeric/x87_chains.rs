@@ -2079,22 +2079,31 @@ fn beta_bgrat<F: Fpu>(
     (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
 }
 
-/// Scale the correction with `exp(-z) * (-ln x)^(b + 1) / (nu * B(a, b))` and
+/// Scale the correction with `exp(-z - LN(nu) - ln B(a, b)) * (-ln x)^(b + 1)` and
 /// `s_no * nu^2 / z`. The binary64 stores in the prefactor give the repeated crossings of
 /// `DBL_MIN` over adjacent `b` on Excel 16.0.20625.20142 (dc-ua443).
+///
+/// The normalization `exp(-z - LN(nu) - ln B)` is Excel's compensated exponential
+/// ([`excel_exp_compensated`]): the stored differences `-z - LN(nu)` and then `- ln B`, the EXP
+/// of the last, times the stored EXP of what each store dropped, each product stored; the stored
+/// power multiplies it in the register. Read from Excel 16.0.20625 through Touchstone (lane fxd1,
+/// 2026-12-12): of 11,861 random direct-arm rows whose `q + st(correction)` lies within 3.5 units
+/// of the correction from a rounding midpoint of the tail (x 0.715 .. 0.985, a 16 .. 4000, b 0.02
+/// .. 0.98), the extended `exp(-z) / exp(LN(nu) + ln B)` matched 10,838 and this form 11,142; the
+/// other orders of the two subtractions 10,954 to 11,011, stored `1 + dropped` factors or no
+/// stored products fewer.
 fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> Ext80 {
     let ln2 = ext_ln2();
     let lnu = load(nu);
     let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
     let ln_base = load(log_with::<F>(-lnx, &ln2));
     let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
-    let ln_nu = load(log_with::<F>(nu, &ln2));
-    let ln_beta = load(crate::ported::special_math_common::excel_ln_beta(a, b));
-    // Store the numerator power before dividing by the extended normalization.
+    let ln_nu = log_with::<F>(nu, &ln2);
+    let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
+    // The numerator power is stored before it multiplies the normalization.
     let numerator = exp_with::<F>(log_power, CW);
-    let denominator = exp_ext::<F>(&F::add(&ln_nu, &ln_beta, CW));
-    let normalized = F::div(&load(numerator), &denominator, CW);
-    let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &normalized, CW);
+    let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
+    let prefactor = F::mul(&load(normalization), &load(numerator), CW);
     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
     F::mul(&prefactor, &scaled_sum, CW)
 }
