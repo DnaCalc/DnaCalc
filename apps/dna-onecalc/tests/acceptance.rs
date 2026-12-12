@@ -1317,6 +1317,9 @@ fn regexextract_publishes_all_matches_and_capture_results() {
             CalcValue::error(WorksheetErrorCode::Value),
         ),
         ("=REGEXEXTRACT(\"a12b\",\"([0-9]+)\",2)", text("12")),
+        // Alternation and a counted group read (dc-zmk.12).
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)", text("12")),
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)", text("12")),
         (
             "=REGEXEXTRACT(\"abc\",\"([0-9]+)\",2)",
             CalcValue::error(WorksheetErrorCode::NA),
@@ -1334,26 +1337,6 @@ fn regexextract_publishes_all_matches_and_capture_results() {
                 calculated.result, calculated.diagnostics
             ));
         }
-    }
-    for formula in [
-        "=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)",
-        "=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)",
-    ] {
-        session.set_formula(formula);
-        let calculated = session.calculate();
-        assert!(
-            calculated.result.is_none(),
-            "{formula}: {:?}",
-            calculated.result
-        );
-        assert!(
-            calculated.diagnostics.iter().any(|d| matches!(
-                d,
-                Diagnostic::Eval(EvalFault::Function(FunctionFault::NotImplemented { .. }))
-            )),
-            "{formula}: {:?}",
-            calculated.diagnostics
-        );
     }
     assert!(
         failures.is_empty(),
