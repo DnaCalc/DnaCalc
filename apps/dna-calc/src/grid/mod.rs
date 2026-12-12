@@ -434,6 +434,16 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     });
     let sheet_geometry = Memo::new(move |_| published_geometry.get().or_else(|| geometry.get()));
     let sheet_metrics = Memo::new(move |_| sheet_geometry.with(|g| sheet_metrics(g.as_ref())));
+    // The controller predicts a navigation key's move from the shown sheet's merges and rows and
+    // columns (dc-pim8w).
+    Effect::new(move |_| {
+        let sheet = controller.sheet.get();
+        sheet_geometry.with(|g| {
+            if let Some(sheet) = sheet {
+                controller.set_nav_layout(sheet, g.as_ref());
+            }
+        });
+    });
     let scaled_metrics = Memo::new(move |_| {
         sheet_metrics.with(|m| m.scaled_for_display(zoom.get(), window().device_pixel_ratio()))
     });
@@ -1079,10 +1089,11 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 old_view.height
             };
             let page_span = (span / zoom.get_untracked()) as u32;
-            controller.navigate_then(nav, extend, page_span, move |outcome| {
-                if !outcome.accepted || outcome.selection.is_none() {
-                    return;
-                }
+            // Scrolls as Excel does for the move just made: a page key moves the view by a page,
+            // PageAcross keeps the selected column where it was on screen, and an extension shows
+            // its moving corner. It runs at once for a move the page made itself, and on the
+            // host's answer for one that waited for it (dc-pim8w).
+            let follow = move || {
                 let (Some(element), Some(m)) = (
                     scroller.try_get_untracked().flatten(),
                     metrics.try_get_untracked(),
@@ -1118,7 +1129,19 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                     };
                     reveal(row, col);
                 }
-            });
+            };
+            controller.navigate_predicting(
+                nav,
+                extend,
+                page_span,
+                move |_| follow(),
+                move |predicted, outcome| {
+                    if predicted || !outcome.accepted || outcome.selection.is_none() {
+                        return;
+                    }
+                    follow();
+                },
+            );
         };
         if across {
             controller.after_input(send);
