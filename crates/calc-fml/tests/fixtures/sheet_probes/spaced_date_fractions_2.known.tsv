@@ -1,4 +1,1 @@
 # Probes of spaced_date_fractions_2.json that still differ: case:cell, owning bead, the formula and answers.
-0:S!Z46	dc-sw4x8	=VALUE(S!A6) Excel 40e6792044474090; ours #VALUE! (a ten-digit fraction)
-0:S!Z71	dc-sw4x8	=VALUE(S!A31) Excel 40e6792044506729; ours #VALUE! (a fraction after a space)
-0:S!Z77	dc-sw4x8	=VALUE(S!A37) Excel #VALUE!; ours a date (a three-digit day)
