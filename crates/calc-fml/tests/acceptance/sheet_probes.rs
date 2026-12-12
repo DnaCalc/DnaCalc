@@ -349,6 +349,10 @@ pub(super) fn spaced_date_fractions_4() {
     );
 }
 
+pub(super) fn matrix_edges() {
+    check(include_bytes!("../fixtures/sheet_probes/matrix_edges.json"), 42, &[]);
+}
+
 pub(super) fn paired_edges() {
     check(include_bytes!("../fixtures/sheet_probes/paired_edges.json"), 88, &[]);
 }

@@ -6591,6 +6591,15 @@ fn sheet_probes__spaced_date_fractions_4() {
     sheet_probes::spaced_date_fractions_4();
 }
 
+/// Native-only: none; the replies are embedded. dc-tfjbx, dc-xwpw8: MMULT, MDETERM and MINVERSE
+/// answer one #NUM! when a value overflows, store results below the normal range as +0, and
+/// factor as Excel does (42 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__matrix_edges() {
+    sheet_probes::matrix_edges();
+}
+
 /// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
 /// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
