@@ -2108,7 +2108,10 @@ fn fraction_layout(
                     } else {
                         numeric_denominator(whole.iter().filter_map(place))
                     }
-                } else if matches!(decimals[0], FractionToken::Placeholder(_)) {
+                } else if matches!(decimals[0], FractionToken::Placeholder(_))
+                    && !whole.iter().any(|token| matches!(token, FractionToken::Digit(_)))
+                {
+                    // Unless a literal digit stands before the point ("a0/4c5.0" is 5ths).
                     DenominatorCalculation::Approximate(7)
                 } else {
                     let base = whole.iter().filter_map(place).fold(0u16, |n, digit| n.wrapping_mul(10).wrapping_add(u16::from(digit)));
@@ -3504,6 +3507,8 @@ mod tests {
             (0.5, "0/4a4.4", "4/4a4.4"),
             (1234.567, "0/4a.04", "1234567/4000a.04"),
             (0.0, "51/1Z04X.42", "51/1Z04X.42"),
+            (76.2766607595115, "a0/4c5.0", "a381/4c5.0"),
+            (1.1228855501101014e-07, "a0/4c5.0", "a0/4c5.0"),
             (f64::from_bits(0x4037_66c0_8e55_ae4c), ",.5/X2-a0Z", ",198445491.5/X2-a4Z"),
             (f64::from_bits(0xbf74_7ae1_47ae_147b), "1 ./Zc1X0.0", "-11./Zc1X00.0"),
         ] {
