@@ -842,19 +842,22 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
         let plain_hour = at == from + 1;
         let hour_minutes = colon && at == from + 3 && !extended;
         if !fractioned && (plain_hour || hour_minutes) {
-            let whole_and_fraction = match &tokens[at + 2..] {
+            // The fields before the seconds, and the seconds with their fraction, summed as a
+            // time's are: the marker's seconds and the fraction first (Excel: "5 a.N" for 53
+            // fractions N, 42 of them alike under either order, 53 under this one).
+            let fields_and_seconds = match &tokens[at + 2..] {
                 [Token::Sep('.'), Token::Number(f, len)]
                 | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => Some((
-                    if plain_hour { hour * 60 + value } else { hour * 3600 + minute * 60 + value },
-                    milliseconds(*f, *len),
+                    if plain_hour { hour * 60 } else { hour * 3600 + minute * 60 },
+                    value as f64 + milliseconds(*f, *len),
                 )),
                 [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
-                    Some((hour * 3600 + value * 60 + s, 0.0))
+                    Some((hour * 3600 + value * 60, *s as f64))
                 }
                 _ => None,
             };
-            if let Some((whole, fraction)) = whole_and_fraction {
-                let seconds = whole as f64 + fraction;
+            if let Some((fields, seconds)) = fields_and_seconds {
+                let seconds = fields as f64 + seconds;
                 return Some((seconds / 86_400.0, tokens.len() - from, consumed_date_field));
             }
         }

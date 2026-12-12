@@ -35,7 +35,7 @@
 //! - `aggregate_cancel.json` (dc-mr3nf; 72 probes, the same Excel, 2026-12-12): SUBTOTAL 1, 9,
 //!   101 and 109, AGGREGATE 1 and 9 (several options), SUM and AVERAGE over the deep fuzzer's
 //!   eight cancelling columns.
-//! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 210 probes, the same Excel, 2026-12-12):
+//! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 263 probes, the same Excel, 2026-12-12):
 //!   DATEVALUE, TIMEVALUE and VALUE of texts around `0 a  -`, `5 a.343`, `03400-4` and `12:30 -`;
 //!   those that still differ are listed with their beads in `date_time_texts.known.tsv`.
 
@@ -290,7 +290,7 @@ fn known(text: &'static str) -> Vec<(&'static str, &'static str)> {
 pub(super) fn date_time_texts() {
     check_in(
         include_bytes!("../fixtures/sheet_probes/date_time_texts.json"),
-        210,
+        263,
         &known(include_str!("../fixtures/sheet_probes/date_time_texts.known.tsv")),
         Some(worker_environment()),
     );

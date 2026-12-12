@@ -6549,7 +6549,7 @@ fn sheet_probes__xirr_guesses() {
 }
 
 /// Native-only: none; the replies are embedded. dc-12ieb, dc-wz0tj: DATEVALUE, TIMEVALUE and
-/// VALUE of date-time texts calculate to the cell Excel showed (210 probes).
+/// VALUE of date-time texts calculate to the cell Excel showed (263 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn sheet_probes__date_time_texts() {
