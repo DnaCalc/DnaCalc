@@ -2815,10 +2815,17 @@ pub(crate) fn reads_week_start(function: &str, args: &[Value]) -> bool {
     if function != "WEEKNUM" {
         return false;
     }
+    // A return type given as text reads as the number it spells (fuzz seed 20261231: "1000",
+    // "1e10" and "-1" in a cell read the week start).
     let Some(value) = args
         .get(1)
         .and_then(|arg| decode_argument(arg, "return_type").ok())
-        .and_then(|arg| arg.as_number())
+        .and_then(|arg| {
+            arg.as_number().or_else(|| match arg.core_ref() {
+                calc_func::value::CoreRef::Text(text) => text.to_string_lossy().trim().parse().ok(),
+                _ => None,
+            })
+        })
     else {
         return false;
     };
