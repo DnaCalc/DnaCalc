@@ -234,3 +234,18 @@ binary64, stored j, dj, sum, v, z + b + 1, 4 nu^2, unstored d or c, other stops;
 (`h13.py`); TOMS 708's u = r exp(g) (8,867); unstored, round-toward-zero or singly rounded final
 stores. T.DIST.RT and T.DIST.2T on 20,000 random rows each are unchanged by 98d366159 (+2/-2,
 0/0).
+
+Later the same run, more of the same instrument:
+
+- Excel's public LN(nu), LN(-ln x), LN(x), LN(a + b) and GAMMALN(b) equal the bgrat leaves on
+  11,860 .. 11,861 of 11,861 rows (`lnq.py`), so every leaf of the exponent is Excel's own.
+- Every store pattern of the compensated chain and the power (2^6 = 64 combinations, `h33.py`):
+  all stored is best.
+- One weak signal (`h30.py`, `h31.py`): the residual correlates with the rounding of b + 1 scaled
+  by 1 / (z + b + 1) (dLL 58, sd from 0.577 to 0.551). Storing b + n2 + 1 in the series
+  (`evalv.py`, debug-tree switch `FXD1_V=b`) gains 22 and loses 9 of the 11,861 rows, the
+  recorded rows +1 / -1 and the flat-top runs nothing: not landed.
+- The five 1-ulp BETADIST / BETA.DIST rows lane fzb1 posted on dc-ua443 (b 1.5, 1.75, results
+  near 2^-1015) never reach bgrat: they take `bup_160` with `x0 <= 0.7`, `w < 2^-970` and a
+  flushed `bpser`, i.e. dc-j9k.86's rescaled sum (`excel_beta_bup160_rescaled`, 78 of 80 at
+  landing). They belong to that path, not to this residual.
