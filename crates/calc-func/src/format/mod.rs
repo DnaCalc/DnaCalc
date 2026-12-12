@@ -634,6 +634,43 @@ fn has_text_placeholder(section: &str) -> bool {
     })
 }
 
+/// The text a section of literals alone writes: quoted text, escaped characters, a space for
+/// `_x`, nothing for `*x`, and one space for a run of spaces.
+fn literal_section(section: &str) -> String {
+    let chars: Vec<char> = section.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(&ch) = chars.get(at) {
+        match ch {
+            '"' => {
+                let close = chars[at + 1..].iter().position(|&c| c == '"').map_or(chars.len(), |p| at + 1 + p);
+                out.extend(&chars[at + 1..close]);
+                at = close + 1;
+            }
+            '\\' => {
+                out.extend(chars.get(at + 1));
+                at += 2;
+            }
+            '_' => {
+                out.push(' ');
+                at += 2;
+            }
+            '*' => at += 2,
+            ' ' => {
+                out.push(' ');
+                while chars.get(at) == Some(&' ') {
+                    at += 1;
+                }
+            }
+            _ => {
+                out.push(ch);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
 /// `code` with each run of spaces outside quotes, escapes, `_x` and `*x` written as one space.
 fn collapse_space_runs(code: &str) -> String {
     let (mut quoted, mut escaped, mut after_space) = (false, false, false);
@@ -2980,6 +3017,12 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     if calendar.is_some() && body.is_empty() {
         return Ok(if value < 0.0 && !signed_section { "-" } else { "" }.to_owned());
     }
+    // After a calendar prefix with no date token, the rest is literal text: the point and `/` too
+    // (Excel 16.0.20625 en-ZA: TEXT(1.25, "b1.") is ".", TEXT(-86.4, "b2c.a") is "-c.a").
+    if calendar.is_some() && date_format == Other && !has_text_placeholder(body) && measured_host(profile) {
+        let literal = literal_section(body);
+        return Ok(if value < 0.0 && !signed_section { format!("-{literal}") } else { literal });
+    }
     let stripped = body;
     if stripped.trim().eq_ignore_ascii_case("general") {
         let shown = general(profile, if signed_section { value.abs() } else { value });
@@ -3151,7 +3194,8 @@ fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rende
         return Ok(text.to_owned());
     };
     let stripped = strip_tokens(&sections[index])?.code;
-    let mut items = items(&stripped, profile)?;
+    let (_, body) = datetime::calendar_prefix(&stripped);
+    let mut items = items(body, profile)?;
     // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT("a", "  @") is " a"); an
     // escaped or quoted `@` is a literal (TEXT("a", "@\\@") is "a@").
     items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
@@ -3223,6 +3267,14 @@ mod tests {
             (1234.5678, "e-Y", "1903-03"),
             (0.0, "  Y", " 00"),
             (0.0, "  ab", " a43"),
+            // Fractional seconds follow a year token too.
+            (1234.5678, "b.0", "46.9"),
+            (0.004, "Y.0", "00.6"),
+            (0.004, "e.0", "1900.6"),
+            // After a calendar prefix with no date token the rest is literal.
+            (1.25, "b1.", "."),
+            (-1.25, "b1/", "-/"),
+            (-86.43110155045109, "b2c.a", "-c.a"),
         ] {
             assert_eq!(t(value, code), Ok(excel.to_owned()), "TEXT({value}, {code:?})");
         }
@@ -3241,6 +3293,7 @@ mod tests {
             ("  @", " a"),
             ("*@@", "a"),
             ("@\\@", "a@"),
+            ("b1@", "a"),
         ] {
             assert_eq!(text_of_text("a", code, &host()), Ok(excel.to_owned()), "TEXT(\"a\", {code:?})");
         }
