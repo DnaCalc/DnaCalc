@@ -211,6 +211,10 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
     if !mx.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
+    // A subnormal x, even below 2^-1026, is zero to the density's division by x (dc-0nrwp).
+    if x.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
+    }
     if x == 0.0 {
         return if d1 < 2.0 {
             // Density diverges to +inf; Excel returns #NUM!
@@ -337,6 +341,13 @@ fn f_ratio_overflows(x: f64, d1: f64, d2: f64) -> bool {
     n > 0.0 && n < d2 && !excel_x87_div(d2, n).is_finite()
 }
 
+/// A subnormal stored `d1 x` is zero to the ratio's division, #DIV/0! (NUM.SUBNORMAL.DIVISOR;
+/// Excel 16.0.20625.20174, dc-0nrwp: F.DIST, F.DIST.RT and FDIST at subnormal x, both sides of
+/// 2^-1026, with d1 from 1 to 1000; `6 x` normal at the largest subnormal x answers the tail).
+fn f_ratio_divisor_subnormal(x: f64, d1: f64) -> bool {
+    crate::ported::excel_numeric::excel_x87_mul(d1, x).is_subnormal()
+}
+
 pub fn f_dist_kernel(
     x: f64,
     deg1: f64,
@@ -347,7 +358,7 @@ pub fn f_dist_kernel(
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
     if cumulative {
-        if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() {
+        if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
             return Err(WorksheetErrorCode::Div0);
         }
         if f_ratio_overflows(x, d1, d2) {
@@ -368,7 +379,7 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
     let x = validate_nonnegative_x(x)?;
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
-    if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() {
+    if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
         return Err(WorksheetErrorCode::Div0);
     }
     if f_ratio_overflows(x, d1, d2) {

@@ -1,0 +1,31 @@
+# Probes of subnormal_distributions.json that still differ: case:cell, owning bead, the formula and answers.
+# T.INV with a subnormal probability stays a typed refusal: Excel errs from 2^-1026 to past 2^-1023 at df 2 and
+# computes from about 1.5 * 2^-1023, but at df 1 already from 2^-1023, so the edge is inside the inverse.
+1:S!Z1	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 1): Excel #DIV/0!, ours refused
+1:S!Z2	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 2): Excel #NUM!, ours refused
+1:S!Z3	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 3): Excel #NUM!, ours refused
+1:S!Z4	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 10): Excel #NUM!, ours refused
+1:S!Z5	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 100): Excel #NUM!, ours refused
+1:S!Z6	dc-0nrwp	T.INV(k=1125899906842624*2^-1074, 1): Excel #DIV/0!, ours refused
+1:S!Z7	dc-0nrwp	T.INV(k=1125899906842624*2^-1074, 2): Excel #NUM!, ours refused
+1:S!Z8	dc-0nrwp	T.INV(k=1125899906842624*2^-1074, 3): Excel #NUM!, ours refused
+1:S!Z9	dc-0nrwp	T.INV(k=1125899906842624*2^-1074, 10): Excel #NUM!, ours refused
+1:S!Z10	dc-0nrwp	T.INV(k=1125899906842624*2^-1074, 100): Excel #NUM!, ours refused
+1:S!Z11	dc-0nrwp	T.INV(k=4503599627370495*2^-1074, 1): Excel ffb45f306dc9c88a, ours refused
+1:S!Z12	dc-0nrwp	T.INV(k=4503599627370495*2^-1074, 2): Excel dfd6a09e667f3cd4, ours refused
+1:S!Z13	dc-0nrwp	T.INV(k=4503599627370495*2^-1074, 3): Excel d53a3d47fc0b2a1d, ours refused
+1:S!Z14	dc-0nrwp	T.INV(k=4503599627370495*2^-1074, 10): Excel c66791227139debc, ours refused
+1:S!Z15	dc-0nrwp	T.INV(k=4503599627370495*2^-1074, 100): Excel c0c68e3ccae528d3, ours refused
+1:S!Z86	dc-0nrwp	T.INV(k=281474976710655*2^-1074, 2): Excel #NUM!, ours refused
+1:S!Z87	dc-0nrwp	T.INV(k=281474976710656*2^-1074, 2): Excel #NUM!, ours refused
+2:S!Z1	dc-0nrwp	T.INV(k=2251799813685247*2^-1074, 2): Excel #NUM!, ours refused
+2:S!Z2	dc-0nrwp	T.INV(k=2251799813685248*2^-1074, 2): Excel #NUM!, ours refused
+2:S!Z3	dc-0nrwp	T.INV(k=2251799813685249*2^-1074, 2): Excel #NUM!, ours refused
+2:S!Z4	dc-0nrwp	T.INV(k=3377699720527872*2^-1074, 2): Excel dfda20bd700c2cb3, ours refused
+2:S!Z5	dc-0nrwp	T.INV(k=4503599627370494*2^-1074, 2): Excel dfd6a09e667f3cd4, ours refused
+2:S!Z6	dc-0nrwp	T.INV(k=2251799813685247*2^-1074, 1): Excel ffc45f306dc9c897, ours refused
+2:S!Z7	dc-0nrwp	T.INV(k=2251799813685247*2^-1074, 5): Excel #NUM!, ours refused
+2:S!Z8	dc-0nrwp	T.INV(k=2251799813685248*2^-1074, 1): Excel ffc45f306dc9c897, ours refused
+2:S!Z9	dc-0nrwp	T.INV(k=2251799813685248*2^-1074, 5): Excel #NUM!, ours refused
+2:S!Z10	dc-0nrwp	T.INV(k=2251799813685249*2^-1074, 1): Excel ffc45f306dc9c897, ours refused
+2:S!Z11	dc-0nrwp	T.INV(k=2251799813685249*2^-1074, 5): Excel #NUM!, ours refused

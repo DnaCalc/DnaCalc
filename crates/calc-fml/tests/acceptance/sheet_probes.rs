@@ -20,6 +20,10 @@
 //!   significance or number, GAMMA, TIME and SERIESSUM of computed subnormals, and RANDARRAY's
 //!   bounds below DBL_MIN (a block of 121 RANDARRAY, GAMMA, TIME and SERIESSUM probes ran past
 //!   Excel's deadline and is not held; GAMMA, TIME and SERIESSUM were asked again alone).
+//! - `subnormal_distributions.json` (dc-0nrwp; 717 probes, the same Excel, 2026-12-12): the
+//!   distribution and statistics functions at computed subnormal arguments on both sides of
+//!   2^-1026 (lane fxd1); the T.INV probes that still differ are in
+//!   `subnormal_distributions.known.tsv`.
 //! - `regression_edges.json` (dc-j9k.656, dc-j9k.423, dc-qajso; 276 probes, the same Excel,
 //!   2026-12-12): LINEST and TREND over two and three values with one near DBL_MAX, 2^1023 or
 //!   0.9 DBL_MAX, and the beads' representative rows with SLOPE, INTERCEPT and LINEST's statistics.
@@ -254,6 +258,14 @@ pub(super) fn variance_edges() {
 
 pub(super) fn subnormal_arguments() {
     check(include_bytes!("../fixtures/sheet_probes/subnormal_arguments.json"), 560, &[]);
+}
+
+pub(super) fn subnormal_distributions() {
+    check(
+        include_bytes!("../fixtures/sheet_probes/subnormal_distributions.json"),
+        717,
+        &known(include_str!("../fixtures/sheet_probes/subnormal_distributions.known.tsv")),
+    );
 }
 
 pub(super) fn regression_edges() {

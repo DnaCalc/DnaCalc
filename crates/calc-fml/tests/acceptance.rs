@@ -4349,10 +4349,10 @@ fn dc_ibp2__error_fallback() {
 
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
-    // NORM.S.INV still refuses a computed subnormal probability (dc-hlpbw).
+    // T.INV still refuses a computed subnormal probability (dc-0nrwp).
     let unmodelled_probability = catalogue()
-        .resolve_surface(Notation::Call, "NORM.S.INV")
-        .expect("NORM.S.INV")
+        .resolve_surface(Notation::Call, "T.INV")
+        .expect("T.INV")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4396,7 +4396,7 @@ fn dc_ibp2__error_fallback() {
         (retained.outcome, retained.reads),
         (Ok(CalcValue::number(f64::from_bits(1))), vec![])
     );
-    let refused = book.evaluate("=IFERROR(NORM.S.INV(EXP(-745)),A1)", at);
+    let refused = book.evaluate("=IFERROR(T.INV(EXP(-745),2),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
@@ -4412,7 +4412,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Call NORM.S.INV", "Call IFERROR"]
+        ["Prefix -", "Call EXP", "Call T.INV", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA
@@ -6526,6 +6526,14 @@ fn sheet_probes__variance_edges() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn sheet_probes__subnormal_arguments() {
     sheet_probes::subnormal_arguments();
+}
+
+/// Native-only: none; the replies are embedded. dc-0nrwp: the distribution and statistics
+/// functions given computed subnormal arguments calculate to the cell Excel showed (717 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__subnormal_distributions() {
+    sheet_probes::subnormal_distributions();
 }
 
 /// Native-only: none; the replies are embedded. dc-j9k.656, dc-j9k.423, dc-qajso: LINEST and

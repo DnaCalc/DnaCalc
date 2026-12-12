@@ -379,7 +379,8 @@ fn binom_probability(value: f64, k: f64, n: f64) -> R {
 /// `EXPON.DIST(x, lambda, cumulative)`.
 pub fn expon_dist_kernel(x: f64, lambda: f64, cumulative: bool) -> R {
     use crate::ported::excel_numeric::excel_x87_mul;
-    if x < 0.0 || lambda <= 0.0 {
+    // A computed rate below 2^-1026 is zero to the test (Excel 16.0.20625.20174, dc-0nrwp).
+    if x < 0.0 || lambda <= 0.0 || crate::catalogue::excel_hi16_zero(lambda) {
         return Err(NUM);
     }
     let mut t = excel_x87_mul(lambda, x);
@@ -401,6 +402,9 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
     if number_s < 0.0 || trials < 0.0 {
         return Err(NUM);
     }
+    // A computed probability below 2^-1026 is zero (Excel 16.0.20625.20174, dc-0nrwp: the masses
+    // and the cumulative are p = 0's; from 2^-1026 the kernel's, #NUM! where n p is subnormal).
+    let p = if crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     let (k, n) = (number_s.trunc(), trials.trunc());
     // R28: the adjacent count operands below/at signed32's positive sentinel
     // distinguish admission before PMF/CDF and p=0/1 shortcuts. Fractional
@@ -479,6 +483,10 @@ fn range_top_tail(n: f64, q: f64) -> R {
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
+    // With one count a computed probability below 2^-1026 is zero (dc-0nrwp), as in BINOM.DIST;
+    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal and 1 at
+    // 2^-1026 - 2^-1074, as the kernel answers (Excel 16.0.20625.20174).
+    let p = if number_s2.is_none() && crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
     }
@@ -575,6 +583,11 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
 /// all 52 at zero only when BINOM.DIST(0, n, p, TRUE) > alpha.
 pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
     if trials < 0.0 {
+        return Err(NUM);
+    }
+    // A computed probability or criterion below 2^-1026 is zero to the open-interval tests,
+    // #NUM! (Excel 16.0.20625.20174, dc-0nrwp).
+    if crate::catalogue::excel_hi16_zero(p) || crate::catalogue::excel_hi16_zero(alpha) {
         return Err(NUM);
     }
     let n = trials.trunc();

@@ -83,10 +83,10 @@ ported_shared_family! {
         out(s, nl::norm_s_dist_kernel(num(s, a, 0)?, true))
     }
     7 norm_s_inv |s, a, sv| {
-        out(s, nl::norm_s_inv_kernel(num(s, a, 0)?))
+        out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
     8 normsinv |s, a, sv| {
-        out(s, nl::norm_s_inv_kernel(num(s, a, 0)?))
+        out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
     9 lognorm_dist |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;

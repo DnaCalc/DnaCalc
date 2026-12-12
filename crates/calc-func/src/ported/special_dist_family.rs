@@ -198,8 +198,17 @@ pub fn weibull_dist_kernel(
         || x < 0.0
         || alpha <= 0.0
         || beta <= 0.0
+        || crate::catalogue::excel_hi16_zero(alpha)
+        || crate::catalogue::excel_hi16_zero(beta)
     {
+        // A computed shape or scale below 2^-1026 is zero to the test (Excel 16.0.20625.20174,
+        // dc-0nrwp).
         return Err(WorksheetErrorCode::Num);
+    }
+    // From 2^-1026 a subnormal scale is zero to the division x / beta, at x = 0 too
+    // (NUM.SUBNORMAL.DIVISOR; dc-0nrwp, both forms).
+    if beta.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
 
     // W109 lane-1 identification (b24 + b27/b27b, all blocks bit-exact): the

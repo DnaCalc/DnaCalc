@@ -13,7 +13,8 @@ pub fn confidence_t_kernel(
         return Err(WorksheetErrorCode::Value);
     }
     let n = size.trunc();
-    if !(0.0 < alpha && alpha < 1.0) || standard_dev <= 0.0 || n < 1.0 {
+    // A computed deviation below 2^-1026 is zero to the test (dc-0nrwp).
+    if !(0.0 < alpha && alpha < 1.0) || standard_dev <= 0.0 || crate::catalogue::excel_hi16_zero(standard_dev) || n < 1.0 {
         return Err(WorksheetErrorCode::Num);
     }
     if n == 1.0 {

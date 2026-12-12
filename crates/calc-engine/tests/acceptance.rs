@@ -2138,8 +2138,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(1, 1), formula("Data!A1*Data!A2")),
             set(c(2, 1), formula("A1+Data!A1")),
             set(c(3, 1), formula("IF(A2>10,\"big\",\"small\")")),
-            // NORM.S.INV still refuses a computed subnormal probability (dc-hlpbw).
-            set(c(4, 1), formula("_xlfn.NORM.S.INV(EXP(-745))")),
+            // T.INV still refuses a computed subnormal probability (dc-0nrwp).
+            set(c(4, 1), formula("_xlfn.T.INV(EXP(-745),2)")),
             set(c(5, 1), formula("A4+1")),
             // A reference to another workbook (L3 binds 3-D references, which this row held
             // before; external references stay refused).
@@ -2151,7 +2151,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             // before, is one Excel refuses to enter, since COUNTIFS's range takes only a reference
             // (dc-mx3x); XLOOKUP's lookup array and CHISQ.TEST's ranges, before that, were measured
             // by L3 and dc-10y and lift.)
-            set(c(9, 1), formula("Data!A1*Data!A2*0+_xlfn.NORM.S.INV(EXP(-745))")),
+            set(c(9, 1), formula("Data!A1*Data!A2*0+_xlfn.T.INV(EXP(-745),2)")),
             set(c(1, 3), formula("A2*2")),
         ],
     );
@@ -2172,8 +2172,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
         c(9, 1),
     ];
 
-    // Excel 16.0.20625.20142 gives #NUM! for NORM.S.INV of the computed subnormal 2^-1074
-    // (dc-hlpbw, na5 sweep1). A matching file cache still cannot count as a calculation.
+    // Excel 16.0.20625.20174 gives #NUM! for T.INV of the computed subnormal 2^-1074 at 2 degrees
+    // of freedom (dc-0nrwp, na5 sweep1 and lane fxd1's sheet cases). A matching file cache still cannot count as a calculation.
     // Calc!A5's addition propagates the same error.
     let part = Arc::new(SourcePart::new(
         "xl/worksheets/sheet2.xml".to_owned(),

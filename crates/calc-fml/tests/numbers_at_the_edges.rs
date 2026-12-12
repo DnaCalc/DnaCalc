@@ -991,16 +991,20 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
     for x in [PU, PX] {
         assert_error(&format!("=CEILING.PRECISE(1.5,{x})"), WorksheetErrorCode::Div0);
     }
-    // NORM.S.INV of a positive subnormal is still refused (dc-hlpbw).
+    // NORM.S.INV reads a computed probability below 2^-1026 as zero and inverts the largest subnormal
+    // (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xc042c27b05bf1a0b).
+    assert_error(&format!("=NORM.S.INV({PU})"), WorksheetErrorCode::Num);
+    assert_bits(&format!("=NORM.S.INV({PX})"), 0xc042_c27b_05bf_1a0b);
+    // T.INV of a positive subnormal is still refused (dc-0nrwp).
     for x in [PU, PX] {
         assert!(
             matches!(
-                eval_formula(&format!("=NORM.S.INV({x})")),
+                eval_formula(&format!("=T.INV({x},2)")),
                 Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
                     argument: Some(0), ..
                 }))
             ),
-            "NORM.S.INV({x}) must refuse the probability"
+            "T.INV({x},2) must refuse the probability"
         );
     }
 }
