@@ -1,0 +1,308 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "CEILING.MATH",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "readings": [
+    {
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "env_id": "2c07eef9ca47",
+      "excel_build": "16.0.20625.20174",
+      "id": "r0",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "lane": "fxo3",
+      "platform": "Windows",
+      "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
+      "timestamp": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "CEILING.MATH-r1-000",
+      "reading": "r0",
+      "args": [
+        "0xc7f8cc38860ea712",
+        "0x3fd3333333333333",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xc7f8cc38860ea721"
+    },
+    {
+      "id": "CEILING.MATH-r1-001",
+      "reading": "r0",
+      "args": [
+        "0xc32272753db7f490",
+        "0x3be6d6d4440e9e34",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xc32272753db7f493"
+    },
+    {
+      "id": "CEILING.MATH-r1-002",
+      "reading": "r0",
+      "args": [
+        "0x6c26c049963974e0",
+        "0xc1bfffffffffffff",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x6c26c049963974e5"
+    },
+    {
+      "id": "CEILING.MATH-r1-003",
+      "reading": "r0",
+      "args": [
+        "0x7b53d27f61658bb7",
+        "0x3ee4f8b588e368f1",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x7b53d27f61658bc2"
+    },
+    {
+      "id": "CEILING.MATH-r1-004",
+      "reading": "r0",
+      "args": [
+        "0xf94f625427495f01",
+        "0x3ff0000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xf94f625427495ef0"
+    },
+    {
+      "id": "CEILING.MATH-r1-005",
+      "reading": "r0",
+      "args": [
+        "0xf46a96cc49acae9d",
+        "0xbff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf46a96cc49acaea1"
+    },
+    {
+      "id": "CEILING.MATH-r1-006",
+      "reading": "r0",
+      "args": [
+        "0x7e406d0c8d6b1d98",
+        "0x3ed9f8bb0388fab3",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x7e406d0c8d6b1da3"
+    },
+    {
+      "id": "CEILING.MATH-r1-007",
+      "reading": "r0",
+      "args": [
+        "0x48397ea3e190aad8",
+        "0x4132d687e4189375",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x48397ea3e190aad8"
+    },
+    {
+      "id": "CEILING.MATH-r1-008",
+      "reading": "r0",
+      "args": [
+        "0x65990964271aded9",
+        "0xbff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x65990964271adedb"
+    },
+    {
+      "id": "CEILING.MATH-r1-009",
+      "reading": "r0",
+      "args": [
+        "0xc3ff7fd0b8d73356",
+        "0xbed59187162fa7c4",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xc3ff7fd0b8d73350"
+    },
+    {
+      "id": "CEILING.MATH-r1-010",
+      "reading": "r0",
+      "args": [
+        "0xcd7cb260b900978f",
+        "0xc40baeeacd38cc16",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xcd7cb260b9009795"
+    },
+    {
+      "id": "CEILING.MATH-r1-011",
+      "reading": "r0",
+      "args": [
+        "0xd0822b5889869cec",
+        "0x4408cc769c54fcaf",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xd0822b5889869cd8"
+    },
+    {
+      "id": "CEILING.MATH-r1-012",
+      "reading": "r0",
+      "args": [
+        "0x75703a210a11858d",
+        "0x3bf81930c578ce00",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x75703a210a11858d"
+    },
+    {
+      "id": "CEILING.MATH-r1-013",
+      "reading": "r0",
+      "args": [
+        "0x47f4c9f41d1dfab1",
+        "0x4031000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x47f4c9f41d1dfab1"
+    },
+    {
+      "id": "CEILING.MATH-r1-014",
+      "reading": "r0",
+      "args": [
+        "0x47fb1b93818eb8d4",
+        "0x3d47acf30b8779f0",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x47fb1b93818eb8cc"
+    },
+    {
+      "id": "CEILING.MATH-r1-015",
+      "reading": "r0",
+      "args": [
+        "0x468e9773c08f034b",
+        "0x3ff0000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x468e9773c08f0351"
+    },
+    {
+      "id": "CEILING.MATH-r2-000",
+      "reading": "r0",
+      "args": [
+        "0x1910e1965fc1096d",
+        "0xc132d687e4189375",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x4132d687e4189375"
+    },
+    {
+      "id": "CEILING.MATH-r2-001",
+      "reading": "r0",
+      "args": [
+        "0x8536e06396899718",
+        "0x401c000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING.MATH-r2-002",
+      "reading": "r0",
+      "args": [
+        "0x9d6dc0c4c4b242ba",
+        "0x3ff0000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xbff0000000000000"
+    },
+    {
+      "id": "CEILING.MATH-r2-003",
+      "reading": "r0",
+      "args": [
+        "0xab2133efbf74d981",
+        "0xbfb999999999999a",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING.MATH-r2-004",
+      "reading": "r0",
+      "args": [
+        "0xed119a0b92938b48",
+        "0x40c20c65394f6989",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xed119a0b92938b3f"
+    },
+    {
+      "id": "CEILING.MATH-r2-005",
+      "reading": "r0",
+      "args": [
+        "0x7c57e964c1134cef",
+        "0xbee4f8b588e368f1",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x7c57e964c1134cf1"
+    },
+    {
+      "id": "CEILING.MATH-r2-006",
+      "reading": "r0",
+      "args": [
+        "0x4a00611d3c11ce94",
+        "0x400a666666666666",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x4a00611d3c11ce92"
+    },
+    {
+      "id": "CEILING.MATH-r2-007",
+      "reading": "r0",
+      "args": [
+        "0xfd92ab2dd91bac53",
+        "0x401c000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xfd92ab2dd91bac63"
+    },
+    {
+      "id": "CEILING.MATH-r2-008",
+      "reading": "r0",
+      "args": [
+        "0x5f97602dbb476de7",
+        "0x40c20c65394f6989",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x5f97602dbb476ded"
+    },
+    {
+      "id": "CEILING.MATH-r2-009",
+      "reading": "r0",
+      "args": [
+        "0x7b0a84fbdb23c076",
+        "0x3fefffffffffffff",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x7b0a84fbdb23c079"
+    },
+    {
+      "id": "CEILING.MATH-r2-010",
+      "reading": "r0",
+      "args": [
+        "0xf229797ec1d4b266",
+        "0x3ee4f8b588e368f1",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf229797ec1d4b263"
+    },
+    {
+      "id": "CEILING.MATH-r2-011",
+      "reading": "r0",
+      "args": [
+        "0x603282953826ebe5",
+        "0x4132d687e4189375",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x603282953826ebeb"
+    }
+  ]
+}

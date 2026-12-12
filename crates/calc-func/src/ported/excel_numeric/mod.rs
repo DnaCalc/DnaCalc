@@ -89,6 +89,10 @@ pub(crate) use x87_chains::{
     excel_pow_x87_direct, excel_rlog1, excel_root_x87, excel_stirling_recurrence,
 };
 
+/// The CEILING and FLOOR family's 15-digit rounding of its quotient (dc-htmie).
+mod round15;
+pub(crate) use round15::excel_x87_round_15;
+
 /// The Microsoft runtime's `pow` in portable Rust (dc-sbo).
 mod crt_pow;
 pub(crate) use crt_pow::crt_pow;
@@ -901,20 +905,6 @@ pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
     {
         binary_with::<Native>(Native::div, a, b)
     }
-}
-
-/// `RN53(RN64(x * RN64(1 / s)))`: `x` times the reciprocal of `s` kept in the registers, the
-/// product stored to binary64 — the quotient the CEILING and FLOOR family counts multiples from
-/// (dc-htmie, Excel 16.0.20625.20174: 19 of 20 confirmed CEILING.MATH, FLOOR.MATH, CEILING.PRECISE
-/// and FLOOR.PRECISE rows with quotients far past 2^53, against 15 for the x87 quotient `x / s`
-/// and 12 for the binary64 one).
-pub(crate) fn excel_x87_times_reciprocal(x: f64, s: f64) -> f64 {
-    excel_times_reciprocal_with::<Native>(x, s)
-}
-
-fn excel_times_reciprocal_with<F: Fpu>(x: f64, s: f64) -> f64 {
-    let reciprocal = F::div(&ext_one(), &load(s), CW);
-    F::store(&F::mul(&load(x), &reciprocal, CW), CW)
 }
 
 /// CUMPRINC's backward range sum (dc-j9k.49): `f = last * factor` in the registers, then for each

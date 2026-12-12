@@ -6,22 +6,15 @@ use crate::value::WorksheetErrorCode;
 /// oracle's sheet dcj9k_math; CEILING(1*(1+2^-48),1) is 1 and CEILING(1*(1+2^-47),1) is 2,
 /// FLOOR(1*(1-2^-51),1) is 1 and FLOOR(1*(1-2^-50),1) is 0).
 pub(crate) fn excel_quotient(number: f64, significance: f64) -> f64 {
-    // The number times the significance's reciprocal, both in the x87 registers (dc-htmie).
-    let quotient = crate::ported::excel_numeric::excel_x87_times_reciprocal(number, significance);
+    // The x87 quotient stored to binary64, then rounded to 15 significant digits in the registers
+    // (dc-htmie; excel_numeric::excel_x87_round_15). A tie rounds away from zero (dc-j9k.683:
+    // -7888841800.324318 / 5.829e-6 is exactly -1353280785859645, and Excel answers a multiple of
+    // ...650, not ...640).
+    let quotient = crate::ported::excel_numeric::excel_x87_div(number, significance);
     if quotient.is_subnormal() {
         return 0.0;
     }
-    if !quotient.is_finite() || quotient == 0.0 {
-        return quotient;
-    }
-    // Excel rounds an exact tie (the sixteenth digit 5, nothing after it) away from zero; Rust's
-    // formatting rounds it to even (dc-j9k.683: -7888841800.324318 / 5.829e-6 is exactly
-    // -1353280785859645, and Excel answers a multiple of ...650, not ...640).
-    let wide = format!("{:.60e}", quotient.abs());
-    let digits: String = wide.split('e').next().unwrap_or("").chars().filter(|c| *c != '.').collect();
-    let tie = digits.len() > 16 && digits.as_bytes()[15] == b'5' && digits[16..].bytes().all(|b| b == b'0');
-    let basis = if tie { quotient * (1.0 + f64::EPSILON) } else { quotient };
-    format!("{basis:.14e}").parse().unwrap_or(quotient)
+    crate::ported::excel_numeric::excel_x87_round_15(quotient)
 }
 
 /// The multiple, the significance times the count, an x87 product stored to binary64 (dc-htmie:
@@ -126,11 +119,11 @@ mod tests {
     use super::*;
 
     // dc-htmie (Excel 16.0.20625.20174, the deep visits' confirmed rows): past 2^53 the count is
-    // the 15-digit rounding of the number times the significance's x87 reciprocal, and the
-    // multiple an x87 product.
+    // the x87 quotient rounded to 15 digits in the registers, and the multiple an x87 product.
+    // The last five are the rows the exact decimal rounding of the quotient missed.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn huge_quotients_count_from_the_reciprocal() {
+    fn huge_quotients_count_from_the_x87_rounding() {
         let bits = |r: Result<f64, WorksheetErrorCode>| r.unwrap().to_bits();
         assert_eq!(bits(ceiling_math_kernel(-3.7414441915671115e50, 4503599627370495.5, 3.8478521676166484e112)), 0xca6f_ffff_ffff_fffa);
         assert_eq!(bits(ceiling_math_kernel(9.384396036005875e254, 9007199254740991.0, 0.0)), 0x74e0_0000_0000_000c);
@@ -139,6 +132,11 @@ mod tests {
         assert_eq!(bits(floor_math_kernel(-4.189939978107062e152, 9007199254740991.0, 0.0)), 0xdf9f_ffff_ffff_fff7);
         assert_eq!(bits(ceiling_precise_kernel(1.1908525658859223e139, 9007199254740991.0)), 0x5cd0_0000_0000_000a);
         assert_eq!(bits(floor_precise_kernel(-4.8516190384397154e229, 9007199254740991.0)), 0xef9f_ffff_ffff_fff8);
+        assert_eq!(bits(floor_math_kernel(41337577.03371522, 1.3474233384740508e-178, 1.0)), 0x4183_b617_4845_0c76);
+        assert_eq!(bits(floor_math_kernel(3.899120631995282e37, 9240.79081146863, 0.0)), 0x47bd_556e_e502_f00c);
+        assert_eq!(bits(floor_math_kernel(-344044.51442658796, 0.999999999999, 1.0)), 0xc114_ffaf_ffff_e8ea);
+        assert_eq!(bits(ceiling_math_kernel(-1.316986950950336e64, -9007199254740991.0, 1.0)), 0xcd40_01d0_a11a_a7d6);
+        assert_eq!(bits(ceiling_math_kernel(2.5177402413356142e262, 3.3, 1.0)), 0x7669_960c_eb36_bcfe);
     }
 
     // dc-hlpbw (Excel 16.0.20625, Touchstone 2026-12-12): a subnormal significance is a zero

@@ -1,0 +1,352 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "FLOOR.PRECISE",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "readings": [
+    {
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "env_id": "2c07eef9ca47",
+      "excel_build": "16.0.20625.20174",
+      "id": "r0",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "lane": "fxo3",
+      "platform": "Windows",
+      "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
+      "timestamp": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "FLOOR.PRECISE-r1-000",
+      "reading": "r0",
+      "args": [
+        "0xc4de6c415efda91f",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xc4de6c415efda91a"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-001",
+      "reading": "r0",
+      "args": [
+        "0xf8fd256ed2fb1e65",
+        "0x40c20c65394f6989"
+      ],
+      "expected_bits": "0xf8fd256ed2fb1e67"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-002",
+      "reading": "r0",
+      "args": [
+        "0xc188c4933ab98cef",
+        "0x3c5f63e526558849"
+      ],
+      "expected_bits": "0xc188c4933ab98cf2"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-003",
+      "reading": "r0",
+      "args": [
+        "0x4143993d69b75e6b",
+        "0x3c416b9268c1be9f"
+      ],
+      "expected_bits": "0x4143993d69b75e74"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-004",
+      "reading": "r0",
+      "args": [
+        "0xde377443dba9f0cb",
+        "0x3fb999999999999a"
+      ],
+      "expected_bits": "0xde377443dba9f0cd"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-005",
+      "reading": "r0",
+      "args": [
+        "0x5d8afdf5ad21a6be",
+        "0x401c000000000000"
+      ],
+      "expected_bits": "0x5d8afdf5ad21a6c3"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-006",
+      "reading": "r0",
+      "args": [
+        "0xf15175246c3833e1",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xf15175246c3833e4"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-007",
+      "reading": "r0",
+      "args": [
+        "0xc86d9962748d8020",
+        "0x3cf3ee09d3bd9ba6"
+      ],
+      "expected_bits": "0xc86d9962748d800c"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-008",
+      "reading": "r0",
+      "args": [
+        "0xfb4e790ec8eb9556",
+        "0x3fffffffffffffff"
+      ],
+      "expected_bits": "0xfb4e790ec8eb955e"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-009",
+      "reading": "r0",
+      "args": [
+        "0xf6f0010a4fc62660",
+        "0x3fefffffffffffff"
+      ],
+      "expected_bits": "0xf6f0010a4fc6265e"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-010",
+      "reading": "r0",
+      "args": [
+        "0x4653d538e233062a",
+        "0x3c515a7fb07a46b7"
+      ],
+      "expected_bits": "0x4653d538e2330620"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-011",
+      "reading": "r0",
+      "args": [
+        "0xfb0b7751a0fa278c",
+        "0x433fffffffffffff"
+      ],
+      "expected_bits": "0xfb0b7751a0fa278e"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-012",
+      "reading": "r0",
+      "args": [
+        "0xebdd203247139795",
+        "0x3fd3333333333333"
+      ],
+      "expected_bits": "0xebdd2032471397b0"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-013",
+      "reading": "r0",
+      "args": [
+        "0x4c2f180bfb5bbcaa",
+        "0x43aa7265f7607ce9"
+      ],
+      "expected_bits": "0x4c2f180bfb5bbc80"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-014",
+      "reading": "r0",
+      "args": [
+        "0x735968c67cf35322",
+        "0x433d2eb01950dac0"
+      ],
+      "expected_bits": "0x735968c67cf35324"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-015",
+      "reading": "r0",
+      "args": [
+        "0x7900b09d913008bb",
+        "0x41857380cc7c3844"
+      ],
+      "expected_bits": "0x7900b09d913008c7"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-016",
+      "reading": "r0",
+      "args": [
+        "0x738a4a2a9b999c1d",
+        "0x433fffffffffffff"
+      ],
+      "expected_bits": "0x738a4a2a9b999c1b"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-017",
+      "reading": "r0",
+      "args": [
+        "0xcf8d5ae89d98a015",
+        "0xbee4f8b588e368f1"
+      ],
+      "expected_bits": "0xcf8d5ae89d98a006"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-018",
+      "reading": "r0",
+      "args": [
+        "0x44d34c8bb07a4324",
+        "0xbee4f8b588e368f1"
+      ],
+      "expected_bits": "0x44d34c8bb07a432a"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-019",
+      "reading": "r0",
+      "args": [
+        "0xc54ea162820e11ed",
+        "0x3eaa79faca03a8b8"
+      ],
+      "expected_bits": "0xc54ea162820e11f0"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-020",
+      "reading": "r0",
+      "args": [
+        "0x486bfe85e3ac2d1b",
+        "0x3fb999999999999a"
+      ],
+      "expected_bits": "0x486bfe85e3ac2d1a"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-021",
+      "reading": "r0",
+      "args": [
+        "0xe8d11556a5b8d99e",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xe8d11556a5b8d9a0"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-022",
+      "reading": "r0",
+      "args": [
+        "0xc5497312edf335bc",
+        "0x40c20c65394f6989"
+      ],
+      "expected_bits": "0xc5497312edf335be"
+    },
+    {
+      "id": "FLOOR.PRECISE-r1-023",
+      "reading": "r0",
+      "args": [
+        "0x7b3478ea4644ee01",
+        "0x3e0030e00f1b7247"
+      ],
+      "expected_bits": "0x7b3478ea4644ee01"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-000",
+      "reading": "r0",
+      "args": [
+        "0x0e40b670938850d4",
+        "0xc031000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-001",
+      "reading": "r0",
+      "args": [
+        "0x937e82b0039eaea7",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xbff0000000000000"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-002",
+      "reading": "r0",
+      "args": [
+        "0x1ff2ad59a83c5a58",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-003",
+      "reading": "r0",
+      "args": [
+        "0xb4b213b9027ef530",
+        "0x3fb999999999999a"
+      ],
+      "expected_bits": "0xbfb999999999999a"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-004",
+      "reading": "r0",
+      "args": [
+        "0xfcb2d196beeb205f",
+        "0x4031000000000000"
+      ],
+      "expected_bits": "0xfcb2d196beeb205c"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-005",
+      "reading": "r0",
+      "args": [
+        "0xebb51d66f7c26858",
+        "0x40c20c65394f6989"
+      ],
+      "expected_bits": "0xebb51d66f7c26857"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-006",
+      "reading": "r0",
+      "args": [
+        "0xe06a299f2746faa3",
+        "0xbfd3333333333333"
+      ],
+      "expected_bits": "0xe06a299f2746faa1"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-007",
+      "reading": "r0",
+      "args": [
+        "0xdf40dbe7eff90054",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xdf40dbe7eff90056"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-008",
+      "reading": "r0",
+      "args": [
+        "0xfd58e60b3062c7ba",
+        "0x3fb999999999999a"
+      ],
+      "expected_bits": "0xfd58e60b3062c7b5"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-009",
+      "reading": "r0",
+      "args": [
+        "0xf0781aaab281e28a",
+        "0x433fffffffffffff"
+      ],
+      "expected_bits": "0xf0781aaab281e28a"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-010",
+      "reading": "r0",
+      "args": [
+        "0xcb54d68ae612df9c",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xcb54d68ae612df98"
+    },
+    {
+      "id": "FLOOR.PRECISE-r2-011",
+      "reading": "r0",
+      "args": [
+        "0x6473d9f475ef0da5",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x6473d9f475ef0da2"
+    }
+  ]
+}

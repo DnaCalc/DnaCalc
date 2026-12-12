@@ -1201,6 +1201,36 @@ fn fuzz_cluster_representatives_calculate_as_pinned() {
             "IRR.json",
             include_str!("witnesses/fuzz_representatives/IRR.json"),
         ),
+        // dc-htmie (lane fxo3, Excel 16.0.20625.20174): the CEILING and FLOOR family's 15-digit
+        // rounding of quotients far past 2^53 and of scaled quotients near a half.
+        (
+            "CEILING.json",
+            include_str!("witnesses/fuzz_representatives/CEILING.json"),
+        ),
+        (
+            "CEILING.MATH.json",
+            include_str!("witnesses/fuzz_representatives/CEILING.MATH.json"),
+        ),
+        (
+            "CEILING.PRECISE.json",
+            include_str!("witnesses/fuzz_representatives/CEILING.PRECISE.json"),
+        ),
+        (
+            "FLOOR.json",
+            include_str!("witnesses/fuzz_representatives/FLOOR.json"),
+        ),
+        (
+            "FLOOR.MATH.json",
+            include_str!("witnesses/fuzz_representatives/FLOOR.MATH.json"),
+        ),
+        (
+            "FLOOR.PRECISE.json",
+            include_str!("witnesses/fuzz_representatives/FLOOR.PRECISE.json"),
+        ),
+        (
+            "ISO.CEILING.json",
+            include_str!("witnesses/fuzz_representatives/ISO.CEILING.json"),
+        ),
     ];
     let mut rows = 0;
     let mut failures = Vec::new();
