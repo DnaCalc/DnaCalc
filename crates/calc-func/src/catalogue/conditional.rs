@@ -41,8 +41,8 @@
 //! one) the cell's verdict is unknown; patterns match text ignoring case character by character
 //! (the simple lower-case mapping, so ß matches no ss) and are unknown on text holding a
 //! character beyond the BMP, except a pattern of * alone, which matches every text. The verdict is also unknown for text
-//! that coercion refuses against = a number, for text spelling TRUE or FALSE against a logical
-//! criterion, and for an error added after #N/A ordered against an error literal. Text of any
+//! that coercion refuses against = a number, and for an error added after #N/A ordered against an
+//! error literal; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
 //! length compares, and text spelling an error literal is text, which no error criterion meets. A row's verdict is no when any criterion rules it
 //! out, else unknown when any verdict is unknown. A call refuses as not modelled when an unknown
 //! row decides its result: any such row for a count, and for the others one whose target cell
@@ -1202,14 +1202,12 @@ impl Criterion {
                 };
                 Ok(verdict)
             }
+            // Text never meets a logical criterion, even text spelling TRUE or FALSE in any case,
+            // and <> counts it (Excel 16.0.20625, lane fxo4 2026-12-12: SUMIF, COUNTIF, the IFS
+            // functions and the twelve D functions over the texts TRUE, true, True, FALSE, false
+            // and =TRUE, against TRUE, FALSE and their texts under each operator, dc-hq44o).
             Criterion::Logical(op, operand) => Ok(match value.core_ref() {
                 CoreRef::Logical(b) => Match::of(op.holds(b.cmp(operand))),
-                CoreRef::Text(text)
-                    if spells(text.utf16_code_units(), TRUE_TEXT)
-                        || spells(text.utf16_code_units(), FALSE_TEXT) =>
-                {
-                    Match::Unknown
-                }
                 _ => Match::of(*op == Op::NotEqual),
             }),
             Criterion::Error(op, operand) => Ok(match value.core_ref() {

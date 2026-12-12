@@ -6650,6 +6650,15 @@ fn sheet_probes__paired_errors() {
     sheet_probes::paired_errors();
 }
 
+/// Native-only: none; the replies are embedded. dc-hq44o: text spelling TRUE or FALSE, in any case,
+/// never meets a logical criterion, and <> counts it, in the criteria functions and the D functions
+/// (250 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__criteria_logical_text() {
+    sheet_probes::criteria_logical_text();
+}
+
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]

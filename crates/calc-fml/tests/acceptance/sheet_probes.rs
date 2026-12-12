@@ -39,6 +39,11 @@
 //! - `aggregate_cancel.json` (dc-mr3nf; 72 probes, the same Excel, 2026-12-12): SUBTOTAL 1, 9,
 //!   101 and 109, AGGREGATE 1 and 9 (several options), SUM and AVERAGE over the deep fuzzer's
 //!   eight cancelling columns.
+//! - `criteria_logical_text.json` (dc-hq44o; 250 probes, Excel 16.0.20625.20206, lane fxo4,
+//!   2026-12-12): SUMIF, COUNTIF, SUMIFS, COUNTIFS, AVERAGEIF, AVERAGEIFS, MAXIFS, MINIFS and the
+//!   twelve D functions over cells holding the texts TRUE, true, True, FALSE, false and =TRUE beside
+//!   the logicals, against TRUE, FALSE and their texts under each operator, given directly, by
+//!   reference and as arrays.
 //! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 263 probes, the same Excel, 2026-12-12):
 //!   DATEVALUE, TIMEVALUE and VALUE of texts around `0 a  -`, `5 a.343`, `03400-4` and `12:30 -`;
 //!   those that still differ are listed with their beads in `date_time_texts.known.tsv`.
@@ -375,4 +380,8 @@ pub(super) fn aggregate_cancel() {
 
 pub(super) fn paired_errors() {
     check(include_bytes!("../fixtures/sheet_probes/paired_errors.json"), 231, &[]);
+}
+
+pub(super) fn criteria_logical_text() {
+    check(include_bytes!("../fixtures/sheet_probes/criteria_logical_text.json"), 250, &[]);
 }
