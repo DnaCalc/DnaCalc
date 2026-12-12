@@ -85,6 +85,10 @@ const EXCEL_LOOP_BOUNDS: &[(&str, usize, f64)] = &[
     ("VDB", 3, 1e7),
     ("VDB", 4, 1e7),
     ("AMORDEGRC", 4, 1e7),
+    // MUNIT(n) spills n x n cells: past 64 x 64 Touchstone cannot read the answer back, and Excel
+    // runs past the worker's deadline building it (MUNIT seed 1, 2026-12-12: a request
+    // quarantined after two deadlines). Such rows could never be compared.
+    ("MUNIT", 0, 65.0),
 ];
 
 /// POISSON and POISSON.DIST cumulative with a negative mean (lane fzb1, 2026-12-12, Excel
@@ -2349,6 +2353,8 @@ mod tests {
         assert!(!excel_hang_risk("POISSON.DIST", &[n(1.9e302), n(-3.2e-9), json!(false)]));
         assert!(!excel_hang_risk("POISSON.DIST", &[n(-1.5), n(-120.0), n(100.0)]));
         assert!(!excel_hang_risk("POISSON.DIST", &[n(1e15), n(1e15), json!(true)]));
+        assert!(excel_hang_risk("MUNIT", &[n(65.0)]));
+        assert!(!excel_hang_risk("MUNIT", &[n(64.0)]));
         let amor = [n(1e3), n(4e4), n(4.1e4), n(0.0), n(5.18e10), n(0.1)];
         assert!(excel_hang_risk("AMORDEGRC", &amor));
         assert!(!excel_hang_risk("AMORLINC", &amor));
