@@ -54,10 +54,16 @@ foreach ($entry in $manifest.products) {
     $log = Join-Path ([IO.Path]::GetTempPath()) ($entry.folder + '-' + [Guid]::NewGuid() + '.log')
     # MSI requires quotes when clearing a public property: ALLUSERS="".
     $arguments = @('/i', "`"$msi`"", 'ALLUSERS=""', 'MSIINSTALLPERUSER=1', '/passive', '/norestart', '/L*v', "`"$log`"")
-    # A newer build of an installed version has the same product code, and Windows refuses it as a
-    # new installation. Installing over it replaces every file, shortcut and registry value.
-    $installed = (New-Object -ComObject WindowsInstaller.Installer).ProductState('{' + $entry.product_code + '}') -eq 5
-    if ($installed) { $arguments += @('REINSTALL=ALL', 'REINSTALLMODE=vamus') }
+    # Each build has its own product code and version, and its MajorUpgrade removes any other build
+    # of the product, so a plain install is the update. Never REINSTALL: reinstalling a per-user
+    # product asked for administrator rights (dc-75bbr). Only this very build, installed already
+    # (a rebuild of the same commit), is removed first, as the person who installed it.
+    $code = '{' + $entry.product_code + '}'
+    if ((New-Object -ComObject WindowsInstaller.Installer).ProductState($code) -eq 5) {
+        $removeLog = Join-Path ([IO.Path]::GetTempPath()) ($entry.folder + '-remove-' + [Guid]::NewGuid() + '.log')
+        $remove = Start-Process msiexec.exe -ArgumentList @('/x', $code, '/passive', '/norestart', '/L*v', "`"$removeLog`"") -Wait -PassThru
+        if ($remove.ExitCode -notin @(0, 3010)) { throw "MSI removal exit code $($remove.ExitCode); log: $removeLog" }
+    }
     $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -notin @(0, 3010)) { throw "MSI exit code $($process.ExitCode); log: $log" }
     Write-Host "Installed $($entry.folder); log: $log"
