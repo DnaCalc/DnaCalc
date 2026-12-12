@@ -6525,7 +6525,7 @@ fn sheet_probes__variance_edges() {
 }
 
 /// Native-only: none; the replies are embedded. dc-hlpbw: functions given a computed subnormal
-/// argument calculate to the cell Excel showed (560 probes).
+/// argument calculate to the cell Excel showed (620 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn sheet_probes__subnormal_arguments() {
