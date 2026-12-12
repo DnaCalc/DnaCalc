@@ -249,6 +249,7 @@ fn json_cell_to_range_cell(cell: &Value) -> Result<RangeCell, String> {
             if let Some(bits) = parse_hex_bits(cell) {
                 Ok(RangeCell::Number(bits))
             } else {
+                text_within_bound(s)?;
                 Ok(RangeCell::Text(s.clone()))
             }
         }
@@ -264,6 +265,20 @@ fn json_cell_to_range_cell(cell: &Value) -> Result<RangeCell, String> {
 }
 
 /// Convert one WitnessSet-encoded JSON argument to a Touchstone `Arg`.
+/// Touchstone's text bound (`policy.py`: at most 1,024 characters and no NUL, for an argument and a
+/// range cell alike). A text past it is refused with the whole request (CLEAN, 2026-12-12: one
+/// text holding NUL ended a visit), so it is refused here and costs one unread row.
+fn text_within_bound(text: &str) -> Result<(), String> {
+    if text.contains('\0') {
+        return Err("text holds NUL, which Touchstone refuses".to_owned());
+    }
+    let chars = text.chars().count();
+    if chars > 1024 {
+        return Err(format!("text of {chars} characters exceeds Touchstone's 1,024"));
+    }
+    Ok(())
+}
+
 /// Touchstone's numeric array bound (`policy.py`: at most 32 rows, 32 columns and 128 cells). A
 /// larger array is refused by the service with the whole request (IRR, 2026-12-12: one 38-row
 /// array ended a visit), so it is refused here and costs one unread row.
@@ -284,6 +299,7 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
             if let Some(bits) = parse_hex_bits(value) {
                 Ok(Arg::Number(bits))
             } else {
+                text_within_bound(s)?;
                 Ok(Arg::Text(s.clone()))
             }
         }
@@ -2729,6 +2745,15 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A text with NUL or past 1,024 characters is refused here, as an argument and in a range.
+    #[test]
+    fn texts_past_the_touchstone_bound_are_refused() {
+        assert!(json_arg_to_touchstone(&serde_json::json!("x".repeat(1024))).is_ok());
+        assert!(json_arg_to_touchstone(&serde_json::json!("x".repeat(1025))).is_err());
+        assert!(json_arg_to_touchstone(&serde_json::json!("a\u{0}b")).is_err());
+        assert!(json_arg_to_touchstone(&serde_json::json!({"range": [["a\u{0}b"]]})).is_err());
+    }
+
     /// A numeric array past Touchstone's bound is refused here (one unread row), not sent.
     #[test]
     fn numeric_arrays_past_the_touchstone_bound_are_refused() {

@@ -2777,7 +2777,7 @@
           "specials": [
             "",
             "abc",
-            "\u0000a\u0007b\u001fc",
+            "\u0001a\u0007b\u001fc",
             "",
             "",
             "a😀b",
@@ -2786,8 +2786,8 @@
           "ranges": [],
           "edges": [
             {
-              "value": "\u0000a\u0007b\u001fc",
-              "why": "removes all C0 control code units 0..31",
+              "value": "\u0001a\u0007b\u001fc",
+              "why": "removes all C0 control code units 0..31 (U+0001 here, not NUL: Touchstone refuses a text holding NUL)",
               "source": "handbook FN-CLEAN-001"
             }
           ]
