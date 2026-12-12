@@ -2363,10 +2363,12 @@ fn dc_971p_11__atlas_counts_and_paged_recovery_are_host_projections_over_message
     assert_eq!(empty.census.pending(), 0);
     let sheet = server.book().sheets()[0].id;
     for row in 1..=93 {
+        // A run of sheets the workbook does not hold is still a refusal that names the sheet
+        // (a single missing sheet is #REF!, dc-s2nf4).
         let text = if row <= 60 {
-            "=Lost!A1".into()
+            "=Lost:Lost!A1".into()
         } else if row <= 92 {
-            format!("=Missing{:02}!A1", row - 61)
+            format!("=Missing{0:02}:Missing{0:02}!A1", row - 61)
         } else {
             "=1+1".into()
         };
@@ -2469,7 +2471,8 @@ fn dc_971p_12__ledger_reasons_population_and_active_pages_use_the_existing_proje
     for row in 1..=205 {
         let formula = match row {
             1 => "=1/0".into(),
-            2 => "=NoSheet!A1".into(),
+            // A run of missing sheets is still refused (a single one is #REF!, dc-s2nf4).
+            2 => "=NoSheet:NoSheet!A1".into(),
             _ => format!("={row}"),
         };
         assert!(book.enter(cell(row), &formula).accepted());

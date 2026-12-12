@@ -22251,7 +22251,9 @@ fn dc_971p_41__cached_scatter_x_is_reported_while_y_uses_current_values() {
     let bytes = package_with_part_from(
         include_bytes!("fixtures/dc_6yw/charts.xlsx"),
         "xl/charts/chart6.xml",
-        |xml| xml.replace("Data!$B$2:$B$7", "Missing!$B$2:$B$7"),
+        // A run of sheets the workbook does not hold stays unread (a single missing sheet is
+        // #REF!, dc-s2nf4), so the series keeps its cache.
+        |xml| xml.replace("Data!$B$2:$B$7", "Missing:Missing!$B$2:$B$7"),
     );
     let mut book = session(&bytes);
     assert!(book.dispatch(SkinIntent::Recalculate).accepted());
