@@ -962,7 +962,22 @@ const PARAMETERS: &[(f64, f64)] = &[
     (0.9, 0.899),
 ];
 
+/// The least-squares slope of the history on 1..n. When its binary64 moments overflow, Excel's slope is
+/// the one the moments give on the history times a power of two, scaled back; the recursion, the squared
+/// errors and the trend-stability test stay unscaled, so with values near DBL_MAX the errors overflow, the
+/// search keeps its first candidate and the stability test (NaN) does not reset (lane cbn1, run 7, Excel
+/// 16.0.20625: values 1e-4, -DBL_MAX, -0.5 at times -10, 1e-10, 10 forecast -1.6179417983074361e307 at the
+/// middle slot; fuzz seed 20261219 +1,303 FORECAST.ETS rows, none lost, the same with 2^-512 or 2^-1000).
 fn regression_slope(y: &[f64]) -> f64 {
+    let slope = raw_regression_slope(y);
+    if !slope.is_finite() && y.iter().all(|v| v.is_finite()) {
+        let scaled: Vec<f64> = y.iter().map(|&v| v * 2f64.powi(-512)).collect();
+        return raw_regression_slope(&scaled) * 2f64.powi(512);
+    }
+    slope
+}
+
+fn raw_regression_slope(y: &[f64]) -> f64 {
     let mut sx = 0.0;
     let mut sy = 0.0;
     let mut sxx = 0.0;

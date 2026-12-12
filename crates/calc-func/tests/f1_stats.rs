@@ -2898,6 +2898,16 @@ fn ets_extreme_timelines() {
         ]),
         w(0xc0ea590e59d3e431),
     );
+    // Values near DBL_MAX: the slope's moments are formed on scaled values when they overflow.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x0031fa182c40c60d)),
+            col(&[-0.5, w(0x3f1a36e2eb1c432d), -f64::MAX]),
+            col(&[10.0, -10.0, w(0x3ddb7cdfd9d7bdbb)]),
+            n(1.0),
+        ]),
+        w(0xffb70a4e379b77cd),
+    );
     // Every target before a last time of DBL_MAX lies an infinity of steps 0.001 away: the forecast
     // is the last slot's fitted value.
     for (target, first) in [(-10.0, w(0x8031fa182c40c60d)), (10.0, -0.1)] {
