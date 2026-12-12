@@ -139,6 +139,16 @@ no-losses rule; review every landing with Neon; close only on a clean live re-sw
   pull `--no-rebase` immediately before `br` writes; on a `issues.jsonl` conflict take theirs,
   re-import, redo your `br` write, flush, verify `git grep -c "^<<<<<<<" -- .beads` is empty, and
   push at once.
+- **Judging x87 transcendental chains on a host of the other vendor (`fxc2`, 2026-12-12).** The
+  smart and deep fuzzers compute ours with the engine as built, and on x86-64 that is the host's own
+  x87. `dna-koderbot` is Intel; Excel's machine is AMD (Ryzen 7 4800H), and FYL2X differs between the
+  two in the last extended bits. Where a stored `ln` lies within an extended ulp of a binary64
+  midpoint one unit flips, and a later root or power amplifies it (MIRR: 123 ulp). Lane `fxc1`'s six
+  MIRR seeds left 1,951 such rows that no staging explained; with `--features x87-amd` all 130,460
+  rows match, as do the RATE and FV rows of `dc-wyq8j`. Before modelling a last-bit miss of a
+  function that takes `LN`, `EXP`, `^` or a trig function, re-score it on the vendor the capture names
+  (`cargo build -p calc-func --features x87-amd` for the AMD captures; `fuzz batch` has `--soft-x87`;
+  docs/design/x87-in-calc-func.md: vendor matching is the test rule).
 - **Leaving raw per-run outputs on disk (`firehorse` 2026-11-20 incident).** Keep only `recipe.json`,
   `summary.json`, `frontiers.json`, `textures.json`, `report.md`, and discrepancies-only `bank-rows/`.
   Never store matching readings (`dc-ztvv.26.7`); re-reading Excel is cheaper than storing passes.
