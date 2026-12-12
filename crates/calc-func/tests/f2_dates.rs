@@ -1479,9 +1479,11 @@ fn number_coercion_refuses_date_text_after_a_leading_space() {
     for input in [" 3 jan 100:00", " 3 jan 1:30 pm", " 3 jan 2012 12:00"] {
         error(c(&env, "ABS", vec![t(input)]), Value);
     }
-    // VALUE reads the same text as a date and time (46025.5); the fraction form is not modelled.
+    // VALUE reads the same text as a date and time (46025.5). dc-3bdic (Touchstone, Excel
+    // 16.0.20625, lane fxo3, 2026-12-12): with a fraction its digits are the seconds, 3 Jan 2012
+    // 0:00:05 (calc-fml's sheet_probes/spaced_date_fractions* hold the readings).
     exact(c(&env, "VALUE", vec![t(" 3 jan 12:00")]), 46025.5);
-    assert!(c(&env, "ABS", vec![t(" 3 jan 12:00.5")]).is_err());
+    exact(c(&env, "ABS", vec![t(" 3 jan 12:00.5")]), f64::from_bits(0x40e3_f9e0_0079_5ceb));
 }
 
 /// dc-rypq7 (Touchstone, Excel 16.0.20625, lane fxc1, 2026-12-11): a month name in a time's
