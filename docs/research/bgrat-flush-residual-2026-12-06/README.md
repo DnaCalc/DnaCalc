@@ -320,3 +320,38 @@ ulp of b to the next (132 misses, 4 adjacent pairs against 1.7 if independent; `
 so the missing operation is sensitive to b's last bit. Moving the normalization's dropped-part
 factors `EXP(d1)`, `EXP(d2)` into the product before its store scores 10,971 .. 11,068
 (`t1x2.py`), so they stay with the normalization.
+
+## 2026-12-13, lane fxd1 run 9: the run-8 screen has power, and five more classes are excluded
+
+Offline again (the Excel service has been down since 2026-12-12 16:25 UTC), on the run-6 tie instrument
+(11,861 rows) under the run-8 chain `T1 * st(power * S)`, engine 3cf3ed5f3. Scripts in
+`fxd1-2026-12-13-run9/` (paths point at `dna-koderbot:~/codex-runs/fxd1/w12` and `w13`).
+
+- **The screen's negatives mean something** (`plant.py`). Synthetic Excel answers were made by planting one
+  binary64 store in `P` (of `d_1 (z + b + 1)`, `(z + b + 1)/z`, `d_1 (z + b + 1)/z`, `power d_1`, `s_no nu`),
+  read through the same flip reading, and scored by `screen.py`'s statistic: the planted store gets |t| 43 to
+  55 (24 to 33 with an extra Gaussian noise of 0.25 units), every other feature |t| < 2.1. On Excel's own
+  rows the same features give |t| < 1. A single store, or two of comparable size, would have been seen.
+  One planted store gives about 400 flips; Excel's rows give 602, so Excel's extra noise is about 1.5
+  stores' worth, and none of them is a rounding of a product, quotient or the sums tried.
+- **Power formations** (`pw3.py`, whole programs): with the product stored, the model's power
+  `EXP(st(st(b + 1) st(LN(-ln x))))` scores 11,242; the extended product 10,782, an extended LN 10,606,
+  both extended 10,577, base 2 10,201, an exact `b + 1` 10,660, LN of an extended `ln x` 10,798, an x87
+  F2XM1/FSCALE split 10,782. The power is Excel's POWER (as run 6 found) and it is the one used.
+- **Leading-term arrangements** (`lt.py`): 6 forms of `(b - 1)/6` times 11 of `(z + b + 1)/(4z)`, stored or
+  not, and 12 expanded forms (`(b - 1)/24 + (b^2 - 1)/(24 z)`, `d_1/4 + d_1 (b + 1)/(4z)` with stores): the
+  algebraically equal unstored ones tie the model (11,242), every added store loses 2 to 359 rows (the
+  expanded numerators `(b - 1) z + b^2 - 1` 365 to 430), the other `d_1` forms 182 to 687.
+- **A binary64 series** (`b64.py`, every switchable operation of the recurrence stored, the scaling stored
+  or not): 10,297 to 10,468; leaving any one operation in the register at most 10,777.
+- **Scale of the residual** (`bins.py`, `scale.py`): flat in b up to 0.7 (sd 0.25 .. 0.38) and slightly
+  larger above (0.42); it grows with |log power| (0.32 below 2.5, 0.40 at 2.5 .. 3.5, 0.58 at 3.5 .. 4) but
+  weakly: a term `c |lp|` in quadrature gains 8.6 in log-likelihood (c = 0.10 units), `lp^2` 12.3, and the
+  miss rate is 5.6% above x = 0.9 against 5.2% below (`xnear1.py`). Too weak to name an operation.
+
+So the 0.35 units are not a store of any product, quotient, sum or power formation the formula contains, not
+a binary64 series and not a different arrangement of the leading term; they still sit before the product's
+store. What is left is an operation of another kind (a different algorithm for a factor, or a second path
+whose result is chosen per row). It needs Excel rows that hold one leaf fixed while another moves: fixed `b`
+and stored `z` with x and a moving (is the residual a function of (b, z), the series, or of x, the power?),
+and fixed x and a with b moving (the flat-top runs, which already show it changes with every ulp of b).
