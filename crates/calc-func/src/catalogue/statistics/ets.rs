@@ -524,11 +524,30 @@ fn prepare(
     // and lies below 2^53 steps or overflows to infinity (lane cbn1, run 7, Excel 16.0.20625: times
     // 1, ..., 7, X answer the statistics of the evenly spaced 1, ..., 8 for X - 7 from 2^31 - 0.5 up to
     // 2^56; times -1e-307, -DBL_MAX, 0.001 forecast to the bit; re-asked fuzz seed
-    // 20261217 FORECAST.ETS +7, SEASONALITY +925, CONFINT +14, none lost). Two such gaps keep #NUM!
-    // (times 1.9999999999999998, 2, 4, 6.5, step 2^-51); finite gaps from 2^53 steps stay #NUM! here,
-    // where Excel is #DIV/0! or #NUM! from about 2^56 steps (open, dc-d53zp).
+    // 20261217 FORECAST.ETS +7, SEASONALITY +925, CONFINT +14, none lost). A lone finite gap from 2^53
+    // steps stays #NUM! here, where Excel is #DIV/0! or #NUM! from about 2^56 steps (open, dc-d53zp);
+    // two or more such gaps are below.
     let huge = |steps: f64| !(steps < 2_147_483_648.0);
-    let lone_huge_gap = times.windows(2).filter(|p| huge(((p[1] - p[0]) / step).round())).count() == 1;
+    let huge_gaps = times.windows(2).filter(|p| huge(((p[1] - p[0]) / step).round())).count();
+    let lone_huge_gap = huge_gaps == 1;
+    // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
+    // #DIV/0! where the timeline has an anchor (see below; without one it stays #NUM!): lane cbn1,
+    // run 7, Excel 16.0.20625 on re-asked fuzz rows, e.g. SEASONALITY of times -1e-100, 1e-100, 1e-15,
+    // 1e-10, 1e-7, 10 (step 2e-100) is #DIV/0! and with -1 for 1e-10 (no anchor) #NUM!; seed 20261219
+    // +3,433 SEASONALITY rows, seed 20261217 +897 SEASONALITY and +1 CONFINT. Lost: 56 rows Excel answers
+    // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
+    // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
+    if huge_gaps >= 2 {
+        let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
+        let largest = gaps.iter().copied().fold(0.0, f64::max);
+        let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !huge(gap));
+        if largest >= 9_007_199_254_740_992.0 && !moderate {
+            if slotting != Slotting::Walk && anchored_positions(&times, step).is_none() {
+                return fail(WorksheetErrorCode::Num);
+            }
+            return fail(WorksheetErrorCode::Div0);
+        }
+    }
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
         let mut raw_gap = (times[i + 1] - anchor) / step;
