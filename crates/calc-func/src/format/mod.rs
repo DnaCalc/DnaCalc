@@ -1131,18 +1131,17 @@ fn resolve_commas(items: &mut Vec<Item>, group: &str) -> Result<CommaLayout, Fai
                 if after.is_some_and(comma_digit) {
                     return Err(Failure::Value);
                 }
-            } else if exponent.is_none() && {
-                // A run scales when no digit follows it; in the integer part of a code with a
-                // point, only right before the point, after a placeholder or with no digit after
-                // it. Another run there is dropped (Excel 16.0.20625 en-ZA: TEXT(0.5, "c5 .ZZ4")
-                // is c51.ZZ4, TEXT(1234.5678, "1 .") is 11., TEXT(1234.5678, ". .") is 1..,
-                // TEXT(-1, "13 a..Z") is -13a1..Z).
-                let digit_after = items[at..end].iter().any(comma_digit);
-                if point < end && start < point {
-                    at == point && (matches!(before, Some(Item::Digit(_))) || !digit_after)
-                } else {
-                    !digit_after
-                }
+            } else if exponent.is_none() && !after.is_some_and(comma_digit) && {
+                // A run not followed by a digit scales, unless a literal follows it with a digit
+                // or a point somewhere after that literal; then it is dropped (Excel 16.0.20625
+                // en-ZA, lane fxc2's separator labs, 67,000 of 67,000 rows: TEXT(1234567.891,
+                // "1 .0") is 11234.6, "0 .a0" 1234567.a9, "0 ,0" 123456,8, ". .0" 1234..6,
+                // ".0 a." 1234567.9a., ".0 a" 1234.6a, TEXT(-1, "13 a..Z") -13a1..Z).
+                let rest = &items[at..end];
+                !rest
+                    .iter()
+                    .position(|item| matches!(item, Item::Literal(_)))
+                    .is_some_and(|literal| rest[literal + 1..].iter().any(|item| comma_digit(item) || *item == Item::Point))
             } {
                 layout.scale += (at - start) as i32;
             } else if start < point && before.is_some_and(comma_digit) && after.is_some_and(comma_digit) {
@@ -2083,27 +2082,48 @@ fn fraction_layout(
         if denominator_field.len() > 5 {
             return Err(Failure::Value);
         }
-        let last_digit = later.iter().rposition(digit);
-        let last_point = later.iter().rposition(|token| *token == FractionToken::Point);
-        match later.rsplit(|token| !digit(token)).find(|field| !field.is_empty()) {
-            // A point after the last field is a field of its own (Excel 16.0.20625 en-ZA:
-            // "0/4a." shows 0.5 as "1/4a.", 1234.567 as "1234567/4000a.").
-            // A point right after a digit belongs to that digit's field ("0./4-5." shows 60 as
-            // "300./4-5.", the denominator 5).
-            _ if last_point.is_some_and(|point| {
-                last_digit.is_none_or(|digit_at| point > digit_at)
-                    && !(point > 0 && digit(&later[point - 1]))
-            }) =>
-            {
-                DenominatorCalculation::Approximate(7)
+        // The last field after the first: a run of digits and points (Excel 16.0.20625 en-ZA,
+        // lane fxc2's lab of "0/4a." and 1-3 more characters). A point alone is a field whose
+        // denominator is approximated ("0/4a." shows 0.5 as "1/4a."); in a field with a point the
+        // digits after it are added to those before it ("0/4a4.4" is 8ths, "0/4a.19" 10ths),
+        // unless a placeholder comes first after the point (then approximated: "0/4a.04").
+        let field_token = |token: &FractionToken| digit(token) || *token == FractionToken::Point;
+        let last_field = later
+            .rsplit(|token| !field_token(token))
+            .find(|field| !field.is_empty())
+            .filter(|_| comma_format);
+        let place = |token: &FractionToken| match token {
+            FractionToken::Digit(n) => Some(*n as u8 - b'0'),
+            FractionToken::Placeholder('0') => Some(0),
+            _ => None,
+        };
+        match last_field {
+            Some(field) if field.contains(&FractionToken::Point) => {
+                let point = field.iter().position(|token| *token == FractionToken::Point).unwrap_or(field.len());
+                let (whole, decimals) = (&field[..point], &field[point + 1..]);
+                let decimals: Vec<&FractionToken> = decimals.iter().take_while(|token| digit(token)).collect();
+                if decimals.is_empty() {
+                    if whole.is_empty() || !whole.iter().any(|token| matches!(token, FractionToken::Digit(_))) {
+                        DenominatorCalculation::Approximate(7)
+                    } else {
+                        numeric_denominator(whole.iter().filter_map(place))
+                    }
+                } else if matches!(decimals[0], FractionToken::Placeholder(_)) {
+                    DenominatorCalculation::Approximate(7)
+                } else {
+                    let base = whole.iter().filter_map(place).fold(0u16, |n, digit| n.wrapping_mul(10).wrapping_add(u16::from(digit)));
+                    let sum = decimals.iter().filter_map(|token| place(token)).fold(base, |n, digit| n.wrapping_add(u16::from(digit)));
+                    let encoded = sum.wrapping_neg() as i16;
+                    if encoded < 0 {
+                        DenominatorCalculation::Fixed(u64::from(encoded.unsigned_abs()))
+                    } else {
+                        DenominatorCalculation::Approximate(if encoded == 0 { 7 } else { encoded as usize })
+                    }
+                }
             }
-            Some(field) if comma_format => {
+            Some(field) => {
                 if field.iter().any(|token| matches!(token, FractionToken::Digit(_))) {
-                    numeric_denominator(field.iter().filter_map(|token| match token {
-                        FractionToken::Digit(n) => Some(*n as u8 - b'0'),
-                        FractionToken::Placeholder('0') => Some(0),
-                        _ => None,
-                    }))
+                    numeric_denominator(field.iter().filter_map(place))
                 } else {
                     DenominatorCalculation::Approximate(7)
                 }
@@ -2278,7 +2298,19 @@ impl FractionLayout {
                     }
                     // Question marks continue the denominator digits. A new zero or
                     // optional digit field writes any digits still pending before padding.
-                    if *first != '?' {
+                    if self.decimal_denominator {
+                        // After a point before the `/`, each place takes one spare digit
+                        // (",.5/X2-a0Z" shows 23.4 as ",198445491.5/X2-a4Z").
+                        for place in places {
+                            match remaining.next() {
+                                Some(digit) => out.push(shape(char::from(digit))),
+                                None if place == '0' => out.push(shape('0')),
+                                None if place == '?' => out.push(' '),
+                                None => {}
+                            }
+                        }
+                        padded = true;
+                    } else if *first != '?' {
                         if !self.decimal_denominator {
                             out.extend(remaining.by_ref().map(char::from).map(shape));
                         }
@@ -3455,6 +3487,25 @@ mod tests {
             (0.004, "m.0", "5.6"),
             (0.004, "yyyy.0 mm", "1900.6 05"),
             (1234.5678, "d.0", "18.9"),
+            // A separator run scales unless a digit follows it, or a literal with a digit or a
+            // point after it.
+            (1234567.891, "1 .0", "11234.6"),
+            (1234567.891, "0 .a0", "1234567.a9"),
+            (1234567.891, "0 ,0", "123456,8"),
+            (1234567.891, ". .0", "1234..6"),
+            (1234567.891, ".0 a", "1234.6a"),
+            (1234567.891, ".0 a.", "1234567.9a."),
+            (1234567.891, "1 .0 ", "11.2"),
+            (f64::from_bits(0x4055_2588_28bc_86f0), "-4ca3 .5", "-4ca3.5"),
+            (f64::from_bits(0x42dc_1221_8377_de40), "4X.21 X.", "4X123456789012345.21X."),
+            // A later denominator field with a point adds the digits after it; after a point
+            // before the `/`, each later place takes one spare denominator digit.
+            (0.5, "0/4a.42", "3/4a.42"),
+            (0.5, "0/4a4.4", "4/4a4.4"),
+            (1234.567, "0/4a.04", "1234567/4000a.04"),
+            (0.0, "51/1Z04X.42", "51/1Z04X.42"),
+            (f64::from_bits(0x4037_66c0_8e55_ae4c), ",.5/X2-a0Z", ",198445491.5/X2-a4Z"),
+            (f64::from_bits(0xbf74_7ae1_47ae_147b), "1 ./Zc1X0.0", "-11./Zc1X00.0"),
         ] {
             assert_eq!(t(value, code), Ok(excel.to_owned()), "TEXT({value}, {code:?})");
         }
