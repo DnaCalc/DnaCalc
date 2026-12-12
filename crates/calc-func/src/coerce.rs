@@ -154,6 +154,11 @@ pub(crate) fn literal_scale_is_readable(text: &str) -> bool {
 /// text through [`text_as_decimal`], an error as itself. An array (whose operator lifts over its
 /// elements) and a reference are not read here.
 pub(crate) fn number(value: &CalcValue) -> Result<Numeric, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     if value.is_excel_overflow() {
         return Err(Stop::Error(WorksheetErrorCode::Num));
     }
@@ -195,6 +200,11 @@ pub(crate) fn number_is_true(n: f64) -> bool {
 /// cfunc_m1_2, and IF over the date label 2020/01/02 in dc_e00t's; OxFunc's
 /// `parse_excel_logical_text` records the same rule).
 pub(crate) fn logical(value: &CalcValue) -> Result<bool, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     if value.is_excel_overflow() {
         // Excel 16.0.20527 (dc-j9k.57): qualified overflow numbers evaluate as FALSE in logical
         // positions (IF, NOT, AND/OR/XOR).
@@ -234,6 +244,11 @@ pub(crate) fn spelled_logical(text: &ExcelText) -> Option<bool> {
 /// qualified as Excel's exponent-carry rounding result uses its measured General
 /// rendering. Other nonfinite numbers are refused as not modelled.
 pub(crate) fn text(value: &CalcValue) -> Result<Cow<'_, [u16]>, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     match value.core_ref() {
         CoreRef::Text(text) => Ok(Cow::Borrowed(text.utf16_code_units())),
         CoreRef::Number(n) if value.is_excel_overflow() => Ok(Cow::Owned(

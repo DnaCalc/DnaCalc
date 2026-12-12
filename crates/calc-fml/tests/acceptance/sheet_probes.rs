@@ -361,6 +361,10 @@ pub(super) fn mode_direct() {
     check(include_bytes!("../fixtures/sheet_probes/mode_direct.json"), 81, &[]);
 }
 
+pub(super) fn function_values() {
+    check(include_bytes!("../fixtures/sheet_probes/function_values.json"), 49, &[]);
+}
+
 pub(super) fn paired_edges() {
     check(include_bytes!("../fixtures/sheet_probes/paired_edges.json"), 88, &[]);
 }
