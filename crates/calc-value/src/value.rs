@@ -711,6 +711,7 @@ enum ValueMetadata {
     ExcelOverflow,
     Image(ImageValue),
     Cube(CubeValue),
+    SheetNamedReference,
 }
 
 impl fmt::Debug for CalcValue {
@@ -726,6 +727,9 @@ impl fmt::Debug for CalcValue {
         }
         if self.is_excel_overflow() {
             out.field("excel_overflow", &true);
+        }
+        if self.is_sheet_named_reference() {
+            out.field("sheet_named", &true);
         }
         out.finish()
     }
@@ -764,6 +768,7 @@ impl PartialEq for CalcValue {
                 && self.callable_value() == other.callable_value()
                 && self.image_value() == other.image_value()
                 && self.cube_value() == other.cube_value()
+                && self.is_sheet_named_reference() == other.is_sheet_named_reference()
         }
     }
 }
@@ -796,6 +801,23 @@ impl CalcValue {
     /// Whether the value carries the Excel rounding-overflow qualification.
     pub fn is_excel_overflow(&self) -> bool {
         matches!(self.metadata.as_deref(), Some(ValueMetadata::ExcelOverflow))
+    }
+
+    /// A reference INDIRECT read from text that names its sheet (`"Sheet1!A1"`, the formula's own
+    /// sheet included). It reads as the reference everywhere; UNIQUE keeps such a reference apart
+    /// from every other, while two references with no sheet named are the same when their top
+    /// rows are (Excel 16.0.20625, CalcFunc-Evidence cell-context reference-arrays, dc-7nl19).
+    pub fn sheet_named_reference(reference: ReferenceLike) -> Self {
+        Self {
+            core: CoreValue::Reference(reference),
+            metadata: Some(Arc::new(ValueMetadata::SheetNamedReference)),
+        }
+    }
+
+    /// Whether the value is a reference read from text naming its sheet
+    /// ([`Self::sheet_named_reference`]).
+    pub fn is_sheet_named_reference(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::SheetNamedReference))
     }
 
     /// Wraps the supplied worksheet text without further truncation.
@@ -941,7 +963,10 @@ impl CalcValue {
         match self.metadata.as_deref() {
             Some(ValueMetadata::Callable(callable)) => Some(callable),
             Some(
-                ValueMetadata::ExcelOverflow | ValueMetadata::Image(_) | ValueMetadata::Cube(_),
+                ValueMetadata::ExcelOverflow
+                | ValueMetadata::Image(_)
+                | ValueMetadata::Cube(_)
+                | ValueMetadata::SheetNamedReference,
             )
             | None => None,
         }
@@ -999,7 +1024,11 @@ impl CalcValue {
     pub fn representation_eq(&self, other: &Self) -> bool {
         let same_qualification = match (self.metadata.as_deref(), other.metadata.as_deref()) {
             (None, None)
-            | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow)) => true,
+            | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow))
+            | (
+                Some(ValueMetadata::SheetNamedReference),
+                Some(ValueMetadata::SheetNamedReference),
+            ) => true,
             (Some(ValueMetadata::Callable(_)), Some(ValueMetadata::Callable(_))) => {
                 self.same_callable(other)
             }
@@ -1278,6 +1307,25 @@ mod tests {
                 .is_none()
         );
         assert_ne!(CalcValue::error(WorksheetErrorCode::Calc), value);
+    }
+
+    /// A reference read from text naming its sheet reads as the reference and keeps its mark when
+    /// copied; it is not equal, by either relation, to the same reference without the mark
+    /// (dc-7nl19).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_sheet_named_reference_reads_as_its_reference() {
+        let mut sheets: IdAllocator<SheetId> = IdAllocator::new();
+        let area = GridArea::cell(CellKey::new(sheets.issue().unwrap(), 1, 1).unwrap());
+        let named = CalcValue::sheet_named_reference(ReferenceLike::area(area));
+        let plain = CalcValue::reference(ReferenceLike::area(area));
+        assert_eq!(named.as_reference(), plain.as_reference());
+        assert!(named.is_sheet_named_reference() && named.clone().is_sheet_named_reference());
+        assert!(!plain.is_sheet_named_reference() && named.callable_value().is_none());
+        assert_eq!(named, named.clone());
+        assert!(named.representation_eq(&named.clone()));
+        assert_ne!(named, plain);
+        assert!(!named.representation_eq(&plain) && !plain.representation_eq(&named));
     }
 
     /// dc-hsa5.19 (Pro B1): `CalcValue::eq` once left cube metadata out, so two different cube

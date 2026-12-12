@@ -2,7 +2,9 @@
 
 CalcValue supplies the shared worksheet values, identities and coordinates used by CalcFunc and CalcDoc model.
 
-- `CalcValue` combines a `CoreValue` with an optional callable. Core values distinguish empty and missing,
+- `CalcValue` combines a `CoreValue` with an optional qualification: a callable, a picture, a cube member
+  or set, Excel's overflow number, or the mark of a reference read from text naming its sheet
+  (`sheet_named_reference`, which UNIQUE keeps apart). Core values distinguish empty and missing,
   logicals, text, numbers, worksheet errors, arrays and references. Shared payloads are immutable
   (`src/value.rs:584`, `src/lib.rs:9`).
 - `IdAllocator` issues generational identities. `CellKey` and `GridArea` use one-based Excel coordinates

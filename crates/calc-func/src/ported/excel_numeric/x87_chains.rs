@@ -2033,7 +2033,9 @@ fn beta_bgrat<F: Fpu>(
 
     for k in 1..=30usize {
         let bp2n = F::add(&lb, &n2, CW);
-        let bp2n_p1 = F::add(&bp2n, &one, CW);
+        // `b + 2n + 1` is a stored double (lane fxd1, dc-ua443: 11,227 -> 11,242 of the 11,861 tie rows;
+        // at n = 0 it is the stored `b + 1` of the power).
+        let bp2n_p1 = load(F::store(&F::add(&bp2n, &one, CW), CW));
         let fac = F::mul(&bp2n, &bp2n_p1, CW);
         let rhs = F::mul(&F::add(&lz, &bp2n_p1, CW), &t, CW);
         j = F::mul(&F::add(&F::mul(&fac, &j, CW), &rhs, CW), &v, CW);
@@ -2110,13 +2112,17 @@ fn beta_bgrat<F: Fpu>(
 ///
 /// The normalization `exp(-z - LN(nu) - ln B)` is Excel's compensated exponential
 /// ([`excel_exp_compensated`]): the stored differences `-z - LN(nu)` and then `- ln B`, the EXP
-/// of the last, times the stored EXP of what each store dropped, each product stored; the stored
-/// power multiplies it in the register. Read from Excel 16.0.20625 through Touchstone (lane fxd1,
-/// 2026-12-12): of 11,861 random direct-arm rows whose `q + st(correction)` lies within 3.5 units
-/// of the correction from a rounding midpoint of the tail (x 0.715 .. 0.985, a 16 .. 4000, b 0.02
-/// .. 0.98), the extended `exp(-z) / exp(LN(nu) + ln B)` matched 10,838 and this form 11,142; the
+/// of the last, times the stored EXP of what each store dropped, each product stored. It
+/// multiplies the stored product of the power and the scaled sum. Read from Excel 16.0.20625
+/// through Touchstone (lane fxd1, 2026-12-12): of 11,861 random direct-arm rows whose
+/// `q + st(correction)` lies within 3.5 units of the correction from a rounding midpoint of the
+/// tail (x 0.715 .. 0.985, a 16 .. 4000, b 0.02 .. 0.98), the extended `exp(-z) / exp(LN(nu) +
+/// ln B)` matched 10,838 and the compensated form with the power in the register 11,142; the
 /// other orders of the two subtractions 10,954 to 11,011, stored `1 + dropped` factors or no
-/// stored products fewer.
+/// stored products fewer. Storing `power * s_no * nu^2 / z` first (the same single store in
+/// every order of its five factors; no second store in the chain helps) and the series' stored
+/// `b + 2n + 1` take the Python model of those rows from 11,117 to 11,242 (lane fxd1 run 8,
+/// docs/research/bgrat-flush-residual-2026-12-06).
 fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> Ext80 {
     let ln2 = ext_ln2();
     let lnu = load(nu);
@@ -2125,12 +2131,13 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
     let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
     let ln_nu = log_with::<F>(nu, &ln2);
     let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-    // The numerator power is stored before it multiplies the normalization.
+    // The power is a stored double (Excel's POWER of the same arguments).
     let numerator = exp_with::<F>(log_power, CW);
     let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
-    let prefactor = F::mul(&load(normalization), &load(numerator), CW);
     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
-    F::mul(&prefactor, &scaled_sum, CW)
+    // The power times the scaled sum is a stored double before the normalization multiplies it.
+    let powered_sum = F::store(&F::mul(&load(numerator), &scaled_sum, CW), CW);
+    F::mul(&load(normalization), &load(powered_sum), CW)
 }
 
 /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970

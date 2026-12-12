@@ -1894,14 +1894,17 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             branch = "bup_140";
         }
 
+        // Each complement is the x87 `0.5 + (0.5 - w)`, every step rounded to 64 bits and then stored,
+        // as in the arms for both shapes above 1 (Excel 16.0.20625: T.DIST.RT(-2.97e-5, 2216397), whose
+        // `0.5 - w1` lies 2^-67 below a binary64 midpoint, dc-rb5rt; full beta banks unchanged).
         match branch {
             "bpser" => {
                 w = bratio_bpser(a0, b0, x0, true);
-                w1 = 0.5 + (0.5 - w);
+                w1 = add(0.5, sub(0.5, w));
             }
             "bpser_sym" => {
                 w1 = bratio_bpser(b0, a0, y0, true);
-                w = 0.5 + (0.5 - w1);
+                w = add(0.5, sub(0.5, w1));
             }
             "bup_140" => {
                 let n = 20;
@@ -1910,12 +1913,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 // Excel stops bgrat at machine epsilon eps0 = 2^-52 rather than 1e-15 (cb27, dc-j9k.70).
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
                 w1 = nw1;
-                w = 0.5 + (0.5 - w1);
+                w = add(0.5, sub(0.5, w1));
             }
             "bgrat_150" => {
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
                 w1 = nw1;
-                w = 0.5 + (0.5 - w1);
+                w = add(0.5, sub(0.5, w1));
             }
             _ => unreachable!(),
         }

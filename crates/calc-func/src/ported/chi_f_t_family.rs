@@ -1521,6 +1521,18 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625.20174 (dc-rb5rt, lane fzb1's deep fuzzer, confirmed alone):
+    /// T.DIST.RT(-2.9741810598950114e-05, 2216397) is 0.5000118652644034. The swapped `bpser` tail is
+    /// 2.37e-5 and `1 - w1` is formed as `0.5 + (0.5 - w1)` on the x87, each step rounded to 64 bits
+    /// and then stored: `0.5 - w1` sits 2^-67 below a binary64 midpoint, which the 64-bit rounding
+    /// lands on, and the binary64 steps gave one ulp more.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_dist_rt_reflects_the_small_shape_tail_through_the_x87_complement() {
+        let tail = t_dist_rt_kernel(f64::from_bits(0xbeff_2fc1_a95a_c16f), 2_216_397.0).unwrap();
+        assert_eq!(tail.to_bits(), 0x3fe0_0018_e21d_85b4);
+    }
+
     /// Excel 16.0.20527 (dc-iuwct.66 / ww2 `dc-iuwct.66-current-TDIST.json` & `T.DIST.RT`/`2T`):
     /// Exact nonzero-to-zero `bgrat` underflow boundaries (`|u * s_no| < DBL_MIN && total < 2^-970`)
     /// across all four narrowed degrees (`45,000`, `1,048,576`, `209,321,321`, `10,000,000,000`),

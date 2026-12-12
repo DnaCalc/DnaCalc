@@ -249,3 +249,109 @@ Later the same run, more of the same instrument:
   near 2^-1015) never reach bgrat: they take `bup_160` with `x0 <= 0.7`, `w < 2^-970` and a
   flushed `bpser`, i.e. dc-j9k.86's rescaled sum (`excel_beta_bup160_rescaled`, 78 of 80 at
   landing). They belong to that path, not to this residual.
+
+## 2026-12-12, lane fxd1 run 8: the powered sum is stored, and what is left sits in the series sum
+
+Offline (Excel service down from 16:25 UTC), on the run-6 tie instrument (11,861 rows) and fbl5's
+flat-top runs; engine 40c337196. Scripts in `fxd1-2026-12-12-run8/` (paths point at
+`dna-koderbot:~/codex-runs/fxd1/w12` and `w7`).
+
+**A faster instrument.** `ld.py` ports the instrument to numpy's 80-bit long double (x87
+extended, so a store is `astype(float64)`); it reproduces the Python model (11,117) and the
+engine's 11,142 exactly and scores a program in milliseconds. `series.py` is the bgrat `j_0 = 0`
+series in the same arithmetic; with `eps = 2^-52` it equals the engine's `s_no` on all rows.
+
+**Theory, not a fit: a store fingerprint.** A binary64 store of a value `V` adds a relative
+error uniform within `+-0.5/m_V` units (`m_V` its mantissa), so the residual's variance falls
+as `1/m_V^2` along that store's mantissa, whatever its rounding direction. `fp.py` fits that
+law for 70 candidate values: the strongest is `(-ln x)^(b+1) * s_no * nu^2 / z` (sd 0.47 at
+`m` 1.08 down to 0.33 at 1.92). As a program (`pw2.py`): `T1 * st(power * scaled sum)` 11,227
+of 11,861 (+243 / -133 against the model), with `T1` the compensated normalization. `trees.py`
+scores every product tree of `{T1, power, s_no, nu, nu, 1/z}` with every store pattern (17,280
+programs): the best are this one store in any order of its five factors (11,228 .. 11,229);
+no second store helps. Under it, the series' stored `b + 2n + 1` (the weak run-6 signal) adds 15
+(`ser3.py`): 11,242.
+
+**Confirmed again under the new chain** (each worse): `d_1` from an extended or stored 1/6 or
+`(b - 1)` (`ser4.py`, `ser7.py`: the model's `st(st(b c) - c)` is best by 110); stored `v`,
+`j`, `z + b + 1`, `rhs`, `dj`, the sum (`ser3.py`); `nu` or `z` unstored in the series or the
+scaling (`ser9.py`, `ser10.py`); `-ln x` in place of `nu / z` (`ser5.py`); an extended power
+(`ser6.py`); the normalization's 64 store patterns and placements of the stored product
+(`t1x.py`: all stored is best); a single-rounded tail (`tail1.py`); stop rules (`ser8.py`);
+`ln B` fed to the compensated exponential as its pieces or exact (`lb1.py`: 9,741 .. 10,802,
+so the stored `ln B` is Excel's); the power exponent split as `b ln T + ln T` (`pw1.py`).
+
+**Landed.** The engine stores the powered sum and `b + 2n + 1`. Recorded fnb rows: BETADIST
+134 -> 107 differing (+39 / -12), BETA.DIST 105 -> 85 (+31 / -11), T.DIST.2T 1 -> 0. Full
+banks (hard x87, this host): BETA.DIST 30,744 -> 30,769 (+55 / -30), BETADIST 17,168 -> 17,194
+(+68 / -42); the 26 other incomplete-beta callers unchanged. Flat-top runs 9,861 -> 9,920 of
+10,025. Every lost row is a 1-ulp tail tie or a `DBL_MIN` flush edge of this arm, the two
+classes the remaining residual decides.
+
+**What is left, located.** With the product stored, Excel's stored product can be read row by
+row: each row says whether it is `st(P)` or one ulp away (`flip.py`). The misses are 1-ulp
+flips of `st(P)`, concentrated where `P` lies near its rounding midpoint (`flip2.py`): Excel's
+`P` differs from ours before the store, by about 0.35 units of 2^-52 (interval-censored sd,
+`flipreg.py`), flat over a, b, x, z, the higher terms' share (1e-4 .. 4e-3 of the sum, so not
+the higher terms) and the mantissas. Its leaves (`power`, `nu`, `z`, `d_1`, stored `b + 1`) are
+confirmed, so the difference is in how Excel forms the leading term `d_1 (z + b + 1) / (4z)`
+from them. No signed rounding feature explains it: 32 named stores (`flipreg.py`) and the
+roundings of all 16,232 products and quotients of up to three of 16 leaves with powers -1, 1, 2
+(`screen.py`: largest |t| 2.95, chance level) have weight near zero. Next: Excel rows that
+isolate the leading term (b near 1, where `d_1` is small, or z small) to see which operation
+the 0.35 units come from.
+
+Later in run 8 (`flipsim.py`, `screen2.py`, `ser11.py`, `ser12.py`): a simulation settles where
+the remaining error enters. Noise of sd 0.35 units put on the product before its store gives
+P(flip up) by frac bin 0.06, 0.06, 0.16, 0.28, 0.42 (and 666 misses); the same noise on the
+normalization after the store gives a flat 0.17 .. 0.24; Excel's rows give 0.03, 0.05, 0.16, 0.25,
+0.42 (619 misses). So it is in `power * s_no * nu^2 / z` before the store. Also excluded: the
+roundings of all 37,808 monomials of the 16 leaves with powers -2, -1, 1, 2 (largest |t| 3.2, chance
+level); `v` and the scale both built from a stored `nu * nu`, or from a stored `1/nu`, or the
+scale as `0.25 / (v z)` (each cancels to the model or scores lower); every single store in the
+series under the new chain (`ser12.py`: none above 11,242). In the leading term
+`d_1 (z + b + 1) / (4z)` the leaves `d_1`, `z` and the stored `b + 1` are each confirmed and `nu`
+cancels exactly, so the 0.35 units are an operation Excel performs that this formula does not
+contain.
+
+Last offline checks of run 8: on fbl5's flat-top runs (b one ulp per row) the misses under the
+new chain are again 1-ulp flips near the product's rounding midpoint, and independent from one
+ulp of b to the next (132 misses, 4 adjacent pairs against 1.7 if independent; `flatflip.py`),
+so the missing operation is sensitive to b's last bit. Moving the normalization's dropped-part
+factors `EXP(d1)`, `EXP(d2)` into the product before its store scores 10,971 .. 11,068
+(`t1x2.py`), so they stay with the normalization.
+
+## 2026-12-13, lane fxd1 run 9: the run-8 screen has power, and five more classes are excluded
+
+Offline again (the Excel service has been down since 2026-12-12 16:25 UTC), on the run-6 tie instrument
+(11,861 rows) under the run-8 chain `T1 * st(power * S)`, engine 3cf3ed5f3. Scripts in
+`fxd1-2026-12-13-run9/` (paths point at `dna-koderbot:~/codex-runs/fxd1/w12` and `w13`).
+
+- **The screen's negatives mean something** (`plant.py`). Synthetic Excel answers were made by planting one
+  binary64 store in `P` (of `d_1 (z + b + 1)`, `(z + b + 1)/z`, `d_1 (z + b + 1)/z`, `power d_1`, `s_no nu`),
+  read through the same flip reading, and scored by `screen.py`'s statistic: the planted store gets |t| 43 to
+  55 (24 to 33 with an extra Gaussian noise of 0.25 units), every other feature |t| < 2.1. On Excel's own
+  rows the same features give |t| < 1. A single store, or two of comparable size, would have been seen.
+  One planted store gives about 400 flips; Excel's rows give 602, so Excel's extra noise is about 1.5
+  stores' worth, and none of them is a rounding of a product, quotient or the sums tried.
+- **Power formations** (`pw3.py`, whole programs): with the product stored, the model's power
+  `EXP(st(st(b + 1) st(LN(-ln x))))` scores 11,242; the extended product 10,782, an extended LN 10,606,
+  both extended 10,577, base 2 10,201, an exact `b + 1` 10,660, LN of an extended `ln x` 10,798, an x87
+  F2XM1/FSCALE split 10,782. The power is Excel's POWER (as run 6 found) and it is the one used.
+- **Leading-term arrangements** (`lt.py`): 6 forms of `(b - 1)/6` times 11 of `(z + b + 1)/(4z)`, stored or
+  not, and 12 expanded forms (`(b - 1)/24 + (b^2 - 1)/(24 z)`, `d_1/4 + d_1 (b + 1)/(4z)` with stores): the
+  algebraically equal unstored ones tie the model (11,242), every added store loses 2 to 359 rows (the
+  expanded numerators `(b - 1) z + b^2 - 1` 365 to 430), the other `d_1` forms 182 to 687.
+- **A binary64 series** (`b64.py`, every switchable operation of the recurrence stored, the scaling stored
+  or not): 10,297 to 10,468; leaving any one operation in the register at most 10,777.
+- **Scale of the residual** (`bins.py`, `scale.py`): flat in b up to 0.7 (sd 0.25 .. 0.38) and slightly
+  larger above (0.42); it grows with |log power| (0.32 below 2.5, 0.40 at 2.5 .. 3.5, 0.58 at 3.5 .. 4) but
+  weakly: a term `c |lp|` in quadrature gains 8.6 in log-likelihood (c = 0.10 units), `lp^2` 12.3, and the
+  miss rate is 5.6% above x = 0.9 against 5.2% below (`xnear1.py`). Too weak to name an operation.
+
+So the 0.35 units are not a store of any product, quotient, sum or power formation the formula contains, not
+a binary64 series and not a different arrangement of the leading term; they still sit before the product's
+store. What is left is an operation of another kind (a different algorithm for a factor, or a second path
+whose result is chosen per row). It needs Excel rows that hold one leaf fixed while another moves: fixed `b`
+and stored `z` with x and a moving (is the residual a function of (b, z), the series, or of x, the power?),
+and fixed x and a with b moving (the flat-top runs, which already show it changes with every ulp of b).

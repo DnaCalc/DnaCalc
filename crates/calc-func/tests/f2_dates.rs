@@ -2361,6 +2361,48 @@ fn database_a_digit_criteria() {
     error(call_on(&mut sheet, "DGET", vec![db, t("Value"), criteria]), Num);
 }
 
+/// Live Excel 16.0.20625.20206 (deep fuzz seed 1212411, confirmed alone, dc-lglmn): a database
+/// criteria cell longer than 255 characters is read, unlike the *IFS functions' criterion
+/// argument; here DBL_MIN written out in 328 characters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn database_criteria_cell_longer_than_255() {
+    let dbl_min = format!("0.{}22250738585072014", "0".repeat(307));
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Height"), n(14.0), n(10.0), n(0.0), n(16.0), n(12.0), n(14.0), n(3.0)]);
+    sheet.column(9, 1, vec![t("Height"), t(&format!("<={dbl_min}"))]);
+    let db = sheet.area(1, 1, 8, 1);
+    let criteria = sheet.area(9, 1, 10, 1);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, t("height"), criteria]), 1.0);
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Profit"), n(20.0), n(4.0), n(12.0), n(2.0)]);
+    sheet.column(9, 1, vec![t("Profit"), t("> 5"), t(">=9"), t("<>")]);
+    sheet.column(9, 2, vec![t("Profit"), t("=4396.35"), t("<13"), t(&format!("<>{dbl_min}"))]);
+    let db = sheet.area(1, 1, 5, 1);
+    let criteria = sheet.area(9, 1, 12, 2);
+    exact(call_on(&mut sheet, "DSUM", vec![db, n(1.0), criteria]), 38.0);
+    // fzb1-DCOUNT-00002: DBL_MIN in 326 characters with no operator, over a text field.
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Profit"), n(7214.18), n(-511.69), n(166.12), n(6707.99), n(945.97), n(-103.68), n(7792.28), n(2625.78)]);
+    sheet.column(1, 2, vec![t("Age"), t("Pear"), t("Apple"), t("B"), t("Cherry"), t("apple"), t("Apple"), t("Apple pie"), t("Apple")]);
+    sheet.column(11, 1, vec![t("Profit"), t(">=702.8"), CalcValue::logical(false)]);
+    sheet.column(11, 2, vec![t("Age"), t(&dbl_min)]);
+    let db = sheet.area(1, 1, 9, 2);
+    let criteria = sheet.area(11, 1, 13, 2);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, t("Age"), criteria]), 0.0);
+    // fzb1-DCOUNT-00003: 1e-307 in 311 characters after <=.
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Name"), n(2.0)]);
+    sheet.column(1, 2, vec![t("Profit"), t("Pear*")]);
+    sheet.column(1, 3, vec![t("Age"), n(5741.78)]);
+    sheet.column(1, 4, vec![t("Tree"), CalcValue::logical(true)]);
+    sheet.column(4, 1, vec![t("Name"), t("<=19")]);
+    sheet.column(4, 2, vec![t("Age"), t(&format!("<=0.{}1", "0".repeat(306)))]);
+    let db = sheet.area(1, 1, 2, 4);
+    let criteria = sheet.area(4, 1, 5, 2);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, n(1.5), criteria]), 0.0);
+}
+
 /// Excel 20527 validates database and criteria reference heights before inspecting the field.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
