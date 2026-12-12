@@ -1744,9 +1744,8 @@ fn cfml_m1_2__provider_reads() {
             Ok(SheetTarget::Sheet(its)),
             Ok(SheetTarget::Anchor),
             Ok(SheetTarget::Sheet(s2)),
-            Err(BindError::UnknownSheet {
-                name: "Missing".to_owned()
-            }),
+            // dc-s2nf4: a sheet the workbook does not hold binds as a deleted one (#REF!).
+            Ok(SheetTarget::Deleted),
             Err(BindError::ExternalWorkbook),
             // L3 (dc-m3u): neither run's last sheet is in this workbook.
             Err(BindError::UnknownSheet {
@@ -1906,11 +1905,10 @@ fn cfml_m1_2__provider_reads() {
             "=Nope!B3:Sheet2!D7",
             ["Nope", "Sheet2"],
             vec![
+                // dc-s2nf4: a sheet the workbook does not hold binds as a deleted one.
                 (
                     "Nope!B3".to_owned(),
-                    Err(BindError::UnknownSheet {
-                        name: "Nope".to_owned(),
-                    }),
+                    Ok(on(SheetTarget::Deleted, d10(-7, -2))),
                 ),
                 (
                     "Sheet2!D7".to_owned(),
@@ -1950,6 +1948,10 @@ fn cfml_m1_2__provider_reads() {
     let mut reads: Vec<Vec<(CellKey, Seen)>> = Vec::new();
     for (text, binding) in &bound {
         let Ok(operand) = binding else { continue };
+        // A sheet the workbook does not hold places nowhere (#REF!, dc-s2nf4).
+        if operand.sheet == SheetTarget::Deleted {
+            continue;
+        }
         let area = operand
             .instantiate(anchor)
             .unwrap_or_else(|refused| panic!("{text}: {refused:?}"));
@@ -2626,7 +2628,9 @@ fn cfml_m1_3__reuse_plan() {
     // What compile does not lower it refuses, typed, without a plan.
     let refusals = [
         ("=1+", "syntax"),
-        ("=Nope!A1", "reference"),
+        // A sheet the workbook does not hold compiles to #REF! (dc-s2nf4); a run of sheets it
+        // does not hold is still refused.
+        ("=Nope1:Nope2!A1", "reference"),
         // A catalogue that carries no defined names refuses one, naming L3, which owns them.
         ("=TaxRate*2", "unsupported dc-b1l"),
         // An array constant whose rows differ in length is no array constant.
