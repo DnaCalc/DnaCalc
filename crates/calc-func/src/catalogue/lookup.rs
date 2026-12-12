@@ -2002,6 +2002,8 @@ fn columns(
 
 fn extent(site: &Site<'_>, argument: &CalcValue, of_rows: bool) -> Step<CalcValue> {
     let count = match argument.core_ref() {
+        // A function value is one value (dc-effu3: ROWS(RATE) and COLUMNS(RATE) are 1).
+        _ if argument.callable_value().is_some() => 1,
         CoreRef::Reference(reference) => match reference.areas() {
             [area] if of_rows => u64::from(area.row_count()),
             [area] => u64::from(area.column_count()),

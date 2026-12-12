@@ -6617,6 +6617,15 @@ fn sheet_probes__mode_direct() {
     sheet_probes::mode_direct();
 }
 
+/// Native-only: none; the replies are embedded. dc-effu3: a function value is #VALUE! as an
+/// operand or a value argument, passes through IF, IFERROR and INDEX, and is a value of type 128
+/// to the IS functions (49 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__function_values() {
+    sheet_probes::function_values();
+}
+
 /// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
 /// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -985,12 +985,18 @@ fn tokenize_datetime_format(
             continue;
         }
 
+        // Fractional seconds follow a second or a year token (Excel 16.0.20625 en-ZA:
+        // TEXT(1234.5678, "b.0") is 46.9, TEXT(0.004, "Y.0") is 00.6).
         if (ch == '.' || ch == decimal)
             && token_chars.get(index + 1) == Some(&'0')
             && matches!(
                 parts.last(),
                 Some(DateTimePart::Token {
-                    kind: DateTimeTokenKind::Second | DateTimeTokenKind::ElapsedSecond,
+                    kind: DateTimeTokenKind::Second
+                        | DateTimeTokenKind::ElapsedSecond
+                        | DateTimeTokenKind::Year
+                        | DateTimeTokenKind::EraYear
+                        | DateTimeTokenKind::BuddhistYear,
                     ..
                 })
             )
@@ -1006,13 +1012,13 @@ fn tokenize_datetime_format(
             continue;
         }
 
-        // Minute and Buddhist year tokens can have literal trailing decimal zeros.
+        // Minute tokens can have literal trailing decimal zeros.
         if ch == '.'
             && decimal == '.'
             && token_chars.get(index + 1) == Some(&'0')
             && literal.is_empty()
             && let Some(DateTimePart::Token { kind, width: 1 | 2, .. }) = parts.last_mut()
-            && matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::BuddhistYear)
+            && matches!(kind, DateTimeTokenKind::Month)
         {
             if *kind == DateTimeTokenKind::Month {
                 *kind = DateTimeTokenKind::Minute;
@@ -1065,7 +1071,9 @@ fn tokenize_datetime_format(
             'h' => Some(DateTimeTokenKind::Hour),
             's' => Some(DateTimeTokenKind::Second),
             'g' => Some(DateTimeTokenKind::Era),
-            'e' if matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
+            // `E+` and `E-` are an exponent; a lowercase `e` is the era year whatever follows
+            // (Excel 16.0.20625 en-ZA: TEXT(0, " e-") is " 1900-").
+            'e' if ch == 'E' && matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
             'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),

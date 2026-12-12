@@ -343,7 +343,10 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
     // unless one interval is the most frequent and repeats: then the passes below decide (four
     // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
     // tied pairs give the shortest).
-    if bins <= 3.0 && (best.0 < 2 || tied) {
+    // A bin count that overflows to infinity counts as at most three (lane cbn1, run 7: times
+    // -DBL_MAX, -0.5, -1e-10 are SEASONALITY 0 in Excel, step 0.4999999999; with the gap rule in
+    // `prepare`, re-asked fuzz rows +1,442/-0 against +46 for the gap rule alone).
+    if (bins <= 3.0 || bins == f64::INFINITY) && (best.0 < 2 || tied) {
         return Ok((first_minimum, Slotting::Walk));
     }
     // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
@@ -492,6 +495,13 @@ fn prepare(
         return fail(WorksheetErrorCode::Num);
     }
     let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
+    // Given in time order with the largest double as its shortest interval, a timeline is #DIV/0!;
+    // given out of order it answers (lane cbn1, run 7, Excel 16.0.20625: SEASONALITY of times -2,
+    // DBL_MAX is #DIV/0! and of -2, -DBL_MAX 0; 651 re-asked rows of fuzz seeds 20261217 and 20261219,
+    // all two-point timelines, move to Excel's answer, none away).
+    if ordered && intervals.iter().copied().fold(f64::INFINITY, f64::min) == f64::MAX {
+        return fail(WorksheetErrorCode::Div0);
+    }
     let (step, slotting) = timeline_step(site, &intervals)?;
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
@@ -506,10 +516,23 @@ fn prepare(
     // that fall in the first slot move its anchor along (Excel 16.0.20625,
     // fzx1's second-pass rows, lane cbn1: [1, 10, 100, 1000] at times 0, 100, 149, 253 fits slots
     // 0, 1, 1, 3 on all 12 statistics that differed, and at 0, 49, 153, 253 slots 0, 0, 1, 2).
+    // A gap of 2^31 or more whole steps counts as one step when it is the timeline's only such gap
+    // and lies below 2^53 steps or overflows to infinity (lane cbn1, run 7, Excel 16.0.20625: times
+    // 1, ..., 7, X answer the statistics of the evenly spaced 1, ..., 8 for X - 7 from 2^31 - 0.5 up to
+    // 2^56; times -1e-307, -DBL_MAX, 0.001 forecast to the bit; re-asked fuzz seed
+    // 20261217 FORECAST.ETS +7, SEASONALITY +925, CONFINT +14, none lost). Two such gaps keep #NUM!
+    // (times 1.9999999999999998, 2, 4, 6.5, step 2^-51); finite gaps from 2^53 steps stay #NUM! here,
+    // where Excel is #DIV/0! or #NUM! from about 2^56 steps (open, dc-d53zp).
+    let huge = |steps: f64| !(steps < 2_147_483_648.0);
+    let lone_huge_gap = times.windows(2).filter(|p| huge(((p[1] - p[0]) / step).round())).count() == 1;
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
-        let raw_gap = (times[i + 1] - anchor) / step;
-        let rounded = raw_gap.round();
+        let mut raw_gap = (times[i + 1] - anchor) / step;
+        let mut rounded = raw_gap.round();
+        if lone_huge_gap && huge(rounded) && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY) {
+            raw_gap = 1.0;
+            rounded = 1.0;
+        }
         if !rounded.is_finite() {
             return Err(unfinished(site));
         }
@@ -763,9 +786,17 @@ enum Completion {
 fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<Completion> {
     let previous = slotted.iter().find(|time| time.1 == before)?.0;
     let next = slotted.iter().position(|time| time.1 == after)?;
-    let candidates = if next + 1 == slotted.len() { &slotted[next..] } else { &slotted[next + 1..] };
+    let from = if next + 1 == slotted.len() { next } else { next + 1 };
     let mut closest: Option<(f64, f64, usize)> = None;
-    for &(time, slot) in candidates {
+    for j in from..slotted.len() {
+        let (time, slot) = slotted[j];
+        // Only a slot's first time can anchor: a later time sharing it is averaged away (lane cbn1,
+        // run 7, fuzz seed 20261219: times -561.18, -1.64, 230.96, 462.08, 660.04, 731.88, step
+        // 212.41, average slots 1 and 2 though 731.88, sharing slot 6, lies 0.088 of a step from the
+        // grid of -561.18; 81 rows move to Excel's answer, none away).
+        if slotted[j - 1].1 == slot {
+            continue;
+        }
         let steps = (time - previous) / step - (slot - before) as f64;
         let distance = (steps - steps.round()).abs();
         if closest.is_none_or(|best| distance < best.0) {
