@@ -1,0 +1,254 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "CEILING",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "readings": [
+    {
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "env_id": "2c07eef9ca47",
+      "excel_build": "16.0.20625.20174",
+      "id": "r0",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "lane": "fxo3",
+      "platform": "Windows",
+      "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
+      "timestamp": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "CEILING-r1-000",
+      "reading": "r0",
+      "args": [
+        "0xc86c17b14c9a71f7",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xc86c17b14c9a71f4"
+    },
+    {
+      "id": "CEILING-r1-001",
+      "reading": "r0",
+      "args": [
+        "0xfb5df52b4a4c51e5",
+        "0xbee4f8b588e368f1"
+      ],
+      "expected_bits": "0xfb5df52b4a4c51d3"
+    },
+    {
+      "id": "CEILING-r1-002",
+      "reading": "r0",
+      "args": [
+        "0xc4e4293eff386ef9",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xc4e4293eff386ef6"
+    },
+    {
+      "id": "CEILING-r1-003",
+      "reading": "r0",
+      "args": [
+        "0x73c062e4771a038e",
+        "0x432fffffffffffff"
+      ],
+      "expected_bits": "0x73c062e4771a038e"
+    },
+    {
+      "id": "CEILING-r1-004",
+      "reading": "r0",
+      "args": [
+        "0x46c72b7fd5585049",
+        "0x408db7d277000f59"
+      ],
+      "expected_bits": "0x46c72b7fd5585047"
+    },
+    {
+      "id": "CEILING-r1-005",
+      "reading": "r0",
+      "args": [
+        "0xc4435fc6f2006434",
+        "0xbe67a37f6dc2321f"
+      ],
+      "expected_bits": "0xc4435fc6f200642e"
+    },
+    {
+      "id": "CEILING-r1-006",
+      "reading": "r0",
+      "args": [
+        "0x618ab00758d3995c",
+        "0x400a666666666666"
+      ],
+      "expected_bits": "0x618ab00758d3995a"
+    },
+    {
+      "id": "CEILING-r1-007",
+      "reading": "r0",
+      "args": [
+        "0xf3d106d1f9e09218",
+        "0xc01c000000000000"
+      ],
+      "expected_bits": "0xf3d106d1f9e09219"
+    },
+    {
+      "id": "CEILING-r1-008",
+      "reading": "r0",
+      "args": [
+        "0xf00f3b5fd7ab621d",
+        "0x433fffffffffffff"
+      ],
+      "expected_bits": "0xf00f3b5fd7ab6218"
+    },
+    {
+      "id": "CEILING-r1-009",
+      "reading": "r0",
+      "args": [
+        "0x78c6e5cd53491929",
+        "0x3e76186ff71113e7"
+      ],
+      "expected_bits": "0x78c6e5cd5349192e"
+    },
+    {
+      "id": "CEILING-r1-010",
+      "reading": "r0",
+      "args": [
+        "0x5942220b29f0bb81",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x5942220b29f0bb81"
+    },
+    {
+      "id": "CEILING-r1-011",
+      "reading": "r0",
+      "args": [
+        "0x480056363e13734f",
+        "0x412cafa7494a2ebb"
+      ],
+      "expected_bits": "0x480056363e13734f"
+    },
+    {
+      "id": "CEILING-r1-012",
+      "reading": "r0",
+      "args": [
+        "0xfa79a0381f07fa70",
+        "0x4089aca807707afc"
+      ],
+      "expected_bits": "0xfa79a0381f07fa70"
+    },
+    {
+      "id": "CEILING-r1-013",
+      "reading": "r0",
+      "args": [
+        "0x46c15b630c31e767",
+        "0x3fefffffffffffff"
+      ],
+      "expected_bits": "0x46c15b630c31e764",
+      "calc_func": "0x46c15b630c31e76a"
+    },
+    {
+      "id": "CEILING-r1-014",
+      "reading": "r0",
+      "args": [
+        "0x6466a885bbc02471",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x6466a885bbc02478"
+    },
+    {
+      "id": "CEILING-r2-000",
+      "reading": "r0",
+      "args": [
+        "0xb93151947b90c9ca",
+        "0x400a666666666666"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING-r2-001",
+      "reading": "r0",
+      "args": [
+        "0xa86beb609dfce12f",
+        "0xbfd3333333333333"
+      ],
+      "expected_bits": "0xbfd3333333333333"
+    },
+    {
+      "id": "CEILING-r2-002",
+      "reading": "r0",
+      "args": [
+        "0x0d02ffc047ce8b8d",
+        "0x400a666666666666"
+      ],
+      "expected_bits": "0x400a666666666666"
+    },
+    {
+      "id": "CEILING-r2-003",
+      "reading": "r0",
+      "args": [
+        "0x9cd23c35042d7cc3",
+        "0xbfefffffffffffff"
+      ],
+      "expected_bits": "0xbfefffffffffffff"
+    },
+    {
+      "id": "CEILING-r2-004",
+      "reading": "r0",
+      "args": [
+        "0x7e2d456104c3481e",
+        "0x3fefffffffffffff"
+      ],
+      "expected_bits": "0x7e2d456104c34822"
+    },
+    {
+      "id": "CEILING-r2-005",
+      "reading": "r0",
+      "args": [
+        "0xdad158ad6881f490",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xdad158ad6881f495"
+    },
+    {
+      "id": "CEILING-r2-006",
+      "reading": "r0",
+      "args": [
+        "0x754572732aeb34d0",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x754572732aeb34cd"
+    },
+    {
+      "id": "CEILING-r2-007",
+      "reading": "r0",
+      "args": [
+        "0xfd0d883ecffd0296",
+        "0xbff0000000000000"
+      ],
+      "expected_bits": "0xfd0d883ecffd02a7"
+    },
+    {
+      "id": "CEILING-r2-008",
+      "reading": "r0",
+      "args": [
+        "0xd082041ae2894212",
+        "0x3fd3333333333333"
+      ],
+      "expected_bits": "0xd082041ae2894217"
+    },
+    {
+      "id": "CEILING-r2-009",
+      "reading": "r0",
+      "args": [
+        "0xde6a41063ed14bfd",
+        "0xbfefffffffffffff"
+      ],
+      "expected_bits": "0xde6a41063ed14c03"
+    }
+  ]
+}

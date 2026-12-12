@@ -1,0 +1,268 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "FLOOR.MATH",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "readings": [
+    {
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "env_id": "2c07eef9ca47",
+      "excel_build": "16.0.20625.20174",
+      "id": "r0",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "lane": "fxo3",
+      "platform": "Windows",
+      "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
+      "timestamp": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "FLOOR.MATH-r1-000",
+      "reading": "r0",
+      "args": [
+        "0xd6800ccd54590788",
+        "0x3fb999999999999a",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xd6800ccd5459078a"
+    },
+    {
+      "id": "FLOOR.MATH-r1-001",
+      "reading": "r0",
+      "args": [
+        "0x44e8919d1447baca",
+        "0x3ff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x44e8919d1447bace"
+    },
+    {
+      "id": "FLOOR.MATH-r1-002",
+      "reading": "r0",
+      "args": [
+        "0xc6e69a7fc42de1b3",
+        "0xc004000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xc6e69a7fc42de1c4"
+    },
+    {
+      "id": "FLOOR.MATH-r1-003",
+      "reading": "r0",
+      "args": [
+        "0xda41bb615b297422",
+        "0xbff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xda41bb615b297420"
+    },
+    {
+      "id": "FLOOR.MATH-r1-004",
+      "reading": "r0",
+      "args": [
+        "0x6b1a9790b0831f8f",
+        "0x40c20c65394f6989",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x6b1a9790b0831f8e"
+    },
+    {
+      "id": "FLOOR.MATH-r1-005",
+      "reading": "r0",
+      "args": [
+        "0xeb4a5111afb0a1d7",
+        "0xbc4a58b80ad6652d",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xeb4a5111afb0a1dd"
+    },
+    {
+      "id": "FLOOR.MATH-r1-006",
+      "reading": "r0",
+      "args": [
+        "0x7cf71c775aa12923",
+        "0x41605f606e7bbeb4",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x7cf71c775aa12912"
+    },
+    {
+      "id": "FLOOR.MATH-r1-007",
+      "reading": "r0",
+      "args": [
+        "0xe4364766ba60e267",
+        "0xc0c20c65394f6989",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xe4364766ba60e262"
+    },
+    {
+      "id": "FLOOR.MATH-r1-008",
+      "reading": "r0",
+      "args": [
+        "0xfca47f4e41f989d8",
+        "0x3fffffffffffffff",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xfca47f4e41f989c7"
+    },
+    {
+      "id": "FLOOR.MATH-r1-009",
+      "reading": "r0",
+      "args": [
+        "0x53f200c17141487f",
+        "0x3fd3333333333333",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x53f200c171414882"
+    },
+    {
+      "id": "FLOOR.MATH-r1-010",
+      "reading": "r0",
+      "args": [
+        "0x445d984f352b95a0",
+        "0x3fd3333333333333",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x445d984f352b959f"
+    },
+    {
+      "id": "FLOOR.MATH-r1-011",
+      "reading": "r0",
+      "args": [
+        "0xe6f285a50440740d",
+        "0x41bfffffffffffff",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xe6f285a50440740b"
+    },
+    {
+      "id": "FLOOR.MATH-r1-012",
+      "reading": "r0",
+      "args": [
+        "0x545ed11fbe4a7017",
+        "0xc0c20c65394f6989",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x545ed11fbe4a701d"
+    },
+    {
+      "id": "FLOOR.MATH-r2-000",
+      "reading": "r0",
+      "args": [
+        "0x9192a5beaee93e84",
+        "0xc33fffffffffffff",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xc33fffffffffffff"
+    },
+    {
+      "id": "FLOOR.MATH-r2-001",
+      "reading": "r0",
+      "args": [
+        "0xb3431fd77c6ac07e",
+        "0x3ee4f8b588e368f1",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xbee4f8b588e368f1"
+    },
+    {
+      "id": "FLOOR.MATH-r2-002",
+      "reading": "r0",
+      "args": [
+        "0x022674fb71f502cc",
+        "0x401c000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "FLOOR.MATH-r2-003",
+      "reading": "r0",
+      "args": [
+        "0xb1fc5e2769af6950",
+        "0xbfffffffffffffff",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "FLOOR.MATH-r2-004",
+      "reading": "r0",
+      "args": [
+        "0xf9ff12fe7b14fe5d",
+        "0x3fffffffffffffff",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf9ff12fe7b14fe5e"
+    },
+    {
+      "id": "FLOOR.MATH-r2-005",
+      "reading": "r0",
+      "args": [
+        "0xf009b8f625716b40",
+        "0x3ff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf009b8f625716b46"
+    },
+    {
+      "id": "FLOOR.MATH-r2-006",
+      "reading": "r0",
+      "args": [
+        "0xf9e7c062b1ae549b",
+        "0x4031000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf9e7c062b1ae549d"
+    },
+    {
+      "id": "FLOOR.MATH-r2-007",
+      "reading": "r0",
+      "args": [
+        "0xf743f3e744a6a4c5",
+        "0x3ff0000000000000",
+        "0x3ff0000000000000"
+      ],
+      "expected_bits": "0xf743f3e744a6a4bd"
+    },
+    {
+      "id": "FLOOR.MATH-r2-008",
+      "reading": "r0",
+      "args": [
+        "0xf5e6d64cf55f7c54",
+        "0x40c20c65394f6989",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf5e6d64cf55f7c51"
+    },
+    {
+      "id": "FLOOR.MATH-r2-009",
+      "reading": "r0",
+      "args": [
+        "0xf26a6f4690f48792",
+        "0x400a666666666666",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0xf26a6f4690f4879b"
+    },
+    {
+      "id": "FLOOR.MATH-r2-010",
+      "reading": "r0",
+      "args": [
+        "0x68d23bdd1cd49104",
+        "0x3ff0000000000000",
+        "0x0000000000000000"
+      ],
+      "expected_bits": "0x68d23bdd1cd49107"
+    }
+  ]
+}

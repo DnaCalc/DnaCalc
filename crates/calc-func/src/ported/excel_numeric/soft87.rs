@@ -138,6 +138,13 @@ fn unpack(x: &Ext80) -> Unpacked {
     }
 }
 
+/// A positive extended value from its biased exponent and its significand, for constant tables.
+pub(crate) const fn ext_const(biased: u16, sig: u64) -> Ext80 {
+    let s = sig.to_le_bytes();
+    let e = biased.to_le_bytes();
+    Ext80([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], e[0], e[1]])
+}
+
 fn pack_raw(neg: bool, biased: u16, sig: u64) -> Ext80 {
     let mut out = [0u8; 10];
     out[..8].copy_from_slice(&sig.to_le_bytes());
