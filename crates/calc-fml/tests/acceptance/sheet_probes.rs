@@ -44,6 +44,12 @@
 //!   twelve D functions over cells holding the texts TRUE, true, True, FALSE, false and =TRUE beside
 //!   the logicals, against TRUE, FALSE and their texts under each operator, given directly, by
 //!   reference and as arrays.
+//! - `numbervalue_reading.json` (dc-j9k.539, dc-f58jt; 1,305 probes, Excel 16.0.20625.20206, lane
+//!   fxo4, 2026-12-12): NUMBERVALUE over texts and separators of every kind (ASCII and other
+//!   spaces, control and format characters, multi-character and empty separators, percent signs,
+//!   dates) and VALUE of decimal texts where the x87 scaling of the kept digits and the correctly
+//!   rounded reading differ; those that still differ are listed with their beads in
+//!   `numbervalue_reading.known.tsv`.
 //! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 263 probes, the same Excel, 2026-12-12):
 //!   DATEVALUE, TIMEVALUE and VALUE of texts around `0 a  -`, `5 a.343`, `03400-4` and `12:30 -`;
 //!   those that still differ are listed with their beads in `date_time_texts.known.tsv`.
@@ -384,4 +390,15 @@ pub(super) fn paired_errors() {
 
 pub(super) fn criteria_logical_text() {
     check(include_bytes!("../fixtures/sheet_probes/criteria_logical_text.json"), 250, &[]);
+}
+
+pub(super) fn numbervalue_reading() {
+    // The dates without a year are in the year of the worker's clock (asked 2026-12-12).
+    let asked = calc_func::locale::CalcEnvironment { now: Some(46368.5), ..worker_environment() };
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/numbervalue_reading.json"),
+        1305,
+        &known(include_str!("../fixtures/sheet_probes/numbervalue_reading.known.tsv")),
+        Some(asked),
+    );
 }

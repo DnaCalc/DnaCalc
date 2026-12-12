@@ -696,34 +696,58 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if text.len_utf16_code_units() > MAX_READER_TEXT {
         return fail(WorksheetErrorCode::Value);
     }
-    let separator = |index: usize, default: &str| -> Step<Option<char>> {
-        let given_text;
-        let text = if given(a, index) {
-            given_text = text_arg(site, a, index)?.to_string_lossy();
-            given_text.as_str()
+    // A separator is its text's first character. A slot that is present but left empty
+    // (NUMBERVALUE(x,,",")) is empty text, #VALUE! as "" is (Excel 16.0.20625.20206, lane fxo4
+    // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!).
+    let separator = |index: usize| -> Step<Option<char>> {
+        if index >= a.len() {
+            return Ok(None);
+        }
+        let first = if a[index].is_missing() {
+            None
         } else {
-            default
+            text_arg(site, a, index)?.to_string_lossy().chars().next()
         };
-        match text.chars().next() {
+        match first {
             Some(c) => Ok(Some(c)),
             None => fail(WorksheetErrorCode::Value),
         }
     };
-    let (decimal_default, group_default) = if given(a, 1) && given(a, 2) {
-        (".", ",")
-    } else {
-        site.number_separators()
-            .ok_or_else(|| site.not_modelled(None))?
+    let given_decimal = separator(1)?;
+    let given_group = separator(2)?;
+    let (decimal, group) = match (given_decimal, given_group) {
+        (Some(decimal), Some(group)) => (Some(decimal), Some(group)),
+        (given_decimal, given_group) => {
+            let (locale_decimal, locale_group) =
+                site.number_separators().ok_or_else(|| site.not_modelled(None))?;
+            let locale_decimal = locale_decimal.chars().next();
+            let decimal = given_decimal.or(locale_decimal);
+            // The default group is the locale's thousands separator as International reports
+            // it, a space where Application's is a no-break space; a decimal that is that
+            // separator moves the group to the locale's decimal (Excel 16.0.20625.20206 with "."
+            // and U+00A0, lane fxo4 2026-12-12: NUMBERVALUE("12.34", " ") and ("12.34", " x") are
+            // 1234, ("1.234.567", " ") 1234567, (".5", " ") 5 and ("12,34", " ") #VALUE!, as with
+            // the group "."; ("12.34", U+00A0) and ("12.34", TAB) are 12.34).
+            let group = given_group.or_else(|| {
+                let group = locale_group
+                    .chars()
+                    .next()
+                    .map(|c| if c == '\u{a0}' { ' ' } else { c });
+                if group.is_some() && group == decimal {
+                    locale_decimal
+                } else {
+                    group
+                }
+            });
+            (decimal, group)
+        }
     };
-    let decimal = separator(1, decimal_default)?;
-    let group = separator(2, group_default)?;
     // This is a final argument error; the host VALUE grammar cannot recover it.
     if decimal.is_some() && decimal == group {
         return fail(WorksheetErrorCode::Value);
     }
-    // Excel 20527 en-ZA (dc-7ofm locale answers): whatever separators the call names, a
-    // measured non-ASCII space other than the named group separator is #VALUE!, and text the
-    // separators cannot read falls back to the host's VALUE grammar (R12 is 12, (12) is -12).
+    // Excel 20527 en-ZA (dc-7ofm locale answers): text the separators cannot read falls back to
+    // the host's VALUE grammar (R12 is 12, (12) is -12).
     // The host reads the text with the group separator removed before the first decimal
     // separator and each decimal separator as the host's (dc-iuwct.35, fresh answers: 19 of 21
     // then 11 of 11 frozen predictions; ("%1e3", ".", "e") is 0.13 as "%13", ("1e-3", ".", "e")
@@ -736,12 +760,16 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .environment()
         .and_then(|environment| environment.profile.as_ref())
         .filter(|profile| value_text::measured_host_reader(profile));
-    // The space rule holds with a letter or digit separator too (dc-rw9wi, Excel 16.0.20625.20142:
-    // ("12\u{2009}34", "123"), ("1\u{a0}234", "e") and ("1\u{a0}234", "abc") are #VALUE!).
-    if host_reader.is_some_and(|profile| {
-        text.to_string_lossy()
-            .chars()
-            .any(|ch| Some(ch) != group && value_text::measured_space(ch, profile))
+    // Only ASCII spaces, tabs, line feeds and carriage returns are ignored in the text. Any other
+    // space, control or format character is #VALUE! unless it is a separator, whatever the
+    // separators (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" for U+00A0, U+1680,
+    // U+2002, U+2003, U+2007, U+2009, U+2028, U+202F, U+205F, U+3000, U+0085, VT, FF, U+00AD,
+    // U+180E, U+200B, U+200C and U+FEFF is #VALUE!, and 12.34 with c as the decimal separator).
+    if text.to_string_lossy().chars().any(|ch| {
+        !k::numbervalue_ignores(ch)
+            && (ch.is_whitespace() || ch.is_control() || is_format_character(ch))
+            && Some(ch) != decimal
+            && Some(ch) != group
     }) {
         return fail(WorksheetErrorCode::Value);
     }
@@ -765,7 +793,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let compact: String = text
         .to_string_lossy()
         .chars()
-        .filter(|&ch| ch != ' ')
+        .filter(|&ch| !k::numbervalue_ignores(ch))
         .filter_map(|ch| {
             if Some(ch) == decimal {
                 after_decimal = true;
@@ -785,12 +813,36 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // #VALUE! because spaces were already removed.
     let base = compact.trim_end_matches('%');
     let percent_count = (compact.len() - base.len()) as u32;
+    // Percent signs and group separators alone are 0, as percent signs alone are (Excel
+    // 16.0.20625.20206, lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
+    if base.is_empty() {
+        return site.number(0.0);
+    }
     let value = super::kit::text_value(base);
     match read_value(site, &[value], 0) {
         Ok(reading) => site.number(k::numbervalue_percent(reading.value(), percent_count)),
         Err(Exit::Error(WorksheetErrorCode::Value)) => out_number(site, result),
         Err(other) => Err(other),
     }
+}
+
+/// A Unicode format character (general category Cf) of the BMP.
+fn is_format_character(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{0600}'..='\u{0605}'
+            | '\u{061c}'
+            | '\u{06dd}'
+            | '\u{070f}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+    )
 }
 
 fn out_number(site: &Site<'_>, result: Result<f64, WorksheetErrorCode>) -> Step<CalcValue> {

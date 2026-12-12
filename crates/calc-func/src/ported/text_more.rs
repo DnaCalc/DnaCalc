@@ -1309,6 +1309,13 @@ pub(crate) enum NumberValueError {
     Range,
 }
 
+/// The characters NUMBERVALUE skips wherever they stand, separators or not: space, tab, line feed
+/// and carriage return (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" is 1234 for
+/// these four, with c also the decimal separator, and #VALUE! for VT, FF and the other spaces).
+pub(crate) fn numbervalue_ignores(ch: char) -> bool {
+    matches!(ch, ' ' | '\t' | '\n' | '\r')
+}
+
 pub(crate) fn numbervalue(
     text: &ExcelText,
     decimal_separator: Option<char>,
@@ -1320,7 +1327,7 @@ pub(crate) fn numbervalue(
     let mut raw: String = text
         .to_string_lossy()
         .chars()
-        .filter(|ch| !ch.is_whitespace())
+        .filter(|&ch| !numbervalue_ignores(ch))
         .collect();
     if raw.is_empty() {
         // NUMBERVALUE("") is 0 (Microsoft's NUMBERVALUE page).
@@ -1334,8 +1341,10 @@ pub(crate) fn numbervalue(
         raw.pop();
         percent_count += 1;
     }
+    // Percent signs alone are 0 too (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "%", "%%",
+    // "%%%", " %" and "% " are 0 with any separators).
     if raw.is_empty() {
-        return Err(NumberValueError::Syntax);
+        return Ok(0.0);
     }
     let mut chars = raw.chars().peekable();
     let mut sign = 1.0;
