@@ -193,6 +193,10 @@ fn deep_skip_reason(function: &str) -> Option<&'static str> {
         // ROWS, COLUMNS, AREAS and ISREF read only the shape or kind of their argument.
         "OFFSET" | "ISFORMULA" | "FORMULATEXT" | "PHONETIC" | "EUROCONVERT" | "ROW" | "COLUMN"
         | "SHEET" | "SHEETS" | "INDIRECT" => Some("needs-sheet"),
+        // The Euro Currency Tools add-in's function: the bulk workers run without add-ins (Excel
+        // answers #NAME?) and our catalogue has no entry (NotCatalogued), so nothing is compared
+        // (dc-4pn60 (3): listed as not covered, never counted as cases).
+        "_EUROTOOL.EUROCONVERT" => Some("add-in-not-loaded"),
         _ => None,
     }
 }
@@ -2361,6 +2365,11 @@ mod tests {
         let amor = [n(1e3), n(4e4), n(4.1e4), n(0.0), n(5.18e10), n(0.1)];
         assert!(excel_hang_risk("AMORDEGRC", &amor));
         assert!(!excel_hang_risk("AMORLINC", &amor));
+    }
+
+    #[test]
+    fn add_in_functions_are_skipped() {
+        assert_eq!(deep_skip_reason("_EUROTOOL.EUROCONVERT"), Some("add-in-not-loaded"));
     }
 
     #[test]
