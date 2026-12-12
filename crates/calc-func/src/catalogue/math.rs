@@ -414,8 +414,8 @@ fn sum_pairwise(
     if left_count != right_count {
         return fail(WorksheetErrorCode::NA);
     }
-    let left = numeric_cells(site, a, 0, services)?;
-    let right = numeric_cells(site, a, 1, services)?;
+    let left = numeric_cells(site, a, 0, services).map_err(super::kit::paired_cell_error)?;
+    let right = numeric_cells(site, a, 1, services).map_err(super::kit::paired_cell_error)?;
     let mut seen = false;
     let mut sum = 0.0;
     for (x, y) in left.1.iter().zip(&right.1) {

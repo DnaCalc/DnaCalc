@@ -1,4 +1,18 @@
 use crate::value::WorksheetErrorCode;
+
+/// The x87 product stored to binary64, +0 when it falls below DBL_MIN: Excel's multiplication
+/// (NUM.SUBNORMAL.PRODUCT-ORDER; dc-tq3mr, Excel 16.0.20625, Touchstone 2026-12-12: SLOPE of
+/// pairs whose deviations multiply below DBL_MIN is 0, COVAR 0, RSQ and CORREL #DIV/0! when a
+/// squared deviation does).
+fn mul(a: f64, b: f64) -> f64 {
+    crate::ported::real_policy::excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_mul(a, b))
+}
+
+/// The x87 quotient stored to binary64, +0 when it falls below DBL_MIN (division by a normal
+/// number, NUM.SUBNORMAL.PRODUCT-ORDER).
+fn div(a: f64, b: f64) -> f64 {
+    crate::ported::real_policy::excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_div(a, b))
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CovarianceDivisor {
     Population,
@@ -35,9 +49,7 @@ pub fn covariance_from_pairs(
         return Err(WorksheetErrorCode::Div0);
     }
 
-    use crate::ported::excel_numeric::{
-        excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
-    };
+    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     let sum = pairs
         .iter()
@@ -61,8 +73,7 @@ fn correlation_with_divisor(
     divisor: CovarianceDivisor,
 ) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{
-        excel_sqrt_staged as sqrt, excel_x87_add as add, excel_x87_div as div,
-        excel_x87_mul as mul, excel_x87_sub as sub,
+        excel_sqrt_staged as sqrt, excel_x87_add as add, excel_x87_sub as sub,
     };
     if pairs.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
@@ -102,9 +113,7 @@ pub fn slope_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode>
     if pairs.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
     }
-    use crate::ported::excel_numeric::{
-        excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
-    };
+    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     let mut sum_xy = 0.0;
     let mut sum_x2 = 0.0;
@@ -123,9 +132,7 @@ pub fn slope_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode>
 }
 
 pub fn intercept_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{
-        excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
-    };
+    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let slope = slope_from_pairs(pairs)?;
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     Ok(sub(mean_y, mul(slope, mean_x)))

@@ -2186,6 +2186,9 @@ struct RunReader {
     /// L1 (dc-mzk): the range spilled from each anchor; with `None` the reader does not know
     /// spills.
     spills: Option<BTreeMap<CellKey, GridArea>>,
+    /// Whether the sheets hold constants only, none hidden or filtered, so SUBTOTAL and
+    /// AGGREGATE exclude no cell; otherwise the reader does not say.
+    plain_sheets: bool,
 }
 
 impl RunReader {
@@ -2209,7 +2212,11 @@ impl ReferenceReader for RunReader {
         &mut self,
         _: calc_func::value::GridArea,
     ) -> Option<calc_func::SubtotalExclusions> {
-        None
+        self.plain_sheets.then(|| calc_func::SubtotalExclusions {
+            nested_subtotals: Vec::new(),
+            hidden_rows: Vec::new(),
+            filtered_rows: Vec::new(),
+        })
     }
 
     /// L1 (dc-mzk): the spill a case recorded at `anchor`.
@@ -6543,6 +6550,30 @@ fn sheet_probes__xirr_guesses() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn sheet_probes__date_time_texts() {
     sheet_probes::date_time_texts();
+}
+
+/// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
+/// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__paired_edges() {
+    sheet_probes::paired_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-mr3nf: SUBTOTAL's and AGGREGATE's sum and
+/// mean adjust their final addition as SUM and AVERAGE do (72 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__aggregate_cancel() {
+    sheet_probes::aggregate_cancel();
+}
+
+/// Native-only: none; the replies are embedded. dc-17g7o: an error cell in the paired
+/// statistics' data is the result, #NULL! read as #NUM! (231 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__paired_errors() {
+    sheet_probes::paired_errors();
 }
 
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.

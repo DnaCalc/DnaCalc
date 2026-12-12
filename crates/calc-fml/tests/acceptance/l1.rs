@@ -34,6 +34,13 @@ impl Book {
         Book::with_sheets(&["Sheet1", "Sheet2"])
     }
 
+    /// The book's sheets hold constants only, none hidden or filtered (a Touchstone sheet case):
+    /// SUBTOTAL and AGGREGATE exclude no cell.
+    pub(super) fn plain_sheets(&mut self) -> &mut Self {
+        self.reader.plain_sheets = true;
+        self
+    }
+
     /// A book of these sheets, in order; an address without a sheet names the first.
     pub(super) fn with_sheets(names: &[&'static str]) -> Self {
         let mut catalog = LoggingCatalog::new(names);

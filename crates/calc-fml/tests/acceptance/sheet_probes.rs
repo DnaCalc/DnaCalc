@@ -26,6 +26,15 @@
 //! - `xirr_guesses.json` (dc-u6870; 358 probes, the same Excel, 2026-12-12): XIRR and XNPV with
 //!   guesses and rates from -0.9 to 0.5 and around 0 (to +-1e-300), over cash flows whose rate is
 //!   positive or negative and the bead's fractional dates near 0, and 240 fresh rows (40 random cash flows, guesses -1e-307 to -1e-300 and 1e-305) asked after the prediction was frozen.
+//! - `paired_edges.json` (dc-tq3mr; 88 probes, the same Excel, 2026-12-12): SLOPE, INTERCEPT,
+//!   RSQ, PEARSON, CORREL, COVAR, COVARIANCE.P and .S, STEYX, FORECAST and FORECAST.LINEAR over
+//!   pairs whose deviations or their products fall below DBL_MIN.
+//! - `paired_errors.json` (dc-17g7o; 231 probes, the same Excel, 2026-12-12): the paired
+//!   statistics, FORECAST, SUMXMY2 and SUMPRODUCT over error cells and array elements of each
+//!   code, alone, in pairs and beside text, blank and logical pairs, and given directly.
+//! - `aggregate_cancel.json` (dc-mr3nf; 72 probes, the same Excel, 2026-12-12): SUBTOTAL 1, 9,
+//!   101 and 109, AGGREGATE 1 and 9 (several options), SUM and AVERAGE over the deep fuzzer's
+//!   eight cancelling columns.
 //! - `date_time_texts.json` (dc-12ieb, dc-wz0tj; 210 probes, the same Excel, 2026-12-12):
 //!   DATEVALUE, TIMEVALUE and VALUE of texts around `0 a  -`, `5 a.343`, `03400-4` and `12:30 -`;
 //!   those that still differ are listed with their beads in `date_time_texts.known.tsv`.
@@ -170,6 +179,7 @@ fn differing_probes(
             .map(|sheet| &*Box::leak(sheet["name"].as_str().unwrap().to_owned().into_boxed_str()))
             .collect();
         let mut book = Book::with_sheets(&names);
+        book.plain_sheets();
         book.environment = environment;
         for (sheet, name) in sheets.iter().zip(&names) {
             for (address, cell) in sheet["cells"].as_object().unwrap() {
@@ -284,4 +294,16 @@ pub(super) fn date_time_texts() {
         &known(include_str!("../fixtures/sheet_probes/date_time_texts.known.tsv")),
         Some(worker_environment()),
     );
+}
+
+pub(super) fn paired_edges() {
+    check(include_bytes!("../fixtures/sheet_probes/paired_edges.json"), 88, &[]);
+}
+
+pub(super) fn aggregate_cancel() {
+    check(include_bytes!("../fixtures/sheet_probes/aggregate_cancel.json"), 72, &[]);
+}
+
+pub(super) fn paired_errors() {
+    check(include_bytes!("../fixtures/sheet_probes/paired_errors.json"), 231, &[]);
 }
