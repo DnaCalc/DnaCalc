@@ -350,9 +350,12 @@ pub fn coupdays_kernel(
         loop {
             let previous =
                 coupon_date_before_maturity(next, 1, false).ok_or(WorksheetErrorCode::Num)?;
-            if previous <= ctx.settlement {
-                let start =
-                    coupon_date_before_maturity(next, 1, true).ok_or(WorksheetErrorCode::Num)?;
+            let start =
+                coupon_date_before_maturity(next, 1, true).ok_or(WorksheetErrorCode::Num)?;
+            // The period holds the settlement when its month-end start does: a settlement on
+            // the 30th before a 31st start belongs to the period before (Excel 16.0.20625,
+            // dc-e5xly: COUPDAYS(1432147, 1480724, 4, 1) is 92, Oct 31 5820 to Jan 31 5821).
+            if start <= ctx.settlement {
                 return Ok(calendar_period_days(start, next.maturity));
             }
             next.maturity = previous;
@@ -596,6 +599,14 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn coupdays_feb_28_1900_is_not_a_month_end() {
         assert_eq!(coupdays_kernel(1.0, 59.0, 4.0, Some(1.0)), Ok(92.0));
+    }
+
+    /// dc-e5xly, Excel 16.0.20625: a settlement on the 30th before a period that starts on the
+    /// 31st belongs to the period before, 31 Oct 5820 to 31 Jan 5821.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupdays_settlement_before_a_month_end_start_is_in_the_period_before() {
+        assert_eq!(coupdays_kernel(1432147.0, 1480724.0, 4.0, Some(1.0)), Ok(92.0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
