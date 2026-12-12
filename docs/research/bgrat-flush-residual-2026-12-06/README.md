@@ -191,3 +191,46 @@ function for every lane. Ask 50 rows of a new region first and keep batches smal
 
 BETADIST answers these rows about a hundred times faster than BETA.DIST with a literal TRUE
 (13,250 rows in a second against 21,825 in 330 s): use the legacy name for bulk rows of this arm.
+
+## 2026-12-12, lane fxd1 run 6: a finite-regime instrument, and the normalization is the compensated exponential
+
+Excel 16.0.20625 through Touchstone; engine 8a76ff51f on dna-koderbot. Scripts in
+`fxd1-2026-12-12/` (paths in them point at `dna-koderbot:~/codex-runs/fxd1/w7`).
+
+**Instrument.** In the finite regime the answer is `st(q + st(corr))` and `q` is right, so a row
+whose `q + st(corr)` lies within a few units of the correction from a rounding midpoint of the
+tail says which stored correction Excel had (`kint.py`), and with the engine's unrounded
+correction an interval for Excel's unrounded one (`icens.py`). `gen.py` draws random direct-arm
+rows (x 0.715 .. 0.985, a 16 .. 4000 log-uniform, b 0.02 .. 0.98) through a debug copy of the
+engine and keeps those within 3.5 units of a midpoint: 11,861 of 2,000,000 (seeds 1 .. 5),
+asked through BETADIST in seconds (`ask.py`). Each candidate program is scored by how many rows it
+reproduces exactly, with no free offsets (`hyp.py`, `x87.py`: every operation rounded to 64 bits,
+stores to binary64, x87 double rounding). Unlike the flat-top runs, the rows spread over the
+whole arm, so leaf roundings and run-level parts are seen too.
+
+**Result (landed in 98d366159).** The engine's prefactor `exp(-z) / exp(LN(nu) + ln B)` in the
+register reproduces 10,838; Excel's compensated exponential `excel_exp_compensated(-z, [LN(nu),
+ln B])` (stored differences, EXP of the last, times the stored EXP of each dropped part, each
+product stored), times the stored power, 11,142 (`h5.py`, `h8.py`; Python model 11,117, the
+engine's exact x87 11,142). The other subtraction order 10,954 .. 11,011; the power inside the
+chain at best 10,659 (`h12.py`); products left in the register 10,912; `1 + dropped` factors that
+round to even are the same as x87 EXP's double rounding. Flat-top runs: mean gap -0.925 ->
+-0.614, answers 9,810 -> 9,861 of 10,025 (`flatnew.py`). Recorded fnb rows: BETADIST 262 -> 134,
+BETA.DIST 198 -> 105. Banks in the commit.
+
+**What is left.** The interval-censored residual of Excel's correction against the new form is
+relative (its size scales with the correction's mantissa), bell-shaped (a Gaussian fits better
+than one, two or three uniform roundings, `dist.py`) with sd 0.41 units of 2^-52 at mantissa 1
+(0.78 before), mean 0, and the same over z, a, b, x, |ln B|, LN(nu) bins (`h16.py`); x > 0.9
+and |lp| >= 4 are a little larger (0.89, 1.3). Checked and equal to Excel: the stored power is
+Excel's POWER(-ln x, b + 1) on 11,860 of 11,861 rows (`powq.py`); EXP of the stored difference
+and of both dropped parts on all 32,730 arguments (`expq.py`); BETA.DIST(..., TRUE) equals
+BETADIST on all rows (`askbd.py`). Excluded on the instrument (each scored as a whole program):
+every single binary64 store of a partial product of T, the power, s_no, nu, nu, 1/z (`h11.py`,
+`h22.py`: no feature weight near 1); an all-binary64 tail in 300 orders (best 10,895); the
+factor order and pairing inside the compensated exponential (`h19.py`); every s_no variant (all
+binary64, stored j, dj, sum, v, z + b + 1, 4 nu^2, unstored d or c, other stops; `h14.py`,
+`h20.py`) and d_1 forms (`h26.py`); POWER in base 2, an extended LN(-ln x), a compensated power
+(`h13.py`); TOMS 708's u = r exp(g) (8,867); unstored, round-toward-zero or singly rounded final
+stores. T.DIST.RT and T.DIST.2T on 20,000 random rows each are unchanged by 98d366159 (+2/-2,
+0/0).
