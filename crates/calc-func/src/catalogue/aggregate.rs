@@ -1007,8 +1007,53 @@ pub(super) fn each_value(
     read_values(site, arguments, services, false, visit)
 }
 
-/// MODE's scalar-cell rule uses the same reader and argument order. A sparse
-/// reader need not visit a blank cell, so retain Empty until a value is visited.
+/// MODE's direct arguments read before any range cell (dc-nmuis, Excel 16.0.20625.20174 through
+/// Touchstone, lane fxo3, 2026-12-12): a scalar or a single cell that is an error is the answer,
+/// and a blank single cell is #VALUE!, in the order given, before an error inside a range
+/// (MODE(C1:C5,G1) with #NAME? in C4 and #N/A in G1 is #N/A, MODE(C1:C5,B1) with B1 blank
+/// #VALUE!; MODE, MODE.SNGL and MODE.MULT alike, 81 of 81 probes).
+pub(super) fn mode_direct_first(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    services: &mut EvalServices<'_>,
+) -> Step<()> {
+    for (index, argument) in arguments.iter().enumerate() {
+        match argument.core_ref() {
+            CoreRef::Reference(reference) => {
+                if let Some(value) = single_cell(site, services, index, reference)? {
+                    number_of(site, Held::ModeNumbers, index, Origin::Direct, &value)?;
+                }
+            }
+            CoreRef::Array(_) => {}
+            _ => {
+                number_of(site, Held::ModeNumbers, index, Origin::Direct, argument)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The value of a reference that is one cell, or `None` for a larger one. A sparse reader need
+/// not visit a blank cell, so the value is Empty until one is visited.
+fn single_cell(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    index: usize,
+    reference: &ReferenceLike,
+) -> Step<Option<CalcValue>> {
+    if !matches!(reference.areas(), [area] if area.row_count() == 1 && area.column_count() == 1) {
+        return Ok(None);
+    }
+    let cells = reader(site, services, index)?;
+    let mut value = CalcValue::empty();
+    read_reference(site, cells, reference, index, &mut |_, _, held| {
+        value = held.clone();
+        Ok(())
+    })?;
+    Ok(Some(value))
+}
+
+/// MODE's scalar-cell rule uses the same reader and argument order.
 fn read_values(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -1019,18 +1064,10 @@ fn read_values(
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
             CoreRef::Reference(reference) => {
-                let cells = reader(site, services, index)?;
-                if scalar_references
-                    && matches!(reference.areas(), [area]
-                    if area.row_count() == 1 && area.column_count() == 1)
-                {
-                    let mut value = CalcValue::empty();
-                    read_reference(site, cells, reference, index, &mut |_, _, held| {
-                        value = held.clone();
-                        Ok(())
-                    })?;
+                if scalar_references && let Some(value) = single_cell(site, services, index, reference)? {
                     visit(index, Origin::Direct, &value)?;
                 } else {
+                    let cells = reader(site, services, index)?;
                     read_reference(site, cells, reference, index, &mut |_, _, value| {
                         visit(index, Origin::Held, value)
                     })?;

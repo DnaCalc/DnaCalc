@@ -6609,6 +6609,14 @@ fn sheet_probes__regex_syntax() {
     sheet_probes::regex_syntax();
 }
 
+/// Native-only: none; the replies are embedded. dc-nmuis: MODE, MODE.SNGL and MODE.MULT answer a
+/// single-cell argument's error or blank before an error inside a range (81 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__mode_direct() {
+    sheet_probes::mode_direct();
+}
+
 /// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
 /// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
