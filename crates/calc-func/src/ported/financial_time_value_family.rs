@@ -2703,6 +2703,30 @@ mod tests {
         }
     }
 
+    /// dc-j9k.597 (lane fxc1's fuzz seeds 20261233/34, Excel 16.0.20625.20174 on the AMD Ryzen 7
+    /// 4800H): the root's stored ln lies within an extended ulp of a binary64 midpoint, so FYL2X's
+    /// last extended bits decide the result (Intel hardware gives 0x406540a733942603 and
+    /// 0x49feb57d52ae7670). Compared only where the build answers as AMD.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mirr_root_rows_that_follow_the_x87_vendor() {
+        if !crate::ported::excel_numeric::x87_cpu::AMD_RYZEN_7_4800H.compares_on_active_backend() {
+            return;
+        }
+        let rows: [(&[f64], f64, f64, u64); 2] = [
+            (&[-360.0, 10.0, 4503599627370496.0, 0.01, 1e10, 1e-12, 4503599627370496.0], -20.0, -1e-7, 0x4065_40a7_3394_2609),
+            (
+                &[3.6835259651619074e-06, -100412223.41543704, 8.480758106650616e-07, 3.522703566973518e-07, 0.0034636565691073215],
+                119848297.38098086,
+                6.125858251990847e+49,
+                0x49fe_b57d_52ae_76eb,
+            ),
+        ];
+        for (flows, finance, reinvest, excel) in rows {
+            assert_eq!(mirr(flows, finance, reinvest).unwrap().to_bits(), excel, "MIRR({flows:?}, {finance}, {reinvest})");
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn mirr_matches_manual_compounding_identity() {
