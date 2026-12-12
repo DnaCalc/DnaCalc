@@ -19,11 +19,29 @@ pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode>
         return Ok(0.0);
     }
 
+    // After the leading zeros, a trailing H in radix 16 or B in radix 2 that follows something is a suffix, and
+    // then in radix 16 one leading X is a prefix (Excel 16.0.20625.20206, lane fxo4 2026-12-12, 617 probes,
+    // dc-yn2n1: "X", "0x", "xh" and "0xh" are 0, "0x1Fh" 31, "00x1" 1, "1h" 1, "01b" 1; "h", "0h", "00b",
+    // "0xx1", "0b1" and "17o" in radix 8 are #NUM!; other radixes take neither).
+    let unpadded = normalized.trim_start_matches('0');
+    let suffix = match radix {
+        16 => Some('H'),
+        2 => Some('B'),
+        _ => None,
+    };
+    let unsuffixed = match suffix {
+        Some(suffix) if unpadded.len() > 1 && unpadded.ends_with(suffix) => &unpadded[..unpadded.len() - 1],
+        _ => unpadded,
+    };
+    let body = match unsuffixed.strip_prefix('X') {
+        Some(rest) if radix == 16 => rest,
+        _ => unsuffixed,
+    };
     // Excel 16.0.20625 (dc-j9k.773; 8,000 random strings of 10..40 digits in radix 2..36, 8,000 exact): the value is the
     // sum of digit times radix power, from the last digit, with the power built by repeated multiplication, all in
     // binary64. A value past the binary64 range is #NUM! (36 Z's: 198 digits answer, 199 do not).
     let mut digits = Vec::new();
-    for ch in normalized.chars() {
+    for ch in body.chars() {
         let Some(digit) = digit_value(ch) else {
             return Err(WorksheetErrorCode::Num);
         };
@@ -66,6 +84,61 @@ mod tests {
         assert_eq!(decimal_kernel("  10", 2.0), Ok(2.0));
         assert_eq!(decimal_kernel("10\t", 2.0), Err(WorksheetErrorCode::Num));
         assert_eq!(decimal_kernel("10", 2.9), Ok(2.0));
+    }
+
+    /// Excel 16.0.20625.20206 (lane fxo4 2026-12-12, dc-yn2n1): an x or 0x prefix and an h suffix in radix 16, a b
+    /// suffix in radix 2, after the leading zeros; neither in another radix.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn decimal_reads_a_hexadecimal_prefix_and_suffix_and_a_binary_suffix() {
+        let num = Err(WorksheetErrorCode::Num);
+        for (text, radix, want) in [
+            ("X", 16.0, Ok(0.0)),
+            ("0x", 16.0, Ok(0.0)),
+            ("X4", 16.0, Ok(4.0)),
+            ("0X1f", 16.0, Ok(31.0)),
+            ("X0c", 16.0, Ok(12.0)),
+            ("00x1", 16.0, Ok(1.0)),
+            ("  0x1", 16.0, Ok(1.0)),
+            ("x123456789AB", 16.0, Ok(1250999896491.0)),
+            ("1Bh", 16.0, Ok(27.0)),
+            ("FFh", 16.0, Ok(255.0)),
+            ("0x1Fh", 16.0, Ok(31.0)),
+            ("xh", 16.0, Ok(0.0)),
+            ("0xh", 16.0, Ok(0.0)),
+            ("xH", 16.0, Ok(0.0)),
+            (" 1h", 16.0, Ok(1.0)),
+            ("h", 16.0, num),
+            ("0h", 16.0, num),
+            ("00h", 16.0, num),
+            ("0xx1", 16.0, num),
+            ("0X0x1", 16.0, num),
+            ("x 1", 16.0, num),
+            ("1h ", 16.0, num),
+            ("1Hx", 16.0, num),
+            ("x-1", 16.0, num),
+            ("1b", 2.0, Ok(1.0)),
+            ("101B", 2.0, Ok(5.0)),
+            ("01b", 2.0, Ok(1.0)),
+            (" 1b", 2.0, Ok(1.0)),
+            ("11111111111b", 2.0, Ok(2047.0)),
+            ("b", 2.0, num),
+            ("00b", 2.0, num),
+            ("0B", 2.0, num),
+            ("0b1", 2.0, num),
+            ("1bB", 2.0, num),
+            ("0b101", 2.0, num),
+            ("17o", 8.0, num),
+            ("12d", 10.0, num),
+            ("x1", 15.0, num),
+            ("1h", 15.0, num),
+            ("1b", 3.0, num),
+            ("1b", 12.0, Ok(23.0)),
+            ("X", 34.0, Ok(33.0)),
+            ("0x1Fh", 36.0, Ok(1541501.0)),
+        ] {
+            assert_eq!(decimal_kernel(text, radix), want, "{text:?} in radix {radix}");
+        }
     }
 
     /// Excel 16.0.20625 (fuzz dc-j9k.773, sweep record 00011120): the sum of digit times radix power in binary64; the sweep
