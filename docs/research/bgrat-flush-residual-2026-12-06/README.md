@@ -249,3 +249,54 @@ Later the same run, more of the same instrument:
   near 2^-1015) never reach bgrat: they take `bup_160` with `x0 <= 0.7`, `w < 2^-970` and a
   flushed `bpser`, i.e. dc-j9k.86's rescaled sum (`excel_beta_bup160_rescaled`, 78 of 80 at
   landing). They belong to that path, not to this residual.
+
+## 2026-12-12, lane fxd1 run 8: the powered sum is stored, and what is left sits in the series sum
+
+Offline (Excel service down from 16:25 UTC), on the run-6 tie instrument (11,861 rows) and fbl5's
+flat-top runs; engine 40c337196. Scripts in `fxd1-2026-12-12-run8/` (paths point at
+`dna-koderbot:~/codex-runs/fxd1/w12` and `w7`).
+
+**A faster instrument.** `ld.py` ports the instrument to numpy's 80-bit long double (x87
+extended, so a store is `astype(float64)`); it reproduces the Python model (11,117) and the
+engine's 11,142 exactly and scores a program in milliseconds. `series.py` is the bgrat `j_0 = 0`
+series in the same arithmetic; with `eps = 2^-52` it equals the engine's `s_no` on all rows.
+
+**Theory, not a fit: a store fingerprint.** A binary64 store of a value `V` adds a relative
+error uniform within `+-0.5/m_V` units (`m_V` its mantissa), so the residual's variance falls
+as `1/m_V^2` along that store's mantissa, whatever its rounding direction. `fp.py` fits that
+law for 70 candidate values: the strongest is `(-ln x)^(b+1) * s_no * nu^2 / z` (sd 0.47 at
+`m` 1.08 down to 0.33 at 1.92). As a program (`pw2.py`): `T1 * st(power * scaled sum)` 11,227
+of 11,861 (+243 / -133 against the model), with `T1` the compensated normalization. `trees.py`
+scores every product tree of `{T1, power, s_no, nu, nu, 1/z}` with every store pattern (17,280
+programs): the best are this one store in any order of its five factors (11,228 .. 11,229);
+no second store helps. Under it, the series' stored `b + 2n + 1` (the weak run-6 signal) adds 15
+(`ser3.py`): 11,242.
+
+**Confirmed again under the new chain** (each worse): `d_1` from an extended or stored 1/6 or
+`(b - 1)` (`ser4.py`, `ser7.py`: the model's `st(st(b c) - c)` is best by 110); stored `v`,
+`j`, `z + b + 1`, `rhs`, `dj`, the sum (`ser3.py`); `nu` or `z` unstored in the series or the
+scaling (`ser9.py`, `ser10.py`); `-ln x` in place of `nu / z` (`ser5.py`); an extended power
+(`ser6.py`); the normalization's 64 store patterns and placements of the stored product
+(`t1x.py`: all stored is best); a single-rounded tail (`tail1.py`); stop rules (`ser8.py`);
+`ln B` fed to the compensated exponential as its pieces or exact (`lb1.py`: 9,741 .. 10,802,
+so the stored `ln B` is Excel's); the power exponent split as `b ln T + ln T` (`pw1.py`).
+
+**Landed.** The engine stores the powered sum and `b + 2n + 1`. Recorded fnb rows: BETADIST
+134 -> 107 differing (+39 / -12), BETA.DIST 105 -> 85 (+31 / -11), T.DIST.2T 1 -> 0. Full
+banks (hard x87, this host): BETA.DIST 30,744 -> 30,769 (+55 / -30), BETADIST 17,168 -> 17,194
+(+68 / -42); the 26 other incomplete-beta callers unchanged. Flat-top runs 9,861 -> 9,920 of
+10,025. Every lost row is a 1-ulp tail tie or a `DBL_MIN` flush edge of this arm, the two
+classes the remaining residual decides.
+
+**What is left, located.** With the product stored, Excel's stored product can be read row by
+row: each row says whether it is `st(P)` or one ulp away (`flip.py`). The misses are 1-ulp
+flips of `st(P)`, concentrated where `P` lies near its rounding midpoint (`flip2.py`): Excel's
+`P` differs from ours before the store, by about 0.35 units of 2^-52 (interval-censored sd,
+`flipreg.py`), flat over a, b, x, z, the higher terms' share (1e-4 .. 4e-3 of the sum, so not
+the higher terms) and the mantissas. Its leaves (`power`, `nu`, `z`, `d_1`, stored `b + 1`) are
+confirmed, so the difference is in how Excel forms the leading term `d_1 (z + b + 1) / (4z)`
+from them. No signed rounding feature explains it: 32 named stores (`flipreg.py`) and the
+roundings of all 16,232 products and quotients of up to three of 16 leaves with powers -1, 1, 2
+(`screen.py`: largest |t| 2.95, chance level) have weight near zero. Next: Excel rows that
+isolate the leading term (b near 1, where `d_1` is small, or z small) to see which operation
+the 0.35 units come from.
