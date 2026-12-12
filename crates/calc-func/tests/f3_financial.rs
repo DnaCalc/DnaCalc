@@ -4350,6 +4350,50 @@ fn mirr_zero_finance_divisor_precedes_final_positive_overflow() {
     error(call("MIRR", vec![col(&flows), n(-1.0), n(below)]), Num);
 }
 
+/// dc-j9k.499 (Excel 16.0.20625 through Touchstone, lane fxc1, 2026-12-12): MIRR runs one pass over
+/// the flows with both streams' powers, an error does not stop it and the last one stands - rows of
+/// fuzz seeds 20261216, 20261231 and 20261232 where the earlier ordering of the two streams gave
+/// the other error (70,493 + 22,220 rows of the four seeds now bit-exact).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_takes_the_last_error_of_one_pass_over_both_streams() {
+    let bits = |h: &[u64]| h.iter().map(|b| f64::from_bits(*b)).collect::<Vec<_>>();
+    for (flows, finance, reinvest, expected) in [
+        (
+            &[0xffefffffffffffff_u64, 0x0010000000000000, 0x4076800000000000, 0xbcd203af9ee75616,
+              0x4024000000000000, 0xfe37e43c8800759c, 0x2b2bff2ee48e0530][..],
+            0x3ff8000000000000_u64, 0x6e10000000000000_u64, Div0,
+        ),
+        (
+            &[0x8031fa182c40c60d, 0x3ff0000000000000, 0xbd719799812dea11, 0x3cd203af9ee75616,
+              0x7fefffffffffffff, 0x7fefffffffffffff, 0x41c0000000000000][..],
+            0x7e37e43c8800759e, 0xbe7ad7f29abcaf48, Num,
+        ),
+        (
+            &[0x54b249ad2594c37d, 0xbddb7cdfd9d7bdbb, 0x3fe0000000000000, 0xbff0000000000000,
+              0x4330000000000000, 0x7fefffffffffffff, 0x3ddb7cdfd9d7bdbb][..],
+            0x7fefffffffffffff, 0xbfb9999999999998, Num,
+        ),
+        (
+            &[0xffefffffffffffff, 0x3f1a36e2eb1c432d, 0xffefffffffffffff, 0x3f847ae147ae147b,
+              0x0031fa182c40c60d, 0x4024000000000000, 0x4260000000000000][..],
+            0xbd719799812dea11, 0x6f90000000000000, Div0,
+        ),
+        (
+            &[0x8010000000000000, 0x8031fa182c40c60d, 0x3fb999999999999a, 0xffefffffffffffff][..],
+            0xbf747ae147ae147b, 0x7da0000000000000, Num,
+        ),
+        (
+            &[0xc076800000000000, 0x7fefffffffffffff, 0xfe37e43c8800759c, 0x2b2bff2ee48e0530,
+              0xbf1a36e2eb1c432d, 0x0031fa182c40c60d, 0x3fb999999999999a][..],
+            0x5c30000000000000, 0xbf50624dd2f1a9fc, Div0,
+        ),
+    ] {
+        let args = vec![col(&bits(flows)), n(f64::from_bits(finance)), n(f64::from_bits(reinvest))];
+        error(call("MIRR", args), expected);
+    }
+}
+
 /// Excel 16.0.20625.20108 resolves competing discount errors by cashflow position.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

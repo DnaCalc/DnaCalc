@@ -759,6 +759,63 @@ fn discounted_cashflows(
     })
 }
 
+/// MIRR's two streams in one pass over the flows: the reinvested sum of every flow that is not
+/// negative, divided by the running power of `reinvest_base`, and the finance sum of the negative
+/// ones, divided by the running power of `finance_base`, both powers advancing at every flow. At a
+/// flow an unusable divisor (zero, or overflowed) is #DIV/0! and a term that overflows, or the
+/// addition that overflows the sum, #NUM!;
+/// a power that overflows as it advances is #NUM!. The pass goes on after an error and the last
+/// one is the answer (fuzz seed 20261231: a reinvested term overflowing at flow 1 and then the
+/// finance power unusable at flow 4 is #DIV/0!; a reinvested power unusable at flows 2 and 4 and
+/// then the finance sum overflowing at flows 5 and 6 is #NUM!).
+fn mirr_pass(
+    cashflows: &[f64],
+    reinvest_base: f64,
+    finance_base: f64,
+) -> Result<(DiscountedCashflows, DiscountedCashflows), FinancialError> {
+    let mut streams: [(f64, f64, f64, f64); 2] =
+        [(reinvest_base, 1.0, 1.0, 0.0), (finance_base, 1.0, 1.0, 0.0)];
+    let mut error = None;
+    for &cashflow in cashflows {
+        let (_, power, last, total) = &mut streams[usize::from(cashflow < 0.0)];
+        *last = *power;
+        let divisor = financial_daz(*power);
+        if !divisor.is_finite() || divisor == 0.0 {
+            error = Some(FinancialError::Div0);
+        } else {
+            let term = financial_daz(excel_x87_div(cashflow, divisor));
+            if term.is_finite() {
+                // Only the addition that overflows the sum is an error; adding to an overflowed
+                // sum is not.
+                let finite = total.is_finite();
+                *total = excel_x87_add(*total, term);
+                if finite && !total.is_finite() {
+                    error = Some(FinancialError::Num);
+                }
+            } else {
+                error = Some(FinancialError::Num);
+            }
+        }
+        for (base, power, _, _) in &mut streams {
+            let advanced = excel_x87_mul(*power, *base);
+            if power.is_finite() && !advanced.is_finite() {
+                error = Some(FinancialError::Num);
+            }
+            *power = advanced;
+        }
+    }
+    if let Some(error) = error {
+        return Err(error);
+    }
+    let [reinvest, finance] = streams.map(|(_, power, last, total)| DiscountedCashflows {
+        total,
+        terminal_power: power,
+        last_power: last,
+        overflow_at: None,
+    });
+    Ok((reinvest, finance))
+}
+
 fn discounted_npv(
     base: f64,
     cashflows: impl Iterator<Item = f64>,
@@ -1213,72 +1270,27 @@ pub fn mirr(
     if cashflows.len() < 2 {
         return Err(FinancialError::Div0);
     }
-    // Both streams discount each flow to time zero by a stored running power of their base:
+    // Both streams discount each flow to time zero by a stored running power of their base,
     // the reinvested stream every flow that is not negative (a zero flow's power is read there:
-    // MIRR({-1;5;0},0.1,1e200) is #DIV/0!, MIRR({-1;5;0},1e200,0.1) #NUM!), the finance stream the
-    // negative ones. Neither stream's time-zero sum is divided by its base on its own, so no
-    // overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},1e10,-0.99) is
-    // 1.0000000000000048e59). Excel 16.0.20625 (lane fxc1, 2026-12-11) orders the errors of the
-    // two streams by one list, read from 9,576 fuzz rows (seeds 20261215/16) and 325 designed
-    // rows (each stream's power first overflowing at power 2..5 or never, 13 sign patterns),
-    // every combination of events with a single answer:
-    // 0. a zero reinvestment base: #DIV/0!;
-    // 1. the reinvested power overflowing only at its last multiply ((1+rr)^n, (1+rr)^(n-1)
-    //    finite): #NUM!;
-    // 2. a finance term or sum that overflows, or the finance power overflowing only at its last
-    //    multiply: #NUM!;
-    // 3. an unusable finance divisor (a zero or overflowed power at a negative flow): #DIV/0!;
-    // 4. an unusable reinvested divisor: #DIV/0!;
-    // 5. a reinvested term or sum that overflows, or either power overflowed earlier: #NUM!.
+    // MIRR({-1;5;0},0.1,1e200) is #DIV/0!), the finance stream the negative ones, in one pass over
+    // the flows ([`mirr_pass`]). An error does not stop the pass and the last one stands (Excel
+    // 16.0.20625 through Touchstone, lane fxc1, 2026-12-12: 70,493 of 70,493 fuzz rows of seeds
+    // 20261215, 20261216 and 20261231 by error class, the frontier rows of the second seed
+    // computed with the x87 stores here). Neither stream's time-zero sum is divided by its base
+    // on its own, so no overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},
+    // 1e10,-0.99) is 1.0000000000000048e59).
     let reinvest_base = excel_x87_add(1.0, reinvest_rate);
     let finance_base = excel_x87_add(1.0, finance_rate);
-    // A reinvestment rate of -1 is #DIV/0! before anything else, a finance overflow included
-    // (the full bank's fix1-batch6-MIRR-0282 and -0455).
+    let (reinvest, finance_discount) = mirr_pass(cashflows, reinvest_base, finance_base)?;
+    // With no error in the pass, a reinvestment rate of -1 is #DIV/0! at the division by its base.
     if reinvest_base == 0.0 {
         return Err(FinancialError::Div0);
     }
-    let reinvest = discounted_cashflows(
-        reinvest_base,
-        cashflows.iter().map(|value| if *value >= 0.0 { Some(*value) } else { None }),
-    );
-    let finance_discount = discounted_cashflows(
-        finance_base,
-        cashflows.iter().map(|value| if *value < 0.0 { Some(*value) } else { None }),
-    );
-    let last_only = |stream: &DiscountedCashflows| {
-        stream.last_power.is_finite() && !stream.terminal_power.is_finite()
-    };
-    if reinvest.as_ref().is_ok_and(last_only) {
-        return Err(FinancialError::Num);
-    }
-    if finance_discount
-        .as_ref()
-        .is_ok_and(|finance| finance.overflow_at.is_some() || last_only(finance))
-    {
-        return Err(FinancialError::Num);
-    }
-    // A finance rate of exactly -1 makes every later finance divisor zero; that #DIV/0! and a
-    // reinvested overflow (its last overflowing term or first overflowing sum) are decided by
-    // position, the later one winning (Excel 16.0.20625.20108, dc-j9k.727 and lt2 dc-6hlvj).
-    if finance_rate == -1.0
-        && let Some(zero_at) = cashflows.iter().rposition(|value| *value < 0.0).filter(|&at| at > 0)
-        && let Ok(Some(overflow_at)) = reinvest.as_ref().map(|stream| stream.overflow_at)
-    {
-        return Err(if zero_at > overflow_at { FinancialError::Div0 } else { FinancialError::Num });
-    }
-    let finance_discount = finance_discount?;
-    let reinvest = reinvest?;
     // The one measured scaled-compounding row (finance rate just below -1, reinvestment just
     // above, 16 flows) keeps a finite result past a sum that overflows at time zero.
     let scaled_positive = finance_rate == (-1.0_f64).next_down()
         && reinvest_rate == (-1.0_f64).next_up()
         && cashflows.len() == 16;
-    if reinvest.overflow_at.is_some()
-        || !reinvest.terminal_power.is_finite()
-        || !finance_discount.terminal_power.is_finite()
-    {
-        return Err(FinancialError::Num);
-    }
     let positive_time_zero = reinvest.total;
     let growth = reinvest.terminal_power;
     let positive_npv = financial_daz(excel_x87_div(positive_time_zero, reinvest_base));
