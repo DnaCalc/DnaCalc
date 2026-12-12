@@ -812,10 +812,24 @@ pub(super) fn gamma_halley_unit(
                 return Ok(best_x);
             }
             // Excel 20527 (dc-j9k.307): on exhaustion a pending Halley step no larger than one
-            // relative epsilon of x still publishes the best x (CHIINV at 5e9 shape, p = 0.1).
+            // relative epsilon of x still publishes the best x (CHIINV at 5e9 shape, p = 0.1). The
+            // step is the loop's own, the stored difference of the stored next iterate and x
+            // (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: CHIINV(0.0824, 1e10 + 5) publishes
+            // where df / pdf is 1.03 eps x but the stored step is one ulp of x).
             if let Ok(pdf) = gamma_dist_kernel(x, a, 1.0, false) {
-                if pdf != 0.0 && (excel_x87_div(df, pdf)).abs() <= f64::EPSILON * x {
-                    return Ok(best_x);
+                if pdf != 0.0 {
+                    let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
+                    let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
+                    let denom = excel_x87_sub(2.0 * pdf, curvature);
+                    let corr = if denom == 0.0 || !denom.is_finite() {
+                        excel_x87_div(df, pdf)
+                    } else {
+                        excel_x87_div(2.0 * df, denom)
+                    };
+                    let next = excel_x87_sub(x, corr);
+                    if corr.is_finite() && excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
+                        return Ok(best_x);
+                    }
                 }
             }
             return Err(WorksheetErrorCode::Num);
@@ -848,6 +862,12 @@ pub(super) fn gamma_halley_unit(
         // damping (AS 109) stopped 82 of 1,500 rows at 0.3 <= alpha <= 1 short of Excel's answer by
         // 1..25 ulp; with no limit 8,000 of 8,000 fresh rows match (448 differed before).
         let next = excel_x87_sub(x, corr);
+        // A step that lands exactly on zero goes on to the next step's division by x, #DIV/0!
+        // (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: GAMMAINV(1 - 2^-53, 6.98e-251, 360), whose
+        // first step from the seed 1 is exactly 1); below zero stays #NUM!.
+        if next == 0.0 {
+            return Err(WorksheetErrorCode::Div0);
+        }
         if !(next > 0.0 && next.is_finite()) {
             return Err(WorksheetErrorCode::Num);
         }

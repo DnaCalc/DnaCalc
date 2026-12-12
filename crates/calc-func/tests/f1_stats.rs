@@ -10610,8 +10610,15 @@ fn chi_inverse_above_ten_billion_degrees_and_exhaustion_at_one_epsilon() {
         exact(call(name, vec![n(0.5), n(b(0x4202_a05f_3f40_0000))]), b(0x4202_a05f_3f3a_aaab));
         exact(call(name, vec![n(0.1), n(b(0x4202_a05f_2000_0000))]), b(0x4202_a075_3fb9_8286));
         error(call(name, vec![n(0.5), n(b(0x4212_a05f_2000_0000))]), Num);
+        // The pending step is the stored next iterate's difference: one ulp of x here, where
+        // df / pdf is 1.03 eps x (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174).
+        exact(call(name, vec![n(0.082_385_686_337_868_02), n(10_000_000_005.0)]), b(0x4202_a077_1ba3_7654));
     }
     exact(call("GAMMA.INV", vec![n(0.5), n(b(0x41f5_383a_5480_0000)), n(1.0)]), b(0x41f5_383a_547a_aaab));
+    // A Halley step that lands exactly on zero goes on to divide by it (lane fzb1's dc-jhv2l).
+    for name in ["GAMMAINV", "GAMMA.INV"] {
+        error(call(name, vec![n(b(0x3fef_ffff_ffff_ffff)), n(6.983_507_489_299_546e-251), n(360.0)]), Div0);
+    }
 }
 
 /// Excel 20527 (dc-j9k.324-327): the LOGNORM.DIST density is #DIV/0! when the variance is subnormal
