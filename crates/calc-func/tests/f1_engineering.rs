@@ -541,6 +541,14 @@ fn circular_complex_reciprocals_zero_past_imaginary_limit() {
     }
 }
 
+/// IMPOWER forms each part as a stored x87 product of the magnitude and the circular factor
+/// (dc-j9k.78; lane cbn1, run 7, from lane fzb1's deep-fuzzer row, Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_parts_are_stored_x87_products() {
+    text(call("IMPOWER", vec![n(-1048576.0), n(-32.99999997019768)]), "-2.09027314620027E-199-1.9570551739881E-206i");
+}
+
 /// Beyond |y| = 354 IMSEC and IMCSC divide the circular parts by e^|y| / 2 instead of taking the
 /// reciprocal of IMCOS or IMSIN (dc-f566q; lane cbn1, run 7, Excel 16.0.20625 through Touchstone).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

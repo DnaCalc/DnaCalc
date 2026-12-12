@@ -714,12 +714,16 @@ impl ParsedComplex {
             return Ok(Self::new(part, part, None));
         }
         // Excel's circular argument reduction on and off the axes (dc-j9k.595), flushing
-        // subnormal products to 0 before complex formatting (dc-j9k.645).
+        // subnormal products to 0 before complex formatting (dc-j9k.645). Each part is a stored x87
+        // product, as the angle is (dc-j9k.78; lane cbn1, run 7: IMPOWER(-1048576, -32.99999997019768)
+        // publishes Excel's -2.09027314620027E-199 real part, the binary64 product ...026E-199;
+        // found by lane fzb1's deep fuzzer).
         let (sine, cosine) = complex_circular_parts(angle);
         let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
+        use crate::ported::excel_numeric::excel_x87_mul;
         Ok(Self::new(
-            flush(scale * cosine),
-            flush(scale * sine),
+            flush(excel_x87_mul(scale, cosine)),
+            flush(excel_x87_mul(scale, sine)),
             None,
         ))
     }
@@ -976,5 +980,6 @@ pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, Wor
     }
     Ok(suffix.unwrap_or('i'))
 }
+
 
 
