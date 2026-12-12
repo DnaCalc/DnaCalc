@@ -2795,6 +2795,21 @@ fn ets_unordered_timeline_is_slotted_in_the_order_given() {
     exact(smape(0xc07882c4e8fa6825, 0xc06b07ff37a11e4e), w(0x3fb913b8e4763672));
 }
 
+/// A window step's interval must hold the most within 10% of it, an interval counting when it or
+/// its bin's start lies there (lane cbn1, run 7, fuzz seed 20261217): intervals 94.91, 342.46,
+/// 355.86, 310.35 answer 342.46, counting 310.35 though its bin starts at 306.69.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_window_step_counts_intervals_or_their_bin_starts() {
+    let w = f64::from_bits;
+    let got = call("FORECAST.ETS.STAT", vec![
+        col(&[w(0xc072178114fae4fe), w(0x408b907034d91e52), w(0xc08ca75ce50fa573), w(0x407462288912631c), w(0x407f2ad27d0ddd3b)]),
+        col(&[w(0xc07393e2bca25850), w(0x4085bb720778e300), w(0x407811431d95a414), w(0xc07982649705c09c), w(0x403d380ae2017b40)]),
+        n(8.0),
+    ]);
+    exact(got, w(0x407567636ac27004));
+}
+
 /// A timeline given out of order is slotted in time order (lane cbn1, run 7, fuzz seed 20261217):
 /// given as 1, 11.5, 3, ..., 8 the last time lies three and a half steps after 8 and takes a
 /// fourth (four of twelve slots missing: #NUM!), with 8.008 for 8 it takes the third; 6.5, 2, 3, 4

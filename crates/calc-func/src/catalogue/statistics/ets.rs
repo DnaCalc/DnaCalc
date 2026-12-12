@@ -163,19 +163,23 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.into_iter().find(|bin| held(bin.0) == most) {
-        // The interval answered must itself hold the most, counted over the bin starts within 10%
-        // of it rather than of its bin's start; otherwise there is no step (Gemini 4 Carbon round
+        // The interval answered must itself hold the most within 10% of it, an interval counting
+        // when it or its bin's start lies there; otherwise there is no step (Gemini 4 Carbon round
         // c-win1, lane cbn1: times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 are #NUM!
-        // in Excel; 6,000 re-asked fuzz rows +28/-0, every measured step set unchanged).
+        // in Excel, bin 7's start 128.93 and interval 129.57 both below 0.9 x 144.94; 6,000 re-asked
+        // fuzz rows +28/-0. Lane cbn1, run 7: times -408.15, -313.24, 29.22, 385.08, 695.43 answer
+        // 342.46, counting the interval 310.35 whose bin starts at 306.69, below 0.9 x 342.46, and
+        // -258.09, -5.46, 220.12, 446.84, 924.76 answer 225.59 counting the start 243.61 of the
+        // interval 252.62; fuzz seed 20261217 CONFINT +19/-0, every other set unchanged).
         let interval = bin.2;
-        let around: usize = filled
+        let near = |x: f64| x >= 0.9 * interval && x <= 1.1 * interval;
+        let around = intervals
             .iter()
-            .filter(|other| {
-                let x = start(other.0);
-                x >= 0.9 * interval && x <= 1.1 * interval
+            .filter(|&&d| {
+                let k = ((d - minimum) / width).floor();
+                k <= bins && (near(d) || near(start(k)))
             })
-            .map(|other| other.1)
-            .sum();
+            .count();
         return (around >= most).then_some(interval);
     }
     // An empty bin's start answers only when its window holds three or more filled bins, not the
