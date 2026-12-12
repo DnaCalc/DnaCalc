@@ -57,6 +57,13 @@ pub fn ceiling_math_kernel(
     mode: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     let significance = significance.abs();
+    // A subnormal significance is a zero divisor to Excel's quotient (dc-hlpbw): the ceilings
+    // answer 0 for a zero number before they divide and #DIV/0! otherwise (Excel 16.0.20625,
+    // Touchstone 2026-12-12: CEILING.MATH, CEILING.PRECISE and ISO.CEILING of 0 with each of six
+    // computed subnormals, either sign, are 0; of 1.5, -8.1, 1e-300 or a subnormal, #DIV/0!).
+    if significance.is_subnormal() {
+        return if number == 0.0 { Ok(0.0) } else { Err(WorksheetErrorCode::Div0) };
+    }
     if significance == 0.0 {
         return Ok(0.0);
     }
@@ -76,6 +83,12 @@ pub fn floor_math_kernel(
     mode: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     let significance = significance.abs();
+    // The floors divide first: a subnormal significance is #DIV/0! for every number, 0 included
+    // (dc-hlpbw, Excel 16.0.20625, Touchstone 2026-12-12: FLOOR.MATH and FLOOR.PRECISE of 0,
+    // 1.5, -8.1, 1e-300 and subnormals with each of six computed subnormals).
+    if significance.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
+    }
     if significance == 0.0 {
         return Ok(0.0);
     }
@@ -104,6 +117,23 @@ pub fn floor_precise_kernel(number: f64, significance: f64) -> Result<f64, Works
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // dc-hlpbw (Excel 16.0.20625, Touchstone 2026-12-12): a subnormal significance is a zero
+    // divisor; the ceilings answer a zero number first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_subnormal_significance_divides_as_zero() {
+        let tiny = f64::from_bits(1);
+        let largest = f64::from_bits(0x000f_ffff_ffff_ffff);
+        for s in [tiny, -tiny, largest, -largest] {
+            assert_eq!(ceiling_math_kernel(0.0, s, 0.0), Ok(0.0));
+            assert_eq!(ceiling_math_kernel(1.5, s, 1.0), Err(WorksheetErrorCode::Div0));
+            assert_eq!(ceiling_precise_kernel(-8.1, s), Err(WorksheetErrorCode::Div0));
+            assert_eq!(iso_ceiling_kernel(0.0, s), Ok(0.0));
+            assert_eq!(floor_math_kernel(0.0, s, 0.0), Err(WorksheetErrorCode::Div0));
+            assert_eq!(floor_precise_kernel(1e-300, s), Err(WorksheetErrorCode::Div0));
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

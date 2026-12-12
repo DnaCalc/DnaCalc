@@ -111,6 +111,18 @@ pub fn erfc_precise_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
 }
 
 pub fn gamma_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
+    // A subnormal divides as zero: #DIV/0!, except a negative one whose magnitude is below
+    // 2^-1026, the place Excel's negation loses a subnormal (`excel_hi16_zero`), which is the
+    // pole at 0: #NUM! (dc-hlpbw, Excel 16.0.20625, Touchstone 2026-12-12: 2^-k for k = 1023 to
+    // 1074 #DIV/0!; -2^-k #DIV/0! for k <= 1026 and #NUM! for k >= 1027; -(2^-1026 - 2^-1074)
+    // #NUM!, -(2^-1026 + 2^-1074) #DIV/0!).
+    if x.is_subnormal() {
+        return if x < 0.0 && crate::catalogue::excel_hi16_zero(-x) {
+            Err(WorksheetErrorCode::Num)
+        } else {
+            Err(WorksheetErrorCode::Div0)
+        };
+    }
     if !x.is_finite() || has_gamma_pole(x) || x.is_subnormal() {
         return Err(WorksheetErrorCode::Num);
     }
@@ -2616,7 +2628,7 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn gamma_tiny_inputs_record_known_gaps_and_reject_subnormals() {
+    fn gamma_tiny_inputs_record_known_gaps_and_divide_by_subnormals() {
         assert_recorded_bits(
             "GAMMA(1e-16)",
             gamma_kernel(1e-16).unwrap(),
@@ -2635,13 +2647,28 @@ mod tests {
             (1.0_f64 / 1e-20).to_bits(),
             0x4415af1d78b58c40,
         );
+        // Excel 16.0.20625 (Touchstone 2026-12-12, dc-hlpbw): a positive subnormal is #DIV/0!; a
+        // negative one #DIV/0! from magnitude 2^-1026 and #NUM! below it.
         assert_eq!(
             gamma_kernel(f64::from_bits(1)),
-            Err(WorksheetErrorCode::Num)
+            Err(WorksheetErrorCode::Div0)
         );
         assert_eq!(
             gamma_kernel(f64::from_bits(0x000f_ffff_ffff_ffff)),
+            Err(WorksheetErrorCode::Div0)
+        );
+        assert_eq!(gamma_kernel(-f64::from_bits(1)), Err(WorksheetErrorCode::Num));
+        assert_eq!(
+            gamma_kernel(-f64::from_bits(0x0000_ffff_ffff_ffff)),
             Err(WorksheetErrorCode::Num)
+        );
+        assert_eq!(
+            gamma_kernel(-f64::from_bits(0x0001_0000_0000_0000)),
+            Err(WorksheetErrorCode::Div0)
+        );
+        assert_eq!(
+            gamma_kernel(-f64::from_bits(0x000f_ffff_ffff_ffff)),
+            Err(WorksheetErrorCode::Div0)
         );
     }
 

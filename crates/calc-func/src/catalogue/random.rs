@@ -106,6 +106,15 @@ ported_shared_family! {
             }
             cells.push(row);
         }
+        // Equal bounds give the bound itself, a subnormal one too (dc-hlpbw, Excel 16.0.20625,
+        // Touchstone 2026-12-12: RANDARRAY(1,1,-(2^-1022 - 2^-1074),-(2^-1022 - 2^-1074)) is
+        // 0x800fffffffffffff); a draw in the subnormal range is not measured.
+        if max == min && min.is_subnormal() {
+            let value = crate::value::CalcValue::number(min);
+            return crate::value::CalcArray::from_rows(vec![vec![value; cols as usize]; rows as usize])
+                .map(crate::value::CalcValue::array)
+                .ok_or_else(|| s.not_modelled(None));
+        }
         out_matrix(s, &cells)
     }
 }

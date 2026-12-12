@@ -267,7 +267,12 @@ ported_shared_family! {
             // SERIESSUM shares the integer power graph but discards a
             // fractional power of a negative base. It does not accept POWER's
             // odd-root extension. The power is evaluated even for a zero coefficient.
-            let power = if x < 0.0 && exponent.fract() != 0.0 {
+            // A zero power of a nonzero base is 1, a subnormal base too, where POWER answers
+            // #NUM! below 2^-1026 (dc-hlpbw, Excel 16.0.20625, Touchstone 2026-12-12:
+            // SERIESSUM(2^-1074,0,0,{1,2}) is 3, POWER(2^-1074,0) and SERIESSUM(0,0,1,{1,2}) #NUM!).
+            let power = if exponent == 0.0 && x != 0.0 {
+                1.0
+            } else if x < 0.0 && exponent.fract() != 0.0 {
                 0.0
             } else {
                 k::power_fn::power_kernel(x, exponent).map_err(|_| Exit::Error(WorksheetErrorCode::Num))?

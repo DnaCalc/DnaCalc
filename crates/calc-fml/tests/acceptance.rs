@@ -6490,17 +6490,35 @@ mod l3;
 #[path = "acceptance/ww28_criteria.rs"]
 mod ww28_criteria;
 
-// dc-sm6hg, dc-om0ag: lookups given an array of match types or indexes, and LOOKUP reading past
-// a short result reference, as Excel answered 172 Touchstone probes; in `acceptance/lookup_arrays.rs`.
+// Touchstone sheet-case probes replayed through calc_fml::evaluate, one fixture per question
+// (`tests/fixtures/sheet_probes/`); the cases are in `acceptance/sheet_probes.rs`.
 
-#[path = "acceptance/lookup_arrays.rs"]
-mod lookup_arrays;
+#[path = "acceptance/sheet_probes.rs"]
+mod sheet_probes;
 
-/// Native-only: none; the replies are embedded. Every probe calculates to the cell Excel showed.
+/// Native-only: none; the replies are embedded. dc-sm6hg, dc-om0ag, dc-30rkz: lookups given an
+/// array of match types or indexes, LOOKUP reading past a short result reference and TRIMRANGE's
+/// spills calculate to the cell Excel showed (217 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
-fn lookup_arrays__probes_match_excel() {
-    lookup_arrays::probes_match_excel();
+fn sheet_probes__lookup_arrays() {
+    sheet_probes::lookup_arrays();
+}
+
+/// Native-only: none; the replies are embedded. dc-9k8rt: the variance family and its siblings
+/// over values whose squares overflow calculate to the cell Excel showed (846 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__variance_edges() {
+    sheet_probes::variance_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-hlpbw: functions given a computed subnormal
+/// argument calculate to the cell Excel showed (560 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__subnormal_arguments() {
+    sheet_probes::subnormal_arguments();
 }
 
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.

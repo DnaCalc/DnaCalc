@@ -90,6 +90,17 @@ impl Book {
         formula: &str,
         at: &str,
     ) -> Result<Result<CalcValue, EvalFault>, CompileError> {
+        self.eval_drawing(form, formula, at, None)
+    }
+
+    /// As [`Book::eval_in`], with `random` as the random stream RAND and its relatives draw from.
+    pub(super) fn eval_drawing(
+        &mut self,
+        form: FormulaForm,
+        formula: &str,
+        at: &str,
+        random: Option<&mut dyn calc_fml::RandomSource>,
+    ) -> Result<Result<CalcValue, EvalFault>, CompileError> {
         let anchor = FormulaAnchor::new(self.at(at));
         let plan = compile_with(
             &parse_formula(formula),
@@ -109,6 +120,9 @@ impl Book {
             calc_fml::ReadRequest::DEPENDENCY,
         )
         .with_catalog(&self.catalog);
+        if let Some(random) = random {
+            services = services.with_random(random);
+        }
         Ok(evaluate(
             EvalFrame::new(&instance, &mut scratch),
             &mut services,

@@ -24,9 +24,6 @@ pub fn variance_from_values(
     if values.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
-    if matches!(divisor, VarianceDivisor::Sample) && values.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
 
     // dc-j9k.13: the raw-moment identities have different store boundaries
     // for sample and population. Every arithmetic assignment stores from
@@ -45,6 +42,13 @@ pub fn variance_from_values(
     // centered pass, even when centering would give zero (dc-ji5zf).
     if !numerator.is_finite() {
         return Err(WorksheetErrorCode::Num);
+    }
+    // The sample forms count their values after the moments: one value whose square overflows
+    // is #NUM!, any other #DIV/0! (dc-9k8rt, Excel 16.0.20625, Touchstone 2026-12-12: STDEV,
+    // STDEV.S, VAR, VAR.S, STDEVA and VARA of one value are #NUM! from 1.3407807929942597e154,
+    // the first double whose square overflows, and #DIV/0! at 1.3407807929942596e154).
+    if matches!(divisor, VarianceDivisor::Sample) && values.len() < 2 {
+        return Err(WorksheetErrorCode::Div0);
     }
     let denom = match divisor {
         VarianceDivisor::Population => count,
@@ -109,5 +113,17 @@ mod tests {
     fn sample_variance_requires_two_values() {
         let err = variance_from_values(&[1.0], VarianceDivisor::Sample).unwrap_err();
         assert_eq!(err, WorksheetErrorCode::Div0);
+    }
+
+    // dc-9k8rt (Excel 16.0.20625, Touchstone 2026-12-12): one value whose square overflows is
+    // #NUM! before the count; the double below the first such value is #DIV/0!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn one_value_whose_square_overflows_is_num() {
+        let sample = |x: f64| variance_from_values(&[x], VarianceDivisor::Sample).unwrap_err();
+        assert_eq!(sample(1.3407807929942596e154), WorksheetErrorCode::Div0);
+        assert_eq!(sample(1.3407807929942597e154), WorksheetErrorCode::Num);
+        assert_eq!(sample(-2e154), WorksheetErrorCode::Num);
+        assert_eq!(sample(f64::MAX), WorksheetErrorCode::Num);
     }
 }

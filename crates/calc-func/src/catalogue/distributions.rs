@@ -269,7 +269,7 @@ ported_shared_family! {
         let beta = num_with_subnormal(s, a, 2)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
-    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
+    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(super::kit::num_with_subnormal(s, a, 0)?)) }
     59 gammaln |s, a, sv| { out(s, sd::gammaln_kernel(num_with_subnormal(s, a, 0)?)) }
     60 gammaln_precise |s, a, sv| {
         out(s, sd::gammaln_precise_kernel(num_with_subnormal(s, a, 0)?))
