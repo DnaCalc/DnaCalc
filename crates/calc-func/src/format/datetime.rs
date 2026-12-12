@@ -282,8 +282,9 @@ pub(super) fn render_with_datetime_tokens(
             _ => None,
         })
         .unwrap_or(0);
+    // At most three places (Excel 16.0.20625: TEXT(0.004, "Y.0000") is #VALUE!).
     if places > 3 {
-        return Err(NotModelled);
+        return Err(Value);
     }
     let time = TimeParts::from_serial(value, places as u32);
     let serial = time.elapsed_seconds.div_euclid(86_400);
@@ -985,23 +986,14 @@ fn tokenize_datetime_format(
             continue;
         }
 
-        // Fractional seconds follow a second or a year token (Excel 16.0.20625 en-ZA:
-        // TEXT(1234.5678, "b.0") is 46.9, TEXT(0.004, "Y.0") is 00.6).
+        // After any date token a point and zeros are fractional seconds, literals between them
+        // or not (Excel 16.0.20625 en-ZA: TEXT(1234.5678, "b.0") is 46.9, TEXT(0.004, "Y,.0") is
+        // 00,.6, TEXT(0.004, "d.0") is 0.6).
         if (ch == '.' || ch == decimal)
             && token_chars.get(index + 1) == Some(&'0')
-            && matches!(
-                parts.last(),
-                Some(DateTimePart::Token {
-                    kind: DateTimeTokenKind::Second
-                        | DateTimeTokenKind::ElapsedSecond
-                        | DateTimeTokenKind::Year
-                        | DateTimeTokenKind::EraYear
-                        | DateTimeTokenKind::BuddhistYear,
-                    ..
-                })
-            )
-            && literal.is_empty()
+            && parts.iter().any(|part| matches!(part, DateTimePart::Token { .. }))
         {
+            push_literal(&mut parts, &mut literal);
             let width = token_chars[index + 1..].iter().take_while(|c| **c == '0').count();
             parts.push(DateTimePart::Token {
                 kind: DateTimeTokenKind::SubSecond,
@@ -1009,26 +1001,6 @@ fn tokenize_datetime_format(
                 position: index,
             });
             index += 1 + width;
-            continue;
-        }
-
-        // Minute tokens can have literal trailing decimal zeros.
-        if ch == '.'
-            && decimal == '.'
-            && token_chars.get(index + 1) == Some(&'0')
-            && literal.is_empty()
-            && let Some(DateTimePart::Token { kind, width: 1 | 2, .. }) = parts.last_mut()
-            && matches!(kind, DateTimeTokenKind::Month)
-        {
-            if *kind == DateTimeTokenKind::Month {
-                *kind = DateTimeTokenKind::Minute;
-            }
-            literal.push(ch);
-            index += 1;
-            while token_chars.get(index) == Some(&'0') {
-                literal.push('0');
-                index += 1;
-            }
             continue;
         }
 
@@ -1177,9 +1149,12 @@ fn token_kind(part: &DateTimePart) -> Option<DateTimeTokenKind> {
 }
 
 fn is_time_neighbor(kind: DateTimeTokenKind) -> bool {
+    // A month beside fractional seconds is a minute (Excel 16.0.20625 en-ZA: TEXT(0.004, "m.0")
+    // is 5.6, TEXT(0.004, "yyyy.0 mm") is "1900.6 05").
     matches!(
         kind,
         DateTimeTokenKind::Hour
+            | DateTimeTokenKind::SubSecond
             | DateTimeTokenKind::Second
             | DateTimeTokenKind::ElapsedHour
             | DateTimeTokenKind::ElapsedSecond
