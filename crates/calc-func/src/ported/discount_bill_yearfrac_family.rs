@@ -414,22 +414,27 @@ pub fn tbilleq_kernel(
 ///   TBILLEQ = (-t + sqrt(t*t - (2t - 1) * (1 - 1/p))) / (t - 0.5)
 ///
 /// `year` is 365, except that a 366-day bill (possible only across a Feb 29) uses 366, so t = 1.
-/// The shared staged SQRT resolves the recorded cancellation discrepancy in
-/// the long-bill numerator; all 2,400 TBILLEQ bank outcomes agree at R23.
+/// The square root is the x87 one stored to binary64 (the shared staged SQRT). With a tiny
+/// discount the numerator cancels to a few units of t, so every rounding shows.
 fn tbilleq_long_bill(dsm: f64, discount: f64) -> Result<f64, DiscountBillYearfracEvalError> {
     let num = || DiscountBillYearfracEvalError::Domain(WorksheetErrorCode::Num);
-    let price = 100.0 - discount * 100.0 * dsm / 360.0;
+    // Every step is an x87 operation stored to binary64 (Excel 16.0.20625 through Touchstone,
+    // dc-4cue0): with the reciprocal 1 / p taken in binary64 instead, 18 of 448 long bills with a
+    // discount under 1e-9 came out one unit of the square root off.
+    let price = excel_x87_sub(100.0, excel_x87_div(excel_x87_mul(excel_x87_mul(discount, 100.0), dsm), 360.0));
     if price <= 0.0 {
         return Err(num());
     }
     let year = if dsm == 366.0 { 366.0 } else { 365.0 };
-    let t = dsm / year;
-    let term = 1.0 - 1.0 / (price / 100.0);
-    let disc = t * t - (2.0 * t - 1.0) * term;
+    let t = excel_x87_div(dsm, year);
+    let term = excel_x87_sub(1.0, excel_x87_div(1.0, excel_x87_div(price, 100.0)));
+    let slope = excel_x87_sub(excel_x87_mul(2.0, t), 1.0);
+    let disc = excel_x87_sub(excel_x87_mul(t, t), excel_x87_mul(slope, term));
     if disc < 0.0 {
         return Err(num());
     }
-    Ok((-t + crate::ported::excel_numeric::excel_sqrt_staged(disc)) / (t - 0.5))
+    let root = crate::ported::excel_numeric::excel_sqrt_staged(disc);
+    Ok(excel_x87_div(excel_x87_sub(root, t), excel_x87_sub(t, 0.5)))
 }
 
 pub fn map_discount_bill_yearfrac_error_to_ws(
@@ -670,6 +675,39 @@ mod tests {
         }
         for (settlement, maturity, discount) in [(0.0, 1.0, 4.9e305), (0.0, 100.0, 1e305), (0.0, 100.0, 5.0)] {
             assert!(tbilleq_kernel(settlement, maturity, discount).is_err());
+        }
+    }
+
+    /// dc-4cue0 (Excel 16.0.20625 through Touchstone, lane fxc2): long bills with a tiny discount,
+    /// where the numerator cancels to a few units of t; the 18 of 448 probed rows and the 2 deep-fuzz
+    /// rows that the binary64 reciprocal got wrong.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tbilleq_long_bill_with_a_tiny_discount_matches_excel_bits() {
+        for (settlement, maturity, discount, excel) in [
+            (0.0, 200.0, 9.53868907797087e-13, 9.656085455032688e-13),
+            (0.0, 250.0, 8.445416127608243e-11, 8.562689651975471e-11),
+            (0.0, 250.0, 7.1881492422786254e-12, 7.287561500759324e-12),
+            (0.0, 250.0, 8.015540937756455e-16, 6.003428207232329e-16),
+            (0.0, 300.0, 8.358512778067187e-11, 8.474578485770557e-11),
+            (0.0, 300.0, 4.7677263215116603e-11, 4.833910576782603e-11),
+            (0.0, 300.0, 8.308778752160385e-11, 8.424157352780709e-11),
+            (0.0, 300.0, 2.2648973534681184e-15, 2.069266743769441e-15),
+            (0.0, 358.0, 5.904874661182628e-13, 5.984956120440845e-13),
+            (0.0, 358.0, 1.1308990424330387e-14, 1.1314153159784003e-14),
+            (0.0, 358.0, 7.997660158125343e-14, 8.104628079763643e-14),
+            (0.0, 358.0, 6.17501965816517e-14, 6.257419400615234e-14),
+            (0.0, 364.0, 7.673615246212402e-12, 7.779996420590741e-12),
+            (0.0, 364.0, 4.88071781756003e-13, 4.947618684505849e-13),
+            (0.0, 364.0, 5.547538490215142e-16, 4.465359823561236e-16),
+            (0.0, 364.0, 9.184698641511191e-16, 8.930719647122472e-16),
+            (0.0, 364.0, 5.988468900572165e-16, 4.465359823561236e-16),
+            (0.0, 365.0, 5.226977206631852e-16, 4.440892098500626e-16),
+            (2.0, 360.0, 9.999999999999998e-13, 1.0136557626826893e-12),
+            (0.05, 360.0, 1.0000000000000003e-15, 9.131975301142134e-16),
+        ] {
+            let actual: f64 = tbilleq_kernel(settlement, maturity, discount).unwrap();
+            assert_eq!(actual.to_bits(), f64::to_bits(excel), "TBILLEQ({settlement}, {maturity}, {discount})");
         }
     }
 
