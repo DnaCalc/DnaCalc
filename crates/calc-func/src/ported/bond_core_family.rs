@@ -477,6 +477,12 @@ pub fn yieldmat_kernel(
     let dim = dd(issue, maturity, basis_)?;
     let a = dd(issue, settlement, basis_)?;
     let dsm = excel_x87_sub(dim, a);
+    // No days from settlement to maturity (basis 4, the 30th to the 31st of a month) is 0, whatever
+    // the rate and price (Excel 16.0.20625.20206, lane fxo4 2026-12-12: 2024-01-30, 2023-03-30,
+    // 2024-05-30, 2024-12-30 and 9999-12-30 to the next day, dc-w8azt).
+    if dsm == 0.0 {
+        return Ok(0.0);
+    }
     let dbr = excel_x87_mul(excel_x87_div(dim, b), rate_);
     let accr = excel_x87_mul(excel_x87_div(a, b), rate_);
     let p_norm = excel_x87_div(price, 100.0);
@@ -1778,6 +1784,23 @@ mod tests {
         let md = mduration_kernel(s, m, 0.06, 0.0675, 2.0, Some(0.0)).unwrap();
         close(md, d / (1.0 + 0.0675 / 2.0), 1e-12);
     }
+    /// Excel 16.0.20625.20206 (lane fxo4 2026-12-12, dc-w8azt): no days from settlement to maturity is 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn yieldmat_with_no_days_to_maturity_is_zero() {
+        // Basis 4 from the 30th to the 31st.
+        for (settlement, maturity, issue, rate, price) in [
+            (2958464.0, 2958465.0, 60.0, 0.0525, 100.0),
+            (2958464.0, 2958465.0, 2958463.0, 1e-7, 1.0),
+            (45321.0, 45322.0, 43845.0, 0.05, 99.0),
+            (45656.0, 45657.0, 45627.0, 0.05, 99.0),
+        ] {
+            assert_eq!(yieldmat_kernel(settlement, maturity, issue, rate, price, Some(4.0)).ok(), Some(0.0));
+        }
+        // Basis 0 counts a day there.
+        assert!(yieldmat_kernel(45321.0, 45322.0, 43845.0, 0.05, 99.0, Some(0.0)).unwrap() > 3.0);
+    }
+
     /// W109 YIELDMAT identification pins — live Excel 16.0 build 20131 bits.
     /// Rows: the two former catalog witnesses (basis 1 and 0, previously 1 and
     /// 2 ULP off), and a constructed double-rounding-window row that separates
