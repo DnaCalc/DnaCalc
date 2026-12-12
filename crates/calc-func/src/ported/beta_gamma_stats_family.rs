@@ -36,7 +36,12 @@ pub(crate) fn beta_absorbed_shape_error(alpha: f64, beta: f64, z: f64) -> bool {
     let large = alpha.max(beta);
     let small = alpha.min(beta);
     let coordinate = if alpha > beta { z } else { 1.0 - z };
-    if !large.is_finite() || large + small != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
+    // The shape sum is the x87 one, rounded to 64 bits and then stored: a second shape just above
+    // half an ulp of the first loses its low bits to the first rounding and ties to even back to
+    // the first shape (Excel 16.0.20625.20174, lane fxd1, fuzz seed 1212871: BETA.DIST(z, 5.07e30,
+    // 2^49 + 0.125) is #NUM!, 1.5 * 2^49 answers).
+    let sum = crate::ported::excel_numeric::excel_x87_add(large, small);
+    if !large.is_finite() || sum != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
         return false;
     }
     // Below 40 the failure is the arms' own: the bup shift sum's overflowing coefficients and the
