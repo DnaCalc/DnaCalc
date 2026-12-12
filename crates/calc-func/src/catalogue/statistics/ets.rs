@@ -631,26 +631,34 @@ fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
     slots.iter().map(|&slot| (slot - lowest) as usize).collect()
 }
 
-/// Where a run of missing slots is completed from: the real position of the last time before it,
-/// when a later time anchors the grid (dc-d53zp; lane cbn1, from Excel's answers). Of the times
-/// after the first time beyond the run, the one closest to a whole number of steps from the time
-/// before the run (the earliest on ties) anchors when it lies within a tenth of a step of it; the
-/// time before the run then sits `(t - anchor) / step` from the anchor's slot, the time beyond at its
-/// own slot, and each missing slot interpolates linearly between them. Otherwise (`None`) the
-/// missing slots are the plain average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step
-/// 0.999) complete slot 2 at the fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to
-/// the bit); on each of 236 re-asked fuzz timelines where the completion matters, every anchor was
-/// tried and the one this rule picks reproduces Excel (the next time itself must not anchor: 0.092
-/// of a step from the grid it would give 0.522 where Excel averages; 0.0878 from a later time
-/// anchors, 0.188 does not). On 233 of the 236 the anchor is also the first time of the last run of
-/// three or more times about a step apart (as in `anchored_positions`) when that lies after the gap;
-/// the other three need 690.87 where both take 473.06, a whole step before it (1 ulp). Open: 12 of
-/// the six-point fuzz rows stay 1-2 ulps off; no arithmetic form of the completion moves them.
+/// Where a run of missing slots is completed from: the real position of the first time of the slot
+/// before it, when a later time anchors the grid (dc-d53zp; lane cbn1, from Excel's answers). Of the
+/// times after the first time beyond the run (that first time itself when it is the last time), the
+/// one closest to a whole number of steps from the slot before the run (the earliest on ties)
+/// anchors when it lies within a tenth of a step of it; the slot before the run then sits
+/// `(t - anchor) / step` from the anchor's slot, the time beyond at its own slot, and each missing
+/// slot interpolates linearly between them. Otherwise (`None`) the missing slots are the plain
+/// average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step 0.999) complete slot 2 at the
+/// fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to the bit); on each of 236
+/// re-asked fuzz timelines where the completion matters, every anchor was tried and the one this rule
+/// picks reproduces Excel (the next time itself must not anchor while later times follow: 0.092 of a
+/// step from the grid it would give 0.522 where Excel averages, and times -0.3, 1.6, 3, 4, 5, 6
+/// average; 0.0878 from a later time anchors, 0.188 does not). When the time beyond the run is the
+/// last, it anchors (lane cbn1, run 7: times -492.96, -257.90, 3.27, 459.91, step 235.06, complete
+/// slot 3 at 0.9427/1.9427 of the way from 3.27, Excel's four error statistics to 1e-6, and 2,457
+/// of 27,353 re-asked fuzz rows of seed 20261217 move to Excel's answer, none away). The slot before
+/// the run is measured from its first time, as the walk counts steps (times 0, 100, 149, 253 average
+/// slot 2: 253 lies 0.04 of a step from the grid of 149 but 0.47 from that of 100). On 233 of the
+/// 236 the anchor is also the first time of the last run of three or more times about a step apart
+/// (as in `anchored_positions`) when that lies after the gap; the other three need 690.87 where both
+/// take 473.06, a whole step before it (1 ulp). Open: 12 of the six-point fuzz rows stay 1-2 ulps
+/// off; no arithmetic form of the completion moves them.
 fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<f64> {
-    let previous = slotted.iter().rev().find(|time| time.1 == before)?.0;
+    let previous = slotted.iter().find(|time| time.1 == before)?.0;
     let next = slotted.iter().position(|time| time.1 == after)?;
+    let candidates = if next + 1 == slotted.len() { &slotted[next..] } else { &slotted[next + 1..] };
     let mut closest: Option<(f64, f64, usize)> = None;
-    for &(time, slot) in &slotted[next + 1..] {
+    for &(time, slot) in candidates {
         let steps = (time - previous) / step - (slot - before) as f64;
         let distance = (steps - steps.round()).abs();
         if closest.is_none_or(|best| distance < best.0) {

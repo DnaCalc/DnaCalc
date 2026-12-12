@@ -2800,7 +2800,8 @@ fn ets_unordered_timeline_is_slotted_in_the_order_given() {
 /// 0.999) complete slot 2 at 1002/2001 of the way from 2 to 4.001 (recorded rows, 4.002 and 4.01
 /// alike); times -417.27, 70.17, 315.86, 473.06, 690.87, 913.37 (step 225.74, given out of order)
 /// complete slot 1 from 473.06's grid, where the plain average answers 4% off; with 326.77 for
-/// 315.86 no later time is within a tenth of a step and Excel answers the plain average.
+/// 315.86 no later time is within a tenth of a step and Excel answers the plain average. The slot
+/// before the gap is measured from its first time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_missing_slot_completes_from_an_anchoring_later_time() {
@@ -2827,6 +2828,30 @@ fn ets_missing_slot_completes_from_an_anchoring_later_time() {
     };
     exact(cluster(0x40cf15cccccccccd, 0x4073bdd3a31b520a), w(0x40c49b63280bb0a5));
     exact(cluster(0x40d14c8000000000, 0x40746c416bb11594), w(0x40c620dea7c54812));
+    // The time beyond the gap anchors when it is the last time (lane cbn1, run 7, fuzz seed
+    // 20261217): times -257.90, 459.91, 3.27, -492.96 (step 235.06, given out of order) complete
+    // slot 3 at 0.9427/1.9427 of the way from 3.27 to 459.91.
+    let last = |target: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(target)),
+            col(&[w(0x407ca0dff9823836), w(0x40567b3b07e04650), w(0xc05f62d93124afa4), w(0x407b879904bb740a)]),
+            col(&[w(0xc0701e6995249bbf), w(0x407cbe836415e7f6), w(0x400a2b1e1b13a93f), w(0xc07ecf4b37f64b4f)]),
+        ])
+    };
+    exact(last(0x404c4d829f3034b4), w(0x4069e3c879e56992));
+    exact(last(0x407cbe836415e7f6), w(0x403fb744da7e8e2d));
+    exact(last(0x406c1b43828870cc), w(0x4060be3e8d8c90c7));
+    // While later times follow, the time beyond the gap does not anchor: times -0.3, 1.6, 3, 4, 5, 6
+    // average slot 1 though 1.6 lies a tenth of a step from the grid of -0.3.
+    let average = |target: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(target)),
+            col(&[w(0xc08ecd37f5aa2c64), w(0x40689e34b7efe8ee), w(0x4080dc2e9d71cfb2), w(0x408453f8b558836c), w(0xc083be7ac0961c33), w(0x407ae5f80589f9c0)]),
+            col(&[-0.3, 1.6, 3.0, 4.0, 5.0, 6.0]),
+        ])
+    };
+    exact(average(0x4053e00000000000), w(0x40c68bf241d6dbfa));
+    exact(average(0x403299999999999a), w(0x40a1996145bca75a));
 }
 
 /// Three or more distinct intervals within 4% of the shortest give the shortest as the step, even
