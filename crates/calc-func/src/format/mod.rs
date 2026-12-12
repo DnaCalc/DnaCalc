@@ -3518,6 +3518,12 @@ mod tests {
             assert_eq!(t(1.0, code), Err(Failure::Value), "TEXT(1, {code:?})");
         }
         assert_eq!(t(0.004, "Y.0000"), Err(Failure::Value));
+        // A time that rounds past 9999-12-31 is #VALUE! (smart fuzz seed 20261241).
+        let last_half_second = 2958465.999994213;
+        assert_eq!(t(last_half_second, "[$-407]mmmm"), Err(Failure::Value));
+        assert_eq!(t(last_half_second, "s"), Err(Failure::Value));
+        assert_eq!(t(2958465.9999942, "mmmm"), Ok("December".to_owned()));
+        assert_eq!(t(last_half_second, "[h]"), Ok("71003184".to_owned()));
         for (code, excel) in [
             ("\"@\"", "a"),
             (" *@", "a"),
