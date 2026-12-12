@@ -133,6 +133,7 @@ pub use pinned::PinnedCalculation;
 pub use random::{MAX_RECORDED_RANDOM_DRAWS, RandomDrawEvidence};
 pub use read::{
     CachedReadLease, ObservedEvaluation, ReadObserver, Unobserved, resolve_reference_text,
+    unbound_sheet_names,
 };
 pub use recalc::{
     RecalcFailure, RecalcProgress, RecalcWork, StartError, WorkBudget, begin_recalc,
