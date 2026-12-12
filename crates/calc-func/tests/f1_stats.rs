@@ -2841,6 +2841,16 @@ fn ets_missing_slot_completes_from_an_anchoring_later_time() {
     exact(last(0x404c4d829f3034b4), w(0x4069e3c879e56992));
     exact(last(0x407cbe836415e7f6), w(0x403fb744da7e8e2d));
     exact(last(0x406c1b43828870cc), w(0x4060be3e8d8c90c7));
+    // The gap then interpolates in time, v0 + ((v1 - v0)(t - t0)) / (t1 - t0), with 3.2721 for 3.27
+    // three ulps from the slot-position form.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x404c4d829f3034b4)),
+            col(&[w(0x407ca0dff9823836), w(0x40567b3b07e04650), w(0xc05f62d93124afa4), w(0x407b879904bb740a)]),
+            col(&[w(0xc0701e6995249bbf), w(0x407cbe836415e7f6), w(0x400a2d1e1b13a93f), w(0xc07ecf4b37f64b4f)]),
+        ]),
+        w(0x4069e3c810567f6d),
+    );
     // While later times follow, the time beyond the gap does not anchor: times -0.3, 1.6, 3, 4, 5, 6
     // average slot 1 though 1.6 lies a tenth of a step from the grid of -0.3.
     let average = |target: u64| {

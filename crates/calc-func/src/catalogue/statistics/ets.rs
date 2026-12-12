@@ -559,10 +559,18 @@ fn prepare(
             preparation_exact = false;
         }
         for j in 1..gap {
-            if let Some(origin) = anchored {
-                let fraction = ((pair[0] + j) as f64 - origin) / (pair[1] as f64 - origin);
-                completed.push(values[i] + (values[i + 1] - values[i]) * fraction);
-                continue;
+            match anchored {
+                Some(Completion::Positions(origin)) => {
+                    let fraction = ((pair[0] + j) as f64 - origin) / (pair[1] as f64 - origin);
+                    completed.push(values[i] + (values[i + 1] - values[i]) * fraction);
+                    continue;
+                }
+                Some(Completion::Times { previous, next }) => {
+                    let time = next - (pair[1] - (pair[0] + j)) as f64 * step;
+                    completed.push(values[i] + ((values[i + 1] - values[i]) * (time - previous)) / (next - previous));
+                    continue;
+                }
+                None => {}
             }
             if completion != 0.0 {
                 let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
@@ -646,14 +654,24 @@ fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
 /// average; 0.0878 from a later time anchors, 0.188 does not). When the time beyond the run is the
 /// last, it anchors (lane cbn1, run 7: times -492.96, -257.90, 3.27, 459.91, step 235.06, complete
 /// slot 3 at 0.9427/1.9427 of the way from 3.27, Excel's four error statistics to 1e-6, and 2,457
-/// of 27,353 re-asked fuzz rows of seed 20261217 move to Excel's answer, none away). The slot before
+/// of 27,353 re-asked fuzz rows of seed 20261217 move to Excel's answer, none away); the missing
+/// slots then interpolate in time, `v0 + ((v1 - v0)(t - t0)) / (t1 - t0)` with `t` the slot's time on
+/// the last time's grid (598 more of those rows to the bit, where the slot-position form is 1-7 ulps
+/// off; with a later anchor the slot-position form is the one exact to the bit). The slot before
 /// the run is measured from its first time, as the walk counts steps (times 0, 100, 149, 253 average
 /// slot 2: 253 lies 0.04 of a step from the grid of 149 but 0.47 from that of 100). On 233 of the
 /// 236 the anchor is also the first time of the last run of three or more times about a step apart
 /// (as in `anchored_positions`) when that lies after the gap; the other three need 690.87 where both
 /// take 473.06, a whole step before it (1 ulp). Open: 12 of the six-point fuzz rows stay 1-2 ulps
 /// off; no arithmetic form of the completion moves them.
-fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<f64> {
+enum Completion {
+    /// The real position of the slot before the run on the anchor's grid.
+    Positions(f64),
+    /// The time beyond the run anchors itself: interpolate in time between the two times.
+    Times { previous: f64, next: f64 },
+}
+
+fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<Completion> {
     let previous = slotted.iter().find(|time| time.1 == before)?.0;
     let next = slotted.iter().position(|time| time.1 == after)?;
     let candidates = if next + 1 == slotted.len() { &slotted[next..] } else { &slotted[next + 1..] };
@@ -666,7 +684,13 @@ fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step
         }
     }
     let (distance, anchor, slot) = closest?;
-    (distance <= 0.1).then(|| slot as f64 + (previous - anchor) / step)
+    if distance > 0.1 {
+        return None;
+    }
+    if slot == after {
+        return Some(Completion::Times { previous, next: anchor });
+    }
+    Some(Completion::Positions(slot as f64 + (previous - anchor) / step))
 }
 
 /// The slots of a timeline given out of order: its distinct times are placed in the order given,
