@@ -594,7 +594,23 @@ pub(crate) fn shifted_spaced_date(
     let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
     let month = month_named(&rest[..letters].to_ascii_lowercase()).ok_or(Unread::NotModelled)?;
     let tail = &rest[letters..];
-    let parts: Vec<&str> = tail.strip_prefix(' ').ok_or(Unread::NotModelled)?.split(' ').collect();
+    // After the month a hyphen or a slash before a digit or a space separates as a space does
+    // (" 3 jan 12:00-5" reads as " 3 jan 12:00 5"), spaces count once (" 3 jan  12:00.5"), and an
+    // empty fraction is none (" 3 jan 12:00." reads as " 3 jan 12:00").
+    let tail = tail.strip_prefix(' ').ok_or(Unread::NotModelled)?;
+    let spaced: String = tail
+        .char_indices()
+        .map(|(at, c)| {
+            let next = tail[at + c.len_utf8()..].chars().next();
+            if matches!(c, '-' | '/') && next.is_some_and(|n| n == ' ' || n.is_ascii_digit()) { ' ' } else { c }
+        })
+        .collect();
+    let bare = |part: &str| part.bytes().all(|b| b.is_ascii_digit() || b == b':');
+    let parts: Vec<&str> = spaced
+        .split(' ')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.strip_suffix('.').filter(|time| !time.is_empty() && bare(time)).unwrap_or(part))
+        .collect();
     let marker = |part: &str| match part.to_ascii_lowercase().as_str() {
         "a" | "am" => Some((1i64 << 32) - 22),
         "p" | "pm" => Some((1i64 << 32) - 21),
@@ -608,6 +624,74 @@ pub(crate) fn shifted_spaced_date(
             })
             .collect()
     };
+    // A time part holding anything but digits, colons, dots, hyphens and slashes is #VALUE!
+    // (" 3 jan 12:00pm", " 3 jan 12:00;5", " 3 jan 12:00,5", " 3 jan 12:00 5x").
+    if parts.iter().any(|part| {
+        marker(part).is_none() && part.bytes().any(|b| !(b.is_ascii_digit() || b":.-/".contains(&b)))
+    }) {
+        return Err(Unread::Rejected);
+    }
+    // The time, joined across spaces next to its dot, and a number after it (dc-3bdic, Excel
+    // 16.0.20625 through Touchstone, lane fxo3, 2026-12-12): the number takes the next place and
+    // ends the time, so no place holds -10000 (" 3 jan 12:00 5" is 3 Jan 2012 0:05,
+    // " 3 jan 12:00:30 5" 3 Jan 2012 0:30:05); after a fraction it is that many of the fraction's
+    // last digit's units (" 3 jan 12:00.5 7" is 5.7 seconds past midnight, " 3 jan 12:00.25 5"
+    // 25.05). Numbers after it do not count; anything else after it, or a number of seven digits,
+    // is #VALUE!.
+    let marked = parts.last().is_some_and(|part| marker(part).is_some());
+    // With an AM/PM marker a fraction or a number after the time is #VALUE! (" 3 jan 12:00.5 pm",
+    // " 3 jan 12:00 .5 pm", " 3 jan 12:00 5 pm").
+    if marked && (parts.len() > 2 || parts.iter().any(|part| part.contains('.'))) {
+        return Err(Unread::Rejected);
+    }
+    if !marked && let Some((first, rest)) = parts.split_first() {
+        let mut time = String::from(*first);
+        let mut used = 0;
+        for part in rest {
+            if !(part.starts_with('.') || time.ends_with('.')) {
+                break;
+            }
+            time.push_str(part);
+            used += 1;
+        }
+        let after = &rest[used..];
+        let follow = match after.split_first() {
+            None => None,
+            Some((number, others)) => {
+                if !number.bytes().all(|b| b.is_ascii_digit())
+                    || !others.iter().all(|o| o.bytes().all(|b| b.is_ascii_digit()))
+                    || number.len() >= 7
+                {
+                    return Err(Unread::Rejected);
+                }
+                if number.len() > 3 {
+                    return Err(Unread::NotModelled);
+                }
+                Some(number.parse::<i64>().unwrap_or(0))
+            }
+        };
+        if time.contains('.') {
+            return shifted_fraction(&time, follow, day, month, now);
+        }
+        if let Some(number) = follow {
+            if !time.contains(':') {
+                return Err(Unread::Rejected);
+            }
+            let fields = numbers(&time).ok_or(Unread::Rejected)?;
+            if fields.iter().skip(1).any(|&(_, len)| len > 2) {
+                return Err(Unread::NotModelled);
+            }
+            let (hours, minutes, seconds) = match fields.as_slice() {
+                [_, (hours, _)] => (*hours, number, 0),
+                [_, (hours, _), (minutes, _)] => (*hours, *minutes, number),
+                _ => return Err(Unread::NotModelled),
+            };
+            let year = shifted_year(fields[0])?;
+            let date = serial_1900(year, month, day)?;
+            let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
+            return Ok(total as f64 / 86_400.0);
+        }
+    }
     let (fields, marked) = match parts.as_slice() {
         [only] => match marker(only) {
             Some(value) => (Vec::new(), Some(value)),
@@ -635,17 +719,8 @@ pub(crate) fn shifted_spaced_date(
         return Err(Unread::NotModelled);
     }
     let year = match fields.first() {
-        None => {
-            let now = now.ok_or(Unread::NotModelled)?;
-            if !(0.0..2_958_466.0).contains(&now) {
-                return Err(Unread::NotModelled);
-            }
-            ymd_1900(now.trunc() as i64).0
-        }
-        Some(&(year, 1 | 2)) if year < 30 => 2000 + year,
-        Some(&(year, 1 | 2)) => 1900 + year,
-        Some(&(year, 4)) => year,
-        Some(_) => return Err(Unread::Rejected),
+        None => clock_year(now)?,
+        Some(&field) => shifted_year(field)?,
     };
     let mut slots: Vec<i64> = fields.iter().skip(1).map(|&(value, _)| value).collect();
     slots.extend(marked);
@@ -656,6 +731,73 @@ pub(crate) fn shifted_spaced_date(
     let date = serial_1900(year, month, day)?;
     let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
     Ok(seconds as f64 / 86_400.0)
+}
+
+/// A [`shifted_spaced_date`] whose time ends in a fraction (dc-3bdic, Excel 16.0.20625 through
+/// Touchstone, lane fxo3, 2026-12-12): the fraction's digits, read as a whole number, are the
+/// seconds, and the fields before it move one place on, so " 3 jan 12:30.5" is 3 Jan 2012 0:30:05,
+/// " 3 jan 12:00:30.25" 3 Jan 2012 0:30:25 and " 3 jan 12:00.123" 123 seconds past midnight,
+/// without a field holding -10000 and without a range check on the serial. A `follow` number adds
+/// that many units of the fraction's last digit. An empty first field is this year
+/// (" 3 jan :00.5"); another empty field, a fourth field, a second dot, a first field of three or
+/// more than four digits, a later field of more than two, or an AM/PM marker after the fraction
+/// are #VALUE!, and so are two fields beyond their range (hours from 24, minutes or seconds from
+/// 60), as for a time ([`time_at`]).
+fn shifted_fraction(
+    time: &str,
+    follow: Option<i64>,
+    day: i64,
+    month: i64,
+    now: Option<f64>,
+) -> Result<f64, Unread> {
+    let (clock, digits) = time.split_once('.').ok_or(Unread::NotModelled)?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !clock.contains(':') {
+        return Err(Unread::Rejected);
+    }
+    let fields: Vec<&str> = clock.split(':').collect();
+    if fields.len() > 3
+        || fields[1..].iter().any(|f| f.is_empty() || f.len() > 2)
+        || !fields.iter().all(|f| f.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(Unread::Rejected);
+    }
+    if digits.len() > 18 {
+        return Err(Unread::NotModelled);
+    }
+    let value = |f: &str| f.parse::<i64>().unwrap_or(0);
+    let (hours, minutes) = match fields.as_slice() {
+        [_, minutes] => (0, value(minutes)),
+        [_, hours, minutes] => (value(hours), value(minutes)),
+        _ => return Err(Unread::Rejected),
+    };
+    let seconds = value(digits);
+    if [hours >= 24, minutes >= 60, seconds >= 60].iter().filter(|&&over| over).count() >= 2 {
+        return Err(Unread::Rejected);
+    }
+    let year = if fields[0].is_empty() {
+        clock_year(now)?
+    } else {
+        shifted_year((value(fields[0]), fields[0].len()))?
+    };
+    let date = serial_1900(year, month, day)?;
+    // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
+    // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
+    let mut whole = (hours * 3_600 + minutes * 60 + seconds) as f64;
+    if let Some(number) = follow {
+        whole += number as f64 / 10f64.powi(digits.len() as i32);
+    }
+    Ok(date as f64 + whole / 86_400.0)
+}
+
+/// The year a [`shifted_spaced_date`]'s first field names: two digits or one in 1930..=2029, four
+/// as written; three or more than four are #VALUE!.
+fn shifted_year((year, len): (i64, usize)) -> Result<i64, Unread> {
+    match len {
+        1 | 2 if year < 30 => Ok(2000 + year),
+        1 | 2 => Ok(1900 + year),
+        4 => Ok(year),
+        _ => Err(Unread::Rejected),
+    }
 }
 
 fn month_named(word: &str) -> Option<i64> {
@@ -673,12 +815,11 @@ fn month_named(word: &str) -> Option<i64> {
         "november",
         "december",
     ];
-    if word == "sept" {
-        return Some(9);
-    }
+    // Any start of a name from its third letter (Excel 16.0.20625, dc-3bdic: "janu", "febru",
+    // "septe", "decemb" read; "ju", "juni", "januaryy" do not).
     NAMES
         .iter()
-        .position(|name| *name == word || (word.len() == 3 && name.starts_with(word)))
+        .position(|name| word.len() >= 3 && name.starts_with(word))
         .map(|at| at as i64 + 1)
 }
 
@@ -938,7 +1079,12 @@ fn valid_day(year: i64, month: i64, day: i64) -> bool {
 
 /// The calculation's year, from its clock.
 fn this_year(context: &ReadContext<'_>) -> Result<i64, Unread> {
-    let now = context.now.ok_or(Unread::NotModelled)?;
+    clock_year(context.now)
+}
+
+/// The year of the clock `now`; not modelled without a clock or outside the serial range.
+fn clock_year(now: Option<f64>) -> Result<i64, Unread> {
+    let now = now.ok_or(Unread::NotModelled)?;
     if !(0.0..2_958_466.0).contains(&now) {
         return Err(Unread::NotModelled);
     }

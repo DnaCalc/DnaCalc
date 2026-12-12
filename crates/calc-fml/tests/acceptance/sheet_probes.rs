@@ -308,6 +308,47 @@ pub(super) fn date_time_texts() {
     );
 }
 
+pub(super) fn spaced_date_fractions() {
+    // The texts without a year are in the year of the worker's clock (asked 2026-12-12).
+    let asked = calc_func::locale::CalcEnvironment { now: Some(46368.5), ..worker_environment() };
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/spaced_date_fractions.json"),
+        138,
+        &[],
+        Some(asked),
+    );
+}
+
+pub(super) fn spaced_date_fractions_2() {
+    let asked = calc_func::locale::CalcEnvironment { now: Some(46368.5), ..worker_environment() };
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/spaced_date_fractions_2.json"),
+        128,
+        &known(include_str!("../fixtures/sheet_probes/spaced_date_fractions_2.known.tsv")),
+        Some(asked),
+    );
+}
+
+pub(super) fn spaced_date_fractions_3() {
+    let asked = calc_func::locale::CalcEnvironment { now: Some(46368.5), ..worker_environment() };
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/spaced_date_fractions_3.json"),
+        94,
+        &known(include_str!("../fixtures/sheet_probes/spaced_date_fractions_3.known.tsv")),
+        Some(asked),
+    );
+}
+
+pub(super) fn spaced_date_fractions_4() {
+    let asked = calc_func::locale::CalcEnvironment { now: Some(46368.5), ..worker_environment() };
+    check_in(
+        include_bytes!("../fixtures/sheet_probes/spaced_date_fractions_4.json"),
+        42,
+        &[],
+        Some(asked),
+    );
+}
+
 pub(super) fn paired_edges() {
     check(include_bytes!("../fixtures/sheet_probes/paired_edges.json"), 88, &[]);
 }

@@ -6564,6 +6564,33 @@ fn sheet_probes__date_time_texts() {
     sheet_probes::date_time_texts();
 }
 
+/// Native-only: none; the replies are embedded. dc-3bdic: a day and a month name after a leading
+/// space followed by a time with a fraction coerce as Excel reads them, and VALUE reads them as a
+/// date and a time (138 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions() {
+    sheet_probes::spaced_date_fractions();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_2() {
+    sheet_probes::spaced_date_fractions_2();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_3() {
+    sheet_probes::spaced_date_fractions_3();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_4() {
+    sheet_probes::spaced_date_fractions_4();
+}
+
 /// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
 /// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
