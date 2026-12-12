@@ -29,7 +29,12 @@ pub(super) struct Book {
 
 impl Book {
     pub(super) fn new() -> Self {
-        let mut catalog = LoggingCatalog::new(&["Sheet1", "Sheet2"]);
+        Book::with_sheets(&["Sheet1", "Sheet2"])
+    }
+
+    /// A book of these sheets, in order; an address without a sheet names the first.
+    pub(super) fn with_sheets(names: &[&'static str]) -> Self {
+        let mut catalog = LoggingCatalog::new(names);
         catalog.names = Some(Default::default());
         let reader = RunReader {
             spills: Some(Default::default()),
@@ -42,7 +47,7 @@ impl Book {
     fn at(&self, address: &str) -> CellKey {
         match address.split_once('!') {
             Some((sheet, cell)) => cell_at(self.catalog.id(sheet), cell),
-            None => cell_at(self.catalog.id("Sheet1"), address),
+            None => cell_at(self.catalog.sheets[0].1, address),
         }
     }
 

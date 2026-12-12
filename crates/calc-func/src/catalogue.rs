@@ -220,6 +220,12 @@ impl CatalogueEntry {
         self.parameters[self.parameter_index(index)].class
     }
 
+    /// Whether argument `index`, which the arity admits, is lifted over an array though it may
+    /// take a reference ([`calc_catalogue::Parameter::lifts_arrays`]).
+    pub(crate) fn lifts_arrays(&self, index: usize) -> bool {
+        self.parameters[self.parameter_index(index)].lifts_arrays
+    }
+
     /// The entry class of argument `index`, which the arity admits: its group's parameter's when
     /// it lies in a repeating group beyond the named parameters, else the last named one's.
     pub(crate) fn entry_class(&self, index: usize) -> EntryClass {
@@ -651,6 +657,12 @@ impl<'c> FunctionCallTarget<'c> {
         (index < self.entry.arity.max).then(|| self.entry.parameter_class(index))
     }
 
+    /// Whether argument `index` is lifted over an array as a value argument is while a reference
+    /// reaches the entry whole ([`calc_catalogue::Parameter::lifts_arrays`]).
+    pub fn lifts_arrays(self, index: usize) -> bool {
+        self.parameter_class(index).is_some() && self.entry.lifts_arrays(index)
+    }
+
     /// The measured legacy rule for a parameter, including repeated parameters.
     pub fn legacy_place(self, index: usize) -> Option<LegacyPlace> {
         if matches!(
@@ -903,6 +915,7 @@ mod shared_declaration_equivalence {
                 entry: super::EntryClass::Any,
                 legacy: super::LegacyPlace::Default,
                 kernel_lifts: false,
+                lifts_arrays: false,
             },
             super::Parameter {
                 name: "pair_a",
@@ -910,6 +923,7 @@ mod shared_declaration_equivalence {
                 entry: super::EntryClass::Any,
                 legacy: super::LegacyPlace::IntersectReference,
                 kernel_lifts: false,
+                lifts_arrays: false,
             },
             super::Parameter {
                 name: "pair_b",
@@ -917,6 +931,7 @@ mod shared_declaration_equivalence {
                 entry: super::EntryClass::Any,
                 legacy: super::LegacyPlace::ArrayAlways,
                 kernel_lifts: false,
+                lifts_arrays: false,
             },
         ];
         let mut entry = super::FAMILIES[0].entries[0];

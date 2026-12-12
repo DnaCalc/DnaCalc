@@ -225,7 +225,7 @@ pub fn parameter_lifting(
         entry.id(),
         index,
         mode == LiftingMode::Dynamic,
-        takes_value,
+        takes_value || lifts_arrays(entry, index),
         || ref_array,
         || lifts_references,
     ) {
@@ -305,6 +305,14 @@ fn value_slot(entry: DeclarationRef, index: usize) -> bool {
     entry
         .parameter(index)
         .is_some_and(|parameter| parameter.class == ParameterClass::Value)
+}
+
+/// Whether an array at `index` lifts as at a value parameter though a reference there reaches
+/// the entry whole ([`crate::Parameter::lifts_arrays`]).
+fn lifts_arrays(entry: DeclarationRef, index: usize) -> bool {
+    entry
+        .parameter(index)
+        .is_some_and(|parameter| parameter.lifts_arrays)
 }
 
 fn kernel_lifts(entry: DeclarationRef, index: usize) -> bool {

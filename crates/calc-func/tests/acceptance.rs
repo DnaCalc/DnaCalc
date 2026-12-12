@@ -12378,11 +12378,6 @@ const CALLER_OWNER: Owner = Owner {
     bead: "dc-10y",
     behaviour: "the calling cell supplied to a kernel",
 };
-/// A read past the reference a formula gives, which the engine does not see as a prerequisite.
-const READ_PAST_OWNER: Owner = Owner {
-    bead: "dc-10y",
-    behaviour: "cells read past the reference given, as prerequisites of the formula",
-};
 
 /// Why an INDEX of a reference with a 0 index gives a reference to several cells.
 const INDEX_AREA: &str = "a reference to the cells selected, documented (Microsoft's INDEX page: row_num or column_num 0 returns the reference of the whole column or row); captured: AREAS(INDEX(A1:C3,0,2)) is 1, and AREAS of a value that is not a reference is #VALUE!";
@@ -15935,12 +15930,28 @@ fn cfunc_m3_6__lookup_edges() {
         Ok(CalcValue::number(2.0))
     );
 
+    // A result reference shorter than the position found is read on past its end, a single
+    // cell along its row (Excel 16.0.20625, Touchstone 2026-12-12, dc-om0ag:
+    // `=LOOKUP(4,{1;2;3;4;5},D1)` is G1): 3 is found at A5, so B1 gives F1, which holds #NULL!.
+    assert_eq!(
+        invoke(
+            surface(Notation::Call, "LOOKUP"),
+            &mut Recorded::new(vec![
+                CalcValue::number(3.0),
+                reference(s, &["A1:A6"]).value,
+                reference(s, &["B1"]).value,
+            ]),
+            &mut EvalServices::with_cells(&fast, s),
+            &mut FunctionCallScratch::new(),
+        ),
+        Ok(CalcValue::error(WorksheetErrorCode::Null))
+    );
+
     // Through the call interface alone (no row of the workbook): the formula's own cell, which
     // ROW() and COLUMN() need, is not among the services (dc-m3u); an array index_num (dc-m3u)
-    // and a read past LOOKUP's result reference
-    // (dc-m3u) are refused; so is an order between #BUSY!, #BLOCKED! or #CONNECT! and another error,
+    // is refused; so is an order between #BUSY!, #BLOCKED! or #CONNECT! and another error,
     // which no formula on this machine gives offline (dc-uar).
-    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 5] = [
+    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 4] = [
         ("ROW", vec![], None),
         ("COLUMN", vec![], None),
         (
@@ -15950,15 +15961,6 @@ fn cfunc_m3_6__lookup_edges() {
                 text_value("a"),
             ],
             Some(0),
-        ),
-        (
-            "LOOKUP",
-            vec![
-                CalcValue::number(3.0),
-                reference(s, &["A1:A6"]).value,
-                reference(s, &["B1"]).value,
-            ],
-            Some(2),
         ),
         (
             "XMATCH",
@@ -15994,11 +15996,9 @@ fn cfunc_m3_6__lookup_edges() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), CHOOSE({{1}},\"a\") (lifted; dc-m3u), LOOKUP(3,A1:A6,B1) (Excel reads past B1; owned by {}: {}), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2), XMATCH(TRUE,{{#BUSY!,#N/A}},1) (an order of #BUSY! no formula on this machine gives offline; dc-uar)",
+        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), CHOOSE({{1}},\"a\") (lifted; dc-m3u), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2), XMATCH(TRUE,{{#BUSY!,#N/A}},1) (an order of #BUSY! no formula on this machine gives offline; dc-uar); LOOKUP(3,A1:A6,B1) reads F1's #NULL!, past B1, as Excel does (dc-om0ag)",
         CALLER_OWNER.bead,
-        CALLER_OWNER.behaviour,
-        READ_PAST_OWNER.bead,
-        READ_PAST_OWNER.behaviour
+        CALLER_OWNER.behaviour
     );
 
     // The errors that neither a cell constant nor a formula literal can hold (Excel refuses to

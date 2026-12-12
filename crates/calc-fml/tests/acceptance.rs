@@ -6490,6 +6490,19 @@ mod l3;
 #[path = "acceptance/ww28_criteria.rs"]
 mod ww28_criteria;
 
+// dc-sm6hg, dc-om0ag: lookups given an array of match types or indexes, and LOOKUP reading past
+// a short result reference, as Excel answered 172 Touchstone probes; in `acceptance/lookup_arrays.rs`.
+
+#[path = "acceptance/lookup_arrays.rs"]
+mod lookup_arrays;
+
+/// Native-only: none; the replies are embedded. Every probe calculates to the cell Excel showed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn lookup_arrays__probes_match_excel() {
+    lookup_arrays::probes_match_excel();
+}
+
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]

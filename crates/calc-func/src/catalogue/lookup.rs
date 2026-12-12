@@ -4,8 +4,10 @@
 //! A lookup searches one row or one column of cells: part of a reference's single area, read
 //! through the services' cell reader, which visits the cells that hold a value (a cell it does not
 //! visit is blank), or part of an array argument. Every read stays inside the reference the call
-//! is given, and the work and memory of a search follow the cells the reader visits, not the
-//! area's size, so a whole column costs what it holds.
+//! is given, except LOOKUP's answer from a result reference shorter than the position found,
+//! which Excel reads past its end (the engine files each cell read as an input of the formula),
+//! and the work and memory of a search follow the cells the reader visits, not the area's size,
+//! so a whole column costs what it holds.
 //!
 //! Matching sees a value as one of five kinds: a number, text, a logical, an error or blank. Two
 //! values match only when they are of one kind and equal: numbers by their exact binary64 value
@@ -48,9 +50,9 @@
 //!
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
 //! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
-//! lookup value or index (Excel lifts the function over it), ROW or COLUMN of several rows or
-//! columns (whose result depends on the formula's array context) and a read past the reference
-//! given are refused as not modelled.
+//! lookup value or match_type given to the entry directly (the evaluator lifts the call over
+//! it), and ROW or COLUMN of several rows or columns (whose result depends on the formula's
+//! array context) are refused as not modelled.
 //!
 //! INDEX returns a reference when its first argument is one, and XLOOKUP and CHOOSE return what
 //! they select as it is, so a reference result stays a reference until the consuming context
@@ -1392,8 +1394,11 @@ fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValu
 /// exchanged. range_lookup is read as a logical; omitted, it is TRUE (the bisection), and blank or
 /// given empty, FALSE (an exact match, with wildcards). The index is read as a number and
 /// truncated, and checked only after a match: below 1 is #VALUE! (from -2^31 upward), above the
-/// table's width (or at or below -2^31) #REF!. A table of several areas, a single value that is
-/// not a reference, a blank or omitted table, and no match are #N/A. A blank result cell is Empty.
+/// table's width (or at or below -2^31) #REF!. A single value given directly is read before the
+/// search, its error the result; an array or a reference of indexes is read after a match, an
+/// error or non-numeric text in it #REF!, and gives the array of the cells picked in its shape.
+/// A table of several areas, a single value that is not a reference, a blank or omitted table,
+/// and no match are #N/A. A blank result cell is Empty.
 fn vlookup(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -1416,22 +1421,16 @@ fn table_lookup(
     services: &mut EvalServices<'_>,
     vertical: bool,
 ) -> Step<CalcValue> {
-    if matches!(
-        arguments[2].core_ref(),
-        CoreRef::Array(array) if array.shape().rows != 1 || array.shape().cols != 1
-    ) {
-        return Err(site.not_modelled(Some(2)));
-    }
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
         Shape::Grid(Grid::One(_)) | Shape::Areas | Shape::Blank => None,
         Shape::Grid(grid) => Some(grid),
     };
-    let eager_index = if matches!(arguments[2].core_ref(), CoreRef::Reference(_)) {
-        None
-    } else {
-        Some(index_number(site, 2, &arguments[2])?)
+    // A single value given directly is read now; an array or a reference after a match.
+    let eager_index = match arguments[2].core_ref() {
+        CoreRef::Reference(_) | CoreRef::Array(_) => None,
+        _ => Some(index_number(site, 2, &arguments[2])?),
     };
     let approximate = match arguments.get(3) {
         None => true,
@@ -1454,43 +1453,101 @@ fn table_lookup(
     let Some(at) = found else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
-    let raw_index = match eager_index {
-        Some(number) => number,
-        None => {
-            let CoreRef::Reference(reference) = arguments[2].core_ref() else {
-                unreachable!()
-            };
-            let [area] = reference.areas() else {
-                return Err(Exit::Error(WorksheetErrorCode::Ref));
-            };
-            if area.cell_count() != 1 {
-                return Err(site.not_modelled(Some(2)));
-            }
-            let cell = cell_value(site, services, 2, area.first())?;
-            if matches!(cell.core_ref(), CoreRef::Error(_)) {
-                return Err(Exit::Error(WorksheetErrorCode::Ref));
-            }
-            index_number(site, 2, &cell).map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?
-        }
-    };
-    let chosen = crate::ported::text_kernels::date_integer_floor(raw_index);
     let width = if vertical {
         grid.columns()
     } else {
         grid.rows()
     };
+    let pick = |site: &Site<'_>, services: &mut EvalServices<'_>, other: u64| {
+        if vertical {
+            grid.value(site, services, at, other)
+        } else {
+            grid.value(site, services, other, at)
+        }
+    };
+    if let Some(number) = eager_index {
+        let other = table_offset(number, width)?;
+        return pick(site, services, other);
+    }
+    // An array or a reference of indexes: each is read in turn, row by row, and the first that
+    // is not an index decides the result: an error or text that is no number #REF!, then the
+    // bounds as for one index. Otherwise the answer holds the cell each picks, in the indexes'
+    // shape; one cell of a reference gives its value alone (Excel 16.0.20625, Touchstone
+    // 2026-12-12, dc-sm6hg: over 1 2 | 10 20 | <blank> c, `=VLOOKUP(2,A1:C3,{1,3})` spills 2 and
+    // a blank, `{4,0}` is #REF!, `{0,4}` #VALUE!, `{1,#NUM!}` and `{1,"abc"}` #REF!, `{1,"2"}`
+    // spills 2|20, `=VLOOKUP(2,A1:C3,E1:E2)` over 1 and 2 spills 2 over 20, and a miss is #N/A
+    // whatever the indexes hold).
+    let (rows, columns, indexes) = match arguments[2].core_ref() {
+        CoreRef::Reference(reference) => {
+            let [area] = reference.areas() else {
+                return Err(Exit::Error(WorksheetErrorCode::Ref));
+            };
+            let grid = Grid::Area { area: *area, index: 2 };
+            let (rows, columns) = (grid.rows() as usize, grid.columns() as usize);
+            let mut cells = vec![CalcValue::empty(); rows * columns];
+            // The lines run along the longer side, so a whole column is one scan.
+            let by_rows = columns >= rows;
+            for fixed in 0..if by_rows { rows } else { columns } {
+                let line = if by_rows {
+                    grid.row_line(fixed as u64)
+                } else {
+                    grid.column_line(fixed as u64)
+                };
+                line.scan(site, services, &mut |at, value| {
+                    let at = at as usize;
+                    let (row, column) = if by_rows { (fixed, at) } else { (at, fixed) };
+                    cells[row * columns + column] = value.clone();
+                    Ok(ControlFlow::Continue(()))
+                })?;
+            }
+            (rows, columns, cells)
+        }
+        CoreRef::Array(array) => {
+            let shape = array.shape();
+            let cells = array
+                .iter_row_major()
+                .map(|value| match value.core_ref() {
+                    CoreRef::Missing => CalcValue::empty(),
+                    _ => value.clone(),
+                })
+                .collect();
+            (shape.rows, shape.cols, cells)
+        }
+        _ => unreachable!("a single index is read eagerly"),
+    };
+    let mut offsets = Vec::with_capacity(indexes.len());
+    for value in &indexes {
+        if matches!(value.core_ref(), CoreRef::Error(_)) {
+            return Err(Exit::Error(WorksheetErrorCode::Ref));
+        }
+        let number =
+            index_number(site, 2, value).map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?;
+        offsets.push(table_offset(number, width)?);
+    }
+    if matches!(arguments[2].core_ref(), CoreRef::Reference(_)) && offsets.len() == 1 {
+        return pick(site, services, offsets[0]);
+    }
+    let mut cells = Vec::with_capacity(offsets.len());
+    for other in offsets {
+        cells.push(pick(site, services, other)?);
+    }
+    Ok(CalcValue::array(
+        CalcArray::new(ArrayShape { rows, cols: columns }, cells).expect("one cell per index"),
+    ))
+}
+
+/// The 0-based column (VLOOKUP) or row (HLOOKUP) an index number picks in a table `width` wide:
+/// truncated by Excel's tolerant integer floor; at or below -2^31 or above the width #REF!, below
+/// 1 #VALUE!.
+fn table_offset(number: f64, width: u64) -> Step<u64> {
+    let chosen = crate::ported::text_kernels::date_integer_floor(number);
     if chosen <= -2_147_483_648.0 || chosen > width as f64 {
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     }
     if chosen < 1.0 {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
-    let other = chosen as u64 - 1;
-    if vertical {
-        grid.value(site, services, at, other)
-    } else {
-        grid.value(site, services, other, at)
-    }
+    Ok(chosen as u64 - 1)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1501,7 +1558,7 @@ fn table_lookup(
 /// tall is searched in its first row and answered from its last row, any other in its first
 /// column and answered from its last column; a third argument gives the result line, which must be
 /// one row or one column (a single cell runs along its row). A result line shorter than the found
-/// position is #N/A for an array; for a reference Excel reads past it, which is not modelled. A
+/// position is #N/A for an array; a reference is read on past its end, blank past the sheet. A
 /// lookup or result reference of several areas, and no match, are #N/A; a blank or omitted lookup
 /// or result vector is #VALUE! in its argument's turn. A blank result cell is Empty.
 fn lookup(
@@ -1562,9 +1619,27 @@ fn looked_up(
     let length = if along_row { columns } else { rows };
     if at >= length {
         return match result {
-            // Excel reads the cells past the reference given, which the engine cannot see as
-            // prerequisites of the formula: not modelled.
-            Grid::Area { .. } => Err(site.not_modelled(Some(2))),
+            // Excel reads on past the reference given, from its first cell down a column and
+            // along a row or a single cell, and past the sheet's edge a blank (Excel 16.0.20625,
+            // Touchstone 2026-12-12, dc-om0ag: `=LOOKUP(4,{1;2;3;4;5},D1)` is G1,
+            // `...,D1:D2)` D4, `...,D1:E1)` G1, `...,G!D1048575:D1048576)` blank). The engine
+            // files the cell read as one of the formula's inputs.
+            Grid::Area { area, index } => {
+                let first = area.first();
+                let (row, column) = if along_row {
+                    (u64::from(first.row()), u64::from(first.column()) + at)
+                } else {
+                    (u64::from(first.row()) + at, u64::from(first.column()))
+                };
+                match u32::try_from(row)
+                    .ok()
+                    .zip(u32::try_from(column).ok())
+                    .and_then(|(row, column)| CellKey::new(area.sheet(), row, column).ok())
+                {
+                    Some(key) => cell_value(site, services, index, key),
+                    None => Ok(CalcValue::empty()),
+                }
+            }
             Grid::Array(_) | Grid::One(_) => Err(Exit::Error(WorksheetErrorCode::NA)),
         };
     }

@@ -89,7 +89,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("lookup_value"),
             Parameter::value_or_reference("lookup_array")
                 .legacy(super::LegacyPlace::AggregateAtRoot),
-            Parameter::value_or_reference("match_type"),
+            // An array lifts the call, a reference is read by the entry (dc-sm6hg).
+            Parameter::value_or_reference("match_type").lifts_arrays(),
         ],
     )
     .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])

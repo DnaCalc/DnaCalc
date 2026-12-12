@@ -2841,7 +2841,8 @@ fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue)
             target.0.id(),
             index,
             form == FormulaForm::Dynamic,
-            target.0.parameter_class(index) == Some(ParameterClass::Value),
+            target.0.parameter_class(index) == Some(ParameterClass::Value)
+                || target.0.lifts_arrays(index),
             || reference_array(value),
             || lifts_over_references(target, form),
         )

@@ -680,6 +680,13 @@ pub struct Parameter {
     /// single-area range when pre-kernel admission passes the operand whole (for example,
     /// criteria of COUNTIF/SUMIF/AVERAGEIF and the *IFS family).
     pub kernel_lifts: bool,
+    /// Whether a `ValueOrReference` parameter is lifted over an array as a value parameter is,
+    /// alongside the call's lifted value arguments, while a reference still reaches the entry
+    /// whole: MATCH's match_type (Excel 16.0.20625, Touchstone 2026-12-12, Formula2:
+    /// `=MATCH(2,{1,2,3},{0,1,-1})` spills 2|2|#N/A, `=MATCH({1,2},{1,2,3},{0;1})` spills
+    /// 1|2 over 1|2, `=MATCH(2,{1,2,3},{"a",TRUE,#DIV/0!})` spills #VALUE!|2|#DIV/0!, and
+    /// `=MATCH(2,A1:A3,D1:D2)` is #REF!).
+    pub lifts_arrays: bool,
 }
 
 /// Measured treatment of a reference supplied to a parameter in a legacy formula.
@@ -799,6 +806,7 @@ impl Parameter {
             entry: EntryClass::Any,
             legacy: LegacyPlace::Default,
             kernel_lifts: false,
+            lifts_arrays: false,
         }
     }
 
@@ -833,6 +841,13 @@ impl Parameter {
     /// multi-cell single-area ranges.
     pub const fn kernel_lifts(mut self) -> Self {
         self.kernel_lifts = true;
+        self
+    }
+
+    /// Mark a `ValueOrReference` parameter that is lifted over an array as a value parameter is,
+    /// while a reference reaches the entry whole ([`Parameter::lifts_arrays`]).
+    pub const fn lifts_arrays(mut self) -> Self {
+        self.lifts_arrays = true;
         self
     }
 }
