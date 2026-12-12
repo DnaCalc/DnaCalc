@@ -782,6 +782,13 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         result => result.map_err(|_| WorksheetErrorCode::Value),
     };
     let Some(profile) = host_reader else {
+        // With no measured host grammar to fall back to, text holding a digit that the
+        // separators do not read may still be a date, a time, a percentage or a currency amount
+        // to Excel (NUMBERVALUE("12:30") is 0.5208..., ("1/3") a date, ("%1e3") 10): not modelled.
+        // Text with no digit is #VALUE! in every grammar.
+        if result.is_err() && matches!(a[0].core_ref(), CoreRef::Text(_)) && coerce::holds_digit(&text) {
+            return Err(site.not_modelled(Some(0)));
+        }
         return out_number(site, result);
     };
     if result.is_ok() || !matches!(a[0].core_ref(), CoreRef::Text(_)) {
