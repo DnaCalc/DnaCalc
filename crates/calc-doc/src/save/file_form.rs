@@ -559,7 +559,16 @@ impl Walk<'_, '_> {
                 && declaration.is_some_and(|declaration| {
                     calc_catalogue::lifts_only_array_constants(declaration, position)
                 });
-            if lifts_range || lifts_constant {
+            // AGGREGATE runs once for each element of an array constant given as ref2 or later
+            // (the catalogue's lift_references_after_ref1), where a legacy formula passes the
+            // array whole: Excel 16.0.20625 (cell-context reference-arrays) spills
+            // AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as 6|5.
+            let lifts_after_ref1 = shape.constant_array
+                && declaration.is_some_and(|declaration| {
+                    let from = usize::from(declaration.traits().lift_references_from);
+                    from > 0 && position >= from
+                });
+            if lifts_range || lifts_constant || lifts_after_ref1 {
                 // A range where the function takes one value: evaluated elementwise, which a
                 // legacy formula would intersect instead.
                 self.dynamic = true;

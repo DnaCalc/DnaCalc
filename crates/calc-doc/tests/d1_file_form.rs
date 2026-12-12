@@ -240,6 +240,25 @@ fn dc_1yqlq__array_constants_at_toolpak_arguments_are_dynamic() {
     }
 }
 
+/// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
+/// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
+/// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as
+/// 6|5, while AGGREGATE(9,0,A1:A2,5) and a range there (C1:C2, summed with ref1) give one value.
+/// The stored forms are inferred from those answers, not read from a saved file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn aggregate_array_constants_after_ref1_are_dynamic() {
+    for (entered, dynamic) in [
+        ("AGGREGATE(9,0,A1:A2,{1;2})", true),
+        ("AGGREGATE(14,0,A1:A6,{1;2})", true),
+        ("AGGREGATE(9,0,A1:A2,5)", false),
+        ("AGGREGATE(9,0,A1:A2,C1:C2)", false),
+        ("AGGREGATE(14,0,A1:A6,2)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn d1_file_form__prefixed_text_is_left_as_written() {
