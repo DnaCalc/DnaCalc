@@ -2810,6 +2810,28 @@ fn ets_window_step_counts_intervals_or_their_bin_starts() {
     exact(got, w(0x407567636ac27004));
 }
 
+/// A step past the shortest of up to three bins needs an anchor: two adjacent intervals within a
+/// tenth of a step of it, or a first interval there (lane cbn1, run 7, Excel 16.0.20625 on every
+/// order of three interval sets, fuzz seed 20261219): intervals 601.71, 190.43, 231.12, 197.96,
+/// 71.84 (step 209.32, an empty bin's start) are #NUM! in that order and answer with 197.96 before
+/// 231.12; 539.28, 446.22, 6.78, 476.40 likewise.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_step_needs_an_anchoring_run() {
+    let w = f64::from_bits;
+    let stat = |times: &[u64]| {
+        let values: Vec<f64> = (1..=times.len()).map(|v| v as f64).collect();
+        call("FORECAST.ETS.STAT", vec![col(&values), col(&times.iter().map(|&t| w(t)).collect::<Vec<_>>()), n(8.0)])
+    };
+    error(stat(&[0xc081897069a515bd, 0x404443a629cb75a0, 0x406cdea6ae8ca3e8, 0x407ce14709d88dc4, 0x4084a054605c8220, 0x4086df048ff5a390]), Num);
+    exact(
+        stat(&[0xc081897069a515bd, 0x404443a629cb75a0, 0x406cdea6ae8ca3e8, 0x407aceb50e26c870, 0x4084a054605c8220, 0x4086df048ff5a390]),
+        w(0x406a2a202b02f83e),
+    );
+    error(stat(&[0xc07f400000000000, 0x4043a41558435fa0, 0x407e58014b029271, 0x407ec47a016a6f64, 0x408e456a9d82a2c0]), Num);
+    exact(stat(&[0xc07f400000000000, 0x4043a41558435fa0, 0x407e58014b029271, 0x408e0f2e424eb446, 0x408e456a9d82a2c0]), w(0x407ea3503812a6ba));
+}
+
 /// A step of 30 to 31 days, 90 to 92, 181.5 to 184.5, 363 to 367 (and two and three years) makes
 /// the timeline a calendar one: forecasts count whole months, quarters or years by DATE from the
 /// last time, the rest as the fraction of the period the target falls in (lane cbn1, run 7, Excel

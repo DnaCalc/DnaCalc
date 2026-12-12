@@ -255,9 +255,20 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
         .map(start)
 }
 
-/// The timeline's step, and whether its slots are counted from one anchor (`anchored_positions`)
-/// rather than walked from each slot's first time: so for the first interval of pass 4 below.
-fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
+/// How `prepare` lays a timeline's times on its step.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slotting {
+    /// Walked from each slot's first time, with no anchor needed: the shortest of up to three bins.
+    Walk,
+    /// Walked from each slot's first time, on a timeline that must hold an anchor
+    /// (`anchored_positions`); a step that is a bin start rather than an interval is counted from it.
+    AnchoredWalk,
+    /// Every time counted from the anchor: the first interval of pass 4 below.
+    Anchored,
+}
+
+/// The timeline's step, and how its times are laid on it.
+fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let minimum = sorted[0].1;
@@ -299,7 +310,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     let count = intervals.len();
     let single_bin = (25.0 * (sorted[sorted.len() - 1].1 - minimum) / minimum).floor() < 1.0;
     if !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin) {
-        return Ok((intervals[best.1], false));
+        return Ok((intervals[best.1], Slotting::AnchoredWalk));
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
     // #NUM! (timelines 1, 2, 4, 5, 7, 9, 10 and 1, 2, 4, 5, 7, 8, ...: SEASONALITY bank rows).
@@ -333,7 +344,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
     // tied pairs give the shortest).
     if bins <= 3.0 && (best.0 < 2 || tied) {
-        return Ok((first_minimum, false));
+        return Ok((first_minimum, Slotting::Walk));
     }
     // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
     if count == 2 {
@@ -366,14 +377,14 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
         let lo = bin.1.iter().copied().fold(f64::INFINITY, f64::min);
         let hi = bin.1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if hi - lo <= 3e-7 {
-            return Ok((bin.1[0], false));
+            return Ok((bin.1[0], Slotting::AnchoredWalk));
         }
-        return Ok((start(bin.0), false));
+        return Ok((start(bin.0), Slotting::AnchoredWalk));
     }
     // Four or more intervals, none repeated: windows of +-10% counted over bin starts decide.
     if count >= 4 && best.0 < 2 && bins <= (1u64 << 50) as f64 {
         return match window_step(intervals, minimum, width, bins) {
-            Some(step) => Ok((step, false)),
+            Some(step) => Ok((step, Slotting::AnchoredWalk)),
             None => fail(WorksheetErrorCode::Num),
         };
     }
@@ -387,13 +398,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
-        return Ok((earliest(&bin.1), false));
+        return Ok((earliest(&bin.1), Slotting::AnchoredWalk));
     }
     let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
     let mut k = 0.0;
     while k <= last && k < bins {
         if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
-            return Ok((start(k), false));
+            return Ok((start(k), Slotting::AnchoredWalk));
         }
         k += 1.0;
     }
@@ -423,7 +434,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     if let (held, Some(bin)) = forward
         && 2 * held > count
     {
-        return Ok((earliest(&bin.1), false));
+        return Ok((earliest(&bin.1), Slotting::AnchoredWalk));
     }
     // 4. The first interval, when it is the shortest and a strict majority of the intervals lie
     //    below the fourth bin's start: the one place the order of the timeline enters (lane cbn1:
@@ -443,7 +454,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     if same_interval(first, minimum) {
         let fourth = minimum + 3.0 * width;
         if 2 * intervals.iter().filter(|&&d| d < fourth).count() > count {
-            return Ok((first, true));
+            return Ok((first, Slotting::Anchored));
         }
     }
     // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
@@ -454,7 +465,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
             && d <= (periods * minimum) * 1.1
             && d >= (periods * minimum) * 0.9
     }) {
-        return Ok((minimum, false));
+        return Ok((minimum, Slotting::AnchoredWalk));
     }
     fail(WorksheetErrorCode::Num)
 }
@@ -481,7 +492,7 @@ fn prepare(
         return fail(WorksheetErrorCode::Num);
     }
     let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
-    let (step, one_anchor) = timeline_step(site, &intervals)?;
+    let (step, slotting) = timeline_step(site, &intervals)?;
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
@@ -531,8 +542,21 @@ fn prepare(
         }
         positions.push(position);
     }
-    if one_anchor || !intervals.contains(&step) {
-        positions = anchored_positions(&times, step);
+    // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
+    // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
+    // in 84 of their 120 orders and are #NUM! in the 36 where neither the first interval nor two
+    // adjacent ones lie within a tenth of a step; so for the five-interval set 487.44, 256.60, 146.30,
+    // 217.80, 222.50 (36 of 120) and for 539.28, 446.22, 6.78, 476.40 (4 of 24); fuzz seed 20261219
+    // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
+    // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
+    // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
+    if slotting != Slotting::Walk {
+        let Some(slots) = anchored_positions(&times, step) else {
+            return fail(WorksheetErrorCode::Num);
+        };
+        if slotting == Slotting::Anchored || !intervals.contains(&step) {
+            positions = slots;
+        }
     }
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
@@ -673,34 +697,35 @@ fn prepare(
 /// the first interval of `timeline_step`'s pass 4 (dc-d53zp; lane cbn1, from Excel's answers):
 /// every time is counted from one anchor, the first
 /// time of the last run of three or more times spaced within a tenth of a step of one step apart,
-/// else of the longest such run (the first on ties), and takes the nearest whole number of steps
-/// from it. Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)
+/// else the first time when the first interval lies within that tenth, and takes the nearest whole
+/// number of steps from it. With neither there is no anchor (`None`: #NUM!, see `prepare`). Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)
 /// answer exactly while 473.06, the first time of the run 473.06, 690.87, 913.37, lies less than
 /// 5.5 steps after -771.39, the slots 0, 3, 4, 5, 6, 7 (Excel's value from them to the ulp), and are
 /// #NUM! beyond, where -771.39 takes a slot of its own below (3 of 9 missing); the walk counted
 /// each time from the one before and answered #NUM! on both sides. 6,000 re-asked fuzz rows +9/-0;
 /// witness banks and the measured step sets unchanged. Steps that are intervals keep the walk (the
 /// same anchor there loses fuzz rows such as 181.06, 393.23, -78.88, 251.05, 47.94).
-fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
+fn anchored_positions(times: &[f64], step: f64) -> Option<Vec<usize>> {
     let n = times.len();
     let mut runs = Vec::new();
     let mut start = 0;
     for i in 1..=n {
-        if i == n || ((times[i] - times[i - 1]) / step - 1.0).abs() >= 0.1 {
+        // Strictly inside 0.9 to 1.1 steps (lane cbn1, run 7: times 0, 7, 107, 217 answer 100 with
+        // 110 below 1.1 * 100 = 110.00000000000001; 19 rows of fuzz seed 20261219 whose 231.122 equals
+        // 1.1 times the step 210.111 are #NUM!).
+        if i == n || !(times[i] - times[i - 1] > 0.9 * step && times[i] - times[i - 1] < 1.1 * step) {
             runs.push((start, i - start));
             start = i;
         }
     }
     let anchor = match runs.iter().rev().find(|run| run.1 >= 3) {
         Some(run) => run.0,
-        None => {
-            let longest = runs.iter().map(|run| run.1).max().unwrap_or(1);
-            runs.iter().find(|run| run.1 == longest).map_or(0, |run| run.0)
-        }
+        None if runs[0].1 >= 2 => 0,
+        None => return None,
     };
     let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
     let lowest = slots[0];
-    slots.iter().map(|&slot| (slot - lowest) as usize).collect()
+    Some(slots.iter().map(|&slot| (slot - lowest) as usize).collect())
 }
 
 /// Where a run of missing slots is completed from: the real position of the first time of the slot
