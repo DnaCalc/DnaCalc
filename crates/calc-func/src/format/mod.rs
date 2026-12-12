@@ -634,6 +634,28 @@ fn has_text_placeholder(section: &str) -> bool {
     })
 }
 
+/// `code` with each run of spaces outside quotes, escapes, `_x` and `*x` written as one space.
+fn collapse_space_runs(code: &str) -> String {
+    let (mut quoted, mut escaped, mut after_space) = (false, false, false);
+    let mut out = String::with_capacity(code.len());
+    for ch in code.chars() {
+        let space = !quoted && !escaped && ch == ' ';
+        if space && after_space {
+            continue;
+        }
+        if escaped {
+            escaped = false;
+        } else if ch == '"' {
+            quoted = !quoted;
+        } else if !quoted && matches!(ch, '\\' | '_' | '*') {
+            escaped = true;
+        }
+        after_space = space;
+        out.push(ch);
+    }
+    out
+}
+
 /// The sections of a code, split at `;` outside quotes and escapes.
 fn sections(code: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -849,8 +871,10 @@ fn choose(sections: &[String], value: f64) -> Result<(String, bool), Failure> {
 fn choose_index(sections: &[String], value: f64) -> Result<(usize, bool), Failure> {
     // A second section that is the text section (`# ?/?;@`) leaves one section for every number
     // (Excel 16.0.20430 shows -0.5 as `- 1/2` under `# ?/?;@`).
+    // So does a third (Excel 16.0.20625: TEXT(0, ";;@") is empty, the first section's).
     let count = match sections {
         [_, second] if is_text_section(second) => 1,
+        [_, _, third] if is_text_section(third) => 2,
         _ => sections.len(),
     };
     let numeric = count.min(3);
@@ -1197,11 +1221,8 @@ fn numeric(
         None => Vec::new(),
     };
     // A literal among the decimal places stands after as many of them as precede it in the code
-    // (Excel 16.0.20430, dc-uar: TEXT(1234567.891,"# ##0.0,0") is 1 234 567.8,9); modelled for
-    // `0` places only.
-    if !scientific_tokens && !fraction_literals.is_empty() && fraction.iter().any(|c| *c != '0') {
-        return Err(Failure::NotModelled);
-    }
+    // (Excel 16.0.20430, dc-uar: TEXT(1234567.891,"# ##0.0,0") is 1 234 567.8,9), whatever
+    // the places write (Excel 16.0.20625: TEXT(1.25, ".a#") is 1.a3, TEXT(0, ".a?") is ".a ").
     let grouping = integer.iter().enumerate().any(|(at, i)| {
         **i == Item::Group
             && integer[at + 1..]
@@ -1248,15 +1269,15 @@ fn numeric(
             let mut body = whole_text;
             if point_at.is_some() {
                 body.push_str(profile.decimal_separator);
-                let frac_text = fraction_part(&frac, &fraction);
+                let shown = decimal_places(&frac, &fraction);
                 let mut start = 0;
                 for (after, literal) in &fraction_literals {
-                    let end = (*after).min(frac_text.len());
-                    append_decimal_digits(&mut body, &frac_text[start..end], decimal_digits);
+                    let end = (*after).min(shown.len());
+                    append_decimal_digits(&mut body, &shown[start..end].concat(), decimal_digits);
                     body.push_str(literal);
                     start = end;
                 }
-                append_decimal_digits(&mut body, &frac_text[start..], decimal_digits);
+                append_decimal_digits(&mut body, &shown[start..].concat(), decimal_digits);
             }
             (body, nonzero)
         }
@@ -1483,21 +1504,25 @@ fn integer_part(
 /// The decimal places: `0` writes its digit, `#` drops a trailing zero, `?` writes a trailing
 /// zero as a space.
 fn fraction_part(digits: &str, pattern: &[char]) -> String {
-    let chars: Vec<char> = digits.chars().collect();
-    let mut out: Vec<char> = chars.clone();
-    for at in (0..chars.len()).rev() {
-        if chars[at] != '0' {
-            break;
-        }
-        match pattern[at] {
-            '#' => {
-                out.pop();
-            }
-            '?' => out[at] = ' ',
-            _ => break,
-        }
-    }
-    out.into_iter().collect()
+    decimal_places(digits, pattern).concat()
+}
+
+/// What each decimal place writes: its digit up to the last nonzero digit, and after it a `0`
+/// place `0`, a `#` place nothing and a `?` place a space, in any order (Excel 16.0.20625: TEXT(0,
+/// ".#0") is .0, TEXT(0, ".?0") is ". 0").
+fn decimal_places(digits: &str, pattern: &[char]) -> Vec<String> {
+    let last = digits.bytes().rposition(|digit| digit != b'0');
+    digits
+        .chars()
+        .zip(pattern)
+        .enumerate()
+        .map(|(at, (digit, place))| match place {
+            _ if last.is_some_and(|last| at <= last) => digit.to_string(),
+            '#' => String::new(),
+            '?' => " ".to_owned(),
+            _ => digit.to_string(),
+        })
+        .collect()
 }
 
 /// Fraction literals split runs of placeholders. A later significant digit keeps earlier
@@ -2565,9 +2590,10 @@ pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize
 /// The section a text is shown with: the fourth, or the only section when it holds `@`. The one
 /// rule [`cell_section`] and the text renderer share.
 fn text_section_index(sections: &[String]) -> Option<usize> {
+    // The fourth section, or a last one with `@` (Excel 16.0.20625: TEXT("a", "; @") is " a").
     match sections.get(3) {
         Some(_) => Some(3),
-        None if sections.len() == 1 && has_text_placeholder(&sections[0]) => Some(0),
+        None if sections.last().is_some_and(|last| has_text_placeholder(last)) => Some(sections.len() - 1),
         None => None,
     }
 }
@@ -2993,11 +3019,14 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             return Err(Failure::Value);
         }
         let negative_b2_elapsed = b2_elapsed && value < 0.0;
+        // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT(0, "  Y") is " 00").
+        let collapsed = (measured_host(profile) && profile.format_code_group_token == " ")
+            .then(|| collapse_space_runs(stripped));
         let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
             if negative_b2_elapsed { value.abs() } else { value },
-            &stripped,
+            collapsed.as_deref().unwrap_or(stripped),
             name_locale,
             name_lcid,
             !locale_declared,
@@ -3071,7 +3100,8 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             .map(|i| literal_text(i, profile))
             .collect::<Result<String, Failure>>()?;
         // Keep the ordinary automatic sign when section selection has not
-        // suppressed it, even for quoted text (fn4 qt008). Empty stays empty.
+        // suppressed it, even for quoted text (fn4 qt008), and for an empty section (Excel
+        // 16.0.20625: TEXT(-1.25, "\"\"") and TEXT(-1.25, ";@") are -).
         // An integer code without a zero placeholder scales and rounds before deciding
         // whether to show its automatic sign. Quoted literals do not (Excel
         // 16.0.20527: TEXT(-0.1,"365") is "365", but TEXT(-0.1,"\"abc\"") is "-abc").
@@ -3088,7 +3118,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             ))
             && digits(magnitude, 0).0.is_empty();
         return Ok(
-            if value < 0.0 && !signed_section && !literal.is_empty() && !rounded_digit_zero {
+            if value < 0.0 && !signed_section && !rounded_digit_zero {
                 format!("-{literal}")
             } else {
                 literal
@@ -3121,14 +3151,15 @@ fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rende
         return Ok(text.to_owned());
     };
     let stripped = strip_tokens(&sections[index])?.code;
+    let mut items = items(&stripped, profile)?;
+    // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT("a", "  @") is " a"); an
+    // escaped or quoted `@` is a literal (TEXT("a", "@\\@") is "a@").
+    items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
     let mut out = String::new();
-    for part in stripped.split('@').enumerate() {
-        if part.0 > 0 {
-            out.push_str(text);
-        }
-        let items = items(part.1, profile)?;
-        for item in &items {
-            out.push_str(&literal_text(item, profile)?);
+    for item in &items {
+        match item {
+            Item::TextPlaceholder => out.push_str(text),
+            item => out.push_str(&literal_text(item, profile)?),
         }
     }
     Ok(out)
@@ -3177,15 +3208,40 @@ mod tests {
             (minus_half_cent, "354_2", "354 "),
             (-1.25, "Z 1", "-Z 1"),
             (-1.25, "aa", "-aa"),
+            // An empty section used for a negative writes the sign.
+            (-1.25, "\"\"", "-"),
+            (-1.25, ";@", "-"),
+            (0.0, ";;@", ""),
+            // Decimal places after the last nonzero digit write by their own placeholder.
+            (0.0, ".#0", ".0"),
+            (0.0, ".?0", ". 0"),
+            (1.25, ".a#", "1.a3"),
+            (0.0, ".a?", ".a "),
+            (1234.5678, ".%#", "123456.%8"),
+            // A lowercase e is the era year; a run of spaces in a date section is one space.
+            (0.0, " e-", " 1900-"),
+            (1234.5678, "e-Y", "1903-03"),
+            (0.0, "  Y", " 00"),
+            (0.0, "  ab", " a43"),
         ] {
             assert_eq!(t(value, code), Ok(excel.to_owned()), "TEXT({value}, {code:?})");
         }
         // dc-l9ro1: a code Excel rejects is #VALUE! for text and logical values too.
-        for code in ["/4_YXZab-1", "1e2", "c/ac./c", "_", "0Y", "@;"] {
+        for code in ["/4_YXZab-1", "1e2", "c/ac./c", "_", "0Y", "@;", "E-0", "0E-", "%E-"] {
             assert_eq!(text_of_text("a", code, &host()), Err(Failure::Value), "TEXT(\"a\", {code:?})");
             assert_eq!(t(1.0, code), Err(Failure::Value), "TEXT(1, {code:?})");
         }
-        for (code, excel) in [("\"@\"", "a"), (" *@", "a"), (" _@", "a"), ("@@", "aa"), (";@", "a")] {
+        for (code, excel) in [
+            ("\"@\"", "a"),
+            (" *@", "a"),
+            (" _@", "a"),
+            ("@@", "aa"),
+            (";@", "a"),
+            ("; @", " a"),
+            ("  @", " a"),
+            ("*@@", "a"),
+            ("@\\@", "a@"),
+        ] {
             assert_eq!(text_of_text("a", code, &host()), Ok(excel.to_owned()), "TEXT(\"a\", {code:?})");
         }
     }
@@ -3617,7 +3673,9 @@ mod tests {
             ("@", Some(0), "x"),
             ("0;0;0;\"t:\"@", Some(3), "t:x"),
             ("0;0;0", None, "x"),
-            ("0;\"t: \"@", None, "x"),
+            // A last section with `@` is the text section (Excel 16.0.20625 en-ZA: TEXT("a", "; @")
+            // is " a", TEXT("a", ";-@") is "-a").
+            ("0;\"t: \"@", Some(1), "t: x"),
         ] {
             assert_eq!(cell_section(code, &value), index, "{code}");
             assert_eq!(

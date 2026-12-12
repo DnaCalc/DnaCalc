@@ -1065,7 +1065,9 @@ fn tokenize_datetime_format(
             'h' => Some(DateTimeTokenKind::Hour),
             's' => Some(DateTimeTokenKind::Second),
             'g' => Some(DateTimeTokenKind::Era),
-            'e' if matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
+            // `E+` and `E-` are an exponent; a lowercase `e` is the era year whatever follows
+            // (Excel 16.0.20625 en-ZA: TEXT(0, " e-") is " 1900-").
+            'e' if ch == 'E' && matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
             'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),

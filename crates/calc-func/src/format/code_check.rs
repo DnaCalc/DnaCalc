@@ -64,8 +64,10 @@ fn section_kind(section: &[char], decimal: char) -> Result<Option<Kind>, ()> {
     let mut seconds_point = false;
     // A number token that can stand before a fraction's `/`: a digit or the point.
     let mut digit_or_point = false;
-    // A fraction's `/` waiting for a digit after it.
+    // A fraction's `/` or an exponent waiting for a digit after it.
     let mut open_slash = false;
+    let mut open_exponent = false;
+    let mut digit_seen = false;
     let mut first = true;
     let mut at = 0;
     let n = section.len();
@@ -109,7 +111,9 @@ fn section_kind(section: &[char], decimal: char) -> Result<Option<Kind>, ()> {
                 } else {
                     number(&mut kind)?;
                     digit_or_point = true;
+                    digit_seen = true;
                     open_slash = false;
+                    open_exponent = false;
                 }
                 at += 1;
             }
@@ -126,11 +130,13 @@ fn section_kind(section: &[char], decimal: char) -> Result<Option<Kind>, ()> {
                 }
                 at += 1;
             }
+            // An exponent takes a digit before it and one after it (`E-0` and `0E-` are rejected).
             'E' => {
-                if !matches!(section.get(at + 1), Some('+' | '-')) {
+                if !matches!(section.get(at + 1), Some('+' | '-')) || !digit_seen {
                     return Err(());
                 }
                 number(&mut kind)?;
+                open_exponent = true;
                 at += 2;
             }
             '@' => {
@@ -182,7 +188,7 @@ fn section_kind(section: &[char], decimal: char) -> Result<Option<Kind>, ()> {
         }
         seconds_point = point_now;
     }
-    if open_slash {
+    if open_slash || open_exponent {
         return Err(());
     }
     Ok(kind)
@@ -219,7 +225,7 @@ mod tests {
         for code in [
             "_", "4_", "-_", "*", "\\", "\"", "/", "/0", "X/Y", "%/0", "-/0", "0/a", "0/", "E", "0E", "aE", "Y0", "0Y",
             "Y1", "1Y", "e0", "0e", ".Y", "Y.#", "Y.1", "b10", "b1#", "@0", "0@", "@.", "@%", "Y@", "@Y", "@;", "@;0",
-            "c/ac./c", "1e2", "/4_YXZab-1", "Y2a", "5b", "40ab", " b1", "/Y", "/b",
+            "c/ac./c", "1e2", "/4_YXZab-1", "E-0", "0E-", "%E-", "E-;", "Y2a", "5b", "40ab", " b1", "/Y", "/b",
         ] {
             assert!(rejected(code, '.'), "{code:?} is rejected by Excel");
         }
