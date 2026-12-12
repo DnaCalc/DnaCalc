@@ -2832,6 +2832,37 @@ fn ets_step_needs_an_anchoring_run() {
     exact(stat(&[0xc07f400000000000, 0x4043a41558435fa0, 0x407e58014b029271, 0x408e0f2e424eb446, 0x408e456a9d82a2c0]), w(0x407ea3503812a6ba));
 }
 
+/// Timelines at the ends of the double range (lane cbn1, run 7, re-asked fuzz rows of seeds 20261217
+/// and 20261219, Excel 16.0.20625): the largest double as the shortest interval of a timeline given in
+/// time order is #DIV/0!; a lone gap of 2^31 or more steps that overflows counts as one step; an
+/// overflowing bin count is taken as at most three bins.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_extreme_timelines() {
+    let w = f64::from_bits;
+    let seasonality = |values: &[f64], times: &[f64]| call("FORECAST.ETS.SEASONALITY", vec![col(values), col(times)]);
+    error(seasonality(&[-100.0, 0.0], &[-2.0, f64::MAX]), Div0);
+    exact(seasonality(&[-10.0, 0.0], &[-2.0, -f64::MAX]), 0.0);
+    exact(seasonality(&[w(0xc2374876e8000000), 1.0, w(0x4340000000000000)], &[-f64::MAX, -0.5, w(0xbddb7cdfd9d7bdbb)]), 0.0);
+    exact(
+        call("FORECAST.ETS", vec![
+            n(10.0),
+            col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
+            col(&[w(0x8031fa182c40c60d), -f64::MAX, w(0x3f50624dd2f1a9fc)]),
+            n(1.0),
+        ]),
+        w(0xc0ea590e59d3e431),
+    );
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x403a9b053e606969)),
+            col(&[w(0x407ca0dff9823836), w(0x40567b3b07e04650), w(0xc05f62d93124afa4), w(0x407b879904bb740a)]),
+            col(&[w(0xc2701e6995249bbf), w(0x407cbe836415e9c9), w(0x40070ffee8a2b166), w(0xc07ecf4b37f64b4f)]),
+        ]),
+        w(0x4060b28b71a62d8c),
+    );
+}
+
 /// A step of 30 to 31 days, 90 to 92, 181.5 to 184.5, 363 to 367 (and two and three years) makes
 /// the timeline a calendar one: forecasts count whole months, quarters or years by DATE from the
 /// last time, the rest as the fraction of the period the target falls in (lane cbn1, run 7, Excel
