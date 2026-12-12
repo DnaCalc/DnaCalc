@@ -1647,9 +1647,20 @@ fn beta_power_series<F: Fpu>(
 /// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup < 2^-970`
 /// (`DBL_MIN / f64::EPSILON`), and the normal-flushed `bpser` term is `0.0`
 /// (Excel 16.0.20625, cx7 / dc-j9k.86: 18/18 ww2 rows and 78/80 frozen Touchstone holdouts).
-/// Both `log(bup)` and `log(bpser)` are accumulated via `exact_sum`, shifted into the normal
-/// range by `-LN(2^-970)` (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14`
-/// produces the measured uniform offset), exponentiated, summed, and scaled back by `2^-970`.
+/// `log(bup)` is `(b - 1) ln(y) + (a - 1) ln(x) - ln B + LN(x y / b) + ln(sum)` in x87 extended, left
+/// to right and stored once, with the first product and the last logarithm unstored (dc-a5vur: 288
+/// of 300 rows where exactly rounded and compensated forms disagree, against 239 for the exactly
+/// rounded sum of the stored terms, which also misses 1 of 369 fresh random rows; the 4 rows this
+/// form loses and the 8 neither gets have the exact sum within 0.007 units of the exponent's
+/// rounding midpoint, where some rounding not modelled here, likely the recurrence sum's, decides).
+/// `log(bpser)` is the direct power series' prefactor
+/// in logs: `hi = a LN(x) - ln B` stored, then `(hi + LN(sum)) + dropped`, each addition stored,
+/// with `dropped` the exact error of `hi` (fxd1 2026-12-12, dc-a5vur: 610 of 612 saved Touchstone
+/// rows on this path, including all 155 rows where `hi` or `a LN(x) + LN(sum)` is an exact rounding
+/// tie; 285 of 369 fresh rows for the exactly rounded sum, 368 without `dropped`; the other two are
+/// the `log(bup)` sum's). Both are shifted into the normal range by `-LN(2^-970)`
+/// (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14` produces the measured
+/// uniform offset), exponentiated, summed, and scaled back by `2^-970`.
 pub(crate) fn excel_beta_bup160_rescaled(
     a0: f64,
     b0: f64,
@@ -1676,11 +1687,12 @@ fn beta_bup160_rescaled<F: Fpu>(
     let c_970_ln2 = -log_with::<F>(TWO_TO_MINUS_970, &ext_ln2());
 
     let sb = beta_up_sum::<F>(b0, a0, y0, x0, n);
+    // `(b - 1) ln(y)` with the logarithm and the product kept extended.
     let tx = if b0 == 1.0 {
-        0.0
+        load(0.0)
     } else {
         let bm1 = st(&F::sub(&load(b0), &ext_one(), CW));
-        st(&F::mul(&load(bm1), &load(log_with::<F>(y0, &ext_ln2())), CW))
+        F::mul(&load(bm1), &F::fyl2x(&ext_ln2(), &load(y0), CW), CW)
     };
     let am1 = st(&F::sub(&load(a0), &ext_one(), CW));
     let ty = if y0 > 0.99 {
@@ -1692,13 +1704,26 @@ fn beta_bup160_rescaled<F: Fpu>(
     let xy = st(&F::mul(&load(x0), &load(y0), CW));
     let sc = st(&F::div(&load(xy), &load(b0), CW));
     let tsc = log_with::<F>(sc, &ext_ln2());
-    let tsb = log_with::<F>(sb, &ext_ln2());
-    let e_bup = st(&load(exact_sum(&[tx, ty, -lnb_bup, tsc, tsb])));
+    // One extended sum, left to right, stored once; `ln(sum)` is the unstored FYL2X result.
+    let tsb = if sb == 1.0 || !sb.is_finite() || sb <= 0.0 {
+        load(log_with::<F>(sb, &ext_ln2()))
+    } else {
+        F::fyl2x(&ext_ln2(), &load(sb), CW)
+    };
+    let e_bup = st(&F::add(
+        &F::add(&F::sub(&F::add(&tx, &load(ty), CW), &load(lnb_bup), CW), &load(tsc), CW),
+        &tsb,
+        CW,
+    ));
     let bup_sc = exp_with::<F>(st(&F::add(&load(e_bup), &load(c_970_ln2), CW)), CW);
 
     let s_bps = beta_power_series_sum::<F>(a0, b0, x0);
     let p_bps = st(&F::mul(&load(a0), &load(log_with::<F>(x0, &ext_ln2())), CW));
-    let e_bps = st(&load(exact_sum(&[p_bps, -lnb_bps, log_with::<F>(s_bps, &ext_ln2())])));
+    let hi_bps = st(&F::sub(&load(p_bps), &load(lnb_bps), CW));
+    let hi_plus = F::add(&load(hi_bps), &load(lnb_bps), CW);
+    let dropped = st(&F::sub(&load(p_bps), &hi_plus, CW));
+    let ls_bps = log_with::<F>(s_bps, &ext_ln2());
+    let e_bps = st(&F::add(&load(st(&F::add(&load(hi_bps), &load(ls_bps), CW))), &load(dropped), CW));
     let bps_sc = exp_with::<F>(st(&F::add(&load(e_bps), &load(c_970_ln2), CW)), CW);
 
     let sum_sc = st(&F::add(&load(bup_sc), &load(bps_sc), CW));

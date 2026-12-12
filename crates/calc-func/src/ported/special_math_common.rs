@@ -4216,6 +4216,21 @@ mod tests {
             ("BETA.DIST", &[N(0x3fd7488c3d71d478), N(0x4085e00000000000), N(0x4000000000000000), T], 0x00a952fc4c11f35b),
             ("BETA.DIST", &[N(0x3fd8d3d3869e6344), N(0x4087700000000000), N(0x4024000000000000), T], 0x03b865ed96124885),
             ("BETA.DIST", &[N(0x3fda15e9468310c7), N(0x4089000000000000), N(0x4000000000000000), T], 0x0000000000000000),
+            // The bpser exponent is two stored additions, `(a LN(x) - ln B) + LN(sum)` (Excel 16.0.20625
+            // through Touchstone, fxd1 2026-12-12): the three fnb rows of seed 1212301, then fresh rows
+            // of seeds 1212701/02 that the exactly rounded exponent missed.
+            ("BETADIST", &[N(0x3fe52071f9531c4e), N(0x409a8d725df118bc), N(0x3ff8000000000000)], 0x009cab51c0cef712),
+            ("BETADIST", &[N(0x3fe289cb7ccdb73e), N(0x40944bc62dc21f26), N(0x3ff908a5a6697604)], 0x0053b39c285e2869),
+            ("BETADIST", &[N(0x3fe28fd4c646bd6c), N(0x409452c93df28dc7), N(0x3ffc000000000000)], 0x007ecb3bf2c062ad),
+            ("BETADIST", &[N(0x3fe1e136483efdec), N(0x4093004d33eda3bc), N(0x3ffa60998128d2de)], 0x007ca2e5455120a8),
+            ("BETADIST", &[N(0x3fe30cc14da73840), N(0x409543b421b4f72a), N(0x3ff3767f93da3d05)], 0x006a8026e3b2cb0a),
+            ("BETADIST", &[N(0x3fe2ca1fddacb11e), N(0x4094c32e14661e63), N(0x3ff56b02943a5351)], 0x0057533d50aee442),
+            ("BETADIST", &[N(0x3fe2a3892b80acd6), N(0x4094a1db10a256ce), N(0x3ffea57e05823df6)], 0x001ab5f4dc4e8ba1),
+            ("BETADIST", &[N(0x3fe10fe27e53a7d7), N(0x4091a38b5ea5533b), N(0x3ffd8dcbaa1a65cf)], 0x00670cdf480e655a),
+            // Rows next to the bup exponent's rounding midpoint (seed 1212705), which the exactly rounded
+            // sum of the stored terms misses: the sum is extended, `ln(sum)` unstored.
+            ("BETADIST", &[N(0x3fe63c2d7a65936b), N(0x409e619e6d4b82fb), N(0x400b88ed40aa0c47)], 0x0168227315f8ab17),
+            ("BETADIST", &[N(0x3fde0ff838dd54ae), N(0x408d2f85ccb65d6e), N(0x4001b3d8d4a637a2)], 0x00f86eb3b139f48c),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);
