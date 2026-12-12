@@ -264,6 +264,18 @@ fn json_cell_to_range_cell(cell: &Value) -> Result<RangeCell, String> {
 }
 
 /// Convert one WitnessSet-encoded JSON argument to a Touchstone `Arg`.
+/// Touchstone's numeric array bound (`policy.py`: at most 32 rows, 32 columns and 128 cells). A
+/// larger array is refused by the service with the whole request (IRR, 2026-12-12: one 38-row
+/// array ended a visit), so it is refused here and costs one unread row.
+fn array_within_bound(rows: usize, cols: usize) -> Result<(), String> {
+    if rows > 32 || cols > 32 || rows * cols > 128 {
+        return Err(format!(
+            "array {rows}x{cols} exceeds Touchstone's numeric array bound (32x32, <=128 cells)"
+        ));
+    }
+    Ok(())
+}
+
 pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
     match value {
         Value::Null => Ok(Arg::Blank),
@@ -380,8 +392,10 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
                         bits.push(b);
                     }
                 }
+                array_within_bound(rows, cols)?;
                 Ok(Arg::Array { rows, cols, bits })
             } else {
+                array_within_bound(1, items.len())?;
                 let mut bits = Vec::with_capacity(items.len());
                 for cell in items {
                     let b = parse_hex_bits(cell)
@@ -2715,6 +2729,18 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A numeric array past Touchstone's bound is refused here (one unread row), not sent.
+    #[test]
+    fn numeric_arrays_past_the_touchstone_bound_are_refused() {
+        let column = |n: usize| {
+            Value::Array((0..n).map(|_| Value::Array(vec![serde_json::json!("0x3ff0000000000000")])).collect())
+        };
+        assert!(json_arg_to_touchstone(&column(32)).is_ok());
+        assert!(json_arg_to_touchstone(&column(38)).is_err());
+        let row: Vec<Value> = (0..33).map(|_| serde_json::json!("0x3ff0000000000000")).collect();
+        assert!(json_arg_to_touchstone(&Value::Array(row)).is_err());
+    }
+
     use super::*;
     use crate::fuzz::rng::hex_f64;
     use calc_verdict::WitnessSet;
