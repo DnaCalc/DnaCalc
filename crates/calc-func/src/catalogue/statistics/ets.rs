@@ -194,7 +194,9 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
         .map(start)
 }
 
-fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
+/// The timeline's step, and whether its slots are counted from one anchor (`anchored_positions`)
+/// rather than walked from each slot's first time: so for the first interval of pass 4 below.
+fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, bool)> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let minimum = sorted[0].1;
@@ -236,7 +238,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let count = intervals.len();
     let single_bin = (25.0 * (sorted[sorted.len() - 1].1 - minimum) / minimum).floor() < 1.0;
     if !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin) {
-        return Ok(intervals[best.1]);
+        return Ok((intervals[best.1], false));
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
     // #NUM! (timelines 1, 2, 4, 5, 7, 9, 10 and 1, 2, 4, 5, 7, 8, ...: SEASONALITY bank rows).
@@ -270,7 +272,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
     // tied pairs give the shortest).
     if bins <= 3.0 && (best.0 < 2 || tied) {
-        return Ok(first_minimum);
+        return Ok((first_minimum, false));
     }
     // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
     if count == 2 {
@@ -303,14 +305,14 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         let lo = bin.1.iter().copied().fold(f64::INFINITY, f64::min);
         let hi = bin.1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if hi - lo <= 3e-7 {
-            return Ok(bin.1[0]);
+            return Ok((bin.1[0], false));
         }
-        return Ok(start(bin.0));
+        return Ok((start(bin.0), false));
     }
     // Four or more intervals, none repeated: windows of +-10% counted over bin starts decide.
     if count >= 4 && best.0 < 2 && bins <= (1u64 << 50) as f64 {
         return match window_step(intervals, minimum, width, bins) {
-            Some(step) => Ok(step),
+            Some(step) => Ok((step, false)),
             None => fail(WorksheetErrorCode::Num),
         };
     }
@@ -324,13 +326,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
-        return Ok(earliest(&bin.1));
+        return Ok((earliest(&bin.1), false));
     }
     let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
     let mut k = 0.0;
     while k <= last && k < bins {
         if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
-            return Ok(start(k));
+            return Ok((start(k), false));
         }
         k += 1.0;
     }
@@ -360,27 +362,27 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     if let (held, Some(bin)) = forward
         && 2 * held > count
     {
-        return Ok(earliest(&bin.1));
+        return Ok((earliest(&bin.1), false));
     }
-    // 4. The first interval, when it is the shortest and a strict majority of intervals both have
-    //    it within 10% below them (0.9 d <= first) and lie below the fourth bin's start: the one
-    //    place the order of the timeline enters. (Lane cbn1: on the (a, 100, c) grid a = 89.5 is
-    //    #NUM! where 100 is 1.117 times it; the earlier 112% bound answered 89.5 at 17 such rows and
-    //    was right at two, c = 125 and 167.5, which stay unexplained. 49,669 -> 49,684 of 49,732
-    //    measured steps.)
-    //    Of three intervals it is also the step when the last lies below the fourth bin's start
-    //    (lane cbn1: times 1, 2, 4, 5.1153833 are step 1 in Excel and #NUM! once the last interval
-    //    reaches the fourth bin's start 1 + 3/26; 52 re-asked fuzz rows and 15 measured fuzz
-    //    timelines; the (a, 100, c) grid, whose longest interval is last, is unchanged).
+    // 4. The first interval, when it is the shortest and a strict majority of the intervals lie
+    //    below the fourth bin's start: the one place the order of the timeline enters (lane cbn1:
+    //    times 1, 2, 4, 5.1153833 are step 1 in Excel and #NUM! once the last interval reaches the
+    //    fourth bin's start 1 + 3/26; 52 re-asked fuzz rows and 15 measured fuzz timelines). No 10%
+    //    test applies to the intervals held (lane cbn1, run 7: times o, o + a, o + a + 100,
+    //    o + a + 100 + c with a near 89.8 answer a wherever 100 lies below the fourth bin's start, on
+    //    4,420 scaled and shifted copies 3,961 cells against 987 with the earlier test 0.9 d <= first).
+    //    Open: with the first time in [0, 92 - a), times 0, 89.8, 189.8, 189.8 + c are #NUM! for c in
+    //    130.6..166 and above 174 though the same times scaled by 0.5, 0.8, 1.2 or 2, or shifted below 0
+    //    or by 2.2 or more, answer a; the values play no part. That absolute effect of the times was
+    //    the evidence for the earlier test (17 cells of the (a, 100, c) grid at a = 89.5, which now
+    //    differ). This step slots every time from one anchor, as a bin start does (lane cbn1: times
+    //    10, 108.78, 218.78, 455.28 are #NUM!, the last 4.508 steps after the first though 2.4 after
+    //    the time before it; 500 cells of a scan over the last time, no other row changed).
     let first = intervals[0];
     if same_interval(first, minimum) {
         let fourth = minimum + 3.0 * width;
-        let held = intervals
-            .iter()
-            .filter(|&&d| 0.9 * d <= first && d < fourth)
-            .count();
-        if 2 * held > count || (count == 3 && intervals[2] < fourth) {
-            return Ok(first);
+        if 2 * intervals.iter().filter(|&&d| d < fourth).count() > count {
+            return Ok((first, true));
         }
     }
     // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
@@ -391,7 +393,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
             && d <= (periods * minimum) * 1.1
             && d >= (periods * minimum) * 0.9
     }) {
-        return Ok(minimum);
+        return Ok((minimum, false));
     }
     fail(WorksheetErrorCode::Num)
 }
@@ -419,7 +421,7 @@ fn prepare(
         return fail(WorksheetErrorCode::Num);
     }
     let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
-    let step = timeline_step(site, &intervals)?;
+    let (step, one_anchor) = timeline_step(site, &intervals)?;
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
@@ -466,7 +468,7 @@ fn prepare(
     if !ordered {
         positions = given_order_positions(site, &given, &times, step)?;
     }
-    if !intervals.contains(&step) {
+    if one_anchor || !intervals.contains(&step) {
         positions = anchored_positions(&times, step);
     }
     let last_position = *positions.last().unwrap();
@@ -595,8 +597,9 @@ fn prepare(
     })
 }
 
-/// The slots of a timeline whose step is a histogram bin start rather than one of its intervals
-/// (dc-d53zp; lane cbn1, from Excel's answers): every time is counted from one anchor, the first
+/// The slots of a timeline whose step is a histogram bin start rather than one of its intervals, or
+/// the first interval of `timeline_step`'s pass 4 (dc-d53zp; lane cbn1, from Excel's answers):
+/// every time is counted from one anchor, the first
 /// time of the last run of three or more times spaced within a tenth of a step of one step apart,
 /// else of the longest such run (the first on ties), and takes the nearest whole number of steps
 /// from it. Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)

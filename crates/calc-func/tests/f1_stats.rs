@@ -2682,11 +2682,28 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     exact(step([90.0, 100.0, 107.0]), 90.0);
     error(step([100.0, 90.0, 107.0]), Num);
     error(step([90.0, 100.0, 112.0]), Num);
-    // ... and lies within 10% below the intervals it holds (0.9 * 100 <= 90): 89.5 does not
-    // (Excel 16.0.20625 grid rows (a, 100, c)).
+    // ... with no 10% test on the intervals it holds: 89.5 answers beside 100 (Excel 16.0.20625
+    // through Touchstone, lane cbn1 run 7: first times 10, -3 and 40,000). Open: from a first time
+    // of 0 the same intervals (89.5, 100, 150) and (89.5, 100, 200) are #NUM! in Excel, an absolute
+    // effect of times near 0 (dc-d53zp), and (89.5, 100, 125) answers 89.5 there too.
     exact(step([90.0, 100.0, 150.0]), 90.0);
-    error(step([89.5, 100.0, 150.0]), Num);
-    error(step([89.5, 100.0, 200.0]), Num);
+    let shifted = |t0: f64, gaps: [f64; 3]| {
+        let mut t = vec![t0];
+        for g in gaps {
+            t.push(t[t.len() - 1] + g);
+        }
+        call("FORECAST.ETS.STAT", vec![y.clone(), col(&t), n(8.0)])
+    };
+    for t0 in [10.0, -3.0, 40000.0] {
+        exact(shifted(t0, [89.5, 100.0, 150.0]), 89.5);
+        exact(shifted(t0, [89.5, 100.0, 200.0]), 89.5);
+    }
+    exact(step([89.5, 100.0, 125.0]), 89.5);
+    // That step slots every time from one anchor, as a bin start does: the last of 10, 108.78,
+    // 218.78, 455.28 lies 4.508 steps after the first (slot 5, two of six missing: #NUM!) though
+    // only 2.4 steps after the time before it; at 454.18 (4.497 steps) it takes slot 4.
+    exact(stat8(&[10.0, 108.78, 218.78, 454.18]), 98.78);
+    error(stat8(&[10.0, 108.78, 218.78, 455.28000000000003]), Num);
     // One repeated interval: no shortest-interval shortcut, and a filled bin answers with its
     // earliest interval (the two 1s of (1.022, 1, 1, 0.978) differ in their last bit).
     let y5 = col(&[1.0, 3.0, 2.0, 5.0, 4.0]);
