@@ -570,6 +570,21 @@ better program to protect a count.
     the residual (21 of 1,500, where lane fxd1 had copied AVERAGE without such a row) and VAR, STDEV,
     AVEDEV, SKEW, KURT and T.TEST matched either way on those samples (dc-tj4vd, lane fxd1).
 
+88. **Write a log-domain arm as the plain arm in logs, compensation included.** On bup_160's
+    rescaled path Excel's log(bpser) is the direct series' prefactor taken to logs: hi = st(a LN(x)
+    - ln B), then st(st(hi + LN(sum)) + dropped), dropped being hi's exact error, the same part the
+    plain arm multiplies back as `1 + dropped`. The exactly rounded sum missed 23% of fresh rows;
+    two stored additions without dropped got every row except the exact ties at hi or
+    a LN(x) + LN(sum), which went the wrong way half the time; with dropped 610 of 612, all 155 ties
+    right (dc-a5vur, lane fxd1). Sort the tie rows by which partial sum is the tie before trying
+    orders: here each tie was resolved by the step the other order adds last.
+89. **A loop whose only exit is exact equality hangs where its step settles one ulp off.**
+    GAMMA.DIST's lower continued fraction stops at del == 1.0. Once the shape absorbs x / beta and
+    the step count, del is a * st(1/a), which is 1 - 2^-53 for some shapes (1e175, 7.86e186), and
+    Excel has no step cap: those calls run past the worker's deadline while shapes 1e3 .. 1e160
+    answer at once (dc-4pn60, lane fxd1). Compute the settled step for the rows that hang before
+    blaming their magnitude, and hold such rows in the fuzzer instead of losing its batch.
+
 ## Traps we fell into
 
 - Guessing a whole formula and checking bits: an almost-right shape scores badly and teaches little.
@@ -659,6 +674,12 @@ better program to protect a count.
   that differed, so a variant cannot lose anything there. An uncentred seasonal start gained 26
   recorded rows "with no losses" and lost 1,300 bank rows; judge the bank per row
   (`cargo xtask witness judge --func F --bank full --trace rows.jsonl`) before reading a gain.
+
+- **A probe literal that Excel reads to 15 digits.** Subnormal probes k * 2^-1074 written with a
+  16-digit k (2^50 = 1125899906842624) reach Excel as k cut to 15 significant digits (...620): a
+  "2^-48 relative deficit" in GAMMA.DIST's quotient above 2^-1024 and an odd T.INV edge just above
+  2^-1023 were that, not Excel's arithmetic (dc-0nrwp, lane fxd1). Compare with what the compiler
+  reads from the same formula text (it keeps 15 digits too), never with the intended k.
 
 ## Toolbox
 
