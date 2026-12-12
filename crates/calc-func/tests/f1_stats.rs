@@ -2972,6 +2972,17 @@ fn ets_missing_slot_completes_from_an_anchoring_later_time() {
             col(&[w(0xc0701e6995249bbf), w(0x407cbe836415e7f6), w(0x400a2b1e1b13a93f), w(0xc07ecf4b37f64b4f)]),
         ])
     };
+    // A time sharing its slot does not anchor (lane cbn1, run 7, fuzz seed 20261219): times
+    // -561.18, -1.64, 230.96, 462.08, 660.04, 731.88 average slots 1 and 2 though 731.88 lies 0.088
+    // of a step from the grid of -561.18.
+    exact(
+        call("FORECAST.ETS", vec![
+            b(true),
+            col(&[w(0xc08f0ed4c39c31c0), w(0xc08035d5f852ae81), w(0x408c05fb597a2f55), w(0xc08e4bcf47f0cab9), w(0x4038499ce0a76103), w(0x407d4029f23d1ef0)]),
+            col(&[w(0x4086df048ff5a390), w(0x406cdea6ae8ca3e8), w(0xc0047332b5892cbf), w(0xc081897069a515bd), w(0x4084a054605c8220), w(0x407ce14709d88dc4)]),
+        ]),
+        w(0xc06d9a3f818d4df8),
+    );
     exact(last(0x404c4d829f3034b4), w(0x4069e3c879e56992));
     exact(last(0x407cbe836415e7f6), w(0x403fb744da7e8e2d));
     exact(last(0x406c1b43828870cc), w(0x4060be3e8d8c90c7));

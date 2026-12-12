@@ -786,9 +786,17 @@ enum Completion {
 fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<Completion> {
     let previous = slotted.iter().find(|time| time.1 == before)?.0;
     let next = slotted.iter().position(|time| time.1 == after)?;
-    let candidates = if next + 1 == slotted.len() { &slotted[next..] } else { &slotted[next + 1..] };
+    let from = if next + 1 == slotted.len() { next } else { next + 1 };
     let mut closest: Option<(f64, f64, usize)> = None;
-    for &(time, slot) in candidates {
+    for j in from..slotted.len() {
+        let (time, slot) = slotted[j];
+        // Only a slot's first time can anchor: a later time sharing it is averaged away (lane cbn1,
+        // run 7, fuzz seed 20261219: times -561.18, -1.64, 230.96, 462.08, 660.04, 731.88, step
+        // 212.41, average slots 1 and 2 though 731.88, sharing slot 6, lies 0.088 of a step from the
+        // grid of -561.18; 81 rows move to Excel's answer, none away).
+        if slotted[j - 1].1 == slot {
+            continue;
+        }
         let steps = (time - previous) / step - (slot - before) as f64;
         let distance = (steps - steps.round()).abs();
         if closest.is_none_or(|best| distance < best.0) {
