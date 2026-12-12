@@ -26,6 +26,7 @@
 //! fraction with an integer part is #VALUE!, as Excel gave it.
 
 pub(crate) mod cell_info;
+mod code_check;
 mod datetime;
 mod names;
 mod numerals;
@@ -107,8 +108,10 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
     digit
 }
 
+/// A code whose decimal token is `.` and whose group token is `,` or the space: Excel reads both
+/// the same way, the group token taking the comma's roles (grouping, scaling, one literal per run).
 fn dot_comma_code(profile: &FormatProfile) -> bool {
-    profile.format_code_decimal_token == "." && profile.format_code_group_token == ","
+    profile.format_code_decimal_token == "." && matches!(profile.format_code_group_token, "," | " ")
 }
 
 /// Numeric and literal comma formats that can render with the recorded separators alone.
@@ -602,7 +605,7 @@ fn is_text_section(section: &str) -> bool {
             continue;
         }
         match ch {
-            '\\' => escaped = true,
+            '\\' | '_' | '*' if !quoted => escaped = true,
             '"' => quoted = !quoted,
             '@' if !quoted => at_sign = true,
             '0' | '#' | '?' if !quoted => digit = true,
@@ -610,6 +613,25 @@ fn is_text_section(section: &str) -> bool {
         }
     }
     at_sign && !digit
+}
+
+/// Whether a section has an `@` outside quotes, escapes, `_x` and `*x` (Excel 16.0.20625:
+/// TEXT("a", "\"@\"") and TEXT("a", " *@") are "a", the text as it is).
+fn has_text_placeholder(section: &str) -> bool {
+    let (mut quoted, mut escaped) = (false, false);
+    section.chars().any(|ch| {
+        if escaped {
+            escaped = false;
+            return false;
+        }
+        match ch {
+            '\\' | '_' | '*' if !quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '@' if !quoted => return true,
+            _ => {}
+        }
+        false
+    })
 }
 
 /// The sections of a code, split at `;` outside quotes and escapes.
@@ -624,7 +646,8 @@ fn sections(code: &str) -> Vec<String> {
             continue;
         }
         match ch {
-            '\\' => {
+            // `_` and `*` take the next character too (Excel 16.0.20625: "Y_;" is one section).
+            '\\' | '_' | '*' if !quoted => {
                 current.push(ch);
                 escaped = true;
             }
@@ -896,7 +919,7 @@ enum Item {
 fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
-    let active_comma = dot_comma_code(profile) && section.contains(',');
+    let active_comma = dot_comma_code(profile) && section.contains(group);
     let chars: Vec<char> = section.chars().collect();
     let mut out = Vec::new();
     let mut at = 0;
@@ -940,7 +963,7 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 out.push(Item::Digit(ch));
                 at += 1;
             }
-            '1'..='9' if active_comma || exponent_literals => {
+            '1'..='9' if active_comma || exponent_literals || dot_comma_code(profile) => {
                 out.push(Item::LiteralDigit(ch));
                 at += 1;
             }
@@ -1023,11 +1046,10 @@ fn comma_digit(item: &Item) -> bool {
 /// A run after a digit contributes grouping when it joins two integer digits,
 /// or scaling at the end of the integer or mantissa. A run after a literal
 /// writes one comma. Keep quoted or escaped digits as literal text.
-fn resolve_commas(items: &mut Vec<Item>) -> Result<CommaLayout, Failure> {
+fn resolve_commas(items: &mut Vec<Item>, group: &str) -> Result<CommaLayout, Failure> {
     let exponent = items.iter().position(|item| matches!(item, Item::Exponent(_)));
     let end = exponent.unwrap_or(items.len());
     let point = items[..end].iter().position(|item| *item == Item::Point).unwrap_or(end);
-    let last = items[..end].iter().rposition(|item| comma_digit(item) || *item == Item::Point);
     let mut layout = CommaLayout::default();
     let mut out = Vec::with_capacity(items.len());
     let mut at = 0;
@@ -1048,13 +1070,25 @@ fn resolve_commas(items: &mut Vec<Item>) -> Result<CommaLayout, Failure> {
                 if after.is_some_and(comma_digit) {
                     return Err(Failure::Value);
                 }
-            } else if (at == point || last.is_some_and(|last| start > last)) && exponent.is_none() {
+            } else if exponent.is_none() && {
+                // A run scales when no digit follows it; in the integer part of a code with a
+                // point, only right before the point, after a placeholder or with no digit after
+                // it. Another run there is dropped (Excel 16.0.20625 en-ZA: TEXT(0.5, "c5 .ZZ4")
+                // is c51.ZZ4, TEXT(1234.5678, "1 .") is 11., TEXT(1234.5678, ". .") is 1..,
+                // TEXT(-1, "13 a..Z") is -13a1..Z).
+                let digit_after = items[at..end].iter().any(comma_digit);
+                if point < end && start < point {
+                    at == point && (matches!(before, Some(Item::Digit(_))) || !digit_after)
+                } else {
+                    !digit_after
+                }
+            } {
                 layout.scale += (at - start) as i32;
             } else if start < point && before.is_some_and(comma_digit) && after.is_some_and(comma_digit) {
                 layout.grouping = true;
             }
         } else {
-            out.push(Item::Literal(",".to_owned()));
+            out.push(Item::Literal(group.to_owned()));
         }
     }
     *items = out;
@@ -1151,7 +1185,8 @@ fn numeric(
                     Item::Group => {}
                     Item::Literal(text) => fraction_literals.push((places.len(), text.clone())),
                     Item::LiteralDigit(digit) => fraction_literals.push((places.len(), digit.to_string())),
-                    Item::Point | Item::Percent if scientific_tokens => {
+                    // A second point is a literal (Excel 16.0.20625: TEXT(-1, ",..0") is -,1..0).
+                    Item::Point | Item::Percent if scientific_tokens || dot_comma_code(profile) => {
                         fraction_literals.push((places.len(), literal_text(item, profile)?));
                     }
                     _ => return Err(Failure::NotModelled),
@@ -1818,7 +1853,7 @@ fn fraction_layout(
                             out.push(FractionToken::Group);
                         }
                     } else {
-                        push_literal(&mut out, ",");
+                        push_literal(&mut out, group);
                     }
                 }
                 FractionToken::Slash => {
@@ -2532,7 +2567,7 @@ pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize
 fn text_section_index(sections: &[String]) -> Option<usize> {
     match sections.get(3) {
         Some(_) => Some(3),
-        None if sections.len() == 1 && sections[0].contains('@') => Some(0),
+        None if sections.len() == 1 && has_text_placeholder(&sections[0]) => Some(0),
         None => None,
     }
 }
@@ -2775,6 +2810,9 @@ pub(crate) fn text(
     if code.is_empty() && value.is_finite() {
         return Ok(if value < 0.0 { "-" } else { "" }.to_owned());
     }
+    if code_rejected(code, profile) {
+        return Err(Failure::Value);
+    }
     if value.is_finite()
         && (literal_scientific_code(code)
             || (profile.decimal_separator == "."
@@ -2975,14 +3013,14 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return layout.render(profile, value, !magnitude_only, decimal_digits);
     }
     let mut items = items(&stripped, profile)?;
-    let comma = (dot_comma_code(profile) && stripped.contains(','))
-        .then(|| resolve_commas(&mut items))
+    let comma = (dot_comma_code(profile) && stripped.contains(profile.format_code_group_token))
+        .then(|| resolve_commas(&mut items, profile.format_code_group_token))
         .transpose()?;
     // Excel 16.0.20527 treats a digit-literal integer part as having an
     // implicit optional placeholder before the decimal: TEXT(4186,"1.0")
     // is "14186.0" and TEXT(0.5977337408497776,"12.34") is "121.34"
     // in the recorded bank. The decimal separator must be the code's token.
-    if comma.is_some() {
+    if dot_comma_code(profile) {
         if let Some(point) = items.iter().position(|item| *item == Item::Point)
             && !items[..point].iter().any(|item| matches!(item, Item::Digit(_)))
         {
@@ -3037,10 +3075,12 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         // An integer code without a zero placeholder scales and rounds before deciding
         // whether to show its automatic sign. Quoted literals do not (Excel
         // 16.0.20527: TEXT(-0.1,"365") is "365", but TEXT(-0.1,"\"abc\"") is "-abc").
-        let magnitude = comma.as_ref().map_or(value.abs(), |layout| scaled_magnitude(value, &items, layout.scale));
+        // A section with a literal digit is a number section (dc-8aior, Excel 16.0.20625 en-ZA:
+        // TEXT(-0.005, "5154Zc") is 5154Zc, TEXT(-1.25, "Z 1") is -Z 1).
+        let magnitude = scaled_magnitude(value, &items, comma.as_ref().map_or(0, |layout| layout.scale));
         let rounded_digit_zero = magnitude.is_finite()
             && (integer_code(&stripped)
-            || (comma.is_some() && items.iter().any(|item| matches!(item, Item::LiteralDigit(_))))
+            || items.iter().any(|item| matches!(item, Item::LiteralDigit(_)))
             || literal_integer_code(
                 &stripped,
                 profile.decimal_separator,
@@ -3064,7 +3104,16 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
 /// TEXT of a text value under `code`: the fourth section, or a first section holding `@`, with
 /// `@` written as the text; otherwise the text as it is.
 pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rendered {
+    if code_rejected(code, profile) {
+        return Err(Failure::Value);
+    }
     render_text_of_text(text, code, &localized_code_profile(profile))
+}
+
+/// Whether Excel rejects TEXT's `code` before it formats any value (dc-l9ro1): measured on the
+/// host whose decimal separator is `.`.
+fn code_rejected(code: &str, profile: &FormatProfile) -> bool {
+    measured_host(profile) && profile.decimal_separator == "." && code_check::rejected(code, '.')
 }
 fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rendered {
     let sections = sections(code);
@@ -3098,6 +3147,47 @@ mod tests {
 
     fn t(value: f64, code: &str) -> Rendered {
         text(&host(), DateSystem::System1900, value, code)
+    }
+
+    /// Rows of the TEXT deep fuzz (lane fzb1, seed 1) and lane fxc2's code lab, Excel 16.0.20625
+    /// en-ZA with "." and " " through Touchstone (2026-12-11/12): the space is the group token.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn space_group_token_rows_of_the_deep_fuzz() {
+        let minus_half_cent = f64::from_bits(0xbf74_7ae1_47ae_147b);
+        for (value, code, excel) in [
+            // dc-pti8e: a space between two digits groups, one after the last digit scales.
+            (1.0, "0 a,,XX2Z", "1a,,XX2Z"),
+            (60.0, " 0 a1Z", " 60a1Z"),
+            (-1.0, "4,3X24 5Z30", "-4,3X245Z31"),
+            (1234.5678, "0 .", "1."),
+            (1234.5678, "1 .", "11."),
+            (1234.5678, ". .", "1.."),
+            (0.5, "c5 .ZZ4", "c51.ZZ4"),
+            (0.5, "4 .X5 13ac", "41.X513ac"),
+            (-1.0, "13 a..Z", "-13a1..Z"),
+            (0.0, "  ", " "),
+            // dc-j6wz8: literals after the point are written once.
+            (0.0, "-55.-2Z0 5", "-55.-2Z05"),
+            (0.5, ",.30", ",.35"),
+            (0.0, ".a0.", ".a0."),
+            (-1.0, ",..0", "-,1..0"),
+            // dc-8aior: a number section that shows no digit writes no sign for a value that rounds to 0.
+            (minus_half_cent, "5154Zc", "5154Zc"),
+            (minus_half_cent, "354_2", "354 "),
+            (-1.25, "Z 1", "-Z 1"),
+            (-1.25, "aa", "-aa"),
+        ] {
+            assert_eq!(t(value, code), Ok(excel.to_owned()), "TEXT({value}, {code:?})");
+        }
+        // dc-l9ro1: a code Excel rejects is #VALUE! for text and logical values too.
+        for code in ["/4_YXZab-1", "1e2", "c/ac./c", "_", "0Y", "@;"] {
+            assert_eq!(text_of_text("a", code, &host()), Err(Failure::Value), "TEXT(\"a\", {code:?})");
+            assert_eq!(t(1.0, code), Err(Failure::Value), "TEXT(1, {code:?})");
+        }
+        for (code, excel) in [("\"@\"", "a"), (" *@", "a"), (" _@", "a"), ("@@", "aa"), (";@", "a")] {
+            assert_eq!(text_of_text("a", code, &host()), Ok(excel.to_owned()), "TEXT(\"a\", {code:?})");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
