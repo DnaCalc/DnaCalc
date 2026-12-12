@@ -391,8 +391,12 @@ pub fn tbilleq_kernel(
         return tbilleq_long_bill(dsm, discount);
     }
     let denom = 360.0 - discount * dsm;
-    // A zero denominator answers 0, a negative one #NUM! (`=TBILLEQ(40000,40100,3.6)` is 0).
-    if denom == 0.0 {
+    // A quotient that is not finite answers 0: a zero denominator (`=TBILLEQ(40000,40100,3.6)`),
+    // or 365 x discount past DBL_MAX (Excel 16.0.20625, dc-4cue0: TBILLEQ(0,1,4.93e305) and
+    // TBILLEQ(0,100,DBL_MAX) are 0, TBILLEQ(0,1,4.9e305) #NUM!). A finite one under a negative
+    // denominator is #NUM!.
+    let quotient = 365.0 * discount / denom;
+    if !quotient.is_finite() {
         return Ok(0.0);
     }
     if denom < 0.0 {
@@ -400,7 +404,7 @@ pub fn tbilleq_kernel(
             WorksheetErrorCode::Num,
         ));
     }
-    Ok(365.0 * discount / denom)
+    Ok(quotient)
 }
 
 /// TBILLEQ for bills of more than 182 days: Excel switches to the bond-equivalent yield of a
@@ -649,6 +653,24 @@ mod tests {
         assert!(tbillprice_kernel(serial(1991, 2, 28), serial(1992, 2, 29), 0.1).is_err());
         // a discount large enough to price the bill at or below zero is #NUM!
         assert!(tbillprice_kernel(serial(2020, 1, 1), serial(2020, 12, 1), 2.0).is_err());
+    }
+
+    /// dc-4cue0, Excel 16.0.20625: a short bill's quotient that is not finite is 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tbilleq_overflowing_quotient_is_zero() {
+        for (settlement, maturity, discount) in [
+            (0.5, 1.9999999999999996, f64::MAX),
+            (1.5709099088952725e-89, 100.0, f64::MAX),
+            (0.99, 10.0, f64::MAX),
+            (0.0, 1.0, 4.93e305),
+            (0.0, 182.0, 9.9e305),
+        ] {
+            assert_eq!(tbilleq_kernel(settlement, maturity, discount).unwrap(), 0.0);
+        }
+        for (settlement, maturity, discount) in [(0.0, 1.0, 4.9e305), (0.0, 100.0, 1e305), (0.0, 100.0, 5.0)] {
+            assert!(tbilleq_kernel(settlement, maturity, discount).is_err());
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
