@@ -959,7 +959,7 @@ fn criterion(
         CoreRef::Error(code) => Ok(Criterion::Error(Op::Equal, code)),
         // An empty cell given as the criterion, and an omitted criterion, are the value 0.
         CoreRef::Empty | CoreRef::Missing => Ok(Criterion::Number(Op::Equal, 0.0, false)),
-        CoreRef::Text(text) => criterion_text(site, index, text.utf16_code_units()),
+        CoreRef::Text(text) => criterion_text(site, index, text.utf16_code_units(), true),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
@@ -979,7 +979,7 @@ pub(super) fn database_criterion(
         CoreRef::Text(text) => {
             let units = text.utf16_code_units();
             let written = [b'<', b'>', b'='].iter().any(|&b| units[0] == u16::from(b));
-            let criterion = criterion_text(site, index, units)?;
+            let criterion = criterion_text(site, index, units, false)?;
             Ok(Some(match criterion {
                 Criterion::Text(Op::Equal, literal) if !written => {
                     let mut tokens: Vec<Token> = literal.into_iter().map(Token::Unit).collect();
@@ -1014,9 +1014,16 @@ fn rank(code: WorksheetErrorCode) -> Option<usize> {
     ERROR_CRITERIA.iter().position(|(_, known)| *known == code)
 }
 
-/// A criterion written as text; see the module documentation.
-fn criterion_text(site: &Site<'_>, index: usize, units: &[u16]) -> Step<Criterion> {
-    if units.len() > LONGEST_TEXT {
+/// A criterion written as text; see the module documentation. `bounded` applies the *IFS
+/// functions' [`LONGEST_TEXT`]; a database function's criteria cell has no such bound (Excel
+/// 16.0.20625 reads a 300-digit number text there, dc-lglmn).
+fn criterion_text(
+    site: &Site<'_>,
+    index: usize,
+    units: &[u16],
+    bounded: bool,
+) -> Step<Criterion> {
+    if bounded && units.len() > LONGEST_TEXT {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     let starts = |prefix: &str| {
@@ -1104,7 +1111,12 @@ fn criterion_text(site: &Site<'_>, index: usize, units: &[u16]) -> Step<Criterio
         return Ok(Criterion::Pattern(op, tokens));
     }
     let operand = CalcValue::text(ExcelText::from_utf16_code_units(rest.to_vec()));
-    match site.number_argument(index, &operand) {
+    let number = if bounded {
+        site.number_argument(index, &operand)
+    } else {
+        site.unbounded_number_argument(index, &operand)
+    };
+    match number {
         Ok(n) => Ok(Criterion::Number(op, n, false)),
         // Text that reads as no number: no digit, out of the range Excel reads, or a word outside
         // the words coercion's measured list lets number text hold (such as the label 2016-17

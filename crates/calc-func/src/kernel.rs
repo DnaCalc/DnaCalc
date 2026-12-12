@@ -116,6 +116,19 @@ impl<'m> Site<'m> {
         }
     }
 
+    /// Argument `index` read as [`Self::number_argument`] reads it, except that plain decimal text
+    /// longer than 255 UTF-16 units is read too ([`coerce::long_plain_decimal`]): a database
+    /// function's criteria cell (dc-lglmn).
+    pub(crate) fn unbounded_number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
+        match coerce::long_plain_decimal(value) {
+            Some(decimal) => {
+                self.rounding()?;
+                self.argument(index, decimal.nearest())
+            }
+            None => self.number_argument(index, value),
+        }
+    }
+
     /// Text read as worksheet number coercion reads it (an operator, a number argument, an
     /// aggregate's value): as VALUE does, except that date or time text after a leading space is
     /// #VALUE! (Excel 16.0.20625.20142, dc-h8xb0: " 1/3"+0, ABS(" 12:30") and SUM(" 1/3") are

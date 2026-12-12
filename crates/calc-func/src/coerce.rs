@@ -269,6 +269,23 @@ pub(crate) fn text(value: &CalcValue) -> Result<Cow<'_, [u16]>, Stop> {
 /// form read. Text with no digit, or holding a word [`number_words`] rules out, is #VALUE!; other
 /// text outside that form is not modelled.
 fn text_as_decimal(text: &ExcelText) -> Result<Decimal, Stop> {
+    text_as_decimal_within(text, true)
+}
+
+/// Plain decimal text longer than 255 UTF-16 units, which [`number`] reads as #VALUE!: its
+/// decimal, read with no length bound. A database function's criteria cell is read this way (Excel
+/// 16.0.20625: DBL_MIN written out in 328 characters after `<=` matches a zero, dc-lglmn). `None`
+/// for any other value, and for long text in another form.
+pub(crate) fn long_plain_decimal(value: &CalcValue) -> Option<Decimal> {
+    match value.core_ref() {
+        CoreRef::Text(text) if text.len_utf16_code_units() > crate::value_text::MAX_READER_TEXT => {
+            text_as_decimal_within(text, false).ok()
+        }
+        _ => None,
+    }
+}
+
+fn text_as_decimal_within(text: &ExcelText, bounded: bool) -> Result<Decimal, Stop> {
     let units = text.utf16_code_units();
     if !holds_digit(text) || number_words::cannot_be_number(units) {
         return Err(Stop::Error(WorksheetErrorCode::Value));
@@ -289,7 +306,7 @@ fn text_as_decimal(text: &ExcelText) -> Result<Decimal, Stop> {
     if !decimal_form(decimal.as_bytes()) {
         return Err(Stop::NotModelled);
     }
-    if units.len() > crate::value_text::MAX_READER_TEXT {
+    if bounded && units.len() > crate::value_text::MAX_READER_TEXT {
         return Err(Stop::Error(WorksheetErrorCode::Value));
     }
     Ok(Decimal(decimal))
