@@ -87,7 +87,37 @@ const EXCEL_LOOP_BOUNDS: &[(&str, usize, f64)] = &[
     ("AMORDEGRC", 4, 1e7),
 ];
 
+/// POISSON and POISSON.DIST cumulative with a negative mean (lane fzb1, 2026-12-12, Excel
+/// 16.0.20625): Excel sums the series without the mean check, quickly for small terms
+/// (POISSON.DIST(0.1, -0.125, TRUE) is 1.133 in 0.2 s) and past the worker's deadline for
+/// (230.0000000000001, -2^53, TRUE) and (1.9e302, -3.2e-9, TRUE); a negative x is #NUM! at once.
+/// Provisional bound: such a row with x past 1,000 or a mean below -1,000 is held.
+fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
+    if !matches!(function, "POISSON" | "POISSON.DIST") {
+        return false;
+    }
+    let number = |i: usize| {
+        args.get(i)
+            .and_then(super::rng::parse_hex_bits)
+            .map(f64::from_bits)
+    };
+    let cumulative = match args.get(2) {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => super::rng::parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        None => false,
+    };
+    match (number(0), number(1)) {
+        (Some(x), Some(mean)) => {
+            cumulative && mean < 0.0 && x >= 0.0 && (x > 1000.0 || mean < -1000.0)
+        }
+        _ => false,
+    }
+}
+
 fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
+    if poisson_hang_risk(function, args) {
+        return true;
+    }
     fn big(value: &Value) -> bool {
         match value {
             Value::Array(items) => items.iter().any(big),
@@ -2276,6 +2306,12 @@ mod tests {
             "VDB",
             &[n(30.0), n(1e5), n(10.0), n(1.0), n(5.0)]
         ));
+        assert!(excel_hang_risk("POISSON.DIST", &[n(230.0000000000001), n(-9007199254740992.0), n(356.0)]));
+        assert!(excel_hang_risk("POISSON", &[n(1.9e302), n(-3.2e-9), json!(true)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(0.1), n(-0.125), json!(true)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(1.9e302), n(-3.2e-9), json!(false)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(-1.5), n(-120.0), n(100.0)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(1e15), n(1e15), json!(true)]));
         let amor = [n(1e3), n(4e4), n(4.1e4), n(0.0), n(5.18e10), n(0.1)];
         assert!(excel_hang_risk("AMORDEGRC", &amor));
         assert!(!excel_hang_risk("AMORLINC", &amor));
