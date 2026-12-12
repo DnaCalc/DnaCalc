@@ -685,7 +685,7 @@ struct PendingChunk {
     handle: Handle,
 }
 
-fn prepare_sendable(cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRow>) {
+fn prepare_sendable(function: &str, cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRow>) {
     let mut judged = vec![
         JudgedRow {
             outcome: RowOutcome::Unread {
@@ -703,6 +703,14 @@ fn prepare_sendable(cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRo
         if let Some(fault) = dna_fault_kind(&c.prediction) {
             judged[idx].outcome = RowOutcome::HarnessFault {
                 fault: fault.to_owned(),
+            };
+            continue;
+        }
+        // A call on which Excel is known to hang past the worker's deadline is held, not sent: one
+        // such row would cost its batch and, twice, a quarantine of the function (dc-4pn60).
+        if super::deep::excel_hang_risk(function, &c.args) {
+            judged[idx].outcome = RowOutcome::Unread {
+                reason: "held: Excel hangs on this call (dc-4pn60)".to_owned(),
             };
             continue;
         }
@@ -928,8 +936,8 @@ fn ask_bulk_and_interactive(
     config: Option<&FuzzConfig>,
 ) -> Result<(BatchReplyAggregate, BatchReplyAggregate), String> {
     let started = Instant::now();
-    let (bulk_sendable, mut bulk_judged) = prepare_sendable(bulk_cases);
-    let (inter_sendable, mut inter_judged) = prepare_sendable(interactive_cases);
+    let (bulk_sendable, mut bulk_judged) = prepare_sendable(function, bulk_cases);
+    let (inter_sendable, mut inter_judged) = prepare_sendable(function, interactive_cases);
 
     let has_range = bulk_sendable
         .iter()
@@ -1031,7 +1039,7 @@ pub(crate) fn ask_single_priority(
         });
     }
     let started = Instant::now();
-    let (sendable, mut judged) = prepare_sendable(cases);
+    let (sendable, mut judged) = prepare_sendable(function, cases);
     let (mut batch_size, mut in_flight) = config
         .filter(|cfg| cfg.sweep.is_some())
         .map_or((batch_size, in_flight), |cfg| {
@@ -2801,7 +2809,7 @@ mod tests {
         assert_eq!(predictions[1], "error:Num", "{predictions:?}");
         assert_eq!(predictions[3], "error:Num", "{predictions:?}");
         assert!(predictions.iter().all(|p| !p.starts_with("fault:")), "{predictions:?}");
-        let (sendable, _) = prepare_sendable(&cases);
+        let (sendable, _) = prepare_sendable("WEEKNUM", &cases);
         let chunks = request_chunks("WEEKNUM", &cases, &sendable, 100);
         let indices: Vec<Vec<usize>> = chunks.into_iter().map(|(indices, _)| indices).collect();
         assert_eq!(indices, vec![vec![0, 2, 4, 5], vec![1, 3]]);
