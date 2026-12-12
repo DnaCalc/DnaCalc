@@ -4,11 +4,13 @@
 //! array_text_split_family.rs (TEXTSPLIT, ARRAYTOTEXT), with the OxFunc surface layer removed.
 //!
 //! The pattern engine reads literals, `.`, the classes `\d \D \w \W \s \S \h`, bracketed classes
-//! and ranges, the anchors `^ $ \A \Z \z \b \B` and the quantifiers `* + ?`, including lazy `*?`
-//! and `+?` character repeats. Captures, optional groups, literal positive lookbehind and named
-//! backreferences use the same matcher (dc-ebb.6), as do exact repeats of character atoms and
-//! single-character negative lookahead (dc-ebb.7). Alternation, repeated groups and POSIX
-//! classes return [`PatternError::Unsupported`]. An unclosed bracketed class
+//! and ranges, the anchors `^ $ \A \Z \z \b \B`, alternation, capturing, named and non-capturing
+//! groups, the quantifiers `* + ? {n} {n,} {n,m}` and their lazy forms on characters, groups and
+//! backreferences, numbered and named backreferences, lookahead, bounded lookbehind (each to
+//! 255 characters) and the inline options `(?i)` and `(?-i)`, as a tree matched by backtracking
+//! in PCRE2's order (dc-zmk.12; captures and optional groups dc-ebb.6, repeats and lookahead
+//! dc-ebb.7). Other options, atomic groups, possessive repeats, conditions, recursion, verbs and
+//! POSIX classes return [`PatternError::Unsupported`]. An unclosed bracketed class
 //! does not compile in PCRE2, and the call is `#VALUE!` ([`PatternError::Invalid`]): Excel 16.0.20527 gives
 //! `REGEXTEST("hello","[")`, `REGEXEXTRACT("abc","[")` and `REGEXREPLACE("abc","[","x")` as
 //! `#VALUE!`, and `REGEXTEST("","^$")` as TRUE (the jnt oracle, sheet jnt_text_formats, answered
@@ -26,16 +28,9 @@ pub(crate) enum PatternError {
 }
 use PatternError::{Invalid, Unsupported};
 
+/// A character atom or a zero-width anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RegexAtom {
-    GroupStart {
-        capture: Option<usize>,
-        skip_to: Option<usize>,
-    },
-    GroupEnd(usize),
-    LookBehind(Vec<char>),
-    NotFollowedBy(Box<RegexAtom>),
-    Backreference(usize),
     Literal(char),
     Any,
     Digit,
@@ -71,32 +66,6 @@ enum RegexClassItem {
     HorizontalSpace,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RegexQuantifier {
-    One,
-    ZeroOrMore,
-    OneOrMore,
-    ZeroOrOne,
-    Exact(u16),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RegexToken {
-    atom: RegexAtom,
-    quantifier: RegexQuantifier,
-    greedy: bool,
-}
-
-impl RegexToken {
-    fn once(atom: RegexAtom) -> Self {
-        Self {
-            atom,
-            quantifier: RegexQuantifier::One,
-            greedy: true,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RegexClassPiece {
     Literal(char),
@@ -104,6 +73,41 @@ enum RegexClassPiece {
     Word,
     Space,
     HorizontalSpace,
+}
+
+/// Whether a part of the pattern compares letters by case: as the call says, or as an inline
+/// `(?i)` or `(?-i)` before it in its group says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fold {
+    AsCalled,
+    Caseless,
+    Exact,
+}
+
+/// The pattern as a tree (dc-zmk.12): PCRE2's sequences, alternatives, groups, repeats,
+/// backreferences and assertions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Node {
+    Atom(RegexAtom, Fold),
+    Seq(Vec<Node>),
+    Alt(Vec<Node>),
+    Group {
+        capture: Option<usize>,
+        body: Box<Node>,
+    },
+    Repeat {
+        body: Box<Node>,
+        min: usize,
+        max: Option<usize>,
+        greedy: bool,
+    },
+    Backreference(usize, Fold),
+    /// A lookahead, or a lookbehind whose body matches from `min` to `max` characters.
+    Look {
+        behind: Option<(usize, usize)>,
+        negate: bool,
+        body: Box<Node>,
+    },
 }
 
 fn is_word_char(ch: char) -> bool {
@@ -205,11 +209,6 @@ fn atom_consumes_character(atom: &RegexAtom) -> bool {
             | RegexAtom::EndOfLine
             | RegexAtom::WordBoundary
             | RegexAtom::NotWordBoundary
-            | RegexAtom::GroupStart { .. }
-            | RegexAtom::GroupEnd(_)
-            | RegexAtom::LookBehind(_)
-            | RegexAtom::NotFollowedBy(_)
-            | RegexAtom::Backreference(_)
     )
 }
 
@@ -235,29 +234,7 @@ fn consuming_atom_matches(atom: &RegexAtom, ch: char, case_sensitive: bool) -> b
         | RegexAtom::EndOfText
         | RegexAtom::EndOfLine
         | RegexAtom::WordBoundary
-        | RegexAtom::NotWordBoundary
-        | RegexAtom::GroupStart { .. }
-        | RegexAtom::GroupEnd(_)
-        | RegexAtom::LookBehind(_)
-        | RegexAtom::NotFollowedBy(_)
-        | RegexAtom::Backreference(_) => false,
-    }
-}
-
-fn match_atom_once(
-    token: &RegexToken,
-    chars: &[char],
-    position: usize,
-    case_sensitive: bool,
-) -> Option<usize> {
-    if let Some(matches) = zero_width_atom_matches(&token.atom, chars, position) {
-        return matches.then_some(position);
-    }
-    let ch = *chars.get(position)?;
-    if consuming_atom_matches(&token.atom, ch, case_sensitive) {
-        Some(position + 1)
-    } else {
-        None
+        | RegexAtom::NotWordBoundary => false,
     }
 }
 
@@ -278,12 +255,178 @@ pub(crate) struct RegexMatches {
     pub group_names: Vec<Option<String>>,
 }
 
+type Found = Result<Option<usize>, PatternError>;
+
+/// One instruction of a compiled pattern. The matcher runs them with an explicit stack of
+/// choices, so the text's length never deepens the call stack; only an assertion inside an
+/// assertion nests a call, as deep as the pattern nests them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Inst {
+    Char(RegexAtom, Fold),
+    Assert(RegexAtom),
+    /// Try `first`, and on failure `second`.
+    Split { first: usize, second: usize },
+    Jump(usize),
+    /// Record the position in capture slot `n` (group `n / 2`, its start or end).
+    Save(usize),
+    Backreference(usize, Fold),
+    /// A repeated character atom, matched as a run and given back one character at a time.
+    RepeatChar { atom: RegexAtom, fold: Fold, min: usize, max: Option<usize>, greedy: bool },
+    /// Record the position where an unbounded loop's iteration starts.
+    Mark(usize),
+    /// After an iteration: back to `to` unless it matched nothing (PCRE2 ends the loop then).
+    Again { reg: usize, to: usize },
+    Look { program: usize, behind: Option<(usize, usize)>, negate: bool },
+    Match,
+}
+
+/// A compiled pattern: the main program first, then each assertion's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Program {
+    programs: Vec<Vec<Inst>>,
+    registers: usize,
+}
+
+/// The most instructions a pattern compiles to before it is refused (counted repeats copy their
+/// group).
+const PROGRAM_LIMIT: usize = 50_000;
+
+fn compile(root: &Node) -> Result<Program, PatternError> {
+    let mut program = Program { programs: vec![Vec::new()], registers: 0 };
+    let mut main = Vec::new();
+    emit(root, &mut main, &mut program)?;
+    main.push(Inst::Match);
+    program.programs[0] = main;
+    Ok(program)
+}
+
+fn emit(node: &Node, out: &mut Vec<Inst>, program: &mut Program) -> Result<(), PatternError> {
+    if out.len() > PROGRAM_LIMIT {
+        return Err(Unsupported);
+    }
+    match node {
+        Node::Atom(atom, fold) => out.push(if atom_consumes_character(atom) {
+            Inst::Char(atom.clone(), *fold)
+        } else {
+            Inst::Assert(atom.clone())
+        }),
+        Node::Seq(items) => {
+            for item in items {
+                emit(item, out, program)?;
+            }
+        }
+        Node::Alt(alternatives) => {
+            let mut jumps = Vec::new();
+            let (last, rest) = alternatives.split_last().expect("an alternation has alternatives");
+            for alternative in rest {
+                let split = out.len();
+                out.push(Inst::Split { first: split + 1, second: 0 });
+                emit(alternative, out, program)?;
+                jumps.push(out.len());
+                out.push(Inst::Jump(0));
+                let next = out.len();
+                out[split] = Inst::Split { first: split + 1, second: next };
+            }
+            emit(last, out, program)?;
+            let end = out.len();
+            for jump in jumps {
+                out[jump] = Inst::Jump(end);
+            }
+        }
+        Node::Group { capture, body } => {
+            if let Some(index) = capture {
+                out.push(Inst::Save(2 * index));
+            }
+            emit(body, out, program)?;
+            if let Some(index) = capture {
+                out.push(Inst::Save(2 * index + 1));
+            }
+        }
+        Node::Repeat { body, min, max, greedy } => {
+            if let Node::Atom(atom, fold) = body.as_ref()
+                && atom_consumes_character(atom)
+            {
+                out.push(Inst::RepeatChar { atom: atom.clone(), fold: *fold, min: *min, max: *max, greedy: *greedy });
+                return Ok(());
+            }
+            for _ in 0..*min {
+                emit(body, out, program)?;
+            }
+            match max {
+                None => {
+                    let reg = program.registers;
+                    program.registers += 1;
+                    let top = out.len();
+                    out.push(Inst::Split { first: 0, second: 0 });
+                    let start = out.len();
+                    out.push(Inst::Mark(reg));
+                    emit(body, out, program)?;
+                    out.push(Inst::Again { reg, to: top });
+                    let exit = out.len();
+                    out[top] = if *greedy {
+                        Inst::Split { first: start, second: exit }
+                    } else {
+                        Inst::Split { first: exit, second: start }
+                    };
+                }
+                Some(max) => {
+                    let mut splits = Vec::new();
+                    for _ in *min..*max {
+                        splits.push(out.len());
+                        out.push(Inst::Split { first: 0, second: 0 });
+                        emit(body, out, program)?;
+                        if out.len() > PROGRAM_LIMIT {
+                            return Err(Unsupported);
+                        }
+                    }
+                    let end = out.len();
+                    for split in splits {
+                        out[split] = if *greedy {
+                            Inst::Split { first: split + 1, second: end }
+                        } else {
+                            Inst::Split { first: end, second: split + 1 }
+                        };
+                    }
+                }
+            }
+        }
+        Node::Backreference(index, fold) => out.push(Inst::Backreference(*index, *fold)),
+        Node::Look { behind, negate, body } => {
+            let mut sub = Vec::new();
+            emit(body, &mut sub, program)?;
+            sub.push(Inst::Match);
+            program.programs.push(sub);
+            out.push(Inst::Look { program: program.programs.len() - 1, behind: *behind, negate: *negate });
+        }
+    }
+    Ok(())
+}
+
+/// A choice to come back to, or a change to undo, on the matcher's stack.
+enum Frame {
+    Alt { pc: usize, position: usize },
+    Slot { slot: usize, old: Option<usize> },
+    Register { reg: usize, old: usize },
+    Run { pc: usize, start: usize, min: usize, count: usize, current: usize, greedy: bool },
+}
+
+/// Where a run of a program may end: anywhere (an assertion ahead), at one position (an
+/// assertion behind), or anywhere but an empty match's start (the whole pattern).
+#[derive(Clone, Copy)]
+enum End {
+    Any,
+    At(usize),
+    NotEmptyAt(Option<usize>),
+}
+
 struct RegexMatcher<'a> {
     chars: &'a [char],
-    tokens: &'a [RegexToken],
+    program: &'a Program,
     case_sensitive: bool,
-    groups: Vec<Option<MatchRange>>,
-    extended: bool,
+    /// Capture slots: group `n`'s start at `2n`, its end at `2n + 1`.
+    slots: Vec<Option<usize>>,
+    registers: Vec<usize>,
+    group_count: usize,
     remaining_steps: usize,
     /// A match may not end here: PCRE2's NOTEMPTY_ATSTART retry at an empty match's position.
     reject_empty_at: Option<usize>,
@@ -297,121 +440,185 @@ impl RegexMatcher<'_> {
         Ok(())
     }
 
-    fn matches_at(&self, start: usize, expected: &[char]) -> bool {
-        self.chars
-            .get(start..start + expected.len())
-            .is_some_and(|actual| {
-                actual
-                    .iter()
-                    .zip(expected)
-                    .all(|(&a, &b)| chars_equal(a, b, self.case_sensitive))
+    fn case_sensitive(&self, fold: Fold) -> bool {
+        match fold {
+            Fold::AsCalled => self.case_sensitive,
+            Fold::Caseless => false,
+            Fold::Exact => true,
+        }
+    }
+
+    fn groups(&self) -> Vec<Option<MatchRange>> {
+        (0..self.group_count)
+            .map(|i| match (self.slots[2 * i], self.slots[2 * i + 1]) {
+                (Some(start), Some(end)) if start <= end => Some((start, end)),
+                _ => None,
             })
+            .collect()
     }
 
-    fn match_from(&mut self, index: usize, position: usize) -> Result<Option<usize>, PatternError> {
-        self.spend(1)?;
-        let tokens = self.tokens;
-        let Some(token) = tokens.get(index) else {
-            return Ok((self.reject_empty_at != Some(position)).then_some(position));
-        };
-        let next = index + 1;
-        match &token.atom {
-            RegexAtom::GroupStart { capture, skip_to } => {
-                let previous = capture.map(|i| self.groups[i].replace((position, position)));
-                let found = self.match_from(next, position)?;
-                if found.is_some() {
-                    return Ok(found);
-                }
-                if let Some((i, previous)) = capture.zip(previous) {
-                    self.groups[i] = previous;
-                }
-                match skip_to {
-                    Some(skip_to) => self.match_from(*skip_to, position),
-                    None => Ok(None),
-                }
-            }
-            RegexAtom::GroupEnd(i) => {
-                let previous = self.groups[*i].expect("the opening capture is active");
-                self.groups[*i] = Some((previous.0, position));
-                let found = self.match_from(next, position)?;
-                if found.is_none() {
-                    self.groups[*i] = Some(previous);
-                }
-                Ok(found)
-            }
-            RegexAtom::LookBehind(literal) => {
-                self.spend(literal.len())?;
-                if position
-                    .checked_sub(literal.len())
-                    .is_some_and(|start| self.matches_at(start, literal))
-                {
-                    self.match_from(next, position)
-                } else {
-                    Ok(None)
-                }
-            }
-            RegexAtom::NotFollowedBy(atom) => {
-                if self
-                    .chars
-                    .get(position)
-                    .is_some_and(|&ch| consuming_atom_matches(atom, ch, self.case_sensitive))
-                {
-                    return Ok(None);
-                }
-                self.match_from(next, position)
-            }
-            RegexAtom::Backreference(i) => {
-                let Some((start, end)) = self.groups[*i] else {
-                    return Ok(None);
-                };
-                self.spend(end - start)?;
-                if self.matches_at(position, &self.chars[start..end]) {
-                    self.match_from(next, position + end - start)
-                } else {
-                    Ok(None)
-                }
-            }
-            _ if token.quantifier == RegexQuantifier::One => {
-                match match_atom_once(token, self.chars, position, self.case_sensitive) {
-                    Some(end) => self.match_from(next, end),
-                    None => Ok(None),
-                }
-            }
-            _ => self.match_repeat(token, next, position),
-        }
+    /// A whole match starting at `position`: its end.
+    fn match_at(&mut self, position: usize) -> Found {
+        self.run(0, position, End::NotEmptyAt(self.reject_empty_at))
     }
 
-    fn match_repeat(
-        &mut self,
-        token: &RegexToken,
-        next: usize,
-        position: usize,
-    ) -> Result<Option<usize>, PatternError> {
-        let (minimum, limit) = match token.quantifier {
-            RegexQuantifier::One => unreachable!("single atoms are matched before repeats"),
-            RegexQuantifier::ZeroOrMore => (0, usize::MAX),
-            RegexQuantifier::OneOrMore => (1, usize::MAX),
-            RegexQuantifier::ZeroOrOne => (0, 1),
-            RegexQuantifier::Exact(count) => (usize::from(count), usize::from(count)),
-        };
-        // Only character atoms can repeat here. Each match advances one character.
-        let count = self.chars[position..]
-            .iter()
-            .take(limit)
-            .take_while(|&&ch| consuming_atom_matches(&token.atom, ch, self.case_sensitive))
-            .count();
-        self.spend(count)?;
-        for choice in minimum..=count {
-            let length = if token.greedy {
-                count - (choice - minimum)
-            } else {
-                choice
-            };
-            if let Some(end) = self.match_from(next, position + length)? {
-                return Ok(Some(end));
+    /// Run program `index` from `position`; the first way through, in PCRE2's order, gives where
+    /// it ends.
+    fn run(&mut self, index: usize, position: usize, end: End) -> Found {
+        let program = &self.program.programs[index];
+        let mut stack: Vec<Frame> = Vec::new();
+        let mut pc = 0usize;
+        let mut position = position;
+        loop {
+            self.spend(1)?;
+            let mut failed = false;
+            match &program[pc] {
+                Inst::Match => {
+                    let accepted = match end {
+                        End::Any => true,
+                        End::At(target) => position == target,
+                        End::NotEmptyAt(rejected) => rejected != Some(position),
+                    };
+                    if accepted {
+                        return Ok(Some(position));
+                    }
+                    failed = true;
+                }
+                Inst::Char(atom, fold) => {
+                    let case_sensitive = self.case_sensitive(*fold);
+                    match self.chars.get(position) {
+                        Some(&ch) if consuming_atom_matches(atom, ch, case_sensitive) => {
+                            position += 1;
+                            pc += 1;
+                        }
+                        _ => failed = true,
+                    }
+                }
+                Inst::Assert(atom) => {
+                    if zero_width_atom_matches(atom, self.chars, position) == Some(true) {
+                        pc += 1;
+                    } else {
+                        failed = true;
+                    }
+                }
+                Inst::Split { first, second } => {
+                    stack.push(Frame::Alt { pc: *second, position });
+                    pc = *first;
+                }
+                Inst::Jump(to) => pc = *to,
+                Inst::Save(slot) => {
+                    stack.push(Frame::Slot { slot: *slot, old: self.slots[*slot] });
+                    self.slots[*slot] = Some(position);
+                    pc += 1;
+                }
+                Inst::Backreference(index, fold) => match (self.slots[2 * index], self.slots[2 * index + 1]) {
+                    (Some(start), Some(stop)) if start <= stop => {
+                        self.spend(stop - start)?;
+                        let case_sensitive = self.case_sensitive(*fold);
+                        let same = self.chars.get(position..position + stop - start).is_some_and(|actual| {
+                            actual.iter().zip(&self.chars[start..stop]).all(|(&a, &b)| chars_equal(a, b, case_sensitive))
+                        });
+                        if same {
+                            position += stop - start;
+                            pc += 1;
+                        } else {
+                            failed = true;
+                        }
+                    }
+                    // A group that has not matched fails its reference (PCRE2's default).
+                    _ => failed = true,
+                },
+                Inst::RepeatChar { atom, fold, min, max, greedy } => {
+                    let case_sensitive = self.case_sensitive(*fold);
+                    let count = self.chars[position.min(self.chars.len())..]
+                        .iter()
+                        .take(max.unwrap_or(usize::MAX))
+                        .take_while(|&&ch| consuming_atom_matches(atom, ch, case_sensitive))
+                        .count();
+                    self.spend(count)?;
+                    if count < *min {
+                        failed = true;
+                    } else {
+                        let current = if *greedy { count } else { *min };
+                        stack.push(Frame::Run { pc: pc + 1, start: position, min: *min, count, current, greedy: *greedy });
+                        position += current;
+                        pc += 1;
+                    }
+                }
+                Inst::Mark(reg) => {
+                    stack.push(Frame::Register { reg: *reg, old: self.registers[*reg] });
+                    self.registers[*reg] = position;
+                    pc += 1;
+                }
+                Inst::Again { reg, to } => {
+                    pc = if position != self.registers[*reg] { *to } else { pc + 1 };
+                }
+                Inst::Look { program: sub, behind, negate } => {
+                    let saved = self.slots.clone();
+                    let holds = match behind {
+                        None => self.run(*sub, position, End::Any)?.is_some(),
+                        Some((shortest, longest)) => {
+                            let mut holds = false;
+                            for length in *shortest..=*longest {
+                                let Some(start) = position.checked_sub(length) else {
+                                    break;
+                                };
+                                if self.run(*sub, start, End::At(position))?.is_some() {
+                                    holds = true;
+                                    break;
+                                }
+                                self.slots.clone_from(&saved);
+                            }
+                            holds
+                        }
+                    };
+                    if holds != *negate {
+                        // A positive assertion keeps the captures it set, undone on backtracking.
+                        if !*negate {
+                            for (slot, old) in saved.iter().enumerate() {
+                                if self.slots[slot] != *old {
+                                    stack.push(Frame::Slot { slot, old: *old });
+                                }
+                            }
+                        } else {
+                            self.slots = saved;
+                        }
+                        pc += 1;
+                    } else {
+                        self.slots = saved;
+                        failed = true;
+                    }
+                }
+            }
+            if failed {
+                // Undo back to the latest choice and take it.
+                loop {
+                    match stack.pop() {
+                        None => return Ok(None),
+                        Some(Frame::Alt { pc: next, position: at }) => {
+                            pc = next;
+                            position = at;
+                            break;
+                        }
+                        Some(Frame::Slot { slot, old }) => self.slots[slot] = old,
+                        Some(Frame::Register { reg, old }) => self.registers[reg] = old,
+                        Some(Frame::Run { pc: next, start, min, count, current, greedy }) => {
+                            let other = if greedy {
+                                (current > min).then(|| current - 1)
+                            } else {
+                                (current < count).then(|| current + 1)
+                            };
+                            if let Some(current) = other {
+                                stack.push(Frame::Run { pc: next, start, min, count, current, greedy });
+                                pc = next;
+                                position = start + current;
+                                break;
+                            }
+                        }
+                    }
+                }
             }
         }
-        Ok(None)
     }
 
     /// Every match, as PCRE2's global loop finds them (pcre2demo): search from where the last
@@ -439,17 +646,18 @@ impl RegexMatcher<'_> {
         loop {
             let hit = if after_empty {
                 self.reject_empty_at = Some(start);
-                let end = self.match_from(0, start);
+                let end = self.match_at(start);
                 self.reject_empty_at = None;
                 end?.map(|end| (start, end))
             } else {
                 let mut hit = None;
                 let mut position = start;
                 while position <= length {
-                    if let Some(end) = self.match_from(0, position)? {
+                    if let Some(end) = self.match_at(position)? {
                         hit = Some((position, end));
                         break;
                     }
+                    self.slots.fill(None);
                     position += 1;
                     // PCRE2's bump-along passes over an LF just after a CR when the pattern
                     // names neither (REGEXREPLACE("c\u{e9}\r\n_","\\B","-") puts no "-"
@@ -467,7 +675,7 @@ impl RegexMatcher<'_> {
                 Some((begin, end)) => {
                     found.push(RegexMatch {
                         whole: (begin, end),
-                        groups: self.groups.clone(),
+                        groups: self.groups(),
                     });
                     // A scan for the first n matches stops at the n-th: a later step into a
                     // surrogate pair is never taken (REGEXREPLACE("a\u{1F600}b","x*","-",2) is
@@ -475,11 +683,12 @@ impl RegexMatcher<'_> {
                     if limit == Some(found.len()) {
                         break;
                     }
-                    self.groups.fill(None);
+                    self.slots.fill(None);
                     start = end;
                     after_empty = begin == end;
                 }
                 None if after_empty && start < length => {
+                    self.slots.fill(None);
                     // The step is one UTF-16 unit: before a character outside the BMP it lands
                     // inside the surrogate pair and the call is #VALUE!, as a pattern that does
                     // not compile is (Excel: ("a\u{1F600}b","a*",1) and ("a\u{1F600}b","\b",1)
@@ -515,22 +724,69 @@ impl RegexMatcher<'_> {
     }
 }
 
+/// Every node of a pattern, depth first.
+fn walk<'a>(node: &'a Node, visit: &mut dyn FnMut(&'a Node)) {
+    visit(node);
+    match node {
+        Node::Seq(items) | Node::Alt(items) => items.iter().for_each(|item| walk(item, visit)),
+        Node::Group { body, .. } | Node::Repeat { body, .. } | Node::Look { body, .. } => walk(body, visit),
+        Node::Atom(..) | Node::Backreference(..) => {}
+    }
+}
+
 /// Whether a pattern's literals or classes hold CR or LF.
-fn pattern_names_cr_or_lf(tokens: &[RegexToken]) -> bool {
-    let named = |atom: &RegexAtom| match atom {
-        RegexAtom::Literal(ch) => matches!(ch, '\r' | '\n'),
-        RegexAtom::LookBehind(chars) => chars.iter().any(|ch| matches!(ch, '\r' | '\n')),
-        RegexAtom::Class(class) => class.items.iter().any(|item| match item {
-            RegexClassItem::Single(ch) => matches!(ch, '\r' | '\n'),
-            RegexClassItem::Range(low, high, _) => (*low..=*high).contains(&'\n') || (*low..=*high).contains(&'\r'),
-            _ => false,
-        }),
-        _ => false,
-    };
-    tokens.iter().any(|token| match &token.atom {
-        RegexAtom::NotFollowedBy(atom) => named(atom),
-        atom => named(atom),
+fn pattern_names_cr_or_lf(root: &Node) -> bool {
+    let mut named = false;
+    walk(root, &mut |node| {
+        if let Node::Atom(atom, _) = node {
+            named |= match atom {
+                RegexAtom::Literal(ch) => matches!(ch, '\r' | '\n'),
+                RegexAtom::Class(class) => class.items.iter().any(|item| match item {
+                    RegexClassItem::Single(ch) => matches!(ch, '\r' | '\n'),
+                    RegexClassItem::Range(low, high, _) => (*low..=*high).contains(&'\n') || (*low..=*high).contains(&'\r'),
+                    _ => false,
+                }),
+                _ => false,
+            };
+        }
+    });
+    named
+}
+
+/// The shortest and longest match of a lookbehind's body; #VALUE! when it has no longest or
+/// it passes PCRE2's 255 characters (Excel 16.0.20527: "(?<=\d{1,3})a" compiles, "(?<=\d+)a"
+/// is #VALUE!).
+fn lookbehind_lengths(node: &Node) -> Result<(usize, usize), PatternError> {
+    Ok(match node {
+        Node::Atom(atom, _) => {
+            if atom_consumes_character(atom) { (1, 1) } else { (0, 0) }
+        }
+        Node::Seq(items) => {
+            let mut total = (0usize, 0usize);
+            for item in items {
+                let (low, high) = lookbehind_lengths(item)?;
+                total = (total.0 + low, total.1 + high);
+            }
+            total
+        }
+        Node::Alt(items) => {
+            let mut range = (usize::MAX, 0usize);
+            for item in items {
+                let (low, high) = lookbehind_lengths(item)?;
+                range = (range.0.min(low), range.1.max(high));
+            }
+            range
+        }
+        Node::Group { body, .. } => lookbehind_lengths(body)?,
+        Node::Repeat { body, min, max, .. } => {
+            let (low, high) = lookbehind_lengths(body)?;
+            let max = max.ok_or(Invalid)?;
+            (low.saturating_mul(*min), high.saturating_mul(max))
+        }
+        Node::Backreference(..) => return Err(Unsupported),
+        Node::Look { .. } => (0, 0),
     })
+    .and_then(|(low, high): (usize, usize)| if high > 255 { Err(Invalid) } else { Ok((low, high)) })
 }
 
 fn escaped_literal_char(ch: char) -> Option<char> {
@@ -541,7 +797,7 @@ fn escaped_literal_char(ch: char) -> Option<char> {
         'f' => '\u{000c}',
         'v' => '\u{000b}',
         'e' => '\u{001b}',
-        '\\' | '.' | '*' | '+' | '?' | '[' | ']' | '(' | ')' | '|' | '^' | '$' | '/' => ch,
+        '\\' | '.' | '*' | '+' | '?' | '[' | ']' | '(' | ')' | '|' | '^' | '$' | '/' | '{' | '}' => ch,
         _ => return None,
     })
 }
@@ -566,8 +822,8 @@ fn parse_escape_atom(chars: &[char], index: &mut usize) -> Result<RegexAtom, Pat
         'B' => RegexAtom::NotWordBoundary,
         ch => {
             let Some(literal) = escaped_literal_char(ch) else {
-                // Any other escape sequence is not part of the admitted slice; produce #VALUE!
-                // so the caller gets a hard error rather than a silently wrong literal match.
+                // Any other escape sequence is not part of the admitted slice: refused, never a
+                // silently wrong literal match.
                 return Err(Unsupported);
             };
             RegexAtom::Literal(literal)
@@ -595,7 +851,7 @@ fn parse_class_piece(chars: &[char], index: &mut usize) -> Result<RegexClassPiec
             '-' => Ok(RegexClassPiece::Literal('-')),
             ch => {
                 let Some(literal) = escaped_literal_char(ch) else {
-                    // Unrecognized escape inside a character class: hard error, not silent literal.
+                    // Unrecognized escape inside a character class: refused, not a silent literal.
                     return Err(Unsupported);
                 };
                 Ok(RegexClassPiece::Literal(literal))
@@ -646,6 +902,11 @@ fn parse_char_class(chars: &[char], index: &mut usize) -> Result<RegexAtom, Patt
                 RegexClassPiece::Literal(end),
             ) = (&pieces[i], &pieces[i + 1], &pieces[i + 2])
             {
+                // A range out of order does not compile: REGEXTEST("a","[ω-α]") is #VALUE!
+                // (Excel 16.0.20625.20174, dc-zmk.12).
+                if end < start {
+                    return Err(Invalid);
+                }
                 items.push(RegexClassItem::Range(
                     *start,
                     *end,
@@ -688,199 +949,285 @@ fn regex_group_name(chars: &[char], index: &mut usize) -> Result<String, Pattern
     Ok(name)
 }
 
-fn literal_lookbehind(chars: &[char], index: &mut usize) -> Result<RegexAtom, PatternError> {
-    let mut literal = Vec::new();
-    while let Some(ch) = chars.get(*index).copied() {
-        *index += 1;
-        match ch {
-            ')' => return Ok(RegexAtom::LookBehind(literal)),
-            '.' | '[' | '(' | '|' | '^' | '$' | '*' | '+' | '?' | '{' => return Err(Unsupported),
-            '\\' => {
-                let escaped = chars.get(*index).and_then(|&ch| escaped_literal_char(ch));
-                literal.push(escaped.ok_or(Unsupported)?);
-                *index += 1;
-            }
-            _ => literal.push(ch),
-        }
-    }
-    Err(Unsupported)
-}
-
-fn negative_lookahead(chars: &[char], index: &mut usize) -> Result<RegexAtom, PatternError> {
-    let ch = *chars.get(*index).ok_or(Unsupported)?;
-    *index += 1;
-    let atom = match ch {
-        '\\' => parse_escape_atom(chars, index)?,
-        '[' => parse_char_class(chars, index)?,
-        '.' => RegexAtom::Any,
-        '(' | ')' | '^' | '$' | '|' | '*' | '+' | '?' | '{' | '}' => return Err(Unsupported),
-        literal => RegexAtom::Literal(literal),
+/// A counted repeat `{n}`, `{n,}` or `{n,m}` at `at` (the brace): its bounds and the index after
+/// it, or `None` when the brace does not start one (PCRE2 reads it as a literal then).
+fn counted_repeat(chars: &[char], at: usize) -> Result<Option<(usize, Option<usize>, usize)>, PatternError> {
+    let digits = |from: usize| chars[from..].iter().take_while(|ch| ch.is_ascii_digit()).count();
+    let number = |from: usize, len: usize| -> Result<usize, PatternError> {
+        let text: String = chars[from..from + len].iter().collect();
+        // PCRE2 bounds a repeat count at 65535.
+        text.parse::<usize>().ok().filter(|&n| n <= 65_535).ok_or(Invalid)
     };
-    if !atom_consumes_character(&atom) || chars.get(*index) != Some(&')') {
-        return Err(Unsupported);
+    let low_len = digits(at + 1);
+    // `{,n}` is `{0,n}` (Excel 16.0.20625.20174, dc-zmk.12: REGEXEXTRACT("a{,2}","a{,2}") is
+    // "a"); `{,}` stays a literal.
+    if low_len == 0 {
+        let high_len = if chars.get(at + 1) == Some(&',') { digits(at + 2) } else { 0 };
+        if high_len == 0 || chars.get(at + 2 + high_len) != Some(&'}') {
+            return Ok(None);
+        }
+        return Ok(Some((0, Some(number(at + 2, high_len)?), at + 3 + high_len)));
     }
-    *index += 1;
-    Ok(RegexAtom::NotFollowedBy(Box::new(atom)))
-}
-
-/// Leave the cursor on the closing brace, just as a simple quantifier is read at its last character.
-fn exact_repeat(chars: &[char], index: &mut usize) -> Result<u16, PatternError> {
-    *index += 1;
-    let start = *index;
-    let mut count = 0u16;
-    while let Some(digit) = chars.get(*index).and_then(|ch| ch.to_digit(10)) {
-        count = count
-            .checked_mul(10)
-            .and_then(|n| n.checked_add(digit as u16))
-            .ok_or(Unsupported)?;
-        *index += 1;
+    let low = number(at + 1, low_len)?;
+    let mut index = at + 1 + low_len;
+    let high = match chars.get(index) {
+        Some('}') => Some(low),
+        Some(',') => {
+            index += 1;
+            let high_len = digits(index);
+            let high = if high_len == 0 { None } else { Some(number(index, high_len)?) };
+            index += high_len;
+            if chars.get(index) != Some(&'}') {
+                return Ok(None);
+            }
+            high
+        }
+        _ => return Ok(None),
+    };
+    if high.is_some_and(|high| high < low) {
+        return Err(Invalid);
     }
-    if *index == start || chars.get(*index) != Some(&'}') {
-        return Err(Unsupported);
-    }
-    Ok(count)
+    Ok(Some((low, high, index + 1)))
 }
 
 pub(crate) struct RegexPattern {
-    tokens: Vec<RegexToken>,
+    root: Node,
+    program: Program,
     group_count: usize,
     extended: bool,
+    nodes: usize,
     group_names: Vec<Option<String>>,
+}
+
+/// The pattern parser: recursive descent over PCRE2's syntax, the slice the engine reads.
+struct Parser<'a> {
+    chars: &'a [char],
+    index: usize,
+    names: Vec<Option<String>>,
+    open: Vec<usize>,
+    highest_reference: usize,
+    extended: bool,
+}
+
+impl Parser<'_> {
+    /// Alternatives up to a `)` or the end. An inline `(?i)` holds to the end of the group,
+    /// across its later alternatives, as in PCRE2.
+    fn alternatives(&mut self, mut fold: Fold) -> Result<Node, PatternError> {
+        let mut alternatives = vec![self.sequence(&mut fold)?];
+        while self.chars.get(self.index) == Some(&'|') {
+            self.extended = true;
+            self.index += 1;
+            alternatives.push(self.sequence(&mut fold)?);
+        }
+        Ok(if alternatives.len() == 1 { alternatives.pop().expect("one alternative") } else { Node::Alt(alternatives) })
+    }
+
+    fn sequence(&mut self, fold: &mut Fold) -> Result<Node, PatternError> {
+        let mut items: Vec<Node> = Vec::new();
+        while let Some(ch) = self.chars.get(self.index).copied() {
+            if ch == '|' || ch == ')' {
+                break;
+            }
+            let start = self.index;
+            self.index += 1;
+            let item = match ch {
+                '.' => Node::Atom(RegexAtom::Any, *fold),
+                '\\' if self.chars.get(self.index).is_some_and(|d| ('1'..='9').contains(d)) => {
+                    self.extended = true;
+                    let number = self.chars[self.index].to_digit(10).expect("a digit") as usize;
+                    self.index += 1;
+                    if self.chars.get(self.index).is_some_and(char::is_ascii_digit) {
+                        // \10 and beyond read by PCRE2's rules for octal escapes.
+                        return Err(Unsupported);
+                    }
+                    if self.open.contains(&(number - 1)) {
+                        return Err(Unsupported);
+                    }
+                    self.highest_reference = self.highest_reference.max(number);
+                    Node::Backreference(number - 1, *fold)
+                }
+                '\\' if self.chars[self.index..].starts_with(&['k', '<']) => {
+                    self.extended = true;
+                    self.index += 2;
+                    let name = regex_group_name(self.chars, &mut self.index)?;
+                    // A name no group has does not compile.
+                    let capture = self.names.iter().position(|group| group.as_ref() == Some(&name)).ok_or(Invalid)?;
+                    if self.open.contains(&capture) {
+                        return Err(Unsupported);
+                    }
+                    Node::Backreference(capture, *fold)
+                }
+                '\\' => Node::Atom(parse_escape_atom(self.chars, &mut self.index)?, *fold),
+                '[' => Node::Atom(parse_char_class(self.chars, &mut self.index)?, *fold),
+                '^' => Node::Atom(RegexAtom::StartOfText, *fold),
+                '$' => Node::Atom(RegexAtom::EndOfLine, *fold),
+                '(' => match self.group(fold)? {
+                    Some(group) => group,
+                    None => continue,
+                },
+                '*' | '+' | '?' => return Err(if start == 0 || items.is_empty() { Invalid } else { Unsupported }),
+                '{' => match counted_repeat(self.chars, start)? {
+                    // A counted repeat with nothing before it does not compile.
+                    Some(_) => return Err(Invalid),
+                    None => Node::Atom(RegexAtom::Literal('{'), *fold),
+                },
+                other => Node::Atom(RegexAtom::Literal(other), *fold),
+            };
+            let item = self.quantified(item)?;
+            items.push(item);
+        }
+        Ok(if items.len() == 1 { items.pop().expect("one item") } else { Node::Seq(items) })
+    }
+
+    /// A group after its `(`: `None` for an inline option, which changes `fold` for the rest of
+    /// the enclosing group.
+    fn group(&mut self, fold: &mut Fold) -> Result<Option<Node>, PatternError> {
+        self.extended = true;
+        let rest = &self.chars[self.index..];
+        let (kind, skip) = if rest.starts_with(&['?', '<', '=']) {
+            ("behind", 3)
+        } else if rest.starts_with(&['?', '<', '!']) {
+            ("not-behind", 3)
+        } else if rest.starts_with(&['?', '=']) {
+            ("ahead", 2)
+        } else if rest.starts_with(&['?', '!']) {
+            ("not-ahead", 2)
+        } else if rest.starts_with(&['?', ':']) {
+            ("plain", 2)
+        } else if rest.starts_with(&['?', '<']) {
+            ("named", 2)
+        } else if rest.starts_with(&['?', 'i', ')']) || rest.starts_with(&['?', '-', 'i', ')']) {
+            *fold = if rest[1] == 'i' { Fold::Caseless } else { Fold::Exact };
+            self.index += if rest[1] == 'i' { 3 } else { 4 };
+            return Ok(None);
+        } else if rest.starts_with(&['?', 'i', ':']) {
+            ("caseless", 3)
+        } else if rest.starts_with(&['?', '-', 'i', ':']) {
+            ("exact", 4)
+        } else if rest.first() == Some(&'?') || rest.first() == Some(&'*') {
+            // Other options, atomic groups, conditions, recursion and verbs are not read.
+            return Err(Unsupported);
+        } else {
+            ("capture", 0)
+        };
+        self.index += skip;
+        let capture = match kind {
+            "capture" => {
+                self.names.push(None);
+                Some(self.names.len() - 1)
+            }
+            "named" => {
+                let name = regex_group_name(self.chars, &mut self.index)?;
+                if self.names.iter().any(|group| group.as_ref() == Some(&name)) {
+                    return Err(Unsupported);
+                }
+                self.names.push(Some(name));
+                Some(self.names.len() - 1)
+            }
+            _ => None,
+        };
+        if let Some(capture) = capture {
+            self.open.push(capture);
+        }
+        let inner_fold = match kind {
+            "caseless" => Fold::Caseless,
+            "exact" => Fold::Exact,
+            _ => *fold,
+        };
+        let body = self.alternatives(inner_fold)?;
+        if self.chars.get(self.index) != Some(&')') {
+            // An unclosed group does not compile in PCRE2: REGEXTEST("a","(") is #VALUE!
+            // (Excel 16.0.20625, dc-zf7xt).
+            return Err(Invalid);
+        }
+        self.index += 1;
+        if capture.is_some() {
+            self.open.pop();
+        }
+        let body = Box::new(body);
+        Ok(Some(match kind {
+            "behind" | "not-behind" => Node::Look {
+                behind: Some(lookbehind_lengths(&body)?),
+                negate: kind == "not-behind",
+                body,
+            },
+            "ahead" | "not-ahead" => Node::Look { behind: None, negate: kind == "not-ahead", body },
+            _ => Node::Group { capture, body },
+        }))
+    }
+
+    /// The item with the quantifier after it, if any.
+    fn quantified(&mut self, item: Node) -> Result<Node, PatternError> {
+        let counted = self.chars.get(self.index) == Some(&'{');
+        let (min, max, after) = match self.chars.get(self.index) {
+            Some('*') => (0, None, self.index + 1),
+            Some('+') => (1, None, self.index + 1),
+            Some('?') => (0, Some(1), self.index + 1),
+            Some('{') => match counted_repeat(self.chars, self.index)? {
+                Some(repeat) => repeat,
+                None => return Ok(item),
+            },
+            _ => return Ok(item),
+        };
+        let repeatable = match &item {
+            Node::Atom(atom, _) => atom_consumes_character(atom),
+            Node::Group { .. } | Node::Backreference(..) => true,
+            _ => false,
+        };
+        if !repeatable {
+            return Err(Unsupported);
+        }
+        self.index = after;
+        let greedy = match self.chars.get(self.index) {
+            Some('?') => {
+                self.index += 1;
+                self.extended = true;
+                false
+            }
+            // Possessive repeats are not read.
+            Some('+') => return Err(Unsupported),
+            _ => true,
+        };
+        // A lazy or counted repeat, or a repeated group or backreference, is the extended syntax.
+        self.extended |= !greedy || counted || !matches!(item, Node::Atom(..));
+        // Another quantifier straight after is not read ("a**", "a{2}{3}").
+        if matches!(self.chars.get(self.index), Some('*' | '+' | '?')) {
+            return Err(Unsupported);
+        }
+        Ok(Node::Repeat { body: Box::new(item), min, max, greedy })
+    }
 }
 
 pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
     let chars: Vec<char> = pattern.chars().collect();
-    let mut tokens = Vec::new();
-    let mut names: Vec<Option<String>> = Vec::new();
-    let mut open_groups = Vec::new();
-    let mut extended = false;
-    let mut index = 0usize;
-    while let Some(ch) = chars.get(index).copied() {
-        index += 1;
-        let atom = match ch {
-            '.' => RegexAtom::Any,
-            '\\' if chars[index..].starts_with(&['k', '<']) => {
-                index += 2;
-                let name = regex_group_name(&chars, &mut index)?;
-                let capture = names
-                    .iter()
-                    .position(|group| group.as_ref() == Some(&name))
-                    .ok_or(Unsupported)?;
-                if open_groups
-                    .iter()
-                    .any(|&(_, current)| current == Some(capture))
-                {
-                    return Err(Unsupported);
-                }
-                RegexAtom::Backreference(capture)
-            }
-            '\\' => parse_escape_atom(&chars, &mut index)?,
-            '[' => parse_char_class(&chars, &mut index)?,
-            '^' => RegexAtom::StartOfText,
-            '$' => RegexAtom::EndOfLine,
-            '(' if chars[index..].starts_with(&['?', '<', '=']) => {
-                extended = true;
-                index += 3;
-                literal_lookbehind(&chars, &mut index)?
-            }
-            '(' if chars[index..].starts_with(&['?', '!']) => {
-                extended = true;
-                index += 2;
-                negative_lookahead(&chars, &mut index)?
-            }
-            '(' => {
-                extended = true;
-                let capture = match chars.get(index..index + 2) {
-                    Some(['?', ':']) => {
-                        index += 2;
-                        None
-                    }
-                    Some(['?', '<']) => {
-                        index += 2;
-                        let name = regex_group_name(&chars, &mut index)?;
-                        if names.iter().any(|group| group.as_ref() == Some(&name)) {
-                            return Err(Unsupported);
-                        }
-                        let capture = names.len();
-                        names.push(Some(name));
-                        Some(capture)
-                    }
-                    _ if chars.get(index) == Some(&'?') => return Err(Unsupported),
-                    _ => {
-                        let capture = names.len();
-                        names.push(None);
-                        Some(capture)
-                    }
-                };
-                open_groups.push((tokens.len(), capture));
-                tokens.push(RegexToken::once(RegexAtom::GroupStart {
-                    capture,
-                    skip_to: None,
-                }));
-                continue;
-            }
-            ')' => {
-                let (start, capture) = open_groups.pop().ok_or(Invalid)?;
-                if let Some(capture) = capture {
-                    tokens.push(RegexToken::once(RegexAtom::GroupEnd(capture)));
-                }
-                if chars.get(index) == Some(&'?') {
-                    index += 1;
-                    tokens[start].atom = RegexAtom::GroupStart {
-                        capture,
-                        skip_to: Some(tokens.len()),
-                    };
-                }
-                continue;
-            }
-            '*' | '+' | '?' if index == 1 => return Err(Invalid),
-            '*' | '+' | '?' | '{' | '}' | '|' => return Err(Unsupported),
-            other => RegexAtom::Literal(other),
-        };
-
-        let quantifier = match chars.get(index).copied() {
-            Some('*') => RegexQuantifier::ZeroOrMore,
-            Some('+') => RegexQuantifier::OneOrMore,
-            Some('?') => RegexQuantifier::ZeroOrOne,
-            Some('{') => {
-                extended = true;
-                RegexQuantifier::Exact(exact_repeat(&chars, &mut index)?)
-            }
-            _ => RegexQuantifier::One,
-        };
-        let mut greedy = true;
-        if quantifier != RegexQuantifier::One {
-            if !atom_consumes_character(&atom) {
-                return Err(Unsupported);
-            }
-            index += 1;
-            if chars.get(index) == Some(&'?') {
-                if matches!(
-                    quantifier,
-                    RegexQuantifier::ZeroOrOne | RegexQuantifier::Exact(_)
-                ) {
-                    return Err(Unsupported);
-                }
-                index += 1;
-                greedy = false;
-                extended = true;
-            }
-        }
-        tokens.push(RegexToken {
-            atom,
-            quantifier,
-            greedy,
-        });
-    }
-    // An unclosed group does not compile in PCRE2: REGEXTEST("a","(") is #VALUE! (Excel 16.0.20625, dc-zf7xt).
-    if !open_groups.is_empty() {
+    let mut parser = Parser {
+        chars: &chars,
+        index: 0,
+        names: Vec::new(),
+        open: Vec::new(),
+        highest_reference: 0,
+        extended: false,
+    };
+    let root = parser.alternatives(Fold::AsCalled)?;
+    if parser.index < chars.len() {
+        // A `)` with no `(` does not compile.
         return Err(Invalid);
     }
+    // A reference to a group the pattern does not have does not compile: REGEXTEST("a","(a)\2")
+    // is #VALUE! (Excel 16.0.20527).
+    if parser.highest_reference > parser.names.len() {
+        return Err(Invalid);
+    }
+    let mut nodes = 0;
+    walk(&root, &mut |_| nodes += 1);
+    let program = compile(&root)?;
     Ok(RegexPattern {
-        tokens,
-        group_count: names.len(),
-        extended,
-        group_names: names,
+        root,
+        program,
+        group_count: parser.names.len(),
+        extended: parser.extended,
+        nodes,
+        group_names: parser.names,
     })
 }
 
@@ -912,43 +1259,43 @@ impl RegexPattern {
         limit: Option<usize>,
     ) -> Result<RegexMatches, PatternError> {
         let chars: Vec<char> = text.chars().collect();
-        let tokens = &self.tokens;
-        let group_count = self.group_count;
-        let extended = self.extended;
-        // Bound recursive depth and backtracking work for the extended syntax.
-        if extended && tokens.len() > 256 {
+        // Bound the backtracking work for the extended syntax.
+        if self.extended && self.nodes > 512 {
             return Err(Unsupported);
         }
         // The fn3 readings admit Unicode range closure through the same simple fold as
-        // literals. A range beyond the bounded table remains a typed refusal.
-        if !case_sensitive
-            && tokens.iter().any(|token| {
-                let atom = match &token.atom {
-                    RegexAtom::NotFollowedBy(atom) => atom,
-                    atom => atom,
+        // literals. A caseless range beyond the bounded table remains a typed refusal.
+        let mut wide_caseless_range = false;
+        walk(&self.root, &mut |node| {
+            if let Node::Atom(RegexAtom::Class(class), fold) = node {
+                let caseless = match fold {
+                    Fold::AsCalled => !case_sensitive,
+                    Fold::Caseless => true,
+                    Fold::Exact => false,
                 };
-                matches!(atom, RegexAtom::Class(class) if class.items.iter().any(|item| {
-                    matches!(item, RegexClassItem::Range(_, _, None))
-                }))
-            })
-        {
+                wide_caseless_range |= caseless
+                    && class.items.iter().any(|item| matches!(item, RegexClassItem::Range(_, _, None)));
+            }
+        });
+        if wide_caseless_range {
             return Err(Unsupported);
         }
         let found = RegexMatcher {
             chars: &chars,
-            tokens,
+            program: &self.program,
             case_sensitive,
-            groups: vec![None; group_count],
-            extended,
-            remaining_steps: if extended { 1_000_000 } else { usize::MAX },
+            slots: vec![None; 2 * self.group_count],
+            registers: vec![0; self.program.registers],
+            group_count: self.group_count,
+            remaining_steps: if self.extended { 1_000_000 } else { usize::MAX },
             reject_empty_at: None,
-            names_cr_or_lf: pattern_names_cr_or_lf(tokens),
+            names_cr_or_lf: pattern_names_cr_or_lf(&self.root),
         }
         .find(limit)?;
         Ok(RegexMatches {
             chars,
             found,
-            group_count,
+            group_count: self.group_count,
             group_names: self.group_names.clone(),
         })
     }
@@ -1349,7 +1696,9 @@ mod tests {
             })
             .collect();
         assert_eq!(found, ["12", "345"]);
-        assert_eq!(regex_matches("abc", "(a|b)", true, true), Err(Unsupported));
+        // Alternation reads in order (Excel 16.0.20527, dc-zmk.12: REGEXEXTRACT("ab","(a|ab)")
+        // is "a").
+        assert_eq!(regex_matches("ab", "(a|ab)", true, true).unwrap().found[0].whole, (0, 1));
         assert_eq!(
             regex_matches("abc", "^a", true, true).unwrap().found[0].whole,
             (0, 1)

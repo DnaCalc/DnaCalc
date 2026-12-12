@@ -10245,6 +10245,13 @@ fn dc_j9k_703_poisson_cumulative_mean_over_shape_edge_is_num() {
         error(cdf(1.7e308, 1.5), Num);
         exact(cdf(1.7e308, 4.0), 1.0);
         exact(cdf(8.9e307, 2.0), 1.0);
+        // Up to a shape of 1.1 the Poisson prefactor is the compensated exponential: #NUM! only once
+        // its dropped part a LN(x) passes LN(DBL_MAX) (lane fxd1, 2026-12-12, fuzz seed 1212841).
+        let near_one = |k: i32| 1.0 + 2.0_f64.powi(k);
+        exact(cdf(1.7e308, 1.0 + f64::EPSILON), 1.0);
+        exact(cdf(t, near_one(-10)), 1.0);
+        error(cdf(1.3 * t, near_one(-10)), Num);
+        error(cdf(0.525 * t, near_one(-9)), Num);
     }
 }
 
