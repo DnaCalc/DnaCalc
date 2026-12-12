@@ -2816,6 +2816,25 @@ fn ets_window_step_counts_intervals_or_their_bin_starts() {
     exact(got, w(0x407567636ac27004));
 }
 
+/// Inside the history the step back from the later timestamp is stored x87 operations (lane cbn1,
+/// run 7, fuzz seed 20261219): times -388.75, 430.75, 44.19 at target 66.18 answer Excel's value,
+/// which binary64 missed by 8 ulps.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_in_history_step_back_is_stored_x87() {
+    let w = f64::from_bits;
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x40508b92ad0d4bfd)),
+            col(&[w(0xc06396da03946eb8), w(0x40618398bf963ed8), w(0x406a42989e545968)]),
+            col(&[w(0xc076ada9af4b2cd8), w(0x407aec0d7e604a10), w(0x404618e878a98240)]),
+            n(8772.0),
+            n(0.0),
+        ]),
+        w(0x4036eb8d0571efa0),
+    );
+}
+
 /// The histogram's bin count is floored in the x87 registers (lane cbn1, run 7, fuzz seed
 /// 20261219): intervals 267.99 and 300.15 give 25 (max - min) / min a hair below 3, 3.0 in binary64,
 /// so three bins and the shortest interval, where four bins of two intervals are #NUM!.

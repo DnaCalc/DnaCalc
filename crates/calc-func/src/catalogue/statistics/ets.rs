@@ -2791,8 +2791,8 @@ pub(super) fn evaluate(
         }
         if horizon < 0.0 {
             // Inside the history Excel anchors at the later timestamp and
-            // uses the slope of the interval after it, in binary64, as it
-            // does before the first timestamp (Touchstone, eng21).
+            // uses the slope of the interval after it, as it does before the
+            // first timestamp (Touchstone, eng21).
             let anchor = lower_horizon + 1.0;
             let fitted = |h: f64| -> Step<f64> {
                 match evaluate_fitted_raw(site, &series, output, statistic, confidence, season, h)?.core_ref() {
@@ -2802,7 +2802,12 @@ pub(super) fn evaluate(
             };
             let first = fitted(anchor)?;
             let second = fitted(anchor + 1.0)?;
-            return finite(site, cancellation_zero(&series, first + (second - first) * (horizon - anchor)));
+            // The step back is stored x87 operations, as the step forward below is (lane cbn1, run 7:
+            // fuzz seed 20261219 +359, seed 20261217 +1, none lost, where binary64 was 1-8 ulps off on
+            // the six-point and three-point in-history families).
+            use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
+            let increment = excel_x87_mul(excel_x87_sub(second, first), horizon - anchor);
+            return finite(site, cancellation_zero(&series, excel_x87_add(first, increment)));
         }
         let lower = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon)?;
         let upper = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon + 1.0)?;
