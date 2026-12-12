@@ -541,6 +541,29 @@ fn circular_complex_reciprocals_zero_past_imaginary_limit() {
     }
 }
 
+/// Beyond |y| = 354 IMSEC and IMCSC divide the circular parts by e^|y| / 2 instead of taking the
+/// reciprocal of IMCOS or IMSIN (dc-f566q; lane cbn1, run 7, Excel 16.0.20625 through Touchstone).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn circular_complex_reciprocals_divide_by_the_exponential_past_354() {
+    for (input, secant, cosecant) in [
+        ("100000+700i", "-1.97067486237027E-304+7.04943169664628E-306i", "7.04943169664628E-306+1.97067486237027E-304i"),
+        (
+            "0.151747768852237+361.773512649352i",
+            "1.51276027228532E-157+2.31336419043397E-158i",
+            "2.31336419043397E-158-1.51276027228532E-157i",
+        ),
+        (
+            "-322451.498407668-496.229529663752i",
+            "-4.70284567492934E-219-6.18419791024944E-216i",
+            "6.18419791024944E-216-4.70284567492934E-219i",
+        ),
+    ] {
+        text(call("IMSEC", vec![t(input)]), secant);
+        text(call("IMCSC", vec![t(input)]), cosecant);
+    }
+}
+
 /// Excel 16.0.20625 (dc-j9k.398) retains the real axis and applies two off-axis limits.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
