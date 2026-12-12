@@ -1,0 +1,70 @@
+gen 1
+# Designed batches, sixteenth set (lane fzb1, dc-gp8ef, 2026-12-12): the deep fuzzer's findings of
+# the day carried to their siblings. dc-yn2n1 (DECIMAL takes an x prefix and a b suffix), dc-e5xly
+# (COUPDAYS basis 1 three days short at extreme settlement dates), dc-w8azt (YIELDMAT 0 in Excel,
+# #NUM! in ours on the calendar's last two days), dc-3g2j9 (FISHERINV is Excel's
+# (EXP(2y)-1)/(EXP(2y)+1), one unit from ours near 0).
+
+batch lesson/base-prefixes-and-suffixes
+  claim  exhaustive: thirty spellings with programmers' prefixes and suffixes (x, 0x, X, b, 0b, h, o, &H, spaces) in every radix 2..36
+  call   DECIMAL(t, r)
+  t    = list "X" "x" "X4" "x1F" "0x1F" "0X1f" "1Fh" "1FH" "x0c" "X0C" "1b" "101b" "0b101" "b101" "B101" "101B" "1o" "17o" "0o17" "&H1F" "&h1f" "x 1F" " x1F" "1F " "-x1F" "+1F" "xx1F" "1bx" "0x" "b"
+  r    = ints 2..36
+  space  t * r
+
+batch lesson/base-prefixes-legacy
+  claim  exhaustive: the same thirty spellings through the legacy base converters
+  call   HEX2DEC(t)
+  call   BIN2DEC(t)
+  call   OCT2DEC(t)
+  t    = list "X" "x" "X4" "x1F" "0x1F" "0X1f" "1Fh" "1FH" "x0c" "X0C" "1b" "101b" "0b101" "b101" "B101" "101B" "1o" "17o" "0o17" "&H1F" "&h1f" "x 1F" " x1F" "1F " "-x1F" "+1F" "xx1F" "1bx" "0x" "b"
+  space  t
+
+batch lesson/coupon-period-extremes
+  claim  exhaustive: settlements at 0, 1, 59, 60, 61 (around Excel's 29 Feb 1900), 366, ordinary, and far years; maturities at month ends and the calendar's end; every frequency and basis
+  call   COUPDAYS(st, mt, f, b)
+  call   COUPDAYBS(st, mt, f, b)
+  call   COUPDAYSNC(st, mt, f, b)
+  call   COUPNCD(st, mt, f, b)
+  call   COUPPCD(st, mt, f, b)
+  call   COUPNUM(st, mt, f, b)
+  st   = list 0 1 59 60 61 366 35976 45292 1432147 2958400 2958464
+  mt   = list 61 425 35976 45351 45657 1480724 2958100 2958465
+  f    = list 1 2 4
+  b    = ints 0..4
+  space  st * mt * f * b
+
+batch lesson/security-calendar-ends
+  claim  exhaustive: settlement and maturity on and near the calendar's ends and Excel's 29 Feb 1900 (pairs of 0, 1, 59, 60, 61, 2958463, 2958464, 2958465), through the two-date security functions, every basis
+  call   PRICEMAT(st, mt, 0, 0.05, 0.06, b)
+  call   YIELDDISC(st, mt, 99, 100, b)
+  call   PRICEDISC(st, mt, 0.05, 100, b)
+  call   DISC(st, mt, 99, 100, b)
+  call   INTRATE(st, mt, 99, 100, b)
+  call   RECEIVED(st, mt, 1000, 0.05, b)
+  call   YIELDMAT(st, mt, 0, 0.05, 99, b)
+  st   = list 0 1 59 60 61 2958463 2958464 2958465
+  mt   = list 1 59 60 61 62 2958463 2958464 2958465
+  b    = ints 0..4
+  space  st * mt * b
+
+batch lesson/tbill-calendar-ends
+  claim  exhaustive: the treasury-bill functions on the same date pairs, at typed discounts and prices
+  call   TBILLEQ(st, mt, d)
+  call   TBILLPRICE(st, mt, d)
+  call   TBILLYIELD(st, mt, d)
+  st   = list 0 1 59 60 61 2958100 2958463 2958464 2958465
+  mt   = list 1 59 60 61 62 182 183 2958283 2958464 2958465
+  d    = list 0.05 0.5 1e-12 99 1.7976931348623157e308
+  space  st * mt * d
+
+batch lesson/fisher-near-zero
+  claim  exhaustive: every power of two from 2^-60 to 2^-1 and six typed values, both signs, each with 16 doubles either side, through FISHER, FISHERINV, TANH and ATANH
+  call   FISHER(x)
+  call   FISHERINV(x)
+  call   TANH(x)
+  call   ATANH(x)
+  c    = cat(pow2 -60..-1, list 0.1 0.25 0.5 0.75 0.9 0.99)
+  g    = list 1 -1
+  x    = around (g * c) -16..16
+  space  c * g * x

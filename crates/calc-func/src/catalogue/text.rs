@@ -32,6 +32,8 @@ fn joined(site: &Site<'_>, arguments: &[CalcValue], lotus: bool) -> Step<CalcVal
     if let Some(code) = arguments
         .iter()
         .find_map(|argument| match argument.core_ref() {
+            // A function value is #VALUE! (dc-effu3: RATE&"x").
+            _ if argument.callable_value().is_some() => Some(crate::value::WorksheetErrorCode::Value),
             CoreRef::Error(code) => Some(code),
             _ => None,
         })

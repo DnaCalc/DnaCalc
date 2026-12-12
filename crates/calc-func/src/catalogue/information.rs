@@ -70,10 +70,10 @@ attach_eager_family! {
 /// not finite (see the module documentation).
 fn scalar<'v>(site: &Site<'_>, value: &'v CalcValue) -> Step<CoreRef<'v>> {
     match value.core_ref() {
-        _ if value.callable_value().is_some() => Err(site.not_modelled(Some(0))),
-        // A picture is no error, number, text, logical or blank: every IS function is FALSE but
-        // ISNONTEXT (ISERROR measured; see crate::fetch).
-        _ if value.image_value().is_some() => Ok(CoreRef::Missing),
+        // A picture, or a function or LAMBDA value, is no error, number, text, logical or blank:
+        // every IS function is FALSE but ISNONTEXT (ISERROR measured; see crate::fetch; dc-effu3,
+        // Excel 16.0.20625.20174: ISERROR(RATE) FALSE, ISNONTEXT(RATE) TRUE, ERROR.TYPE(RATE) #N/A).
+        _ if value.image_value().is_some() || value.callable_value().is_some() => Ok(CoreRef::Missing),
         CoreRef::Missing | CoreRef::Array(_) => Err(site.not_modelled(Some(0))),
         CoreRef::Number(n) if !n.is_finite() && !value.is_excel_overflow() => {
             Err(site.not_modelled(Some(0)))
@@ -391,8 +391,9 @@ fn type_of(
 }
 
 fn type_code(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
-    // A picture: TYPE(IMAGE(...)) is 128 (crate::fetch).
-    if value.image_value().is_some() {
+    // A picture: TYPE(IMAGE(...)) is 128 (crate::fetch); so is a function or LAMBDA value
+    // (dc-effu3: TYPE(RATE) and TYPE(LAMBDA(x,x)) are 128).
+    if value.image_value().is_some() || value.callable_value().is_some() {
         return Ok(128.0);
     }
     Ok(match known(site, value)? {
@@ -430,8 +431,8 @@ fn n_of(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) 
         }
         _ => argument.clone(),
     };
-    // A picture reads as #VALUE! here (crate::fetch).
-    if value.image_value().is_some() {
+    // A picture reads as #VALUE! here (crate::fetch), and so does a function value (dc-effu3).
+    if value.image_value().is_some() || value.callable_value().is_some() {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     known(site, &value).and_then(|core| match core {

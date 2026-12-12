@@ -183,9 +183,8 @@ fn cells(
 
 /// One cell's text for CONCAT and TEXTJOIN.
 fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>> {
-    if value.callable_value().is_some()
-        || matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
-    {
+    // A function value is #VALUE! through coerce::text (dc-effu3: CONCAT(RATE) is #VALUE!).
+    if value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
         return Err(site.not_modelled(Some(index)));
     }
     Ok(site.argument(index, coerce::text(value))?.into_owned())
@@ -227,6 +226,8 @@ fn t_of(
         _ => argument.clone(),
     };
     match value.core_ref() {
+        // A function value is #VALUE! (dc-effu3: T(RATE)).
+        _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
         CoreRef::Text(_) => Ok(value),
         CoreRef::Error(code) => fail(code),
         CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing

@@ -18684,12 +18684,22 @@ fn dc_fwpz__logical_functions() {
     );
     let held_nan = CalcValue::array(CalcArray::from_scalar(CalcValue::number(f64::NAN)));
     let mut refused_calls = 0;
+    // A function or LAMBDA value read as a logical is #VALUE! (dc-effu3, Excel 16.0.20625.20174
+    // through Touchstone: AND(RATE) and NOT(RATE) are #VALUE!; OR and XOR read as AND does).
+    for (spelling, values) in [
+        ("AND", vec![CalcValue::logical(true), lambda.clone()]),
+        ("OR", vec![lambda.clone()]),
+        ("XOR", vec![CalcValue::logical(true), lambda.clone()]),
+        ("NOT", vec![lambda.clone()]),
+        ("AND", vec![held_lambda.clone()]),
+    ] {
+        assert_eq!(
+            logical_call(spelling, values.clone(), &fast, s),
+            Ok(CalcValue::error(WorksheetErrorCode::Value)),
+            "{spelling} on {values:?}"
+        );
+    }
     for (spelling, values, index) in [
-        ("AND", vec![CalcValue::logical(true), lambda.clone()], 1),
-        ("OR", vec![lambda.clone()], 0),
-        ("XOR", vec![CalcValue::logical(true), lambda.clone()], 1),
-        ("NOT", vec![lambda.clone()], 0),
-        ("AND", vec![held_lambda.clone()], 0),
         ("XOR", vec![CalcValue::number(f64::NAN)], 0),
         ("AND", vec![CalcValue::number(f64::INFINITY)], 0),
         ("XOR", vec![CalcValue::logical(true), held_nan.clone()], 1),
@@ -22018,13 +22028,38 @@ fn dc_nzpw__information_functions() {
         );
     }
 
-    // A callable, an omitted argument and a number that is not finite are refused by every entry
-    // that reads a value; ISREF reads no value of a reference, so it needs no cell reader.
+    // A function or LAMBDA value is a value of type 128 that no IS function but ISNONTEXT holds
+    // for (dc-effu3, Excel 16.0.20625.20174 through Touchstone: ISERROR(RATE) FALSE, ISNONTEXT(RATE)
+    // TRUE, TYPE(LAMBDA(x,x)) 128, N(RATE) and ISEVEN(RATE) #VALUE!, ERROR.TYPE(RATE) #N/A).
     let callable = CalcValue::callable(CallableValue::new(
         CallableArityShape::exact(1),
         "LAMBDA(x,x)",
         Arc::new(InformationCallable),
     ));
+    for (spelling, expected) in [
+        ("ISBLANK", CalcValue::logical(false)),
+        ("ISERR", CalcValue::logical(false)),
+        ("ISERROR", CalcValue::logical(false)),
+        ("ISNA", CalcValue::logical(false)),
+        ("ISNUMBER", CalcValue::logical(false)),
+        ("ISTEXT", CalcValue::logical(false)),
+        ("ISNONTEXT", CalcValue::logical(true)),
+        ("ISLOGICAL", CalcValue::logical(false)),
+        ("ISEVEN", CalcValue::error(WorksheetErrorCode::Value)),
+        ("ISODD", CalcValue::error(WorksheetErrorCode::Value)),
+        ("ISREF", CalcValue::logical(false)),
+        ("TYPE", CalcValue::number(128.0)),
+        ("N", CalcValue::error(WorksheetErrorCode::Value)),
+        ("ERROR.TYPE", CalcValue::error(WorksheetErrorCode::NA)),
+    ] {
+        assert_eq!(
+            information_call(spelling, vec![callable.clone()], &fast, None),
+            Ok(expected),
+            "{spelling} of a LAMBDA value"
+        );
+    }
+    // An omitted argument and a number that is not finite are refused by every entry that reads
+    // a value; ISREF reads no value of a reference, so it needs no cell reader.
     for spelling in [
         "ISBLANK",
         "ISERR",
@@ -22043,7 +22078,6 @@ fn dc_nzpw__information_functions() {
     ] {
         let id = surface(Notation::Call, spelling).id();
         for refused in [
-            callable.clone(),
             CalcValue::missing(),
             CalcValue::number(f64::NAN),
             CalcValue::number(f64::INFINITY),
