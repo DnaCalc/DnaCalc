@@ -931,8 +931,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("ERF", &[(0, Any)]),
         ("ERF.PRECISE", &[(0, Any)]),
         ("FV", &[(4, Positive)]),
-        ("GAMMA.DIST", &[(0, Positive)]),
-        ("GAMMADIST", &[(0, Positive)]),
         ("ISPMT", &[(2, Any)]),
         ("NPER", &[(4, Positive)]),
         ("PV", &[(4, Positive)]),
