@@ -1,3 +1,1 @@
 # Probes of date_time_texts.json that still differ: case:cell, owning bead, the formula and text read.
-0:S!D26	dc-wz0tj	=TIMEVALUE(A26) of "5 a.999": Excel 3fd17684b1360000, ours 3fd17684b1320000 (the 0.999 s fraction's last bits)
-0:S!E26	dc-wz0tj	=VALUE(A26) of "5 a.999": Excel 40e845c8bb42589b, ours 40e845c8bb425899 (2 ulp)

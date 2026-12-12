@@ -2911,6 +2911,39 @@ fn complex_text_doubled_sign_zero_coefficient_is_positive_zero() {
     }
 }
 
+/// Excel reads a complex coefficient's 15 digits and scales them in the x87 registers, by the
+/// extended reciprocal of 10^k for up to 16 places (lane cbn1, run 7, dc-f566q): the IMREAL of these
+/// is the double above or below the correctly rounded reading, and IMSEC and IMCSC of
+/// 268.007823112154-8.31131869410899E-05i are those of the double above 268.007823112154.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_coefficients_scale_by_x87_reciprocal_powers_of_ten() {
+    use f1_support::{call, exact, t, text};
+    for (input, bits) in [
+        ("147917.115151127", 0x41020e68ebd45aa4_u64),
+        ("22.7610227657027", 0x4036c2d26352345e),
+        ("8785079.69457711", 0x4160c196f639f9c6),
+    ] {
+        exact(call("IMREAL", vec![t(input)]), f64::from_bits(bits));
+    }
+    text(
+        call("IMSEC", vec![t("268.007823112154-8.31131869410899E-05i")]),
+        "-1.77531948751203+0.000216442882486841i",
+    );
+    text(
+        call("IMCSC", vec![t("268.007823112154-8.31131869410899E-05i")]),
+        "-1.21026276262577-0.000068572937080457i",
+    );
+    text(
+        call("IMSEC", vec![t("-1.36950425864309-2.12220252609219E-06i")]),
+        "5.00161358447735+0.0000520173893894191i",
+    );
+    text(
+        call("IMCSC", vec![t("-1.36950425864309-2.12220252609219E-06i")]),
+        "-1.02060700925484+4.41971010660044E-07i",
+    );
+}
+
 /// Excel 16.0.20625.20108 (dc-j9k.604): off the real axis IMCSC forms 1/sin(x+iy) from the doubled-argument
 /// denominator `(cosh(2y) - 1) + 2 sin(x)^2`, not from IMSIN's parts. Live answers where 1/IMSIN differed.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -15,7 +15,7 @@ fn flush_subnormal(value: f64) -> f64 {
 }
 
 /// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
-/// significant digits and converted to the nearest binary64; `None` outside that form or with a
+/// significant digits and scaled to binary64 as Excel's x87 code does (below); `None` outside that form or with a
 /// scale outside -308..308 (OxFunc coercion.rs parse_ascii_decimal_15).
 fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
     let (mantissa, exponent) = match text.find(['e', 'E']) {
@@ -77,6 +77,17 @@ fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
     let scale = exponent
         .saturating_sub(fractional_digits)
         .saturating_add((significant_digits - 15).max(0));
+    // Excel scales the 15 digits in the x87 registers: by the extended reciprocal of 10^k for up to
+    // 16 decimal places and by 10^k for up to 22 places the other way, one binary64 store (lane cbn1,
+    // run 7: IMREAL of 700 decimals where this and the correctly rounded reading differ, all as here
+    // for k <= 16 and for 10^7, 10^8; IMSEC("268.007823112154-8.31131869410899E-05i") is sec of the
+    // double above 268.007823112154 in Excel). From 17 places on neither reading fits every row.
+    if (-16..0).contains(&scale) {
+        return Some(crate::ported::excel_numeric::decimal_scale_down(significand as f64, (-scale) as u32));
+    }
+    if (1..=22).contains(&scale) {
+        return Some(crate::ported::excel_numeric::decimal_scale_up(significand as f64, scale as u32));
+    }
     format!("{significand}e{scale}").parse().ok()
 }
 

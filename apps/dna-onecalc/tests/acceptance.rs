@@ -22,7 +22,6 @@
 // Case names are fixed identities of the form `<bead>__<case>`.
 #![allow(non_snake_case)]
 
-use calc_fml::CompileError;
 use calc_fml::EvalFault;
 use calc_fml::reference::BindError;
 use calc_fml::syntax::{SyntaxDiagnosticKind, TextSpan};
@@ -3432,11 +3431,10 @@ const EXAMPLES: &[Example] = &[
     Example {
         name: "a reference to a sheet the session does not have",
         inputs: ONE_CELL,
+        // A sheet the workbook does not hold is #REF!, as Excel reads it (dc-s2nf4).
         formula: "=Sheet9!A1+1",
-        result: "not calculated",
-        diagnostics: &[Line::Is(
-            "reference at 1..10 refused: there is no sheet named Sheet9",
-        )],
+        result: "error #REF!",
+        diagnostics: &[],
         reads: &[],
     },
     Example {
@@ -3668,15 +3666,7 @@ fn controller_part() -> usize {
                 assert_eq!(syntax.span, TextSpan::new(4, 0));
                 assert_eq!(syntax.kind, SyntaxDiagnosticKind::Message);
             }
-            "=Sheet9!A1+1" => assert_eq!(
-                calculation.diagnostics,
-                [Diagnostic::Compile(CompileError::Reference {
-                    span: TextSpan::new(1, 9),
-                    error: BindError::UnknownSheet {
-                        name: "Sheet9".to_owned()
-                    },
-                })]
-            ),
+            "=Sheet9!A1+1" => assert_eq!(calculation.diagnostics, []),
             "=IF(A1>0,T.INV(EXP(-745),2),0)" => {
                 let ceiling = catalogue()
                     .resolve_surface(Notation::Call, "T.INV")

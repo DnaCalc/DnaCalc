@@ -463,6 +463,19 @@ fn binary_with<F: Fpu>(op: fn(&Ext80, &Ext80, u16) -> Ext80, a: f64, b: f64) -> 
     F::store(&op(&load(a), &load(b), CW), CW)
 }
 
+/// A decimal coefficient scaled by the x87 reciprocal of 10^k (k <= 22, 10^k exact in binary64),
+/// the reciprocal kept in extended precision through the multiplication.
+pub(crate) fn decimal_scale_down(coefficient: f64, k: u32) -> f64 {
+    let reciprocal = Native::div(&load(1.0), &load(10f64.powi(k as i32)), CW);
+    Native::store(&Native::mul(&load(coefficient), &reciprocal, CW), CW)
+}
+
+/// A decimal coefficient times 10^k (k <= 22, 10^k exact in binary64) in the x87 registers, one
+/// binary64 store.
+pub(crate) fn decimal_scale_up(coefficient: f64, k: u32) -> f64 {
+    Native::store(&Native::mul(&load(coefficient), &load(10f64.powi(k as i32)), CW), CW)
+}
+
 /// A 15-digit decimal coefficient scaled by the x87 reciprocal of 10^15.
 /// Keep the reciprocal in extended precision through the multiplication.
 pub(crate) fn decimal_scale_15(coefficient: f64) -> f64 {
@@ -888,6 +901,20 @@ pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
     {
         binary_with::<Native>(Native::div, a, b)
     }
+}
+
+/// `RN53(RN64(x * RN64(1 / s)))`: `x` times the reciprocal of `s` kept in the registers, the
+/// product stored to binary64 — the quotient the CEILING and FLOOR family counts multiples from
+/// (dc-htmie, Excel 16.0.20625.20174: 19 of 20 confirmed CEILING.MATH, FLOOR.MATH, CEILING.PRECISE
+/// and FLOOR.PRECISE rows with quotients far past 2^53, against 15 for the x87 quotient `x / s`
+/// and 12 for the binary64 one).
+pub(crate) fn excel_x87_times_reciprocal(x: f64, s: f64) -> f64 {
+    excel_times_reciprocal_with::<Native>(x, s)
+}
+
+fn excel_times_reciprocal_with<F: Fpu>(x: f64, s: f64) -> f64 {
+    let reciprocal = F::div(&ext_one(), &load(s), CW);
+    F::store(&F::mul(&load(x), &reciprocal, CW), CW)
 }
 
 /// CUMPRINC's backward range sum (dc-j9k.49): `f = last * factor` in the registers, then for each
