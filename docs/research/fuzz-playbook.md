@@ -289,3 +289,27 @@ operational specification in [smart-fuzzer.md](../design/smart-fuzzer.md#cluster
   - Trap: a zsh variable holding several arguments is one word (`./tool $args` passes one argument);
     use `${=args}`. Touchstone was down from 02:59 SAST for over an hour; recorded rows and banks
     carried the work meanwhile.
+- **2026-12-12 — Lane `fxc2` (TEXT deep-fuzz beads, DOLLARDE/DOLLARFR, VALUE reader):**
+  - `TEXT`: deep seed 1 `2,770 -> 0` differing rows of `100,020` (refusals counted), seeds 2 and 3
+    `8 -> 0`; smart fuzz fresh seeds `12,474/12,474` and `12,486/12,486`. What found it fastest: an
+    exhaustive lab of every code of 1-3 characters over 24 symbols x 6 values (`86,544` rows, `5 s` of
+    Excel), then the deep fuzzer's own alphabet, then targeted labs (fractions over `014./a `, separators
+    over `01. a` and `01. a,-`, `0/4a.` + 1-3 of `0-9#?`). A Python model fitted on a lab before any Rust
+    change (validity 2,954/2,954, then each renderer rule) kept every Rust change to one rule; the labs
+    were re-scored offline after each build (`newly lost` per lab stayed 0).
+  - The one program behind the group: Excel reads the whole code once and gives each section a kind
+    (number, date, text); TEXT under a space group token is the en-US comma logic with the space; the
+    separator role depends on what follows the run (a digit, a literal with a digit or point after
+    it, or nothing). Most of the existing en-US-only code was right once its `,` gate became the
+    profile's group token.
+  - The deep fuzzer banks only the differences it re-asks alone (4 per cause), so `--list` the visit's
+    cases and ask them all to get every differing row (`~/codex-runs/fxc2/w/deepcmp.py`).
+  - `DOLLARDE`/`DOLLARFR`: the decimal scale is `10^ceil(log10 d)` with log10 rounded to a double
+    (switch at 85 ulps above 1e100, measured on 673 probes); a 309-entry table of switch points from
+    exact decimal arithmetic avoids the platform's log10. The last bits were every step an x87
+    operation stored as binary64 (6,995/6,995 rows), found by asking 700 rows chosen where two stagings
+    differ rather than random rows (2,196 random rows had 4 discriminating ones).
+  - Traps: one request of 1M rows was in flight when the Touchstone relay went down for an hour; two
+    worker deadline kills came from 10,000-row requests while Excel was busy. Keep requests at 2,000
+    rows or fewer. A lab's own probe harness without the locale profile refused every TEXT code; check
+    the harness on a known row before trusting a first count.
