@@ -1753,6 +1753,10 @@ struct FractionLayout {
     suffix: String,
     percents: i32,
     denominator_commas: i32,
+    /// A point stands before the `/`: the denominator is written as decimal places, from the left.
+    decimal_denominator: bool,
+    /// The decimal token's text, written for a point after the denominator.
+    decimal: &'static str,
 }
 
 #[derive(Clone, Copy)]
@@ -1781,6 +1785,8 @@ enum FractionToken {
     Slash,
     Digit(char),
     Percent,
+    /// The decimal token, read before the parts are found (a literal in a fraction).
+    Point,
 }
 
 /// The fraction `section` writes, if it is one: `Ok(None)` when it has no `/` outside quotes and
@@ -1863,7 +1869,11 @@ fn fraction_layout(
                 at += 2;
             }
             _ if rest.starts_with(decimal) => {
-                refusal.get_or_insert(Failure::Value);
+                if comma_format {
+                    tokens.push(FractionToken::Point);
+                } else {
+                    refusal.get_or_insert(Failure::Value);
+                }
                 at += decimal.chars().count();
             }
             _ if !group.is_empty() && rest.starts_with(group) => {
@@ -1885,10 +1895,47 @@ fn fraction_layout(
             }
         }
     }
-    let active_comma = comma_format && tokens.contains(&FractionToken::Group);
     let digit = |token: &FractionToken| {
         matches!(token, FractionToken::Digit(_) | FractionToken::Placeholder(_))
     };
+    // A point in a fraction (Excel 16.0.20625 en-ZA, lane fxc2's code lab): before the `/` it is a
+    // literal, and no placeholder may follow it there (".0/0" is #VALUE!); after the `/` it may not
+    // stand before the first denominator field or right after it ("./a.0", "0/0." and "0/0 ." are
+    // #VALUE!, "0/0a." and "Z0/5a_bc0." are not). With
+    // a point before the `/`, a space between denominator digits joins them and the denominator is
+    // written as decimal places, from the left ("./00" shows 1/2 as "1./20", "0/00" as "1/02").
+    let slash_at = tokens.iter().position(|token| *token == FractionToken::Slash);
+    let decimal_denominator = slash_at.is_some_and(|slash| tokens[..slash].contains(&FractionToken::Point));
+    if let Some(slash) = slash_at {
+        // A placeholder after the point is literal text when a literal stands right before its
+        // digits (".a0/0" shows 0.5 as "1.a0/2"); after the point, a group or a digit it is
+        // #VALUE! (". 0/0", ".10/0").
+        if let Some(point) = tokens[..slash].iter().position(|token| *token == FractionToken::Point) {
+            for at in point + 1..slash {
+                if matches!(tokens[at], FractionToken::Placeholder(_)) {
+                    let mut run = at;
+                    while run > point + 1 && matches!(tokens[run - 1], FractionToken::Digit(_) | FractionToken::Placeholder(_)) {
+                        run -= 1;
+                    }
+                    if !matches!(tokens[run - 1], FractionToken::Literal(_)) {
+                        return Err(Failure::Value);
+                    }
+                }
+            }
+        }
+        // The first denominator field: its digits and the group tokens among and after them.
+        let field_start = tokens[slash + 1..].iter().position(digit).map(|at| slash + 1 + at);
+        let field_end = field_start.map(|start| {
+            tokens[start..]
+                .iter()
+                .position(|token| !digit(token) && *token != FractionToken::Group)
+                .map_or(tokens.len(), |at| start + at)
+        });
+        if field_end.is_some_and(|end| tokens[slash + 1..=end.min(tokens.len() - 1)].contains(&FractionToken::Point)) {
+            return Err(Failure::Value);
+        }
+    }
+    let active_comma = comma_format && tokens.contains(&FractionToken::Group);
     let mut denominator_commas = 0;
     if active_comma {
         let mut out = Vec::with_capacity(tokens.len());
@@ -1903,12 +1950,28 @@ fn fraction_layout(
                         at += 1;
                     }
                     let before = start.checked_sub(1).map(|p| &tokens[p]);
-                    if before.is_some_and(digit) {
+                    // Whether a token other than a digit or a group stands between the `/` and here:
+                    // a group between digits of a later field joins them ("c55/2Zc1 5" shows 12.5
+                    // as "c55/25Zc15", the denominator 15), one in the first field is #VALUE!.
+                    let later_field = denominator && {
+                        let slash = tokens[..start].iter().rposition(|token| *token == FractionToken::Slash).unwrap_or(0);
+                        let run = tokens[slash + 1..start]
+                            .iter()
+                            .rposition(|token| !digit(token) && *token != FractionToken::Group)
+                            .map_or(slash + 1, |at| slash + 1 + at);
+                        tokens[slash + 1..run].iter().any(digit)
+                    };
+                    if before == Some(&FractionToken::Point) {
+                        // Dropped after a point (". /0" is 0./1).
+                    } else if before.is_some_and(digit) {
                         if denominator {
                             if tokens.get(at).is_some_and(digit) {
+                                if decimal_denominator || later_field {
+                                    continue;
+                                }
                                 return Err(Failure::Value);
                             }
-                            if !tokens[at..].iter().any(digit) {
+                            if !tokens[at..].iter().any(|token| digit(token) || *token == FractionToken::Point) {
                                 denominator_commas += (at - start) as i32;
                             }
                         } else if tokens.get(at).is_some_and(digit) {
@@ -1923,6 +1986,39 @@ fn fraction_layout(
                     out.push(FractionToken::Slash);
                 }
                 other => out.push(other.clone()),
+            }
+        }
+        tokens = out;
+    }
+    // The numerator stands before the first point when no placeholder precedes the point there
+    // ("./0" shows 1.25 as "5./4", "0a./0" as "1a1./4", "1./0" as "15./4").
+    let slash = tokens.iter().position(|token| *token == FractionToken::Slash).unwrap_or(tokens.len());
+    if let Some(mut point) = tokens[..slash].iter().position(|token| *token == FractionToken::Point) {
+        let run_start = tokens[..point]
+            .iter()
+            .rposition(|token| !matches!(token, FractionToken::Placeholder(_) | FractionToken::Digit(_) | FractionToken::Group))
+            .map_or(0, |at| at + 1);
+        // The implicit numerator stands alone: literal digits before it are text and a group
+        // among them is dropped ("15 23.,3/2" shows 0 as "15230.,3/2").
+        let implicit = !tokens[run_start..point].iter().any(|token| matches!(token, FractionToken::Placeholder(_)));
+        if implicit {
+            tokens.insert(point, FractionToken::Placeholder('#'));
+            point += 1;
+        }
+        // Between the point and the `/` everything is literal text and a group is dropped
+        // (".1/0" shows 1.25 as "5.1/4", ".553 4/3" shows 0 as "0.5534/3").
+        let slash = slash + usize::from(implicit);
+        let mut out: Vec<FractionToken> = Vec::with_capacity(tokens.len());
+        for (at, token) in tokens.into_iter().enumerate() {
+            let text_run = (implicit && at >= run_start && at + 1 < point) || (at > point && at < slash);
+            match token {
+                FractionToken::Point if at < slash => push_literal(&mut out, decimal),
+                FractionToken::Literal(text) => push_literal(&mut out, &text),
+                FractionToken::Group if text_run => {}
+                FractionToken::Digit(digit) | FractionToken::Placeholder(digit) if text_run => {
+                    push_literal(&mut out, &digit.to_string());
+                }
+                other => out.push(other),
             }
         }
         tokens = out;
@@ -1987,7 +2083,20 @@ fn fraction_layout(
         if denominator_field.len() > 5 {
             return Err(Failure::Value);
         }
+        let last_digit = later.iter().rposition(digit);
+        let last_point = later.iter().rposition(|token| *token == FractionToken::Point);
         match later.rsplit(|token| !digit(token)).find(|field| !field.is_empty()) {
+            // A point after the last field is a field of its own (Excel 16.0.20625 en-ZA:
+            // "0/4a." shows 0.5 as "1/4a.", 1234.567 as "1234567/4000a.").
+            // A point right after a digit belongs to that digit's field ("0./4-5." shows 60 as
+            // "300./4-5.", the denominator 5).
+            _ if last_point.is_some_and(|point| {
+                last_digit.is_none_or(|digit_at| point > digit_at)
+                    && !(point > 0 && digit(&later[point - 1]))
+            }) =>
+            {
+                DenominatorCalculation::Approximate(7)
+            }
             Some(field) if comma_format => {
                 if field.iter().any(|token| matches!(token, FractionToken::Digit(_))) {
                     numeric_denominator(field.iter().filter_map(|token| match token {
@@ -2009,7 +2118,10 @@ fn fraction_layout(
     // When the fraction is hidden, the display field includes later placeholders
     // and intervening punctuation. Literal text after the field stays visible.
     let tail_width = if comma_format {
-        later.iter().rposition(|token| matches!(token, FractionToken::Placeholder(_))).map_or(0, |i| i + 1)
+        let placeholder = later.iter().rposition(|token| matches!(token, FractionToken::Placeholder(_)));
+        // After a point before the `/`, the denominator's spare digits are written at a later point.
+        let point = later.iter().rposition(|token| *token == FractionToken::Point).filter(|_| decimal_denominator);
+        placeholder.max(point).map_or(0, |i| i + 1)
     } else {
         0
     };
@@ -2046,6 +2158,7 @@ fn fraction_layout(
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
                 FractionToken::Digit(digit) if comma_format => out.push(*digit),
+                FractionToken::Point => out.push_str(decimal),
                 FractionToken::Group if active_comma => {}
                 FractionToken::Percent => {
                     out.push('%');
@@ -2082,6 +2195,8 @@ fn fraction_layout(
         suffix,
         percents: p1 + p2 + p3 + p4 + p5,
         denominator_commas,
+        decimal_denominator,
+        decimal,
     }))
 }
 
@@ -2121,10 +2236,30 @@ impl FractionLayout {
             remaining = digits[used..].bytes();
             if pad_fraction {
                 out.push_str(&" ".repeat(missing));
-            } else {
+            } else if !self.decimal_denominator {
+                // After a point before the `/` they wait for a later point ("./1a." shows 1234.567
+                // as "1234567./1a000.", "5./4a22" shows -1 as "-522./4a22").
                 out.extend(remaining.by_ref().map(char::from).map(shape));
             }
             pad_fraction && missing != 0
+        } else if self.decimal_denominator {
+            // Digits from the left; a later `0` place writes 0, a `?` place a space.
+            let mut padded = false;
+            for &place in &self.denominator_field {
+                match remaining.next() {
+                    Some(digit) => out.push(shape(char::from(digit))),
+                    None if place == '0' => {
+                        out.push(shape('0'));
+                        padded = true;
+                    }
+                    None if place == '?' => {
+                        out.push(' ');
+                        padded = true;
+                    }
+                    None => {}
+                }
+            }
+            padded
         } else {
             denominator_placeholders(&mut out, &self.denominator_field, &mut remaining, decimal_digits)
         };
@@ -2144,7 +2279,9 @@ impl FractionLayout {
                     // Question marks continue the denominator digits. A new zero or
                     // optional digit field writes any digits still pending before padding.
                     if *first != '?' {
-                        out.extend(remaining.by_ref().map(char::from).map(shape));
+                        if !self.decimal_denominator {
+                            out.extend(remaining.by_ref().map(char::from).map(shape));
+                        }
                         if *first == '0' || later_field || !padded {
                             denominator_placeholders(&mut out, &places, &mut "0".bytes(), decimal_digits);
                         }
@@ -2155,6 +2292,10 @@ impl FractionLayout {
                         padded = denominator_placeholders(&mut out, &places, &mut remaining, decimal_digits);
                     }
                     later_field = true;
+                }
+                FractionToken::Point => {
+                    out.extend(remaining.by_ref().map(char::from).map(shape));
+                    out.push_str(self.decimal);
                 }
                 FractionToken::Group | FractionToken::Slash => unreachable!("parsed denominator field"),
             }
@@ -3180,7 +3321,23 @@ pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> R
     if code_rejected(code, profile) {
         return Err(Failure::Value);
     }
-    render_text_of_text(text, code, &localized_code_profile(profile))
+    let localized = localized_code_profile(profile);
+    // Excel reads every number section before it writes a text (Excel 16.0.20625 en-ZA:
+    // TEXT("a", "# ?/?"), "0 0/0" and "0//0" are #VALUE!, as they are for a number): a section the
+    // number route rejects as it reads it rejects the text too.
+    if measured_host(profile) {
+        let sections = sections(code);
+        let text_index = text_section_index(&sections);
+        for (index, section) in sections.iter().enumerate() {
+            if Some(index) != text_index
+                && section.contains('/')
+                && render_text(&localized, DateSystem::System1900, 0.0, section) == Err(Failure::Value)
+            {
+                return Err(Failure::Value);
+            }
+        }
+    }
+    render_text_of_text(text, code, &localized)
 }
 
 /// Whether Excel rejects TEXT's `code` before it formats any value (dc-l9ro1): measured on the
@@ -3275,14 +3432,41 @@ mod tests {
             (1.25, "b1.", "."),
             (-1.25, "b1/", "-/"),
             (-86.43110155045109, "b2c.a", "-c.a"),
+            // dc-15h9e: a point in a fraction is a literal; the numerator stands before it when no
+            // placeholder does, and the denominator is then written as decimal places.
+            (1.25, "./0", "5./4"),
+            (1.25, "0a./0", "1a1./4"),
+            (1.25, "1./0", "15./4"),
+            (0.5, "./00", "1./20"),
+            (0.5, "0/00", "1/02"),
+            (1.25, ".1/0", "5.1/4"),
+            (0.5, ".a0/0", "1.a0/2"),
+            (1234.567, "./1a.", "1234567./1a000."),
+            (0.5, "0/4a.", "1/4a."),
+            (60.0, "0./4-5.", "300./4-5."),
+            (12.5, "c55/2Zc1 5", "c55/25Zc15"),
+            (0.0, "15 23.,3/2", "15230.,3/2"),
+            (f64::from_bits(0xbf74_7ae1_47ae_1477), "1../2,.,", "-11../2,00.,"),
+            (0.0, "-0/53-33.", "-0/53-33."),
+            (-1.0, "Z0/5a_bc0.", "-Z1/5a c0."),
+            // After any date token a point and zeros are fractional seconds; a month beside them
+            // is a minute.
+            (0.004, "Y,.0", "00,.6"),
+            (0.004, "m.0", "5.6"),
+            (0.004, "yyyy.0 mm", "1900.6 05"),
+            (1234.5678, "d.0", "18.9"),
         ] {
             assert_eq!(t(value, code), Ok(excel.to_owned()), "TEXT({value}, {code:?})");
         }
         // dc-l9ro1: a code Excel rejects is #VALUE! for text and logical values too.
-        for code in ["/4_YXZab-1", "1e2", "c/ac./c", "_", "0Y", "@;", "E-0", "0E-", "%E-"] {
+        for code in [
+            "/4_YXZab-1", "1e2", "c/ac./c", "_", "0Y", "@;", "E-0", "0E-", "%E-", ".0/0", "0/0.", "./a.0", "0//0", "# ?/?",
+            "2/-3 14_,", ". 0/0", "0 0/0",
+        ] {
             assert_eq!(text_of_text("a", code, &host()), Err(Failure::Value), "TEXT(\"a\", {code:?})");
             assert_eq!(t(1.0, code), Err(Failure::Value), "TEXT(1, {code:?})");
         }
+        assert_eq!(t(0.004, "Y.0000"), Err(Failure::Value));
         for (code, excel) in [
             ("\"@\"", "a"),
             (" *@", "a"),
