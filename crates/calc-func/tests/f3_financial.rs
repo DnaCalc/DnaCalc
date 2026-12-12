@@ -1034,6 +1034,32 @@ fn amordegrc_cost_at_salvage_charges_nothing_dc_4pc7y() {
     }
 }
 
+/// Excel 16.0.20625 (lane fxo2, 2026-12-12): ODDFPRICE and ODDFYIELD form the growth factor
+/// 1 + yld/frequency on the x87. Here 1 + 8.9e-6 lies within 2^-64 of a binary64 midpoint, so the
+/// factor is one binary64 step below the correctly rounded sum (760 ULP in the price).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn odd_first_bonds_form_the_growth_factor_on_the_x87_dc_rndzd() {
+    let bits = |b: u64| n(f64::from_bits(b));
+    exact(
+        dated(
+            "ODDFPRICE",
+            vec![n(1063734.0), n(1319579.0), n(1060833.0), n(1173482.0), n(1.6993555133553708), n(8.896628661436713e-06), n(100.0), n(1.0), n(0.0)],
+        ),
+        f64::from_bits(0x40fc_fa54_8932_95ad),
+    );
+    exact(
+        dated(
+            "ODDFYIELD",
+            [0x4130_3b36_0000_0000, 0x4134_229b_0000_0000, 0x4130_2fe1_0000_0000, 0x4131_e7ea_0000_0000, 0x3ffb_308f_6822_37be, 0x40fc_fa6a_8ab1_2a1f, 0x4059_0000_0000_0000, 0x3ff0_0000_0000_0000, 0]
+                .into_iter()
+                .map(bits)
+                .collect(),
+        ),
+        f64::from_bits(0x3ee2_9981_5e51_b6df),
+    );
+}
+
 /// Excel 20527's finite high-rate charge and its equal-date and unequal-date schedules.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
