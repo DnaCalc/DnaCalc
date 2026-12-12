@@ -1180,11 +1180,17 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     // stands in to test them when there is no clock); else year and month.
                     let year = this_year(context);
                     let test_year = *year.as_ref().unwrap_or(&2024);
-                    if valid_day(test_year, a.0, b.0) {
+                    // As in three-number dates, a month or a day has one or two digits (Excel
+                    // 16.0.20625, lane cbn1: "4110/003", "2020/003", "4110/012" and "1/003" are
+                    // #VALUE! in VALUE and DATEVALUE and #NUM! in IMSEC and IMREAL, where "4110/03"
+                    // and "4110/3" are 1 March 4110; IMSEC fuzz seed 20261221).
+                    let measured = matches!(context.profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
+                    let short = |token: &(i64, usize)| !measured || token.1 <= 2;
+                    if short(a) && short(b) && valid_day(test_year, a.0, b.0) {
                         serial_1900(year?, a.0, b.0)
-                    } else if valid_day(test_year, b.0, a.0) {
+                    } else if short(a) && short(b) && valid_day(test_year, b.0, a.0) {
                         serial_1900(year?, b.0, a.0)
-                    } else if (1..=12).contains(&b.0) && a.1 > 1 {
+                    } else if short(b) && (1..=12).contains(&b.0) && a.1 > 1 {
                         // A one-digit year is no year: only "0/5" reaches here with one digit (any
                         // other one-digit first number is a month), and Excel 16.0.20625 reads it
                         // #VALUE! (VALUE, and #NUM! in IMPOWER; lane cbn1, IMPOWER fuzz cluster of 744).

@@ -837,6 +837,26 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
     }
 }
 
+/// Two numbers read as a date take a month and a day of one or two digits, as three numbers do
+/// (lane cbn1, run 7, Excel 16.0.20625 through Touchstone; IMSEC fuzz seed 20261221).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_number_dates_take_short_months_and_days() {
+    let e = host();
+    for text in ["4110/03", "4110/3"] {
+        exact(c(&e, "VALUE", vec![t(text)]), 807247.0);
+        exact(c(&e, "DATEVALUE", vec![t(text)]), 807247.0);
+        exact(c(&e, "IMREAL", vec![t(text)]), 807247.0);
+    }
+    exact(c(&e, "VALUE", vec![t("2020/03")]), 43891.0);
+    for text in ["4110/003", "2020/003", "4110/012", "4110/013", "1/003", "9999/003", "2020/0003"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+        error(c(&e, "DATEVALUE", vec![t(text)]), Value);
+        error(c(&e, "IMSEC", vec![t(text)]), Num);
+        error(c(&e, "IMREAL", vec![t(text)]), Num);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn value_datevalue_timevalue() {
