@@ -11162,6 +11162,27 @@ fn forecast_ets_confint_last_interval_snaps_at_a_thousandth_of_a_step() {
             error(got, calc_func::value::WorksheetErrorCode::Num);
         }
     }
+    // Exactly a thousandth of a step before the last time snaps to it: #NUM! (lane cbn1, run 7, fuzz
+    // seed 20261217: (target - last) / step is -0.001 in binary64 on both rows), while exactly 0.999
+    // of a step before it stays zero (22.003 above).
+    let w = f64::from_bits;
+    error(
+        call("FORECAST.ETS.CONFINT", vec![
+            n(w(0xc068d8fad39d5305)),
+            col(&[w(0xbf39b64e6af0ae25), w(0xbf50606e913209af)]),
+            col(&[w(0xc1086ce7e590a150), w(0x3ff504d7b8c1d9ee)]),
+        ]),
+        calc_func::value::WorksheetErrorCode::Num,
+    );
+    error(
+        call("FORECAST.ETS.CONFINT", vec![
+            n(0.0),
+            col(&[w(0xbf7d16a69c71063a), w(0x412b340c2921b215)]),
+            col(&[w(0xc0c3734698e5cff9), w(0x4023efe1dc8822d3)]),
+            n(0.0),
+        ]),
+        calc_func::value::WorksheetErrorCode::Num,
+    );
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
