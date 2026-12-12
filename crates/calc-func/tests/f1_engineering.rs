@@ -522,6 +522,12 @@ fn imsec_real_axis_uses_excel_reciprocal_rounding() {
     }
     text(call("IMSEC", vec![n(2e-7)]), "1.00000000000002");
     error(call("IMSEC", vec![n(134_217_728.0)]), Num);
+    // IMCSC there takes CSC's x87 reciprocal of SIN (lane cbn1, run 7, from lane fzb1's deep fuzzer).
+    let w = f64::from_bits;
+    text(call("IMCSC", vec![n(w(0x41276b42664442f5))]), "2.10060973582265");
+    text(call("IMCSC", vec![n(w(0xbd93970863fe56b4))]), "-224504994719.109");
+    text(call("IMCSC", vec![n(w(0x21a54f70c3f9965d))]), "7.50028942138611E+145");
+    error(call("IMCSC", vec![n(0.0)]), Num);
 }
 
 /// Excel 16.0.20625 (dc-j9k.397) applies the imaginary limit before reducing the real angle.

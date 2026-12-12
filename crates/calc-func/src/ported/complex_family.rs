@@ -542,7 +542,15 @@ impl ParsedComplex {
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
         let magnitude = self.im.abs();
         if self.im == 0.0 {
-            return Self::sin(self).reciprocal();
+            // The real axis takes CSC's x87 reciprocal of SIN, as IMSEC takes SEC's (dc-j9k.78; lane
+            // cbn1, run 7, lane fzb1's deep-fuzzer rows: IMCSC of 768929.19953..., -4.4544e-12 and
+            // 1.3333e-146 publish Excel's 2.10060973582265, -224504994719.109 and
+            // 7.50028942138611E+145, the binary64 reciprocal one unit off).
+            let real = crate::ported::csc::csc_kernel(self.re).map_err(|error| match error {
+                WorksheetErrorCode::Div0 => WorksheetErrorCode::Num,
+                other => other,
+            })?;
+            return Ok(Self::new(real, 0.0, None));
         }
         if magnitude > 354.0 || !self.im.is_finite() {
             return self.circular_reciprocal(true);
