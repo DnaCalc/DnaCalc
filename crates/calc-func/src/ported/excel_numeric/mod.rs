@@ -91,7 +91,7 @@ pub(crate) use x87_chains::{
 
 /// The CEILING and FLOOR family's 15-digit rounding of its quotient (dc-htmie).
 mod round15;
-pub(crate) use round15::excel_x87_round_15;
+pub(crate) use round15::{excel_x87_decimal_scale, excel_x87_round_15};
 
 /// The Microsoft runtime's `pow` in portable Rust (dc-sbo).
 mod crt_pow;
@@ -478,13 +478,6 @@ pub(crate) fn decimal_scale_down(coefficient: f64, k: u32) -> f64 {
 /// binary64 store.
 pub(crate) fn decimal_scale_up(coefficient: f64, k: u32) -> f64 {
     Native::store(&Native::mul(&load(coefficient), &load(10f64.powi(k as i32)), CW), CW)
-}
-
-/// A 15-digit decimal coefficient scaled by the x87 reciprocal of 10^15.
-/// Keep the reciprocal in extended precision through the multiplication.
-pub(crate) fn decimal_scale_15(coefficient: f64) -> f64 {
-    let reciprocal = Native::div(&load(1.0), &load(1_000_000_000_000_000.0), CW);
-    Native::store(&Native::mul(&load(coefficient), &reciprocal, CW), CW)
 }
 
 /// Shared 8087 `FPTAN` circular chain for [`excel_sin`] (`cos = false`) and [`excel_cos`] (`cos = true`):

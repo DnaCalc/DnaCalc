@@ -46,6 +46,14 @@ fn round_15_with<F: Fpu>(x: f64) -> f64 {
     if x < 0.0 { -rounded } else { rounded }
 }
 
+/// A decimal coefficient (exact in binary64) times 10^j as Excel's number-text reader forms it:
+/// [`scale`] in the registers, then one store (lane fxo4, 2026-12-12, dc-f58jt: VALUE of 4,247
+/// texts at scales -330 to 300, 1,216 of them chosen where this, a single correctly rounded factor
+/// and the correctly rounded reading differ, all as here).
+pub(crate) fn excel_x87_decimal_scale(coefficient: f64, j: i32) -> f64 {
+    Native::store(&scale::<Native>(load(coefficient), j), CW)
+}
+
 /// `v * 10^j`: one factor per hexadecimal digit of `|j|`, lowest digit first, from [`UP`] for a
 /// positive `j` and [`DOWN`] for a negative one, each product rounded at precision 64. A binary64's
 /// scaling needs `|j| <= 322`; larger exponents repeat the 10^±256 factor.
