@@ -338,7 +338,11 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
         .find(|&interval| same_interval(interval, minimum))
         .unwrap_or(minimum);
     let maximum = sorted[sorted.len() - 1].1;
-    let bins = (25.0 * (maximum - minimum) / minimum).floor() + 1.0;
+    // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
+    // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
+    // 3.0 in binary64; Excel takes three bins and answers the shortest where four bins are #NUM!;
+    // 161 re-asked STAT rows, none lost).
+    let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
     // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins,
     // unless one interval is the most frequent and repeats: then the passes below decide (four
     // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two

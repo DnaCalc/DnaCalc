@@ -846,6 +846,17 @@ pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::add(&product, &load(c), CW), CW)
 }
 
+/// `floor(25 (max - min) / min)` with the difference, product and quotient kept in the x87
+/// registers (PC64) and the floor taken there (`FRNDINT` rounding down), stored once: the bin count
+/// of FORECAST.ETS's interval histogram (dc-d53zp).
+pub(crate) fn excel_x87_bin_floor(maximum: f64, minimum: f64) -> f64 {
+    const CW_PC64_DOWN: u16 = CW | 0x0400;
+    let difference = Native::sub(&load(maximum), &load(minimum), CW);
+    let scaled = Native::mul(&difference, &load(25.0), CW);
+    let quotient = Native::div(&scaled, &load(minimum), CW);
+    Native::store(&Native::rndint(&quotient, CW_PC64_DOWN), CW)
+}
+
 /// `RN53(RN64(RN64(a - b) + c))`: the difference stays in the register and is added to `c`,
 /// one store to binary64 (an accumulator `c += a - b` compiled for the x87).
 pub(crate) fn excel_x87_sub_add(a: f64, b: f64, c: f64) -> f64 {

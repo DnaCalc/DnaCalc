@@ -2816,6 +2816,26 @@ fn ets_window_step_counts_intervals_or_their_bin_starts() {
     exact(got, w(0x407567636ac27004));
 }
 
+/// The histogram's bin count is floored in the x87 registers (lane cbn1, run 7, fuzz seed
+/// 20261219): intervals 267.99 and 300.15 give 25 (max - min) / min a hair below 3, 3.0 in binary64,
+/// so three bins and the shortest interval, where four bins of two intervals are #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_bin_count_floors_in_extended_precision() {
+    let w = f64::from_bits;
+    let stat = |statistic: f64| {
+        call("FORECAST.ETS.STAT", vec![
+            col(&[w(0xc07e52955009b4fc), w(0x404a73a55fb2d0b0), w(0xc046dedfcc450580)]),
+            col(&[w(0x407252560fb6ab78), w(0xc0712fe8d3dee45c), w(0xc01c03b247e5b6c0)]),
+            n(statistic),
+            n(0.0),
+            n(1.0),
+        ])
+    };
+    exact(stat(6.0), w(0x4051064acf06494d));
+    exact(stat(8.0), w(0xc01c03b247e5b6c0) - w(0xc0712fe8d3dee45c));
+}
+
 /// A step past the shortest of up to three bins needs an anchor: two adjacent intervals within a
 /// tenth of a step of it, or a first interval there (lane cbn1, run 7, Excel 16.0.20625 on every
 /// order of three interval sets, fuzz seed 20261219): intervals 601.71, 190.43, 231.12, 197.96,
