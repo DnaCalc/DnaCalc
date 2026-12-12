@@ -6533,7 +6533,7 @@ fn sheet_probes__subnormal_arguments() {
 }
 
 /// Native-only: none; the replies are embedded. dc-0nrwp: the distribution and statistics
-/// functions given computed subnormal arguments calculate to the cell Excel showed (717 probes).
+/// functions given computed subnormal arguments calculate to the cell Excel showed (1,046 probes).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn sheet_probes__subnormal_distributions() {

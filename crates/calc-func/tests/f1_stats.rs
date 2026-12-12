@@ -2810,6 +2810,44 @@ fn ets_window_step_counts_intervals_or_their_bin_starts() {
     exact(got, w(0x407567636ac27004));
 }
 
+/// A step of 30 to 31 days, 90 to 92, 181.5 to 184.5, 363 to 367 (and two and three years) makes
+/// the timeline a calendar one: forecasts count whole months, quarters or years by DATE from the
+/// last time, the rest as the fraction of the period the target falls in (lane cbn1, run 7, Excel
+/// 16.0.20625 through Touchstone).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_calendar_steps_count_months() {
+    let w = f64::from_bits;
+    // Month starts, 1 January 2015 to 1 February 2016: 100 and 400 days past the last.
+    let values = || col(&[100.0, 105.0, 110.0, 110.0, 115.0, 115.0, 120.0, 125.0, 125.0, 130.0, 130.0, 135.0, 140.0, 140.0]);
+    let months = || {
+        col(&[42005.0, 42036.0, 42064.0, 42095.0, 42125.0, 42156.0, 42186.0, 42217.0, 42248.0, 42278.0, 42309.0, 42339.0, 42370.0, 42401.0])
+    };
+    exact(call("FORECAST.ETS", vec![n(w(0x40e4c0a000000000)), values(), months()]), w(0x4062e542d5dfe9e8));
+    exact(call("FORECAST.ETS", vec![n(w(0x40e4e62000000000)), values(), months()]), w(0x4066a544dea2a32d));
+    exact(call("FORECAST.ETS.CONFINT", vec![n(w(0x40e4c0a000000000)), values(), months(), n(0.9)]), w(0x40088d6cf68fc8a8));
+    // Two points a year less 0.25 day apart: the target 0.25 day before the next year's mark.
+    exact(call("FORECAST.ETS", vec![n(40729.75), col(&[0.0, 1.0]), col(&[40000.25, 40365.0])]), w(0x3ffffd31cc193fd3));
+    // Inside the history in 1900 (29 February 1900 counts), the last time read to the second.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x404a369e104202e0)),
+            col(&[w(0xc07677502937ece4), w(0x4052b29fe9151d28)]),
+            col(&[w(0x40607dc8e0978928), w(0x404488d4248722a0)]),
+        ]),
+        w(0x403825fdd2f1ed90),
+    );
+    // Times before 1900 keep day steps.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(60.0),
+            col(&[-146.48768075967712, -303.21329953483985]),
+            col(&[-387.8518790714986, -205.2875673464406]),
+        ]),
+        w(0xc08097a22c25131c),
+    );
+}
+
 /// A timeline given out of order is slotted in time order (lane cbn1, run 7, fuzz seed 20261217):
 /// given as 1, 11.5, 3, ..., 8 the last time lies three and a half steps after 8 and takes a
 /// fourth (four of twelve slots missing: #NUM!), with 8.008 for 8 it takes the third; 6.5, 2, 3, 4
