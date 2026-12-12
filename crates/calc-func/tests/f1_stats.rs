@@ -2859,6 +2859,19 @@ fn ets_extreme_timelines() {
         ]),
         w(0xc0ea590e59d3e431),
     );
+    // Every target before a last time of DBL_MAX lies an infinity of steps 0.001 away: the forecast
+    // is the last slot's fitted value.
+    for (target, first) in [(-10.0, w(0x8031fa182c40c60d)), (10.0, -0.1)] {
+        exact(
+            call("FORECAST.ETS", vec![
+                n(target),
+                col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
+                col(&[first, f64::MAX, w(0x3f50624dd2f1a9fc)]),
+                n(1.0),
+            ]),
+            w(0x402235810671c972),
+        );
+    }
     exact(
         call("FORECAST.ETS", vec![
             n(w(0x403a9b053e606969)),

@@ -2628,7 +2628,10 @@ pub(super) fn evaluate(
     };
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
-    if target < series.first {
+    // An infinite distance in steps from the last time forecasts at the last slot, before the first
+    // time too (see the horizon below).
+    let infinitely_before = output == Output::Forecast && (target - series.last) / series.step == f64::NEG_INFINITY;
+    if target < series.first && !infinitely_before {
         // An unordered timeline forecasts within one step before its first time as a sorted one
         // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
         // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
@@ -2721,6 +2724,12 @@ pub(super) fn evaluate(
         let distance = exact_distance.unwrap_or(target - series.last);
         let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
         let h = calendar.unwrap_or(distance / series.step);
+        // A target whose distance before the last time overflows in steps forecasts at the last
+        // slot (lane cbn1, run 7, Excel 16.0.20625: times -1e-307, DBL_MAX, 0.001 forecast the
+        // fitted value of the last slot for every target from -10 to 1e300; with 8.94e303 for DBL_MAX,
+        // a finite 8.9e306 steps before it, target 10 is #NUM!; re-asked fuzz seed 20261217 +1,091
+        // FORECAST.ETS rows, none lost).
+        let h = if infinitely_before && calendar.is_none() { 0.0 } else { h };
         let exact_division = calendar.is_none() && exact_distance.is_some()
             && h * series.step == distance
             && (h.fract() == 0.0 || h.mul_add(series.step, -distance) == 0.0);
