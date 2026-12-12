@@ -11,10 +11,13 @@
 //! token of another kind rejects the code. After a date token the decimal point is a literal or
 //! starts fractional seconds, which take `0`s only (`Y.0`; `Y.#` and `Y.1` are rejected), and `/` is
 //! a date separator. In a number section `/` is a fraction: a digit or the point must stand before
-//! it and a digit after it (`./0` and `0a/b0` are accepted, `%/0`, `-/0` and `0/a` are not); a `/`
-//! with no kind before it is rejected (`/0`, `X/Y`). A calendar prefix (`B1`, `B2` first in the
-//! section) takes no digit after it. A `_`, `*` or `\` with nothing after it, an unclosed quote, a
-//! bare `E` and a text section that is not the last one are rejected.
+//! it and a digit after it (`./0` and `0/a0` are accepted, `%/0`, `-/0` and `0/a` are not); a `/`
+//! with no kind before it is rejected (`/0`, `X/Y`). An exponent takes a digit before it and one
+//! after it (`E-0` and `0E-` are rejected). A calendar prefix (`B1`, `B2` first in the section, one
+//! after another allowed) takes no digit after it. A `_`, `*` or `\` with nothing after it, an
+//! unclosed quote, a bare `E` and a text section that is not the last one are rejected. The
+//! fraction readers add their own rejections (`# ?/?`, `0 0/0`, `0//0`), which TEXT of a text
+//! value applies too.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

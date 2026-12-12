@@ -1198,12 +1198,6 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     if context.profile.short_date_order != DateComponentOrder::Ymd {
                         return Err(Unread::NotModelled);
                     }
-                    // A second number of three or more digits, leading zeros included, is no
-                    // month or day (Excel 16.0.20625, lane fxo4: "33-010", "1-003", "1/010" are
-                    // #VALUE!; "1-03", "2024-12" read).
-                    if b.1 > 2 {
-                        return Err(Unread::Rejected);
-                    }
                     // Month and day, or day and month, of the clock's year (2024, a leap year,
                     // stands in to test them when there is no clock); else year and month.
                     let year = this_year(context);
@@ -1211,7 +1205,8 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     // As in three-number dates, a month or a day has one or two digits (Excel
                     // 16.0.20625, lane cbn1: "4110/003", "2020/003", "4110/012" and "1/003" are
                     // #VALUE! in VALUE and DATEVALUE and #NUM! in IMSEC and IMREAL, where "4110/03"
-                    // and "4110/3" are 1 March 4110; IMSEC fuzz seed 20261221).
+                    // and "4110/3" are 1 March 4110; IMSEC fuzz seed 20261221; lane fxo4: "33-010",
+                    // "1-003", "1/010" #VALUE!, "1-03" and "2024-12" read).
                     let measured = matches!(context.profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
                     let short = |token: &(i64, usize)| !measured || token.1 <= 2;
                     if short(a) && short(b) && valid_day(test_year, a.0, b.0) {
