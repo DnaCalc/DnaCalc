@@ -672,6 +672,35 @@ fn lambda_helpers_call_their_lambda() {
         book.dynamic("=MAKEARRAY(2,3,LAMBDA(r,c,r*10+c))"),
         numbers(&[&[11.0, 12.0, 13.0], &[21.0, 22.0, 23.0]])
     );
+    // Touchstone worksheet controls for callback result shapes (dc-9eucp).
+    assert_eq!(
+        book.dynamic("=MAKEARRAY(2,2,LAMBDA(r,c,{9}))"),
+        numbers(&[&[9.0, 9.0], &[9.0, 9.0]])
+    );
+    assert_eq!(
+        book.dynamic("=MAKEARRAY(2,2,LAMBDA(r,c,A1:A2))"),
+        e(W::Calc)
+    );
+    assert_eq!(
+        book.dynamic("=MAP({1,2},LAMBDA(v,{9}))"),
+        numbers(&[&[9.0, 9.0]])
+    );
+    assert_eq!(
+        book.dynamic("=BYCOL({1,2;3,4},LAMBDA(v,ROW(v)))"),
+        e(W::Calc)
+    );
+    assert_eq!(
+        book.dynamic("=BYROW({1,2;3,4},LAMBDA(v,COLUMN(v)))"),
+        e(W::Calc)
+    );
+    assert_eq!(
+        book.dynamic("=LET(v,{1,#N/A;#DIV/0!,4},ROW(v))"),
+        rows(&[&[e(W::Value), e(W::NA)], &[e(W::Div0), e(W::Value)]])
+    );
+    assert_eq!(
+        book.dynamic("=ROW(OFFSET(A1,{0;1},0))"),
+        numbers(&[&[1.0], &[2.0]])
+    );
     // A call that returns an array, a value that is no LAMBDA, a LAMBDA of the wrong arity, and
     // a dimension that is not a positive integer.
     assert_eq!(book.dynamic("=MAP({1,2},LAMBDA(x,{1,2}))"), e(W::Calc));

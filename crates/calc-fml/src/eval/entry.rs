@@ -344,6 +344,8 @@ fn canonicalize_number(token: &Token, sign: Option<&Token>, edits: &mut BTreeMap
     }
 }
 
+pub(crate) const MAX_ENTRY_NUMBER_DISPLAY_LEN: usize = 21;
+
 fn format_entry_number(value: f64) -> String {
     // Recover the 15 decimal digits already read by the compiler. Every admitted nonzero
     // magnitude is normal, so binary64 precision is sufficient to recover those digits.
@@ -363,7 +365,7 @@ fn format_entry_number(value: f64) -> String {
     };
 
     // Excel writes up to 21 characters in fixed notation, then uses a signed exponent.
-    if width > 21 {
+    if width > MAX_ENTRY_NUMBER_DISPLAY_LEN {
         return format!("{mantissa}E{exponent:+03}");
     }
     if point <= 0 {

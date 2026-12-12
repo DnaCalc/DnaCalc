@@ -1005,10 +1005,59 @@ fn amordegrc_extreme_cost_charges_dc_4pc7y() {
         ([1e307, 1.0, 2958465.0, 5e306, 1.0, 0.01, 0.0], 0x7f56_3713_3eaf_795b),
         ([f64::from_bits(0x7fe9_8fa3_de73_05a9), 132421.0, 2211206.0, 0.0, 1.0, 0.5_f64.next_down().next_down().next_down().next_down(), 3.0], 0x7fc3_2bba_e6d6_4440),
         ([f64::from_bits(0x7fb2_b1c4_4718_0166), 1.0, 11704.0, f64::from_bits(0x7faf_947b_6c6e_66c6), 0.0, f64::from_bits(0x3fc9_2899_a3cb_4d12), 3.0], 0x7f87_3c34_8706_700e),
+        // A capped finite charge is rounded through the decimal reading before whole units.
+        ([f64::from_bits(0x42f9_cf2a_e0b9_043c), 42726.0, 46072.0, f64::from_bits(0x4225_2497_73b0_8d18), 0.0, f64::from_bits(0x3fc6_cae9_aa37_cc5b), 3.0], 0x42f9_ce81_bbfd_66b0),
+        // This overflow fallback distinguishes the stored reciprocal from the earlier model.
+        ([f64::from_bits(0x7feb_cb33_4023_cfed), 123412.0, 2845023.0, 0.0, 80.0, f64::from_bits(0x3f88_acb9_0f6b_f3a9), 0.0], 0x7f62_8e33_9e91_657c),
+        // The second period rounds its decimal reading, including under a half-unit boundary.
+        ([f64::from_bits(0x4348_73cb_caf5_bc73), 40000.0, 44000.0, 0.0, 2.0, 0.01, 3.0], 0x42eb_b1dc_b771_3800),
+        // The later product has the x87 double-rounding result before ROUND sees it.
+        ([f64::from_bits(0x43b0_e77e_b09d_592f), 40000.0, 40139.0, 0.0, 1.0, f64::from_bits(0x3fcc_5993_54f8_99f6), 3.0], 0x4398_e644_a2cd_e819),
     ];
     for (args, expected) in rows {
         exact(dated("AMORDEGRC", args.into_iter().map(n).collect()), f64::from_bits(expected));
     }
+}
+
+/// Excel 16.0.20625 (lane fxo2, 2026-12-12): an asset whose cost equals its salvage charges 0 in
+/// every period on both schedules; a book value that only reaches the salvage still charges.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amordegrc_cost_at_salvage_charges_nothing_dc_4pc7y() {
+    for (args, expected) in [
+        (vec![1000.0, 40000.0, 40365.0, 1000.0, 1.0, 0.2, 3.0], 0.0),
+        (vec![1000.0, 40000.0, 40000.0, 1000.0, 1.0, 0.1, 3.0], 0.0),
+        (vec![10.0, 1.0, 1.0, 10.0, 1.0, 0.2], 0.0),
+        (vec![1000.0, 40000.0, 40365.0, 600.0, 1.0, 0.2, 3.0], 240.0),
+    ] {
+        exact(dated("AMORDEGRC", args.into_iter().map(n).collect()), expected);
+    }
+}
+
+/// Excel 16.0.20625 (lane fxo2, 2026-12-12): ODDFPRICE and ODDFYIELD form the growth factor
+/// 1 + yld/frequency on the x87. Here 1 + 8.9e-6 lies within 2^-64 of a binary64 midpoint, so the
+/// factor is one binary64 step below the correctly rounded sum (760 ULP in the price).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn odd_first_bonds_form_the_growth_factor_on_the_x87_dc_rndzd() {
+    let bits = |b: u64| n(f64::from_bits(b));
+    exact(
+        dated(
+            "ODDFPRICE",
+            vec![n(1063734.0), n(1319579.0), n(1060833.0), n(1173482.0), n(1.6993555133553708), n(8.896628661436713e-06), n(100.0), n(1.0), n(0.0)],
+        ),
+        f64::from_bits(0x40fc_fa54_8932_95ad),
+    );
+    exact(
+        dated(
+            "ODDFYIELD",
+            [0x4130_3b36_0000_0000, 0x4134_229b_0000_0000, 0x4130_2fe1_0000_0000, 0x4131_e7ea_0000_0000, 0x3ffb_308f_6822_37be, 0x40fc_fa6a_8ab1_2a1f, 0x4059_0000_0000_0000, 0x3ff0_0000_0000_0000, 0]
+                .into_iter()
+                .map(bits)
+                .collect(),
+        ),
+        f64::from_bits(0x3ee2_9981_5e51_b6df),
+    );
 }
 
 /// Excel 20527's finite high-rate charge and its equal-date and unequal-date schedules.

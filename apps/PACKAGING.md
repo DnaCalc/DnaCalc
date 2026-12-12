@@ -35,8 +35,10 @@ when missing. Uninstall and maintenance do not require the runtime. No MSI custo
 DNA Calc - Formula Explorer is distributed in the OneCalc package. The MSIs install in `%LOCALAPPDATA%\Programs\DNA Calc` and `...\DNA OneCalc`, register Start menu
 shortcuts and Open-with entries, and appear in Apps and Features. Newer versions replace the installed
 program files; settings in `%LOCALAPPDATA%\DNA Calc` and `...\DNA OneCalc` remain through upgrade
-and uninstall. Excel's default associations are not changed. ProductCodes are stable per product and
-numeric MSI version; never ship changed payloads under an already released version. MSI timestamps
+and uninstall. Excel's default associations are not changed. The MSI version is `MAJOR.MINOR.PATCH.BUILD`
+(BUILD: commit count of the package's commit) and the ProductCode is derived from product and that
+version, so each build is its own product and a plain install of a newer build upgrades without
+elevation (dc-75bbr). The package's commit must be in this clone's history. MSI timestamps
 and PackageCodes can differ between builds; reproducible MSI bytes are not claimed.
 
 These outputs are unsigned. The owner signs payloads first, updates their entries in the package

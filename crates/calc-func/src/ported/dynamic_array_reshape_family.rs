@@ -234,6 +234,10 @@ fn value_from_if_empty_arg(arg: &CalcValue) -> CalcValue {
         CoreRef::Missing | CoreRef::Empty => {
             CalcValue::text(crate::value::ExcelText::from_utf16_code_units(Vec::new()))
         }
+        // An array produced by FILTER's fallback spills when INDEX extracts it from a group cell.
+        CoreRef::Array(array) if arg.callable_value().is_none() => {
+            CalcValue::array(array.clone().computed_for_group_index())
+        }
         _ => arg.clone(),
     }
 }
@@ -738,14 +742,8 @@ pub fn eval_filter_prepared(
             .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
             .collect();
         if selected_rows.is_empty() {
-            return if let Some(if_empty) = args.get(2) {
-                Ok(match if_empty.core_ref() {
-                    CoreRef::Array(array) => CalcValue::array(array.clone()),
-                    _ => value_from_if_empty_arg(if_empty),
-                })
-            } else {
-                Err(DynamicArrayReshapeEvalError::EmptyArrayResult)
-            };
+            return args.get(2).map(value_from_if_empty_arg)
+                .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult);
         }
         let mut cells = Vec::with_capacity(selected_rows.len() * array.shape().cols);
         for row in selected_rows {
@@ -760,14 +758,8 @@ pub fn eval_filter_prepared(
         .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
         .collect();
     if selected_cols.is_empty() {
-        return if let Some(if_empty) = args.get(2) {
-            Ok(match if_empty.core_ref() {
-                CoreRef::Array(array) => CalcValue::array(array.clone()),
-                _ => value_from_if_empty_arg(if_empty),
-            })
-        } else {
-            Err(DynamicArrayReshapeEvalError::EmptyArrayResult)
-        };
+        return args.get(2).map(value_from_if_empty_arg)
+            .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult);
     }
     let mut cells = Vec::with_capacity(array.shape().rows * selected_cols.len());
     for row in 0..array.shape().rows {

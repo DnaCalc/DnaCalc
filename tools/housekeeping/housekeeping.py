@@ -53,8 +53,8 @@ def day(days):
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
 PROBE = r'''
-import glob, json, os, subprocess, sys, time, collections
-H = os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
+import csv, glob, json, os, subprocess, sys, time, collections
+H =os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
 def git(d, *a):
     return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
 for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
@@ -76,7 +76,7 @@ for d in glob.glob(H + '/codex-runs/*/'):
     note = []
     if mtime(d + 'inbox.md') > log + 60 and '/' + lane not in alive: note.append('was sent instructions after it stopped')
     ask = mtime(d + 'RUN-ON-WINDOWS.txt')
-    if ask > mtime(d + 'windows-answers') and time.time() - ask > 86400: out['windows'] += 1
+    if ask > mtime(d + 'windows-answers') and 86400 < time.time() - ask < 7 * 86400: out['windows'] += 1  # 12 Dec: 231 of 249 were older asks
     for f in glob.glob(d + 'for-*.md'):
         if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
     if time.time() - mtime(d + 'report.md') < 2 * 86400 and any(x.strip('#: \n').lower() == 'for the owner' for x in open(d + 'report.md', errors='replace') if x[0] == '#'): out['owner'].append(lane)
@@ -104,6 +104,17 @@ if SWEEP:
             if t[:10] not in k[1]: k[1].append(t[:10])
     out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest,
                     'stopped': [x for x in ('STOP', 'state/PAUSE') if os.path.exists(S + '/' + x)]}
+    D = H + '/codex-runs/deep/'  # 12 Dec 2026: fuzz deep replaced the sweep on 10 Dec; we read the stopped one for 2 days
+    if os.path.exists(D + 'progress.tsv'):
+        F = {}; newest = ''
+        for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
+            t = r.get('time') or ''; newest = max(newest, t)
+            if t >= week and int(r.get('asked') or 0):
+                f = F.setdefault(r['function'], [0, 0, {}]); f[0] += int(r['asked'])
+                f[1] += int(r['asked']) - int(r.get('compared') or 0) - int(r.get('refused_by_us') or 0)
+        last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
+        wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
+        out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest, 'stopped': wait}
 print(json.dumps(out))
 '''
 
@@ -142,7 +153,7 @@ def check_stopped(hosts, open_beads):
             continue
         s = h['sweep']
         if s and (s['stopped'] or age(s['newest']) > 1):
-            yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])} set)' if s['stopped'] else '')
+            yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one

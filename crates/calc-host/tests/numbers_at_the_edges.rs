@@ -257,20 +257,24 @@ fn dc_7xppb_worksheet_entry_stores_canonical_numeric_literals() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_7xppb_numeric_expansion_preserves_long_formula_admission() {
-    use calc_host::value::CellKey;
+    use calc_host::value::{CellKey, CoreRef, WorksheetErrorCode};
 
     let mut session = new_session();
     let sheet = session.host().sheets()[0].id();
-    for (row, (terms, bits)) in [
-        (372, 0x449f_8276_d367_cf88),
-        (373, 0x449f_9825_f0e0_8514),
-        (400, 0x44a0_f0cf_064d_d56c),
+    // Touchstone Excel 16.0.20625: the FormulaText limit includes the initial '=' (dc-62krk).
+    for (row, (terms, suffix, bits, displayed_length)) in [
+        (372, "", 0x449f_8276_d367_cf88, Some(8184.0)),
+        (372, "+1234567", 0x449f_8276_d367_cf88, Some(8192.0)),
+        (372, "+12345678", 0x449f_8276_d367_cf8b, None),
+        (373, "", 0x449f_9825_f0e0_8514, None),
+        (400, "", 0x44a0_f0cf_064d_d56c, None),
     ]
     .into_iter()
     .enumerate()
     {
-        let at = CellKey::new(sheet, row as u32 + 1, 1).unwrap();
-        let text = format!("={}1E20", "1E20+".repeat(terms - 1));
+        let row = row as u32 + 1;
+        let at = CellKey::new(sheet, row, 1).unwrap();
+        let text = format!("={}1E20{suffix}", "1E20+".repeat(terms - 1));
         assert!(
             session
                 .dispatch(SkinIntent::EnterCell { at, text })
@@ -281,6 +285,39 @@ fn dc_7xppb_numeric_expansion_preserves_long_formula_admission() {
             projected_calc(&session, at).as_number().map(f64::to_bits),
             Some(bits)
         );
+        let readback = CellKey::new(sheet, row, 2).unwrap();
+        assert!(session.dispatch(SkinIntent::EnterCell {
+            at: readback,
+            text: format!("=LEN(FORMULATEXT(A{row}))"),
+        }).accepted());
+        let actual = projected_calc(&session, readback);
+        match displayed_length {
+            Some(length) => assert_eq!(actual.as_number(), Some(length)),
+            None => assert_eq!(actual.core_ref(), CoreRef::Error(WorksheetErrorCode::NA)),
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625 shows worksheet spellings of saved parameters and functions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_62krk_formulatext_shows_worksheet_formula_spelling() {
+    use calc_host::value::CellKey;
+
+    let mut session = new_session();
+    let sheet = session.host().sheets()[0].id();
+    let source = CellKey::new(sheet, 1, 1).unwrap();
+    let readback = CellKey::new(sheet, 1, 8).unwrap();
+    for text in [
+        "=LET(x,3,LAMBDA(y,x+y))(4)",
+        "=LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))(9)",
+        "=GROUPBY({1;1;2},{2;3;4},SUM,0,0)",
+        "=@A2:A3",
+        "=\"_xlpm.x _xleta.SUM _xlop.x\"",
+    ] {
+        assert!(session.dispatch(SkinIntent::EnterCell { at: source, text: text.into() }).accepted());
+        assert!(session.dispatch(SkinIntent::EnterCell { at: readback, text: "=FORMULATEXT(A1)".into() }).accepted());
+        assert_eq!(projected_calc(&session, readback).as_text().unwrap().to_string_lossy(), text);
     }
 }
 

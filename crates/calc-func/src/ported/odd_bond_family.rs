@@ -448,7 +448,10 @@ fn oddfprice_inner(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     let dfc = day_count_non_negative(issue, first_coupon, basis)?;
-    let x = yld / m + 1.0;
+    // Excel 16.0.20625 forms the growth factor on the x87 (dc-rndzd): 1 + y/m within 2^-64 of a
+    // binary64 midpoint rounds to the midpoint and then to even (ODDFPRICE 760 ULP on a 301-year
+    // first period).
+    let x = excel_x87_add(yld / m, 1.0);
     if !(x > 0.0) || !x.is_finite() {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -820,7 +823,8 @@ pub fn oddfyield_kernel(
     let cp = (100.0 * rate) / f;
 
     for iter in 0..100u32 {
-        let base = 1.0 + y / f;
+        // The same x87 growth factor as the price (dc-rndzd).
+        let base = excel_x87_add(1.0, y / f);
         if !(base > 0.0) || !base.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }

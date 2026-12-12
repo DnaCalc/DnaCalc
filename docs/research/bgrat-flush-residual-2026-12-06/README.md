@@ -172,6 +172,16 @@ Later the same day (lane fxd1, run 4, offline again), two more negatives on the 
    index) does not fit either: degree 1 makes no run consistent, degree 2 or 3 two of 25. The
    residual is row-by-row, not a misplaced maximum or a slope.
 
+2026-12-12 (lane fxd1, run 5, offline): along a flat-top run `b` moves by one ulp per row, so a
+row-by-row residual must come from a rounding that changes with each ulp of `b`. The 114 features
+of point 1 held none of the TOMS 708 prefactor's own terms, so `tomsf.py` adds 18 of them beside 8
+of the model's (26 in all): `b RN(ln nu)` and `b RN(ln z)` with and without a store, `st(b L)`,
+the error of a stored `ln Gamma(b)`, stores of `Gamma(b)`, `1 / Gamma(b)`, `z^b`, `nu^b`, `(-ln x)^b`,
+`exp(st(b ln z))`, `exp(st(b L))`, `b (1 + st(gam1(b)))`, `st(ln Gamma(a + b))`, `st(b ln a)` and
+`st(b ln(a + b))`. All 26 at once reach `t = -0.53` against `-0.71` for the offsets alone, with
+the weights pinned at +-4 on near-duplicate pairs (noise fitting); the best single feature
+reaches `-0.67`. None of them is the missing rounding.
+
 ## Service notes
 
 The answer service refused BETADIST and BETA.DIST for an hour each (`excel-deadline-budget`)

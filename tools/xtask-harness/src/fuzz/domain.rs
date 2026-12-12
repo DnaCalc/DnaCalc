@@ -1259,8 +1259,9 @@ fn gen_irr_scale_and_budget(rng: &mut Rng) -> Vec<Value> {
             pack_irr(&flows, guess)
         }
         2 => {
-            // Long chain (25..50 flows) with extreme guess so discount power underflows/overflows!
-            let len = 25 + rng.gen_range(26);
+            // Long chain (25..32 flows: Touchstone's numeric array bound is 32 rows) with extreme
+            // guess so discount power underflows/overflows!
+            let len = 25 + rng.gen_range(8);
             let mut flows = Vec::with_capacity(len);
             flows.push(-100.0);
             for _ in 1..len {

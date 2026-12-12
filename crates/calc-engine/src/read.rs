@@ -2508,13 +2508,13 @@ impl HostFacts for WorkbookReader<'_> {
         ))
     }
 
-    /// A formula's text as FORMULATEXT shows it: `=` and the formula, a function's file prefixes
-    /// `_xlfn.` and `_xlws.` left out as Excel shows it (Excel 16.0.20527, 2026-11-16, Touchstone
-    /// sheet cases: `=FORMULATEXT(D1)` over D1 `=SEQUENCE(3)` is `=SEQUENCE(3)`). Text that spells
-    /// a user-defined function's prefix (`_xludf.`) is not modelled.
+    /// The worksheet spelling of the formula. FORMULATEXT returns #N/A for an absent formula
+    /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
+    /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
         match self.view.inputs.cell(cell) {
             Some(CellInput::Formula(text)) => {
+                let legacy = text.form() == calc_doc_model::FormulaForm::Legacy;
                 let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
                 if text
                     .to_ascii_lowercase()
@@ -2522,13 +2522,7 @@ impl HostFacts for WorkbookReader<'_> {
                 {
                     return None;
                 }
-                // An entry kept compact because its canonical numbers would pass the 8,192-unit
-                // formula limit is shown as Excel shows it, expanded (dc-7xppb, dc-62krk); every
-                // other stored text is already canonical (canonicalizing it again is not idempotent).
-                let shown = format!("={}", without_file_prefixes(&text));
-                let expanded = calc_fml::eval::canonicalize_entry_numbers(&calc_fml::parse_formula(&shown))
-                    .filter(|canonical| canonical.encode_utf16().count() > 8192);
-                Some(Some(expanded.unwrap_or(shown)))
+                Some(calc_fml::assist::worksheet_formula_display(&format!("={text}"), legacy))
             }
             _ => Some(None),
         }
@@ -3015,33 +3009,4 @@ impl CachedReadLease {
                 .any(|at| region.contains(*at)),
         }
     }
-}
-
-/// `text` without the function file prefixes `_xlfn.` and `_xlws.` (any letter case) outside
-/// string literals, as Excel shows a formula.
-fn without_file_prefixes(text: &str) -> String {
-    let prefixes = [
-        calc_catalogue::FUTURE_FUNCTION_PREFIX,
-        calc_catalogue::WORKSHEET_FUNCTION_PREFIX,
-    ];
-    let mut out = String::with_capacity(text.len());
-    let mut quoted = false;
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        if c == '"' {
-            quoted = !quoted;
-        } else if !quoted
-            && let Some(p) = prefixes.iter().find(|p| {
-                rest.len() >= p.len()
-                    && rest.is_char_boundary(p.len())
-                    && rest[..p.len()].eq_ignore_ascii_case(p)
-            })
-        {
-            rest = &rest[p.len()..];
-            continue;
-        }
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
-    }
-    out
 }

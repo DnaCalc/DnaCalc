@@ -7,7 +7,9 @@
            Manufacturer="DNA Calc" UpgradeCode="0E59C7BE-CF40-470C-8881-087095B36573">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Description="DNA Calc $(var.Version)" Comments="$(var.Version)+$(var.Commit)" />
-    <MajorUpgrade DowngradeErrorMessage="A newer DNA Calc is installed. Uninstall it first." />
+    <!-- Version is MAJOR.MINOR.PATCH.BUILD and the ProductCode is new per build (installer.rs).
+         MSI compares three fields, so same-version upgrades let each build replace the last. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer DNA Calc is installed. Uninstall it first." />
     <Media Id="1" Cabinet="dnacalc.cab" EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="$(var.Icon)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />

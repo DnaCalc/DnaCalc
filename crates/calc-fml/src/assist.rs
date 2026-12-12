@@ -18,17 +18,45 @@ use calc_func::{FunctionCallTarget, Notation, catalogue};
 /// Tokens keep their syntax roles: strings, sheet/table names and defined names are retained.
 /// Incomplete or unsupported syntax stays exactly as authored.
 pub fn display_formula(text: &str) -> String {
+    display_formula_tokens(text, false)
+}
+
+/// A formula as read by worksheet FORMULATEXT, which returns #N/A when the
+/// displayed source exceeds 8,192 UTF-16 code units including its leading `=`.
+pub fn worksheet_formula_display(text: &str, legacy: bool) -> Option<String> {
+    const LIMIT: usize = 8_192;
+    let text = crate::eval::display_saved_reference_operators(text);
+    let mut shown = display_formula_tokens(&text, true);
+    if legacy && shown.contains(':') {
+        let tree = crate::parse_formula(&shown);
+        if tree.expression().is_some_and(|node| node.kind() == SyntaxKind::RangeExpr) {
+            // Legacy file form omits the explicit intersection of a whole-formula range.
+            shown = crate::eval::explicit_legacy_intersections(&shown, |_| None).unwrap_or(shown);
+        }
+    }
+    // A numeric literal expands to at most 21 units per source byte. A short
+    // formula cannot reach the limit even if every byte were a numeric literal.
+    if shown.len() <= LIMIT / crate::eval::MAX_ENTRY_NUMBER_DISPLAY_LEN {
+        return Some(shown);
+    }
+    // An entry kept compact because its expansion passes the limit (dc-7xppb) is measured as
+    // Excel shows it. Other stored text is already canonical and is shown as stored, since
+    // canonicalizing it again is not idempotent (dc-62krk).
+    let expanded = crate::eval::canonicalize_entry_numbers(&crate::parse_formula(&shown));
+    let length = expanded.as_deref().unwrap_or(&shown).encode_utf16().count();
+    (length <= LIMIT).then_some(shown)
+}
+
+fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> String {
     let bytes = text.as_bytes();
-    let has = |prefix: &[u8]| {
+    let has = |prefix: &str| {
         bytes
             .windows(prefix.len())
-            .any(|v| v.eq_ignore_ascii_case(prefix))
+            .any(|v| v.eq_ignore_ascii_case(prefix.as_bytes()))
     };
     if !text.trim_start().starts_with('=')
-        || !(has(calc_catalogue::FUTURE_FUNCTION_PREFIX.as_bytes())
-            || has(calc_catalogue::PARAMETER_PREFIX.as_bytes())
-            || has(calc_catalogue::WORKSHEET_FUNCTION_PREFIX.as_bytes())
-            || has(calc_catalogue::USER_DEFINED_FUNCTION_PREFIX.as_bytes()))
+        || !(calc_catalogue::FILE_NAME_PREFIXES.into_iter().any(has)
+            || (normalize_sheet_qualifiers && text.contains('\'')))
     {
         return text.to_owned();
     }
@@ -39,6 +67,19 @@ pub fn display_formula(text: &str) -> String {
     let mut changes = std::collections::BTreeMap::new();
     let mut pending = vec![tree.root()];
     while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::QualifiedReferenceExpr
+            && let Some(SyntaxChild::Token(qualifier)) = node.children().first()
+        {
+            let shown = if normalize_sheet_qualifiers
+                && qualifier.kind() == TokenKind::QuotedIdentifier
+                && let Some((sheet, _)) = crate::reference::qualified_name(node)
+            {
+                crate::reference::format_sheet_qualifier(&sheet)
+            } else {
+                qualifier.text().to_owned()
+            };
+            changes.insert(qualifier.span().start, shown);
+        }
         if node.kind() == SyntaxKind::CallExpr
             && let Some(SyntaxChild::Token(token)) = node.children().first()
         {
@@ -69,15 +110,28 @@ pub fn display_formula(text: &str) -> String {
         }
         pending.extend(node.child_nodes());
     }
-    // A LET name or LAMBDA parameter a file stores as `_xlpm.name` is shown as `name`.
+    // Parameter names and named function values have their own file spellings (dc-62krk).
     for token in tree.tokens() {
-        if token.kind() == TokenKind::Identifier
-            && let Some(name) = crate::eval::without_prefix(token.text(), calc_catalogue::PARAMETER_PREFIX)
-            && !name.is_empty()
-            && !changes.contains_key(&token.span().start)
-        {
-            changes.insert(token.span().start, name.to_owned());
+        if token.kind() != TokenKind::Identifier || changes.contains_key(&token.span().start) {
+            continue;
         }
+        let spelling = token.text();
+        let shown = if let Some(name) = crate::eval::without_prefix(spelling, calc_catalogue::PARAMETER_PREFIX)
+            && !name.is_empty()
+        {
+            name.to_owned()
+        } else if let Some(name) = crate::eval::without_prefix(spelling, calc_catalogue::OPTIONAL_PARAMETER_PREFIX)
+            && !name.is_empty()
+        {
+            format!("[{name}]")
+        } else if let Some(name) = crate::eval::without_prefix(spelling, calc_catalogue::FUNCTION_VALUE_PREFIX)
+            && function_named(name).is_some()
+        {
+            name.to_owned()
+        } else {
+            continue;
+        };
+        changes.insert(token.span().start, shown);
     }
     let mut shown = String::with_capacity(text.len());
     for token in tree.tokens() {

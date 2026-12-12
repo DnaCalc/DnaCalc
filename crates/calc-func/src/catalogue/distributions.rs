@@ -36,7 +36,7 @@ fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
 }
 
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let p = num(site, a, 0)?;
+    let p = num_with_subnormal(site, a, 0)?;
     let alpha = num_with_subnormal(site, a, 1)?;
     let beta = num_with_subnormal(site, a, 2)?;
     let lower = if given(a, 3) { num(site, a, 3)? } else { 0.0 };

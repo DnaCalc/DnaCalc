@@ -983,6 +983,10 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
             },
         );
     }
+    // Touchstone Excel 16.0.20625 returns -LN(x) for a positive computed subnormal (dc-0nrwp).
+    for (x, expected) in [(PU, 0x4087_4385_446d_71c3), (PX, 0x4086_232b_dd7a_bcd2)] {
+        assert_bits(&format!("=GAMMALN({x})"), expected);
+    }
     // Excel returns #DIV/0! for this significance. CalcFunc still refuses it (dc-hlpbw).
     for x in [PU, PX] {
         assert!(
