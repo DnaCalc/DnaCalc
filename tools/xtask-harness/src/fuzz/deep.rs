@@ -59,15 +59,16 @@ type Refusals = BTreeMap<String, (usize, Vec<(FuzzCase, Option<String>)>)>;
 /// answer in 120 s at a = 1e300; BETADIST(0.5, a, a) answers in 0.2 s up to a = 1e307. Our engine is
 /// fast on all of them, so our time cannot flag these rows. Until the region is mapped, rows of
 /// these functions with an argument of magnitude 1e250 or more are not sent, and are counted as held.
-/// GAMMA.DIST and GAMMADIST are mapped instead (`gamma_hang_risk`): one call per request, rows 0 ..
-/// 1,118 of seed 1212721 (about 480 with an argument past 1e250) and 300 of the 1e250-held rows of
-/// seed 1212844 all answered within a second and matched ours; the only hang was the continued
-/// fraction's (lane fxd1, 2026-12-12).
+/// GAMMA.DIST and GAMMADIST also have a mapped rule (`gamma_hang_risk`), but taking them out of
+/// this hold let a round-1 batch of seed 1212846 run past Excel's deadline (lane fxd1, 2026-12-12),
+/// so a second hang among their large arguments is still unmapped.
 const EXCEL_HANG_PRONE: &[&str] = &[
     "BETADIST",
     "BETA.DIST",
     "BETAINV",
     "BETA.INV",
+    "GAMMADIST",
+    "GAMMA.DIST",
     "GAMMAINV",
     "GAMMA.INV",
     "IRR",
