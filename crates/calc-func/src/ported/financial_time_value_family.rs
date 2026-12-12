@@ -177,7 +177,11 @@ pub fn fv(
     let term = if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
         periods
     } else {
-        let end_term = excel_underflow_to_zero(excel_x87_div(factor - 1.0, periodic_rate));
+        // `factor - 1` is the x87 difference stored, as in PV and RATE (Excel 16.0.20625.20174, lane
+        // fzb1's deep seed 1: FV(8.61529376749018,-10,-134455382.78177655) and
+        // FV(0.3161732432004736,-34.34287067813153,2393.112215743751,-523.1957772265014) were one
+        // unit off with the binary64 difference).
+        let end_term = excel_underflow_to_zero(excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate));
         excel_x87_mul(end_term, timing.factor(periodic_rate))
     };
     // R31 public unit calls isolate both products from their growth and annuity
@@ -2682,6 +2686,21 @@ mod tests {
 
         let beyond_schedule = ispmt(0.1, 5.0, 4.0, 1000.0).expect("ispmt beyond");
         assert_close(beyond_schedule, 25.0, 1e-9);
+    }
+
+    /// Lane fzb1's deep fuzz, FV seed 1 (Excel 16.0.20625.20174 through Touchstone): with
+    /// `factor - 1` in binary64 both were one unit off. The second has a fractional period count,
+    /// so its power runs FYL2X; Excel's bits are the AMD machine's.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn fv_growth_less_one_is_the_stored_x87_difference() {
+        let got = fv(8.61529376749018, -10.0, -134455382.78177655, 0.0, PaymentTiming::EndOfPeriod).unwrap();
+        assert_eq!(got.to_bits(), 0xc16d_c468_1d9c_cc44);
+        if crate::ported::excel_numeric::x87_cpu::AMD_RYZEN_7_4800H.compares_on_active_backend() {
+            let got = fv(0.3161732432004736, -34.34287067813153, 2393.112215743751, -523.1957772265014, PaymentTiming::EndOfPeriod)
+                .unwrap();
+            assert_eq!(got.to_bits(), 0x40bd_906d_6fb1_1d9f);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
