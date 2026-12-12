@@ -1684,8 +1684,10 @@ fn arrays(function: &str, rng: &mut Rng) -> Vec<Value> {
                 } else {
                     mixed_range(rng, 1, len, mix)
                 });
-                // An order between two by arrays (a range in its place only now and then).
-                if (pair + 1 < pairs && rng.chance(0.95)) || rng.chance(0.6) {
+                // An order between two by arrays (a range in its place only now and then), and
+                // after the last one whenever there are two: SORTBY takes 2, 3, 5 or 7 arguments,
+                // and Touchstone refuses a request holding a 4-argument call.
+                if (pair + 1 < pairs && rng.chance(0.95)) || pairs > 1 || rng.chance(0.6) {
                     args.push(hex_f64(*rng.pick(&[1.0, -1.0, 0.0, 2.0])));
                 }
             }
@@ -1873,6 +1875,12 @@ mod tests {
         assert!(args.len() == 2 && args[0].get("range").is_some());
         let mut rng = Rng::from_seed_and_tag(3, "VALUE");
         assert!(generate("typed-text", "VALUE", &mut rng)[0].is_string());
+        // SORTBY never gets 4 or 6 arguments.
+        let mut rng = Rng::from_seed_and_tag(4, "SORTBY");
+        for _ in 0..2000 {
+            let n = generate("arrays", "SORTBY", &mut rng).len();
+            assert!(matches!(n, 2 | 3 | 5 | 7), "{n}");
+        }
     }
 
     #[test]
