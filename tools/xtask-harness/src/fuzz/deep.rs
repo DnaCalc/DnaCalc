@@ -118,8 +118,40 @@ fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
     }
 }
 
-fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
-    if poisson_hang_risk(function, args) {
+/// GAMMA.DIST and GAMMADIST cumulative at a huge shape and a small x / beta (lane fxd1, 2026-12-12,
+/// Excel 16.0.20625.20174, single calls at bulk priority): the lower incomplete-gamma continued
+/// fraction stops only at a step of exactly 1, and once the shape absorbs x / beta and the step count
+/// each step is the shape times its stored reciprocal, which for some shapes is 1 - 2^-53. Excel then
+/// loops past the worker's deadline: GAMMA.DIST(1.25e-49, a, 0.00207, TRUE) at a = 1e175 and
+/// 7.86e186 (both a * st(1/a) = 1 - 2^-53), where a = 1e3 .. 1e160 answer at once (#NUM! from 1e20 to
+/// 1e120, 0 at 1e140 and 1e160, as ours). The fuzzer's seed 1212721 met this at row 1,119 of round 0.
+/// Provisional bound below the 1e250 cut: a cumulative row with shape at or above 1e130 and
+/// x / beta below 1.1 is held.
+fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
+    if !matches!(function, "GAMMA.DIST" | "GAMMADIST") {
+        return false;
+    }
+    let number = |i: usize| {
+        args.get(i)
+            .and_then(super::rng::parse_hex_bits)
+            .map(f64::from_bits)
+    };
+    let cumulative = match args.get(3) {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => super::rng::parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        None => false,
+    };
+    match (number(0), number(1), number(2)) {
+        (Some(x), Some(shape), Some(scale)) => {
+            cumulative && shape >= 1e130 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
+        }
+        _ => false,
+    }
+}
+
+/// Whether Excel is known to hang on this call (dc-4pn60): such rows are held, not sent.
+pub(crate) fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
+    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) {
         return true;
     }
     fn big(value: &Value) -> bool {
@@ -2302,6 +2334,11 @@ mod tests {
         ));
         let n = |x: f64| json!(format!("0x{:016x}", x.to_bits()));
         assert!(excel_hang_risk("PERMUT", &[n(1.44e9), n(1.03e9)]));
+        let t = Value::Bool(true);
+        assert!(excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e175), n(0.00207), t.clone()]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e120), n(0.00207), t.clone()]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e175), n(0.00207), Value::Bool(false)]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(5.0), n(1e175), n(1.0), t]));
         assert!(!excel_hang_risk("PERMUT", &[n(1e5), n(1e4)]));
         assert!(!excel_hang_risk("PERMUT", &[n(1e9), n(3.0)]));
         let vdb = [n(30.0), n(1e5), n(10.0), n(1.0), n(1.16e23)];

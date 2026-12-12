@@ -440,18 +440,21 @@ ported_shared_family! {
         out_with_subnormal(s, Ok(result))
     }
     6 mode |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
             Some(m) => s.number(*m),
             None => fail(WorksheetErrorCode::NA),
         }
     }
     7 mode_sngl |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
             Some(m) => s.number(*m),
             None => fail(WorksheetErrorCode::NA),
         }
     }
     8 mode_mult |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         let found = modes(&all(s, a, sv, Held::ModeNumbers)?);
         if found.is_empty() {
             return fail(WorksheetErrorCode::NA);
