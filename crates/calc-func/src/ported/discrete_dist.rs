@@ -36,8 +36,9 @@
 
 use crate::ported::excel_numeric::{
     excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
-    excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
+    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times,
+    excel_sqrt_staged, excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul,
+    excel_x87_sub, gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -177,8 +178,11 @@ pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
 /// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
 /// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
 /// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
-/// (`excel_log1p_times(a - 1, -y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
-/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact).
+/// (`(a - 1) log1p(-y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
+/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact). The reflected
+/// `log1p(-y)` is a stored binary64 logarithm then multiplied ([`excel_log1p`]), not the atanh
+/// series of `excel_log1p_times` that the `x <= 0.99` call keeps
+/// (dc-beta-density-reflected-log1p-8x8s8).
 pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
     beta_density_at_checked(x, y, a, b).ok()
 }
@@ -203,7 +207,7 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
         let (t1, log_y_term) = if x > 0.99 {
             (
-                excel_log1p_times(excel_x87_sub(a, 1.0), -y),
+                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log1p(-y)),
                 excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
             )
         } else {
@@ -1135,6 +1139,33 @@ mod tests {
         for (x, a, b, excel) in rows {
             let density = beta_density(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, FALSE)");
+        }
+    }
+
+    /// Above `x = 0.99` with a shape below 1 the density's `(a - 1) ln(1 - x)` is the stored
+    /// binary64 `log1p(-y)` times `a - 1`, stored: Excel 16.0.20625 through Touchstone
+    /// (dc-beta-density-reflected-log1p-8x8s8, lane fxd1, 2026-12-12) on 2,484 random rows where
+    /// the forms of that term differ (x in 0.99 .. 1 - 1e-9, a or b below 1): this form 2,484, the
+    /// atanh series with stored quotient and sum 1,341, the quotient kept in the register 2,006.
+    /// The first two rows are crb2's recorded rows (a = 77449.5, both one ulp high before), the
+    /// other four fresh rows of that ask (before +2, -1, -1 and +5 ulp). The same form on the
+    /// `x <= 0.99` call loses 488 FDIST and 95 BETA.DIST bank rows.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_density_reflected_log1p_is_a_stored_logarithm() {
+        #[rustfmt::skip]
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c95, 0x40d9c0ed092d8e30),
+            (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c96, 0x40d9c0ed092d8e33),
+            (0x3fefe4d33131b1c1, 0x3fc9a8166639b3c3, 0x3ff5d5f119d832ab, 0x3f9bf4c0033ffdc3),
+            (0x3fefd40f695935fe, 0x3feafedaddfa31e4, 0x3fb1c7d68a992ac0, 0x4021af5bcf94c575),
+            (0x3feffeb19d560fd9, 0x40b7c08bb61a19a4, 0x3fc9ccd862dfe3ea, 0x4080398bd9b9917b),
+            (0x3feff482afbc5283, 0x40b3401b0e3e3a43, 0x3fe8600cf304d476, 0x4004664f396c74bf),
+        ];
+        for &(x, a, b, excel) in rows {
+            let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
+            let density = beta_density(x, a, b).unwrap();
+            assert_eq!(density.to_bits(), excel, "BETA.DIST({x:e}, {a:e}, {b:e}, FALSE)");
         }
     }
 
