@@ -433,10 +433,13 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     if a == 0.0 || x == 0.0 {
         return Ok(if x <= a { (0.0, 1.0) } else { (1.0, 0.0) });
     }
-    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1 the ratio x / a above 2^1022 is #NUM!
-    // (POISSON.DIST(1, m, TRUE) at m > 2^1023, (2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1)
-    // between 1.34e308 and 1.35e308); a <= 1 answers (the exponential and a < 1 arms).
-    if a > 1.0 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
+    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1.1 the ratio x / a above 2^1022 is #NUM!
+    // (POISSON.DIST(2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1) between 1.34e308 and 1.35e308,
+    // shapes 1.5 and 2); a <= 1 answers (the exponential and a < 1 arms). Up to a = 1.1 the Poisson
+    // prefactor is the compensated exponential, whose dropped part a LN(x) overflows past
+    // LN(DBL_MAX): #NUM! there, 1 below it (lane fxd1, 2026-12-12, fuzz clusters of seed 1212841:
+    // GAMMA.DIST(x, 1 + 2^-10, DBL_MIN) is 1 up to x / beta = 2 * 2^1022 and #NUM! from 2.6 * 2^1022).
+    if a > 1.1 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::discrete_dist::{poisson_mass, poisson_mass_checked};
